@@ -67,6 +67,8 @@ pub enum Change {
     /// In the `[[array]]` entry whose `name` is `name` (however its words are separated), sets `key`: a schedule is
     /// switched off, or on, where it is written, with what is said around it left as it is.
     SetInEntry { array: &'static str, name: String, key: &'static str, value: Setting },
+    /// Adds a `[[forward]]` of a computer: its ports are numbers in the file, and its name is the computer and the port here.
+    AddForward { machine: String, local: u16, remote: u16, label: Option<String> },
 }
 
 /// The shortcuts that work from anywhere.
@@ -172,6 +174,12 @@ pub enum Pick {
     FontLineHeight(f32),
     /// How heavy the text of the panes is.
     FontWeight(config::FontWeight),
+    /// A port of a computer made a port of this one (a `[[forward]]`).
+    AddForward { machine: String, local: u16, remote: u16, label: Option<String> },
+    /// The forward of that name (`devbox:3000`) taken out of the file.
+    ForgetForward(String),
+    /// The forward of that name made, or not made, with it left written down.
+    ForwardOn(String, bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -309,8 +317,17 @@ impl Pick {
                 array: "machine",
                 fields: vec![("name", name.clone()), ("host", host.clone())],
             }],
-            Pick::ForgetMachine(name) => {
-                vec![Change::RemoveEntry { array: "machine", key: "name", value: name.clone() }]
+            // What leads to a computer that is not on the list any more goes with it.
+            Pick::ForgetMachine(name) => vec![
+                Change::RemoveEntry { array: "forward", key: "machine", value: name.clone() },
+                Change::RemoveEntry { array: "machine", key: "name", value: name.clone() },
+            ],
+            Pick::AddForward { machine, local, remote, label } => {
+                vec![Change::AddForward { machine: machine.clone(), local: *local, remote: *remote, label: label.clone() }]
+            }
+            Pick::ForgetForward(name) => vec![Change::RemoveEntry { array: "forward", key: "name", value: name.clone() }],
+            Pick::ForwardOn(name, on) => {
+                vec![Change::SetInEntry { array: "forward", name: name.clone(), key: "on", value: Setting::Bool(*on) }]
             }
             Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
             Pick::AgentIcons(icons) => one("", "agent_icons", Setting::Text(icons.word().to_string())),
@@ -399,6 +416,41 @@ fn add_entry(doc: &mut DocumentMut, array: &str, fields: &[(&str, String)]) -> R
             values.push(inline);
         }
         Some(_) => return Err(format!("`{array}` is not a list of tables, so an entry cannot be added to it")),
+    }
+    Ok(())
+}
+
+/// Adds a `[[forward]]` of a computer, with its ports as numbers: one for the port here is not made twice.
+fn add_forward(doc: &mut DocumentMut, machine: &str, local: u16, remote: u16, label: Option<&str>) -> Result<(), String> {
+    let had_content = doc.iter().next().is_some();
+    let mut table = Table::new();
+    let mut put = |key: &str, mut value: Value| {
+        value.decor_mut().set_prefix(" ");
+        table.insert(key, Item::Value(value));
+    };
+    put("name", Value::from(format!("{machine}:{local}")));
+    put("machine", Value::from(machine));
+    put("local", Value::from(i64::from(local)));
+    // Left out when it is the same: what a person would write.
+    if remote != local {
+        put("remote", Value::from(i64::from(remote)));
+    }
+    if let Some(label) = label.map(str::trim).filter(|label| !label.is_empty()) {
+        put("label", Value::from(label));
+    }
+    let root = doc.as_table_mut();
+    match root.get_mut("forward") {
+        None => {
+            table.decor_mut().set_prefix(if had_content { "\n" } else { "" });
+            let mut tables = ArrayOfTables::new();
+            tables.push(table);
+            root.insert("forward", Item::ArrayOfTables(tables));
+        }
+        Some(Item::ArrayOfTables(tables)) => {
+            table.decor_mut().set_prefix("\n");
+            tables.push(table);
+        }
+        Some(_) => return Err("`forward` is not a list of tables, so a forward cannot be added to it".to_string()),
     }
     Ok(())
 }
@@ -593,6 +645,7 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
                 }
             }
             Change::SetInEntry { array, name, key, value } => set_in_entry(&mut doc, array, name, key, value.value())?,
+            Change::AddForward { machine, local, remote, label } => add_forward(&mut doc, machine, *local, *remote, label.as_deref())?,
         }
     }
     let mut after = doc.to_string();
@@ -1046,6 +1099,43 @@ mod tests {
         let none = apply(&less, &Pick::ForgetAgent("Other".into()).changes()).unwrap();
         assert!(!none.contains("agents"), "{none}");
         assert_eq!(none.trim_end(), SAMPLE.trim_end());
+    }
+
+    #[test]
+    fn a_forward_is_added_with_its_ports_as_numbers_switched_and_taken_out_with_only_its_own_lines() {
+        let before = format!("{SAMPLE}\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n");
+        let add = |text: &str, local, remote, label: Option<&str>| {
+            apply(text, &Pick::AddForward { machine: "box".into(), local, remote, label: label.map(str::to_string) }.changes()).unwrap()
+        };
+        let after = add(&before, 3000, 3000, Some("web"));
+        assert!(after.contains("[[forward]]\nname = \"box:3000\"\nmachine = \"box\"\nlocal = 3000\nlabel = \"web\""), "{after}");
+        assert!(!after.contains("remote"), "the same port is not written twice: {after}");
+        let after = add(&after, 8081, 80, None);
+        let config = Config::parse(&after).unwrap();
+        let ports: Vec<(u16, u16, bool, Option<&str>)> =
+            config.forwards.iter().map(|one| (one.local, one.remote, one.on, one.label.as_deref())).collect();
+        assert_eq!(ports, [(3000, 3000, true, Some("web")), (8081, 80, true, None)], "{after}");
+        assert_eq!(config.forwards_of("BOX").len(), 2);
+        assert!(after.starts_with(SAMPLE), "what was written is where it was");
+        // Switched off, it stays written down; on again.
+        let off = apply(&after, &Pick::ForwardOn("box:3000".into(), false).changes()).unwrap();
+        assert!(off.contains("on = false") && !Config::parse(&off).unwrap().forwards[0].on, "{off}");
+        assert!(Config::parse(&apply(&off, &Pick::ForwardOn("box:3000".into(), true).changes()).unwrap()).unwrap().forwards[0].on);
+        // Taken out, only its own lines go.
+        let less = apply(&after, &Pick::ForgetForward("box:3000".into()).changes()).unwrap();
+        assert_eq!(Config::parse(&less).unwrap().forwards.len(), 1);
+        assert!(less.contains("[[machine]]") && less.contains("8081"), "{less}");
+        // A computer that is forgotten takes its forwards along; another's stay.
+        let gone = apply(&after, &Pick::ForgetMachine("box".into()).changes()).unwrap();
+        assert!(!gone.contains("forward") && !gone.contains("[[machine]]"), "{gone}");
+        // A forward of the file that is written by hand is read: ports as digits, one port left out.
+        let by_hand = "[[forward]]\nmachine = \"box\"\nlocal = \"4000\"\n[[forward]]\nmachine = \"box\"\nlocal = 4000\n";
+        let config = Config::parse(by_hand).unwrap();
+        assert_eq!(config.forwards.len(), 1, "one port here is one forward");
+        assert_eq!((config.forwards[0].remote, config.forwards[0].name.as_str()), (4000, "box:4000"));
+        // A port that is not one is told, and not made.
+        assert!(Config::parse("[[forward]]\nmachine = \"box\"\nlocal = 70000\n").is_err());
+        assert!(Config::parse("[[forward]]\nmachine = \"box\"\nlocal = 3000\nremote = 0\n").is_err());
     }
 
     fn machines(text: &str) -> Vec<(String, String)> {

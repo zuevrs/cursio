@@ -1,0 +1,897 @@
+//! Bringing the Cursio on another computer up to date, and back.
+//!
+//! A window on another computer wants the same build there as here (see `remote::Build`). The way to it is one step
+//! that can be trusted: this program (or the one made for that kind of computer) is sent to
+//! `~/.cursio/bin/cursio-<build>` under a name of its own and renamed in place, run there with `--build` to see that it
+//! is what was meant, and only then is the symlink `current` made to point at it. The next connection starts what
+//! `current` says (see `remote::remote_command`); a session server that is running keeps what it was started from, and
+//! is never ended by this (the programs it runs end with it). The build that was current is kept as `previous`, so
+//! that going back is a switch of the same kind, and the builds older than the last three are removed.
+//!
+//! Everything that decides is a plain function of what the other computer said (the platform, the builds it keeps),
+//! and everything that is asked of it goes through `remote::Ssh`, so that a test answers in its place.
+
+use crate::remote::{Executed, Ssh, quote};
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// The symlink that says which build is run, from the home of the other computer.
+pub const CURRENT: &str = ".cursio/bin/current";
+/// Where the builds are kept, as the shell there says it.
+pub const HOME_DIR: &str = "\"$HOME/.cursio/bin\"";
+/// How many builds are kept: the newest ones (the one that is current and the one that was before it always, whatever
+/// their age).
+pub const KEPT: usize = 3;
+
+/// What the script that receives a file ends with when the file is not the build that was meant.
+const NOT_THE_BUILD: i32 = 42;
+/// ... when fewer bytes came than were sent (the connection broke).
+const SHORT: i32 = 43;
+/// ... when the build that is to be switched to is not there.
+const MISSING: i32 = 44;
+
+/// A kind of computer, as `uname -sm` says it there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Platform {
+    pub os: String,
+    pub arch: String,
+}
+
+impl Platform {
+    /// What `uname -sm` said, taken apart: the names Linux and macOS give one processor are one name here. A login that
+    /// printed things first leaves the answer on the last line. None when it is not two words.
+    pub fn parse(said: &str) -> Option<Platform> {
+        let line = said.lines().map(str::trim).rfind(|line| !line.is_empty())?;
+        let mut words = line.split_whitespace();
+        let (os, arch) = (words.next()?, words.next()?);
+        if words.next().is_some() || !os.chars().chain(arch.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            return None;
+        }
+        let arch = match arch {
+            "arm64" | "aarch64" => "aarch64",
+            "amd64" | "x86_64" => "x86_64",
+            other => other,
+        };
+        Some(Platform { os: os.to_string(), arch: arch.to_string() })
+    }
+
+    /// This computer.
+    pub fn own() -> Platform {
+        Platform::parse(&crate::remote::own_platform()).unwrap_or(Platform { os: "unknown".into(), arch: "unknown".into() })
+    }
+
+    /// As `uname -sm` words it on Linux (the other kinds are spelled the way they are asked about).
+    pub fn says(&self) -> String {
+        format!("{} {}", self.os, self.arch)
+    }
+
+    /// What the program made for this kind of computer is called: `cursio-linux-x86_64`.
+    pub fn file(&self) -> String {
+        format!("cursio-{}-{}", self.os.to_lowercase(), self.arch)
+    }
+}
+
+/// Whether a build can be a word in a file name and in a script: letters, digits and `.` `_` `+` `-`, no more than a
+/// build is long, and not a name that is a place (`..`) or an option.
+pub fn is_build(build: &str) -> bool {
+    !build.is_empty()
+        && build.len() <= 40
+        && !build.starts_with(['.', '-'])
+        && build.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+}
+
+/// The file a build is kept in: `cursio-<build>`.
+pub fn file_of(build: &str) -> Option<String> {
+    is_build(build).then(|| format!("cursio-{build}"))
+}
+
+/// The build a file holds, when it is one of ours.
+pub fn build_of(file: &str) -> Option<&str> {
+    file.strip_prefix("cursio-").filter(|build| is_build(build))
+}
+
+/// What the other computer says of itself and of the builds it keeps.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct There {
+    pub platform: Option<Platform>,
+    /// The file that `current` points to, and the one `previous` does.
+    pub current: Option<String>,
+    pub previous: Option<String>,
+    /// Every file that holds a build, the newest first.
+    pub versions: Vec<String>,
+}
+
+impl There {
+    /// What `look_script` printed. A line that is not one of its own (a login's talk) is not read, and a name that is
+    /// not one of ours is not believed.
+    pub fn parse(said: &str) -> There {
+        let mut there = There::default();
+        for line in said.lines() {
+            let line = line.trim();
+            let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+            let rest = rest.trim();
+            match word {
+                "platform" => there.platform = Platform::parse(rest),
+                "current" => there.current = build_of(rest).map(|_| rest.to_string()),
+                "previous" => there.previous = build_of(rest).map(|_| rest.to_string()),
+                "version" if build_of(rest).is_some() && !there.versions.iter().any(|one| one == rest) => {
+                    there.versions.push(rest.to_string())
+                }
+                _ => {}
+            }
+        }
+        there
+    }
+
+    /// The build that is run, when an update made it current.
+    pub fn current_build(&self) -> Option<&str> {
+        self.current.as_deref().and_then(build_of)
+    }
+
+    /// The build that going back would run.
+    pub fn previous_build(&self) -> Option<&str> {
+        self.previous.as_deref().filter(|file| self.versions.contains(&file.to_string())).and_then(build_of)
+    }
+}
+
+/// What to remove after a switch: the builds beyond the newest `KEPT`, but never the one that is current, nor the one
+/// that was before it. `versions` is every file, the newest first, the new one among them.
+pub fn prune(versions: &[String], current: &str, previous: Option<&str>) -> Vec<String> {
+    versions
+        .iter()
+        .enumerate()
+        .filter(|(at, file)| *at >= KEPT && file.as_str() != current && Some(file.as_str()) != previous)
+        .map(|(_, file)| file.clone())
+        .collect()
+}
+
+/// What an update, or a going back, is to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub build: String,
+    pub file: String,
+    /// It is not kept there yet: it has to be sent.
+    pub send: bool,
+    /// It is what is current already.
+    pub nothing: bool,
+    /// What `previous` points to after: what was current.
+    pub previous: Option<String>,
+    /// The files to take away after the switch.
+    pub prune: Vec<String>,
+    /// A build that was kept and is now chosen again is made the newest, so that it is not the next to go.
+    pub renew: bool,
+}
+
+/// What is to be done to have `build` current: send it unless it is kept already, switch, take the oldest away.
+pub fn plan_update(there: &There, build: &str) -> Result<Plan, String> {
+    let file = file_of(build).ok_or_else(|| format!("{build:?} cannot be the name of a build there"))?;
+    let kept = there.versions.contains(&file);
+    if there.current.as_deref() == Some(file.as_str()) && kept {
+        return Ok(Plan { build: build.to_string(), file, send: false, nothing: true, previous: there.previous.clone(), prune: Vec::new(), renew: false });
+    }
+    // What is current now is what going back goes to; with none current, what was kept before stays.
+    let previous = there.current.clone().filter(|current| *current != file).or_else(|| there.previous.clone().filter(|p| *p != file));
+    let mut after = vec![file.clone()];
+    after.extend(there.versions.iter().filter(|one| **one != file).cloned());
+    let prune = prune(&after, &file, previous.as_deref());
+    Ok(Plan { build: build.to_string(), file, send: !kept, nothing: false, previous, prune, renew: kept })
+}
+
+/// What is to be done to go back to the build that was current before: switch to it, and make what is current the one
+/// to go back to (going back twice is going forward). Nothing is sent and nothing is taken away.
+pub fn plan_rollback(there: &There) -> Result<Plan, String> {
+    let Some(file) = there.previous.clone().filter(|file| there.versions.contains(file)) else {
+        return Err("There is no earlier build kept there to go back to.".to_string());
+    };
+    let build = build_of(&file).unwrap_or_default().to_string();
+    Ok(Plan { build, file, send: false, nothing: false, previous: there.current.clone(), prune: Vec::new(), renew: false })
+}
+
+// ---- what is run there ---------------------------------------------------------------------------------------------
+
+/// Asks the other computer what it is and what it keeps. Changes nothing.
+pub fn look_script(dir: &str) -> String {
+    format!(
+        "dir={dir}; printf 'platform %s\\n' \"$(uname -sm)\"; \
+         if [ -L \"$dir/current\" ]; then printf 'current %s\\n' \"$(readlink \"$dir/current\")\"; fi; \
+         if [ -L \"$dir/previous\" ]; then printf 'previous %s\\n' \"$(readlink \"$dir/previous\")\"; fi; \
+         if [ -d \"$dir\" ]; then for f in $(ls -t \"$dir\" 2>/dev/null); do \
+         case \"$f\" in cursio-*) printf 'version %s\\n' \"$f\";; esac; done; fi; true"
+    )
+}
+
+/// Receives the program on its input, as one new file: it is kept under a name of its own while it comes, counted, run
+/// with `--build` to see that it says the build that was meant, and only then renamed to where it is kept. Whatever
+/// else happens, the half of it that was made is removed, and nothing that was there is touched. Ends with
+/// `NOT_THE_BUILD` and what the program said, or `SHORT`, when it is not what was meant.
+pub fn send_script(dir: &str, build: &str, size: u64) -> String {
+    let (build, file) = (quote(build), quote(&format!("cursio-{build}")));
+    format!(
+        "set -e; dir={dir}; mkdir -p \"$dir\"; tmp=\"$dir/.cursio-new-$$\"; \
+         trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; \
+         cat > \"$tmp\"; \
+         got=$(wc -c < \"$tmp\" | tr -d ' '); \
+         if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
+         chmod 755 \"$tmp\"; \
+         said=$(\"$tmp\" --build 2>&1 | tail -n 1 || true); \
+         if [ \"$said\" != {build} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi; \
+         mv -f \"$tmp\" \"$dir/\"{file}"
+    )
+}
+
+/// Makes the build current: it is run with `--build` first to see that it is the one, then `previous` and `current`
+/// are made as new links and renamed over the old ones (a link is never half made), and the files that are not wanted
+/// any more are removed, unless they are what `current` or `previous` say after all. The lines are separate commands:
+/// one that fails ends the script, and nothing after it is done.
+pub fn switch_script(dir: &str, plan: &Plan) -> String {
+    let (build, file) = (quote(&plan.build), quote(&plan.file));
+    let mut script = format!(
+        "set -e; dir={dir}; cd \"$dir\"\n\
+         [ -x {file} ] || {{ printf '%s is not there\\n' {file} >&2; exit {MISSING}; }}\n\
+         said=$(./{file} --build 2>&1 | tail -n 1 || true)\n\
+         if [ \"$said\" != {build} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi\n"
+    );
+    if plan.renew {
+        script.push_str(&format!("touch ./{file}\n"));
+    }
+    if let Some(previous) = &plan.previous {
+        let previous = quote(previous);
+        script.push_str(&format!("rm -f .previous.new\nln -s {previous} .previous.new\nmv -f .previous.new previous\n"));
+    }
+    script.push_str(&format!("rm -f .current.new\nln -s {file} .current.new\nmv -f .current.new current\n"));
+    if !plan.prune.is_empty() {
+        script.push_str(
+            "drop() { [ \"$(readlink current)\" = \"$1\" ] && return 0; [ \"$(readlink previous)\" = \"$1\" ] && return 0; rm -f -- \"$1\"; }\n",
+        );
+        for old in &plan.prune {
+            script.push_str(&format!("drop {}\n", quote(old)));
+        }
+    }
+    script
+}
+
+// ---- the whole of it -----------------------------------------------------------------------------------------------
+
+/// Where the other computer is and where it keeps the builds: what a job is done to.
+pub struct Job<'a> {
+    pub ssh: &'a dyn Ssh,
+    pub host: &'a str,
+    /// The folder of the builds, as a word of the shell there (`HOME_DIR`).
+    pub dir: &'a str,
+}
+
+/// How far an update has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Asking,
+    Sending { sent: u64, of: u64 },
+    Switching,
+}
+
+impl Step {
+    /// In words, for a row that shows it.
+    pub fn words(self) -> String {
+        match self {
+            Step::Asking => "Asking what is there\u{2026}".to_string(),
+            Step::Sending { sent, of } => format!("Sending Cursio\u{2026} {} of {}", mib(sent), mib(of)),
+            Step::Switching => "Checking it runs there, and switching\u{2026}".to_string(),
+        }
+    }
+}
+
+fn mib(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / (1 << 20) as f64)
+}
+
+/// What came of it, for the words of the settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub build: String,
+    /// The build that going back goes to now.
+    pub previous: Option<String>,
+    pub sent: bool,
+    /// It was current already: nothing was done.
+    pub nothing: bool,
+    pub rolled_back: bool,
+    pub pruned: usize,
+}
+
+impl Outcome {
+    /// What was done, and what is to be done about it: the connection that is open is the one before, and the next one
+    /// starts this build. A session server that is running is not ended: what runs in it would end with it.
+    pub fn words(&self, name: &str) -> String {
+        if self.nothing {
+            return format!("{name} runs this build ({}) already: nothing was changed.", self.build);
+        }
+        let did = if self.rolled_back { "Went back to" } else { "Put" };
+        let kept = match &self.previous {
+            Some(previous) => format!(" The one before ({previous}) is kept, to go back to."),
+            None => String::new(),
+        };
+        format!(
+            "{did} build {} on {name}.{kept} Reconnect to use it: what is open now still runs the one before, and nothing there was ended.",
+            self.build
+        )
+    }
+}
+
+/// What the other computer is, and what it keeps.
+pub fn look(job: &Job) -> Result<There, String> {
+    let done = job.ssh.run(&look_script(job.dir))?;
+    if done.code != 0 {
+        return Err(failed(job.host, &done));
+    }
+    Ok(There::parse(&done.stdout))
+}
+
+fn failed(host: &str, done: &Executed) -> String {
+    let said = done.stderr.trim();
+    if said.is_empty() { format!("{host} could not do it (it said {})", done.code) } else { format!("{host} could not do it: {said}") }
+}
+
+/// What a script of this module said when it ended with a code of its own.
+fn told(host: &str, done: &Executed, build: &str) -> String {
+    let said: String = done.stderr.trim().chars().take(300).collect();
+    match done.code {
+        NOT_THE_BUILD => format!(
+            "What was put on {host} says {said:?}, not build {build}: nothing was switched, and what runs there is as it was. \
+             The program that was sent is not this build (if it is the one made for that kind of computer, ./bundle.sh makes it again)."
+        ),
+        SHORT => format!("The copy to {host} came short ({said}): nothing was switched, and what runs there is as it was."),
+        MISSING => format!("The build is not kept on {host} any more ({said}): nothing was switched."),
+        _ => failed(host, done),
+    }
+}
+
+/// A reader that says how much of a file has been read.
+struct Counting<'a> {
+    file: File,
+    sent: u64,
+    of: u64,
+    last: u64,
+    tell: &'a mut dyn FnMut(Step),
+}
+
+impl Read for Counting<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.file.read(buffer)?;
+        self.sent += read as u64;
+        // A few times a second, not for every block.
+        if self.sent == self.of || self.sent - self.last >= (256 << 10) {
+            self.last = self.sent;
+            (self.tell)(Step::Sending { sent: self.sent, of: self.of });
+        }
+        Ok(read)
+    }
+}
+
+/// Puts this build on the other computer and makes it current, as `plan_update` says. `exe` is this program, `helpers`
+/// are where the programs made for other kinds of Linux are looked for (see `remote::helper_dirs`). A computer of a
+/// kind that has no program to send gets nothing sent, and is told which one it needs.
+pub fn update(
+    job: &Job,
+    ours: &Platform,
+    exe: &Path,
+    helpers: &[PathBuf],
+    build: &str,
+    tell: &mut dyn FnMut(Step),
+) -> Result<Outcome, String> {
+    tell(Step::Asking);
+    let there = look(job)?;
+    let theirs = there.platform.clone().ok_or_else(|| format!("{} did not say what kind of computer it is.", job.host))?;
+    let plan = plan_update(&there, build)?;
+    if plan.nothing {
+        return Ok(Outcome { build: plan.build, previous: plan.previous.as_deref().and_then(build_of).map(str::to_string), sent: false, nothing: true, rolled_back: false, pruned: 0 });
+    }
+    if plan.send {
+        let path = program_for(job.host, &theirs, ours, exe, helpers)?;
+        let file = File::open(&path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let size = file.metadata().map_err(|error| format!("cannot read {}: {error}", path.display()))?.len();
+        tell(Step::Sending { sent: 0, of: size });
+        let mut body = Counting { file, sent: 0, of: size, last: 0, tell };
+        let done = job.ssh.put(&send_script(job.dir, &plan.build, size), &mut body)?;
+        if done.code != 0 {
+            return Err(told(job.host, &done, &plan.build));
+        }
+    }
+    tell(Step::Switching);
+    switched(job, &plan, false)
+}
+
+/// Goes back to the build that was current before the last update.
+pub fn roll_back(job: &Job, tell: &mut dyn FnMut(Step)) -> Result<Outcome, String> {
+    tell(Step::Asking);
+    let there = look(job)?;
+    let plan = plan_rollback(&there)?;
+    tell(Step::Switching);
+    switched(job, &plan, true)
+}
+
+fn switched(job: &Job, plan: &Plan, rolled_back: bool) -> Result<Outcome, String> {
+    let done = job.ssh.run(&switch_script(job.dir, plan))?;
+    if done.code != 0 {
+        return Err(told(job.host, &done, &plan.build));
+    }
+    Ok(Outcome {
+        build: plan.build.clone(),
+        previous: plan.previous.as_deref().and_then(build_of).map(str::to_string),
+        sent: plan.send,
+        nothing: false,
+        rolled_back,
+        pruned: plan.prune.len(),
+    })
+}
+
+/// The program to send to a computer that is `theirs`: this one, when it is the kind of computer this runs on, and
+/// otherwise the one made for it, found in one of `dirs`. A kind that has none is told which one it needs.
+pub fn program_for(host: &str, theirs: &Platform, ours: &Platform, exe: &Path, dirs: &[PathBuf]) -> Result<PathBuf, String> {
+    if theirs == ours {
+        return Ok(exe.to_path_buf());
+    }
+    let wanted = theirs.file();
+    match crate::remote::kind_of(&theirs.says()) {
+        Some(kind) => {
+            let name = format!("cursio-{kind}");
+            dirs.iter().map(|dir| dir.join(&name)).find(|path| path.is_file()).ok_or_else(|| {
+                format!(
+                    "{host} is a {} computer, and this is a {} one: this program would not run there. It needs the headless build \
+                     for it, `{name}`, and it is not in this copy of Cursio (./bundle.sh puts it in, once `rustup target add \
+                     {}-unknown-linux-musl` has been run). Nothing was sent.",
+                    theirs.says(),
+                    ours.says(),
+                    if theirs.arch == "aarch64" { "aarch64" } else { "x86_64" },
+                )
+            })
+        }
+        None => Err(format!(
+            "{host} is a {} computer, and this is a {} one: this program would not run there, and no build of Cursio for it \
+             comes with this copy. It needs `{wanted}`: build it on that computer (cargo build --release --no-default-features). \
+             Nothing was sent.",
+            theirs.says(),
+            ours.says(),
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn files(builds: &[&str]) -> Vec<String> {
+        builds.iter().map(|build| format!("cursio-{build}")).collect()
+    }
+
+    fn there(current: Option<&str>, previous: Option<&str>, versions: &[&str]) -> There {
+        There {
+            platform: Platform::parse("Linux x86_64"),
+            current: current.map(|build| format!("cursio-{build}")),
+            previous: previous.map(|build| format!("cursio-{build}")),
+            versions: files(versions),
+        }
+    }
+
+    #[test]
+    fn a_platform_is_told_from_what_uname_says_and_one_processor_has_one_name() {
+        let linux = Platform::parse("Linux x86_64\n").unwrap();
+        assert_eq!((linux.os.as_str(), linux.arch.as_str()), ("Linux", "x86_64"));
+        assert_eq!(Platform::parse("Linux amd64"), Some(linux.clone()));
+        // macOS says arm64 where Linux says aarch64: the same processor.
+        assert_eq!(Platform::parse("Darwin arm64"), Platform::parse("Darwin aarch64"));
+        assert_eq!(Platform::parse("Linux arm64").unwrap().file(), "cursio-linux-aarch64");
+        assert_eq!(Platform::parse("Darwin x86_64").unwrap().file(), "cursio-darwin-x86_64");
+        // What a login printed first is not it, and what is not two words is not a platform.
+        assert_eq!(Platform::parse("Welcome to the box\nLast login: now\nLinux x86_64\n"), Some(linux));
+        for not in ["", "  \n", "Linux", "Linux x86_64 extra", "Linux x86;64", "rm -rf /"] {
+            assert_eq!(Platform::parse(not), None, "{not:?}");
+        }
+    }
+
+    #[test]
+    fn this_computer_is_a_platform_that_uname_names() {
+        let ours = Platform::own();
+        assert_ne!(ours.os, "unknown");
+        assert_eq!(Platform::parse(&crate::remote::own_platform()), Some(ours));
+    }
+
+    #[test]
+    fn a_build_is_a_word_for_a_file_name_and_the_file_says_which_build_it_holds() {
+        for build in ["9d8b40f12", "9d8b40f12+0f0f0f0", "unknown", "v1.2.3-rc_1"] {
+            assert!(is_build(build), "{build}");
+            assert_eq!(build_of(&file_of(build).unwrap()), Some(build));
+        }
+        for not in ["", "..", ".hidden", "-rf", "a b", "a/b", "a;b", "a'b", "$(id)", "a\nb", &"x".repeat(41)] {
+            assert!(!is_build(not), "{not:?}");
+            assert_eq!(file_of(not), None, "{not:?}");
+        }
+        assert_eq!(build_of("cursio-"), None);
+        assert_eq!(build_of("cursio-../x"), None);
+        assert_eq!(build_of("other-abc"), None);
+    }
+
+    #[test]
+    fn what_the_far_end_says_of_what_it_keeps_is_read_line_by_line() {
+        let said = "Welcome\nplatform Linux aarch64\ncurrent cursio-bbb\nprevious cursio-aaa\nversion cursio-bbb\nversion cursio-aaa\n\
+                    version cursio-aaa\nversion notours\nversion cursio-../etc\nversion cursio-old\n";
+        let there = There::parse(said);
+        assert_eq!(there.platform, Platform::parse("Linux arm64"));
+        assert_eq!(there.current_build(), Some("bbb"));
+        assert_eq!(there.previous_build(), Some("aaa"));
+        // The newest first, once each, and only what is one of ours.
+        assert_eq!(there.versions, files(&["bbb", "aaa", "old"]));
+        // A link that points at what is not kept is not a build to go back to.
+        let there = There::parse("current cursio-b\nprevious cursio-gone\nversion cursio-b\n");
+        assert_eq!(there.previous_build(), None);
+        assert_eq!(There::parse(""), There::default());
+    }
+
+    #[test]
+    fn the_first_update_sends_the_build_and_makes_it_current_with_nothing_to_go_back_to() {
+        let plan = plan_update(&There::default(), "bbb").unwrap();
+        assert_eq!(plan, Plan { build: "bbb".into(), file: "cursio-bbb".into(), send: true, nothing: false, previous: None, prune: vec![], renew: false });
+    }
+
+    #[test]
+    fn an_update_keeps_what_was_current_to_go_back_to_and_takes_away_what_is_older_than_the_last_three() {
+        // Current is `d`, before it `c`, then `b` and `a`: `e` is new, so the three newest are e, d, c and `a`, `b` go.
+        let kept = there(Some("d"), Some("c"), &["d", "c", "b", "a"]);
+        let plan = plan_update(&kept, "e").unwrap();
+        assert!(plan.send && !plan.nothing);
+        assert_eq!(plan.previous.as_deref(), Some("cursio-d"));
+        assert_eq!(plan.prune, files(&["b", "a"]));
+        // Never what is current or previous, however old: a rolled back one is old, and still not taken away.
+        let old = there(Some("a"), Some("z"), &["d", "c", "b", "a", "z"]);
+        let plan = plan_update(&old, "e").unwrap();
+        assert_eq!(plan.previous.as_deref(), Some("cursio-a"));
+        assert_eq!(plan.prune, files(&["b", "z"]));
+        for file in ["cursio-e", "cursio-a"] {
+            assert!(!plan.prune.contains(&file.to_string()));
+        }
+    }
+
+    #[test]
+    fn the_build_that_is_current_already_is_not_sent_or_switched_and_one_that_is_kept_is_not_sent_again() {
+        let plan = plan_update(&there(Some("b"), Some("a"), &["b", "a"]), "b").unwrap();
+        assert!(plan.nothing && !plan.send);
+        // Rolled back, and updated again to what was there: no new copy, the build is made the newest.
+        let plan = plan_update(&there(Some("a"), Some("b"), &["b", "a"]), "b").unwrap();
+        assert!(!plan.send && !plan.nothing && plan.renew);
+        assert_eq!(plan.previous.as_deref(), Some("cursio-a"));
+        // A build that is not a word is not sent.
+        assert!(plan_update(&There::default(), "a b;rm -rf /").is_err());
+    }
+
+    #[test]
+    fn going_back_swaps_what_is_current_with_what_was_before_and_needs_one_that_is_kept() {
+        let plan = plan_rollback(&there(Some("b"), Some("a"), &["b", "a"])).unwrap();
+        assert_eq!((plan.file.as_str(), plan.previous.as_deref()), ("cursio-a", Some("cursio-b")));
+        assert!(!plan.send && plan.prune.is_empty() && !plan.renew);
+        // Going back again is going forward.
+        let again = plan_rollback(&there(Some("a"), Some("b"), &["b", "a"])).unwrap();
+        assert_eq!(again.file, "cursio-b");
+        // Nothing to go back to: none was kept, or it is gone.
+        assert!(plan_rollback(&there(Some("b"), None, &["b"])).is_err());
+        assert!(plan_rollback(&there(Some("b"), Some("a"), &["b"])).is_err());
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest_three_and_what_is_current_or_previous() {
+        let all = files(&["e", "d", "c", "b", "a"]);
+        assert_eq!(prune(&all, "cursio-e", Some("cursio-d")), files(&["b", "a"]));
+        // A build that was gone back to is old, and is not taken away; nor is the one that was before it.
+        assert_eq!(prune(&all, "cursio-a", Some("cursio-b")), Vec::<String>::new());
+        assert_eq!(prune(&all[..3], "cursio-e", None), Vec::<String>::new());
+    }
+
+    #[test]
+    fn what_is_sent_is_checked_before_it_is_renamed_and_current_is_not_touched_by_sending() {
+        let script = send_script("\"$HOME/.cursio/bin\"", "9d8b40f12+0f0f0f0", 1234);
+        // Written under a name of its own, counted, run, and only then renamed to the name of the build.
+        let at = |needle: &str| script.find(needle).unwrap_or_else(|| panic!("{needle} is not in {script}"));
+        assert!(at("cat > \"$tmp\"") < at("wc -c") && at("wc -c") < at("chmod 755") && at("chmod 755") < at("--build"));
+        assert!(at("--build") < at("mv -f \"$tmp\""), "{script}");
+        assert!(script.contains("'1234'") && script.contains("'9d8b40f12+0f0f0f0'"), "{script}");
+        assert!(script.contains("trap 'rm -f \"$tmp\"' EXIT"), "what is half made is taken away");
+        assert!(!script.contains("current") && !script.contains("previous"), "sending does not switch: {script}");
+        assert!(script.ends_with("\"$dir/\"'cursio-9d8b40f12+0f0f0f0'"), "{script}");
+    }
+
+    #[test]
+    fn the_switch_checks_the_build_first_and_makes_each_link_whole_before_it_is_named() {
+        let plan = plan_update(&there(Some("d"), Some("c"), &["d", "c", "b", "a"]), "e").unwrap();
+        let script = switch_script("\"$HOME/.cursio/bin\"", &plan);
+        let at = |needle: &str| script.find(needle).unwrap_or_else(|| panic!("{needle} is not in {script}"));
+        assert!(at("--build") < at("mv -f .previous.new previous"));
+        assert!(at("mv -f .previous.new previous") < at("mv -f .current.new current"));
+        assert!(at("mv -f .current.new current") < at("drop 'cursio-b'"), "what is old goes after the switch");
+        assert!(script.contains("ln -s 'cursio-d' .previous.new") && script.contains("ln -s 'cursio-e' .current.new"), "{script}");
+        // Each is its own command, so that one that fails ends it (a list of `&&` would not).
+        assert!(!script.contains("&& mv") && !script.contains("&& ln"), "{script}");
+        // What is current and previous after is never what is dropped.
+        assert!(script.contains("readlink current") && script.contains("readlink previous"));
+        // Nothing to take away, and no earlier one: no function, no `previous`.
+        let first = switch_script("\"$HOME/.cursio/bin\"", &plan_update(&There::default(), "a").unwrap());
+        assert!(!first.contains("drop") && !first.contains("previous"), "{first}");
+        // A build that was kept and is chosen again is made the newest.
+        let again = switch_script("d", &plan_update(&there(Some("a"), Some("b"), &["b", "a"]), "b").unwrap());
+        assert!(again.contains("touch ./'cursio-b'"), "{again}");
+    }
+
+    /// Answers in place of the other computer, and says what it was asked.
+    struct Recording {
+        said: RefCell<Vec<String>>,
+        /// What each call answers, in order: what it printed and the code it ended with.
+        answers: RefCell<Vec<(i32, String, String)>>,
+        got: RefCell<Vec<u8>>,
+    }
+
+    impl Recording {
+        fn new(answers: &[(i32, &str, &str)]) -> Recording {
+            let answers = answers.iter().rev().map(|(code, out, err)| (*code, out.to_string(), err.to_string())).collect();
+            Recording { said: RefCell::new(Vec::new()), answers: RefCell::new(answers), got: RefCell::new(Vec::new()) }
+        }
+
+        fn answer(&self, script: &str) -> Result<Executed, String> {
+            self.said.borrow_mut().push(script.to_string());
+            let (code, stdout, stderr) = self.answers.borrow_mut().pop().expect("an answer for it");
+            Ok(Executed { code, stdout, stderr })
+        }
+    }
+
+    impl Ssh for Recording {
+        fn run(&self, script: &str) -> Result<Executed, String> {
+            self.answer(script)
+        }
+
+        fn put(&self, script: &str, body: &mut dyn Read) -> Result<Executed, String> {
+            let mut bytes = Vec::new();
+            body.read_to_end(&mut bytes).map_err(|error| error.to_string())?;
+            *self.got.borrow_mut() = bytes;
+            self.answer(script)
+        }
+
+        fn get(&self, script: &str, _: &mut dyn std::io::Write) -> Result<Executed, String> {
+            self.answer(script)
+        }
+    }
+
+    fn program(name: &str, body: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-update-test-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cursio");
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[test]
+    fn an_update_asks_then_sends_then_switches_and_says_in_what_order() {
+        let exe = program("order", "#!/bin/sh\necho bbb\n");
+        let ours = Platform::parse("Linux x86_64").unwrap();
+        let ssh = Recording::new(&[
+            (0, "platform Linux x86_64\ncurrent cursio-aaa\nversion cursio-aaa\n", ""),
+            (0, "", ""),
+            (0, "", ""),
+        ]);
+        let mut steps = Vec::new();
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        let outcome = update(&job, &ours, &exe, &[], "bbb", &mut |step| steps.push(step)).unwrap();
+        let said = ssh.said.borrow();
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(said[0].contains("uname -sm") && said[1].contains("cat >") && said[2].contains("mv -f .current.new current"));
+        assert_eq!(*ssh.got.borrow(), std::fs::read(&exe).unwrap(), "what was sent is this program");
+        assert_eq!(steps.first(), Some(&Step::Asking));
+        assert!(matches!(steps.iter().rev().nth(1), Some(Step::Sending { sent, of }) if sent == of));
+        assert_eq!(steps.last(), Some(&Step::Switching));
+        assert_eq!((outcome.build.as_str(), outcome.previous.as_deref(), outcome.sent), ("bbb", Some("aaa"), true));
+        let words = outcome.words("devbox");
+        assert!(words.contains("Reconnect to use it") && words.contains("nothing there was ended") && words.contains("aaa"), "{words}");
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn what_came_wrong_is_not_switched_to() {
+        let exe = program("wrong", "#!/bin/sh\necho aaa\n");
+        let ours = Platform::parse("Linux x86_64").unwrap();
+        // The far end ran what it was sent, and it said another build: the switch is never asked for.
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\n", ""), (NOT_THE_BUILD, "", "aaa\n")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        let error = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap_err();
+        assert!(error.contains("\"aaa\"") && error.contains("not build bbb") && error.contains("nothing was switched"), "{error}");
+        assert_eq!(ssh.said.borrow().len(), 2, "no switch was asked for");
+        // A copy that came short is told so, and nothing is switched either.
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\n", ""), (SHORT, "", "only 10 of 20 bytes came\n")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        let error = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap_err();
+        assert!(error.contains("came short") && error.contains("only 10 of 20"), "{error}");
+        assert_eq!(ssh.said.borrow().len(), 2);
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_computer_of_another_kind_is_sent_nothing_and_told_which_build_it_needs() {
+        let exe = program("kinds", "#!/bin/sh\necho bbb\n");
+        let ours = Platform::parse("Darwin arm64").unwrap();
+        let dir = exe.parent().unwrap().join("helpers");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Linux with no program made for it in this copy.
+        let ssh = Recording::new(&[(0, "platform Linux aarch64\n", "")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        let error = update(&job, &ours, &exe, &[dir.clone()], "bbb", &mut |_| {}).unwrap_err();
+        assert!(error.contains("cursio-linux-aarch64") && error.contains("bundle.sh") && error.contains("Nothing was sent"), "{error}");
+        assert_eq!(ssh.said.borrow().len(), 1, "only the question was asked");
+        // A kind that has none at all: it says what file it needs.
+        let ssh = Recording::new(&[(0, "platform Darwin x86_64\n", "")]);
+        let job = Job { ssh: &ssh, host: "me@mini", dir: HOME_DIR };
+        let error = update(&job, &ours, &exe, &[dir.clone()], "bbb", &mut |_| {}).unwrap_err();
+        assert!(error.contains("cursio-darwin-x86_64") && error.contains("cargo build"), "{error}");
+        assert_eq!(ssh.said.borrow().len(), 1);
+        // With the program there, it is the one that is sent, and not this one.
+        std::fs::write(dir.join("cursio-linux-x86_64"), "for linux").unwrap();
+        let ssh = Recording::new(&[(0, "platform Linux amd64\n", ""), (0, "", ""), (0, "", "")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        update(&job, &ours, &exe, &[dir.clone()], "bbb", &mut |_| {}).unwrap();
+        assert_eq!(*ssh.got.borrow(), b"for linux");
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn an_update_to_what_runs_already_changes_nothing_and_going_back_asks_for_one_switch() {
+        let exe = program("nothing", "#!/bin/sh\necho bbb\n");
+        let ours = Platform::parse("Linux x86_64").unwrap();
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nversion cursio-bbb\n", "")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        let outcome = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap();
+        assert!(outcome.nothing && ssh.said.borrow().len() == 1);
+        assert!(outcome.words("devbox").contains("already"));
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nprevious cursio-aaa\nversion cursio-bbb\nversion cursio-aaa\n", ""), (0, "", "")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        let outcome = roll_back(&job, &mut |_| {}).unwrap();
+        assert!(outcome.rolled_back && outcome.build == "aaa" && outcome.previous.as_deref() == Some("bbb"));
+        assert!(ssh.said.borrow()[1].contains("ln -s 'cursio-aaa' .current.new"));
+        assert!(outcome.words("devbox").starts_with("Went back to build aaa"));
+        // With nothing kept to go back to, nothing is asked beyond the question.
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nversion cursio-bbb\n", "")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        assert!(roll_back(&job, &mut |_| {}).unwrap_err().contains("no earlier build"));
+        assert_eq!(ssh.said.borrow().len(), 1);
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    /// A stand-in for ssh that runs what it is told to run here, in a home of its own.
+    struct Standin {
+        root: PathBuf,
+        program: PathBuf,
+    }
+
+    impl Standin {
+        fn new(name: &str) -> Standin {
+            let root = std::env::temp_dir().join(format!("cursio-update-home-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("home")).unwrap();
+            let program = root.join("ssh");
+            std::fs::write(&program, format!("#!/bin/sh\nfor last; do :; done; HOME='{}' exec sh -c \"$last\"\n", root.join("home").display())).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Standin { root, program }
+        }
+
+        fn over(&self) -> crate::remote::Over {
+            let machine = crate::config::MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new() };
+            crate::remote::Over::standing_in(self.program.to_str().unwrap(), &machine)
+        }
+
+        fn bin(&self) -> PathBuf {
+            self.root.join("home/.cursio/bin")
+        }
+
+        fn link(&self, name: &str) -> Option<String> {
+            std::fs::read_link(self.bin().join(name)).ok().map(|target| target.to_string_lossy().into_owned())
+        }
+
+        fn builds(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(self.bin())
+                .map(|dir| dir.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect())
+                .unwrap_or_default();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Standin {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn five_updates_against_a_computer_leave_three_builds_a_current_one_and_one_to_go_back_to() {
+        let standin = Standin::new("five");
+        let over = standin.over();
+        let job = Job { ssh: &over, host: "me@devbox", dir: HOME_DIR };
+        let here = Platform::own();
+        let mut last = String::new();
+        for build in ["b1", "b2", "b3", "b4", "b5"] {
+            let exe = program(&format!("five-{build}"), &format!("#!/bin/sh\necho {build}\n"));
+            let outcome = update(&job, &here, &exe, &[], build, &mut |_| {}).unwrap();
+            assert_eq!((outcome.build.as_str(), outcome.sent), (build, true));
+            last = build.to_string();
+            // Each was made by its own name and is whole and runs.
+            let file = standin.bin().join(format!("cursio-{build}"));
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o755);
+            std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+            // The files get later times, which is what tells which is the newest.
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        assert_eq!(standin.link("current").as_deref(), Some("cursio-b5"));
+        assert_eq!(standin.link("previous").as_deref(), Some("cursio-b4"));
+        assert_eq!(standin.builds(), ["current", "cursio-b3", "cursio-b4", "cursio-b5", "previous"], "the older ones were taken away, and no half-made file is left");
+        let there = look(&job).unwrap();
+        assert_eq!(there.current_build(), Some("b5"));
+        assert_eq!(there.versions, files(&["b5", "b4", "b3"]));
+        assert_eq!(last, "b5");
+        // What the connection starts is what current says.
+        let said = std::process::Command::new(standin.bin().join("current")).arg("--build").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&said.stdout).trim(), "b5");
+        // Going back, and then forward again.
+        let back = roll_back(&job, &mut |_| {}).unwrap();
+        assert_eq!((back.build.as_str(), back.previous.as_deref()), ("b4", Some("b5")));
+        assert_eq!(standin.link("current").as_deref(), Some("cursio-b4"));
+        let forth = roll_back(&job, &mut |_| {}).unwrap();
+        assert_eq!(forth.build, "b5");
+        assert_eq!(standin.link("current").as_deref(), Some("cursio-b5"));
+    }
+
+    #[test]
+    fn a_program_that_says_another_build_never_becomes_current_and_leaves_what_was_there_alone() {
+        let standin = Standin::new("wrong");
+        let over = standin.over();
+        let job = Job { ssh: &over, host: "me@devbox", dir: HOME_DIR };
+        let here = Platform::own();
+        let good = program("wrong-good", "#!/bin/sh\necho good1\n");
+        update(&job, &here, &good, &[], "good1", &mut |_| {}).unwrap();
+        // Sent as `bad2`, it says `other`: the check there finds it out.
+        let bad = program("wrong-bad", "#!/bin/sh\necho other\n");
+        let error = update(&job, &here, &bad, &[], "bad2", &mut |_| {}).unwrap_err();
+        assert!(error.contains("\"other\"") && error.contains("nothing was switched"), "{error}");
+        assert_eq!(standin.link("current").as_deref(), Some("cursio-good1"));
+        assert_eq!(standin.builds(), ["current", "cursio-good1"], "the one that was refused is not left, nor a half of it");
+        // A program that does not run at all is refused the same way.
+        std::fs::write(&bad, "not a program\n").unwrap();
+        assert!(update(&job, &here, &bad, &[], "bad3", &mut |_| {}).is_err());
+        assert_eq!(standin.builds(), ["current", "cursio-good1"]);
+        for path in [good, bad] {
+            std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_connection_that_breaks_while_the_file_is_sent_leaves_nothing_in_its_place() {
+        let standin = Standin::new("short");
+        let over = standin.over();
+        let job = Job { ssh: &over, host: "me@devbox", dir: HOME_DIR };
+        let here = Platform::own();
+        let good = program("short-good", "#!/bin/sh\necho good1\n");
+        update(&job, &here, &good, &[], "good1", &mut |_| {}).unwrap();
+        // The far end is told the size of the program, and fewer bytes came: a reader that fails is a connection that
+        // broke, and what was there is as it was.
+        struct Breaks(u32);
+        impl Read for Breaks {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                if self.0 == 0 {
+                    return Err(std::io::Error::other("the network went"));
+                }
+                self.0 -= 1;
+                buffer[..4].copy_from_slice(b"#!/b");
+                Ok(4)
+            }
+        }
+        let error = over.put(&send_script(HOME_DIR, "bad", 1000), &mut Breaks(2)).unwrap_err();
+        assert!(error.contains("broke"), "{error}");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(standin.link("current").as_deref(), Some("cursio-good1"));
+        assert_eq!(standin.builds(), ["current", "cursio-good1"]);
+        std::fs::remove_dir_all(good.parent().unwrap()).unwrap();
+    }
+}

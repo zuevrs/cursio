@@ -1,0 +1,783 @@
+//! Sending a file to another computer, and fetching one from it.
+//!
+//! The bytes go over the one channel that Cursio already has that can carry them: an ssh that runs `cat` there (see
+//! `remote::Ssh`), the way a program is put there for an update. `scp` and `sftp` were not used: they are more programs
+//! to be there (and to be told apart in a test), they take the options of the user's ssh config by their own rules,
+//! and they say how far they have come only to a terminal, where this counts the bytes that it moves itself, which is
+//! what a progress row and a cancel need. `far` answers questions a line at a time and cannot carry a file.
+//!
+//! What is done is careful, in this order: the far end is asked what is at the place (a file that is there is not
+//! written over without a yes, a folder that is not there is not made, a file over 200 MB is not moved without a yes),
+//! the bytes are written to a name of their own beside the place, counted against what was asked, and only then
+//! renamed to it. A cancel, a connection that broke and a file that came short leave nothing behind.
+
+use crate::remote::{Executed, Ssh, quote};
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// A file larger than this is not moved without a yes.
+pub const BIG: u64 = 200 << 20;
+/// What the script that receives a file ends with when fewer bytes came than were sent.
+const SHORT: i32 = 43;
+
+/// Which way a file goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// From this Mac to the other computer.
+    Send,
+    /// From the other computer to this Mac.
+    Fetch,
+}
+
+/// What is at a place on the far end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Nothing,
+    File(u64),
+    Folder,
+    /// A device, a socket, a pipe.
+    Other,
+}
+
+/// What `stat_script` said of a path there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stat {
+    pub kind: Kind,
+    /// Whether the folder it is in is there.
+    pub parent_is_folder: bool,
+    /// The path as the far end has it, with `~` made the home folder.
+    pub path: String,
+}
+
+/// Makes the path in `p` a full one: `~` is the home folder, and a path with no beginning is taken from it.
+const RESOLVE: &str = "case \"$p\" in \"~\") p=\"$HOME\";; \"~/\"*) p=\"$HOME/${p#\"~/\"}\";; /*) ;; *) p=\"$HOME/$p\";; esac;";
+
+/// Asks what is at a path there (`~` is the home folder). Changes nothing.
+pub fn stat_script(path: &str) -> String {
+    format!(
+        "p={}; {RESOLVE} \
+         if [ -d \"$p\" ]; then echo folder; elif [ -f \"$p\" ]; then printf 'file %s\\n' \"$(wc -c < \"$p\" | tr -d ' ')\"; \
+         elif [ -e \"$p\" ]; then echo other; else echo nothing; fi; \
+         d=$(dirname -- \"$p\"); if [ -d \"$d\" ]; then echo 'parent folder'; else echo 'parent none'; fi; \
+         printf 'path %s\\n' \"$p\"",
+        quote(path)
+    )
+}
+
+impl Stat {
+    /// What `stat_script` printed. Lines that are not its own (a login's talk) are not read; what has no path is no answer.
+    pub fn parse(said: &str) -> Option<Stat> {
+        let (mut kind, mut parent, mut path) = (None, false, None);
+        for line in said.lines().map(str::trim) {
+            match line.split_once(' ').unwrap_or((line, "")) {
+                ("folder", "") => kind = Some(Kind::Folder),
+                ("nothing", "") => kind = Some(Kind::Nothing),
+                ("other", "") => kind = Some(Kind::Other),
+                ("file", size) => kind = size.trim().parse().ok().map(Kind::File).or(kind),
+                ("parent", "folder") => parent = true,
+                ("path", rest) if rest.starts_with('/') => path = Some(rest.to_string()),
+                _ => {}
+            }
+        }
+        Some(Stat { kind: kind?, parent_is_folder: parent, path: path? })
+    }
+}
+
+/// Receives a file on its input under a name of its own beside the place it goes to, counts it against `size`, and only then
+/// renames it there. What is half made is removed whatever happens.
+pub fn receive_script(path: &str, size: u64) -> String {
+    format!(
+        "set -e; p={}; {RESOLVE} \
+         d=$(dirname -- \"$p\"); b=$(basename -- \"$p\"); tmp=\"$d/.$b.cursio-part-$$\"; \
+         trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; \
+         cat > \"$tmp\"; \
+         got=$(wc -c < \"$tmp\" | tr -d ' '); \
+         if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
+         mv -f \"$tmp\" \"$p\"",
+        quote(path)
+    )
+}
+
+/// Prints a file.
+pub fn read_script(path: &str) -> String {
+    format!(
+        "p={}; {RESOLVE} exec cat -- \"$p\"",
+        quote(path)
+    )
+}
+
+/// A thing that a person is asked before it is done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Confirm {
+    /// There is a file at the place already, and it would be replaced.
+    Overwrite(String),
+    /// The file is larger than `BIG`.
+    Big(u64),
+}
+
+impl Confirm {
+    /// The question, in words.
+    pub fn words(&self) -> String {
+        match self {
+            Confirm::Overwrite(path) => format!("{path} is there already. Replace it?"),
+            Confirm::Big(size) => format!("This file is {}. Move it?", megabytes(*size)),
+        }
+    }
+}
+
+/// A size in megabytes, as a person says it.
+pub fn megabytes(bytes: u64) -> String {
+    let megabytes = bytes as f64 / f64::from(1 << 20);
+    if megabytes >= 100.0 { format!("{megabytes:.0} MB") } else { format!("{megabytes:.1} MB") }
+}
+
+/// What is to be done, once it is known where to and what the far end holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub direction: Direction,
+    /// Where it comes from and where it goes: a path here and a path there, in the order of the direction.
+    pub from: String,
+    pub to: String,
+    pub size: u64,
+    /// What is to be said yes to before it is moved.
+    pub confirm: Vec<Confirm>,
+}
+
+/// Whether what a far end called a file is a name that can be a file here: one name, not a place, nothing in it that is
+/// a control.
+pub fn is_file_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.chars().any(char::is_control) && name.len() <= 255
+}
+
+fn base_of(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or("")
+}
+
+fn stat_of(ssh: &dyn Ssh, host: &str, path: &str) -> Result<Stat, String> {
+    let done = ssh.run(&stat_script(path))?;
+    if done.code != 0 {
+        return Err(failed(host, &done));
+    }
+    Stat::parse(&done.stdout).ok_or_else(|| format!("{host} did not answer as it should."))
+}
+
+fn failed(host: &str, done: &Executed) -> String {
+    let said = done.stderr.trim();
+    if said.is_empty() { format!("{host} could not do it (it said {})", done.code) } else { format!("{host} could not do it: {said}") }
+}
+
+/// What it takes to send `local` to `typed` on the far end: a folder there that is named gets the file under its own name;
+/// a name that is a file is written over (with a yes); a name that is nothing, in a folder that is there, is made. A folder
+/// that is not there is not made, and neither is anything that is not a file or a folder.
+pub fn prepare_send(ssh: &dyn Ssh, host: &str, local: &Path, typed: &str) -> Result<Plan, String> {
+    let name = local.file_name().and_then(|name| name.to_str()).filter(|name| is_file_name(name)).ok_or("That is not a file that can be sent.")?;
+    let meta = std::fs::metadata(local).map_err(|error| format!("cannot read {}: {error}", local.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a file: only files are sent.", local.display()));
+    }
+    if typed.trim().is_empty() {
+        return Err("Say where on that computer it goes: a folder, or a name.".to_string());
+    }
+    let first = stat_of(ssh, host, typed.trim())?;
+    let (target, confirm_overwrite) = match first.kind {
+        Kind::Folder => {
+            let inside = format!("{}/{name}", first.path.trim_end_matches('/'));
+            let second = stat_of(ssh, host, &inside)?;
+            match second.kind {
+                Kind::Nothing => (second.path, false),
+                Kind::File(_) => (second.path, true),
+                Kind::Folder => return Err(format!("{inside} is a folder there: choose another name.")),
+                Kind::Other => return Err(format!("{inside} is not a file there, and is not written over.")),
+            }
+        }
+        Kind::File(_) => (first.path, true),
+        Kind::Nothing if typed.trim().ends_with('/') => {
+            return Err(format!("The folder {} is not there on {host}. Cursio does not make folders: make it there first.", first.path));
+        }
+        Kind::Nothing if first.parent_is_folder => (first.path, false),
+        Kind::Nothing => {
+            let folder = first.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+            return Err(format!("The folder {folder} is not there on {host}. Cursio does not make folders: make it there first."));
+        }
+        Kind::Other => return Err(format!("{} is not a file or a folder there, and is not written over.", first.path)),
+    };
+    let size = meta.len();
+    let mut confirm = Vec::new();
+    if confirm_overwrite {
+        confirm.push(Confirm::Overwrite(target.clone()));
+    }
+    if size > BIG {
+        confirm.push(Confirm::Big(size));
+    }
+    Ok(Plan { direction: Direction::Send, from: local.to_string_lossy().into_owned(), to: target, size, confirm })
+}
+
+/// What it takes to fetch `typed` from the far end into the folder `into` here: it must be a file there, and the folder
+/// must be there (none is made); a file of that name here is written over only with a yes.
+pub fn prepare_fetch(ssh: &dyn Ssh, host: &str, typed: &str, into: &Path) -> Result<Plan, String> {
+    if typed.trim().is_empty() {
+        return Err("Say which file on that computer.".to_string());
+    }
+    let found = stat_of(ssh, host, typed.trim())?;
+    let size = match found.kind {
+        Kind::File(size) => size,
+        Kind::Folder => return Err(format!("{} is a folder: only files are fetched.", found.path)),
+        Kind::Nothing => return Err(format!("There is no file {} on {host}.", found.path)),
+        Kind::Other => return Err(format!("{} is not a file there.", found.path)),
+    };
+    let name = base_of(&found.path);
+    if !is_file_name(name) {
+        return Err(format!("{} has a name that cannot be a file here.", found.path));
+    }
+    if !into.is_dir() {
+        return Err(format!("The folder {} is not there. Cursio does not make folders: make it first.", into.display()));
+    }
+    let target = into.join(name);
+    let mut confirm = Vec::new();
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.is_dir() => return Err(format!("{} is a folder here: choose another folder.", target.display())),
+        Ok(_) => confirm.push(Confirm::Overwrite(target.to_string_lossy().into_owned())),
+        Err(_) => {}
+    }
+    if size > BIG {
+        confirm.push(Confirm::Big(size));
+    }
+    Ok(Plan { direction: Direction::Fetch, from: found.path, to: target.to_string_lossy().into_owned(), size, confirm })
+}
+
+/// Why a transfer did not finish.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The person ended it. Nothing is left of it.
+    Cancelled,
+    Said(String),
+}
+
+impl Failure {
+    pub fn words(&self) -> String {
+        match self {
+            Failure::Cancelled => "Cancelled. Nothing was left behind.".to_string(),
+            Failure::Said(said) => said.clone(),
+        }
+    }
+}
+
+/// Moves bytes, counts them, and stops when it is told to.
+struct Watching<'a, T> {
+    inner: T,
+    done: u64,
+    cancel: &'a AtomicBool,
+    tell: &'a mut dyn FnMut(u64),
+    last: u64,
+}
+
+impl<'a, T> Watching<'a, T> {
+    fn new(inner: T, cancel: &'a AtomicBool, tell: &'a mut dyn FnMut(u64)) -> Self {
+        Watching { inner, done: 0, cancel, tell, last: 0 }
+    }
+
+    fn counted(&mut self, bytes: usize) {
+        self.done += bytes as u64;
+        if self.done - self.last >= (128 << 10) {
+            self.last = self.done;
+            (self.tell)(self.done);
+        }
+    }
+
+    fn check(&self) -> io::Result<()> {
+        if self.cancel.load(Ordering::SeqCst) { Err(io::Error::other("cancelled")) } else { Ok(()) }
+    }
+}
+
+impl<T: Read> Read for Watching<'_, T> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.check()?;
+        let read = self.inner.read(buffer)?;
+        self.counted(read);
+        Ok(read)
+    }
+}
+
+impl<T: Write> Write for Watching<'_, T> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.check()?;
+        let written = self.inner.write(buffer)?;
+        self.counted(written);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// Sends the file of `plan`. `tell` is given how many bytes have gone, now and then; `cancel` set ends it.
+pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
+    let file = File::open(&plan.from).map_err(|error| Failure::Said(format!("cannot read {}: {error}", plan.from)))?;
+    let size = file.metadata().map_err(|error| Failure::Said(format!("cannot read {}: {error}", plan.from)))?.len();
+    let mut body = Watching::new(file, cancel, tell);
+    let done = ssh.put(&receive_script(&plan.to, size), &mut body);
+    match done {
+        Err(_) if cancel.load(Ordering::SeqCst) => Err(Failure::Cancelled),
+        Err(said) => Err(Failure::Said(said)),
+        Ok(done) if done.code == 0 => Ok(()),
+        Ok(done) if done.code == SHORT => Err(Failure::Said(format!(
+            "The file came short to {host} ({}): it was not put in place, and nothing was left there. The file may have changed while it was sent.",
+            done.stderr.trim()
+        ))),
+        Ok(done) => Err(Failure::Said(failed(host, &done))),
+    }
+}
+
+/// What is said of files that were dropped on a tab of the far end, which sends each to the folder the tab is in. A file
+/// that is there already or is large is not sent: a drop is not a yes, and the settings ask.
+pub fn upload_dropped(ssh: &dyn Ssh, host: &str, files: &[PathBuf], folder: &str, cancel: &AtomicBool) -> String {
+    let inside = format!("{}/", folder.trim_end_matches('/'));
+    let (mut sent, mut said) = (Vec::new(), Vec::new());
+    for file in files {
+        let name = file.file_name().map_or_else(|| file.display().to_string(), |name| name.to_string_lossy().into_owned());
+        match prepare_send(ssh, host, file, &inside) {
+            Err(why) => said.push(format!("{name}: {why}")),
+            Ok(plan) if !plan.confirm.is_empty() => {
+                said.push(format!("{name} was not sent. {} Send it from the computer's row in the settings, which asks first.", plan.confirm[0].words()))
+            }
+            Ok(plan) => match send(ssh, host, &plan, cancel, &mut |_| {}) {
+                Ok(()) => sent.push(name),
+                Err(failure) => said.push(format!("{name}: {}", failure.words())),
+            },
+        }
+    }
+    if !sent.is_empty() {
+        said.insert(0, format!("Sent {} to {host}:{inside}", sent.join(", ")));
+    }
+    said.join(" ")
+}
+
+/// Fetches the file of `plan`: it is written beside the place it goes to, under a name of its own, and renamed when it has
+/// all come.
+pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
+    let target = PathBuf::from(&plan.to);
+    let (Some(folder), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str())) else {
+        return Err(Failure::Said(format!("{} is not a place a file can go to.", plan.to)));
+    };
+    let part = folder.join(format!(".{name}.cursio-part-{}", std::process::id()));
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part)
+        .map_err(|error| Failure::Said(format!("cannot write in {}: {error}", folder.display())))?;
+    let gone = |failure: Failure| {
+        let _ = std::fs::remove_file(&part);
+        failure
+    };
+    let mut sink = Watching::new(io::BufWriter::new(file), cancel, tell);
+    let done = ssh.get(&read_script(&plan.from), &mut sink);
+    let flushed = sink.flush();
+    let written = sink.done;
+    drop(sink);
+    match done {
+        Err(_) if cancel.load(Ordering::SeqCst) => return Err(gone(Failure::Cancelled)),
+        Err(said) => return Err(gone(Failure::Said(said))),
+        Ok(done) if done.code != 0 => return Err(gone(Failure::Said(failed(host, &done)))),
+        Ok(_) => {}
+    }
+    if let Err(error) = flushed {
+        return Err(gone(Failure::Said(format!("cannot write {}: {error}", part.display()))));
+    }
+    if written != plan.size {
+        return Err(gone(Failure::Said(format!(
+            "{written} bytes came and {} were expected: the file changed on {host} while it was fetched, or the connection broke. It was not put in place.",
+            plan.size
+        ))));
+    }
+    std::fs::rename(&part, &target).map_err(|error| gone(Failure::Said(format!("cannot put {} in place: {error}", target.display()))))
+}
+
+// ---- the path that is typed, and what the far disk offers for it -------------------------------------------------------
+
+/// A path that is being typed, in the folder that is done and the beginning of the name that is not: `~/code/ap` is
+/// (`~/code/`, `ap`). Nothing of the folder is changed, so that what is offered goes back after it as it was typed.
+pub fn split_typed(typed: &str) -> (&str, &str) {
+    match typed.rfind('/') {
+        Some(at) => typed.split_at(at + 1),
+        None => ("", typed),
+    }
+}
+
+/// The folder to ask the far end about, for the folder part of what is typed (`~/code/`, `/etc/`, `code/`, or nothing): home when
+/// it is nothing, `~` is home, and a path with no beginning is taken from it. None when home is needed and not known.
+pub fn folder_to_list(folder: &str, home: Option<&str>) -> Option<String> {
+    let home = home.map(|home| home.trim_end_matches('/'));
+    let folder = folder.trim();
+    let list = if folder.is_empty() || folder == "~" || folder == "~/" {
+        home?.to_string()
+    } else if let Some(rest) = folder.strip_prefix("~/") {
+        format!("{}/{}", home?, rest.trim_end_matches('/'))
+    } else if folder.starts_with('/') {
+        let trimmed = folder.trim_end_matches('/');
+        if trimmed.is_empty() { "/".to_string() } else { trimmed.to_string() }
+    } else {
+        format!("{}/{}", home?, folder.trim_end_matches('/'))
+    };
+    Some(list)
+}
+
+/// What a folder holds that begins with what is typed after its last `/`, as the whole line it would make: folders end in
+/// `/`. Folders come first, and what begins with a dot is left out unless a dot is typed. At most `most`.
+pub fn offered(typed: &str, items: &[(String, bool)], most: usize) -> Vec<String> {
+    let (folder, begun) = split_typed(typed);
+    let mut found: Vec<(&String, bool)> = items
+        .iter()
+        .filter(|(name, _)| name.starts_with(begun) && is_file_name(name) && (begun.starts_with('.') || !name.starts_with('.')))
+        .map(|(name, dir)| (name, *dir))
+        .collect();
+    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    found.into_iter().take(most).map(|(name, dir)| format!("{folder}{name}{}", if dir { "/" } else { "" })).collect()
+}
+
+/// What Tab puts: the longest beginning that all the offers share (the offer itself when it is one).
+pub fn common(offers: &[String]) -> Option<String> {
+    let first = offers.first()?;
+    let mut end = first.len();
+    for other in &offers[1..] {
+        end = end.min(first.bytes().zip(other.bytes()).take_while(|(a, b)| a == b).count());
+    }
+    while !first.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(first[..end].to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    /// A folder of its own for a test, and a stand-in for ssh that runs what it is told to run here, in a home inside it.
+    struct World {
+        root: PathBuf,
+        program: PathBuf,
+    }
+
+    impl World {
+        fn new(name: &str) -> World {
+            let root = std::env::temp_dir().join(format!("cursio-transfer-test-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("home/inbox")).unwrap();
+            std::fs::create_dir_all(root.join("here")).unwrap();
+            let program = root.join("ssh");
+            std::fs::write(&program, format!("#!/bin/sh\nfor last; do :; done; HOME='{}' exec sh -c \"$last\"\n", root.join("home").display())).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            World { root, program }
+        }
+
+        fn over(&self) -> crate::remote::Over {
+            let machine = crate::config::MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new() };
+            crate::remote::Over::standing_in(self.program.to_str().unwrap(), &machine)
+        }
+
+        fn there(&self, path: &str) -> PathBuf {
+            self.root.join("home").join(path)
+        }
+
+        fn here(&self, path: &str) -> PathBuf {
+            self.root.join("here").join(path)
+        }
+
+        /// Every file under the folder of the far end and the folder here, hidden ones too.
+        fn left(&self) -> Vec<String> {
+            let mut names = Vec::new();
+            for (place, tag) in [(self.root.join("home"), "there"), (self.root.join("here"), "here")] {
+                let mut stack = vec![place.clone()];
+                while let Some(dir) = stack.pop() {
+                    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                        let path = entry.path();
+                        if path.is_dir() {
+                            stack.push(path);
+                        } else {
+                            names.push(format!("{tag}:{}", path.strip_prefix(&place).unwrap().display()));
+                        }
+                    }
+                }
+            }
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    static NOT: AtomicBool = AtomicBool::new(false);
+
+    #[test]
+    fn what_the_far_end_says_of_a_place_is_read_and_a_login_s_talk_is_not() {
+        let said = "Welcome\nfile 12\nparent folder\npath /home/me/a.txt\n";
+        assert_eq!(Stat::parse(said), Some(Stat { kind: Kind::File(12), parent_is_folder: true, path: "/home/me/a.txt".into() }));
+        assert_eq!(Stat::parse("folder\nparent folder\npath /x\n").unwrap().kind, Kind::Folder);
+        assert_eq!(Stat::parse("nothing\nparent none\npath /x/y\n").unwrap().parent_is_folder, false);
+        assert_eq!(Stat::parse("other\nparent folder\npath /dev/null\n").unwrap().kind, Kind::Other);
+        // No kind, or no path that is a full one, is no answer.
+        assert_eq!(Stat::parse("parent folder\npath /x\n"), None);
+        assert_eq!(Stat::parse("folder\npath relative\n"), None);
+        assert_eq!(Stat::parse("file many\npath /x\n"), None);
+    }
+
+    #[test]
+    fn a_name_that_can_be_a_file_here_is_one_name_and_not_a_place() {
+        for name in ["a.txt", "My Photo (1).png", ".env", "ü.txt"] {
+            assert!(is_file_name(name), "{name}");
+        }
+        for not in ["", ".", "..", "a/b", "/etc", "a\nb", "a\u{7}b", &"x".repeat(256)] {
+            assert!(!is_file_name(not), "{not:?}");
+        }
+        assert_eq!(base_of("/home/me/a.txt"), "a.txt");
+        assert_eq!(base_of("/home/me/"), "me");
+    }
+
+    #[test]
+    fn a_path_that_is_typed_is_offered_what_the_folder_holds_folders_first() {
+        let items: Vec<(String, bool)> = [("src", true), ("README.md", false), (".git", true), ("setup.sh", false), ("Spec", true), ("bad/name", false)]
+            .iter()
+            .map(|(name, dir)| (name.to_string(), *dir))
+            .collect();
+        assert_eq!(split_typed("~/code/ap"), ("~/code/", "ap"));
+        assert_eq!(split_typed("plain"), ("", "plain"));
+        assert_eq!(split_typed("/"), ("/", ""));
+        assert_eq!(offered("~/code/", &items, 10), ["~/code/Spec/", "~/code/src/", "~/code/README.md", "~/code/setup.sh"]);
+        assert_eq!(offered("~/code/s", &items, 10), ["~/code/src/", "~/code/setup.sh"]);
+        assert_eq!(offered("~/code/.", &items, 10), ["~/code/.git/"]);
+        assert_eq!(offered("~/code/s", &items, 1), ["~/code/src/"]);
+        assert_eq!(common(&offered("~/code/s", &items, 10)).as_deref(), Some("~/code/s"));
+        assert_eq!(common(&["a/bc/".to_string()]).as_deref(), Some("a/bc/"));
+        assert_eq!(common(&[]), None);
+        assert_eq!(common(&["ab\u{e9}".to_string(), "ab\u{e8}".to_string()]).as_deref(), Some("ab"));
+    }
+
+    #[test]
+    fn the_folder_that_is_typed_is_the_one_that_is_asked_about() {
+        assert_eq!(folder_to_list("", Some("/home/me")).as_deref(), Some("/home/me"));
+        assert_eq!(folder_to_list("~/", Some("/home/me/")).as_deref(), Some("/home/me"));
+        assert_eq!(folder_to_list("~/code/", Some("/home/me")).as_deref(), Some("/home/me/code"));
+        assert_eq!(folder_to_list("code/app/", Some("/home/me")).as_deref(), Some("/home/me/code/app"));
+        assert_eq!(folder_to_list("/etc/", None).as_deref(), Some("/etc"));
+        assert_eq!(folder_to_list("/", None).as_deref(), Some("/"));
+        assert_eq!(folder_to_list("~/code/", None), None);
+        assert_eq!(folder_to_list("", None), None);
+    }
+
+    #[test]
+    fn a_file_is_sent_under_a_name_of_its_own_and_renamed_and_the_folder_gets_it_under_its_own_name() {
+        let world = World::new("send");
+        std::fs::write(world.here("report.txt"), b"hello there").unwrap();
+        let over = world.over();
+        let plan = prepare_send(&over, "me@devbox", &world.here("report.txt"), "~/inbox").unwrap();
+        assert_eq!(plan.to, world.there("inbox/report.txt").to_string_lossy());
+        assert!(plan.confirm.is_empty());
+        let mut told = Vec::new();
+        send(&over, "me@devbox", &plan, &NOT, &mut |sent| told.push(sent)).unwrap();
+        assert_eq!(std::fs::read(world.there("inbox/report.txt")).unwrap(), b"hello there");
+        assert_eq!(world.left(), ["here:report.txt", "there:inbox/report.txt"], "nothing else is left, a half-made file least");
+        // A name that is typed is the name it gets.
+        let plan = prepare_send(&over, "me@devbox", &world.here("report.txt"), "~/inbox/renamed.txt").unwrap();
+        send(&over, "me@devbox", &plan, &NOT, &mut |_| {}).unwrap();
+        assert_eq!(std::fs::read(world.there("inbox/renamed.txt")).unwrap(), b"hello there");
+    }
+
+    #[test]
+    fn a_file_that_is_there_is_not_written_over_without_a_yes_and_a_folder_is_not_made() {
+        let world = World::new("careful");
+        std::fs::write(world.here("a.txt"), b"new").unwrap();
+        std::fs::write(world.there("inbox/a.txt"), b"old").unwrap();
+        let over = world.over();
+        let plan = prepare_send(&over, "me@devbox", &world.here("a.txt"), "~/inbox/").unwrap();
+        assert_eq!(plan.confirm, [Confirm::Overwrite(world.there("inbox/a.txt").to_string_lossy().into_owned())]);
+        assert!(plan.confirm[0].words().contains("Replace it?"));
+        // Nothing is done by preparing it.
+        assert_eq!(std::fs::read(world.there("inbox/a.txt")).unwrap(), b"old");
+        // With the yes it is written over, as one rename.
+        send(&over, "me@devbox", &plan, &NOT, &mut |_| {}).unwrap();
+        assert_eq!(std::fs::read(world.there("inbox/a.txt")).unwrap(), b"new");
+        // A folder that is not there is not made, for a folder that is named and for a path that goes into one.
+        for typed in ["~/nope/", "~/nope/a.txt"] {
+            let error = prepare_send(&over, "me@devbox", &world.here("a.txt"), typed).unwrap_err();
+            assert!(error.contains("not there") && error.contains("does not make folders"), "{typed}: {error}");
+        }
+        assert!(!world.there("nope").exists());
+        // What is not a file is not sent, and a name that is a folder there is not written over.
+        assert!(prepare_send(&over, "me@devbox", &world.root.join("here"), "~/inbox").unwrap_err().contains("not a file"));
+        std::fs::create_dir(world.there("inbox/a.txt.d")).unwrap();
+        std::fs::write(world.here("a.txt.d"), b"x").unwrap();
+        assert!(prepare_send(&over, "me@devbox", &world.here("a.txt.d"), "~/inbox").unwrap_err().contains("is a folder there"));
+        assert!(prepare_send(&over, "me@devbox", &world.here("a.txt"), "").is_err());
+    }
+
+    #[test]
+    fn a_file_is_fetched_into_a_name_of_its_own_and_renamed_and_what_is_there_is_asked_about() {
+        let world = World::new("fetch");
+        let body: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
+        std::fs::write(world.there("inbox/data.bin"), &body).unwrap();
+        let over = world.over();
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/data.bin", &world.root.join("here")).unwrap();
+        assert_eq!((plan.size, plan.to.as_str()), (300_000, world.here("data.bin").to_str().unwrap()));
+        assert!(plan.confirm.is_empty());
+        let mut told = Vec::new();
+        fetch(&over, "me@devbox", &plan, &NOT, &mut |got| told.push(got)).unwrap();
+        assert_eq!(std::fs::read(world.here("data.bin")).unwrap(), body);
+        assert!(told.windows(2).all(|pair| pair[0] < pair[1]) && told.last().is_some_and(|last| *last <= 300_000), "{told:?}");
+        assert_eq!(world.left(), ["here:data.bin", "there:inbox/data.bin"]);
+        // Fetched again, it is there, and asks.
+        let again = prepare_fetch(&over, "me@devbox", "~/inbox/data.bin", &world.root.join("here")).unwrap();
+        assert_eq!(again.confirm, [Confirm::Overwrite(world.here("data.bin").to_string_lossy().into_owned())]);
+        // A folder, a file that is not there and a folder here that is not there are told, and nothing is made.
+        assert!(prepare_fetch(&over, "me@devbox", "~/inbox", &world.root.join("here")).unwrap_err().contains("is a folder"));
+        assert!(prepare_fetch(&over, "me@devbox", "~/inbox/none", &world.root.join("here")).unwrap_err().contains("no file"));
+        let error = prepare_fetch(&over, "me@devbox", "~/inbox/data.bin", &world.root.join("nowhere")).unwrap_err();
+        assert!(error.contains("does not make folders"), "{error}");
+        assert!(!world.root.join("nowhere").exists());
+    }
+
+    #[test]
+    fn a_file_over_two_hundred_megabytes_asks_and_a_smaller_one_does_not() {
+        let world = World::new("big");
+        let over = world.over();
+        // A sparse file: its size is what counts, and it costs no disk.
+        let big = world.there("inbox/big.bin");
+        let file = File::create(&big).unwrap();
+        file.set_len(BIG + 1).unwrap();
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/big.bin", &world.root.join("here")).unwrap();
+        assert_eq!(plan.confirm, [Confirm::Big(BIG + 1)]);
+        assert!(plan.confirm[0].words().contains("MB"), "{}", plan.confirm[0].words());
+        file.set_len(BIG).unwrap();
+        assert!(prepare_fetch(&over, "me@devbox", "~/inbox/big.bin", &world.root.join("here")).unwrap().confirm.is_empty());
+        // And the other way.
+        let local = world.here("big.bin");
+        File::create(&local).unwrap().set_len(BIG + 1).unwrap();
+        let plan = prepare_send(&over, "me@devbox", &local, "~/inbox/new.bin").unwrap();
+        assert_eq!(plan.confirm, [Confirm::Big(BIG + 1)]);
+        assert_eq!(megabytes(5 << 20), "5.0 MB");
+        assert_eq!(megabytes(250 << 20), "250 MB");
+    }
+
+    #[test]
+    fn a_cancel_leaves_nothing_behind_either_way() {
+        let world = World::new("cancel");
+        let over = world.over();
+        let body = vec![7_u8; 6 << 20];
+        std::fs::write(world.here("big.bin"), &body).unwrap();
+        std::fs::write(world.there("inbox/down.bin"), &body).unwrap();
+        // Sending: the cancel is set after the first bytes have gone.
+        let plan = prepare_send(&over, "me@devbox", &world.here("big.bin"), "~/inbox/up.bin").unwrap();
+        let cancel = AtomicBool::new(false);
+        let outcome = send(&over, "me@devbox", &plan, &cancel, &mut |sent| {
+            if sent > 0 {
+                cancel.store(true, Ordering::SeqCst);
+            }
+        });
+        assert_eq!(outcome, Err(Failure::Cancelled));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!world.there("inbox/up.bin").exists());
+        assert_eq!(world.left(), ["here:big.bin", "there:inbox/down.bin"], "no half of it is left there");
+        // Fetching.
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/down.bin", &world.root.join("here")).unwrap();
+        let cancel = AtomicBool::new(false);
+        let outcome = fetch(&over, "me@devbox", &plan, &cancel, &mut |got| {
+            if got > 0 {
+                cancel.store(true, Ordering::SeqCst);
+            }
+        });
+        assert_eq!(outcome, Err(Failure::Cancelled));
+        assert_eq!(world.left(), ["here:big.bin", "there:inbox/down.bin"], "no half of it is left here");
+        assert!(Failure::Cancelled.words().contains("Nothing was left"));
+    }
+
+    #[test]
+    fn a_file_that_changed_size_on_the_way_is_not_put_in_place() {
+        let world = World::new("short");
+        std::fs::write(world.there("inbox/grow.txt"), b"1234567890").unwrap();
+        let over = world.over();
+        let mut plan = prepare_fetch(&over, "me@devbox", "~/inbox/grow.txt", &world.root.join("here")).unwrap();
+        // It was said to be 4 bytes long, and 10 came.
+        plan.size = 4;
+        let outcome = fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {});
+        assert!(matches!(&outcome, Err(Failure::Said(said)) if said.contains("10 bytes came and 4 were expected")), "{outcome:?}");
+        assert_eq!(world.left(), ["there:inbox/grow.txt"]);
+        // Sent as larger than it is: the far end counts, and refuses.
+        std::fs::write(world.here("s.txt"), b"abc").unwrap();
+        let plan = prepare_send(&over, "me@devbox", &world.here("s.txt"), "~/inbox/s.txt").unwrap();
+        let script = receive_script(&plan.to, 99);
+        let done = over.put(&script, &mut &b"abc"[..]).unwrap();
+        assert_eq!(done.code, SHORT);
+        assert!(!world.there("inbox/s.txt").exists());
+        assert_eq!(world.left(), ["here:s.txt", "there:inbox/grow.txt"]);
+    }
+
+    /// Answers in place of the far end, and says what it was asked.
+    struct Asked(RefCell<Vec<String>>);
+
+    impl Ssh for Asked {
+        fn run(&self, script: &str) -> Result<Executed, String> {
+            self.0.borrow_mut().push(script.to_string());
+            Ok(Executed { code: 0, stdout: "nothing\nparent folder\npath /home/me/new.txt\n".into(), stderr: String::new() })
+        }
+
+        fn put(&self, script: &str, _: &mut dyn Read) -> Result<Executed, String> {
+            self.0.borrow_mut().push(script.to_string());
+            Ok(Executed { code: 0, stdout: String::new(), stderr: String::new() })
+        }
+
+        fn get(&self, script: &str, _: &mut dyn Write) -> Result<Executed, String> {
+            self.0.borrow_mut().push(script.to_string());
+            Ok(Executed { code: 0, stdout: String::new(), stderr: String::new() })
+        }
+    }
+
+    #[test]
+    fn what_is_typed_is_one_word_of_the_script_there_whatever_is_in_it() {
+        let world = World::new("quote");
+        std::fs::write(world.here("a.txt"), b"x").unwrap();
+        let asked = Asked(RefCell::new(Vec::new()));
+        let nasty = "~/it's $(rm -rf /); `id` \"x\".txt";
+        prepare_send(&asked, "me@devbox", &world.here("a.txt"), nasty).unwrap();
+        let said = asked.0.borrow()[0].clone();
+        assert!(said.starts_with("p='~/it'\\''s $(rm -rf /); `id` \"x\".txt'"), "{said}");
+        // And the scripts that move it have the same.
+        let script = receive_script(nasty, 3);
+        assert!(script.contains("p='~/it'\\''s $(rm -rf /); `id` \"x\".txt'"), "{script}");
+        assert!(read_script(nasty).contains("p='~/it'\\''s $(rm -rf /); `id` \"x\".txt'"));
+        // The file is written beside its place, under a name of its own, counted, and only then renamed.
+        let at = |needle: &str| script.find(needle).unwrap_or_else(|| panic!("{needle} is not in {script}"));
+        assert!(at("cat > \"$tmp\"") < at("wc -c") && at("wc -c") < at("mv -f \"$tmp\" \"$p\""));
+        assert!(script.contains("trap 'rm -f \"$tmp\"' EXIT"));
+    }
+
+    #[test]
+    fn files_dropped_on_a_tab_are_sent_into_its_folder_and_a_drop_is_not_a_yes() {
+        let world = World::new("dropped");
+        std::fs::write(world.here("new.txt"), b"fresh").unwrap();
+        std::fs::write(world.here("old.txt"), b"fresh").unwrap();
+        std::fs::write(world.there("inbox/old.txt"), b"kept").unwrap();
+        let folder = world.there("inbox").to_string_lossy().into_owned();
+        let said = upload_dropped(
+            &world.over(),
+            "me@devbox",
+            &[world.here("new.txt"), world.here("old.txt"), world.here("missing.txt")],
+            &folder,
+            &NOT,
+        );
+        assert_eq!(std::fs::read(world.there("inbox/new.txt")).unwrap(), b"fresh");
+        assert_eq!(std::fs::read(world.there("inbox/old.txt")).unwrap(), b"kept", "what is there is not written over");
+        assert!(said.starts_with("Sent new.txt to me@devbox:"), "{said}");
+        assert!(said.contains("old.txt was not sent. ") && said.contains("is there already. Replace it?"), "{said}");
+        assert!(said.contains("missing.txt: cannot read "), "{said}");
+        // A folder that is not there is not made.
+        let said = upload_dropped(&world.over(), "me@devbox", &[world.here("new.txt")], &world.there("nowhere").to_string_lossy(), &NOT);
+        assert!(said.contains("is not there on me@devbox") && !world.there("nowhere").exists(), "{said}");
+    }
+}
