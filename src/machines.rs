@@ -269,6 +269,11 @@ impl SshHost {
 /// that is a mistake, is not followed for ever.
 const MOST_DEPTH: u32 = 8;
 const MOST_HOSTS: usize = 400;
+/// What one call of `ssh_hosts` may spend on `Include`: each `Include` argument and each file that one names counts one. A
+/// config whose files include one another (a folder of them, each with `Include conf.d/*`) is otherwise read as a tree, each
+/// file as many times as there are levels (`MOST_DEPTH` of them: the number of files to the eighth power); a few hundred is
+/// more than any real config has, and what is past it is left unread.
+const MOST_READS: usize = 300;
 
 /// The words of a line of an ssh config. They are split at spaces and tabs; a word in double quotes is one (with `\"` and
 /// `\\` in it); a `#` that begins a word ends the line; and the keyword may be joined to its first argument by `=`, with
@@ -409,36 +414,101 @@ pub fn parse_known_hosts(text: &str) -> Vec<String> {
     names
 }
 
-/// Whether `name` fits `pattern`, where `*` is any run, `?` any one character and `[abc]`, `[a-c]` or `[!a]` one of a set.
-fn wild(pattern: &[char], name: &[char]) -> bool {
-    match pattern.split_first() {
-        None => name.is_empty(),
-        Some(('*', rest)) => (0..=name.len()).any(|skip| wild(rest, &name[skip..])),
-        Some(('?', rest)) => !name.is_empty() && wild(rest, &name[1..]),
-        Some(('[', rest)) => {
-            let Some(close) = rest.iter().skip(1).position(|c| *c == ']').map(|at| at + 1) else {
-                return name.first() == Some(&'[') && wild(rest, &name[1..]);
-            };
-            let Some(&c) = name.first() else { return false };
-            let (negated, set) = match rest[..close].split_first() {
-                Some(('!' | '^', set)) => (true, set),
-                _ => (false, &rest[..close]),
-            };
-            let mut hit = false;
-            let mut at = 0;
-            while at < set.len() {
-                if at + 2 < set.len() && set[at + 1] == '-' {
-                    hit |= (set[at]..=set[at + 2]).contains(&c);
-                    at += 3;
-                } else {
-                    hit |= set[at] == c;
-                    at += 1;
+/// One thing that a glob asks of a name.
+#[derive(Debug, PartialEq, Eq)]
+enum Glob {
+    /// `*`: any run of characters, none too.
+    Run,
+    /// `?`: any one character.
+    One,
+    /// A character that is itself.
+    Is(char),
+    /// `[abc]`, `[a-c]`, `[!a]` or `[^a]`: the set as it is written, without the brackets and the `!` or `^`.
+    Set { negated: bool, set: Vec<char> },
+}
+
+impl Glob {
+    /// Whether one character of the name is what this asks for (not for `Run`, which is the matcher's to handle).
+    fn takes(&self, c: char) -> bool {
+        match self {
+            Glob::Run | Glob::One => true,
+            Glob::Is(is) => *is == c,
+            Glob::Set { negated, set } => {
+                let mut hit = false;
+                let mut at = 0;
+                while at < set.len() {
+                    if at + 2 < set.len() && set[at + 1] == '-' {
+                        hit |= (set[at]..=set[at + 2]).contains(&c);
+                        at += 3;
+                    } else {
+                        hit |= set[at] == c;
+                        at += 1;
+                    }
                 }
+                hit != *negated
             }
-            hit != negated && wild(&rest[close + 1..], &name[1..])
         }
-        Some((c, rest)) => name.first() == Some(c) && wild(rest, &name[1..]),
     }
+}
+
+/// A pattern as what it asks, in order. A `[` that has no `]` after it is itself.
+fn globs_of(pattern: &[char]) -> Vec<Glob> {
+    let mut globs = Vec::new();
+    let mut at = 0;
+    while at < pattern.len() {
+        match pattern[at] {
+            '*' => globs.push(Glob::Run),
+            '?' => globs.push(Glob::One),
+            '[' => {
+                let rest = &pattern[at + 1..];
+                let Some(close) = rest.iter().skip(1).position(|c| *c == ']').map(|found| found + 1) else {
+                    globs.push(Glob::Is('['));
+                    at += 1;
+                    continue;
+                };
+                let (negated, set) = match rest[..close].split_first() {
+                    Some(('!' | '^', set)) => (true, set),
+                    _ => (false, &rest[..close]),
+                };
+                globs.push(Glob::Set { negated, set: set.to_vec() });
+                at += close + 1;
+            }
+            c => globs.push(Glob::Is(c)),
+        }
+        at += 1;
+    }
+    globs
+}
+
+/// Whether `name` fits `pattern`, where `*` is any run, `?` any one character and `[abc]`, `[a-c]` or `[!a]` one of a set.
+/// A mismatch goes back to the last `*` only, and lets it take one character more: the work is the length of the pattern times
+/// that of the name. (Going back to every `*` makes it the name's length to the power of the number of stars: a pattern from a
+/// config with six of them against a name of two hundred letters would not end.)
+fn wild(pattern: &[char], name: &[char]) -> bool {
+    let globs = globs_of(pattern);
+    let (mut at, mut on) = (0, 0);
+    // Where the last `*` was: the glob after it, and the place in the name that it has taken the name up to.
+    let mut last_run: Option<(usize, usize)> = None;
+    while on < name.len() {
+        match globs.get(at) {
+            Some(Glob::Run) => {
+                last_run = Some((at + 1, on));
+                at += 1;
+            }
+            Some(glob) if glob.takes(name[on]) => {
+                at += 1;
+                on += 1;
+            }
+            _ => match last_run {
+                Some((after, from)) => {
+                    last_run = Some((after, from + 1));
+                    (at, on) = (after, from + 1);
+                }
+                None => return false,
+            },
+        }
+    }
+    globs[at..].iter().all(|glob| *glob == Glob::Run)
 }
 
 /// The files that an `Include` argument names: `~` is the home, a path that is not absolute is from `base` (the folder
@@ -496,17 +566,35 @@ pub fn ssh_hosts() -> Vec<SshHost> {
         (Some(_), None) => None,
         (None, None) => home.as_ref().map(|home| home.join(".ssh").join("known_hosts")),
     };
-    let base = config.as_ref().and_then(|path| path.parent().map(std::path::Path::to_path_buf)).unwrap_or_default();
+    hosts_from(config.as_deref(), known.as_deref(), home.as_deref(), &text_of_file)
+}
+
+/// `ssh_hosts` for the files it is given and the way it reads them, which a test counts. At most `MOST_READS` of `Include`s
+/// and the files they name are spent in one call: the rest of a config that is a mesh of them is not read.
+fn hosts_from(
+    config: Option<&std::path::Path>,
+    known: Option<&std::path::Path>,
+    home: Option<&std::path::Path>,
+    read: &dyn Fn(&std::path::Path) -> Option<String>,
+) -> Vec<SshHost> {
+    let base = config.and_then(|path| path.parent().map(std::path::Path::to_path_buf)).unwrap_or_default();
+    let spent = std::cell::Cell::new(0_usize);
+    let within = || {
+        spent.set(spent.get() + 1);
+        spent.get() <= MOST_READS
+    };
     let mut hosts = config
-        .as_deref()
-        .and_then(text_of_file)
+        .and_then(read)
         .map(|text| {
             parse_ssh_config(&text, &|arg| {
-                include_paths(arg, &base, home.as_deref()).iter().filter_map(|path| text_of_file(path)).collect()
+                if !within() {
+                    return Vec::new();
+                }
+                include_paths(arg, &base, home).iter().filter_map(|path| if within() { read(path) } else { None }).collect()
             })
         })
         .unwrap_or_default();
-    if let Some(text) = known.as_deref().and_then(text_of_file) {
+    if let Some(text) = known.and_then(read) {
         for name in parse_known_hosts(&text).into_iter().take(40) {
             // The config knows it, by this name or by where it goes.
             if hosts.iter().any(|host| host.name == name || host.host_name.as_deref() == Some(name.as_str())) {
@@ -887,6 +975,105 @@ devbox.example.com ssh-rsa AAAA
         assert!(hit("*.conf", "work.conf") && hit("*", "") && hit("a?c", "abc") && hit("[a-c]x", "bx"));
         assert!(!hit("*.conf", "work.confx") && !hit("a?c", "ac") && !hit("[!a-c]x", "bx") && hit("[!a-c]x", "dx"));
         assert!(hit("[abc]", "c") && !hit("[abc]", "d") && hit("a[", "a[") && hit("*a*b*", "xxaxxbxx"));
+    }
+
+    /// The matcher that was here before: it tries every `*` every way.
+    fn slow_wild(pattern: &[char], name: &[char]) -> bool {
+        match pattern.split_first() {
+            None => name.is_empty(),
+            Some(('*', rest)) => (0..=name.len()).any(|skip| slow_wild(rest, &name[skip..])),
+            Some(('?', rest)) => !name.is_empty() && slow_wild(rest, &name[1..]),
+            Some(('[', rest)) => {
+                let Some(close) = rest.iter().skip(1).position(|c| *c == ']').map(|at| at + 1) else {
+                    return name.first() == Some(&'[') && slow_wild(rest, &name[1..]);
+                };
+                let Some(&c) = name.first() else { return false };
+                let (negated, set) = match rest[..close].split_first() {
+                    Some(('!' | '^', set)) => (true, set),
+                    _ => (false, &rest[..close]),
+                };
+                let mut hit = false;
+                let mut at = 0;
+                while at < set.len() {
+                    if at + 2 < set.len() && set[at + 1] == '-' {
+                        hit |= (set[at]..=set[at + 2]).contains(&c);
+                        at += 3;
+                    } else {
+                        hit |= set[at] == c;
+                        at += 1;
+                    }
+                }
+                hit != negated && slow_wild(&rest[close + 1..], &name[1..])
+            }
+            Some((c, rest)) => name.first() == Some(c) && slow_wild(rest, &name[1..]),
+        }
+    }
+
+    #[test]
+    fn a_glob_with_many_stars_costs_the_pattern_times_the_name_and_not_a_power_of_it() {
+        let chars = |text: &str| text.chars().collect::<Vec<_>>();
+        // The same answers as the matcher that tried every star every way, on patterns and names drawn at random from a few
+        // characters that all mean something (a star, a mark, a set, a range, a `!`, a `^`, a dash).
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut draw = |most: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % most as u64) as usize
+        };
+        let (in_patterns, in_names) = (chars("ab*?[]!^-"), chars("ab[]!^-"));
+        for _ in 0..40_000 {
+            let pattern: Vec<char> = (0..draw(8)).map(|_| in_patterns[draw(in_patterns.len())]).collect();
+            let name: Vec<char> = (0..draw(8)).map(|_| in_names[draw(in_names.len())]).collect();
+            assert_eq!(wild(&pattern, &name), slow_wild(&pattern, &name), "{pattern:?} against {name:?}");
+        }
+        // Six stars against two hundred letters that do not fit: going back to every star tries about 200^6 / 720 ways.
+        let name = chars(&"a".repeat(200));
+        let began = std::time::Instant::now();
+        assert!(!wild(&chars("*a*a*a*a*a*a*b"), &name));
+        assert!(!wild(&chars("*a*a*a*a*a*a*b*"), &name));
+        assert!(wild(&chars("*a*a*a*a*a*a*"), &name));
+        assert!(wild(&chars("*a*a*a*a*a*a*a?"), &name));
+        let took = began.elapsed();
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        // For the record: five stars and sixty letters, which the old matcher could still do.
+        let (pattern, small) = (chars("*a*a*a*a*b"), chars(&"a".repeat(60)));
+        let began = std::time::Instant::now();
+        let old = slow_wild(&pattern, &small);
+        let old_took = began.elapsed();
+        let began = std::time::Instant::now();
+        assert_eq!(wild(&pattern, &small), old);
+        eprintln!("glob, five stars and sixty letters: old {old_took:?}, new {:?}; six stars and 200 letters, new {took:?}", began.elapsed());
+    }
+
+    #[test]
+    fn a_config_whose_files_include_each_other_is_read_a_bounded_number_of_times() {
+        let root = std::env::temp_dir().join(format!("cursio-sshmesh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let ssh = root.join(".ssh");
+        std::fs::create_dir_all(ssh.join("conf.d")).unwrap();
+        // Four files that each include all four (and themselves), and a config that includes them.
+        for n in 0..4 {
+            std::fs::write(ssh.join(format!("conf.d/m{n}.conf")), format!("Include conf.d/m*.conf\nHost mesh{n}\n")).unwrap();
+        }
+        std::fs::write(ssh.join("config"), "Include conf.d/m*.conf\nHost mine\n").unwrap();
+        let reads = std::cell::Cell::new(0_usize);
+        let read = |path: &std::path::Path| {
+            reads.set(reads.get() + 1);
+            text_of_file(path)
+        };
+        let began = std::time::Instant::now();
+        let hosts = hosts_from(Some(&ssh.join("config")), None, Some(&root), &read);
+        let took = began.elapsed();
+        eprintln!("a mesh of four files: {} reads, {took:?}", reads.get());
+        assert!(reads.get() <= MOST_READS + 1, "{} files were read: the work is not bounded", reads.get());
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+        // What the files that were read say is there.
+        let found = names(&hosts);
+        for name in ["mine", "mesh0", "mesh1", "mesh2", "mesh3"] {
+            assert!(found.contains(&name), "{found:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
