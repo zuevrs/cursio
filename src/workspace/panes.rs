@@ -36,6 +36,18 @@ impl Workspace {
         }));
         // The chips in the bar change when the machines do.
         subscriptions.push(cx.observe(&machines, |_, _, cx| cx.notify()));
+        // Escape lets go of a pane that is being carried (the drag ends, nothing moves), and is not typed into the pane under it.
+        let carrier = cx.entity().downgrade();
+        subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
+            if event.keystroke.key != "escape" {
+                return;
+            }
+            let carried = carrier.update(cx, |this, cx| this.carrying.take().inspect(|_| cx.notify()).is_some()).unwrap_or(false);
+            if carried {
+                cx.stop_active_drag(window);
+                cx.stop_propagation();
+            }
+        }));
 
         let candidates = agents::candidates(&config);
         let binaries: Vec<&str> = candidates.iter().flat_map(Agent::programs).collect();
@@ -135,6 +147,7 @@ impl Workspace {
             runs: schedules::Runs::default(),
             remote_history: None,
             browser: browser_view::Browser::new(cx),
+            carrying: None,
             _subscriptions: subscriptions,
         };
         workspace.restore(&state, window, cx);
@@ -161,6 +174,8 @@ impl Workspace {
         for tab in saved {
             // What the user marked the panes with goes to the panes they are now.
             let mut marked: Vec<(PaneId, Mark)> = Vec::new();
+            // Which pane each saved one became: a new server has new panes for them.
+            let mut mapped: Vec<(u32, PaneId)> = Vec::new();
             let mut resolve = |pane: u32, cwd: Option<&str>| -> Option<PaneId> {
                 let made = if same_server {
                     // The program carries on where it was: attach to it. One
@@ -182,6 +197,7 @@ impl Workspace {
                 if let Some(mark) = tab.marks.get(&pane).map(|text| Mark::parse(text)).filter(|mark| !mark.is_empty()) {
                     marked.push((made, mark));
                 }
+                mapped.push((pane, made));
                 Some(made)
             };
             let Some(root) = Node::from_state(&tab.root, &mut resolve) else {
@@ -198,6 +214,10 @@ impl Workspace {
             } else {
                 root.leaves()[0]
             };
+            // The pane that filled the tab fills it again, as the pane it is now; the keyboard is in it, as it was.
+            let zoomed = tab.zoomed.and_then(|saved| mapped.iter().find(|(old, _)| *old == saved).map(|(_, now)| *now));
+            let zoomed = layout::keep_zoom(zoomed, &root);
+            let focused = zoomed.unwrap_or(focused);
             let id = self.next_tab;
             self.next_tab += 1;
             self.tabs.push(Tab {
@@ -208,6 +228,7 @@ impl Workspace {
                 name: tab.name.as_deref().and_then(tabs::clean_name),
                 kept_with: tab.kept_with.as_ref().map(PathBuf::from),
                 pinned: tab.pinned,
+                zoomed,
             });
         }
         // The pinned tabs stand first. A layout written by hand, or by a version that had none, may not have them so.
@@ -241,6 +262,7 @@ impl Workspace {
                 name: info.name.clone(),
                 kept_with: None,
                 pinned: false,
+                zoomed: None,
             });
         }
 
@@ -448,6 +470,7 @@ impl Workspace {
                 name: None,
                 kept_with: None,
                 pinned: false,
+                zoomed: None,
             },
         );
         self.active = at;
@@ -609,6 +632,10 @@ impl Workspace {
         if let Some(tab) = self.tabs.get_mut(self.active)
             && tab.root.contains(id) {
                 tab.focused = id;
+                // A pane that is asked for (from the rail, a disc, a bell) is shown: the zoom on another one is let go of.
+                if tab.zoomed.is_some_and(|zoomed| zoomed != id) {
+                    tab.zoomed = None;
+                }
             }
         self.focus_current(window, cx);
         self.touch(cx);

@@ -187,6 +187,12 @@ pub enum Command {
     RunSchedule,
     /// The rail's card of the runs of the schedules that the person has not seen.
     ShowScheduleRuns,
+    /// The pane that has the keyboard made as large as its tab (shown when the tab has more than one pane and none is zoomed).
+    ZoomPane,
+    /// The zoomed pane put back among its tab's other panes (shown only while a pane is zoomed).
+    UnzoomPane,
+    /// The pane that has the keyboard taken out of its tab into a tab of its own (shown when the tab has more than one pane).
+    BreakPaneOut,
 }
 
 impl Command {
@@ -273,6 +279,9 @@ impl Command {
         Command::Browser,
         Command::RunSchedule,
         Command::ShowScheduleRuns,
+        Command::ZoomPane,
+        Command::UnzoomPane,
+        Command::BreakPaneOut,
     ];
 
     pub fn title(self) -> &'static str {
@@ -359,6 +368,9 @@ impl Command {
             Command::Browser => "Show the Browser",
             Command::RunSchedule => "Run a Schedule...",
             Command::ShowScheduleRuns => "Show Schedule Runs",
+            Command::ZoomPane => "Zoom Pane",
+            Command::UnzoomPane => "Unzoom Pane",
+            Command::BreakPaneOut => "Break Pane Out to a Tab",
         }
     }
 
@@ -446,7 +458,9 @@ impl Command {
             | Command::Browser
             | Command::RunSchedule
             | Command::ShowScheduleRuns
+            | Command::BreakPaneOut
             | Command::PointAtScreen => return None,
+            Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
             Command::ZoomInterfaceIn => "⌥⌘+",
@@ -567,6 +581,9 @@ impl Command {
             Command::Browser => "browser web page chrome chromium screencast live agent drives driving panel right website url address tab click type see",
             Command::RunSchedule => "schedule scheduled job timer cron every daily now start trigger automation run by hand",
             Command::ShowScheduleRuns => "schedule scheduled runs inbox history done failed needs you rail card unread results automation",
+            Command::ZoomPane => "zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand",
+            Command::UnzoomPane => "unzoom restore minimize minimise shrink back pane split layout zoomed",
+            Command::BreakPaneOut => "break move pane out tab own separate detach new tab split off",
         }
     }
 }
@@ -3008,9 +3025,12 @@ mod tests {
     fn the_command_history_is_a_command_with_a_key() {
         assert!(Command::ALL.contains(&Command::History));
         assert_eq!(Command::History.shortcut(), Some("⌘R"));
-        // Pin Tab and Unpin Tab are one key that toggles: the palette shows one of them at a time.
-        let mut keys: Vec<&str> =
-            Command::ALL.iter().filter(|command| **command != Command::UnpinTab).filter_map(|command| command.shortcut()).collect();
+        // Pin Tab and Unpin Tab, Zoom Pane and Unzoom Pane are one key that toggles: the palette shows one of them at a time.
+        let mut keys: Vec<&str> = Command::ALL
+            .iter()
+            .filter(|command| !matches!(command, Command::UnpinTab | Command::UnzoomPane))
+            .filter_map(|command| command.shortcut())
+            .collect();
         let count = keys.len();
         keys.sort_unstable();
         keys.dedup();

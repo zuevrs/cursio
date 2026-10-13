@@ -57,6 +57,8 @@ impl Workspace {
         let suggestion = self.suggestion(id).filter(|_| exited.is_none() && !lost);
         let group = SharedString::from(format!("pane-{id}"));
         let multiple = self.layout.panes.len() > 1;
+        // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
+        let zoom = self.zoom_state(id);
         let banner = self.link_banner(id, cx);
         let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
 
@@ -67,6 +69,16 @@ impl Workspace {
             .gap(px(2.0))
             .opacity(0.0)
             .group_hover(group.clone(), |style| style.opacity(1.0))
+            .when_some(zoom, |this, zoomed| this.child(self.zoom_button(id, zoomed, cx)))
+            .child(probe::named(
+                controls::icon_button(("pane-move", id), assets::MOVE_OUT, theme)
+                    .tooltip(widgets::tip("Move to another tab", None, None, theme))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_move_menu(id, event.position(), window, cx);
+                    })),
+                move || format!("pane-move-{id}"),
+            ))
             .child(probe::named(
                 controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                     .tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme))
@@ -96,6 +108,7 @@ impl Workspace {
                 )),
             );
 
+        let drag_label = SharedString::from(heading.clone());
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -110,33 +123,59 @@ impl Workspace {
                     this.focus_pane(id, window, cx);
                 }),
             )
-            .child(
+            // What the pane is called, and its dot, are what it is picked up by: carried to another tab, or against another pane.
+            .child(probe::named(
                 div()
-                    .size(px(7.0))
-                    .flex_none()
-                    .rounded_full()
-                    .bg(if exited.is_some() || lost {
-                        theme.danger
-                    } else if let Some((_, color)) = said {
-                        color
-                    } else if focused && multiple {
-                        theme.accent
-                    } else {
-                        theme.text_faint
-                    }),
-            )
-            .child(
-                div()
+                    .id(("pane-drag", id))
                     .min_w_0()
-                    .max_w(px(320.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(if focused { theme.text } else { theme.text_dim })
-                    .child(SharedString::from(heading)),
-            )
+                    .max_w(px(340.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .cursor_grab()
+                    .on_drag(DraggedPane { id, label: drag_label }, {
+                        let this = cx.entity().downgrade();
+                        move |carried, _, _, cx| {
+                            let id = carried.id;
+                            this.update(cx, |this, cx| {
+                                this.carrying = Some(id);
+                                cx.notify();
+                            })
+                            .ok();
+                            cx.new(|_| TabGhost::new(carried.label.clone(), theme))
+                        }
+                    })
+                    .child(
+                        div()
+                            .size(px(7.0))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(if exited.is_some() || lost {
+                                theme.danger
+                            } else if let Some((_, color)) = said {
+                                color
+                            } else if focused && multiple {
+                                theme.accent
+                            } else {
+                                theme.text_faint
+                            }),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(320.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(13.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(if focused { theme.text } else { theme.text_dim })
+                            .child(SharedString::from(heading)),
+                    ),
+                move || format!("pane-drag-{id}"),
+            ))
+            // Said quietly, and a click puts the panes back.
+            .when(zoom == Some(true), |this| this.child(self.zoomed_chip(id, cx)))
             // A conversation that the agent tells is shown in its own way; its screen is the other choice. An agent
             // that has both forms (Claude Code, Codex, omp) is in either at any time: the other one is put in the
             // place of this one, and goes on from the session.
@@ -387,6 +426,8 @@ impl Workspace {
                     })
                     .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner)),
             )
+            // While a pane is carried: where it would go if it were dropped against an edge of this one.
+            .children(self.drop_zones(id, rect, cx))
     }
 
     /// The veil and the banner over a pane of a computer that the window lost the connection to: never a screen that

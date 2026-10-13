@@ -4,23 +4,44 @@ impl Workspace {
     /// Opens the menu of a pane where the right button was pressed in it. The
     /// keyboard goes to it, to be given back when it is closed.
     pub(super) fn open_pane_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu_of_pane(id, at, false, window, cx);
+    }
+
+    /// The button of a pane that moves it opens the menu of what is done to the pane itself (zoom, the moves) and no more.
+    pub(super) fn open_move_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu_of_pane(id, at, true, window, cx);
+    }
+
+    fn open_menu_of_pane(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, own_only: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
         let selected = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
         let (ask, _) = self.who(cx);
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let items = Self::pane_menu_items(selected, &ask);
-        // A line sets the ask, and the rest of the screen, apart.
+        // What is done to the screen, then what is done to the pane itself: zoomed, moved to a tab, taken out to one.
+        let items: Vec<(String, String, &'static str, PaneDo, bool)> = Self::pane_menu_items(selected, &ask)
+            .into_iter()
+            .filter(|_| !own_only)
+            .map(|(label, key, shortcut, what, enabled)| (label, key.to_string(), shortcut, what, enabled))
+            .chain(self.move_rows(id, cx))
+            .collect();
+        // A line sets the ask, and the rest of the screen, apart; and the first of the pane's own.
         let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::AskWhich | PaneDo::SelectAll);
+        let own = |what: PaneDo| matches!(what, PaneDo::Zoom | PaneDo::MoveTo(_) | PaneDo::BreakOut);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(268.0));
+            let (mut began, mut own_begun) = (false, false);
             for (label, key, shortcut, what, enabled) in items {
-                if apart(what) {
+                let new_group = (apart(what) || (own(what) && !own_begun)) && began;
+                (began, own_begun) = (true, own_begun || own(what));
+                if new_group {
                     menu = menu.separator();
                 }
                 let this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { keys: Some(shortcut.into()), ..Default::default() };
+                        let keys = (!shortcut.is_empty()).then(|| shortcut.into());
+                        let look = controls::MenuLook { keys, ..Default::default() };
+                        let key = key.clone();
                         probe::named(controls::menu_line(label.clone(), look, enabled, theme), move || format!("pane-menu-{key}"))
                     })
                     .disabled(!enabled)
@@ -35,7 +56,7 @@ impl Workspace {
         let focus = popup.focus_handle(cx);
         window.focus(&focus, cx);
         self.pane_menu_focus = Some(focus);
-        self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask, popup, _let_go: let_go });
+        self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask, own_only, popup, _let_go: let_go });
         self.files_menu = None;
         self.mark_menu = None;
         cx.notify();
@@ -90,6 +111,10 @@ impl Workspace {
             PaneDo::Ask | PaneDo::AskWhich => self.ask_agent(window, cx),
             PaneDo::SelectAll => view.update(cx, |view, cx| view.select_everything(cx)),
             PaneDo::Clear => view.read(cx).terminal.read(cx).clear_screen(),
+            PaneDo::Zoom => self.toggle_zoom(pane, window, cx),
+            // Chosen from the menu, a move of the only pane of a tab is the asking for it: the line says the tab goes.
+            PaneDo::MoveTo(tab) => self.move_pane_to_tab(pane, tab, true, window, cx),
+            PaneDo::BreakOut => self.break_pane_out(pane, window, cx),
         }
         cx.notify();
     }

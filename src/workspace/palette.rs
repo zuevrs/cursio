@@ -420,6 +420,10 @@ impl Workspace {
                     Command::CloseOtherTabs | Command::CloseTabsToTheRight => self.tabs.len() > 1,
                     Command::ReopenClosedTab | Command::ReopenClosedTabs => !self.closed.is_empty(),
                     Command::ForwardPort | Command::UpdateThere | Command::SendFile | Command::FetchFile => self.machine.is_some(),
+                    // Zoom needs a tab with company; Unzoom a pane that is zoomed; a pane breaks out of a tab that has others.
+                    Command::ZoomPane => front.is_some_and(|tab| tab.zoomed.is_none() && tab.root.leaves().len() > 1),
+                    Command::UnzoomPane => front.is_some_and(|tab| tab.zoomed.is_some()),
+                    Command::BreakPaneOut => front.is_some_and(|tab| tab.root.leaves().len() > 1),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),

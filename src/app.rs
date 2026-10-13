@@ -317,6 +317,8 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-alt-up", FocusPaneUp, Some("Workspace")),
         KeyBinding::new("cmd-alt-down", FocusPaneDown, Some("Workspace")),
         KeyBinding::new("cmd-ctrl-=", EqualizePanes, Some("Workspace")),
+        // GPUI names the Return key "enter"; the task's "cmd-shift-return" is this one.
+        KeyBinding::new("cmd-shift-enter", ZoomPane, Some("Workspace")),
         KeyBinding::new("cmd-j", NextAttention, Some("Workspace")),
         KeyBinding::new("cmd-ctrl-]", NextMachine, Some("Workspace")),
         KeyBinding::new("cmd-ctrl-[", PreviousMachine, Some("Workspace")),
@@ -362,7 +364,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd--", "cmd-0", "cmd-alt-=", "cmd-alt-+", "cmd-alt--", "cmd-alt-0",
         "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
-        "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-p",
+        "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-p", "cmd-shift-enter",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }
@@ -439,6 +441,7 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("New Tab", NewTab),
             MenuItem::action("Split Right", SplitRight),
             MenuItem::action("Split Down", SplitDown),
+            MenuItem::action("Zoom Pane", ZoomPane),
             MenuItem::separator(),
             MenuItem::action("Close Pane", ClosePane),
             MenuItem::action("Close Tab", CloseTab),

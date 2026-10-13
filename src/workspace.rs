@@ -32,6 +32,8 @@ mod ship;
 mod sidebar;
 mod tab_ops;
 mod tasks;
+mod move_pane;
+mod zoom;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -60,6 +62,7 @@ use crate::rail;
 use crate::rigs;
 use crate::session::{News, Session};
 use crate::tabs::{self, DraggedTab, TabGhost};
+use move_pane::DraggedPane;
 use crate::terminal::{Terminal, TerminalEvent};
 use crate::theme::{Appearance, Scheme, Theme};
 use crate::view::{TerminalView, TerminalViewEvent};
@@ -275,6 +278,8 @@ struct Tab {
     /// Pinned to the start of the row, as a browser pins a tab: it stands before the others, small, and is closed only
     /// when asked twice.
     pinned: bool,
+    /// The pane that fills the whole tab while the others, which keep running, are not drawn (see `zoom`).
+    zoomed: Option<PaneId>,
 }
 
 /// A tab's name being typed, in the place of the name.
@@ -528,6 +533,8 @@ struct PaneMenu {
     selected: bool,
     /// Which agent would be asked about the selection.
     ask: Who,
+    /// It has only what is done to the pane itself (zoom, the moves): it was opened by the button that moves the pane.
+    own_only: bool,
     /// The menu itself, the library's: it has the keys, and says when it is let go.
     popup: Entity<PopupMenu>,
     _let_go: Subscription,
@@ -544,6 +551,12 @@ enum PaneDo {
     AskWhich,
     SelectAll,
     Clear,
+    /// The pane zoomed, or put back when it is the zoomed one.
+    Zoom,
+    /// The pane moved to the tab with this id (what the line says is the tab, the id is what it keeps being).
+    MoveTo(u64),
+    /// The pane taken out to a tab of its own.
+    BreakOut,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.
@@ -787,6 +800,8 @@ pub struct Workspace {
     runs: schedules::Runs,
     /// Asks another computer for the commands that were run in its shell.
     remote_history: Option<Task<()>>,
+    /// The pane whose header is being carried: the other panes show where it can be dropped while it is (see `move_pane`).
+    carrying: Option<PaneId>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -1099,6 +1114,10 @@ impl Render for Workspace {
         probe::forget_named("overview-");
         probe::forget_named("pane-branch-");
         probe::forget_named("pane-split-");
+        probe::forget_named("pane-zoom");
+        probe::forget_named("pane-move-");
+        probe::forget_named("pane-drag-");
+        probe::forget_named("drop-");
         probe::forget_named("projects-");
         probe::forget_named("tabs-");
         probe::forget_named("tab-fold");
@@ -1133,7 +1152,12 @@ impl Render for Workspace {
             self.touch(cx);
         }
         self.report_attention(cx);
-        self.layout = self.tabs[self.active].root.layout(area, GAP);
+        // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
+        self.layout = self.tabs[self.active].root.layout_zoomed(area, GAP, self.tabs[self.active].zoomed);
+        // A header that was carried is let go of when the drag is over, whichever way it ended.
+        if self.carrying.is_some() && !cx.has_active_drag() {
+            self.carrying = None;
+        }
         let focused = self.tabs[self.active].focused;
         let layout = self.layout.clone();
 
@@ -1167,6 +1191,7 @@ impl Render for Workspace {
                 this.move_focus(Direction::Down, window, cx)
             }))
             .on_action(cx.listener(Self::on_equalize))
+            .on_action(cx.listener(Self::on_zoom_pane))
             .on_action(cx.listener(Self::on_toggle_appearance))
             .on_action(cx.listener(Self::on_bigger))
             .on_action(cx.listener(Self::on_smaller))
