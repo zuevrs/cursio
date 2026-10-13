@@ -3683,26 +3683,26 @@ struct CodeLine {
 
 /// A line of code made ready from its spans. The runs of plain text are left out, so that a block that is not coloured has none.
 fn code_line(text: &str, spans: &[highlight::Span], palette: &highlight::Palette) -> CodeLine {
-    let (shown, map): (SharedString, Option<Vec<usize>>) = if text.is_empty() {
-        (SharedString::from(" "), None)
+    let (shown, tabs): (SharedString, Vec<usize>) = if text.is_empty() {
+        (SharedString::from(" "), Vec::new())
     } else if text.contains('\t') {
         let mut out = String::with_capacity(text.len() + 8);
-        // Where each character of the line begins in the line with its tabs spread (the spans are on those edges).
-        let mut map = vec![0usize; text.len() + 1];
+        // Where the tabs of the line are, and not a place for every byte of it: a line of a megabyte was eight megabytes of places.
+        let mut tabs = Vec::new();
         for (at, ch) in text.char_indices() {
-            map[at] = out.len();
             if ch == '\t' {
+                tabs.push(at);
                 out.push_str("    ");
             } else {
                 out.push(ch);
             }
         }
-        map[text.len()] = out.len();
-        (SharedString::from(out), Some(map))
+        (SharedString::from(out), tabs)
     } else {
-        (SharedString::from(text.to_string()), None)
+        (SharedString::from(text.to_string()), Vec::new())
     };
-    let place = |ix: usize| map.as_ref().map_or(ix, |map| map[ix]);
+    // Where a place of the text is in the line with its tabs spread (the spans are on those edges): every tab before it is three bytes more.
+    let place = |ix: usize| ix + 3 * tabs.partition_point(|&tab| tab < ix);
     let mut runs = Vec::new();
     let mut tint = None;
     for span in spans {
@@ -5998,6 +5998,22 @@ mod tests {
         assert!(removed.tint.is_some() && removed.runs[0].1.color == Some(palette.removed));
         let context = make(highlight::Lang::Diff, " same");
         assert!(context.tint.is_none() && context.runs.is_empty());
+    }
+
+    #[test]
+    fn the_words_of_a_line_with_many_tabs_are_where_they_were_once_the_tabs_are_spread() {
+        let theme = Theme::new(Appearance::Dark);
+        let palette = highlight::palette(&theme);
+        let text = "\tlet\tx = \"\u{e9}\\t\";\t\t// \u{65e5}\u{672c}\t";
+        let spans = highlight::spans(highlight::Lang::Rust, text);
+        let line = code_line(text, &spans, &palette);
+        assert_eq!(&*line.text, text.replace('\t', "    "));
+        let coloured: Vec<_> = spans.iter().filter(|span| !palette.is_text(span.kind)).collect();
+        assert!(coloured.len() >= 3, "{coloured:?}");
+        assert_eq!(line.runs.len(), coloured.len());
+        for (run, span) in line.runs.iter().zip(coloured) {
+            assert_eq!(&line.text[run.0.clone()], text[span.range.clone()].replace('\t', "    "), "{span:?}");
+        }
     }
 
     #[test]
