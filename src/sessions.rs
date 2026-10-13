@@ -33,6 +33,28 @@ const HEAD: u64 = 384 * 1024;
 /// The most files of an agent that are looked into for the ones of a project.
 const MOST_FILES: usize = 800;
 
+/// The most files of each folder that are looked into for the session an agent is in right now (see `live`): that is asked on the
+/// thread that draws, of the newest files, and a person has a few agents at a time.
+const LIVE_FILES: usize = 20;
+
+/// How far a listing of an agent's files reaches into a folder: at most `files` of them, the newest first, and none that was last
+/// written before `since` (such a file is not opened: it is not what is asked for, and the head of one is up to `HEAD` bytes).
+#[derive(Clone, Copy)]
+struct Reach {
+    files: usize,
+    since: Option<SystemTime>,
+}
+
+impl Reach {
+    /// Every file that the earlier sessions of a project may be in.
+    const ALL: Reach = Reach { files: MOST_FILES, since: None };
+
+    /// Whether a file last written at `at` is within reach.
+    fn takes(self, at: SystemTime) -> bool {
+        self.since.is_none_or(|since| at >= since)
+    }
+}
+
 /// How long a title is, in characters.
 const TITLE: usize = 90;
 
@@ -311,13 +333,13 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
     {
         roots.push(real);
     }
-    let mut all = claude_sessions(&roots, &homes.claude, false);
-    all.extend(codex_sessions(&roots, &homes.codex, now, false));
-    all.extend(omp_sessions(Product::Omp, &roots, &homes.omp, now, false));
+    let mut all = claude_sessions(&roots, &homes.claude, false, Reach::ALL);
+    all.extend(codex_sessions(&roots, &homes.codex, now, false, Reach::ALL));
+    all.extend(omp_sessions(Product::Omp, &roots, &homes.omp, now, false, Reach::ALL));
     // In one folder that both are told to keep their sessions in, whose is which cannot be told: they are omp's, as
     // they were before pi was known (one that is listed twice would be gone back to as two).
     if homes.pi != homes.omp {
-        all.extend(omp_sessions(Product::Pi, &roots, &homes.pi, now, false));
+        all.extend(omp_sessions(Product::Pi, &roots, &homes.pi, now, false, Reach::ALL));
     }
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     all.truncate(most);
@@ -362,7 +384,7 @@ fn alive(pid: i64) -> bool {
 }
 
 /// `going` asks for the sessions that are going on as well (see `live_in`): the lists of the earlier ones leave them out.
-fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool) -> Vec<Past> {
+fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach: Reach) -> Vec<Past> {
     let projects = home.join("projects");
     let own: Vec<String> = roots.iter().map(|root| claude_folder(root)).collect();
     let Ok(folders) = std::fs::read_dir(&projects) else {
@@ -389,7 +411,7 @@ fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool) -> Vec<Past> {
             .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
             .collect();
         files.sort_by_key(|file| std::cmp::Reverse(file.0));
-        for (at, path) in files.into_iter().take(MOST_FILES) {
+        for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
             let Some(id) = path.file_stem().and_then(|stem| stem.to_str()).map(str::to_string) else { continue };
             if live.contains(&id) {
                 continue;
@@ -450,15 +472,23 @@ fn asked(content: &Value) -> Option<String> {
 
 // ---- Codex -----------------------------------------------------------------
 
-fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime, going: bool) -> Vec<Past> {
+fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach) -> Vec<Past> {
     let mut rollouts = Vec::new();
     collect_rollouts(&home.join("sessions"), &mut rollouts, 0);
     // The names begin with the day and the time: the last is the newest.
     rollouts.sort();
     rollouts.reverse();
     let mut found = Vec::new();
-    for path in rollouts.into_iter().take(MOST_FILES) {
-        let Some(at) = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok() else { continue };
+    // A rollout is named by the time it began and a session that is going on may have begun long ago, so what is within reach is
+    // told by when each was last written (a stat, not a read), and the newest of those are the ones whose heads are read.
+    let mut written: Vec<(SystemTime, PathBuf)> = rollouts
+        .into_iter()
+        .take(MOST_FILES)
+        .filter_map(|path| Some((std::fs::metadata(&path).and_then(|meta| meta.modified()).ok()?, path)))
+        .filter(|(at, _)| reach.takes(*at))
+        .collect();
+    written.sort_by_key(|file| std::cmp::Reverse(file.0));
+    for (at, path) in written.into_iter().take(reach.files) {
         // Being written to: that session is going on.
         if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
             continue;
@@ -535,7 +565,7 @@ pub fn omp_folder(root: &Path) -> String {
 /// each one as `<time>_<id>.jsonl` in the folder of the place it was in, with
 /// the title it gave it on the first line and where it was on the second; pi (taken to do the same, in
 /// its own folder) has no title line, and begins with where it was.
-fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool) -> Vec<Past> {
+fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach) -> Vec<Past> {
     let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
         return Vec::new();
     };
@@ -560,7 +590,7 @@ fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTim
             .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
             .collect();
         files.sort_by_key(|file| std::cmp::Reverse(file.0));
-        for (at, path) in files.into_iter().take(MOST_FILES) {
+        for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
             // Being written to: that session is going on.
             if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
                 continue;

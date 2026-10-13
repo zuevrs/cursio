@@ -11,7 +11,9 @@ use super::*;
 /// pi keeps its sessions where omp keeps its own when the two are told one folder, and whose is which cannot be said.
 pub fn live_in(product: Product, homes: &Homes, cwd: &Path, since: SystemTime, not: &[String]) -> Option<Past> {
     let roots = roots_of(cwd);
-    listed(product, homes, &roots)
+    // Only the files written since the agent began can be its session, and only the newest of them are looked into: this is asked on
+    // the thread that draws, and what is not looked into would be filtered out below.
+    listed(product, homes, &roots, Reach { files: LIVE_FILES, since: Some(since) })
         .into_iter()
         // In this folder and not in one inside it: that is another place, where another agent may have been.
         .filter(|past| roots.contains(&past.cwd) || past.cwd.canonicalize().is_ok_and(|real| roots.contains(&real)))
@@ -31,13 +33,13 @@ fn roots_of(cwd: &Path) -> Vec<PathBuf> {
 }
 
 /// The sessions of `product` in these folders, the ones that are going on among them.
-fn listed(product: Product, homes: &Homes, roots: &[PathBuf]) -> Vec<Past> {
+fn listed(product: Product, homes: &Homes, roots: &[PathBuf], reach: Reach) -> Vec<Past> {
     let now = SystemTime::now();
     match product {
-        Product::Claude => claude_sessions(roots, &homes.claude, true),
-        Product::Codex => codex_sessions(roots, &homes.codex, now, true),
-        Product::Omp => omp_sessions(Product::Omp, roots, &homes.omp, now, true),
-        Product::Pi if homes.pi != homes.omp => omp_sessions(Product::Pi, roots, &homes.pi, now, true),
+        Product::Claude => claude_sessions(roots, &homes.claude, true, reach),
+        Product::Codex => codex_sessions(roots, &homes.codex, now, true, reach),
+        Product::Omp => omp_sessions(Product::Omp, roots, &homes.omp, now, true, reach),
+        Product::Pi if homes.pi != homes.omp => omp_sessions(Product::Pi, roots, &homes.pi, now, true, reach),
         _ => Vec::new(),
     }
 }
@@ -46,7 +48,7 @@ fn listed(product: Product, homes: &Homes, roots: &[PathBuf]) -> Vec<Past> {
 /// was asked in it (a session that was begun and not used is no more than a header). It is for a window that was told by an
 /// agent that it went back to a session and has nothing of it to show.
 pub fn has_content(product: Product, homes: &Homes, cwd: &Path, id: &str) -> bool {
-    listed(product, homes, &roots_of(cwd)).iter().any(|past| past.id == id)
+    listed(product, homes, &roots_of(cwd), Reach::ALL).iter().any(|past| past.id == id)
 }
 
 /// The same, among the agents of this computer.
@@ -160,6 +162,72 @@ mod tests {
         assert_eq!(live_in(Product::Claude, &homes, &root, now - Duration::from_secs(10), &[]), None);
         // And nothing is found where the agent was not.
         assert_eq!(live_in(Product::Claude, &homes, &dir.join("elsewhere"), since, &[]), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_session_an_agent_is_in_is_found_without_opening_the_files_written_before_it_began() {
+        let dir = folder("many");
+        let (now, root) = (SystemTime::now(), dir.join("proj"));
+        std::fs::create_dir_all(&root).unwrap();
+        let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
+        let sessions = homes.claude.join("projects").join(claude_folder(&root));
+        std::fs::create_dir_all(&sessions).unwrap();
+        // 150 sessions of earlier days, each with a head of 400 KiB of blank lines after its first: the worst thing to copy line by
+        // line (the window asks on the thread that draws, when a pane is switched and its agent never said which session it is in).
+        let old = format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"an old question"}}}}"#) + "\n" + &"\n".repeat(400 << 10);
+        for n in 0..150 {
+            let path = sessions.join(format!("old-{n}.jsonl"));
+            std::fs::write(&path, &old).unwrap();
+            File::options().write(true).open(&path).unwrap().set_modified(now - Duration::from_secs(86_400 + n)).unwrap();
+        }
+        claude_file(&homes, &root, "going", cwd, "what is asked now", 20, now);
+        let since = now - Duration::from_secs(300);
+        let began = std::time::Instant::now();
+        let found = live_in(Product::Claude, &homes, &root, since, &[]);
+        let took = began.elapsed();
+        assert_eq!(found.map(|past| past.id).as_deref(), Some("going"));
+        assert!(took < Duration::from_millis(300), "{took:?}: the files of earlier days were read for it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_listing_reaches_the_newest_files_written_since_and_no_more_than_it_is_told_to() {
+        let dir = folder("reach");
+        let (now, root) = (SystemTime::now(), dir.join("proj"));
+        std::fs::create_dir_all(&root).unwrap();
+        let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
+        // Sixty sessions of each kind of file, written 10, 20 ... 600 seconds ago; the rollouts are named the other way about (the
+        // oldest written is the newest named), as a session that is going on after a long time is.
+        for n in 1..=60u64 {
+            claude_file(&homes, &root, &format!("c{n}"), cwd, "asked", n * 10, now);
+            omp_file(&homes, &root, &format!("o{n}"), cwd, "asked", n * 10, now);
+            let rollout = [
+                format!(r#"{{"type":"session_meta","payload":{{"id":"x{n}","cwd":"{cwd}"}}}}"#),
+                r#"{"type":"event_msg","payload":{"type":"user_message","message":"asked"}}"#.to_string(),
+            ];
+            write(&homes.codex.join(format!("sessions/2026/10/12/rollout-2026-10-12T10-{n:02}-00-x{n}.jsonl")), &rollout, n * 10, now);
+        }
+        let roots = roots_of(&root);
+        let ids = |found: Vec<Past>| found.into_iter().map(|past| past.id).collect::<HashSet<String>>();
+        let named = |prefix: &str, last: u64| (1..=last).map(|n| format!("{prefix}{n}")).collect::<HashSet<String>>();
+        // The first thirty were written since 305 seconds ago, and of them the newest twenty are looked into.
+        let reach = Reach { files: LIVE_FILES, since: Some(now - Duration::from_secs(305)) };
+        assert_eq!(LIVE_FILES, 20);
+        assert_eq!(ids(claude_sessions(&roots, &homes.claude, true, reach)), named("c", 20));
+        assert_eq!(ids(omp_sessions(Product::Omp, &roots, &homes.omp, now, true, reach)), named("o", 20));
+        assert_eq!(ids(codex_sessions(&roots, &homes.codex, now, true, reach)), named("x", 20));
+        // Ones that were written since and are fewer than that are all there, and a time before them all keeps none out.
+        let reach = Reach { files: LIVE_FILES, since: Some(now - Duration::from_secs(95)) };
+        assert_eq!(ids(claude_sessions(&roots, &homes.claude, true, reach)), named("c", 9));
+        assert_eq!(ids(codex_sessions(&roots, &homes.codex, now, true, reach)), named("x", 9));
+        // The lists of earlier sessions reach as far as they did: every file.
+        assert_eq!(ids(claude_sessions(&roots, &homes.claude, true, Reach::ALL)), named("c", 60));
+        assert_eq!(ids(omp_sessions(Product::Omp, &roots, &homes.omp, now, true, Reach::ALL)), named("o", 60));
+        assert_eq!(ids(codex_sessions(&roots, &homes.codex, now, true, Reach::ALL)), named("x", 60));
+        // And the one that an agent is in is the newest of them, whatever the number of files.
+        let found = live_in(Product::Codex, &homes, &root, now - Duration::from_secs(600), &[]).expect("a session");
+        assert_eq!(found.id, "x1");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
