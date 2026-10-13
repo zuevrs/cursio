@@ -423,6 +423,11 @@ pub fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect())
         .unwrap_or_default();
+    // A scripted run says that only its own PATH counts, so that a test finds (and runs) the stand-ins it made, and never an
+    // agent that the Mac under it happens to have.
+    if std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty()) {
+        return dirs;
+    }
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
         for sub in [
             ".local/bin",

@@ -632,15 +632,25 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
 /// wrong if something did. An agent that is named is given its file even if it
 /// has not been used here yet.
 pub fn change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
+    change_with(verb, agent, false)
+}
+
+/// What `change_for` would come to, said and not done (`cursio hooks install NAME --dry-run`): the text that a window shows
+/// before it asks to go on.
+pub fn would_change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
+    change_with(verb, agent, true)
+}
+
+fn change_with(verb: &str, agent: &str, dry: bool) -> (Vec<String>, Option<String>) {
     match agent {
-        "claude" => claude_command(verb, false),
-        "codex" => codex_command(verb, false, true),
-        "gemini" => gemini_command(verb, false),
-        "cursor" | "cursor-agent" => cursor_command(verb, false),
-        "grok" => grok_command(verb, false),
-        "dsh" => dsh_command_in(&plugins::dsh::folder(), verb, false),
+        "claude" => claude_command(verb, dry),
+        "codex" => codex_command(verb, dry, true),
+        "gemini" => gemini_command(verb, dry),
+        "cursor" | "cursor-agent" => cursor_command(verb, dry),
+        "grok" => grok_command(verb, dry),
+        "dsh" => dsh_command_in(&plugins::dsh::folder(), verb, dry),
         other => match plugins::Which::from_word(other) {
-            Some(which) => plugins::command(verb, which, false),
+            Some(which) => plugins::command(verb, which, dry),
             None => (Vec::new(), Some(format!("{other} has nothing to {verb}"))),
         },
     }

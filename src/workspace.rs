@@ -8,6 +8,7 @@ mod card;
 pub mod elsewhere;
 mod files_panel;
 mod files_view;
+mod firstrun;
 mod forms;
 mod goto;
 mod harness;

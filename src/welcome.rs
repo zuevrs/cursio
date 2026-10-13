@@ -260,17 +260,26 @@ pub fn parse_lines(text: &str) -> Vec<Entry> {
 /// Sets the agent up, as a click asks: what was said of it, and what went
 /// wrong if something did.
 pub fn set_up(agent: Agent) -> (Vec<String>, Option<String>) {
-    change(agent, "install")
+    change(agent, "install", false)
+}
+
+/// What setting the agent up would change, said and not done (`cursio hooks install NAME --dry-run`): what a click shows before
+/// it goes on.
+pub fn would_set_up(agent: Agent) -> (Vec<String>, Option<String>) {
+    change(agent, "install", true)
 }
 
 /// Takes what was set up out again.
 pub fn take_out(agent: Agent) -> (Vec<String>, Option<String>) {
-    change(agent, "uninstall")
+    change(agent, "uninstall", false)
 }
 
-fn change(agent: Agent, verb: &str) -> (Vec<String>, Option<String>) {
+fn change(agent: Agent, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
     if agent == Agent::Omp {
         return (Vec::new(), Some("omp has nothing to set up: it tells Cursio how it is by itself".to_string()));
+    }
+    if dry {
+        return install::would_change_for(verb, agent.word());
     }
     install::change_for(verb, agent.word())
 }
