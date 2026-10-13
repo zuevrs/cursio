@@ -81,6 +81,7 @@ mod suggest;
 mod testkit;
 mod tsp;
 mod ttyio;
+mod waiting;
 mod welcome;
 mod wire;
 mod worktree;
