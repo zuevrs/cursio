@@ -454,7 +454,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
 
     fn machine(name: &str) -> MachineConfig {
-        MachineConfig { name: name.into(), host: "me@devbox.example.com".into(), command: None, ssh_args: Vec::new() }
+        MachineConfig { name: name.into(), host: "me@devbox.example.com".into(), command: None, ssh_args: Vec::new(), watch: false }
     }
 
     fn forward(machine: &str, local: u16, remote: u16, on: bool) -> ForwardConfig {

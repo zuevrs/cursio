@@ -779,7 +779,7 @@ mod tests {
         }
 
         fn over(&self) -> crate::remote::Over {
-            let machine = crate::config::MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new() };
+            let machine = crate::config::MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new(), watch: false };
             crate::remote::Over::standing_in(self.program.to_str().unwrap(), &machine)
         }
 
