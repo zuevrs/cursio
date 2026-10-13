@@ -17,7 +17,9 @@ use std::io::Read;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The branch of a task is called this and the name of the task, unless a person names it.
@@ -48,6 +50,28 @@ const GIT_PATIENCE: Duration = Duration::from_secs(120);
 const GIT_QUICK: Duration = Duration::from_secs(20);
 /// How long the project's setup has to end.
 pub const SETUP_PATIENCE: Duration = Duration::from_secs(600);
+/// How long what a setup started has to go when it is hung up on request, before what is left of it is killed.
+const STOP_GRACE: Duration = Duration::from_millis(1500);
+/// What `make_files_unless` says when it was asked to stop before git was: nothing is made then.
+pub const STOPPED_FIRST: &str = "it was stopped before anything was made";
+
+/// A request to stop the making of a task. Whoever holds a copy (the window's Cancel) asks, and the code that makes the task
+/// looks: before git is asked for the worktree (nothing is made then), before the setup is started (it is not run), and
+/// while the setup runs (it is ended). A step of git that has begun is never cut short: it ends, and the task stays.
+#[derive(Clone, Debug, Default)]
+pub struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    /// Asks for the making to stop.
+    pub fn ask(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether it was asked.
+    pub fn asked(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
 
 // ---- git -----------------------------------------------------------------------------------------------------------
 
@@ -530,6 +554,8 @@ pub enum Setup {
     Done { command: String, log: PathBuf },
     /// It did not end well, or not in time: what was wrong, and where what it said is.
     Failed { command: String, why: String, log: PathBuf },
+    /// It was ended on request while it ran: what it did is where it left it, and what it said is in the log.
+    Stopped { command: String, log: PathBuf },
 }
 
 /// Where the setup's words are kept: in git's folder for the task, away from its files, and gone with it.
@@ -587,12 +613,40 @@ fn setup_shell() -> (PathBuf, Vec<&'static str>) {
 /// Runs the project's setup in the new folder: its words go to a log, it is given a time, and what it was started
 /// with (a group of its own) is ended with it. It runs with what the person's terminal would give it, and with
 /// `CURSIO_WORKTREE`, `CURSIO_ROOT` and `CURSIO_TASK` to say where it is.
-pub fn setup(new: &Path, top: &Path, name: &str, command: &str, patience: Duration) -> Setup {
+pub fn setup(new: &Path, top: &Path, name: &str, command: &str, patience: Duration, stop: &Stop) -> Setup {
     let (shell, flags) = setup_shell();
-    run_setup(&shell, &flags, new, top, name, command, patience)
+    run_setup(&shell, &flags, new, top, name, command, patience, stop)
 }
 
-fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, command: &str, patience: Duration) -> Setup {
+/// Ends the group that a setup was started as, as closing a terminal ends what runs in it: a hang-up for a program that tidies
+/// up when it gets one (an install that takes its lock away), a moment for it to go, and then the kill for what is left. The
+/// leader is waited for here, so that its number is not another's while the group is signalled.
+fn end_group(child: &mut Child, group: i32) {
+    // SAFETY: signals to the group of the process that was just started, which is its own session and is not waited for yet.
+    unsafe {
+        libc::kill(-group, libc::SIGHUP);
+        // A program that was stopped would not hear it.
+        libc::kill(-group, libc::SIGCONT);
+    }
+    let until = Instant::now() + STOP_GRACE;
+    while Instant::now() < until {
+        // The leader is taken in as soon as it has gone; the group is empty when signal 0 finds no one in it.
+        let _ = child.try_wait();
+        // SAFETY: signal 0 only asks whether anyone of the group is left (its number is not given out while one is).
+        if unsafe { libc::kill(-group, 0) } != 0 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // SAFETY: as above.
+    unsafe {
+        libc::kill(-group, libc::SIGKILL);
+    }
+    let _ = child.wait();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, command: &str, patience: Duration, stop: &Stop) -> Setup {
     let log = log_of(new, name);
     let failed = |why: String| Setup::Failed { command: command.to_string(), why, log: log.clone() };
     let file = match fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&log) {
@@ -634,6 +688,12 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
+            // Asked to stop: it and what it started are ended, and what it had said stays in the log.
+            Ok(None) if stop.asked() => {
+                end_group(&mut child, group);
+                let _ = writeln!(&file, "(stopped: it was asked to)");
+                return Setup::Stopped { command: command.to_string(), log };
+            }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             _ => break None,
         }
@@ -677,6 +737,15 @@ pub fn make(plan: &Plan, run_setup: bool) -> Result<Made, String> {
 /// The first part of making a task, which is quick: the worktree and the files that go to it. The window does the
 /// second part after it has said that it is next, since that one can take minutes.
 pub fn make_files(plan: &Plan) -> Result<Made, String> {
+    make_files_unless(plan, &Stop::default())
+}
+
+/// `make_files`, unless it is asked to stop first: then nothing is made, and the answer says so. Once git has been asked for
+/// the worktree it is let finish, and what it made is kept.
+pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
+    if stop.asked() {
+        return Err(STOPPED_FIRST.to_string());
+    }
     let created = create(plan)?;
     let carried = carry_env(&plan.project.top, &created.path, &plan.project.carry);
     let mut notes = Vec::new();
@@ -692,9 +761,15 @@ pub fn make_files(plan: &Plan) -> Result<Made, String> {
 }
 
 /// The second part: what the project says to run in the new folder, if it says something.
-pub fn make_setup(plan: &Plan, mut made: Made) -> Made {
-    if let Some(command) = &plan.project.setup {
-        made.setup = setup(&made.path, &plan.project.top, &plan.name, command, SETUP_PATIENCE);
+pub fn make_setup(plan: &Plan, made: Made) -> Made {
+    make_setup_unless(plan, made, &Stop::default())
+}
+
+/// `make_setup`, unless it is asked to stop: before it starts it is not run, and while it runs it is ended (`Setup::Stopped`).
+/// The task is made either way and is kept.
+pub fn make_setup_unless(plan: &Plan, mut made: Made, stop: &Stop) -> Made {
+    if let Some(command) = plan.project.setup.as_deref().filter(|_| !stop.asked()) {
+        made.setup = setup(&made.path, &plan.project.top, &plan.name, command, SETUP_PATIENCE, stop);
     }
     made
 }
@@ -1153,6 +1228,11 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
         Setup::Failed { command, why, log } => {
             failed = true;
             said.push(format!("setup   {command}: {why} (what it said: {})", log.display()));
+        }
+        // Nothing asks the command line to stop: it is only here so that the match is whole.
+        Setup::Stopped { command, log } => {
+            failed = true;
+            said.push(format!("setup   {command}: stopped (what it said: {})", log.display()));
         }
     }
     let mut started = None;
@@ -1799,7 +1879,7 @@ mod tests {
         fs::create_dir_all(&top).unwrap();
         fs::create_dir_all(&new).unwrap();
         let sh = Path::new("/bin/sh");
-        let done = run_setup(sh, &["-c"], &new, &top, "t", "pwd; echo \"$CURSIO_TASK $CURSIO_ROOT $CURSIO_WORKTREE\"; echo oops >&2", Duration::from_secs(20));
+        let done = run_setup(sh, &["-c"], &new, &top, "t", "pwd; echo \"$CURSIO_TASK $CURSIO_ROOT $CURSIO_WORKTREE\"; echo oops >&2", Duration::from_secs(20), &Stop::default());
         let Setup::Done { log, .. } = done else { panic!("{done:?}") };
         let said = fs::read_to_string(&log).unwrap();
         assert!(said.starts_with("$ pwd;"), "{said}");
@@ -1808,19 +1888,164 @@ mod tests {
         assert!(said.contains("oops"), "what it says on the error line is kept too");
         assert_eq!(fs::metadata(&log).unwrap().permissions().mode() & 0o777, 0o600);
         // It ended badly: how, and where its words are.
-        let failed = run_setup(sh, &["-c"], &new, &top, "t", "echo trouble; exit 3", Duration::from_secs(20));
+        let failed = run_setup(sh, &["-c"], &new, &top, "t", "echo trouble; exit 3", Duration::from_secs(20), &Stop::default());
         let Setup::Failed { why, log, .. } = failed else { panic!("{failed:?}") };
         assert_eq!(why, "it ended with 3");
         assert!(fs::read_to_string(log).unwrap().contains("trouble"));
         // It did not end in time: it, and what it started, are ended.
         let marker = dir.join("still-here");
         let started = Instant::now();
-        let late = run_setup(sh, &["-c"], &new, &top, "t", &format!("(sleep 2; touch {}) & sleep 30", marker.display()), Duration::from_millis(300));
+        let late = run_setup(sh, &["-c"], &new, &top, "t", &format!("(sleep 2; touch {}) & sleep 30", marker.display()), Duration::from_millis(300), &Stop::default());
         let Setup::Failed { why, .. } = late else { panic!("{late:?}") };
         assert!(why.starts_with("it did not end in"), "{why}");
         assert!(started.elapsed() < Duration::from_secs(10), "it was not waited for");
         std::thread::sleep(Duration::from_millis(2600));
         assert!(!marker.exists(), "what it started in the background went with it");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The number that a stand-in setup wrote of itself (`echo $$`): the leader of its group, since it has a session of its own.
+    fn leader_said_in(file: &Path) -> i32 {
+        for _ in 0..500 {
+            if let Some(number) = fs::read_to_string(file).ok().and_then(|text| text.trim().parse::<i32>().ok()) {
+                return number;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the setup did not say its number in {}", file.display());
+    }
+
+    /// Whether anyone of the group is left: signal 0 asks and signals no one.
+    fn group_is_there(leader: i32) -> bool {
+        // SAFETY: signal 0 to a group only asks whether it has a member.
+        unsafe { libc::kill(-leader, 0) == 0 }
+    }
+
+    /// Waits up to `most` for the group to be gone.
+    fn group_goes_within(leader: i32, most: Duration) -> bool {
+        let until = Instant::now() + most;
+        while group_is_there(leader) {
+            if Instant::now() > until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// Runs `command` as a setup on a thread of its own with `stop`, and gives the leader's number and what the call answers.
+    fn setup_in_background(
+        dir: &Path,
+        command: &str,
+        stop: &Stop,
+    ) -> (i32, std::sync::mpsc::Receiver<Setup>) {
+        let (top, new, said) = (dir.join("top"), dir.join("new"), dir.join("leader"));
+        fs::create_dir_all(&top).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        let (answer, heard) = std::sync::mpsc::channel();
+        let (stop, command) = (stop.clone(), format!("echo $$ > {}; {command}", said.display()));
+        std::thread::spawn(move || {
+            let done = run_setup(Path::new("/bin/sh"), &["-c"], &new, &top, "t", &command, Duration::from_secs(120), &stop);
+            let _ = answer.send(done);
+        });
+        (leader_said_in(&said), heard)
+    }
+
+    #[test]
+    fn a_setup_that_is_asked_to_stop_is_ended_with_what_it_started_and_the_call_comes_back_at_once() {
+        let dir = folder("stopsetup");
+        let stop = Stop::default();
+        let (leader, heard) = setup_in_background(&dir, "sleep 30", &stop);
+        assert!(group_is_there(leader), "the stand-in setup is running");
+        let asked = Instant::now();
+        stop.ask();
+        let done = heard.recv_timeout(Duration::from_secs(5)).expect("the setup was not ended by the request");
+        assert!(asked.elapsed() < Duration::from_secs(1), "Cancel waited {:?} for the setup", asked.elapsed());
+        let Setup::Stopped { command, log } = done else { panic!("{done:?}") };
+        assert!(command.starts_with("echo $$"), "{command}");
+        assert!(fs::read_to_string(&log).unwrap().contains("(stopped"), "the log says that it was stopped");
+        assert!(group_goes_within(leader, Duration::from_secs(2)), "the process group of the setup is still there");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_setup_that_ignores_the_hang_up_is_killed_after_a_moment_with_what_it_started() {
+        let dir = folder("stopstubborn");
+        let stop = Stop::default();
+        // The hang-up and the termination are ignored, by the shell and (inherited) by what it starts.
+        let (leader, heard) = setup_in_background(&dir, "trap '' HUP TERM; sleep 30 & wait", &stop);
+        let asked = Instant::now();
+        stop.ask();
+        let done = heard.recv_timeout(Duration::from_secs(8)).expect("the setup was not ended by the request");
+        assert!(matches!(done, Setup::Stopped { .. }), "{done:?}");
+        assert!(asked.elapsed() < STOP_GRACE + Duration::from_secs(2), "it was waited for {:?}", asked.elapsed());
+        assert!(group_goes_within(leader, Duration::from_secs(2)), "what ignored the hang-up was left running");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stop_asked_before_git_is_asked_makes_no_worktree_and_no_branch() {
+        let Some((dir, top)) = repository("stopfirst") else { return };
+        let project = look(&top).unwrap();
+        let plan = plan_with(&project, "early", None).unwrap();
+        let stop = Stop::default();
+        stop.ask();
+        assert_eq!(make_files_unless(&plan, &stop).unwrap_err(), STOPPED_FIRST);
+        assert!(!plan.path.exists(), "no folder was made");
+        assert!(git_ok(&top, &["branch", "--list", "cursio/early"]).is_empty(), "no branch was made");
+        assert_eq!(list(&top).unwrap().len(), 1, "git lists the project and nothing else");
+        // The same plan, not stopped, is made: the stop is the only thing that was in the way.
+        let made = make_files_unless(&plan, &Stop::default()).unwrap();
+        assert!(made.path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stop_asked_after_the_worktree_is_made_does_not_run_the_setup_and_keeps_the_task() {
+        let Some((dir, top)) = repository("stopbetween") else { return };
+        TEST_SHELL.with(|shell| *shell.borrow_mut() = Some(PathBuf::from("/bin/sh")));
+        let ran = dir.join("setup-ran");
+        fs::create_dir_all(top.join(".cursio")).unwrap();
+        fs::write(top.join(SETTINGS), format!("setup = \"touch {}\"\n", ran.display())).unwrap();
+        let project = look(&top).unwrap();
+        let plan = plan_with(&project, "between", None).unwrap();
+        let stop = Stop::default();
+        let made = make_files_unless(&plan, &stop).unwrap();
+        stop.ask();
+        let made = make_setup_unless(&plan, made, &stop);
+        assert_eq!(made.setup, Setup::Nothing, "the setup was not started");
+        assert!(!ran.exists(), "...and so it did not run");
+        assert!(made.path.exists(), "the worktree is kept");
+        assert!(!git_ok(&top, &["branch", "--list", "cursio/between"]).is_empty(), "...and its branch");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stop_asked_while_the_setup_of_a_task_runs_ends_it_and_keeps_the_worktree_and_its_branch() {
+        let Some((dir, top)) = repository("stopduring") else { return };
+        let leader = dir.join("leader");
+        fs::create_dir_all(top.join(".cursio")).unwrap();
+        fs::write(top.join(SETTINGS), format!("setup = \"echo $$ > {}; sleep 30\"\n", leader.display())).unwrap();
+        let project = look(&top).unwrap();
+        let plan = plan_with(&project, "during", None).unwrap();
+        let stop = Stop::default();
+        let made = make_files_unless(&plan, &stop).unwrap();
+        let (answer, heard) = std::sync::mpsc::channel();
+        let (again, asked_to) = (plan.clone(), stop.clone());
+        std::thread::spawn(move || {
+            TEST_SHELL.with(|shell| *shell.borrow_mut() = Some(PathBuf::from("/bin/sh")));
+            let _ = answer.send(make_setup_unless(&again, made, &asked_to));
+        });
+        let number = leader_said_in(&leader);
+        let asked = Instant::now();
+        stop.ask();
+        let made = heard.recv_timeout(Duration::from_secs(5)).expect("the setup was not ended by the request");
+        assert!(asked.elapsed() < Duration::from_secs(1), "Cancel waited {:?}", asked.elapsed());
+        assert!(matches!(made.setup, Setup::Stopped { .. }), "{:?}", made.setup);
+        assert!(group_goes_within(number, Duration::from_secs(2)), "the setup's group is still there");
+        assert!(made.path.exists(), "the worktree is kept");
+        assert!(git_ok(&top, &["worktree", "list", "--porcelain"]).contains("during"), "git still lists it");
+        assert!(!git_ok(&top, &["branch", "--list", "cursio/during"]).is_empty(), "its branch is kept");
         let _ = fs::remove_dir_all(&dir);
     }
 
