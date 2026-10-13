@@ -36,6 +36,7 @@ mod move_pane;
 mod zoom;
 mod confirm;
 mod turn_undo;
+mod tmux;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -698,6 +699,8 @@ pub struct Workspace {
     /// Where the current tab's panes were last put.
     layout: Layout,
     drag: Option<Drag>,
+    /// The sessions of tmux that are shown as tabs (see `tmux`).
+    tmux: tmux::Tmux,
     tab_scroll: ScrollHandle,
     /// The projects whose tabs are folded into one chip in the strip (their root folders).
     folded: HashSet<PathBuf>,
@@ -1157,6 +1160,7 @@ impl Render for Workspace {
         self.report_attention(cx);
         // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
         self.layout = self.tabs[self.active].root.layout_zoomed(area, GAP, self.tabs[self.active].zoomed);
+        self.tmux_area(area, cx);
         // A header that was carried is let go of when the drag is over, whichever way it ended.
         if self.carrying.is_some() && !cx.has_active_drag() {
             self.carrying = None;

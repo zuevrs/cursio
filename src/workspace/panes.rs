@@ -82,6 +82,7 @@ impl Workspace {
             reported_attention: 0,
             layout: Layout::default(),
             drag: None,
+            tmux: Default::default(),
             tab_scroll: ScrollHandle::new(),
             folded: state.folded.iter().cloned().collect(),
             strip_seen: (0.0, 0, false),
@@ -177,6 +178,10 @@ impl Workspace {
             // Which pane each saved one became: a new server has new panes for them.
             let mut mapped: Vec<(u32, PaneId)> = Vec::new();
             let mut resolve = |pane: u32, cwd: Option<&str>| -> Option<PaneId> {
+                // The panes of an attached tmux are made again from what the session says (`TmuxSync`), as a group of tabs.
+                if crate::tmuxcc::tmux_pane(pane).is_some() {
+                    return None;
+                }
                 let made = if same_server {
                     // The program carries on where it was: attach to it. One
                     // that has ended quietly while we were away is let go.
@@ -244,7 +249,7 @@ impl Workspace {
         // Panes the server runs that no tab shows: each gets one.
         let mut strays: Vec<&PaneInfo> = live
             .values()
-            .filter(|info| !shown.contains(&info.id))
+            .filter(|info| !shown.contains(&info.id) && crate::tmuxcc::tmux_pane(info.id).is_none())
             .collect();
         strays.sort_by_key(|info| info.id);
         for info in strays {
@@ -271,6 +276,11 @@ impl Workspace {
         } else {
             self.focus_current(window, cx);
             self.scroll_to_tab(self.active);
+        }
+        // A server that still follows a session of tmux tells again what it is (only one that has one is asked: an older
+        // server would hang up on a request it does not know).
+        if live.keys().any(|id| crate::tmuxcc::tmux_pane(*id).is_some()) {
+            self.session.request(&Request::TmuxSync);
         }
         self.touch(cx);
     }

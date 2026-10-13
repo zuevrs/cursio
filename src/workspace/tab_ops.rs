@@ -41,6 +41,10 @@ impl Workspace {
         let Some(target) = self.tabs.get(self.active).map(|tab| tab.focused) else {
             return;
         };
+        // A pane of tmux is split by tmux: the new pane comes with its layout.
+        if input.is_none() && self.tmux_split(axis) {
+            return;
+        }
         let cwd = self.current_directory(cx);
         let new = self.spawn_pane(cwd, input, window, cx);
         let tab = &mut self.tabs[self.active];
@@ -70,6 +74,10 @@ impl Workspace {
         let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
             return;
         };
+        // A pane of tmux is closed by tmux.
+        if self.tmux_close_pane(id, cx) {
+            return;
+        }
         let order = self.tabs[ix].root.leaves();
         let position = order.iter().position(|pane| *pane == id).unwrap_or(0);
         let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
@@ -112,6 +120,10 @@ impl Workspace {
 
     pub(super) fn close_tab_at(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {
+            return;
+        }
+        // A tab of tmux is a window of tmux's: it is closed by tmux, which says so.
+        if self.tmux_close_tab(ix, cx) {
             return;
         }
         self.note_closing(ix, cx);
@@ -635,6 +647,8 @@ impl Workspace {
         let path = drag.path.clone();
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.root.set_ratio(&path, ratio);
+            let (axis, parent) = (drag.axis, drag.parent);
+            self.tmux_dragged(&path, axis, parent, ratio, cx);
             cx.notify();
         }
     }
