@@ -617,6 +617,23 @@ pub(super) enum SheetState {
     Failed(gitops::Error),
 }
 
+/// What the Changes view keeps for a project that is not the one shown: what went wrong in it, what its push said, the message
+/// it committed last, whether its next commit amends, and what was written in the box for it.
+#[derive(Default)]
+pub(super) struct Kept {
+    problem: Option<Problem>,
+    note: Option<String>,
+    last_message: Option<String>,
+    amend: bool,
+    text: String,
+}
+
+impl Kept {
+    fn is_empty(&self) -> bool {
+        self.problem.is_none() && self.note.is_none() && self.last_message.is_none() && !self.amend && self.text.is_empty()
+    }
+}
+
 /// Everything that the Changes view keeps beyond what git says.
 #[derive(Default)]
 pub(super) struct Ship {
@@ -652,9 +669,80 @@ pub(super) struct Ship {
     pub prs: Prs,
     pub chip: bool,
     pub sheet: Option<Sheet>,
+    /// The project that `problem`, `note`, `last_message`, `amend` and the commit box are for. They are put away when another
+    /// project is shown, and come back with it.
+    pub shown: Option<PathBuf>,
+    pub parked: std::collections::HashMap<PathBuf, Kept>,
 }
 
 impl Ship {
+    /// This project is the one shown now. What the project that was shown had in the box and in the notes is put away for it, and
+    /// what was put away for this one comes back. The text that the box is to hold is returned (the box is one field for the
+    /// window), none the first time, which takes the box as it is.
+    pub(super) fn show(&mut self, root: &Path, text: &str) -> Option<String> {
+        if self.shown.as_deref() == Some(root) {
+            return None;
+        }
+        let Some(was) = self.shown.replace(root.to_path_buf()) else { return None };
+        let kept = Kept {
+            problem: self.problem.take(),
+            note: self.note.take(),
+            last_message: self.last_message.take(),
+            amend: std::mem::take(&mut self.amend),
+            text: text.to_string(),
+        };
+        if !kept.is_empty() {
+            self.parked.insert(was, kept);
+        }
+        let back = self.parked.remove(root).unwrap_or_default();
+        self.problem = back.problem;
+        self.note = back.note;
+        self.last_message = back.last_message;
+        self.amend = back.amend;
+        Some(back.text)
+    }
+
+    /// Whether the notes and the box are this project's: it is the one shown (or none was shown yet).
+    fn is_shown(&self, root: &Path) -> bool {
+        self.shown.as_deref().is_none_or(|shown| shown == root)
+    }
+
+    /// Something went wrong in a project: said in its view when it is the one shown, and when it is shown again if not.
+    fn failed(&mut self, root: &Path, problem: Problem) {
+        if self.is_shown(root) {
+            self.problem = Some(problem);
+        } else {
+            self.parked.entry(root.to_path_buf()).or_default().problem = Some(problem);
+        }
+    }
+
+    /// What a push or a pull of a project said, kept the same way.
+    fn noted(&mut self, root: &Path, note: Option<String>) {
+        if self.is_shown(root) {
+            self.note = note;
+        } else {
+            self.parked.entry(root.to_path_buf()).or_default().note = note;
+        }
+    }
+
+    /// A commit of a project went through with `message`: that project recalls it, and does not amend any more. True when the
+    /// box on the screen is that project's and still holds what was committed, and is to be emptied: a message begun since
+    /// is kept, and so is the box of another project.
+    fn committed(&mut self, root: &Path, message: &str, text: &str) -> bool {
+        if self.is_shown(root) {
+            self.last_message = Some(message.to_string());
+            self.amend = false;
+            return text.trim() == message;
+        }
+        let kept = self.parked.entry(root.to_path_buf()).or_default();
+        kept.last_message = Some(message.to_string());
+        kept.amend = false;
+        if kept.text.trim() == message {
+            kept.text.clear();
+        }
+        false
+    }
+
     pub(super) fn rows(&self) -> Vec<Row> {
         self.read.as_ref().map(|read| rows(&read.status, &read.settled)).unwrap_or_default()
     }
@@ -863,6 +951,15 @@ impl Workspace {
     /// Makes the places the commit box is typed in, and gives the keyboard back to the pane when what asked for it is over.
     /// Called with every frame: a window is needed for the first, which a click does not always have.
     pub(super) fn ship_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The box and the notes are of the project that is shown: another one is put away with its words, and comes back with them.
+        if let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) {
+            let text = self.ship_text(cx);
+            if let Some(back) = self.files.card.ship.show(&root, &text)
+                && let Some(field) = self.files.card.ship.message.clone()
+            {
+                field.update(cx, |field, cx| field.set_value(back, window, cx));
+            }
+        }
         if self.files.open && self.files.card.view == card::View::Changes && self.files.card.ship.message.is_none() {
             let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6).placeholder("Message (\u{2318}\u{21b5} commits)"));
             let typing = cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -974,7 +1071,7 @@ impl Workspace {
                     (Do::Commit { .. }, Some(output)) | (Do::Push { .. }, Some(output)) => Some(output.to_string()),
                     _ => None,
                 };
-                ship.problem = Some(Problem { at, words, command, output, open: false });
+                ship.failed(&root, Problem { at, words, command, output, open: false });
                 // It may have changed what is shown anyway.
                 ship.stale = true;
                 ship.discarding.forget();
@@ -990,27 +1087,30 @@ impl Workspace {
                 ship.force = false;
                 match &what {
                     Do::Commit { message, .. } => {
-                        ship.last_message = Some(message.clone());
-                        ship.amend = false;
+                        let text = ship.message.as_ref().map(|field| field.read(cx).value().to_string()).unwrap_or_default();
                         ship.stale = true;
-                        if let Some(field) = ship.message.clone() {
+                        if ship.committed(&root, message, &text)
+                            && let Some(field) = ship.message.clone()
+                        {
                             field.update(cx, |field, cx| field.set_value("", window, cx));
                         }
                     }
                     Do::Push { .. } | Do::Force => {
                         let pushed = field::<gitops::Pushed>(&value, "pushed");
-                        ship.note = pushed.map(|pushed| match (pushed.up_to_date, matches!(what, Do::Push { first: true })) {
+                        let note = pushed.map(|pushed| match (pushed.up_to_date, matches!(what, Do::Push { first: true })) {
                             (true, _) => format!("{} is up to date on {}", pushed.branch, pushed.remote),
                             (false, true) => format!("Pushed {} to {}, and it follows it now", pushed.branch, pushed.remote),
                             (false, false) => format!("Pushed {} to {}", pushed.branch, pushed.remote),
                         });
+                        ship.noted(&root, note);
                         ship.stale = true;
                         // What the checks say is of what was pushed.
                         ship.prs.watcher.nudge();
                     }
                     Do::Pull => {
                         let pulled = field::<gitops::Pulled>(&value, "pulled");
-                        ship.note = Some(if pulled.is_some_and(|pulled| pulled.up_to_date) { "Already up to date".to_string() } else { "Pulled, as a fast-forward".to_string() });
+                        let note = if pulled.is_some_and(|pulled| pulled.up_to_date) { "Already up to date" } else { "Pulled, as a fast-forward" };
+                        ship.noted(&root, Some(note.to_string()));
                         ship.stale = true;
                     }
                     _ => {}
@@ -1134,8 +1234,10 @@ impl Workspace {
                 let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::LastMessage) }).await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     let Some(text) = said.ok().and_then(|value| field::<String>(&value, "message")) else { return };
-                    // Only into a box that is still empty, and for the commit that is still the last.
+                    // Only into a box that is still empty, for the commit that is still the last, and of the project it was asked of:
+                    // the box that is on the screen may be another project's by now.
                     if this.files.card.ship.amend
+                        && this.files.card.ship.is_shown(&root)
                         && this.ship_text(cx).trim().is_empty()
                         && let Some(message) = this.files.card.ship.message.clone()
                     {
@@ -1588,6 +1690,51 @@ mod tests {
 
     fn status(files: Vec<File>) -> Status {
         Status { files, ..Status::default() }
+    }
+
+    fn problem(words: &str) -> Problem {
+        Problem { at: Where::Commit, words: words.to_string(), command: None, output: None, open: false }
+    }
+
+    #[test]
+    fn a_commit_that_answers_for_one_project_leaves_the_box_and_the_notes_of_the_one_shown_alone() {
+        let (a, b) = (PathBuf::from("/work/a"), PathBuf::from("/work/b"));
+        let mut ship = Ship::default();
+        assert_eq!(ship.show(&a, ""), None, "the first project to be shown takes the box as it is");
+        // A: a message is written and the commit begins (its hooks take long); the person goes to B and writes another there.
+        ship.amend = true;
+        assert_eq!(ship.show(&b, "message of a"), Some(String::new()), "B has an empty box, and A's words are put away");
+        assert!(!ship.amend, "B does not amend because A was to");
+        assert_eq!(ship.show(&b, "message for b"), None, "the same project again changes nothing");
+        // The commit of A goes through while B is shown.
+        assert!(!ship.committed(&a, "message of a", "message for b"), "the box on the screen is B's: it is not emptied");
+        assert_eq!(ship.last_message, None, "and B does not recall the message of A");
+        // A hook of A refuses a later commit: B's view says nothing of it.
+        ship.failed(&a, problem("the lint is red"));
+        assert!(ship.problem.is_none());
+        // A comes back: its box is empty (what it held was committed), it recalls the message, and it says what went wrong.
+        assert_eq!(ship.show(&a, "message for b"), Some(String::new()));
+        assert_eq!(ship.last_message.as_deref(), Some("message of a"));
+        assert_eq!(ship.problem.as_ref().map(|problem| problem.words.as_str()), Some("the lint is red"));
+        assert!(!ship.amend, "the commit that went through ended the amend");
+        // And B has what was written for it.
+        assert_eq!(ship.show(&b, ""), Some("message for b".to_string()));
+        assert!(ship.problem.is_none() && ship.last_message.is_none());
+    }
+
+    #[test]
+    fn a_commit_that_answers_for_the_project_shown_empties_the_box_only_when_it_holds_what_was_committed() {
+        let a = PathBuf::from("/work/a");
+        let mut ship = Ship::default();
+        ship.show(&a, "");
+        ship.amend = true;
+        assert!(ship.committed(&a, "fix it", "fix it \n"), "the box holds what was committed: emptied");
+        assert_eq!((ship.last_message.as_deref(), ship.amend), (Some("fix it"), false));
+        assert!(!ship.committed(&a, "fix it", "next message, begun while the hooks ran"), "a message begun since is kept");
+        ship.failed(&a, problem("no"));
+        assert!(ship.problem.is_some(), "a failure of the project shown is said at once");
+        ship.noted(&PathBuf::from("/work/b"), Some("Pushed main to origin".to_string()));
+        assert!(ship.note.is_none(), "the push of another project is not said in this view");
     }
 
     #[test]
