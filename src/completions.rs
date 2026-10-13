@@ -485,8 +485,15 @@ pub fn put_in_place(
         writeln!(out, "{} looks there by itself: open a new terminal to use them.", shell.word()).map_err(to)?;
         return Ok(());
     };
-    let old = std::fs::read_to_string(&rc.file).unwrap_or_default();
-    if rc.lines.iter().all(|line| has_line(&old, line)) {
+    // Bytes, and added to rather than written over: an rc file with a letter in Latin-1 in a comment is not UTF-8, and is
+    // still the person's whole shell. A file that cannot be read is said so and left alone.
+    let old = match std::fs::read(&rc.file) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(format!("{}: {error}", rc.file.display())),
+    };
+    let seen = String::from_utf8_lossy(&old);
+    if rc.lines.iter().all(|line| has_line(&seen, line)) {
         writeln!(out, "{} already has the lines that find them: open a new terminal to use them.", rc.file.display())
             .map_err(to)?;
         return Ok(());
@@ -509,16 +516,18 @@ pub fn put_in_place(
         writeln!(out, "{} was not changed. Add those lines when you like.", rc.file.display()).map_err(to)?;
         return Ok(());
     }
-    let mut new = old;
-    if !new.is_empty() && !new.ends_with('\n') {
-        new.push('\n');
+    let mut added = String::new();
+    if !old.is_empty() && !old.ends_with(b"\n") {
+        added.push('\n');
     }
-    new.push_str("\n# Added by `cursio completions install`\n");
+    added.push_str("\n# Added by `cursio completions install`\n");
     for line in &rc.lines {
-        new.push_str(line);
-        new.push('\n');
+        added.push_str(line);
+        added.push('\n');
     }
-    std::fs::write(&rc.file, new).map_err(|error| format!("{}: {error}", rc.file.display()))?;
+    let wrote = |error: std::io::Error| format!("{}: {error}", rc.file.display());
+    let mut file = std::fs::OpenOptions::new().append(true).create(true).open(&rc.file).map_err(wrote)?;
+    file.write_all(added.as_bytes()).map_err(wrote)?;
     writeln!(out, "Added to {}: open a new terminal to use the completions.", rc.file.display()).map_err(to)?;
     Ok(())
 }
@@ -720,6 +729,33 @@ mod tests {
         let other = Plan { rc: Some(RcLines { file: home.join(".other"), lines: vec!["x".into()] }), ..plan };
         put_in_place(Shell::Zsh, &other, true, &mut "".as_bytes(), &mut Vec::new()).unwrap();
         assert!(std::fs::read_to_string(home.join(".other")).unwrap().contains("\nx\n"));
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn an_rc_file_that_is_not_utf8_is_added_to_and_never_replaced() {
+        let home = temp("latin1");
+        let plan = Plan {
+            file: home.join("comp/_cursio"),
+            rc: Some(RcLines { file: home.join(".zshrc"), lines: vec!["fpath=(~/comp $fpath)".into()] }),
+        };
+        // A comment written in Latin-1 (an \xe9), and no newline at the end.
+        let mine: &[u8] = b"# caf\xe9 au lait\nexport A=1";
+        std::fs::write(home.join(".zshrc"), mine).unwrap();
+        put_in_place(Shell::Zsh, &plan, true, &mut "".as_bytes(), &mut Vec::new()).unwrap();
+        let rc = std::fs::read(home.join(".zshrc")).unwrap();
+        assert!(rc.starts_with(mine), "what the person had is kept, byte for byte: {:?}", String::from_utf8_lossy(&rc));
+        assert!(rc.ends_with(b"\n# Added by `cursio completions install`\nfpath=(~/comp $fpath)\n"));
+        // And it is told what is there, so that it is not added twice.
+        let mut said = Vec::new();
+        put_in_place(Shell::Zsh, &plan, true, &mut "".as_bytes(), &mut said).unwrap();
+        assert!(String::from_utf8(said).unwrap().contains("already has the lines"));
+        assert_eq!(std::fs::read(home.join(".zshrc")).unwrap(), rc);
+        // What cannot be read (here, a folder where the file should be) is said, and nothing is made of it.
+        let folder = Plan { rc: Some(RcLines { file: home.join("comp"), lines: vec!["x".into()] }), ..plan };
+        let error = put_in_place(Shell::Zsh, &folder, true, &mut "".as_bytes(), &mut Vec::new()).unwrap_err();
+        assert!(error.contains("directory"), "{error}");
+        assert!(home.join("comp").is_dir(), "the folder is as it was");
         let _ = std::fs::remove_dir_all(home);
     }
 
