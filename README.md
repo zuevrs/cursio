@@ -112,8 +112,10 @@ completions of the whole command line where your shell looks.
 | `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol |
 | `cursio screen` | look at windows and use the mouse and keyboard, as a person would, where macOS has been told to allow it |
 | `cursio git` | what a person does with git before the work leaves the machine, and the pull request of the branch through gh |
+| `cursio project` | the folders and files of the project that a pane is in, and the text of one |
 | `cursio checkpoint` | the files of a project as they were at the start and the end of each turn of an agent, what a turn changed, and a turn's edits taken back |
 | `cursio schedule` | runs that start by themselves, on a time or an event, kept by the session server |
+| `cursio tmux` | a session of tmux as tabs, one for each of its windows; closing the tabs lets go of the session, which goes on where it is |
 | `cursio library` | one library of prompts, skills and MCP servers for every agent |
 | `cursio sessions` | the sessions that agents had before, a project's or all of Codex's, newest first |
 | `cursio rail` | what the rail's windows are as the system has them |
