@@ -651,6 +651,8 @@ pub fn glance(root: &Path, path: &str, most_bytes: u64, most_lines: usize) -> Re
         text.truncate(end);
         cut = true;
     }
+    // A line of a minified bundle is one row of text for the window to shape: it is cut where it is read (the file is cut too).
+    let text = crate::diff::cut_lines(text);
     let lines = text.matches('\n').count() + usize::from(!text.is_empty() && !text.ends_with('\n'));
     Ok(Glance { size, text: Some(text), lines, cut })
 }
@@ -1182,6 +1184,27 @@ mod glance_tests {
         let glance = glance(&dir, "big.txt", 12, GLANCE_LINES).unwrap();
         assert_eq!((glance.size, glance.cut, glance.lines), (15, true, 2));
         assert_eq!(glance.text.as_deref(), Some("aaaa\nbbbb\n"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_line_that_is_too_long_to_show_is_cut_where_the_file_is_read_and_says_so() {
+        let dir = folder("long-line");
+        // A minified bundle: a line of a megabyte and a half, a short one, and one of two-byte letters.
+        let long = "x".repeat(3 << 19);
+        fs::write(dir.join("min.js"), format!("{long}\nshort\n{}\n", "\u{e9}".repeat(100_000))).unwrap();
+        let seen = glance(&dir, "min.js", GLANCE_BYTES, GLANCE_LINES).unwrap();
+        let text = seen.text.unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!((lines.len(), seen.lines), (3, 3), "the lines are the lines of the file");
+        assert!(lines.iter().all(|line| line.chars().count() <= 4_100), "a line was kept whole");
+        assert!(lines[0].ends_with("(line cut)") && lines[2].ends_with("(line cut)"), "{:?}", lines[0].chars().rev().take(20).collect::<String>());
+        assert_eq!(lines[1], "short", "a short line is not touched");
+        // A file with no line break at all, and more than is read of it, is one line.
+        fs::write(dir.join("one.js"), "q".repeat(GLANCE_BYTES as usize + 50)).unwrap();
+        let one = glance(&dir, "one.js", GLANCE_BYTES, GLANCE_LINES).unwrap();
+        assert_eq!((one.lines, one.cut), (1, true));
+        assert!(one.text.unwrap().chars().count() <= 4_100);
         let _ = fs::remove_dir_all(&dir);
     }
 

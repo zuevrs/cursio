@@ -15,6 +15,13 @@ const MOST_SENT: usize = 400;
 /// The most lines of a file that is new that are shown as all put in.
 pub const MOST_NEW: usize = 2000;
 
+/// The most characters of a line that are read to be shown. A line of a minified bundle is one row of text that the window shapes
+/// whole, and a row of a few megabytes stalls it; what is past this is not shown, and the line says so.
+pub const MOST_SHOWN_LINE: usize = 4000;
+
+/// What a line that was cut ends in.
+const LINE_CUT: &str = " (line cut)";
+
 /// The most comments that are handed to an agent in one go; what is past them is said as a number.
 pub const MOST_COMMENTS: usize = 40;
 
@@ -330,6 +337,30 @@ impl Diff {
     }
 }
 
+/// A line of no more than `MOST_SHOWN_LINE` characters: the line as it is, or its first characters (cut at a character, not in
+/// the middle of one) and the note that the rest is not shown.
+pub fn cut_line(line: &str) -> std::borrow::Cow<'_, str> {
+    match line.char_indices().nth(MOST_SHOWN_LINE) {
+        None => std::borrow::Cow::Borrowed(line),
+        Some((at, _)) => std::borrow::Cow::Owned(format!("{}{LINE_CUT}", &line[..at])),
+    }
+}
+
+/// A text with each of its lines cut so (see `cut_line`), and its line breaks as they were: the same text when no line is long.
+pub fn cut_lines(text: String) -> String {
+    // A line of no more bytes than the most has no more characters: a text of short lines is told so without counting them.
+    if text.split('\n').all(|line| line.len() <= MOST_SHOWN_LINE) {
+        return text;
+    }
+    let mut out = String::new();
+    for part in text.split_inclusive('\n') {
+        let (line, end) = part.strip_suffix('\n').map_or((part, ""), |line| (line, "\n"));
+        out.push_str(&cut_line(line));
+        out.push_str(end);
+    }
+    out
+}
+
 /// Where a hunk starts, in the file that was and in the file that is, from the
 /// line git puts over it: `@@ -10,6 +12,8 @@ fn foo()` is 10 and 12.
 fn starts(head: &str) -> Option<(usize, usize)> {
@@ -375,7 +406,7 @@ pub fn parse(text: &str) -> Diff {
             Some(_) => continue,
         };
         at = Some((old + usize::from(was.is_some()), new + usize::from(now.is_some())));
-        hunk.lines.push(Line { side, text: text.to_string(), old: was, new: now });
+        hunk.lines.push(Line { side, text: cut_line(text).into_owned(), old: was, new: now });
     }
     diff
 }
@@ -388,7 +419,7 @@ pub fn all_added(text: &str, most: usize) -> Diff {
         .lines()
         .take(most)
         .enumerate()
-        .map(|(ix, line)| Line { side: Side::Added, text: line.to_string(), old: None, new: Some(ix + 1) })
+        .map(|(ix, line)| Line { side: Side::Added, text: cut_line(line).into_owned(), old: None, new: Some(ix + 1) })
         .collect();
     if lines.is_empty() {
         return Diff::default();
@@ -556,6 +587,42 @@ mod tests {
         assert!(said.contains("... 2 lines are cut at"), "and the end says how many were: {said:?}");
         // Lines that are all short say nothing of the kind.
         assert!(!parse(&modified()).hunks[0].for_agent("a").contains("cut"));
+    }
+
+    #[test]
+    fn a_line_of_a_minified_file_is_cut_where_the_change_is_read() {
+        let long = "y".repeat(2 << 20);
+        let text = format!("@@ -1,2 +1,2 @@\n-{long}\n+{long}z\n context\n");
+        let diff = parse(&text);
+        let lines = &diff.hunks[0].lines;
+        assert_eq!(lines.len(), 3);
+        assert!(lines.iter().all(|line| line.text.chars().count() <= 4_100), "a line was kept whole");
+        assert!(lines[0].text.ends_with("(line cut)") && lines[1].text.ends_with("(line cut)"));
+        assert_eq!(lines[2].text, "context");
+        // The same for a file that is new, which is all put in.
+        let added = all_added(&format!("{long}\nshort\n"), 10);
+        assert!(added.hunks[0].lines.iter().all(|line| line.text.chars().count() <= 4_100));
+        assert_eq!(added.hunks[0].lines[1].text, "short");
+    }
+
+    #[test]
+    fn a_line_is_cut_at_a_character_and_a_line_that_is_not_long_is_not_touched() {
+        let most = MOST_SHOWN_LINE;
+        assert!(matches!(cut_line("short"), std::borrow::Cow::Borrowed("short")));
+        let exact = "a".repeat(most);
+        assert_eq!(cut_line(&exact), exact.as_str(), "exactly the most is not a cut");
+        let over = "a".repeat(most + 1);
+        assert_eq!(cut_line(&over), format!("{exact} (line cut)"));
+        // Letters of more than one byte: the cut is after a whole one.
+        let wide = "\u{1f600}".repeat(most + 5);
+        let cut = cut_line(&wide);
+        assert_eq!(cut.chars().count(), most + " (line cut)".chars().count());
+        assert!(cut.starts_with('\u{1f600}') && cut.ends_with(" (line cut)"));
+        // Each line of a text, and the line breaks as they were.
+        let text = format!("one\r\n{over}\n\n{over}");
+        assert_eq!(cut_lines(text), format!("one\r\n{exact} (line cut)\n\n{exact} (line cut)"));
+        assert_eq!(cut_lines("a\nb\n".to_string()), "a\nb\n");
+        assert_eq!(cut_lines(String::new()), "");
     }
 
     #[test]
