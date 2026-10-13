@@ -76,7 +76,7 @@ impl Engine {
         }
         // A window shows what went wrong, and the two ways out (the other form of the same session, a chat that is new): the
         // program stays for that, and ends when the window lets go of it (the pane is switched, or closed) or at Ctrl-C there.
-        self.stays = self.chat.on && self.opts.resume.is_some() && self.before_session();
+        self.stays = self.chat.on && (self.opts.resume.is_some() || self.opts.fork.is_some()) && self.before_session();
         let shown = format!("{} {}", self.look.red("\u{2717}"), words);
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words.clone(), bad: true });
@@ -116,6 +116,9 @@ impl Engine {
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
         self.can_image = can.get("promptCapabilities").and_then(|prompts| prompts.get("image")).and_then(Value::as_bool).unwrap_or(false);
+        self.can_fork = can.get("sessionCapabilities").and_then(|sessions| sessions.get("fork")).is_some_and(|fork| !fork.is_null());
+        // A window that is told that it can makes a button of it; it is told once per connection, and again to a window that comes later.
+        self.window(out, chat::Event::Forkable { can: self.can_fork });
         self.ways = auth_methods_of(&result);
         self.methods = self.ways.iter().map(|way| (way.id.clone(), way.name.clone())).collect();
         match self.opts.auth.clone() {
@@ -297,7 +300,16 @@ impl Engine {
         let id = self.next_id();
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
         let servers = self.mcp_servers();
-        let Some(earlier) = self.opts.resume.clone() else {
+        // A session that was made by `session/fork` is gone back to as one that was asked for: that is how what was said in it is told.
+        let Some(earlier) = self.opts.resume.clone().or_else(|| self.forked.clone()) else {
+            if let Some(source) = self.opts.fork.clone() {
+                if !self.can_fork {
+                    return self.fatal(format!("{} cannot fork a session", self.who), out);
+                }
+                self.enter(Phase::Session(id));
+                out.push(Out::Agent(request(id, "session/fork", json!({"sessionId": source, "cwd": cwd, "mcpServers": servers}))));
+                return;
+            }
             self.enter(Phase::Session(id));
             out.push(Out::Agent(request(id, "session/new", json!({"cwd": cwd, "mcpServers": servers}))));
             return;
@@ -318,9 +330,28 @@ impl Engine {
         out.push(Out::Agent(request(id, method, json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers}))));
     }
 
+    /// The agent made a session of the one it was asked to fork. What was said in it is shown by going back to it (`session/load`) where
+    /// the agent can, and where it cannot (or can only resume), the chat is up in it at once with nothing above: the agent has it all.
+    fn fork_made(&mut self, result: Value, out: &mut Vec<Out>) {
+        let Some(made) = text(&result, "sessionId").map(str::to_string) else {
+            self.fatal("the agent made no session of the one it was asked to fork".to_string(), out);
+            return;
+        };
+        self.forked = Some(made);
+        if self.can_load {
+            return self.new_session(out);
+        }
+        // The window says of a session that is not shown what the agent remembers of it (`chat_states`): nothing to add here.
+        self.session_ready(result, out);
+    }
+
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
+        // The answer to `session/fork` is the new session itself, which is not up yet.
+        if self.opts.fork.is_some() && self.forked.is_none() {
+            return self.fork_made(result, out);
+        }
         // A session that was gone back to is not told of again: it is the one that was asked for.
-        let Some(session) = text(&result, "sessionId").map(str::to_string).or_else(|| self.opts.resume.clone()) else {
+        let Some(session) = text(&result, "sessionId").map(str::to_string).or_else(|| self.opts.resume.clone()).or_else(|| self.forked.clone()) else {
             self.fatal("the agent began no session".to_string(), out);
             return;
         };
@@ -335,7 +366,7 @@ impl Engine {
         let folder = tidy_home(&self.opts.cwd);
         let known = self.session.clone();
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
-        if self.opts.resume.is_some() {
+        if self.opts.resume.is_some() || self.forked.is_some() {
             self.window(out, chat::Event::Resumed { loaded, told: self.replayed });
         }
         // After that, not before: a chat takes back what it was told while it started, and this is for good.
@@ -358,6 +389,13 @@ impl Engine {
     }
 
     pub(super) fn session_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
+        // The fork was made and only going back to it failed: the chat is up in it all the same, with nothing of what was said shown.
+        if let Some(made) = self.forked.clone().filter(|_| self.opts.fork.is_some()) {
+            self.replaying = false;
+            let words = format!("Forked, but the agent would not show what was said in the new session: {}", failure.said());
+            self.window(out, chat::Event::Note { text: words, bad: false });
+            return self.session_ready(json!({"sessionId": made}), out);
+        }
         // An agent that has no tools to give (pi-acp says so) is asked again without them, once: the chat is the same, and it is
         // said, quietly, that it has none. What fails again is a failure like any other. A window is told when the session
         // is up (`session_ready`): a chat takes back what it was told while it started.

@@ -16,6 +16,7 @@ fn options(interactive: bool) -> Options {
         width: 80,
         chat: false,
         resume: None,
+        fork: None,
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),
@@ -3884,4 +3885,130 @@ fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_
         .is_some_and(|git| std::process::Command::new(git).args(["rev-parse", "--is-inside-work-tree"]).current_dir(&dir).output().is_ok_and(|done| done.status.success()));
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(notes, if in_a_repository { 0 } else { 1 }, "said {notes} times");
+fn a_session_to_fork_is_named_on_the_command_line_and_is_not_one_to_go_back_to() {
+    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+    let options = parse_args(&words("--fork 0f5c-12ab_9 -- agent"), false, false, 80).unwrap();
+    assert_eq!((options.fork.as_deref(), options.resume), (Some("0f5c-12ab_9"), None));
+    assert_eq!(parse_args(&words("-- agent"), false, false, 80).unwrap().fork, None);
+    for bad in ["--fork", "--fork a;b -- agent", "--fork $(x) -- agent", "--fork a --resume b -- agent", "--fork a --list -- agent"] {
+        assert!(parse_args(&words(bad), false, false, 80).is_err(), "{bad}");
+    }
+}
+
+/// What an agent that can fork a session, and go back to one, says it can.
+fn forkable() -> Value {
+    json!({"loadSession": true, "sessionCapabilities": {"fork": {}}})
+}
+
+fn bad_notes(told: &[chat::Event]) -> Vec<&str> {
+    told.iter().filter_map(|event| match event { chat::Event::Note { text, bad: true } => Some(text.as_str()), _ => None }).collect()
+}
+
+#[test]
+fn what_an_agent_says_of_forking_is_told_to_the_window_and_again_to_one_that_comes_later() {
+    let mut talk = Talk::new(chatty());
+    up_with(&mut talk, forkable());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Forkable { can: true })));
+    talk.says(chat::Input::Resend);
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Forkable { can: true })));
+    // An agent that says nothing of it cannot: the window has no button for it, and says so where it is asked.
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Forkable { can: false })));
+}
+
+#[test]
+fn a_session_is_forked_from_its_end_and_the_one_it_made_is_gone_back_to_so_that_what_was_said_in_it_is_shown() {
+    let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, forkable());
+    assert_eq!(talk.sent_methods(), ["initialize", "session/fork"]);
+    assert_eq!((&talk.sent[1]["params"]["sessionId"], &talk.sent[1]["params"]["cwd"]), (&json!("sess-9"), &json!("/work/project")));
+    // The protocol has no way to name a message to fork from: the fork is of the whole of it.
+    assert!(talk.sent[1]["params"].get("messageId").is_none(), "{}", talk.sent[1]);
+    let asked = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {"sessionId": "sess-10"}}));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/fork", "session/load"]);
+    assert_eq!(talk.sent[2]["params"]["sessionId"], "sess-10");
+    in_session(&mut talk, "sess-10", user_said("m1", "fix the build"));
+    in_session(&mut talk, "sess-10", said("Looking."));
+    let load = talk.sent[2]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": load, "result": {}}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, .. } if text == "fix the build")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text == "Looking.")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session: Some(id), .. } if id == "sess-10")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Resumed { loaded: true, .. })), "{told:?}");
+    assert!(bad_notes(&told).is_empty(), "{told:?}");
+    // What is said next goes to the new session, and the first is left as it was.
+    talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+    let prompt = talk.sent.last().unwrap();
+    assert_eq!((&prompt["method"], &prompt["params"]["sessionId"]), (&json!("session/prompt"), &json!("sess-10")));
+    assert!(talk.sent_methods().iter().all(|method| method != "session/cancel" && method != "session/close"), "{:?}", talk.sent_methods());
+}
+
+#[test]
+fn a_fork_that_cannot_be_shown_is_up_in_the_new_session_at_once_and_the_window_is_told_that_nothing_is_shown() {
+    let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"sessionCapabilities": {"fork": {}}}));
+    let asked = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {"sessionId": "sess-10"}}));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/fork"], "an agent that cannot load is not asked to");
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session: Some(id), .. } if id == "sess-10")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Resumed { loaded: false, told: 0 })), "{told:?}");
+    talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "sess-10");
+}
+
+#[test]
+fn a_fork_that_was_made_and_cannot_be_gone_back_to_is_up_all_the_same_and_says_what_the_agent_said() {
+    let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, forkable());
+    let asked = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {"sessionId": "sess-10"}}));
+    let load = talk.sent[2]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": load, "error": {"code": -32603, "message": "ACP session not found: sess-10"}}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session: Some(id), .. } if id == "sess-10")), "{told:?}");
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: false } if text.contains("would not show") && text.contains("ACP session not found: sess-10"))),
+        "{told:?}"
+    );
+    assert!(bad_notes(&told).is_empty(), "it is a chat that works: {told:?}");
+    assert_eq!(talk.exit, None);
+}
+
+#[test]
+fn an_agent_that_cannot_fork_is_not_asked_to_and_one_that_fails_it_is_shown_failing_with_the_pane_kept_for_it() {
+    let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    assert_eq!(talk.sent_methods(), ["initialize"]);
+    assert_eq!(talk.exit, None, "the window shows why");
+    assert!(talk.plain().contains("cannot fork a session"), "{}", talk.plain());
+    assert!(bad_notes(&talk.heard()).iter().any(|words| words.contains("cannot fork a session")));
+
+    let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, forkable());
+    let asked = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked, "error": {"code": -32603, "message": "ACP session cannot be forked before it is persisted: sess-9"}}));
+    assert_eq!(talk.exit, None);
+    let told = talk.heard();
+    assert!(bad_notes(&told).iter().any(|words| words.contains("cannot be forked before it is persisted")), "{told:?}");
+    assert_eq!(talk.sent_methods(), ["initialize", "session/fork"], "nothing is begun in its place");
+}
+
+#[test]
+fn a_line_the_window_wants_kept_is_kept_with_the_conversation_and_told_again_to_a_window_that_comes_later() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Note { text: "  Handed off to Codex ".into() });
+    let said = |told: &[chat::Event]| told.iter().filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text == "Handed off to Codex")).count();
+    assert_eq!(said(&talk.heard()), 1);
+    talk.says(chat::Input::Resend);
+    assert_eq!(said(&talk.heard()), 1, "kept like what the agent said");
+    // Nothing is a line of nothing.
+    talk.says(chat::Input::Note { text: "   ".into() });
+    assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Note { .. })));
 }
