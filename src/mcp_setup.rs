@@ -124,7 +124,7 @@ impl Agent {
 
 /// Where omp keeps its things: in the folder `PI_CODING_AGENT_DIR` names, or
 /// `agent` in the one `PI_CONFIG_DIR` names (`.omp`) in the home folder.
-fn omp_folder() -> PathBuf {
+pub(crate) fn omp_folder() -> PathBuf {
     let given = |variable: &str| std::env::var_os(variable).filter(|path| !path.is_empty());
     omp_folder_in(&procinfo::home().unwrap_or_default(), given("PI_CODING_AGENT_DIR"), given("PI_CONFIG_DIR"))
 }
@@ -138,7 +138,7 @@ fn omp_folder_in(home: &Path, agent_dir: Option<std::ffi::OsString>, config_dir:
 
 /// The file of OpenCode's settings in its folder: the one that is there (it may
 /// have comments in it, and be called `.jsonc`), or else the one it would be.
-fn opencode_file(folder: &Path) -> PathBuf {
+pub(crate) fn opencode_file(folder: &Path) -> PathBuf {
     ["opencode.json", "opencode.jsonc"]
         .into_iter()
         .map(|name| folder.join(name))
@@ -210,7 +210,7 @@ fn without_comments(text: &str) -> String {
 }
 
 /// JSON as OpenCode reads it, which may have comments in it; and whether it has.
-fn parse_lenient(text: &str) -> Result<(Value, bool), serde_json::Error> {
+pub(crate) fn parse_lenient(text: &str) -> Result<(Value, bool), serde_json::Error> {
     match serde_json::from_str::<Value>(text) {
         Ok(value) => Ok((value, false)),
         Err(error) => {

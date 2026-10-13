@@ -1,0 +1,372 @@
+//! The library's skills, offered to the agents: a link in the agent's skills folder to the library's copy.
+//!
+//! A skill is a folder, and the agents that read skills read them from a folder of their own (`~/.claude/skills`,
+//! `~/.codex/skills`, `~/.cursor/skills`, and pi's and omp's). One copy in the library, linked to from each, means
+//! an edit is made once. What is there that is not Cursio's is never touched: a folder the person put there, or a
+//! link that goes somewhere else, stays as it is and is said to be in the way. What is Cursio's is told by where
+//! the link goes (into the library, whose copy has a `.cursio-managed` file in it): `remove` takes away those
+//! links and nothing else.
+//!
+//! Nothing is done by `skills_plan`: it says what would be, which is what a dry run prints. `apply` does it.
+
+use std::path::{Path, PathBuf};
+
+use crate::install::shown;
+use crate::library::{Agent, Folders, Library, Line, State};
+
+/// One thing a plan does, or leaves, for one skill.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    Link { skill: String, link: PathBuf, target: PathBuf },
+    Unlink { skill: String, link: PathBuf },
+    Keep { skill: String, why: String },
+    Refuse { skill: String, why: String },
+}
+
+/// What would be done for one agent.
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub agent: Agent,
+    /// The agent's folder of skills; none when it has none to offer, or is not here.
+    pub dir: Option<PathBuf>,
+    /// Whether that folder is made first.
+    pub make_dir: bool,
+    pub steps: Vec<Step>,
+    /// Why there is nothing to do for the agent, when that is so.
+    pub note: Option<String>,
+    library: Library,
+}
+
+impl Plan {
+    /// Whether anything would change.
+    pub fn changes(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step, Step::Link { .. } | Step::Unlink { .. }))
+    }
+
+    /// What would be made or taken away, as paths: the files a dry run lists.
+    pub fn touches(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = Vec::new();
+        if self.make_dir && self.changes() {
+            out.extend(self.dir.clone());
+        }
+        for step in &self.steps {
+            match step {
+                Step::Link { link, .. } | Step::Unlink { link, .. } => out.push(link.clone()),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The dry run: what would be done, line by line, and nothing is.
+    pub fn text(&self) -> Vec<Line> {
+        let title = self.agent.title();
+        let mut out = Vec::new();
+        if let Some(note) = &self.note {
+            out.push(Line::said(format!("{title}: {note}")));
+            return out;
+        }
+        if self.make_dir && self.changes() {
+            out.extend(self.dir.iter().map(|dir| Line::said(format!("{title}: would make the folder {}", shown(dir)))));
+        }
+        for step in &self.steps {
+            out.push(match step {
+                Step::Link { link, target, .. } => {
+                    Line::said(format!("{title}: would link {} -> {}", shown(link), shown(target)))
+                }
+                Step::Unlink { link, .. } => Line::said(format!("{title}: would take away the link {}", shown(link))),
+                Step::Keep { skill, why } => Line::said(format!("{title}: {skill}: {why}")),
+                Step::Refuse { skill, why } => Line::failed(format!("{title}: {skill}: {why}")),
+            });
+        }
+        out
+    }
+}
+
+/// Where the library's copy of a skill is, as the link says it.
+fn target_of(library: &Library, name: &str) -> PathBuf {
+    library.skill_dir(name)
+}
+
+fn same_place(a: &Path, b: &Path) -> bool {
+    a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// How a skill stands with an agent that has a folder of skills, from what is there.
+pub fn state_in(library: &Library, dir: &Path, name: &str) -> State {
+    let link = dir.join(name);
+    let Ok(meta) = std::fs::symlink_metadata(&link) else { return State::Not };
+    if !meta.file_type().is_symlink() {
+        return State::Different(format!("{} is a {} of its own, not a link to the library", shown(&link), if meta.is_dir() { "folder" } else { "file" }));
+    }
+    if !library.is_our_link(&link) {
+        return State::Different(format!("{} is a link to somewhere else", shown(&link)));
+    }
+    match std::fs::canonicalize(&link) {
+        Err(_) => State::Different(format!("{} is a link to a skill that is gone from the library", shown(&link))),
+        Ok(found) if same_place(&found, &target_of(library, name)) => State::Installed,
+        Ok(_) => State::Different(format!("{} is a link to another skill of the library", shown(&link))),
+    }
+}
+
+/// How a skill stands with each agent that is here and reads skills.
+pub fn chips(library: &Library, folders: &Folders, name: &str) -> Vec<(Agent, State)> {
+    Agent::ALL
+        .into_iter()
+        .filter(|agent| agent.has_skills() && folders.here(*agent))
+        .filter_map(|agent| Some((agent, state_in(library, &folders.skills_dir(agent)?, name))))
+        .collect()
+}
+
+/// What would be done to put the skills `names` in the agent's folder, or (with `remove`) take them out of it.
+pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[String], remove: bool) -> Plan {
+    let mut plan = Plan { agent, dir: None, make_dir: false, steps: Vec::new(), note: None, library: library.clone() };
+    let Some(dir) = folders.skills_dir(agent) else {
+        plan.note = Some(format!("no skills for it: {}", agent.no_skills_because().unwrap_or("it has no folder of skills")));
+        return plan;
+    };
+    if !folders.here(agent) {
+        plan.note = Some(format!("not here: it has no folder at {}", shown(folders.folder(agent))));
+        return plan;
+    }
+    plan.make_dir = !dir.is_dir();
+    for name in names {
+        let skill = name.clone();
+        let link = dir.join(name);
+        if let Err(why) = crate::library::check_name(name) {
+            plan.steps.push(Step::Refuse { skill, why });
+            continue;
+        }
+        let state = state_in(library, &dir, name);
+        let step = if remove {
+            match state {
+                State::Not => Step::Keep { skill, why: "not there".to_string() },
+                _ if library.is_our_link(&link) => Step::Unlink { skill, link },
+                State::Different(_) => Step::Refuse { skill, why: format!("{} is not a link of Cursio's: left alone", shown(&link)) },
+                State::Installed => Step::Unlink { skill, link },
+            }
+        } else if library.skill(name).is_err() {
+            Step::Refuse { skill, why: "there is no such skill in the library".to_string() }
+        } else {
+            match state {
+                State::Installed => Step::Keep { skill, why: "already linked".to_string() },
+                State::Not => Step::Link { skill, link, target: target_of(library, name) },
+                State::Different(why) => Step::Refuse { skill, why: format!("{why}: left alone") },
+            }
+        };
+        plan.steps.push(step);
+    }
+    plan.dir = Some(dir);
+    plan
+}
+
+/// Does what a plan says, and says what it did. A link is taken away only if it is still one of Cursio's when its
+/// turn comes.
+pub fn apply(plan: &Plan) -> Vec<Line> {
+    let title = plan.agent.title();
+    let mut out = Vec::new();
+    if let Some(note) = &plan.note {
+        out.push(Line::said(format!("{title}: {note}")));
+        return out;
+    }
+    for step in &plan.steps {
+        match step {
+            Step::Link { skill, link, target } => {
+                let made = link
+                    .parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|_| std::os::unix::fs::symlink(target, link));
+                out.push(match made {
+                    Ok(()) => Line::said(format!("{title}: linked {} -> {}", shown(link), shown(target))),
+                    Err(error) => Line::failed(format!("{title}: {skill}: cannot link {}: {error}", shown(link))),
+                });
+            }
+            Step::Unlink { skill, link } => {
+                out.push(if !plan.library.is_our_link(link) {
+                    Line::failed(format!("{title}: {skill}: {} is not a link of Cursio's any more: left alone", shown(link)))
+                } else {
+                    match std::fs::remove_file(link) {
+                        Ok(()) => Line::said(format!("{title}: took away the link {}", shown(link))),
+                        Err(error) => Line::failed(format!("{title}: {skill}: cannot take away {}: {error}", shown(link))),
+                    }
+                });
+            }
+            Step::Keep { skill, why } => out.push(Line::said(format!("{title}: {skill}: {why}"))),
+            Step::Refuse { skill, why } => out.push(Line::failed(format!("{title}: {skill}: {why}"))),
+        }
+    }
+    out
+}
+
+/// Takes the links to a skill away from every agent, before the skill is taken out of the library: a link to a copy
+/// that is gone would only be in the way.
+pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
+    let mut out = Vec::new();
+    for agent in Agent::ALL.into_iter().filter(|agent| agent.has_skills() && folders.here(*agent)) {
+        let plan = skills_plan(library, agent, folders, &[name.to_string()], true);
+        // What is not ours is left alone and is not worth a line here.
+        out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn home(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("cursio-library-skills-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn names(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    /// A throwaway home with fake trees for the agents, and a library with two skills.
+    fn fixture(name: &str) -> (PathBuf, Folders, Library) {
+        let home = home(name);
+        for folder in [".claude", ".codex", ".cursor"] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        let library = Library::at(home.join("lib"));
+        library.add_skill("pdf", "Make a PDF", "Step one", false).unwrap();
+        library.add_skill("notes", "Take notes", "Step two", false).unwrap();
+        let folders = Folders::under(&home);
+        (home, folders, library)
+    }
+
+    #[test]
+    fn a_skill_is_linked_into_the_folder_of_each_agent_and_taken_out_again() {
+        let (home, folders, library) = fixture("link");
+        for agent in [Agent::Claude, Agent::Codex] {
+            let plan = skills_plan(&library, agent, &folders, &names(&["pdf", "notes"]), false);
+            assert!(plan.changes() && plan.make_dir, "{agent:?}: the folder of skills is not there yet");
+            // The dry run says exactly what it would make, and makes nothing.
+            let text: Vec<String> = plan.text().into_iter().map(|line| line.text).collect();
+            assert_eq!(text.len(), 3, "{text:?}");
+            assert!(text[0].contains("would make the folder") && text[1].contains("would link") && text[2].contains("notes"));
+            assert!(!folders.skills_dir(agent).unwrap().exists());
+            let lines = apply(&plan);
+            assert!(lines.iter().all(|line| !line.bad), "{lines:?}");
+            let link = folders.skills_dir(agent).unwrap().join("pdf");
+            assert_eq!(std::fs::read_link(&link).unwrap(), library.skill_dir("pdf"));
+            assert!(link.join("SKILL.md").is_file(), "the link leads to the library's copy");
+            assert_eq!(state_in(&library, &folders.skills_dir(agent).unwrap(), "pdf"), State::Installed);
+        }
+        // Cursor was not asked: nothing is made there.
+        assert!(!folders.cursor.join("skills").exists());
+        let chips = chips(&library, &folders, "pdf");
+        assert_eq!(chips, [(Agent::Claude, State::Installed), (Agent::Codex, State::Installed), (Agent::Cursor, State::Not)]);
+        // Again: nothing to do.
+        let again = skills_plan(&library, Agent::Claude, &folders, &names(&["pdf"]), false);
+        assert!(!again.changes() && matches!(&again.steps[0], Step::Keep { why, .. } if why == "already linked"));
+        // Out: only the links that go into the library.
+        let out = skills_plan(&library, Agent::Claude, &folders, &names(&["pdf"]), true);
+        assert!(matches!(out.steps[0], Step::Unlink { .. }));
+        assert!(apply(&out).iter().all(|line| !line.bad));
+        assert!(!folders.claude.join("skills/pdf").exists() && folders.claude.join("skills/notes").exists());
+        assert!(library.skill("pdf").is_ok(), "the library's copy is as it was");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn what_is_there_that_is_not_cursios_is_never_overwritten_or_taken_away() {
+        let (home, folders, library) = fixture("foreign");
+        let dir = folders.skills_dir(Agent::Claude).unwrap();
+        // A folder of the person's, with the name of a skill of the library.
+        std::fs::create_dir_all(dir.join("pdf")).unwrap();
+        std::fs::write(dir.join("pdf/SKILL.md"), "mine\n").unwrap();
+        // A link of the person's to somewhere else.
+        let elsewhere = home.join("dotfiles/notes");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, dir.join("notes")).unwrap();
+
+        assert!(matches!(state_in(&library, &dir, "pdf"), State::Different(why) if why.contains("folder of its own")));
+        assert!(matches!(state_in(&library, &dir, "notes"), State::Different(why) if why.contains("somewhere else")));
+        let plan = skills_plan(&library, Agent::Claude, &folders, &names(&["pdf", "notes"]), false);
+        assert!(!plan.changes());
+        assert!(plan.steps.iter().all(|step| matches!(step, Step::Refuse { why, .. } if why.contains("left alone"))));
+        let lines = apply(&plan);
+        assert!(lines.iter().all(|line| line.bad));
+        assert_eq!(std::fs::read_to_string(dir.join("pdf/SKILL.md")).unwrap(), "mine\n");
+        assert_eq!(std::fs::read_link(dir.join("notes")).unwrap(), elsewhere);
+        // And taking away is as careful.
+        let out = skills_plan(&library, Agent::Claude, &folders, &names(&["pdf", "notes"]), true);
+        assert!(!out.changes() && out.steps.iter().all(|step| matches!(step, Step::Refuse { .. })));
+        apply(&out);
+        assert!(dir.join("pdf/SKILL.md").is_file() && dir.join("notes").exists());
+        // A skill that is not in the library is not linked, and a bad name is refused.
+        let plan = skills_plan(&library, Agent::Codex, &folders, &names(&["ghost", "../x"]), false);
+        assert!(!plan.changes() && plan.steps.iter().all(|step| matches!(step, Step::Refuse { .. })));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_link_that_is_left_after_its_skill_was_taken_away_is_still_cursios_to_remove() {
+        let (home, folders, library) = fixture("dangling");
+        apply(&skills_plan(&library, Agent::Cursor, &folders, &names(&["pdf"]), false));
+        let link = folders.cursor.join("skills/pdf");
+        assert!(link.exists());
+        library.remove_skill("pdf").unwrap();
+        assert!(!link.exists() && std::fs::symlink_metadata(&link).is_ok(), "a link to nothing");
+        assert!(matches!(state_in(&library, &folders.cursor.join("skills"), "pdf"), State::Different(why) if why.contains("gone")));
+        assert!(library.is_our_link(&link));
+        let out = skills_plan(&library, Agent::Cursor, &folders, &names(&["pdf"]), true);
+        assert!(matches!(out.steps[0], Step::Unlink { .. }));
+        assert!(apply(&out).iter().all(|line| !line.bad));
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_skill_is_taken_from_every_agent_before_it_leaves_the_library() {
+        let (home, folders, library) = fixture("forget");
+        for agent in [Agent::Claude, Agent::Codex, Agent::Cursor] {
+            apply(&skills_plan(&library, agent, &folders, &names(&["pdf", "notes"]), false));
+        }
+        // One agent has a skill of its own with the same name: it stays.
+        std::fs::remove_file(folders.codex.join("skills/pdf")).unwrap();
+        std::fs::create_dir_all(folders.codex.join("skills/pdf")).unwrap();
+        let lines = forget(&library, &folders, "pdf");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(!folders.claude.join("skills/pdf").exists() && !folders.cursor.join("skills/pdf").exists());
+        assert!(folders.codex.join("skills/pdf").is_dir());
+        assert!(folders.claude.join("skills/notes").exists(), "the others are as they were");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn an_agent_that_is_not_here_or_has_no_folder_of_skills_is_not_offered_any() {
+        let (home, folders, library) = fixture("not-offered");
+        for agent in [Agent::Gemini, Agent::OpenCode] {
+            let plan = skills_plan(&library, agent, &folders, &names(&["pdf"]), false);
+            assert!(plan.steps.is_empty() && plan.note.as_deref().unwrap().contains("no skills for it"), "{agent:?}");
+            assert!(apply(&plan).iter().all(|line| !line.bad));
+        }
+        let plan = skills_plan(&library, Agent::Pi, &folders, &names(&["pdf"]), false);
+        assert!(plan.note.as_deref().unwrap().contains("not here"));
+        assert!(!folders.pi.exists(), "nothing was made for an agent that is not here");
+        // omp and pi are offered once they have a folder.
+        std::fs::create_dir_all(&folders.omp).unwrap();
+        assert!(skills_plan(&library, Agent::Omp, &folders, &names(&["pdf"]), false).changes());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_link_written_with_a_relative_path_into_the_library_is_known_for_ours_too() {
+        let (home, folders, library) = fixture("relative");
+        let dir = folders.skills_dir(Agent::Claude).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let relative = PathBuf::from("../../lib/skills/pdf");
+        std::os::unix::fs::symlink(&relative, dir.join("pdf")).unwrap();
+        assert!(library.is_our_link(&dir.join("pdf")));
+        assert_eq!(state_in(&library, &dir, "pdf"), State::Installed);
+        // One that escapes by `..` is not.
+        std::os::unix::fs::symlink("../../lib/skills/../../outside", dir.join("sneaky")).unwrap();
+        assert!(!library.is_our_link(&dir.join("sneaky")));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}
