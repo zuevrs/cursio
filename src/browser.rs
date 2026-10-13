@@ -13,6 +13,10 @@
 //! stays until it is stopped, or has been left alone for a while; the commands
 //! are one-off processes that tell it what to do over a socket that only this
 //! user can use, so that an agent's commands may come from anywhere.
+//!
+//! A person can look at the same page: a window opens a view (`stream`, `viewer`), which is a
+//! connection that stays, and gets pictures of the page and sends back what the person does in
+//! them. The agent's commands go on working while it is open.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -30,6 +34,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::config;
+
+pub mod stream;
+mod viewer;
 
 // ---- the DevTools protocol on a pair of pipes ----------------------------------------
 
@@ -243,6 +250,25 @@ fn candidates() -> Vec<PathBuf> {
 /// The browser to run, if there is one.
 pub fn find_browser() -> Option<PathBuf> {
     candidates().into_iter().find(|path| path.is_file())
+}
+
+/// The browser of the agents that has no name of its own: what `cursio browser` runs when it is not told another.
+pub const DEFAULT_PROFILE: &str = "default";
+
+/// Whether the process that has the browser of `profile` answers.
+pub fn running(profile: &str) -> bool {
+    send(profile, &Cmd::Ping).is_ok()
+}
+
+/// Has the browser of `profile` running, starting it if it is not. It may take a while: not for the thread of a window.
+pub fn start(profile: &str) -> Result<(), String> {
+    ensure(profile, false, 30.0)
+}
+
+/// When an agent last opened a page in the browser of `profile`, as the host wrote it down: a window that is told so shows the
+/// browser by itself. It is a file with nothing in it that is touched, which is a thing a window can look at often at no cost.
+pub fn opened_at(profile: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(data_for(profile).join("opened")).and_then(|meta| meta.modified()).ok()
 }
 
 fn data_for(profile: &str) -> PathBuf {
@@ -713,6 +739,29 @@ pub enum Cmd {
     Forward,
     Reload,
     Wait { text: Option<String>, gone: Option<String>, seconds: u64 },
+    /// A window asks to be shown the page (a stream: see `stream`). `tab` is the one to show (from 1), the tab in use when it
+    /// is not said; `width` and `height` are the size the page is laid out at, in CSS pixels.
+    ViewStart { tab: Option<usize>, width: u32, height: u32, quality: u8 },
+    /// The window has had enough.
+    ViewStop,
+    /// The window has the frame with this number.
+    ViewFrameAck { seq: u64 },
+    /// The panel changed its size: the page is laid out again at this one.
+    ViewResize { width: u32, height: u32 },
+    /// What a person does in the panel, done to the page. `kind` is `moved`, `pressed` or `released`, `button` `left`, `middle`,
+    /// `right` or `none`, the point is in the page's pixels and the modifiers are the browser's own bits (Alt 1, Ctrl 2, Meta 4, Shift 8).
+    InputMouse { kind: String, x: f64, y: f64, button: String, buttons: i64, clicks: i64, modifiers: i64 },
+    InputWheel { x: f64, y: f64, dx: f64, dy: f64, modifiers: i64 },
+    /// `kind` is `keyDown`, `keyUp`, `rawKeyDown` or `char`; `commands` are the editing commands a Mac's text field has for the key.
+    InputKey { kind: String, key: String, code: String, vk: i64, text: Option<String>, modifiers: i64, commands: Vec<String>, repeat: bool },
+    /// Text put in as if pasted (what no key of a US keyboard types).
+    InputText { text: String },
+    /// What the page has selected, asked for (to be put on the clipboard of the window), and deleted when it is `cut`.
+    InputCopy { cut: bool },
+    /// The person typed an address.
+    Navigate { url: String },
+    /// The person stopped a page that is loading.
+    InputStop,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -865,6 +914,8 @@ struct State {
     tab: Option<Tab>,
     /// What the numbers of the last look at the page stand for.
     refs: Vec<i64>,
+    /// What each of them was called (the name it had, or its role), to say what the agent did to it.
+    names: Vec<String>,
     /// The tabs there were when the last command began.
     seen: Vec<String>,
     /// Things that happened that the next answer says.
@@ -880,12 +931,34 @@ struct Host {
     profile: String,
     headed: bool,
     product: String,
+    /// One command of an agent at a time: what a person does in a panel is not held up by it, nor does it wait for them.
+    turn: Mutex<()>,
+    /// What the agent did, for a panel to say.
+    log: Mutex<viewer::AgentLog>,
+    /// How many windows look, and how many commands are being run: the browser is not left for being idle while either is not none.
+    watching: std::sync::atomic::AtomicUsize,
+    working: std::sync::atomic::AtomicUsize,
+    /// When it was last used.
+    used: Mutex<Instant>,
 }
 
 const LOAD_WITHIN: Duration = Duration::from_secs(30);
 const SETTLE_WITHIN: Duration = Duration::from_secs(2);
 
 impl Host {
+    /// It was used just now.
+    fn touch(&self) {
+        *lock(&self.used) = Instant::now();
+    }
+
+    /// How long it has been left alone, which is never while a window looks or a command is going on.
+    fn idle_for(&self) -> Duration {
+        if self.watching.load(Ordering::SeqCst) > 0 || self.working.load(Ordering::SeqCst) > 0 {
+            return Duration::ZERO;
+        }
+        lock(&self.used).elapsed()
+    }
+
     // ---- tabs
 
     fn pages(&self) -> Result<Vec<Value>, String> {
@@ -1057,7 +1130,26 @@ impl Host {
             return Ok("here".to_string());
         }
         // A new tab that a click opened is told of before anything else.
-        if !matches!(cmd, Cmd::Status | Cmd::Stop | Cmd::Tabs | Cmd::Tab { .. } | Cmd::NewTab { .. } | Cmd::CloseTab { .. }) {
+        if !matches!(
+            cmd,
+            Cmd::Status
+                | Cmd::Stop
+                | Cmd::Tabs
+                | Cmd::Tab { .. }
+                | Cmd::NewTab { .. }
+                | Cmd::CloseTab { .. }
+                | Cmd::ViewStart { .. }
+                | Cmd::ViewStop
+                | Cmd::ViewFrameAck { .. }
+                | Cmd::ViewResize { .. }
+                | Cmd::InputMouse { .. }
+                | Cmd::InputWheel { .. }
+                | Cmd::InputKey { .. }
+                | Cmd::InputText { .. }
+                | Cmd::InputCopy { .. }
+                | Cmd::InputStop
+                | Cmd::Navigate { .. }
+        ) {
             let _ = self.tab();
             self.follow_new_tabs();
         }
@@ -1083,6 +1175,16 @@ impl Host {
             Cmd::Forward => self.history(1),
             Cmd::Reload => self.reload(),
             Cmd::Wait { text, gone, seconds } => self.wait(text, gone, seconds),
+            Cmd::ViewStart { .. } | Cmd::ViewStop | Cmd::ViewFrameAck { .. } | Cmd::ViewResize { .. } => {
+                Err("a view is opened by a window, and not by a command".to_string())
+            }
+            input @ (Cmd::InputMouse { .. }
+            | Cmd::InputWheel { .. }
+            | Cmd::InputKey { .. }
+            | Cmd::InputText { .. }
+            | Cmd::InputCopy { .. }
+            | Cmd::InputStop
+            | Cmd::Navigate { .. }) => self.input(input),
         };
         let notes: Vec<String> = std::mem::take(&mut lock(&self.state).notes);
         match answer {
@@ -1134,7 +1236,11 @@ impl Host {
         let nodes = tree.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
         let (title, url) = self.info(&target);
         let outline = outline(&nodes, &title, &url, max);
-        lock(&self.state).refs = outline.refs;
+        {
+            let mut state = lock(&self.state);
+            state.names = viewer::names_of(&outline.text);
+            state.refs = outline.refs;
+        }
         Ok(outline.text.trim_end().to_string())
     }
 
@@ -1193,6 +1299,7 @@ impl Host {
         let backend = self.element(number)?;
         let (_, session) = self.tab()?;
         let (x, y) = self.centre(&session, backend)?;
+        lock(&self.log).clicked(x, y);
         let events = self.cdp.listen();
         self.mouse(&session, "mouseMoved", x, y, 0)?;
         for count in if double { vec![1, 2] } else { vec![1] } {
@@ -1601,11 +1708,16 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     let _ = cdp.call(None, "Browser.setDownloadBehavior", json!({"behavior": "deny"}));
     let host = Arc::new(Host {
         cdp: cdp.clone(),
-        state: Mutex::new(State { tab: None, refs: Vec::new(), seen: Vec::new(), notes: Vec::new() }),
+        state: Mutex::new(State { tab: None, refs: Vec::new(), names: Vec::new(), seen: Vec::new(), notes: Vec::new() }),
         order: Mutex::new(Vec::new()),
         profile: profile.to_string(),
         headed,
         product,
+        turn: Mutex::new(()),
+        log: Mutex::new(viewer::AgentLog::default()),
+        watching: std::sync::atomic::AtomicUsize::new(0),
+        working: std::sync::atomic::AtomicUsize::new(0),
+        used: Mutex::new(Instant::now()),
     });
     // A dialog stops a page until it is answered: they are answered here, and
     // the next thing the agent hears says so.
@@ -1648,21 +1760,26 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     let _ = std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600));
     listener.set_nonblocking(true).map_err(|error| error.to_string())?;
 
-    let mut last_used = Instant::now();
+    host.touch();
     // Whoever said `stop` is answered when it is done, not before: what
     // comes after it may be a start that must not find this one half gone.
     let mut stopper = None;
+    let (stopping, stoppers) = mpsc::channel::<UnixStream>();
     loop {
-        if cdp.gone() || last_used.elapsed() > idle {
+        if cdp.gone() || host.idle_for() > idle {
+            break;
+        }
+        if let Ok(stream) = stoppers.try_recv() {
+            stopper = Some(stream);
             break;
         }
         match listener.accept() {
             Ok((stream, _)) => {
-                stopper = handle(&host, stream);
-                if stopper.is_some() {
-                    break;
-                }
-                last_used = Instant::now();
+                // Each on a thread of its own: a view stays as long as its window does, and a wait of the agent is not to hold up
+                // what a person does.
+                host.touch();
+                let (host, stopping) = (host.clone(), stopping.clone());
+                std::thread::spawn(move || handle(&host, stream, &stopping));
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(40));
@@ -1687,30 +1804,48 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     Ok(())
 }
 
-/// One command from one client. A `stop` is not answered here: the stream is
-/// given back, to be answered when it is done.
-fn handle(host: &Host, mut stream: UnixStream) -> Option<UnixStream> {
+/// One command from one client, on a thread of its own. A `stop` is not answered here: the stream is given back, to be answered
+/// when it is done. A command of an agent waits its turn (one at a time, as they always were), and is written down for the panel;
+/// a view is a stream that goes on until its window does.
+fn handle(host: &Arc<Host>, mut stream: UnixStream, stopping: &mpsc::Sender<UnixStream>) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-    let mut line = String::new();
-    let read = BufReader::new((&stream).take(1 << 20)).read_line(&mut line);
-    let answer = match (read, serde_json::from_str::<Cmd>(line.trim())) {
-        (Ok(read), Ok(cmd)) if read > 0 => {
-            if cmd == Cmd::Stop {
-                return Some(stream);
+    // One line, read a byte at a time: what follows it on a view is not a line, and is not for this to take.
+    let line = stream::read_line(&mut stream, 1 << 20);
+    let answer = match line.as_ref().map(|line| serde_json::from_str::<Cmd>(line.trim())) {
+        Ok(Ok(Cmd::Stop)) => {
+            let _ = stopping.send(stream);
+            return;
+        }
+        Ok(Ok(Cmd::ViewStart { tab, width, height, quality })) => {
+            if host.watching.load(Ordering::SeqCst) > 0 {
+                Answer { ok: false, text: "another window is looking at this browser".to_string() }
+            } else {
+                let said = Answer { ok: true, text: format!("showing {}", host.product) };
+                if write_answer(&mut stream, &said).is_err() {
+                    return;
+                }
+                let _ = stream.set_read_timeout(None);
+                host.view(stream, tab, (width, height), quality);
+                return;
             }
-            let (ok, text) = match host.run(cmd) {
+        }
+        Ok(Ok(cmd)) => {
+            let _turn = lock(&host.turn);
+            host.working.fetch_add(1, Ordering::SeqCst);
+            let (ok, text) = match host.run_as_agent(cmd) {
                 Ok(text) => (true, text),
                 Err(text) => (false, text),
             };
+            host.working.fetch_sub(1, Ordering::SeqCst);
+            host.touch();
             Answer { ok, text }
         }
-        (_, Err(error)) => Answer { ok: false, text: format!("not understood: {error}") },
-        _ => Answer { ok: false, text: "nothing was said".to_string() },
+        Ok(Err(error)) => Answer { ok: false, text: format!("not understood: {error}") },
+        Err(_) => Answer { ok: false, text: "nothing was said".to_string() },
     };
     let _ = write_answer(&mut stream, &answer);
-    None
 }
 
 fn write_answer(stream: &mut UnixStream, answer: &Answer) -> std::io::Result<()> {
@@ -2046,7 +2181,7 @@ mod tests {
     }
 
     /// A browser that is not one: it answers what it is asked on a pair of pipes.
-    fn pretend_browser(
+    pub(super) fn pretend_browser(
         answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
     ) -> (Arc<Cdp>, std::thread::JoinHandle<()>) {
         let (read_at_it, write_to_it) = pipe().expect("a pipe");
