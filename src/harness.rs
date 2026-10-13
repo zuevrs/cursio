@@ -49,6 +49,9 @@
 //!                     `offscreen` feature)
 //! theme               switch between light and dark
 //! bell                ring the bell in the focused pane, as a program would
+//! chatstart CMD       start a chat as the window does: a new pane, in the place of the one in front, whose shell is given CMD
+//!                     (`cursio acp ... -- agent`). The pane has a key of its own, which the conversation is heard by; a
+//!                     `cursio acp` that `type` puts into a plain pane has none and is no chat
 //! sever               cut the connection to the session server
 //! machine devbox      bring a machine of the config to the front
 //! letgo devbox        let go of a machine, as its chip's close button does
@@ -934,6 +937,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, window, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, cx| workspace.ring(window, cx));
+                        }
+                    });
+                }
+                "chatstart" => {
+                    let line = rest.trim().to_string();
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.start_chat_here(&line, window, cx));
                         }
                     });
                 }
