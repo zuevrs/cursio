@@ -690,11 +690,19 @@ impl Workspace {
             .when(!vertical, |this| {
                 this.child(probe::named(
                     controls::icon_button("new-tab", assets::PLUS, theme)
-                        .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
+                        .tooltip(widgets::tip("New tab", Some("Right click: the tabs closed lately"), Some("\u{2318}T".to_string()), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             let cwd = this.current_directory(cx);
                             this.open_tab(cwd, None, window, cx);
                         }))
+                        // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_closed_menu(event.position, window, cx);
+                            }),
+                        )
                         // Dropped past the last tab, a tab goes to the end.
                         .drag_over::<DraggedTab>(move |style, _, _, _| {
                             style.bg(controls::hover_fill(&theme))
