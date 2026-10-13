@@ -2168,7 +2168,7 @@ mod tests {
 
     #[test]
     fn the_card_grows_with_the_asks_it_lists_and_says_how_many_more_there_are() {
-        let plain = Card { agent: agent(1, Look::Waiting), menu: None, tail: Vec::new(), pending: None, stack: Stack::default() };
+        let plain = Card { agent: agent(1, Look::Waiting), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         let row = |n: u32| Queued { key: (None, n), kind: crate::waiting::Kind::Question, who: "Codex".into(), title: "Which?".into() };
         let mut listing = plain.clone();
         listing.stack.others = vec![row(2), row(3)];
