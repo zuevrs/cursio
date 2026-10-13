@@ -247,8 +247,9 @@ impl Engine {
                     self.line(out, Block::Tool, &shown);
                 }
             }
-            // The screen has what a card is opened to show, as far as it shows any (see `Ended`).
-            Draw::Output { .. } => {}
+            // The screen has what a card is opened to show, as far as it shows any (see `Ended`); and what is better known of a call that
+            // began is for the window, as the screen has said the call.
+            Draw::Output { .. } | Draw::Info { .. } => {}
             Draw::Plan(steps) => {
                 self.begin(out, Block::Plan, true);
                 // How far it has come, then each step: done, at it, and to do.

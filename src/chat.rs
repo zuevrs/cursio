@@ -167,8 +167,20 @@ pub enum Event {
     Said { text: String, fresh: bool },
     /// A piece of what it thinks.
     Thought { text: String },
-    /// It began something.
-    ToolBegan { id: String, title: String, kind: String },
+    /// It began something. `parent` is the call that it is a step of, when it is one of a child agent's; `agent` is the kind of child agent
+    /// it starts, when it starts one (its `kind` is then `subagent`); `args` is what it was given, in a line, for a call of a tool of a
+    /// server. It is told again, with the same id, when more of this is known than was at its beginning.
+    ToolBegan {
+        id: String,
+        title: String,
+        kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        args: Option<String>,
+    },
     /// It ended something.
     ToolEnded {
         id: String,
@@ -507,6 +519,12 @@ pub struct Tool {
     pub details: Vec<Detail>,
     /// What it printed, as far as that was told, when `details` have only a part of it (see `Event::Output`).
     pub whole: Vec<Detail>,
+    /// The call that this is a step of, when a child agent made it: the id of the call that started the child (see `Event::ToolBegan`).
+    pub parent: Option<String>,
+    /// The kind of child agent that it starts (an empty word where the agent does not say), when it starts one.
+    pub agent: Option<String>,
+    /// What it was given, in a line, for a call of a tool of a server.
+    pub args: Option<String>,
 }
 
 /// How far the plan of the turn that goes on has come: where it is among the items, how many of its steps are done, how
@@ -532,6 +550,22 @@ impl Progress {
 }
 
 impl Tool {
+    /// What `describe` says of the child agents beside a call: the call it is a step of (` in t1`), the kind of child it starts (` as
+    /// Explore`) and what it was given (` (query: x)`). Nothing for a call that has none of them.
+    fn family(&self) -> String {
+        let mut said = String::new();
+        if let Some(parent) = &self.parent {
+            said += &format!(" in {parent}");
+        }
+        if let Some(agent) = &self.agent {
+            said += &if agent.is_empty() { " as agent".to_string() } else { format!(" as {agent}") };
+        }
+        if let Some(args) = &self.args {
+            said += &format!(" ({args})");
+        }
+        said
+    }
+
     /// How many lines the whole of what it printed holds, and how many more were printed than it holds: (0, 0) when
     /// its card has all of what it printed.
     pub fn whole_lines(&self) -> (usize, usize) {
@@ -683,13 +717,17 @@ impl ChatLog {
                 Some(Item::Thought(thought)) => thought.push_str(&text),
                 _ => self.add(Item::Thought(text)),
             },
-            Event::ToolBegan { id, title, kind } => {
+            Event::ToolBegan { id, title, kind, parent, agent, args } => {
                 match self.tool_mut(&id) {
                     Some(tool) => {
                         tool.title = title;
                         tool.kind = kind;
+                        // What was known stays when it is told again without it.
+                        tool.parent = parent.or(tool.parent.take());
+                        tool.agent = agent.or(tool.agent.take());
+                        tool.args = args.or(tool.args.take());
                     }
-                    None => self.add(Item::Tool(Tool { id, title, kind, state: ToolState::Running, details: Vec::new(), whole: Vec::new() })),
+                    None => self.add(Item::Tool(Tool { id, title, kind, state: ToolState::Running, details: Vec::new(), whole: Vec::new(), parent, agent, args })),
                 }
             }
             Event::ToolEnded { id, title, ok, details, stopped } => {
@@ -706,7 +744,7 @@ impl ChatLog {
                         // What it printed comes after, and is not what an earlier ending of it said.
                         tool.whole.clear();
                     }
-                    None => self.add(Item::Tool(Tool { id, title, kind: "other".to_string(), state, details, whole: Vec::new() })),
+                    None => self.add(Item::Tool(Tool { id, title, kind: "other".to_string(), state, details, whole: Vec::new(), parent: None, agent: None, args: None })),
                 }
             }
             Event::Output { id, lines } => {
@@ -901,7 +939,7 @@ impl ChatLog {
                 Item::Said(said) => format!("said: {}", one_line(said)),
                 Item::Thought(thought) => format!("thought: {}", one_line(thought)),
                 Item::Tool(tool) => format!(
-                    "tool {}: {} [{}]{}{}",
+                    "tool {}: {} [{}]{}{}{}",
                     match tool.state {
                         ToolState::Running => "running",
                         ToolState::Done => "done",
@@ -915,7 +953,8 @@ impl ChatLog {
                         (0, 0) => String::new(),
                         (kept, 0) => format!(", {kept} to open"),
                         (kept, left) => format!(", {kept} to open of {}", kept + left),
-                    }
+                    },
+                    tool.family(),
                 ),
                 Item::Plan(steps) => format!(
                     "plan {}/{}",
@@ -1028,7 +1067,7 @@ mod tests {
     fn what_is_said_after_something_was_done_is_a_message_of_its_own() {
         let log = log(vec![
             said("Looking", true),
-            Event::ToolBegan { id: "1".into(), title: "Read a file".into(), kind: "read".into() },
+            Event::ToolBegan { id: "1".into(), title: "Read a file".into(), kind: "read".into(), parent: None, agent: None, args: None },
             said("Found it", false),
         ]);
         assert_eq!(log.items.len(), 3, "{:?}", log.items);
@@ -1038,7 +1077,7 @@ mod tests {
     #[test]
     fn a_tool_that_ends_is_the_one_that_began() {
         let log = log(vec![
-            Event::ToolBegan { id: "7".into(), title: "Edit it".into(), kind: "edit".into() },
+            Event::ToolBegan { id: "7".into(), title: "Edit it".into(), kind: "edit".into(), parent: None, agent: None, args: None },
             Event::ToolEnded { id: "7".into(), title: "Edit src/main.rs".into(), ok: true, details: vec![Detail::File("src/main.rs".into())], stopped: false },
         ]);
         assert_eq!(log.items.len(), 1);
@@ -1048,11 +1087,46 @@ mod tests {
     }
 
     #[test]
+    fn a_call_told_again_is_what_it_is_now_and_keeps_its_family_when_it_is_told_without_it() {
+        let began = |id: &str, title: &str, kind: &str, parent: Option<&str>, agent: Option<&str>, args: Option<&str>| Event::ToolBegan {
+            id: id.into(),
+            title: title.into(),
+            kind: kind.into(),
+            parent: parent.map(Into::into),
+            agent: agent.map(Into::into),
+            args: args.map(Into::into),
+        };
+        let log = log(vec![
+            began("t1", "Task", "subagent", None, None, None),
+            began("t1", "Explore it", "subagent", None, Some("Explore"), None),
+            began("k1", "Read a.rs", "read", Some("t1"), None, None),
+            began("k1", "Read a.rs", "read", None, None, None),
+            began("m1", "mcp__github__search", "other", None, None, None),
+            began("m1", "mcp__github__search", "other", None, None, Some("query: bug")),
+        ]);
+        assert_eq!(
+            log.describe(),
+            vec![
+                "tool running: Explore it [subagent] as Explore",
+                "tool running: Read a.rs [read] in t1",
+                "tool running: mcp__github__search [other] (query: bug)",
+            ]
+        );
+        // And it is the same item told of again, not another.
+        assert_eq!(log.items.len(), 3);
+        // What is told of a call of a window that is not told of a family has none: the JSON has no keys for them.
+        let plain = serde_json::to_string(&began("p", "Run it", "execute", None, None, None)).unwrap();
+        assert!(!plain.contains("parent") && !plain.contains("agent") && !plain.contains("args"), "{plain}");
+        let old: Event = serde_json::from_str(r#"{"t":"tool_began","id":"p","title":"Run it","kind":"execute"}"#).unwrap();
+        assert_eq!(old, began("p", "Run it", "execute", None, None, None));
+    }
+
+    #[test]
     fn what_a_tool_printed_is_kept_for_its_card_to_be_opened_to_and_said_to_be_there() {
         let out = |text: &str| Detail::Output(text.into());
         let ended = |details| Event::ToolEnded { id: "7".into(), title: "Run it".into(), ok: false, details, stopped: false };
         let mut log = log(vec![
-            Event::ToolBegan { id: "7".into(), title: "Run it".into(), kind: "execute".into() },
+            Event::ToolBegan { id: "7".into(), title: "Run it".into(), kind: "execute".into(), parent: None, agent: None, args: None },
             ended(vec![out("a"), Detail::Left(40), out("z")]),
             // What is told of a tool that is not there, or is of another turn, is nobody's.
             Event::Output { id: "8".into(), lines: vec![out("x")] },
@@ -1202,10 +1276,10 @@ mod tests {
     fn a_tool_of_the_same_name_in_the_next_turn_is_another_tool() {
         let log = log(vec![
             Event::User { text: "one".into(), queued: false, files: vec![] },
-            Event::ToolBegan { id: "s1".into(), title: "Think hard".into(), kind: "think".into() },
+            Event::ToolBegan { id: "s1".into(), title: "Think hard".into(), kind: "think".into(), parent: None, agent: None, args: None },
             Event::ToolEnded { id: "s1".into(), title: "Think hard".into(), ok: true, details: vec![], stopped: false },
             Event::User { text: "two".into(), queued: false, files: vec![] },
-            Event::ToolBegan { id: "s1".into(), title: "Think harder".into(), kind: "think".into() },
+            Event::ToolBegan { id: "s1".into(), title: "Think harder".into(), kind: "think".into(), parent: None, agent: None, args: None },
         ]);
         let tools: Vec<_> = log.items.iter().filter_map(|item| if let Item::Tool(tool) = item { Some(tool) } else { None }).collect();
         assert_eq!(tools.len(), 2, "{:?}", log.items);
@@ -1216,7 +1290,7 @@ mod tests {
     fn what_is_said_while_the_agent_works_does_not_begin_a_turn_before_it_is_taken_up() {
         let log = log(vec![
             Event::User { text: "one".into(), queued: false, files: vec![] },
-            Event::ToolBegan { id: "t".into(), title: "Run it".into(), kind: "execute".into() },
+            Event::ToolBegan { id: "t".into(), title: "Run it".into(), kind: "execute".into(), parent: None, agent: None, args: None },
             Event::User { text: "two".into(), queued: true, files: vec![] },
             Event::ToolEnded { id: "t".into(), title: "Run it".into(), ok: true, details: vec![], stopped: false },
         ]);
@@ -1231,7 +1305,7 @@ mod tests {
             Event::Said { text: "a ".into(), fresh: true },
             Event::User { text: "two".into(), queued: true, files: vec![] },
             Event::Said { text: "b".into(), fresh: false },
-            Event::ToolBegan { id: "t".into(), title: "Run it".into(), kind: "execute".into() },
+            Event::ToolBegan { id: "t".into(), title: "Run it".into(), kind: "execute".into(), parent: None, agent: None, args: None },
             Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
             Event::Started,
             Event::Said { text: "c".into(), fresh: true },
@@ -1315,7 +1389,7 @@ mod tests {
     #[test]
     fn a_tool_that_the_user_stopped_did_not_fail() {
         let log = log(vec![
-            Event::ToolBegan { id: "3".into(), title: "Think hard".into(), kind: "think".into() },
+            Event::ToolBegan { id: "3".into(), title: "Think hard".into(), kind: "think".into(), parent: None, agent: None, args: None },
             Event::ToolEnded { id: "3".into(), title: "Think hard".into(), ok: false, details: vec![], stopped: true },
         ]);
         let Item::Tool(tool) = &log.items[0] else { panic!("{:?}", log.items) };

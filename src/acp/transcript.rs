@@ -9,8 +9,12 @@ pub enum Draw {
     Said { text: String, fresh: bool },
     /// A piece of what it thinks.
     Thought(String),
-    /// It began something.
-    Began { id: String, title: String, kind: String },
+    /// It began something. `parent` is the call that it is a step of, when it is one of a child agent's, and `agent` the kind of child
+    /// agent that it starts, when it starts one (see `child`); `args` what it was given, for a call that its title does not say more of.
+    Began { id: String, title: String, kind: String, parent: Option<String>, agent: Option<String>, args: Option<String> },
+    /// What is now known of a call that began before: its title, kind, parent, agent and arguments, as `Began` says them. Agents tell
+    /// the whole of a call a little after they begin it, and the screen of the pane has no more to say of it.
+    Info { id: String, title: String, kind: String, parent: Option<String>, agent: Option<String>, args: Option<String> },
     /// It ended something.
     Ended { id: String, title: String, ok: bool, details: Vec<Detail> },
     /// What it means to do, as it is now.
@@ -60,6 +64,14 @@ pub struct Tool {
     pub title: String,
     pub kind: String,
     status: String,
+    /// What the agent calls the tool, when it says (see `child::name_of`).
+    name: Option<String>,
+    /// The call that this one is a step of, and the kind of child agent that it starts (an empty word where that is not said), as far as
+    /// they were told: once known they stay.
+    parent: Option<String>,
+    agent: Option<String>,
+    /// What a window was last told of the call, so that it is told again only when it changes (see `Tool::facts`).
+    told: Option<Facts>,
     pub(super) content: Vec<Value>,
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
@@ -67,6 +79,20 @@ pub struct Tool {
     /// Whether its diff was already shown, to ask for a permission.
     diff_shown: bool,
     ended: bool,
+}
+
+/// What a window is told of a call besides what it printed: its title, kind, parent, agent and arguments.
+type Facts = (String, String, Option<String>, Option<String>, Option<String>);
+
+impl Tool {
+    /// What the call is, as a window is told: a call that starts a child agent is of the kind `subagent`, whatever kind the agent gave it;
+    /// the arguments are told for calls of tools of a server (their title says nothing of what they were given).
+    fn facts(&self) -> Facts {
+        let starts = self.agent.is_some();
+        let kind = if starts { child::KIND.to_string() } else { self.kind.clone() };
+        let said = (!starts && child::is_mcp(&self.title, self.name.as_deref())).then(|| child::args_of(self.input.as_ref())).flatten();
+        (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
+    }
 }
 
 /// The conversation as far as it was told, so that what is said in pieces
@@ -506,9 +532,35 @@ impl Transcript {
         if tool.kind.is_empty() {
             tool.kind = "other".to_string();
         }
+        // What is known of the child agents: which call this is a step of, and whether it starts one. Once known it stays (a later
+        // update may leave it out), and what a child was sent to do is what its row is called where the agent only names the tool.
+        if let Some(name) = child::name_of(update) {
+            tool.name = Some(name);
+        }
+        if let Some(parent) = child::parent_of(update) {
+            tool.parent = Some(parent);
+        }
+        if let Some(agent) = child::agent_of(tool.name.as_deref(), &tool.title, tool.input.as_ref()) {
+            tool.agent = Some(agent);
+        }
+        if tool.agent.is_some()
+            && child::is_generic(&tool.title, tool.name.as_deref())
+            && let Some(about) = child::about_of(tool.input.as_ref())
+        {
+            tool.title = about;
+        }
+        let facts = tool.facts();
         if new {
             // What it is called on its first mention is what it is shown as.
-            draws.push(Draw::Began { id: id.to_string(), title: tool.title.clone(), kind: tool.kind.clone() });
+            tool.told = Some(facts.clone());
+            let (title, kind, parent, agent, args) = facts;
+            draws.push(Draw::Began { id: id.to_string(), title, kind, parent, agent, args });
+        } else if !tool.ended && (facts.2.is_some() || facts.3.is_some() || facts.4.is_some()) && tool.told.as_ref() != Some(&facts) {
+            // A call of a child agent, or that starts one, or of a tool of a server, is told again when it becomes better known: the window
+            // shows it as a tree, or with what it was given. Any other is not: what it was called on its first mention is what it is.
+            tool.told = Some(facts.clone());
+            let (title, kind, parent, agent, args) = facts;
+            draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
         }
         if matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended {
             tool.ended = true;

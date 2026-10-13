@@ -836,9 +836,15 @@ impl Engine {
         let event = match draw {
             Draw::Said { text, fresh } => chat::Event::Said { text: text.clone(), fresh: *fresh },
             Draw::Thought(text) => chat::Event::Thought { text: text.clone() },
-            Draw::Began { id, title, kind } => {
-                chat::Event::ToolBegan { id: id.clone(), title: title.clone(), kind: kind.clone() }
-            }
+            // What is told again of a call that began is the same to a window, which takes it for what the call is now.
+            Draw::Began { id, title, kind, parent, agent, args } | Draw::Info { id, title, kind, parent, agent, args } => chat::Event::ToolBegan {
+                id: id.clone(),
+                title: title.clone(),
+                kind: kind.clone(),
+                parent: parent.clone(),
+                agent: agent.clone(),
+                args: args.clone(),
+            },
             Draw::Ended { id, title, ok, details } => chat::Event::ToolEnded {
                 id: id.clone(),
                 title: title.clone(),
