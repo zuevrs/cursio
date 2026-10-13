@@ -429,6 +429,10 @@ pub struct PaneInfo {
     /// What it was named, if it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The TCP ports that its programs listen on, sorted (see `procinfo::listening_ports`). A server from before they
+    /// were told says none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -446,6 +450,9 @@ pub enum Reply {
         cwd: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         status: Option<PaneStatus>,
+        /// The ports its programs listen on now.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ports: Vec<u16>,
     },
     /// The Ask dialog that the program in a pane has open over the Tern Surface Protocol, or that it has none now.
     Ask { pane: u32, ask: Option<crate::tsp::Ask> },
@@ -785,6 +792,7 @@ mod tests {
             process: "claude".into(),
             cwd: None,
             status: Some(status.clone()),
+            ports: vec![3000, 5173],
         };
         let bytes = control(&reply);
         let Outgoing::Reply(read) = read_raw(&mut &bytes[..]).unwrap().into_outgoing().unwrap() else {
@@ -798,11 +806,16 @@ mod tests {
         let read: Reply = serde_json::from_slice(old).unwrap();
         assert_eq!(
             read,
-            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None }
+            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new() }
         );
         let old = br#"{"id":1,"pid":2,"cols":80,"rows":24,"scrollback":100,"process":"zsh","cwd":null,"title":null,"exited":null}"#;
         let info: PaneInfo = serde_json::from_slice(old).unwrap();
         assert_eq!(info.status, None);
+        // The ports are new: a pane from before has none, and a pane with none does not say so.
+        assert!(info.ports.is_empty());
+        assert!(!serde_json::to_string(&info).unwrap().contains("ports"));
+        let now: PaneInfo = serde_json::from_slice(br#"{"id":1,"pid":2,"cols":80,"rows":24,"scrollback":100,"process":"node","cwd":null,"title":null,"exited":null,"ports":[3000]}"#).unwrap();
+        assert_eq!(now.ports, vec![3000]);
         // A status that says nothing of the task or the steps.
         let old = br#"{"state":"working","serial":3}"#;
         let read: PaneStatus = serde_json::from_slice(old).unwrap();
@@ -879,6 +892,7 @@ mod tests {
             exited: None,
             status: None,
             name: Some("review".into()),
+            ports: Vec::new(),
         };
         let replies = [
             Reply::Launched { pane: 7 },

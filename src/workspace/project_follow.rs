@@ -8,6 +8,7 @@ impl Workspace {
     /// way of the window, now and then and when what runs in a pane changed.
     /// Called with every frame; it does something only when it is due.
     pub(super) fn follow_projects(&mut self, cx: &mut Context<Self>) {
+        self.keep_facts(cx);
         // What a machine over there has is looked at there.
         if self.machine.is_some() && self.far.is_none() {
             return;

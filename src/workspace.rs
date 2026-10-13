@@ -18,6 +18,7 @@ mod palette;
 mod pane_view;
 mod panes;
 mod project_follow;
+mod tab_facts;
 mod rail_agents;
 mod rail_menus;
 mod send;
@@ -682,6 +683,8 @@ pub struct Workspace {
     /// The sidebar of vertical tabs: how wide it is, what it lists, its menu.
     sidebar: sidebar::SidebarState,
     projects: Projects,
+    /// What the tabs say of themselves (see `facts`): what git said of their folders, what their agents said last.
+    facts: tab_facts::FactsState,
     files_menu: Option<FilesMenu>,
     /// Where the keyboard was put while that menu was open, to be taken out of it if the menu goes without being closed.
     files_menu_focus: Option<FocusHandle>,

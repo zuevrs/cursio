@@ -549,6 +549,43 @@ pub fn new_file(root: &Path, path: &str, most: u64) -> Option<(String, usize)> {
     Some((text, lines))
 }
 
+// ---- what a tab says of its folder (see `facts`) -----------------------------------------------------------------
+
+/// A small file as text. What is longer than a line or two is none of what this is used for (a `HEAD`, a `.git` file).
+fn small_text(path: &Path) -> Option<String> {
+    let mut text = String::new();
+    std::fs::File::open(path).ok()?.take(1024).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// The git folder of a project: its `.git`, or the folder that the `.git` file of a linked worktree names.
+pub fn git_folder(root: &Path) -> Option<PathBuf> {
+    let dot = root.join(".git");
+    if dot.is_dir() {
+        return Some(dot);
+    }
+    crate::facts::gitdir_of(&small_text(&dot)?, root)
+}
+
+/// What the `HEAD` of a git folder says.
+pub fn head_of(git: &Path) -> crate::facts::Head {
+    small_text(&git.join("HEAD")).map_or(crate::facts::Head::Unknown, |text| crate::facts::parse_head(&text))
+}
+
+/// The branch that the remote of a project calls its own (`refs/remotes/origin/HEAD`), when a clone has taken note of it. A
+/// linked worktree keeps the refs in the git folder it was made from, which its own names in `commondir`.
+pub fn remote_default(git: &Path) -> Option<String> {
+    let common = small_text(&git.join("commondir")).map_or_else(|| git.to_path_buf(), |relative| git.join(relative.trim()));
+    crate::facts::default_branch_of(&small_text(&common.join("refs").join("remotes").join("origin").join("HEAD"))?)
+}
+
+/// What `git status --porcelain=v2 --branch` says of a project: how many files differ and how far its branch is from the
+/// one it follows. Nothing when git is not here, or too slow (it is asked as every other question is: with no lock taken).
+pub fn branch_status(root: &Path) -> Option<crate::facts::Status> {
+    let said = ask_git(root, &["status", "--porcelain=v2", "--branch", "--untracked-files=normal"]).ok()?;
+    Some(crate::facts::parse_status_v2(&said))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -963,5 +1000,53 @@ mod tests {
         assert_eq!(numstat(&plain), Ok(HashMap::new()));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&plain);
+    }
+
+    #[test]
+    fn what_a_tab_says_of_its_folder_is_read_from_git_s_files_and_what_git_says_of_its_state() {
+        use crate::facts::Head;
+        let root = folder("facts");
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&root)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            assert!(ok, "git {args:?}");
+        };
+        // Not a clone: nothing to say.
+        assert_eq!(git_folder(&root), None);
+        assert_eq!(branch_status(&root), None);
+        git(&["init", "-q", "-b", "fix-login"]);
+        assert_eq!(git_folder(&root), Some(root.join(".git")));
+        assert_eq!(head_of(&root.join(".git")), Head::Branch("fix-login".to_string()), "a branch with no commit yet");
+        fs::write(root.join("a.txt"), "a").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-q", "-m", "one"]);
+        fs::write(root.join("a.txt"), "changed").unwrap();
+        fs::write(root.join("new.txt"), "n").unwrap();
+        let status = branch_status(&root).expect("git is here");
+        assert_eq!((status.branch.as_deref(), status.detached, status.dirty, status.ahead, status.behind), (Some("fix-login"), false, 2, 0, 0));
+        // On a commit and not a branch.
+        git(&["checkout", "-q", "--detach"]);
+        assert!(matches!(head_of(&root.join(".git")), Head::Detached(short) if short.len() == 7));
+        assert!(branch_status(&root).unwrap().detached);
+
+        // The remote's own branch is noted in a file; a linked worktree has its own git folder and shares the refs.
+        let refs = root.join(".git/refs/remotes/origin");
+        fs::create_dir_all(&refs).unwrap();
+        fs::write(refs.join("HEAD"), "ref: refs/remotes/origin/trunk\n").unwrap();
+        assert_eq!(remote_default(&root.join(".git")), Some("trunk".to_string()));
+        git(&["worktree", "add", "-q", "-b", "side", "../cursio-disk-facts-side"]);
+        let side = root.parent().unwrap().join("cursio-disk-facts-side");
+        let there = git_folder(&side).expect("a linked worktree names its git folder");
+        assert!(there.ends_with("worktrees/cursio-disk-facts-side"), "{there:?}");
+        assert_eq!(head_of(&there), Head::Branch("side".to_string()));
+        assert_eq!(remote_default(&there), Some("trunk".to_string()));
+        let _ = fs::remove_dir_all(&side);
+        let _ = fs::remove_dir_all(&root);
     }
 }

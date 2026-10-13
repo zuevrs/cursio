@@ -88,6 +88,7 @@ impl Workspace {
             },
             sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity),
             projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
+            facts: Default::default(),
             files_menu: None,
             files_menu_focus: None,
             pane_menu: None,

@@ -162,6 +162,8 @@ struct PaneInner {
     /// What an agent in the pane said last: it is no longer true once the
     /// shell is back in the foreground.
     status: Option<PaneStatus>,
+    /// The TCP ports its programs listen on, as `watch_panes` last found them.
+    ports: Vec<u16>,
     /// The last few steps the agent took in this turn, which is what its
     /// status says it did lately.
     trail: Vec<String>,
@@ -226,6 +228,7 @@ impl Pane {
             exited: inner.exited,
             status: inner.status.clone(),
             name: inner.name.clone(),
+            ports: inner.ports.clone(),
         }
     }
 
@@ -236,6 +239,7 @@ impl Pane {
             process: inner.process.clone(),
             cwd: inner.cwd.clone(),
             status: inner.status.clone(),
+            ports: inner.ports.clone(),
         }
     }
 }
@@ -422,6 +426,7 @@ impl Server {
                 cwd: spec.cwd.clone(),
                 exited: None,
                 status: None,
+                ports: Vec::new(),
                 trail: Vec::new(),
                 name,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
@@ -1419,19 +1424,34 @@ fn wait_pane(pane: Arc<Pane>, mut child: Child) {
     }
 }
 
+/// When the ports of a pane were last looked for, and what its program was then: the look is due again when the
+/// program is another one (see `facts::ports_due`).
+#[derive(Default)]
+struct PortsLook {
+    at: Option<Instant>,
+    changed: Option<Instant>,
+    process: Option<String>,
+}
+
 /// Every so often, looks at what is running in each pane and tells the
 /// windows when it changes.
 fn watch_panes(server: Arc<Server>) {
     let mut pause = 200;
     // What was last found of the foreground of each pane, so that a program is not asked its name again and again.
     let mut looked: HashMap<u32, procinfo::Looked> = HashMap::new();
+    let mut ports_looks: HashMap<u32, PortsLook> = HashMap::new();
     loop {
         std::thread::sleep(Duration::from_millis(pause));
         pause = 700;
         let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
         looked.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
+        ports_looks.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         for pane in panes {
-            if lock(&pane.inner).exited.is_some() {
+            let (over, watched) = {
+                let inner = lock(&pane.inner);
+                (inner.exited.is_some(), !inner.subscribers.is_empty())
+            };
+            if over {
                 continue;
             }
             let fd = pane.master.as_raw_fd();
@@ -1439,6 +1459,18 @@ fn watch_panes(server: Arc<Server>) {
                 continue;
             };
             let cwd = cwd.map(|dir| dir.to_string_lossy().into_owned());
+            // The ports its programs listen on: looked for while a window looks at the pane, every `facts::PORTS_EVERY` and
+            // sooner when its program changed. It reads the processes under the shell, so it is done without the pane's lock.
+            let now = Instant::now();
+            let look = ports_looks.entry(pane.id).or_default();
+            if look.process.as_deref() != Some(process.as_str()) {
+                look.process = Some(process.clone());
+                look.changed = Some(now);
+            }
+            let found = (watched && crate::facts::ports_due(look.at, look.changed, now)).then(|| {
+                look.at = Some(now);
+                procinfo::listening_ports(pane.pid as i32)
+            });
             // The shell is in front again: whatever agent said how it was,
             // it is gone.
             let at_the_prompt = procinfo::foreground_group(fd) == Some(pane.pid as i32);
@@ -1451,9 +1483,13 @@ fn watch_panes(server: Arc<Server>) {
                 inner.set_ask(pane.id, None);
             }
             let forgotten = at_the_prompt && inner.status.is_some();
-            if inner.process != process || inner.cwd != cwd || forgotten {
+            let ports_changed = found.as_ref().is_some_and(|ports| *ports != inner.ports);
+            if inner.process != process || inner.cwd != cwd || forgotten || ports_changed {
                 inner.process = process;
                 inner.cwd = cwd;
+                if let Some(ports) = found {
+                    inner.ports = ports;
+                }
                 if forgotten {
                     inner.status = None;
                     inner.trail.clear();
