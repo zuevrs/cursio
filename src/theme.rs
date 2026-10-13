@@ -175,12 +175,13 @@ impl Theme {
             pill_active_border: black().opacity(0.06),
             pill_hover: black().opacity(0.055),
             chip: black().opacity(0.05),
-            accent: rgb(0x0a84ff).into(),
+            // Deep enough for white to be read on it (5 to 1): the system blue, 0a84ff, is 3.7.
+            accent: rgb(0x0a6bdc).into(),
             on_fill: white(),
-            danger: rgb(0xe5352b).into(),
+            danger: rgb(0xd1281d).into(),
             waiting: hsla(28.0 / 360.0, 0.95, 0.54, 1.0),
             done: hsla(145.0 / 360.0, 0.62, 0.42, 1.0),
-            warn: rgb(0xa86200).into(),
+            warn: rgb(0x9e5c00).into(),
             ok: rgb(0x1a7a42).into(),
             overlay: rgb(0xfdfdfe).into(),
             overlay_border: black().opacity(0.10),
@@ -194,7 +195,7 @@ impl Theme {
                 bg: c(0xffffff),
                 cursor: c(0x0a84ff),
                 cursor_text: c(0xffffff),
-                selection: rgba(0x0a84ff38).into(),
+                selection: rgba(0x0a84ff57).into(),
                 ansi: [
                     c(0x24292f),
                     c(0xcf222e),
@@ -280,7 +281,7 @@ impl Theme {
                     c(0xf2f2f2),
                 ],
             },
-            pane_focus: white().opacity(0.13),
+            pane_focus: white().opacity(0.16),
             pick: rgb(0x1d49a3).into(),
             on_pick: white(),
         }
@@ -308,7 +309,11 @@ impl Theme {
         let (bg, fg, accent) = (to_hsla(scheme.term.bg), to_hsla(scheme.term.fg), to_hsla(accent));
         let overlay = if dark { mix(bg, fg, 0.05) } else { mix(bg, white(), 0.5) };
         let sidebar = mix(bg, black(), if dark { 0.06 } else { 0.04 });
-        let surfaces = [bg, overlay, sidebar];
+        let pill_active = if dark { fg.opacity(0.15) } else { white().opacity(0.92) };
+        let pill_hover = fg.opacity(if dark { 0.08 } else { 0.055 });
+        let row_selected = accent.opacity(if dark { 0.19 } else { 0.12 });
+        // Words lie on what is picked, pointed at and chosen in a list as well: the quieter ones are held to those too.
+        let surfaces = [bg, overlay, sidebar, over(pill_active, bg), over(pill_hover, bg), over(row_selected, overlay)];
         let text = readable(if dark { mix(fg, white(), 0.30) } else { mix(fg, black(), 0.25) }, &surfaces, 7.0);
         let text_dim = firm(text, &surfaces, if dark { 0.62 } else { 0.60 }, 4.6);
         let text_faint = firm(text, &surfaces, 0.44, 3.1);
@@ -348,9 +353,9 @@ impl Theme {
             text,
             text_dim,
             text_faint,
-            pill_active: if dark { fg.opacity(0.15) } else { white().opacity(0.92) },
+            pill_active,
             pill_active_border: fg.opacity(if dark { 0.10 } else { 0.06 }),
-            pill_hover: fg.opacity(if dark { 0.08 } else { 0.055 }),
+            pill_hover,
             chip: fg.opacity(if dark { 0.08 } else { 0.05 }),
             accent,
             on_fill,
@@ -363,11 +368,13 @@ impl Theme {
             overlay_border: fg.opacity(if dark { 0.12 } else { 0.10 }),
             sidebar,
             scrim: black().opacity(if dark { 0.30 } else { 0.10 }),
-            row_selected: accent.opacity(if dark { 0.19 } else { 0.12 }),
+            row_selected,
             find_match: if dark { rgba(0xe0af6860).into() } else { rgba(0xffd60a73).into() },
             find_current: if dark { rgba(0xff9e64c0).into() } else { rgba(0xff9f0acc).into() },
-            term: scheme.term,
-            pane_focus: fg.opacity(if dark { 0.14 } else { 0.24 }),
+            term: legible(scheme.term),
+            // As faint as the look wants it, and no fainter than the eye can find on the terminal: it is the one cue of
+            // which pane has the keyboard.
+            pane_focus: firm(fg, &[bg], if dark { 0.14 } else { 0.24 }, 1.5),
             pick: pick_of(accent, dark),
             on_pick: white(),
         }
@@ -576,6 +583,47 @@ pub fn to_hsla(color: Rgb) -> Hsla {
     rgb(u32::from(color.r) << 16 | u32::from(color.g) << 8 | u32::from(color.b)).into()
 }
 
+/// A colour as the terminal holds it.
+fn to_rgb(color: Hsla) -> Rgb {
+    let part = |value: f32| (value * 255.0).round().clamp(0.0, 255.0) as u8;
+    let rgb = color.to_rgb();
+    Rgb { r: part(rgb.r), g: part(rgb.g), b: part(rgb.b) }
+}
+
+/// The least that a hue of the terminal (red to cyan, normal and bright) may be to 1 on the terminal's own background, and the
+/// least that the selection may be, laid on it.
+const HUE_LEAST: f32 = 3.0;
+const SELECTION_LEAST: f32 = 1.5;
+
+/// A scheme's terminal colours, with the ones that cannot be read on its own background made readable. A published palette may
+/// keep a yellow at 2.2 to 1 on its paper, or a red at 2.7 on its dark ground: the colour of a prompt that nobody can read.
+/// Each of the twelve hues is moved in lightness only (it stays the colour it is), towards the dark on a light ground and
+/// towards the light on a dark one, in small steps and no further than it takes. Black, white and their bright kinds are the
+/// ground and the paper themselves and stay as they are. The selection is taken towards the text's colour as far as it
+/// takes to be told from the ground.
+fn legible(term: TermPalette) -> TermPalette {
+    let (ground, text) = (to_hsla(term.bg), to_hsla(term.fg));
+    let step = if luminance(ground) > 0.4 { -0.01 } else { 0.01 };
+    let mut term = term;
+    for (at, hue) in term.ansi.iter_mut().enumerate() {
+        if matches!(at, 0 | 7 | 8 | 15) {
+            continue;
+        }
+        let start = to_hsla(*hue);
+        // Held to what the terminal will really paint: a colour is whole numbers of red, green and blue.
+        let moved = (0..=100).map(|n| to_rgb(Hsla { l: (start.l + step * n as f32).clamp(0.0, 1.0), ..start }));
+        if let Some(moved) = moved.into_iter().find(|moved| contrast(to_hsla(*moved), ground) >= HUE_LEAST) {
+            *hue = moved;
+        }
+    }
+    let solid = Hsla { a: 1.0, ..term.selection };
+    let selections = (0..=25).map(|n| Hsla { a: term.selection.a, ..mix(solid, text, n as f32 * 0.02) });
+    if let Some(moved) = selections.into_iter().find(|moved| contrast(over(*moved, ground), ground) >= SELECTION_LEAST) {
+        term.selection = moved;
+    }
+    term
+}
+
 impl TermPalette {
     /// The colour of a palette slot: 0..16 are the ANSI colours, 16..232 the
     /// 6x6x6 cube, 232..256 the grey ramp.
@@ -704,6 +752,84 @@ mod tests {
             assert!(contrast(theme.pick, theme.overlay) >= 1.3, "{name}: the picked row stands out of the sheet it is in");
             // The pane that has the keyboard has a line that is more than the others'.
             assert!(theme.pane_focus.a > theme.card_border.a, "{name}: the focused pane's line");
+        }
+    }
+
+    /// Every pair of colours the chrome draws one on the other, with the least contrast it may have: words (4.5), the
+    /// quieter words (3.0), words on a fill of the accent or of the danger red (4.5), the lines that the eye has to find
+    /// (the focus ring and the line round the pane that has the keyboard: 1.5), the twelve hues of a terminal on its
+    /// background (3.0) and the selection on it (1.5; the words in it, 2.5). The hairlines of a card are not here: they are
+    /// 1.1 on purpose, a card is told by its fill, and `hairlines_are_there_and_no_more` holds them to that.
+    fn chrome_pairs(theme: &Theme) -> Vec<(String, Hsla, Hsla, f32)> {
+        let ground = to_hsla(theme.term.bg);
+        let mut pairs = Vec::new();
+        let surfaces = [
+            ("the terminal", ground),
+            ("a card", over(theme.card, ground)),
+            ("the sheet", theme.overlay),
+            ("the sidebar", theme.sidebar),
+            ("a chip", over(theme.chip, ground)),
+            ("what is pointed at", over(theme.pill_hover, ground)),
+            ("what is picked", over(theme.pill_active, ground)),
+            ("a lit row", over(theme.row_selected, theme.overlay)),
+        ];
+        for (name, surface) in surfaces {
+            pairs.push((format!("text on {name}"), theme.text, surface, 4.5));
+            pairs.push((format!("text_dim on {name}"), theme.text_dim, surface, 3.0));
+            pairs.push((format!("text_faint on {name}"), theme.text_faint, surface, 3.0));
+        }
+        // What an agent's state is written in, on the three surfaces it stands on.
+        for (name, surface) in [("the terminal", ground), ("the sheet", theme.overlay), ("the sidebar", theme.sidebar)] {
+            for (what, words) in [("danger", theme.danger), ("warn", theme.warn), ("ok", theme.ok)] {
+                pairs.push((format!("{what} words on {name}"), words, surface, 4.5));
+            }
+        }
+        pairs.push(("on_fill on the accent".to_string(), theme.on_fill, theme.accent, 4.5));
+        pairs.push(("on_fill on the danger red".to_string(), theme.on_fill, theme.danger, 4.5));
+        pairs.push(("on_pick on the picked row".to_string(), theme.on_pick, theme.pick, 4.5));
+        pairs.push(("the focus ring on the terminal".to_string(), crate::controls::ring(theme), ground, 1.5));
+        pairs.push(("the focus ring on the sheet".to_string(), crate::controls::ring(theme), theme.overlay, 1.5));
+        pairs.push(("the line round the focused pane".to_string(), theme.pane_focus, ground, 1.5));
+        for (at, hue) in theme.term.ansi.iter().enumerate() {
+            if matches!(at, 0 | 7 | 8 | 15) {
+                continue;
+            }
+            pairs.push((format!("ANSI {at} on the terminal"), to_hsla(*hue), ground, 3.0));
+        }
+        let selected = over(theme.term.selection, ground);
+        pairs.push(("the selection on the terminal".to_string(), selected, ground, 1.5));
+        pairs.push(("text in the selection".to_string(), to_hsla(theme.term.fg), selected, 2.5));
+        pairs
+    }
+
+    #[test]
+    fn the_pairs_the_chrome_uses_read_in_every_scheme() {
+        let mut misses = String::new();
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            for (what, top, ground, least) in chrome_pairs(&theme) {
+                let got = reads(top, ground);
+                if got < least {
+                    misses.push_str(&format!("{:<18} {:<34} {got:5.2} (least {least})\n", scheme.name, what));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "pairs that cannot be read (scheme, pair, contrast):\n{misses}");
+    }
+
+    #[test]
+    fn hairlines_are_there_and_no_more() {
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let ground = to_hsla(theme.term.bg);
+            for (what, line, on) in [
+                ("card_border", theme.card_border, over(theme.card, ground)),
+                ("overlay_border", theme.overlay_border, theme.overlay),
+                ("pill_active_border", theme.pill_active_border, over(theme.pill_active, ground)),
+            ] {
+                let got = reads(line, on);
+                assert!((1.04..=1.8).contains(&got), "{}: {what} is {got:.2} on what it borders", scheme.name);
+            }
         }
     }
 
