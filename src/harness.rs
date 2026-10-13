@@ -23,6 +23,7 @@
 //! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
+//! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
 //! dump /tmp/s.txt     the visible screen as text
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
@@ -751,6 +752,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let (which, text) = (which.to_string(), unescape(text));
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
                         let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_field(&which, &text, window, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingslibrary" => {
+                    // `settingslibrary name TEXT`, `first TEXT` or `second TEXT`: the fields of the Library page's form.
+                    let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let (which, text) = (which.to_string(), unescape(text));
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_library(&which, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
