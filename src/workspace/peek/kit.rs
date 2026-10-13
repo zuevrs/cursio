@@ -1,0 +1,798 @@
+//! The kit's `Diff` as the body of the change over the panes: a prototype, behind `diff_kit` in the config.
+//!
+//! Cursio keeps what it read of a file as its own `diff::Diff`, and the comments, the pieces that go to an agent and the way a
+//! comment follows its line all stand on that. The kit is given the same change as a patch written back from it (`patch_of`), so
+//! that the two bodies show one thing, and what is picked in the kit (a side and a number) is mapped back to lines of ours
+//! (`find_line`, `lines_in`). The head, the review bar and the way a comment is written stay Cursio's own.
+
+use super::*;
+use crate::config::DiffView;
+use crate::config_edit::Setting;
+use gpui_kit::component::diff::{
+    Diff as KitDiff, DiffAnnotation, DiffEvent, DiffFile, DiffLinePosition, DiffLineRange, DiffMode, DiffSide, DiffState,
+};
+use std::rc::Rc;
+
+/// The most lines of a selection that are handed to an agent; what is past them is said as a number.
+const MOST_SELECTED: usize = 400;
+
+/// What the kit's viewer keeps for the change that is looked at.
+pub(super) struct Kit {
+    pub(super) state: Entity<DiffState>,
+    /// The piece of the change that `n` and `p` stopped at last.
+    pub(super) at: Option<usize>,
+    /// The lines picked out, as lines of ours. The viewer lets go of its own selection when a button outside it is pressed, before
+    /// the button is let go, so what a button hands over is kept here until a new picking begins or `Clear` is pressed.
+    pub(super) keep: Vec<(usize, usize)>,
+    _events: Subscription,
+}
+
+fn mode_of(view: DiffView) -> DiffMode {
+    match view {
+        DiffView::Unified => DiffMode::Unified,
+        DiffView::Split => DiffMode::Split,
+    }
+}
+
+/// The head of a hunk with the counts it really has: the kit reads a patch strictly, and a change that Cursio cut short (a new
+/// file of more lines than are kept) has a head that says more than there is.
+fn restated(head: &str, lines: &[diff::Line]) -> String {
+    let counted = |of: fn(&diff::Line) -> Option<usize>| lines.iter().filter(|line| of(line).is_some()).count();
+    let (old_len, new_len) = (counted(|line| line.old), counted(|line| line.new));
+    let rest = head.strip_prefix("@@ -").unwrap_or("");
+    let (old, rest) = rest.split_once(' ').unwrap_or(("0", ""));
+    let (new, tail) = rest.strip_prefix('+').unwrap_or("0").split_once(" @@").unwrap_or(("0", ""));
+    let start = |text: &str| text.split(',').next().unwrap_or("0").to_string();
+    format!("@@ -{},{old_len} +{},{new_len} @@{tail}", start(old), start(new))
+}
+
+/// The change written back as a patch, for the kit to read: what git said of the file, from what was kept of it.
+pub(super) fn patch_of(path: &str, mark: files::Mark, shown: &diff::Diff) -> String {
+    let path = path.trim_end_matches('/');
+    let mut out = format!("diff --git a/{path} b/{path}\n");
+    let (from, to) = match mark {
+        files::Mark::Added | files::Mark::Untracked => {
+            out.push_str("new file mode 100644\n");
+            ("/dev/null".to_string(), format!("b/{path}"))
+        }
+        files::Mark::Deleted => {
+            out.push_str("deleted file mode 100644\n");
+            (format!("a/{path}"), "/dev/null".to_string())
+        }
+        _ => (format!("a/{path}"), format!("b/{path}")),
+    };
+    out.push_str(&format!("--- {from}\n+++ {to}\n"));
+    for hunk in &shown.hunks {
+        out.push_str(&restated(&hunk.head, &hunk.lines));
+        out.push('\n');
+        for line in &hunk.lines {
+            match line.side {
+                diff::Side::Added => out.push('+'),
+                diff::Side::Removed => out.push('-'),
+                diff::Side::Context => out.push(' '),
+                // What git says of the end of the file is a line of its own, as it was read.
+                diff::Side::Note => {}
+            }
+            out.push_str(&line.text);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// A line's number in the file on a side of the change, when it is in that file.
+fn number_on(line: &diff::Line, side: DiffSide) -> Option<usize> {
+    match side {
+        DiffSide::Original => line.old,
+        DiffSide::Modified => line.new,
+    }
+}
+
+/// Where a line is, in the kit's words: the side it is on and its number there. A removed line is in the file that was, an
+/// added one in the file that is, and one that did not change is in both (the file that is will do). A note about the end of
+/// the file is on no line.
+pub(super) fn place_of(side: diff::Side, old: Option<usize>, new: Option<usize>) -> Option<(DiffSide, usize)> {
+    match (side, old, new) {
+        (diff::Side::Note, _, _) => None,
+        (diff::Side::Removed, Some(old), _) => Some((DiffSide::Original, old)),
+        (_, _, Some(new)) => Some((DiffSide::Modified, new)),
+        (_, Some(old), None) => Some((DiffSide::Original, old)),
+        _ => None,
+    }
+}
+
+pub(super) fn position_of(line: &diff::Line) -> Option<(DiffSide, usize)> {
+    place_of(line.side, line.old, line.new)
+}
+
+/// The line of the change that the kit means by a side and a number: its hunk, and its place in the hunk.
+pub(super) fn find_line(shown: &diff::Diff, side: DiffSide, number: usize) -> Option<(usize, usize)> {
+    shown.hunks.iter().enumerate().find_map(|(hunk_ix, hunk)| {
+        hunk.lines
+            .iter()
+            .position(|line| line.side != diff::Side::Note && number_on(line, side) == Some(number))
+            .map(|line_ix| (hunk_ix, line_ix))
+    })
+}
+
+/// The lines of the change that a range of the kit covers, in the order of the patch, as (hunk, line). On one side it is that
+/// side's lines between the two numbers, in either order; from one side to the other it is the patch between the two lines.
+pub(super) fn lines_in(shown: &diff::Diff, start: (DiffSide, usize), end: (DiffSide, usize)) -> Vec<(usize, usize)> {
+    let all: Vec<(usize, usize, &diff::Line)> = shown
+        .hunks
+        .iter()
+        .enumerate()
+        .flat_map(|(hunk_ix, hunk)| hunk.lines.iter().enumerate().map(move |(line_ix, line)| (hunk_ix, line_ix, line)))
+        .filter(|(_, _, line)| line.side != diff::Side::Note)
+        .collect();
+    if start.0 == end.0 {
+        let (low, high) = (start.1.min(end.1), start.1.max(end.1));
+        return all
+            .iter()
+            .filter(|(_, _, line)| number_on(line, start.0).is_some_and(|number| (low..=high).contains(&number)))
+            .map(|(hunk_ix, line_ix, _)| (*hunk_ix, *line_ix))
+            .collect();
+    }
+    let at = |(side, number): (DiffSide, usize)| all.iter().position(|(_, _, line)| number_on(line, side) == Some(number));
+    let (Some(a), Some(b)) = (at(start), at(end)) else { return Vec::new() };
+    all[a.min(b)..=a.max(b)].iter().map(|(hunk_ix, line_ix, _)| (*hunk_ix, *line_ix)).collect()
+}
+
+fn sign(side: diff::Side) -> &'static str {
+    match side {
+        diff::Side::Added => "+",
+        diff::Side::Removed => "-",
+        diff::Side::Context => " ",
+        diff::Side::Note => "",
+    }
+}
+
+/// What an agent is told of lines picked out of a change: the head of each hunk they are in, and the lines. Not more of them
+/// than an agent is given in one go.
+pub(super) fn selection_for_agent(path: &str, shown: &diff::Diff, lines: &[(usize, usize)]) -> String {
+    let mut out = format!("This part of a change in `{path}` (git diff):\n```diff\n");
+    let (mut head, mut told) = (None, 0);
+    for &(hunk_ix, line_ix) in lines {
+        let Some(hunk) = shown.hunks.get(hunk_ix) else { continue };
+        let Some(line) = hunk.lines.get(line_ix) else { continue };
+        if told == MOST_SELECTED {
+            break;
+        }
+        if head != Some(hunk_ix) {
+            out.push_str(&hunk.head);
+            out.push('\n');
+            head = Some(hunk_ix);
+        }
+        out.push_str(sign(line.side));
+        out.push_str(&line.text);
+        out.push('\n');
+        told += 1;
+    }
+    if lines.len() > told {
+        out.push_str(&format!("... and {} more lines\n", lines.len() - told));
+    }
+    out.push_str("```\n");
+    out
+}
+
+/// The piece that `n` (forward) or `p` goes to from the one it stopped at: the first one when it had not stopped, and the
+/// last one past the first or the last, where it stays.
+pub(super) fn hop(hunks: usize, at: Option<usize>, forward: bool) -> Option<usize> {
+    if hunks == 0 {
+        return None;
+    }
+    Some(match (at, forward) {
+        (None, true) => 0,
+        (None, false) => hunks - 1,
+        (Some(at), true) => (at + 1).min(hunks - 1),
+        (Some(at), false) => at.saturating_sub(1),
+    })
+}
+
+/// The first and the last line of a hunk as a range the kit takes: from the file that was to the file that is, which makes it
+/// the whole hunk in the order of the patch. (A hunk of one side only is all of that side.)
+pub(super) fn span_of(hunk: &diff::Hunk) -> Option<((DiffSide, usize), (DiffSide, usize))> {
+    let mut lines = hunk.lines.iter().filter(|line| line.side != diff::Side::Note);
+    let first = lines.next()?;
+    let last = lines.next_back().unwrap_or(first);
+    let from = match (first.old, first.new) {
+        (Some(old), _) => (DiffSide::Original, old),
+        (None, Some(new)) => (DiffSide::Modified, new),
+        _ => return None,
+    };
+    let to = match (last.new, last.old) {
+        (Some(_), Some(old)) if from.0 == DiffSide::Modified => (DiffSide::Original, old),
+        (Some(new), _) => (DiffSide::Modified, new),
+        (None, Some(old)) => (DiffSide::Original, old),
+        _ => return None,
+    };
+    Some((from, to))
+}
+
+/// The file `]` (forward) or `[` goes to from the one that is looked at, in the list of the changes: the next one that is not a
+/// folder, and none past the first or the last.
+pub(super) fn neighbour(paths: &[&str], current: &str, forward: bool) -> Option<usize> {
+    let files: Vec<usize> = (0..paths.len()).filter(|&at| !paths[at].ends_with('/')).collect();
+    let here = files.iter().position(|&at| paths[at] == current)?;
+    let to = if forward { (here + 1 < files.len()).then_some(here + 1)? } else { here.checked_sub(1)? };
+    Some(files[to])
+}
+
+/// A comment that was put down, under its line, with a button to take it back. `left` is how far in it starts.
+pub(super) fn note_row(
+    theme: Theme,
+    ix: usize,
+    said: &str,
+    left: f32,
+    remove: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> gpui_kit::AnyElement {
+    div()
+        .flex_none()
+        .w_full()
+        .pl(px(left))
+        .pr(px(14.0))
+        .py(px(3.0))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_start()
+                .gap(px(8.0))
+                .pl(px(10.0))
+                .pr(px(6.0))
+                .py(px(5.0))
+                .border_l_2()
+                .border_color(theme.accent)
+                .bg(theme.accent.opacity(0.08))
+                .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(said.to_string())))
+                .child(probe::named(
+                    div()
+                        .id(("peek-comment-x", ix))
+                        .size(px(18.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
+                        .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_faint))
+                        .tooltip(widgets::tip("Take the comment back", None, None, theme))
+                        .on_click(remove),
+                    move || format!("peek-comment-x-{ix}"),
+                )),
+        )
+        .into_any_element()
+}
+
+/// The place for a comment, under the line it is about.
+pub(super) fn composer_row(
+    theme: Theme,
+    field: Option<Entity<Field>>,
+    left: f32,
+    add: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    leave: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> gpui_kit::AnyElement {
+    let Some(field) = field else {
+        return div().into_any_element();
+    };
+    div()
+        .flex_none()
+        .w_full()
+        .pl(px(left))
+        .pr(px(14.0))
+        .py(px(4.0))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .pl(px(10.0))
+                .pr(px(6.0))
+                .py(px(6.0))
+                .border_l_2()
+                .border_color(theme.accent)
+                .bg(theme.accent.opacity(0.08))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(28.0))
+                        .px(px(10.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.0))
+                        .bg(theme.chip)
+                        .border_1()
+                        .border_color(theme.accent.opacity(0.55))
+                        .child(field),
+                )
+                .child(probe::named(
+                    small_button("peek-comment-add", "Add", true, theme)
+                        .tooltip(widgets::tip("Put the comment down", Some("Enter does the same"), None, theme))
+                        .on_click(add),
+                    || "peek-comment-add".to_string(),
+                ))
+                .child(probe::named(
+                    small_button("peek-comment-leave", "Cancel", false, theme)
+                        .tooltip(widgets::tip("Let it go", Some("Esc does the same"), None, theme))
+                        .on_click(leave),
+                    || "peek-comment-leave".to_string(),
+                )),
+        )
+        .into_any_element()
+}
+
+impl Workspace {
+    /// The kit's viewer is made for the change that is looked at when `diff_kit` is on, empty (`kit_sync` gives it the change when
+    /// that is read, and `kit_take_keyboard` the keyboard when it is on the screen).
+    pub(super) fn kit_open(&mut self, cx: &mut Context<Self>) {
+        if !self.config.diff_kit {
+            return;
+        }
+        let mode = mode_of(self.config.diff_view);
+        let state = cx.new(|cx| DiffState::new(Vec::new(), cx).with_mode(mode));
+        let events = cx.subscribe(&state, |this, _, event: &DiffEvent, cx| this.kit_heard(event, cx));
+        if let Some(peek) = self.files.card.peek.as_mut() {
+            peek.kit = Some(Kit { state, at: None, keep: Vec::new(), _events: events });
+        }
+    }
+
+    /// The viewer is given the keyboard once it is on the screen (it scrolls by the keys itself), when nothing else in the change
+    /// has it; and the overlay takes it back when the viewer is not on the screen (a note is shown), for the keys would go nowhere.
+    /// Called with every frame.
+    pub(super) fn kit_take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(peek) = self.files.card.peek.as_ref() else { return };
+        let Some(kit) = peek.kit.as_ref() else { return };
+        let focus = kit.state.read(cx).focus_handle(cx);
+        if matches!(peek.state, Looked::Shown(_)) {
+            if peek.writing.is_none() && self.peek_focus.is_focused(window) {
+                window.focus(&focus, cx);
+            }
+        } else if focus.is_focused(window) {
+            window.focus(&self.peek_focus, cx);
+        }
+    }
+
+    /// What the viewer says of the picking of lines: the lines are kept as lines of ours (see `Kit::keep`).
+    fn kit_heard(&mut self, event: &DiffEvent, cx: &mut Context<Self>) {
+        if let Some(peek) = self.files.card.peek.as_mut()
+            && let Looked::Shown(shown) = &peek.state
+            && let Some(kit) = peek.kit.as_mut()
+        {
+            match event {
+                DiffEvent::SelectionStarted(_) => kit.keep.clear(),
+                DiffEvent::SelectionChanged(Some(range)) | DiffEvent::SelectionEnded(range) => {
+                    kit.keep = lines_in(shown, (range.side(), range.start()), (range.end_side(), range.end()));
+                }
+                _ => {}
+            }
+        }
+        cx.notify();
+    }
+
+    /// What was read of the change is given to the kit's viewer, as a patch. A change that the kit cannot read is shown as it is
+    /// by Cursio's own rows: the viewer is put away for it.
+    pub(super) fn kit_sync(&mut self, cx: &mut Context<Self>) {
+        let Some(peek) = self.files.card.peek.as_mut() else { return };
+        let Looked::Shown(shown) = &peek.state else { return };
+        let Some(kit) = peek.kit.as_mut() else { return };
+        match DiffFile::parse(&patch_of(&peek.path, peek.mark, shown)) {
+            Ok(files) => {
+                kit.keep.clear();
+                kit.state.update(cx, |state, cx| state.set_files(files, cx));
+            }
+            Err(why) => {
+                eprintln!("cursio: the kit could not read the change of {}: {why}", peek.path);
+                peek.kit = None;
+            }
+        }
+    }
+
+    /// The head's switch: one under the other, or side by side. It is written in the config, where it is remembered.
+    pub(super) fn kit_view(&mut self, view: DiffView, cx: &mut Context<Self>) {
+        if self.config.diff_view == view {
+            return;
+        }
+        self.config.diff_view = view;
+        let change = Change::Set { table: "", key: "diff_view", value: Setting::Text(view.word().to_string()) };
+        if let Err(problem) = config_edit::save(&[change]) {
+            eprintln!("cursio: {problem}");
+        }
+        if let Some(kit) = self.files.card.peek.as_ref().and_then(|peek| peek.kit.as_ref()) {
+            kit.state.update(cx, |state, cx| state.set_mode(mode_of(view), cx));
+        }
+        cx.notify();
+    }
+
+    /// `n` and `p`: to the next piece of the change, or the last one, which is scrolled to and picked out, so that what is
+    /// sent is it.
+    pub(super) fn kit_hop(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(peek) = self.files.card.peek.as_mut() else { return };
+        let (Some(kit), Looked::Shown(shown)) = (peek.kit.as_mut(), &peek.state) else { return };
+        let Some(to) = hop(shown.hunks.len(), kit.at, forward) else { return };
+        kit.at = Some(to);
+        let hunk = &shown.hunks[to];
+        let Some((from, until)) = span_of(hunk) else { return };
+        let first = hunk
+            .lines
+            .iter()
+            .find(|line| matches!(line.side, diff::Side::Added | diff::Side::Removed))
+            .and_then(position_of)
+            .unwrap_or(from);
+        kit.keep = (0..hunk.lines.len()).filter(|&ix| hunk.lines[ix].side != diff::Side::Note).map(|ix| (to, ix)).collect();
+        let path = peek.path.clone();
+        kit.state.update(cx, |state, cx| {
+            state.scroll_to_line(DiffLinePosition::new(path.clone(), first.0, first.1), cx);
+            state.set_selected_lines(Some(DiffLineRange::new(path, from.0, from.1, until.1).with_end_side(until.0)), cx);
+        });
+        cx.notify();
+    }
+
+    /// `]` and `[`: the next file of the changes, or the one before.
+    pub(super) fn peek_file(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        let Some(peek) = self.files.card.peek.as_ref() else { return };
+        let paths: Vec<&str> = tree.changes().iter().map(|change| change.path.as_str()).collect();
+        let Some(to) = neighbour(&paths, &peek.path, forward) else { return };
+        let Some(change) = tree.changes().get(to).cloned() else { return };
+        self.card_peek(change, window, cx);
+    }
+
+    /// The lines of the change that are picked out in the kit's viewer, as lines of ours.
+    pub(super) fn kit_selection(&self) -> Vec<(usize, usize)> {
+        match self.files.card.peek.as_ref() {
+            Some(peek) if matches!(peek.state, Looked::Shown(_)) => peek.kit.as_ref().map(|kit| kit.keep.clone()).unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `c`: a comment on the line that the picked lines end on.
+    pub(super) fn kit_comment_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(range) = self.files.card.peek.as_ref().and_then(|peek| peek.kit.as_ref()).and_then(|kit| kit.state.read(cx).selected_lines())
+        else {
+            return;
+        };
+        self.kit_comment_at(range.end_side(), range.end(), window, cx);
+    }
+
+    fn kit_comment_at(&mut self, side: DiffSide, number: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let found = self.files.card.peek.as_ref().and_then(|peek| match &peek.state {
+            Looked::Shown(shown) => find_line(shown, side, number),
+            _ => None,
+        });
+        if let Some((hunk, line)) = found {
+            self.comment_on(hunk, line, window, cx);
+        }
+    }
+
+    /// The picked lines are put on the line of an agent, for it to be told of them, and the keyboard goes back.
+    pub(super) fn kit_send_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.hunk_target(cx);
+        if target == Target::Nowhere {
+            cx.emit(WorkspaceEvent::Tell(NOT_HERE.to_string()));
+            return;
+        }
+        let lines = self.kit_selection();
+        let Some(peek) = self.files.card.peek.as_ref() else { return };
+        let Looked::Shown(shown) = &peek.state else { return };
+        if lines.is_empty() {
+            return;
+        }
+        let text = selection_for_agent(&peek.path, shown, &lines);
+        if target == Target::Agent {
+            self.send_to_agent(Send::Hunk(text), window, cx);
+        } else if self.paste_into_focused(&text, cx) {
+            self.close_peek(window, cx);
+        }
+    }
+
+    /// The picked lines are let go of.
+    fn kit_clear(&mut self, cx: &mut Context<Self>) {
+        if let Some(kit) = self.files.card.peek.as_mut().and_then(|peek| peek.kit.as_mut()) {
+            kit.keep.clear();
+            kit.state.update(cx, |state, cx| state.set_selected_lines(None, cx));
+        }
+        cx.notify();
+    }
+
+    /// The switch in the head: one under the other, or side by side.
+    pub(super) fn view_toggle(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        let view = self.config.diff_view;
+        let choice = |id: &'static str, label: &'static str, this: DiffView, cx: &mut Context<Self>| {
+            probe::named(
+                controls::segment(id, label, view == this, theme)
+                    .on_click(cx.listener(move |this_one, _: &ClickEvent, _, cx| this_one.kit_view(this, cx))),
+                move || id.to_string(),
+            )
+        };
+        controls::segmented(theme)
+            .child(choice("peek-unified", "Unified", DiffView::Unified, cx))
+            .child(choice("peek-split", "Split", DiffView::Split, cx))
+    }
+
+    /// Under the head, while lines are picked out: how many, and the button that hands them to the agent in front.
+    pub(super) fn selection_bar(&self, count: usize, target: Target, words: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        let help = match target {
+            Target::Agent => ("Hand these lines to the agent in front", "They are put on the line of that pane, for you to add to and send"),
+            Target::Line => ("Put these lines on the line in front", "They are not run: they wait there for you"),
+            Target::Nowhere => ("The pane in front does not take them", "Bring an agent in front: it would run there as lines that are typed"),
+        };
+        div()
+            .flex_none()
+            .h(px(BAR))
+            .pl(px(controls::MD))
+            .pr(px(controls::SM))
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .border_b_1()
+            .border_color(theme.overlay_border)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(SECOND))
+                    .text_color(theme.text_dim)
+                    .child(format!("{count} line{} picked", if count == 1 { "" } else { "s" })),
+            )
+            .child(div().flex_1())
+            .child(probe::named(
+                small_button("peek-selection-clear", "Clear", false, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.kit_clear(cx))),
+                || "peek-selection-clear".to_string(),
+            ))
+            .child(probe::named(
+                self.send_pill("peek-send-selection", words, target, help)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.kit_send_selection(window, cx))),
+                || "peek-send-selection".to_string(),
+            ))
+    }
+
+    /// The change drawn by the kit's viewer: its own scrolling, split or unified, with what was written on the lines of the
+    /// file under them as annotations, and the place for a comment under the line it is about. What was written about lines that
+    /// the change has not got now is over it.
+    pub(super) fn render_kit(
+        &self,
+        peek: &Peek,
+        kit: &Kit,
+        shown: &diff::Diff,
+        here: &[(usize, &diff::Comment)],
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let position_in_change = |on: &dyn Fn(&diff::Line) -> bool| {
+            shown.hunks.iter().flat_map(|hunk| hunk.lines.iter()).find(|line| on(line)).and_then(position_of)
+        };
+        let mut notes: Vec<DiffAnnotation> = Vec::new();
+        let mut orphans: Vec<(usize, &diff::Comment)> = Vec::new();
+        for (ix, comment) in here {
+            match position_in_change(&|line| comment.is_on(&peek.path, line)) {
+                Some((side, number)) => notes.push(DiffAnnotation::line(
+                    ElementId::named_usize("peek-note", *ix),
+                    DiffLinePosition::new(peek.path.clone(), side, number),
+                )),
+                None => orphans.push((*ix, *comment)),
+            }
+        }
+        if let Some(anchor) = peek.writing.as_ref()
+            && let Some((side, number)) = position_in_change(&|line| anchor.is_on(&peek.path, line))
+        {
+            notes.push(DiffAnnotation::line("peek-writing", DiffLinePosition::new(peek.path.clone(), side, number)));
+        }
+        let said: Rc<Vec<(usize, String)>> = Rc::new(here.iter().map(|(ix, comment)| (*ix, comment.said.clone())).collect());
+        let field = self.files.card.field.clone();
+        let this = cx.entity();
+        let (for_remove, for_add, for_leave, for_note) = (this.clone(), this.clone(), this.clone(), this.clone());
+        const LEFT: f32 = 56.0;
+        let diff = KitDiff::new(&kit.state)
+            .header_visible(false)
+            .annotations(notes)
+            .render_annotation(move |annotation, _, _| match annotation.id() {
+                ElementId::NamedInteger(_, ix) => {
+                    let ix = *ix as usize;
+                    let text = said.iter().find(|(at, _)| *at == ix).map(|(_, text)| text.clone()).unwrap_or_default();
+                    let this = for_remove.clone();
+                    note_row(theme, ix, &text, LEFT, move |_, _, cx| {
+                        this.update(cx, |this, cx| this.comment_remove(ix, cx));
+                    })
+                }
+                _ => {
+                    let (add, leave) = (for_add.clone(), for_leave.clone());
+                    composer_row(
+                        theme,
+                        field.clone(),
+                        LEFT,
+                        move |_, window, cx| {
+                            add.update(cx, |this, cx| this.comment_down(window, cx));
+                        },
+                        move |_, window, cx| {
+                            leave.update(cx, |this, cx| this.comment_leave(window, cx));
+                        },
+                    )
+                }
+            })
+            .on_add_annotation(move |range, window, cx| {
+                let (side, number) = (range.end_side(), range.end());
+                for_note.update(cx, |this, cx| this.kit_comment_at(side, number, window, cx));
+            })
+            .size_full();
+        let mut body = div().id("peek-body").flex_1().min_h_0().flex().flex_col();
+        if !orphans.is_empty() {
+            let mut gone = div().flex_none().max_h(px(160.0)).overflow_hidden().child(heading("Comments on lines that are not shown now", theme));
+            for (ix, comment) in orphans {
+                gone = gone.child(self.comment_row(ix, comment, cx));
+            }
+            body = body.child(gone);
+        }
+        probe::named(body.child(div().flex_1().min_h_0().child(diff)), || "peek-body".to_string()).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    const PATCH: &str = "diff --git a/lib.txt b/lib.txt\nindex 1..2 100644\n--- a/lib.txt\n+++ b/lib.txt\n\
+        @@ -1,6 +1,6 @@\n line 01\n line 02\n-line 03\n+line 03 changed\n line 04\n line 05\n line 06\n\
+        @@ -18,6 +18,7 @@ line 17\n line 18\n line 19\n line 20\n+line 20a added\n line 21\n line 22\n line 23\n\
+        @@ -32,7 +33,7 @@ line 31\n line 32\n line 33\n line 34\n-line 35\n+line 36 changed\n line 36\n line 37\n line 38\n";
+
+    fn shown() -> diff::Diff {
+        diff::parse(PATCH)
+    }
+
+    #[test]
+    fn a_change_is_written_back_as_a_patch_that_the_kit_reads_as_ours_does() {
+        let shown = shown();
+        let patch = patch_of("lib.txt", files::Mark::Modified, &shown);
+        let read = DiffFile::parse(&patch).expect("the kit reads it");
+        assert_eq!(read.len(), 1);
+        assert_eq!((read[0].additions(), read[0].deletions()), (shown.counts().0, shown.counts().1));
+        assert_eq!(read[0].path().to_string(), "lib.txt");
+        // A file that is new, one that is gone, and a new file that Cursio cut short (its head says more than it kept).
+        let all = diff::all_added("one\ntwo\nthree\nfour\n", 3);
+        assert!(all.hunks[0].head.contains("+1,4"), "the head says how many there were");
+        let new = DiffFile::parse(&patch_of("new.txt", files::Mark::Untracked, &all)).expect("a new file");
+        assert_eq!((new[0].additions(), new[0].deletions()), (3, 0));
+        let gone = diff::parse("@@ -1,2 +0,0 @@\n-one\n-two\n");
+        let gone = DiffFile::parse(&patch_of("old.txt", files::Mark::Deleted, &gone)).expect("a file that is gone");
+        assert_eq!((gone[0].additions(), gone[0].deletions()), (0, 2));
+        // The note about the end of the file stays a line of the hunk, and is no line of the file.
+        let noted = diff::parse("@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n");
+        let noted = DiffFile::parse(&patch_of("n.txt", files::Mark::Modified, &noted)).expect("with notes");
+        assert_eq!((noted[0].additions(), noted[0].deletions()), (1, 1));
+    }
+
+    #[test]
+    fn a_line_is_found_again_by_its_side_and_its_number() {
+        let shown = shown();
+        for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
+            for (line_ix, line) in hunk.lines.iter().enumerate() {
+                let (side, number) = position_of(line).expect("a line of text");
+                let found = find_line(&shown, side, number).expect("it is there");
+                assert_eq!(found, (hunk_ix, line_ix), "{line:?}");
+            }
+        }
+        // The line that was taken out is only in the file that was; the one that was put in only in the file that is.
+        let removed = shown.hunks[0].lines.iter().find(|line| line.side == diff::Side::Removed).unwrap();
+        assert_eq!(position_of(removed), Some((DiffSide::Original, 3)));
+        let added = shown.hunks[0].lines.iter().find(|line| line.side == diff::Side::Added).unwrap();
+        assert_eq!(position_of(added), Some((DiffSide::Modified, 3)));
+        assert_eq!(find_line(&shown, DiffSide::Modified, 999), None);
+        assert_eq!(place_of(diff::Side::Note, None, None), None);
+    }
+
+    #[test]
+    fn a_range_of_the_kit_is_the_lines_of_ours_it_covers() {
+        let shown = shown();
+        let text = |lines: &[(usize, usize)]| -> Vec<String> {
+            lines.iter().map(|&(hunk_ix, line_ix)| shown.hunks[hunk_ix].lines[line_ix].text.clone()).collect()
+        };
+        // On the side that is, in either order: what is there, and not what was taken out.
+        let same = lines_in(&shown, (DiffSide::Modified, 2), (DiffSide::Modified, 4));
+        assert_eq!(text(&same), ["line 02", "line 03 changed", "line 04"]);
+        assert_eq!(lines_in(&shown, (DiffSide::Modified, 4), (DiffSide::Modified, 2)), same);
+        // From the file that was to the file that is: the patch between, with both the line taken out and the one put in.
+        let across = lines_in(&shown, (DiffSide::Original, 2), (DiffSide::Modified, 4));
+        assert_eq!(text(&across), ["line 02", "line 03", "line 03 changed", "line 04"]);
+        // Across the hunks.
+        let long = lines_in(&shown, (DiffSide::Original, 6), (DiffSide::Modified, 19));
+        assert_eq!(long.first(), Some(&(0, 6)));
+        assert_eq!(long.last(), Some(&(1, 1)));
+        assert_eq!(long.len(), 1 + 2);
+        // A line that is not there covers nothing.
+        assert!(lines_in(&shown, (DiffSide::Original, 500), (DiffSide::Modified, 3)).is_empty());
+    }
+
+    #[test]
+    fn a_whole_hunk_is_a_range_from_the_file_that_was_to_the_file_that_is() {
+        let shown = shown();
+        for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
+            let (from, to) = span_of(hunk).expect("it has lines");
+            let covered = lines_in(&shown, from, to);
+            let whole: Vec<(usize, usize)> = (0..hunk.lines.len()).map(|line_ix| (hunk_ix, line_ix)).collect();
+            assert_eq!(covered, whole, "hunk {hunk_ix}");
+        }
+        // A hunk of lines put in, and one of lines taken out, are each all of their one side.
+        let put = diff::all_added("a\nb\nc\n", 10);
+        let (from, to) = span_of(&put.hunks[0]).unwrap();
+        assert_eq!((from, to), ((DiffSide::Modified, 1), (DiffSide::Modified, 3)));
+        assert_eq!(lines_in(&put, from, to).len(), 3);
+        assert_eq!(span_of(&diff::Hunk { head: String::new(), lines: Vec::new() }), None);
+    }
+
+    #[test]
+    fn n_and_p_hop_from_piece_to_piece_and_stay_at_the_ends() {
+        assert_eq!(hop(0, None, true), None);
+        assert_eq!(hop(3, None, true), Some(0), "n, from nowhere, is the first");
+        assert_eq!(hop(3, None, false), Some(2), "p, from nowhere, is the last");
+        assert_eq!(hop(3, Some(0), true), Some(1));
+        assert_eq!(hop(3, Some(2), true), Some(2), "the last stays the last");
+        assert_eq!(hop(3, Some(2), false), Some(1));
+        assert_eq!(hop(3, Some(0), false), Some(0), "the first stays the first");
+    }
+
+    #[test]
+    fn the_next_file_is_the_next_one_that_is_not_a_folder() {
+        let paths = ["a.rs", "docs/", "b.rs", "c.rs"];
+        assert_eq!(neighbour(&paths, "a.rs", true), Some(2), "over the folder");
+        assert_eq!(neighbour(&paths, "c.rs", true), None, "the last has none after it");
+        assert_eq!(neighbour(&paths, "b.rs", false), Some(0));
+        assert_eq!(neighbour(&paths, "a.rs", false), None);
+        assert_eq!(neighbour(&paths, "gone.rs", true), None, "a file that is not in the list");
+    }
+
+    #[test]
+    fn lines_picked_out_are_told_with_the_head_of_their_hunk() {
+        let shown = shown();
+        let lines = lines_in(&shown, (DiffSide::Original, 2), (DiffSide::Modified, 4));
+        let told = selection_for_agent("lib.txt", &shown, &lines);
+        assert_eq!(
+            told,
+            "This part of a change in `lib.txt` (git diff):\n```diff\n@@ -1,6 +1,6 @@\n line 02\n-line 03\n+line 03 changed\n line 04\n```\n"
+        );
+        let two = selection_for_agent("lib.txt", &shown, &[(0, 6), (1, 0)]);
+        assert!(two.contains("@@ -1,6 +1,6 @@\n line 06\n@@ -18,6 +18,7 @@ line 17\n line 18\n"), "{two}");
+        let all = vec![(0, 0); MOST_SELECTED + 5];
+        assert!(selection_for_agent("lib.txt", &shown, &all).contains("... and 5 more lines"));
+    }
+
+    #[test]
+    fn a_change_of_twenty_thousand_lines_is_read_by_both() {
+        let mut text = String::from("diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n");
+        let (mut old, mut new) = (1, 1);
+        for hunk in 0..2000 {
+            text.push_str(&format!("@@ -{old},9 +{new},9 @@ fn f{hunk}()\n"));
+            for line in 0..5 {
+                text.push_str(&format!(" context {hunk} {line}\n"));
+            }
+            text.push_str(&format!("-old {hunk}\n+new {hunk}\n"));
+            for line in 0..3 {
+                text.push_str(&format!(" after {hunk} {line}\n"));
+            }
+            (old, new) = (old + 20, new + 20);
+        }
+        let began = Instant::now();
+        let ours = diff::parse(&text);
+        let ours_took = began.elapsed();
+        let began = Instant::now();
+        let patch = patch_of("big.txt", files::Mark::Modified, &ours);
+        let written = began.elapsed();
+        let began = Instant::now();
+        let kit = DiffFile::parse(&patch).expect("the kit reads it");
+        let kit_took = began.elapsed();
+        eprintln!(
+            "20,000-line change ({} lines): ours parse {ours_took:?}, written back {written:?}, the kit's parse {kit_took:?}",
+            text.lines().count()
+        );
+        assert_eq!(ours.counts(), (2000, 2000));
+        assert_eq!((kit[0].additions(), kit[0].deletions()), (2000, 2000));
+        assert!(ours_took.as_secs() < 5 && kit_took.as_secs() < 5, "both read it in a few seconds at the most");
+    }
+}

@@ -8,6 +8,10 @@
 use super::card::{Card, counts_text, heading, said, small_button};
 use super::*;
 use crate::diff;
+use gpui_kit::Focusable as _;
+
+mod kit;
+use kit::{Kit, composer_row, note_row};
 
 /// How often a change that is looked at is read again, while it is.
 const PEEK_EVERY: Duration = Duration::from_secs(2);
@@ -162,6 +166,8 @@ pub(super) struct Peek {
     /// Which part of the file is shown: what is staged, or what is not yet. None for the whole change since the last commit
     /// (a file that is new, a folder, a file in conflict), which has no piece that is staged alone.
     scope: Option<gitops::Scope>,
+    /// The kit's viewer, when `diff_kit` is on: it draws the change in place of Cursio's own rows.
+    kit: Option<Kit>,
 }
 
 #[derive(PartialEq)]
@@ -347,6 +353,7 @@ impl Workspace {
                     {
                         peek.state = looked;
                         this.files.card.follow_comments();
+                        this.kit_sync(cx);
                         cx.notify();
                     }
                     this.card_peek_catch_up(cx);
@@ -368,8 +375,10 @@ impl Workspace {
             _flash: None,
             writing: None,
             scope,
+            kit: None,
         });
         self.files_menu = None;
+        self.kit_open(cx);
         window.focus(&self.peek_focus, cx);
         cx.notify();
     }
@@ -452,6 +461,7 @@ impl Workspace {
         peek.updated = Some(Instant::now());
         // The comments, and the one that is being written, go with their lines when the lines moved.
         self.files.card.follow_comments();
+        self.kit_sync(cx);
         let Some(peek) = self.files.card.peek.as_mut() else { return };
         // A comment that is being written about a line that is not there any more is not about anything.
         let still_there = match (&peek.writing, &peek.state) {
@@ -554,19 +564,31 @@ impl Workspace {
         if review.comments.is_empty() {
             self.files.card.review = None;
         }
-        window.focus(&self.peek_focus, cx);
+        let focus = self.peek_focus_handle(cx);
+        window.focus(&focus, cx);
         cx.notify();
+    }
+
+    /// What has the keyboard while a change is looked at: the kit's viewer, when it draws the change (it scrolls by the keys
+    /// itself), and else the overlay.
+    fn peek_focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
+        match self.files.card.peek.as_ref().filter(|peek| matches!(peek.state, Looked::Shown(_))).and_then(|peek| peek.kit.as_ref()) {
+            Some(kit) => kit.state.read(cx).focus_handle(cx),
+            None => self.peek_focus.clone(),
+        }
     }
 
     /// The keyboard is not left in the place of a comment that is not there, and a comment that is being
     /// written is let go of when the keyboard went somewhere else. Called with every frame.
     pub(super) fn card_keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.kit_take_keyboard(window, cx);
         let Some(field) = self.files.card.field.clone() else { return };
         let here = field.read(cx).focus.is_focused(window);
         let writing = self.files.card.peek.as_ref().is_some_and(|peek| peek.writing.is_some());
         if here && !writing {
             if self.files.card.peek.is_some() {
-                window.focus(&self.peek_focus, cx);
+                let focus = self.peek_focus_handle(cx);
+                window.focus(&focus, cx);
             } else {
                 self.focus_current(window, cx);
             }
@@ -583,7 +605,8 @@ impl Workspace {
         if let Some(peek) = self.files.card.peek.as_mut() {
             peek.writing = None;
         }
-        window.focus(&self.peek_focus, cx);
+        let focus = self.peek_focus_handle(cx);
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -685,6 +708,7 @@ impl Workspace {
             return;
         }
         let scroll = peek.scroll.clone();
+        let kit = peek.kit.is_some();
         let page = (f32::from(scroll.bounds().size.height) - 60.0).max(120.0);
         let line = 3.0 * LINE;
         let go = |to: f32| {
@@ -695,12 +719,19 @@ impl Workspace {
         let at = f32::from(scroll.offset().y).abs();
         match event.keystroke.key.as_str() {
             "escape" => self.close_peek(window, cx),
-            "down" | "j" => go(at + line),
-            "up" | "k" => go(at - line),
-            "pagedown" | "space" => go(at + page),
-            "pageup" => go(at - page),
-            "home" => go(0.0),
-            "end" => go(f32::MAX),
+            // The kit's viewer scrolls by these keys itself.
+            "down" | "j" if !kit => go(at + line),
+            "up" | "k" if !kit => go(at - line),
+            "pagedown" | "space" if !kit => go(at + page),
+            "pageup" if !kit => go(at - page),
+            "home" if !kit => go(0.0),
+            "end" if !kit => go(f32::MAX),
+            "n" if kit => self.kit_hop(true, cx),
+            "p" if kit => self.kit_hop(false, cx),
+            "c" if kit => self.kit_comment_here(window, cx),
+            "s" if kit => self.kit_send_selection(window, cx),
+            "]" => self.peek_file(true, window, cx),
+            "[" => self.peek_file(false, window, cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -732,13 +763,18 @@ impl Workspace {
         let room = head_room(area.w);
         let words = send_words(target, &label, room);
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
-        let hint = matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint;
-        let header = self.peek_head(peek, area.w, counts, (updated, hint), &mono, cx);
+        let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
+        let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint;
+        let toggle = kit.is_some() && room.words;
+        let header = self.peek_head(peek, area.w, counts, (updated, hint, toggle), &mono, cx);
         let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
-        let body: gpui_kit::AnyElement = match &peek.state {
-            Looked::Reading => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
-            Looked::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
-            Looked::Shown(shown) => {
+        let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
+        let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
+        let body: gpui_kit::AnyElement = match (&peek.state, kit) {
+            (Looked::Reading, _) => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
+            (Looked::Said(text), _) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
+            (Looked::Shown(shown), Some(kit)) => self.render_kit(peek, kit, shown, &here, cx),
+            (Looked::Shown(shown), None) => {
                 let mut left = MOST_DRAWN;
                 let mut flat = 0;
                 let mut put = vec![false; here.len()];
@@ -791,21 +827,27 @@ impl Workspace {
                     .size_full()
                     .child(header)
                     .children(bar)
-                    .child(widgets::scrolling(
-                        probe::named(
-                            div()
-                                .id("peek-body")
-                                .flex_1()
-                                .min_h_0()
-                                .flex()
-                                .flex_col()
-                                .overflow_y_scroll()
-                                .track_scroll(&peek.scroll)
-                                .child(body),
-                            || "peek-body".to_string(),
-                        ),
-                        &peek.scroll,
-                    )),
+                    .children(picking)
+                    .child(if kit.is_some() {
+                        body
+                    } else {
+                        widgets::scrolling(
+                            probe::named(
+                                div()
+                                    .id("peek-body")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .flex_col()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&peek.scroll)
+                                    .child(body),
+                                || "peek-body".to_string(),
+                            ),
+                            &peek.scroll,
+                        )
+                        .into_any_element()
+                    }),
                 "peek-card",
             ))
             .into_any_element()
@@ -819,13 +861,13 @@ impl Workspace {
         peek: &Peek,
         width: f32,
         counts: Option<(usize, usize)>,
-        (updated, hint): (bool, bool),
+        (updated, hint, toggle): (bool, bool, bool),
         mono: &SharedString,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let theme = self.theme;
         let counts = counts.map(|(added, removed)| diff::Count { added, removed, binary: false });
-        let (folders, name) = fit_path(&peek.path, path_room(width, counts.as_ref(), updated, hint));
+        let (folders, name) = fit_path(&peek.path, path_room(width, counts.as_ref(), updated, hint || toggle));
         let tint = mark_tint(peek.mark, theme);
         div()
             .flex_none()
@@ -884,6 +926,7 @@ impl Workspace {
             .when(hint, |head| {
                 head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_faint).child("Click a line to comment"))
             })
+            .when(toggle, |head| head.child(self.view_toggle(cx)))
             .child(probe::named(
                 round_button("peek-close", assets::CLOSE, theme, 22.0)
                     .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
@@ -1039,106 +1082,18 @@ impl Workspace {
 
     /// The place for a comment, under the line it is about.
     fn comment_composer(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let Some(field) = self.files.card.field.clone() else {
-            return div().into_any_element();
-        };
-        div()
-            .flex_none()
-            .w_full()
-            .pl(px(UNDER_TEXT))
-            .pr(px(14.0))
-            .py(px(4.0))
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .pl(px(10.0))
-                    .pr(px(6.0))
-                    .py(px(6.0))
-                    .border_l_2()
-                    .border_color(theme.accent)
-                    .bg(theme.accent.opacity(0.08))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(28.0))
-                            .px(px(10.0))
-                            .flex()
-                            .items_center()
-                            .rounded(px(7.0))
-                            .bg(theme.chip)
-                            .border_1()
-                            .border_color(theme.accent.opacity(0.55))
-                            .child(field),
-                    )
-                    .child(probe::named(
-                        small_button("peek-comment-add", "Add", true, theme)
-                            .tooltip(widgets::tip("Put the comment down", Some("Enter does the same"), None, theme))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.comment_down(window, cx))),
-                        || "peek-comment-add".to_string(),
-                    ))
-                    .child(probe::named(
-                        small_button("peek-comment-leave", "Cancel", false, theme)
-                            .tooltip(widgets::tip("Let it go", Some("Esc does the same"), None, theme))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.comment_leave(window, cx))),
-                        || "peek-comment-leave".to_string(),
-                    )),
-            )
-            .into_any_element()
+        composer_row(
+            self.theme,
+            self.files.card.field.clone(),
+            UNDER_TEXT,
+            cx.listener(|this, _: &ClickEvent, window, cx| this.comment_down(window, cx)),
+            cx.listener(|this, _: &ClickEvent, window, cx| this.comment_leave(window, cx)),
+        )
     }
 
     /// A comment that was put down, under its line, with a button to take it back.
     fn comment_row(&self, ix: usize, comment: &diff::Comment, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        div()
-            .flex_none()
-            .w_full()
-            .pl(px(UNDER_TEXT))
-            .pr(px(14.0))
-            .py(px(3.0))
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_start()
-                    .gap(px(8.0))
-                    .pl(px(10.0))
-                    .pr(px(6.0))
-                    .py(px(5.0))
-                    .border_l_2()
-                    .border_color(theme.accent)
-                    .bg(theme.accent.opacity(0.08))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.5))
-                            .text_color(theme.text)
-                            .child(SharedString::from(comment.said.clone())),
-                    )
-                    .child(probe::named(
-                        div()
-                            .id(("peek-comment-x", ix))
-                            .size(px(18.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.pill_hover))
-                            .active(|style| style.bg(theme.pill_active))
-                            .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_faint))
-                            .tooltip(widgets::tip("Take the comment back", None, None, theme))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.comment_remove(ix, cx))),
-                        move || format!("peek-comment-x-{ix}"),
-                    )),
-            )
-            .into_any_element()
+        note_row(self.theme, ix, &comment.said, UNDER_TEXT, cx.listener(move |this, _: &ClickEvent, _, cx| this.comment_remove(ix, cx)))
     }
 
     /// Under the head, while there are comments: how many, and the buttons that hand them to the agent in front (as the pane takes
@@ -1269,6 +1224,16 @@ impl Workspace {
                 Some(gitops::Scope::Staged) => out.push_str("peek part: staged\n"),
                 Some(gitops::Scope::Unstaged) => out.push_str("peek part: not staged\n"),
                 None => {}
+            }
+            if let Some(kit) = &peek.kit
+                && matches!(peek.state, Looked::Shown(_))
+            {
+                out.push_str(&format!(
+                    "kit: {}, hunk {}, {} lines picked\n",
+                    self.config.diff_view.word(),
+                    kit.at.map_or("none".to_string(), |at| at.to_string()),
+                    self.kit_selection().len(),
+                ));
             }
         }
     }
