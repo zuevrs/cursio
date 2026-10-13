@@ -104,6 +104,14 @@ pub enum News {
     Link(Condition),
     /// The runs of this computer's schedules that were asked for (`Request::Runs`).
     Runs(Vec<crate::runs::Run>),
+    /// What a session of tmux that the server follows is, whenever that changes (see `tmuxsrv`).
+    Tmux(Box<crate::tmuxcc::State>),
+    /// The sessions that a tmux server has, as asked for.
+    TmuxSessions(Vec<crate::tmuxcc::SessionRow>),
+    /// A session of tmux was attached, as asked for.
+    TmuxAttached,
+    /// What a request that is about no pane (tmux's, for one) was refused with.
+    TmuxProblem(String),
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -982,7 +990,8 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Panes(panes)) => {
                 let wanted = shared.lists_wanted.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
                 for info in panes.into_iter().filter(|_| wanted.is_ok()) {
-                    if info.id >= wire::LAUNCHED_FROM {
+                    // The panes of tmux are the session's, which tells how they are shown (`News::Tmux`).
+                    if info.id >= wire::LAUNCHED_FROM && crate::tmuxcc::tmux_pane(info.id).is_none() {
                         bring_news(shared, News::Appeared(Box::new(info)));
                     }
                 }
@@ -995,6 +1004,15 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.proxy.send(Incoming::Problem(message));
                 }
             }
+            // A session of tmux says what it is as a text that a window of an older build does not look at.
+            Outgoing::Reply(Reply::Text { pane, text }) => {
+                if let Some(state) = crate::tmuxsrv::heard(pane, &text) {
+                    bring_news(shared, News::Tmux(Box::new(state)));
+                }
+            }
+            Outgoing::Reply(Reply::TmuxSessions(rows)) => bring_news(shared, News::TmuxSessions(rows)),
+            Outgoing::Reply(Reply::TmuxAttached { .. }) => bring_news(shared, News::TmuxAttached),
+            Outgoing::Reply(Reply::Error { pane: None, message }) => bring_news(shared, News::TmuxProblem(message)),
             Outgoing::Reply(_) => {}
         }
     }

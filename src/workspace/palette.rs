@@ -17,7 +17,7 @@ impl Workspace {
     }
 
     /// Opens the one search (tabs, sessions, files, commands, history and what the palette always had), with `query` typed in it.
-    fn open_one(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_one(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         let sources = self.goto_sources(cx);
         let go = Go {
             entries: self.palette_entries(cx),
@@ -486,6 +486,7 @@ impl Workspace {
                 .map(|(entry, _)| entry),
         );
         entries.extend(self.session_entries());
+        entries.extend(self.tmux_entries());
         entries
     }
 
@@ -576,6 +577,9 @@ impl Workspace {
             // These narrow the search and are not run: the palette did it already.
             Choice::More { .. } | Choice::Prefix(_) => {}
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
+            Choice::Tmux(name) => self.tmux_pick(name, cx),
+            Choice::TmuxSocket => self.tmux_ask_socket(window, cx),
+            Choice::TmuxDetach => self.tmux_detach(),
         }
     }
 

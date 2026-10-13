@@ -305,7 +305,13 @@ impl Workspace {
                     cx.notify();
                 }
             }
+            // A pane of tmux goes when tmux says its window or pane is gone (`News::Tmux`), not when the server lets go of it.
+            News::Gone(pane) if crate::tmuxcc::tmux_pane(pane).is_some() => {}
             News::Gone(pane) => self.close_pane_by_id(pane, window, cx),
+            News::Tmux(state) => self.tmux_state(*state, window, cx),
+            News::TmuxSessions(rows) => self.tmux_sessions(rows, window, cx),
+            News::TmuxAttached => self.tmux_attached(),
+            News::TmuxProblem(message) => self.tmux_problem(message, cx),
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
             News::Runs(runs) => self.on_runs(runs, cx),
             News::Link(link) => {
