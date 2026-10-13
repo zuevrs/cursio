@@ -103,6 +103,10 @@ impl Workspace {
         if ship.read.is_some() {
             body = body.child(self.ship_foot(cx));
         }
+        // What asks for Escape (a Discard, the force push, the menu) has the keyboard; the chip's own popover tracks it for itself.
+        if let Some(focus) = ship.focus.as_ref().filter(|_| ship.asking() && !ship.chip) {
+            body = body.track_focus(focus).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.ship_key(event, window, cx)));
+        }
         body.into_any_element()
     }
 
@@ -162,9 +166,6 @@ impl Workspace {
             // A click on the list beside what answers it is "no" to what was asked a second time.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.ship_cancel(window, cx)))
             .child(head);
-        if let Some(focus) = ship.focus.as_ref().filter(|_| ship.asking()) {
-            list = list.track_focus(focus).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.ship_key(event, window, cx)));
-        }
         if let Some(banner) = self.review_banner(cx) {
             list = list.child(banner);
         }
@@ -504,9 +505,9 @@ impl Workspace {
             ),
             || "ship-amend".to_string(),
         );
-        let label = match (busy, amend) {
-            (Some(doing), _) if ship.problem.is_none() && doing.starts_with("Commit") || doing_amend(busy) => doing_text(busy).to_string(),
-            (_, true) => "Amend".to_string(),
+        let label = match busy {
+            Some(doing) if doing.starts_with("Commit") || doing.starts_with("Amend") => doing.to_string(),
+            _ if amend => "Amend".to_string(),
             _ => "Commit".to_string(),
         };
         let go = probe::named(
@@ -685,7 +686,7 @@ impl Workspace {
         });
         let pushing = busy.filter(|doing| doing.starts_with("Pushing"));
         let go = probe::named(
-            foot_button("ship-push", pushing.unwrap_or("Push"), push.pull.then_some(false).unwrap_or(true) && !push.first, idle && push.block.is_none(), theme)
+            foot_button("ship-push", pushing.unwrap_or("Push"), !push.pull, idle && push.block.is_none(), theme)
                 .tooltip(match push.block {
                     Some(why) => widgets::tip(why, None, None, theme),
                     None if push.first => widgets::tip("Push, and follow it", Some("The first push says which branch this one follows from now on"), None, theme),
@@ -721,7 +722,7 @@ impl Workspace {
         }
         if ship.menu && !ship.force {
             column = column.child(probe::named(
-                foot_button("ship-force", "Force push (with lease)\u{2026}", false, idle && push.block.is_none() || idle && push.upstream.is_some(), theme)
+                foot_button("ship-force", "Force push (with lease)\u{2026}", false, idle && push.upstream.is_some(), theme)
                     .self_start()
                     .tooltip(widgets::tip("Replace what the remote has", Some("It asks for a yes that names the branch"), None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_force_ask(window, cx))),
@@ -755,16 +756,6 @@ impl Workspace {
         }
         if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Push) {
             column = column.child(self.ship_problem(problem, cx));
-        }
-        let column = column;
-        if ship.asking() {
-            if let Some(focus) = ship.focus.as_ref() {
-                return column
-                    .id("ship-push-row")
-                    .track_focus(focus)
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.ship_key(event, window, cx)))
-                    .into_any_element();
-            }
         }
         column.into_any_element()
     }
@@ -1154,10 +1145,3 @@ impl Workspace {
 /// The top of what lies over the body of the panel: under the head of it.
 const DOCK_HEAD_TOP: f32 = 38.0;
 
-fn doing_amend(busy: Option<&'static str>) -> bool {
-    busy.is_some_and(|doing| doing.starts_with("Amending"))
-}
-
-fn doing_text(busy: Option<&'static str>) -> &'static str {
-    busy.unwrap_or("Commit")
-}
