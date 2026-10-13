@@ -740,7 +740,7 @@ impl ChatView {
     /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,
     /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
     fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
-        if self.terminal.read(cx).send_chat(input) || true {
+        if self.terminal.read(cx).send_chat(input) {
             return true;
         }
         let why = if self.terminal.read(cx).signing_in() { NOT_SENT_SIGNING_IN } else { NOT_SENT_RECONNECTING };
