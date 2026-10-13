@@ -317,7 +317,8 @@ impl ChatView {
             Stage::Ready(reading) => (reading.is_back(), reading.would_write(sheet.overwrite) > 0),
             _ => (false, false),
         };
-        let close_only = back || matches!(sheet.stage, Stage::Failed(_));
+        let failed = matches!(sheet.stage, Stage::Failed(_));
+        let close_only = back || failed;
         let buttons = div()
             .flex_none()
             .flex()
@@ -352,7 +353,10 @@ impl ChatView {
                     .px(px(S5))
                     .pt(px(S5))
                     .pb(px(S3))
-                    .child(div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(title))
+                    .child(named(
+                        div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(title),
+                        move || if back { "undo-sheet-back" } else if failed { "undo-sheet-failed" } else { "undo-sheet-title" }.to_string(),
+                    ))
                     .when(!said.is_empty(), |head| head.child(div().text_size(px(12.5)).text_color(dim(theme)).child(said))),
             )
             .child(
@@ -488,13 +492,12 @@ impl ChatView {
                     .child(SharedString::from(format!("{heading} \u{b7} {}", paths.len()))),
             )
             .children(named_here.iter().map(|path| {
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(self.mono.clone())
-                    .text_size(px(META))
-                    .text_color(ink)
-                    .child(SharedString::from(path.clone()))
+                // Known by what list it is in and which file it is, so that a script can tell what the sheet says.
+                let key = format!("{id}-{}", crate::probe::slug(path, || "path".to_string()));
+                named(
+                    div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(META)).text_color(ink).child(SharedString::from(path.clone())),
+                    move || key,
+                )
             }))
             .when(more > 0, |list| list.child(div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("and {more} more")))))
             .into_any_element()
