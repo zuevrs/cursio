@@ -402,7 +402,7 @@ impl Workspace {
                 widgets::moves(),
                 div().flex_1().min_h_0().flex().flex_col().child(body),
                 ("card-body", view as usize),
-                Duration::from_millis(120),
+                widgets::Motion::FAST,
                 |body: gpui_kit::Div, done| body.opacity(done),
             ))
             // The checks of the pull request and the sheet that makes one lie over the panel.

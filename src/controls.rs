@@ -13,7 +13,7 @@
 //! one look for what cannot be used (`DISABLED`). All of them are made of the colours `Theme` has.
 //!
 //! Where motion is wanted (`widgets::moves`) the fill of what is pointed at fades in and out over `FADE_HOVER` (`lit`), and
-//! a sheet or a menu fades in over `FADE_SHEET` and moves `RISE_SHEET` points (none: it does not move, `arrive`). Where it is not, the fill is the
+//! a sheet or a menu fades in over `FADE_SHEET` and rises `RISE_SHEET` points into its place (`arrive`). Where it is not, the fill is the
 //! plain hover style of the element, and nothing here asks for a frame of its own.
 
 use crate::theme::Theme;
@@ -72,11 +72,11 @@ pub const MENU_ROW: f32 = 28.0;
 pub const CAP: f32 = 18.0;
 
 /// How long the fill of what is pointed at takes to come and to go.
-pub const FADE_HOVER: Duration = Duration::from_millis(100);
-/// How long a sheet or a menu takes to come up, and how far below its place it starts: it only fades, it does not move
-/// (a sheet that slides is seen as it goes, a fade is not).
-pub const FADE_SHEET: Duration = Duration::from_millis(120);
-pub const RISE_SHEET: f32 = 0.0;
+pub const FADE_HOVER: Duration = widgets::Motion::FAST;
+/// How long a sheet or a menu takes to come up, and how far below its place it starts: a few points, which the eye takes
+/// for where it came from and does not follow, as it would a slide.
+pub const FADE_SHEET: Duration = widgets::Motion::FAST;
+pub const RISE_SHEET: f32 = 4.0;
 
 /// How clear what cannot be used is.
 pub const DISABLED: f32 = 0.45;
@@ -721,8 +721,7 @@ mod tests {
             let done = step as f32 / 10.0;
             assert!((fade_opacity(true, done) + fade_opacity(false, done) - 1.0).abs() < 1e-6);
         }
-        assert_eq!(FADE_HOVER, Duration::from_millis(100));
-        assert_eq!(FADE_SHEET, Duration::from_millis(120));
+        assert_eq!((FADE_HOVER, FADE_SHEET), (widgets::Motion::FAST, widgets::Motion::FAST));
     }
 
     #[test]
@@ -735,9 +734,9 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_fades_in_without_moving_and_ends_in_its_place() {
-        assert_eq!(RISE_SHEET, 0.0);
-        assert_eq!(rising(0.0), (0.0, 0.0));
+    fn a_sheet_fades_in_from_four_points_below_and_ends_in_its_place() {
+        assert_eq!(RISE_SHEET, 4.0);
+        assert_eq!(rising(0.0), (0.0, 4.0));
         assert_eq!(rising(1.0), (1.0, 0.0));
         let mut last = 0.0;
         for step in 0..=20 {

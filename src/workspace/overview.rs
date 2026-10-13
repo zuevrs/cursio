@@ -36,7 +36,7 @@ const ENTER_STEP: Duration = Duration::from_millis(20);
 const ENTER_STAGGERED: usize = 8;
 const ENTER_FROM: f32 = 0.96;
 /// How long it takes to go: fast, since a card was just picked and the person wants the tab.
-const EXIT: Duration = Duration::from_millis(120);
+const EXIT: Duration = widgets::Motion::FAST;
 
 /// How far along its way a card is when the overview was opened `entered` ago, or began to close `leaving` ago: 0 is not
 /// yet, 1 is whole and in its place. They come one after the other, and go all together. Where motion is not wanted (`on`

@@ -134,8 +134,8 @@ struct PaneNote {
     lasts: Duration,
 }
 
-/// The small note in the corner of a pane. It stays for a moment and fades;
-/// for someone who asked for less motion it stays, and goes.
+/// The small note in the corner of a pane. It comes in over `Motion::FAST`, rising a few points into its place, stays for a
+/// moment and goes over `Motion::SLOW`; for someone who asked for less motion it stays, and goes.
 fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
     let (copy, said, bad, lasts) = (note.id, note.text.clone(), note.bad, note.lasts);
     let note = div()
@@ -163,11 +163,11 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
     if still {
         note.into_any_element()
     } else {
-        note.with_animation(
-            ("note", copy),
-            Animation::new(lasts).with_easing(|delta| if delta < 0.7 { 1.0 } else { 1.0 - (delta - 0.7) / 0.3 }),
-            |note, delta| note.opacity(delta.clamp(0.0, 1.0)),
-        )
+        note.with_animation(("note", copy), Animation::new(lasts), move |note, delta| {
+            let coming = widgets::Motion::enter(delta * lasts.as_secs_f32() / widgets::Motion::FAST.as_secs_f32());
+            let clear = widgets::Motion::clear(delta, lasts, widgets::Motion::FAST, widgets::Motion::SLOW);
+            note.opacity(clear).bottom(px(12.0 - controls::RISE_SHEET * (1.0 - coming)))
+        })
         .into_any_element()
     }
 }
@@ -287,7 +287,7 @@ const STANDING_EVERY: Duration = Duration::from_secs(4);
 const STANDING_THERE_EVERY: Duration = Duration::from_secs(20);
 
 /// How long the pane flashes when the bell rings.
-const FLASH: Duration = Duration::from_millis(320);
+const FLASH: Duration = widgets::Motion::SLOW;
 
 /// How long a pane says that something was copied, or done.
 const NOTED: Duration = Duration::from_millis(1100);

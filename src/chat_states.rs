@@ -18,7 +18,6 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FontWeight, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
-use std::time::Duration;
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
 const S1: f32 = 4.0;
@@ -297,7 +296,7 @@ impl States {
         let disc = Self::disc(who, 36.0, theme);
         // A gentle pulse, where motion is wanted: the agent is being waited for, and nothing else on the screen moves.
         let disc = if widgets::moves() {
-            disc.with_animation("chat-state-pulse", Animation::new(Duration::from_millis(1800)).repeat(), |disc, delta| {
+            disc.with_animation("chat-state-pulse", Animation::new(crate::widgets::Motion::PULSE * 2).repeat(), |disc, delta| {
                 let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
                 disc.opacity(0.5 + 0.5 * wave)
             })
