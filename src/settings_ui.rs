@@ -97,6 +97,13 @@ const TITLE_LINE: f32 = 22.0;
 const NARROW: f32 = 760.0;
 /// How wide the first of two fields of a form is: the name of what is added.
 const FORM_NAME: f32 = 160.0;
+/// The step of the line height.
+const LINE_STEP: f32 = 0.05;
+
+/// The families the field of fallbacks starts with: what the config names, or what Cursio asks for when it names none.
+fn fallback_names(font: &config::FontConfig) -> Vec<String> {
+    font.fallback.clone().unwrap_or_else(|| crate::termfont::DEFAULT_FALLBACKS.iter().map(|name| name.to_string()).collect())
+}
 
 /// The fonts that are offered for the panes: the ones of this list that are
 /// installed (a few that programmers use), at most four, and the one that is
@@ -334,6 +341,11 @@ pub struct SettingsView {
     bad_name: bool,
     /// The file the commands that were run are read from, as it is typed.
     history_file: Entity<Field>,
+    /// The families that are typed for the font to draw what it lacks from.
+    fallback: Entity<Field>,
+    /// The installed families that are monospace, once they were measured (nothing while they are).
+    mono: Option<Vec<String>>,
+    mono_looking: Option<Task<()>>,
     /// The folder that is typed to look for projects in, and why it was not taken.
     root_field: Entity<Field>,
     root_note: Option<String>,
@@ -419,6 +431,11 @@ impl SettingsView {
             field.preset(&config.terminal.history_file, window, cx);
             field
         });
+        let fallback = cx.new(|cx| {
+            let mut field = Field::new("Symbols Nerd Font Mono, ...", theme, 13.0, window, cx);
+            field.preset(&crate::termfont::list_text(&fallback_names(&config.font)), window, cx);
+            field
+        });
         let root_field = cx.new(|cx| Field::new("A folder, like ~/code", theme, 13.0, window, cx));
         let agent_name = cx.new(|cx| Field::new("A name, like My agent", theme, 13.0, window, cx));
         let agent_command = cx.new(|cx| Field::new("What starts it, like my-agent --fast", theme, 13.0, window, cx));
@@ -439,6 +456,9 @@ impl SettingsView {
             program,
             bad_name: false,
             history_file,
+            fallback,
+            mono: None,
+            mono_looking: None,
             root_field,
             root_note: None,
             roots_found: None,
@@ -683,6 +703,24 @@ impl SettingsView {
             self.agent_note.as_ref().map(|note| format!("  palette note: {note}\n")).unwrap_or_default(),
         ) + &self.machine_note.as_ref().map(|note| format!("  machine note: {note}\n")).unwrap_or_default()
             + &self.describe_form(cx)
+            + &self.describe_font()
+    }
+
+    /// What the font section says, for tests: what is chosen, and what that comes to.
+    fn describe_font(&self) -> String {
+        let font = &self.config.font;
+        let installed = self.installed_names();
+        format!(
+            "  terminal font: {} {} pt, line height {:.2}, ligatures {} ({}), weight {}, fallback [{}], monospace {}\n",
+            font.family,
+            font.size,
+            font.line_height,
+            if crate::termfont::ligatures_on(font) { "on" } else { "off" },
+            if font.ligatures.is_some() { "set" } else { "by the family" },
+            font.weight.word(),
+            crate::termfont::fallbacks(font, &installed).join(", "),
+            self.mono.as_ref().map_or("not measured".to_string(), |list| format!("{} families", list.len())),
+        )
     }
 
     /// What is typed for a computer, and how far reaching the one that was
@@ -1233,8 +1271,9 @@ impl SettingsView {
         let in_host = self.machine_host.read(cx).focus.is_focused(window);
         let in_search = self.search.read(cx).focus.is_focused(window);
         let in_history = self.history_file.read(cx).focus.is_focused(window);
+        let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root;
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root || in_fallback;
         let held = &event.keystroke.modifiers;
         let bare = !held.control && !held.alt && !held.shift && !held.platform;
         match event.keystroke.key.as_str() {
@@ -1273,6 +1312,10 @@ impl SettingsView {
             }
             "enter" if in_history => {
                 self.use_history_file(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_fallback => {
+                self.use_fallback(window, cx);
                 cx.stop_propagation();
             }
             "enter" if in_root => {
@@ -2877,7 +2920,7 @@ impl SettingsView {
             self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
             self.row(
                 "Font",
-                "What the panes are drawn in, from the next time Cursio opens. For another one: family in config.toml",
+                "What the panes are drawn in, at once. The line height, ligatures and more of the font are under Terminal",
                 "font family typeface monospace menlo monaco mono jetbrains fira courier",
                 font,
             ),
@@ -2954,6 +2997,270 @@ impl SettingsView {
                 notify_commands,
             ),
         ]
+        .into_iter()
+        .chain(self.font_items(window, cx))
+        .collect()
+    }
+
+    /// The installed families, as the system lists them (asked once).
+    fn installed_names(&self) -> Vec<String> {
+        crate::termfont::INSTALLED.get().cloned().unwrap_or_default()
+    }
+
+    /// Measures which of the installed families are monospace, out of the way of the window, the first time the
+    /// page is shown.
+    fn look_for_monospace(&mut self, cx: &mut Context<Self>) {
+        if self.mono.is_some() || self.mono_looking.is_some() {
+            return;
+        }
+        let text_system = cx.text_system().clone();
+        let names = crate::termfont::installed(cx).to_vec();
+        self.mono_looking = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { crate::termfont::monospace_families(&text_system, &names) }).await;
+            this.update(cx, |this, cx| {
+                this.mono = Some(found);
+                this.mono_looking = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The families the picker offers: the monospace ones the system has once they are measured (the few that
+    /// programmers use until then), and the one that is set whatever it is.
+    fn families_to_choose(&self) -> Vec<String> {
+        let set = self.config.font.family.trim();
+        let mut names: Vec<String> = match &self.mono {
+            Some(found) => found.clone(),
+            None => fonts_to_choose(set, &self.installed_names()).into_iter().map(|(_, name)| name).collect(),
+        };
+        if !set.is_empty() && !names.iter().any(|name| name.eq_ignore_ascii_case(set)) {
+            names.insert(0, set.to_string());
+        }
+        names
+    }
+
+    /// The part of the Terminal page that is about the font: what the panes are drawn in, how large and how tall,
+    /// ligatures, what fills in for a glyph the font lacks, and a preview that is drawn as the panes are.
+    fn font_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let font = &self.config.font;
+        let theme = self.theme;
+        let families = self.families_to_choose();
+        let measuring = self.mono.is_none();
+        let chips = families.iter().enumerate().map(|(ix, family)| {
+            let chosen = family.eq_ignore_ascii_case(&font.family);
+            let slug = probe::slug(family, || ix.to_string());
+            let pick = Pick::FontFamily(family.clone());
+            named(
+                widgets::chip(("font-family", ix), family.clone(), chosen, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx))),
+                move || format!("font-family-{slug}"),
+            )
+        });
+        let picker = named(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .gap(px(6.0))
+                .max_w(px(420.0))
+                .children(chips)
+                .when(measuring, |list| {
+                    list.child(div().h(px(26.0)).flex().items_center().text_size(px(12.0)).text_color(theme.text_dim).child("Looking for more..."))
+                }),
+            || "font-family".to_string(),
+        );
+
+        let size = font.size;
+        let size_stepper = named(
+            self.stepper(
+                "font-size",
+                format!("{size:.0} pt"),
+                (size - 1.0 >= TEXT_SIZES.0).then_some(Pick::FontSize(size - 1.0)),
+                (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
+                cx,
+            ),
+            || "font-size".to_string(),
+        );
+        let line = font.line_height;
+        let (lowest, highest) = config::LINE_HEIGHTS;
+        let tidy = |value: f32| (value * 100.0).round() / 100.0;
+        let line_stepper = named(
+            self.stepper(
+                "font-line-height",
+                format!("{line:.2}"),
+                (line - LINE_STEP >= lowest - 0.001).then(|| Pick::FontLineHeight(tidy((line - LINE_STEP).max(lowest)))),
+                (line + LINE_STEP <= highest + 0.001).then(|| Pick::FontLineHeight(tidy((line + LINE_STEP).min(highest)))),
+                cx,
+            ),
+            || "font-line-height".to_string(),
+        );
+        let ligatures = self.switch("font-ligatures", crate::termfont::ligatures_on(font), Pick::FontLigatures, cx);
+        let weight = self.segments(
+            "font-weight",
+            &[("Light", config::FontWeight::Light), ("Regular", config::FontWeight::Regular), ("Medium", config::FontWeight::Medium)],
+            font.weight,
+            Pick::FontWeight,
+            cx,
+        );
+        vec![
+            Item::Heading("Terminal font"),
+            self.row(
+                "Family",
+                "The monospace families this Mac has. Every pane changes as one is picked",
+                "font family typeface monospace menlo monaco mono jetbrains fira courier terminal",
+                picker,
+            ),
+            self.row("Size", "What every pane uses, and \u{2318}0 goes back to", "font size zoom bigger smaller terminal text", size_stepper),
+            self.row(
+                "Line height",
+                "The space from one line to the next. 1.00 is what Cursio has always had; box lines still join",
+                "font line height spacing leading gap rows terminal",
+                line_stepper,
+            ),
+            self.row(
+                "Ligatures",
+                "Forms -> => != === >= and the like where the family has them (JetBrains Mono, Fira Code, Cascadia Code ...). Never across a change of colour, nor at the cursor",
+                "font ligatures ligature arrows programming code calt terminal",
+                ligatures,
+            ),
+            self.row(
+                "Weight",
+                "A family that has no face of that weight is drawn regular",
+                "font weight light medium regular thin heavy terminal",
+                weight,
+            ),
+            Item::Block { words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal", body: self.fallback_block(window, cx).into_any_element() },
+            Item::Block { words: "font preview sample terminal", body: self.font_preview().into_any_element() },
+        ]
+    }
+
+    /// The field of the families that fill in for a glyph the font lacks, and which of them are installed.
+    fn fallback_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let installed = self.installed_names();
+        let typed = self.fallback.read(cx).text().to_string();
+        let marks = crate::termfont::checked(&typed, &installed).into_iter().enumerate().map(|(ix, (name, there))| {
+            let (mark, color) = if there { ("\u{2713}", theme.ok) } else { ("\u{2717}", theme.text_dim) };
+            let slug = probe::slug(&name, || ix.to_string());
+            named(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .text_size(px(12.0))
+                    .child(div().text_color(color).child(mark))
+                    .child(div().text_color(if there { theme.text } else { theme.text_dim }).child(SharedString::from(if there { name } else { format!("{name} (not installed)") }))),
+                move || format!("font-fallback-{}-{slug}", if there { "yes" } else { "no" }),
+            )
+        });
+        let field = self.text_box("font-fallback-field", &self.fallback, false, window, cx).flex_1();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(self.block_title(
+                "Fonts for what the font lacks",
+                "A glyph that the family does not have is drawn from the first of these that has it: the Nerd Font symbols of a prompt, say. \
+                 Names that are not installed are skipped. Emoji and CJK come from the system after these.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(field)
+                    .child(named(
+                        widgets::button("font-fallback-use", "Use", Kind::Primary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_fallback(window, cx))),
+                        || "font-fallback-use".to_string(),
+                    ))
+                    .child(named(
+                        widgets::button("font-fallback-reset", "Reset", Kind::Secondary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_fallback(window, cx))),
+                        || "font-fallback-reset".to_string(),
+                    )),
+            )
+            .child(div().flex().flex_wrap().gap_x(px(14.0)).gap_y(px(2.0)).children(marks))
+    }
+
+    /// The families that were typed are the ones that fill in.
+    fn use_fallback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.fallback.read(cx).text().to_string();
+        window.focus(&self.focus, cx);
+        self.pick(Pick::FontFallback(crate::termfont::parse_list(&typed)), cx);
+    }
+
+    /// Back to the families that Cursio asks for when nothing is said.
+    fn reset_fallback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let names: Vec<String> = crate::termfont::DEFAULT_FALLBACKS.iter().map(|name| name.to_string()).collect();
+        self.fallback.update(cx, |field, cx| field.preset(&crate::termfont::list_text(&names), window, cx));
+        window.focus(&self.focus, cx);
+        self.pick(Pick::FontFallback(names), cx);
+    }
+
+    /// The sample strings, in what is chosen: the family, the size, the height of a line, ligatures, the weight and
+    /// the families that fill in. They are drawn by the same font system as the panes, though not on a grid.
+    fn font_preview(&self) -> Div {
+        let font = &self.config.font;
+        let theme = self.theme;
+        let installed = self.installed_names();
+        let look = crate::termfont::Look::of(font, &installed);
+        let size = font.size;
+        let line = (size * crate::termfont::BASE_LINE * font.line_height).round();
+        let features = gpui_kit::FontFeatures(std::sync::Arc::new(
+            if look.ligatures { crate::termfont::LIGATURES_ON.to_vec() } else { crate::termfont::LIGATURES_OFF.to_vec() }
+                .into_iter()
+                .map(|(tag, value)| (tag.to_string(), value))
+                .collect(),
+        ));
+        let weight = match font.weight {
+            config::FontWeight::Light => gpui_kit::FontWeight::LIGHT,
+            config::FontWeight::Regular => gpui_kit::FontWeight::NORMAL,
+            config::FontWeight::Medium => gpui_kit::FontWeight::MEDIUM,
+        };
+        let sample = |text: &'static str| div().h(px(line)).flex().items_center().whitespace_nowrap().child(text);
+        let mut body = div()
+            .id("font-preview-text")
+            .flex_none()
+            .flex()
+            .flex_col()
+            .p(px(12.0))
+            .rounded(px(controls::RADIUS))
+            .bg(crate::theme::to_hsla(theme.term.bg))
+            .text_color(crate::theme::to_hsla(theme.term.fg))
+            .font_family(SharedString::from(font.family.clone()))
+            .font_features(features)
+            .font_weight(weight)
+            .text_size(px(size))
+            .overflow_hidden()
+            .child(sample("The quick brown fox -> => != == === >= <= :: |> <| ... www"))
+            .child(sample("\u{e0b0} \u{e0a0} \u{f015} \u{f121}  symbols of the Nerd Fonts"))
+            .child(sample("\u{1f600} \u{1f469}\u{200d}\u{1f4bb} \u{1f1f7}\u{1f1fa} \u{2705} \u{26a1} \u{2764}\u{fe0f}"))
+            .child(sample("\u{65e5}\u{672c}\u{8a9e} \u{d55c}\u{ad6d}\u{c5b4} \u{4e2d}\u{6587} abc"))
+            .child(sample("\u{251c}\u{2500}\u{2500} \u{2514}\u{2500}\u{2500}  e\u{301} n\u{303} a\u{308}"))
+            .child(
+                div()
+                    .h(px(line))
+                    .flex()
+                    .items_center()
+                    .gap(px(size * 0.6))
+                    .child(div().font_weight(gpui_kit::FontWeight::BOLD).child("bold"))
+                    .child(div().italic().child("italic"))
+                    .child(div().underline().child("underline"))
+                    .child(div().line_through().child("strike")),
+            );
+        if !look.fallbacks.is_empty() {
+            body.text_style().font_fallbacks = Some(gpui_kit::FontFallbacks::from_fonts(look.fallbacks.clone()));
+        }
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.block_title("Preview", ""))
+            .child(named(body, || "font-preview".to_string()))
     }
 
     /// Where the commands that were run are read from, and a way to say so
@@ -3937,6 +4244,9 @@ impl Render for SettingsView {
         let theme = self.theme;
         let viewport = crate::scale::viewport(window);
         let height = (f32::from(viewport.height) * 0.88).min(680.0);
+        if self.page == Page::Terminal || !self.search.read(cx).text().trim().is_empty() {
+            self.look_for_monospace(cx);
+        }
 
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
