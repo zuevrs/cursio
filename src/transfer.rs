@@ -521,7 +521,7 @@ mod tests {
         let said = "Welcome\nfile 12\nparent folder\npath /home/me/a.txt\n";
         assert_eq!(Stat::parse(said), Some(Stat { kind: Kind::File(12), parent_is_folder: true, path: "/home/me/a.txt".into() }));
         assert_eq!(Stat::parse("folder\nparent folder\npath /x\n").unwrap().kind, Kind::Folder);
-        assert_eq!(Stat::parse("nothing\nparent none\npath /x/y\n").unwrap().parent_is_folder, false);
+        assert!(!Stat::parse("nothing\nparent none\npath /x/y\n").unwrap().parent_is_folder);
         assert_eq!(Stat::parse("other\nparent folder\npath /dev/null\n").unwrap().kind, Kind::Other);
         // No kind, or no path that is a full one, is no answer.
         assert_eq!(Stat::parse("parent folder\npath /x\n"), None);

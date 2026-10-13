@@ -96,7 +96,7 @@ impl Extras {
         let field = |hint: &str, window: &mut Window, cx: &mut Context<SettingsView>| cx.new(|cx| Field::new(hint.to_string(), theme, 13.0, window, cx));
         let port_here = field("Port here", window, cx);
         let port_there = field("Port there (the same)", window, cx);
-        let port_label = field("A label (optional)", window, cx);
+        let port_label = field("Label, if any", window, cx);
         let path_here = field("On this Mac: a file to send, or the folder to fetch into (Downloads)", window, cx);
         let path_there = field("On that computer: where it goes, or the file to fetch", window, cx);
         let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
@@ -552,6 +552,16 @@ impl SettingsView {
                 true
             }
             "tab" => {
+                // At the path there, Tab goes as far as the offers agree; when that adds nothing it moves on, as it does
+                // in the other fields.
+                if !event.keystroke.modifiers.shift && block == Block::Files && at == 1 {
+                    let typed = fields[1].read(cx).text().to_string();
+                    if let Some(longer) = transfer::common(&self.offers(&name, cx)).filter(|longer| longer.len() > typed.len()) {
+                        fields[1].update(cx, |field, cx| field.preset(&longer, window, cx));
+                        self.look_far(cx);
+                        return true;
+                    }
+                }
                 let next = if event.keystroke.modifiers.shift { (at + fields.len() - 1) % fields.len() } else { (at + 1) % fields.len() };
                 let focus = fields[next].read(cx).focus.clone();
                 window.focus(&focus, cx);
@@ -589,22 +599,14 @@ impl SettingsView {
         let ports_label = if forwards == 0 { "Ports".to_string() } else { format!("Ports ({forwards})") };
         let busy = matches!(self.computers.updates.get(name), Some(Updating::Busy(_)));
         let (reconnect_name, back_name, ports_name, files_name) = (name.to_string(), name.to_string(), name.to_string(), name.to_string());
-        div()
-            .pl(px(18.0))
+        // A computer whose entry names the program to run is not run from what an update puts down, so it has no way back.
+        let runs_own_program = self.machine_named(name).is_some_and(|machine| machine.command.as_deref().is_some_and(|command| !command.trim().is_empty()));
+        let lines: Vec<String> = words.iter().flat_map(|words| words.lines().map(str::to_string)).collect();
+        let buttons = div()
             .flex()
-            .items_start()
+            .flex_wrap()
+            .items_center()
             .gap(px(8.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .text_size(px(12.0))
-                    .line_height(px(17.0))
-                    .text_color(color)
-                    .children(words.into_iter().flat_map(|words| words.lines().map(|line| div().child(SharedString::from(line.to_string()))).collect::<Vec<_>>())),
-            )
             .when(reconnect, |row| {
                 row.child(named(
                     widgets::chip(("reconnect-machine", ix), "Reconnect now", true, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
@@ -613,7 +615,7 @@ impl SettingsView {
                     move || format!("reconnect-machine-{ix}"),
                 ))
             })
-            .when_some(self.computers.previous.get(name).cloned(), |row, build| {
+            .when_some(self.computers.previous.get(name).cloned().filter(|_| !runs_own_program), |row, build| {
                 row.child(named(
                     widgets::chip(("rollback-machine", ix), SharedString::from(format!("Roll back to {build}")), false, theme)
                         .when(busy, |button| button.opacity(0.5))
@@ -632,7 +634,24 @@ impl SettingsView {
                     move |this, _: &ClickEvent, window, cx| this.toggle_block(&files_name, Block::Files, window, cx),
                 )),
                 move || format!("files-machine-{ix}"),
-            ))
+            ));
+        div()
+            .pl(px(18.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .when(!lines.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .text_color(color)
+                        .children(lines.into_iter().map(|line| div().child(SharedString::from(line)))),
+                )
+            })
+            .child(buttons)
     }
 
     /// The ports of a computer: each forward with how it stands, and a form for another.
@@ -747,14 +766,19 @@ impl SettingsView {
             .child(self.note_under_field(self.computers.port_note.clone().map(SharedString::from)))
     }
 
+    /// What the far disk offers for the path that is typed there, when its folder has been listed.
+    fn offers(&self, name: &str, cx: &gpui_kit::App) -> Vec<String> {
+        let typed = self.computers.path_there.read(cx).text().to_string();
+        match &self.computers.listing {
+            Some(listing) if listing.machine == name && listing.folder == transfer::split_typed(&typed).0 => transfer::offered(&typed, &listing.items, 8),
+            _ => Vec::new(),
+        }
+    }
+
     /// Sending a file to a computer and fetching one from it.
     fn files_block(&self, name: &str, ix: usize, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let typed = self.computers.path_there.read(cx).text().to_string();
-        let offers: Vec<String> = match &self.computers.listing {
-            Some(listing) if listing.machine == name && listing.folder == transfer::split_typed(&typed).0 => transfer::offered(&typed, &listing.items, 8),
-            _ => Vec::new(),
-        };
+        let offers = self.offers(name, cx);
         let here = self.computers.path_here.read(cx).text().trim().to_string();
         let moving = self.computers.moving.as_ref().filter(|moving| moving.machine() == name);
         let (send_name, fetch_name) = (name.to_string(), name.to_string());

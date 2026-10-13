@@ -2,9 +2,9 @@
 //!
 //! One `ssh -N -L 127.0.0.1:A:127.0.0.1:B host` for each forward, a child that this program owns: it is started when
 //! the computer is opened, ended when the computer is let go of, and made again, after a pause, when it ends by itself
-//! (a network that dropped, a computer that restarted). Nothing but two numbers that were checked and the host (with
-//! the options that every connection to that computer has, `ssh_args`) goes into what ssh is given: the label and the
-//! rest of a forward in the config never reach a command line.
+//! (a network that dropped, a computer that restarted). Nothing but numbers that were checked (the two ports, and the port
+//! ssh goes to when the computer has one of its own) and the host goes into what ssh is given: the label and the rest of
+//! a forward in the config, and the other options of the computer, never reach a command line.
 //!
 //! The state of every forward is kept here, where the window that shows it (the settings) and the one that makes it
 //! (the computer's workspace) both can ask. It is told by looking, not by being told: a forward is listening when its
@@ -79,11 +79,26 @@ fn taken(port: u16) -> bool {
     matches!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)), Err(error) if error.kind() == std::io::ErrorKind::AddrInUse)
 }
 
-/// The arguments for ssh. The user's own options for that computer come first, as in every connection to it; then what
-/// makes it a forward and nothing else (it must end if the port cannot be had, and be its own connection, not a
-/// request to one that ssh keeps for reuse, which could not be ended by ending this one); then the host, after `--`.
+/// The port out of the options that the person gave ssh for a computer (`-p 2222`, or `-p2222`), when one is a number that
+/// is a port: of all they say it is the one thing that goes on to a forward, so that no free text of the config reaches
+/// its command line. What else a computer needs (a key, a jump host) belongs in ssh's own config for its host.
+fn ssh_port(options: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut words = options.iter();
+    while let Some(word) = words.next() {
+        let number = if word == "-p" { words.next().map(String::as_str) } else { word.strip_prefix("-p") };
+        if let Some(number) = number.filter(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())).and_then(|number| number.parse::<u32>().ok()).and_then(port) {
+            found = vec!["-p".to_string(), number.to_string()];
+        }
+    }
+    found
+}
+
+/// The arguments for ssh. The port of that computer comes first, if it has one of its own; then what makes it a forward
+/// and nothing else (it must end if the port cannot be had, and be its own connection, not a request to one that ssh
+/// keeps for reuse, which could not be ended by ending this one); then the host, after `--`.
 pub fn args(machine: &MachineConfig, local: u16, remote: u16) -> Vec<String> {
-    let mut args = machine.ssh_args.clone();
+    let mut args = ssh_port(&machine.ssh_args);
     for option in [
         "BatchMode=yes",
         "ConnectTimeout=10",
@@ -416,7 +431,8 @@ pub fn retry(machine: &str, local: u16) {
     }
 }
 
-/// One line for each forward that is being made, for a test that reads the window.
+/// One line for each forward that is being made, for a test that reads what runs.
+#[cfg(test)]
 pub fn describe(machine: &str) -> String {
     let mut lines: Vec<(u16, String)> = runs()
         .lock()
@@ -536,10 +552,15 @@ mod tests {
             "-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
              -o ControlMaster=no -o ControlPath=none -o LogLevel=ERROR -N -T -L 127.0.0.1:3000:127.0.0.1:8080 -- me@devbox.example.com"
         );
-        // The options the person gave for that computer come first, as in every connection to it, and the host last.
-        devbox.ssh_args = vec!["-p".into(), "2222".into()];
+        // The port the person gave for that computer comes first and the host last; nothing else of their options goes on.
+        devbox.ssh_args = vec!["-o".into(), "ProxyCommand=evil".into(), "-i".into(), "key".into(), "-p".into(), "2222".into()];
         let args = super::args(&devbox, 3000, 3000);
         assert_eq!(&args[..2], ["-p", "2222"]);
+        assert!(!args.iter().any(|word| word.contains("evil") || word == "-i" || word == "key"), "{args:?}");
+        devbox.ssh_args = vec!["-p2222".into(), "-p".into(), "not a number".into()];
+        assert_eq!(&super::args(&devbox, 3000, 3000)[..2], ["-p", "2222"]);
+        devbox.ssh_args = vec!["-p".into(), "70000".into()];
+        assert_eq!(super::args(&devbox, 3000, 3000)[0], "-o");
         assert_eq!(args.last().map(String::as_str), Some("me@devbox.example.com"));
         assert_eq!(args[args.len() - 2], "--");
         // The only words that come from a forward are the two numbers, in one argument.
