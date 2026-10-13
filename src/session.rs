@@ -102,6 +102,8 @@ pub enum News {
     Elsewhere(Vec<Elsewhere>),
     /// How the conversation with a computer across the network stands, whenever that changes.
     Link(Condition),
+    /// The runs of this computer's schedules that were asked for (`Request::Runs`).
+    Runs(Vec<crate::runs::Run>),
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -620,7 +622,7 @@ impl Session {
     pub fn request(&self, request: &Request) {
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
-            Request::Close { .. } => Fate::Keep,
+            Request::Close { .. } | Request::ReadRuns { .. } => Fate::Keep,
             _ => Fate::Drop,
         };
         self.send(wire::control(request), fate);
@@ -969,6 +971,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Appeared(info)) => bring_news(shared, News::Appeared(Box::new(info))),
             Outgoing::Reply(Reply::Named { pane, name }) => bring_news(shared, News::Named { pane, name }),
             Outgoing::Reply(Reply::Gone { pane }) => bring_news(shared, News::Gone(pane)),
+            Outgoing::Reply(Reply::Runs(runs)) => bring_news(shared, News::Runs(runs)),
             Outgoing::Reply(Reply::Elsewhere(list)) => {
                 *lock(&shared.elsewhere) = list.clone();
                 bring_news(shared, News::Elsewhere(list));

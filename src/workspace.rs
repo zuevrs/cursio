@@ -26,6 +26,7 @@ mod tab_facts;
 mod rail_agents;
 mod rail_menus;
 mod send;
+mod schedules;
 mod settings;
 mod ship;
 mod sidebar;
@@ -778,6 +779,8 @@ pub struct Workspace {
     _news: Option<Task<()>>,
     /// The agents that run outside Cursio, as the server last said.
     elsewhere: elsewhere::Elsewhere,
+    /// What the schedules of this computer did that the person has not seen, as the server last said.
+    runs: schedules::Runs,
     /// Asks another computer for the commands that were run in its shell.
     remote_history: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,

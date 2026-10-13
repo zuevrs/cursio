@@ -1177,6 +1177,18 @@ impl Server {
                     client.reply(&Reply::Error { pane: None, message });
                 }
             },
+            // What the schedules of this computer did is in its history file, whichever server of it is asked.
+            Request::Runs { news } => {
+                client.reply(&Reply::Runs(crate::runs::asked(&crate::runs::path(), news)));
+            }
+            Request::ReadRuns { ids } => match crate::runs::mark_read(&crate::runs::path(), &ids) {
+                Ok(_) => {
+                    client.reply(&Reply::Ok);
+                }
+                Err(error) => {
+                    client.reply(&Reply::Error { pane: None, message: format!("the runs could not be marked read: {error}") });
+                }
+            },
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -1869,12 +1881,14 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::Launch(_), Reply::Launched { .. })
             | (Request::Read { .. }, Reply::Text { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
+            | (Request::Runs { .. }, Reply::Runs(_))
             | (
                 Request::Rename { .. }
                     | Request::Say { .. }
                     | Request::Keys { .. }
                     | Request::Close { .. }
-                    | Request::Status { .. },
+                    | Request::Status { .. }
+                    | Request::ReadRuns { .. },
                 Reply::Ok,
             )
     )

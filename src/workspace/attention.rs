@@ -286,6 +286,7 @@ impl Workspace {
                 }
             }
         }));
+        self.start_asking_for_runs(window, cx);
     }
 
     /// Something happened to the panes that this window did not do: the
@@ -306,6 +307,7 @@ impl Workspace {
             }
             News::Gone(pane) => self.close_pane_by_id(pane, window, cx),
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
+            News::Runs(runs) => self.on_runs(runs, cx),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

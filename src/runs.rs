@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// How many runs are kept.
 pub const MOST_RUNS: usize = 500;
@@ -90,10 +91,18 @@ pub struct Run {
 
 impl Run {
     /// When the news of it happened: its end, or its start while it goes on.
-    #[allow(dead_code)] // The inbox below is for the window, which does not draw it yet.
     pub fn at(&self) -> i64 {
         self.finished.unwrap_or(self.started)
     }
+}
+
+/// Held while this process writes the file: the scheduler's thread appends to it as runs change, and the server marks
+/// runs read for a window, in the same process. A write that is made over (`tidy`) must not swallow a line that is
+/// being appended at the same moment.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn writing() -> std::sync::MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Where the history is kept.
@@ -129,6 +138,11 @@ pub fn load(path: &Path) -> Vec<Run> {
 
 /// Writes a line for the run: its start, or what changed. The file is the user's alone (0600).
 pub fn record(path: &Path, run: &Run) -> std::io::Result<()> {
+    let _held = writing();
+    append(path, run)
+}
+
+fn append(path: &Path, run: &Run) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -139,7 +153,7 @@ pub fn record(path: &Path, run: &Run) -> std::io::Result<()> {
     let size = file.metadata()?.len();
     drop(file);
     if size > TIDY_BYTES {
-        tidy(path)?;
+        write_whole(path, &load(path))?;
     }
     Ok(())
 }
@@ -147,6 +161,7 @@ pub fn record(path: &Path, run: &Run) -> std::io::Result<()> {
 /// Writes the file again with a line for each run and no more than the newest 500, so that it never grows past what
 /// the runs need.
 pub fn tidy(path: &Path) -> std::io::Result<()> {
+    let _held = writing();
     write_whole(path, &load(path))
 }
 
@@ -178,13 +193,13 @@ fn write_whole(path: &Path, runs: &[Run]) -> std::io::Result<()> {
 }
 
 /// Marks runs as read. How many were not read before.
-#[allow(dead_code)] // For the window's inbox, which does not draw it yet.
 pub fn mark_read(path: &Path, ids: &[u64]) -> std::io::Result<usize> {
+    let _held = writing();
     let mut changed = 0;
     for mut run in load(path) {
         if ids.contains(&run.id) && !run.read {
             run.read = true;
-            record(path, &run)?;
+            append(path, &run)?;
             changed += 1;
         }
     }
@@ -193,34 +208,42 @@ pub fn mark_read(path: &Path, ids: &[u64]) -> std::io::Result<usize> {
 
 /// A run that is news for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)] // For the window's inbox, which does not draw it yet.
 pub struct Item {
     pub run: u64,
     pub schedule: String,
     pub status: Status,
     /// When it became news.
     pub at: i64,
+    /// When it began, and when it ended (not yet, while it goes on or waits on the person).
+    pub started: i64,
+    pub finished: Option<i64>,
     pub note: Option<String>,
     /// Its panes, to open the run as tabs.
     pub seats: Vec<Seat>,
 }
 
-/// What of the history is news: the runs that are over and not read yet, and those that wait on the person (they
-/// are news until answered, read or not). Skipped runs are not news. Newest first.
-#[allow(dead_code)] // For the window's inbox, which does not draw it yet.
+/// Whether a run is news for the person: it is over and not read yet, or it waits on the person (then it is news until
+/// answered, read or not). Skipped runs are not news.
+pub fn is_news(run: &Run) -> bool {
+    match run.status {
+        Status::NeedsYou => true,
+        Status::Done | Status::Failed | Status::TimedOut => !run.read,
+        Status::Running | Status::Skipped => false,
+    }
+}
+
+/// What of the history is news, newest first.
 pub fn inbox(history: &[Run]) -> Vec<Item> {
     let mut items: Vec<Item> = history
         .iter()
-        .filter(|run| match run.status {
-            Status::NeedsYou => true,
-            Status::Done | Status::Failed | Status::TimedOut => !run.read,
-            Status::Running | Status::Skipped => false,
-        })
+        .filter(|run| is_news(run))
         .map(|run| Item {
             run: run.id,
             schedule: run.schedule.clone(),
             status: run.status,
             at: run.at(),
+            started: run.started,
+            finished: run.finished,
             note: run.note.clone(),
             seats: run.seats.clone(),
         })
@@ -229,9 +252,20 @@ pub fn inbox(history: &[Run]) -> Vec<Item> {
     items
 }
 
+/// The runs that are news, whole and oldest first as the history has them: what the server tells a window that asks
+/// for the news, for it to make its inbox of.
+pub fn news(history: &[Run]) -> Vec<Run> {
+    history.iter().filter(|run| is_news(run)).cloned().collect()
+}
+
+/// What the server tells a window that asks for the runs (`Request::Runs`): the news, or all that is kept.
+pub fn asked(path: &Path, news_only: bool) -> Vec<Run> {
+    let history = load(path);
+    if news_only { news(&history) } else { history }
+}
+
 /// The history after the person has read `ids`: for a window that keeps the history in memory and writes it back
 /// with `mark_read`.
-#[allow(dead_code)] // For the window's inbox, which does not draw it yet.
 pub fn with_read(history: &[Run], ids: &[u64]) -> Vec<Run> {
     history
         .iter()
@@ -386,6 +420,61 @@ mod tests {
         assert_eq!(items[1].note.as_deref(), Some("no seat came up"));
         assert_eq!(items[0].seats[0].name, "old-1/review");
         assert!(inbox(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_news_is_the_runs_of_the_inbox_whole_and_in_the_order_of_the_history() {
+        let mut history = vec![
+            run(1, "a", Status::Done, 100),
+            run(2, "b", Status::Running, 200),
+            run(3, "c", Status::NeedsYou, 300),
+            run(4, "d", Status::Skipped, 400),
+            run(5, "e", Status::Failed, 500),
+        ];
+        history[4].note = Some("exit 3".into());
+        history[0].read = true;
+        let news = news(&history);
+        assert_eq!(news.iter().map(|run| run.id).collect::<Vec<_>>(), [3, 5]);
+        assert_eq!(news[1].note.as_deref(), Some("exit 3"), "the run comes whole, with its note and seats");
+        assert_eq!(news[1].seats.len(), 1);
+        let items = inbox(&news);
+        assert_eq!((items[0].started, items[0].finished), (500, Some(560)), "an item says how long the run took");
+        assert_eq!(items[1].finished, None, "a run that waits on the person has not ended");
+    }
+
+    #[test]
+    fn a_window_that_asks_is_given_the_news_or_all_of_it() {
+        let path = file("asked");
+        assert!(asked(&path, true).is_empty() && asked(&path, false).is_empty(), "no file, no runs");
+        record(&path, &run(1, "a", Status::Done, 10)).unwrap();
+        record(&path, &run(2, "b", Status::Failed, 20)).unwrap();
+        mark_read(&path, &[1]).unwrap();
+        assert_eq!(asked(&path, true).iter().map(|run| run.id).collect::<Vec<_>>(), [2]);
+        assert_eq!(asked(&path, false).iter().map(|run| run.id).collect::<Vec<_>>(), [1, 2]);
+    }
+
+    #[test]
+    fn marking_runs_read_while_the_scheduler_appends_loses_no_line() {
+        let path = file("race");
+        for id in 1..=30 {
+            record(&path, &run(id, "x", Status::Done, id as i64)).unwrap();
+        }
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for id in 31..=90 {
+                    record(&path, &run(id, "y", Status::Failed, id as i64)).unwrap();
+                }
+            })
+        };
+        for id in 1..=30 {
+            assert_eq!(mark_read(&path, &[id]).unwrap(), 1);
+        }
+        writer.join().unwrap();
+        let runs = load(&path);
+        assert_eq!(runs.len(), 90, "every run is there");
+        assert!(runs.iter().take(30).all(|run| run.read), "and those that were read are read");
+        assert!(runs.iter().skip(30).all(|run| !run.read));
     }
 
     #[test]
