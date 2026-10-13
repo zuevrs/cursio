@@ -136,6 +136,29 @@ fn code_el(words: &str, theme: Theme, mono: &SharedString, failed: bool) -> AnyE
         .into_any_element()
 }
 
+/// The first line of a shell command, in the font of code and with the colours of `highlight::Lang::Shell` fitted to the pane
+/// (or in the red of a failure when the command failed).
+fn shell_el(words: &str, theme: Theme, mono: &SharedString, failed: bool) -> AnyElement {
+    if failed {
+        return code_el(words, theme, mono, true);
+    }
+    let palette = highlight::palette_on(&theme, pane(theme));
+    let spans = highlight::spans(highlight::Lang::Shell, words);
+    let runs: Vec<_> = spans
+        .iter()
+        .filter(|span| !palette.is_text(span.kind))
+        .map(|span| (span.range.clone(), HighlightStyle { color: Some(palette.color(span.kind)), ..Default::default() }))
+        .collect();
+    div()
+        .min_w_0()
+        .truncate()
+        .font_family(mono.clone())
+        .text_size(px(CODE))
+        .text_color(theme.text)
+        .child(StyledText::new(SharedString::from(words.to_string())).with_highlights(runs))
+        .into_any_element()
+}
+
 /// The first line of some words, and whether there is more of them.
 fn first(words: &str) -> (String, bool) {
     let mut lines = words.lines().map(str::trim_end).skip_while(|line| line.trim().is_empty());
@@ -158,6 +181,21 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let more = parts.usual.is_some();
     let toggle = look.view.clone();
     let failed = look.state == ToolState::Failed;
+    let verb_el: AnyElement = if look.state == ToolState::Running && !failed && widgets::moves() {
+        div()
+            .flex_none()
+            .text_size(px(ROW))
+            .text_color(dim)
+            .child(ShimmerText::new(parts.verb).id(("tool-shimmer", ix)))
+            .into_any_element()
+    } else {
+        div()
+            .flex_none()
+            .text_size(px(ROW))
+            .text_color(if failed { red(theme) } else { dim })
+            .child(SharedString::from(parts.verb))
+            .into_any_element()
+    };
     let header = div()
         .id(("tool", ix))
         .w_full()
@@ -183,7 +221,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
                 .items_center()
                 .gap(px(S2))
                 .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark(look)))
-                .child(div().flex_none().text_size(px(ROW)).text_color(if failed { red(theme) } else { dim }).child(SharedString::from(parts.verb)))
+                .child(verb_el)
                 .child(div().flex_1().min_w_0().flex().overflow_hidden().child(parts.object))
                 .children(parts.chips)
                 .when_some(time, |this, time| this.child(div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time))))
@@ -239,7 +277,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     if let Some(code) = exit {
         chips.push(exit_chip(code, look.ix, look.theme, look.mono).into_any_element());
     }
-    let object = code_el(&if more { format!("{line} \u{2026}") } else { line }, look.theme, look.mono, failed);
+    let object = shell_el(&if more { format!("{line} \u{2026}") } else { line }, look.theme, look.mono, failed);
     let (kept, left) = counted(tool, lines);
     let all = Some((!tool.whole.is_empty() || kept + left > TAIL, all_words(kept, left)));
     let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
