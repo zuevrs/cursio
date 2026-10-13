@@ -31,8 +31,8 @@ impl SettingsView {
         };
         let shown = div().flex().items_center().gap(px(6.0)).child(value("checkpoints-max-files", files)).child(value("checkpoints-max-size", size));
         let said = SharedString::from(format!(
-            "A project with more files or megabytes than these two is given none, and a file over {one} is left out. They are set in the \
-             config file, as checkpoints_max_files and checkpoints_max_mib"
+            "A project with more files, or more megabytes, than these gets no checkpoints, and a file over {one} is left out. They are set \
+             in the config file, as checkpoints_max_files and checkpoints_max_mib"
         ));
         vec![
             Item::Heading("Checkpoints"),
