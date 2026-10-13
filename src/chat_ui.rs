@@ -5390,6 +5390,8 @@ mod tests {
     /// `signatures` as it was made before the card of a turn was counted without copying its lines: through `turn_edits`.
     fn signatures_the_old_way(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
         let again = log.retry().map(|retry| retry.row);
+        let tree = chat_tools::Tree::of(&log.items);
+        let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
         log.items
             .iter()
             .enumerate()
@@ -5401,6 +5403,15 @@ mod tests {
                     turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
                 }
                 (again == Some(at)).hash(&mut hasher);
+                if matches!(item, Item::Plan(_)) {
+                    (last_plan == Some(at)).hash(&mut hasher);
+                }
+                if let Item::Tool(tool) = item {
+                    if chat_tools::starts_child(tool) {
+                        tree.signature(&log.items, at).hash(&mut hasher);
+                    }
+                    (tree.state(&log.items, at) as u8).hash(&mut hasher);
+                }
                 hasher.finish()
             })
             .collect()
