@@ -422,7 +422,6 @@ impl ChatView {
             parts.push(self.undo_paths("Taken away: the turn made them", &reading.delete, theme.text, "undo-delete"));
         }
         if !reading.conflicts.is_empty() {
-            let count = reading.conflicts.len();
             let choice = controls::segmented(theme)
                 .child(named(
                     controls::segment("undo-sheet-keep", "Keep my changes", !overwrite, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo_choose(false, cx))),
@@ -449,7 +448,7 @@ impl ChatView {
                     .border_1()
                     .border_color(theme.warn.opacity(0.35))
                     .child(self.undo_paths(
-                        &format!("You changed {count} {} after the turn ended", kept::files(count)),
+                        "You changed these after the turn ended",
                         &reading.conflicts,
                         theme.text,
                         "undo-changed",
