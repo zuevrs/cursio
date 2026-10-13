@@ -37,6 +37,7 @@ use std::collections::{HashMap, HashSet};
 
 mod computers;
 pub use computers::Computing;
+mod library_page;
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -155,10 +156,11 @@ pub enum Page {
     Agents,
     Tools,
     Computers,
+    Library,
 }
 
 impl Page {
-    const ALL: [Page; 9] = [
+    const ALL: [Page; 10] = [
         Page::Appearance,
         Page::Terminal,
         Page::Projects,
@@ -168,6 +170,7 @@ impl Page {
         Page::Agents,
         Page::Tools,
         Page::Computers,
+        Page::Library,
     ];
 
     fn title(self) -> &'static str {
@@ -181,6 +184,7 @@ impl Page {
             Page::Agents => "Agents",
             Page::Tools => "Tools",
             Page::Computers => "Computers",
+            Page::Library => "Library",
         }
     }
 
@@ -196,6 +200,7 @@ impl Page {
             Page::Agents => "The coding agents Cursio follows, and the rail that shows them.",
             Page::Tools => "What you can show an agent, and what Cursio lets an agent do.",
             Page::Computers => "Other computers, whose terminals open as tabs here: over ssh, with your own keys.",
+            Page::Library => "Prompts, skills and MCP servers, kept once, for every agent to use.",
         }
     }
 
@@ -428,6 +433,8 @@ pub struct SettingsView {
     flash: Option<Flash>,
     flash_at: std::cell::Cell<Option<usize>>,
     _flash_task: Option<Task<()>>,
+    /// The Library page: what the library holds, its form, and the change that is being looked at.
+    library: library_page::LibraryPage,
 }
 
 impl SettingsView {
@@ -449,6 +456,7 @@ impl SettingsView {
         let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, window, cx));
         let machine_host = cx.new(|cx| Field::new("me@mini.local, or a name from your ssh config", theme, 13.0, window, cx));
         let search = cx.new(|cx| Field::new("Search", theme, 13.0, window, cx));
+        let library = library_page::LibraryPage::new(theme, window, cx);
         let search_changes = cx.subscribe(&search, |this, _, _: &FieldEvent, cx| {
             // What was typed is a new search: the keyboard is on its best row again.
             this.cursor = 0;
@@ -509,6 +517,7 @@ impl SettingsView {
             flash: None,
             flash_at: std::cell::Cell::new(None),
             _flash_task: None,
+            library,
         };
         window.focus(&view.focus, cx);
         view
@@ -566,6 +575,9 @@ impl SettingsView {
             self.claude_limits = crate::install::usage_on();
             self.limits_said = None;
         }
+        if page == Page::Library {
+            self.library_open();
+        }
         self.search.update(cx, |field, cx| field.clear(window, cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
@@ -604,6 +616,9 @@ impl SettingsView {
                 &self.root_field,
                 &self.search,
             ] {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
+            for field in self.library.fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             cx.notify();
@@ -714,6 +729,7 @@ impl SettingsView {
             + &self.describe_form(cx)
             + &self.describe_font()
             + &self.describe_computers()
+            + &self.library_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -1286,7 +1302,9 @@ impl SettingsView {
         let in_history = self.history_file.read(cx).focus.is_focused(window);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
+        let in_library = self.library_has_keyboard(window, cx);
         let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root || in_fallback
+            || in_library
             || self.computers.is_typing(window, cx);
         if self.computers_key(event, window, cx) {
             cx.stop_propagation();
@@ -1314,6 +1332,8 @@ impl SettingsView {
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
+                } else if in_library && self.library_escape(window, cx) {
+                    // The field of the library's form was emptied.
                 } else if !self.search.read(cx).text().is_empty() {
                     // What was searched for goes first; the page that was
                     // open is back, and the keyboard with it.
@@ -1338,6 +1358,10 @@ impl SettingsView {
             }
             "enter" if in_root => {
                 self.add_root(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_library => {
+                self.library_add(window, cx);
                 cx.stop_propagation();
             }
             // From the name to what starts it, and from there it is done.
@@ -1383,6 +1407,10 @@ impl SettingsView {
                 };
                 let focus = to.read(cx).focus.clone();
                 window.focus(&focus, cx);
+                cx.stop_propagation();
+            }
+            "tab" if in_library => {
+                self.library_tab(held.shift, window, cx);
                 cx.stop_propagation();
             }
             // Tab does not go on to what is behind the settings.
@@ -2823,6 +2851,7 @@ impl SettingsView {
                 items.push(Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() });
                 items
             }
+            Page::Library => self.library_items(window, cx),
         }
     }
 
