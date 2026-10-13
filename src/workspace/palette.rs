@@ -350,6 +350,39 @@ impl Workspace {
         self.show_palette(palette, window, cx);
     }
 
+    /// The schedules of the config, to run one now: a list of its own, as it is written in the file.
+    pub(super) fn open_schedules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let entries: Vec<Entry> = self
+            .config
+            .schedules
+            .list
+            .iter()
+            .map(|schedule| Entry::schedule(&schedule.name, &crate::schedule_words::when_words(&schedule.when), !schedule.enabled))
+            .collect();
+        let nothing = "No schedule is written in the config file: the Schedules page of the settings says how".to_string();
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::schedules(entries, nothing, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// Asks the session server to start a run of a schedule, as `cursio schedule run` does: what it says of it is told, and the run
+    /// comes up as a tab and in the rail's inbox as any other.
+    fn run_schedule(&mut self, name: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let asked = name.clone();
+            let answer = cx.background_executor().spawn(async move { crate::schedule_cmd::ask_to_run(&asked) }).await;
+            let said = match answer {
+                Ok(text) => text,
+                Err(why) => why,
+            };
+            let _ = this.update(cx, |_, cx| cx.emit(WorkspaceEvent::Tell(said)));
+        })
+        .detach();
+    }
+
     /// What the palette lists: the agents that can be started, then what the
     /// window can do, then the tabs, to go to one by name.
     fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
@@ -502,6 +535,7 @@ impl Workspace {
             }
             Choice::Tab(index) => self.select_tab_at(index, window, cx),
             Choice::Closed(index) => self.reopen_closed_tab(index, window, cx),
+            Choice::Schedule(name) => self.run_schedule(name, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
             // Written into the config first, and then gone to: the window takes the events in this order.
             Choice::SshHost(name) => {

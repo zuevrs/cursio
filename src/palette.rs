@@ -183,6 +183,10 @@ pub enum Command {
     SaveSelectionAsPrompt,
     /// The panel at the right of the panes, at the browser an agent drives (`cursio browser`), live, and the person's to click in.
     Browser,
+    /// A schedule of the config, picked from a list, started now.
+    RunSchedule,
+    /// The rail's card of the runs of the schedules that the person has not seen.
+    ShowScheduleRuns,
 }
 
 impl Command {
@@ -267,6 +271,8 @@ impl Command {
         Command::InsertPrompt,
         Command::SaveSelectionAsPrompt,
         Command::Browser,
+        Command::RunSchedule,
+        Command::ShowScheduleRuns,
     ];
 
     pub fn title(self) -> &'static str {
@@ -351,6 +357,8 @@ impl Command {
             Command::InsertPrompt => "Insert Prompt...",
             Command::SaveSelectionAsPrompt => "Save Selection as Prompt...",
             Command::Browser => "Show the Browser",
+            Command::RunSchedule => "Run a Schedule...",
+            Command::ShowScheduleRuns => "Show Schedule Runs",
         }
     }
 
@@ -436,6 +444,8 @@ impl Command {
             | Command::InsertPrompt
             | Command::SaveSelectionAsPrompt
             | Command::Browser
+            | Command::RunSchedule
+            | Command::ShowScheduleRuns
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -458,6 +468,7 @@ impl Command {
                 | Command::Projects
                 | Command::ReopenClosedTabs
                 | Command::InsertPrompt
+                | Command::RunSchedule
         )
     }
 
@@ -554,6 +565,8 @@ impl Command {
             Command::InsertPrompt => "library prompt snippet template saved text paste type composer chat terminal variable fill reuse",
             Command::SaveSelectionAsPrompt => "library prompt snippet template save keep selected selection copy remember name store reuse",
             Command::Browser => "browser web page chrome chromium screencast live agent drives driving panel right website url address tab click type see",
+            Command::RunSchedule => "schedule scheduled job timer cron every daily now start trigger automation run by hand",
+            Command::ShowScheduleRuns => "schedule scheduled runs inbox history done failed needs you rail card unread results automation",
         }
     }
 }
@@ -643,6 +656,8 @@ pub enum Choice {
     Closed(usize),
     /// A prompt of the library, by its name: its variables are asked for, and its text is typed where the keyboard is.
     Prompt(String),
+    /// Start a run of the schedule of this name now.
+    Schedule(String),
 }
 
 impl Choice {
@@ -658,7 +673,7 @@ impl Choice {
             Choice::Session(_) => Kind::Session,
             Choice::File(_) => Kind::File,
             Choice::History(_) => Kind::History,
-            Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) | Choice::Closed(_) | Choice::Prompt(_) => return None,
+            Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) | Choice::Closed(_) | Choice::Prompt(_) | Choice::Schedule(_) => return None,
         })
     }
 
@@ -1014,6 +1029,20 @@ impl Entry {
         }
     }
 
+    /// A schedule of the config, to be run now: what it is called, when it comes, and whether it is off.
+    pub fn schedule(name: &str, when: &str, off: bool) -> Entry {
+        Entry {
+            choice: Choice::Schedule(name.to_string()),
+            title: name.to_string(),
+            detail: Some(if off { format!("{when} (off)") } else { when.to_string() }),
+            keywords: "run schedule now start job".to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
     pub fn tab(index: usize, heading: &str, folder: Option<&str>) -> Entry {
         Entry {
             choice: Choice::Tab(index),
@@ -1205,6 +1234,11 @@ impl Palette {
     /// A palette of the tabs that were closed lately, the latest first, to bring one back.
     pub fn closed(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, "Reopen a closed tab", None, None, theme, window, cx)
+    }
+
+    /// A palette of the schedules of the config, to run one now. `nothing` is what is said when there are none.
+    pub fn schedules(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, "Run a schedule", None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
@@ -1827,6 +1861,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Scheme(_) => "scheme",
         Choice::Closed(_) => "closed",
         Choice::Prompt(_) => "prompt",
+        Choice::Schedule(_) => "schedule",
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -2020,6 +2055,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Command(_) => assets::ZAP,
         Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) => assets::SERVER,
+        Choice::Schedule(_) => assets::PLAY,
         Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
@@ -3048,7 +3084,7 @@ mod tests {
     #[test]
     fn only_the_commands_that_show_a_list_have_a_chevron() {
         let lists: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.opens_a_list()).collect();
-        assert_eq!(lists.len(), 8);
+        assert_eq!(lists.len(), 9);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -3058,6 +3094,7 @@ mod tests {
             Command::ChangeTheme,
             Command::ReopenClosedTabs,
             Command::InsertPrompt,
+            Command::RunSchedule,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }

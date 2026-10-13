@@ -173,20 +173,24 @@ fn list(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// Asks the standing session server (started if it is not there) to start a run of a schedule now: what it says of it, or
+/// why it did not. The command line, the settings and the palette all ask this way.
+pub(crate) fn ask_to_run(name: &str) -> Result<String, String> {
+    let mut line = Line::open(true).map_err(|error| format!("no session server to run it ({error})"))?;
+    match line.call(&Request::RunSchedule { name: name.to_string() }).map_err(|error| error.to_string())? {
+        Reply::Text { text, .. } => Ok(text),
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the session server answered something else".to_string()),
+    }
+}
+
 fn run(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &[], &[])?;
     let [name] = args.words.as_slice() else {
         return Err("which schedule? `cursio schedule run NAME`".to_string());
     };
-    let mut line = Line::open(true).map_err(|error| format!("no session server to run it ({error})"))?;
-    match line.call(&Request::RunSchedule { name: name.clone() }).map_err(|error| error.to_string())? {
-        Reply::Text { text, .. } => {
-            println!("{text}");
-            Ok(0)
-        }
-        Reply::Error { message, .. } => Err(message),
-        _ => Err("the session server answered something else".to_string()),
-    }
+    println!("{}", ask_to_run(name)?);
+    Ok(0)
 }
 
 /// One line of the history.

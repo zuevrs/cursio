@@ -6,7 +6,6 @@
 use super::*;
 use crate::runs::{self, Run, Status};
 use crate::schedule_words::{history_of, history_words, last_words, next_words, unix_now, what_words, when_words};
-use crate::wire::{Reply, Request};
 use std::time::Duration;
 
 /// How often the history is read again while the page is open.
@@ -31,17 +30,6 @@ pub(super) struct Extras {
 impl Extras {
     pub(super) fn new() -> Extras {
         Extras { history: runs::load(&runs::path()), open: None, said: HashMap::new(), asking: HashSet::new(), watching: None }
-    }
-}
-
-/// Asks the session server to run a schedule now, as `cursio schedule run` does: what it says of it, or why not.
-fn ask_to_run(name: &str) -> Result<String, String> {
-    let mut line = crate::server::Line::open(true).map_err(|error| format!("The session server could not be reached: {error}"))?;
-    match line.call(&Request::RunSchedule { name: name.to_string() }) {
-        Ok(Reply::Text { text, .. }) => Ok(text),
-        Ok(Reply::Error { message, .. }) => Err(message),
-        Ok(_) => Err("The session server answered something else".to_string()),
-        Err(error) => Err(error.to_string()),
     }
 }
 
@@ -106,7 +94,7 @@ impl SettingsView {
         let asked = name.to_string();
         cx.spawn(async move |this, cx| {
             let name = asked.clone();
-            let answer = cx.background_executor().spawn(async move { ask_to_run(&asked) }).await;
+            let answer = cx.background_executor().spawn(async move { crate::schedule_cmd::ask_to_run(&asked) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.schedules.asking.remove(&name);
                 let said = match answer {
