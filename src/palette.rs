@@ -119,6 +119,14 @@ pub enum Command {
     NewTask,
     /// The worktree of the task that the tab in front is in, taken away when nothing would be lost (shown only in one).
     ArchiveTask,
+    /// The changes of the project, with the keyboard in the box for the message of a commit.
+    Commit,
+    /// The branch pushed to where it goes: the first push of a branch sets what it follows.
+    Push,
+    /// A pull request of the branch, made in a sheet over the panel at the right.
+    CreatePullRequest,
+    /// Everything that is changed put in the next commit, except what is in conflict.
+    StageAll,
 }
 
 impl Command {
@@ -173,6 +181,10 @@ impl Command {
         Command::GoToSession,
         Command::NewTask,
         Command::ArchiveTask,
+        Command::Commit,
+        Command::Push,
+        Command::CreatePullRequest,
+        Command::StageAll,
     ];
 
     pub fn title(self) -> &'static str {
@@ -227,6 +239,10 @@ impl Command {
             Command::GoToSession => "Go to a Session",
             Command::NewTask => "New Task...",
             Command::ArchiveTask => "Archive Task",
+            Command::Commit => "Commit...",
+            Command::Push => "Push",
+            Command::CreatePullRequest => "Create Pull Request...",
+            Command::StageAll => "Stage All",
         }
     }
 
@@ -279,6 +295,10 @@ impl Command {
             | Command::HorizontalTabs
             | Command::NewTask
             | Command::ArchiveTask
+            | Command::Commit
+            | Command::Push
+            | Command::CreatePullRequest
+            | Command::StageAll
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -357,6 +377,10 @@ impl Command {
                 "worktree task branch new git agent parallel own folder checkout feature isolated work start session separate"
             }
             Command::ArchiveTask => "worktree task branch archive remove delete finish done clean up close git merged folder end",
+            Command::Commit => "git commit message amend staged changes save checkpoint write ship",
+            Command::Push => "git push publish upload remote origin branch upstream ship send",
+            Command::CreatePullRequest => "git pr pull request github gh review merge draft open ship publish",
+            Command::StageAll => "git stage add all files changes index next commit everything",
         }
     }
 }

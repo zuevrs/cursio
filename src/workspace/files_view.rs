@@ -178,6 +178,8 @@ impl Workspace {
                     .child(SharedString::from(self.project_name("Files"))),
                 || "files-project".to_string(),
             )))
+            // The pull request of the branch, when it has one: its number and how its checks stand.
+            .children(self.ship_chip(cx))
             .child(probe::named(
                 round_button("files-close", assets::CLOSE, theme, 22.0)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
@@ -403,6 +405,8 @@ impl Workspace {
                 Duration::from_millis(120),
                 |body: gpui_kit::Div, done| body.opacity(done),
             ))
+            // The checks of the pull request and the sheet that makes one lie over the panel.
+            .children(self.ship_overlays(rect, cx))
     }
 
     /// The edge of a panel that faces the panes, which is taken to make the panel wider or narrower, and clicked twice to give
