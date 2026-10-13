@@ -57,6 +57,8 @@ pub struct Row {
     pub project: Option<PathBuf>,
     /// It is the tab in front.
     pub front: bool,
+    /// What it knows about itself: the branch, the ports, the last thing its agent said (see `facts`).
+    pub facts: crate::facts::Facts,
 }
 
 /// A while as the corner of a row says it: `now` for less than a minute, then `3m`, `2h`, `4d`.
@@ -207,6 +209,7 @@ mod tests {
             machine: machine.map(str::to_string),
             project: project.map(PathBuf::from),
             front: false,
+            facts: Default::default(),
         }
     }
 

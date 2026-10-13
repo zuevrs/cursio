@@ -2716,6 +2716,22 @@ impl SettingsView {
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
         let fonts = fonts_to_choose(&config.font.family, &cx.text_system().all_font_names());
         let font = self.choices("font", fonts, config.font.family.clone(), Pick::FontFamily, cx);
+        // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
+        let shown = config.tab_facts;
+        let details = div().flex().items_center().gap(px(18.0)).children(
+            [("branch", "Branch", crate::facts::Fact::Branch), ("ports", "Ports", crate::facts::Fact::Ports), ("last", "Last message", crate::facts::Fact::Last)]
+                .into_iter()
+                .enumerate()
+                .map(|(at, (word, label, fact))| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(div().text_size(px(12.5)).text_color(self.theme.text_dim).child(label))
+                        .child(self.switch_for(("tab-facts", at), format!("tab-facts-{word}"), shown.has(fact), move |on| Pick::TabFacts(shown.with(fact, on)), cx))
+                })
+                .collect::<Vec<_>>(),
+        );
         vec![
             self.row("Theme", "Auto follows the system when Cursio opens", "dark light colours appearance", theme_choice),
             self.row(
@@ -2754,6 +2770,12 @@ impl SettingsView {
                 "Cursio's icon at the top of the screen. A click opens its list; with \u{2325} held it shows or hides the window",
                 "tray status bar",
                 menu_bar,
+            ),
+            self.row(
+                "Tab details",
+                "What a tab says of itself under its name and on its card: the branch with how many files changed, the ports its programs listen on, and the last thing its agent said",
+                "tab details facts branch git dirty ports localhost server last message agent said sidebar overview",
+                details,
             ),
         ]
     }

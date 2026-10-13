@@ -900,6 +900,9 @@ pub struct Config {
     /// `plain` (a quiet tile and the logo in the text's colour, the default), `brand` (the logo in the agent's own colour) or
     /// `colour` (a disc filled with it). What a person chose for a pane is always a coloured disc.
     pub agent_icons: AgentIcons,
+    /// What a tab says of itself under its name, and on the card it shows when it is rested on: any of `branch`, `ports`, `pr`
+    /// and `last` (the last thing its agent said). Without the key, the branch and the last message.
+    pub tab_facts: crate::facts::Shown,
     pub font: FontConfig,
     pub terminal: TerminalConfig,
     pub window: WindowConfig,
@@ -2282,6 +2285,17 @@ mod tests {
         let plain = serde_json::to_string(&State::default()).unwrap();
         assert!(!plain.contains("sidebar"));
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+    }
+
+    #[test]
+    fn a_tab_says_its_branch_and_its_last_message_unless_the_config_says_which_facts() {
+        use crate::facts::Shown;
+        assert_eq!(Config::parse("").unwrap().tab_facts, Shown::default());
+        assert_eq!(Config::default().tab_facts, Shown::default());
+        assert_eq!(Config::parse("tab_facts = [\"branch\", \"ports\", \"last\"]").unwrap().tab_facts, Shown::all().with(crate::facts::Fact::Pr, false));
+        assert_eq!(Config::parse("tab_facts = []").unwrap().tab_facts, Shown::none(), "none at all is a choice too");
+        assert!(Config::parse("tab_facts = [\"mood\"]").is_err(), "a word that is none of the facts is a mistake of the file");
+        assert!(Config::parse("tab_facts = \"branch\"").is_err(), "and so is a word where a list is wanted");
     }
 
     #[test]

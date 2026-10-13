@@ -234,3 +234,162 @@ impl Workspace {
         }
     }
 }
+
+// ---- showing them ---------------------------------------------------------------------------------------------------
+
+/// How many characters of a line of facts fit in a sidebar of this width, when the mark, the gaps and the margins of a row
+/// are taken off. It is a guess at what the letters take: a line that is still too long is cut short by the box it is in.
+pub(super) fn room_for(width: f32) -> usize {
+    (((width - 84.0) / 6.0).floor().max(0.0) as usize).max(12)
+}
+
+/// A line of facts in the colours of its pieces: quiet, but for the count of what changed and a check that failed. What does
+/// not fit is cut at the end, where the last message is.
+pub(super) fn facts_line(pieces: Vec<facts::Piece>, theme: Theme, size: f32) -> gpui_kit::Div {
+    let last = pieces.len().saturating_sub(1);
+    div()
+        .flex()
+        .items_center()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_size(px(size))
+        .line_height(px(size + 3.5))
+        .text_color(theme.text_faint)
+        .children(pieces.into_iter().enumerate().map(|(at, piece)| {
+            let tone = match piece.tone {
+                facts::Tone::Calm => theme.text_faint,
+                facts::Tone::Dirty => theme.warn,
+                facts::Tone::Failing => theme.danger,
+            };
+            let span = div().text_color(tone).child(SharedString::from(piece.text));
+            if at == last { span.min_w_0().flex_shrink(1.0).truncate() } else { span.flex_none() }
+        }))
+}
+
+/// What shows when a tab is rested on: its name, how it is, and a row for each fact, the ports as links to the pages that
+/// listen there.
+struct FactsCard {
+    label: SharedString,
+    hint: Option<SharedString>,
+    rows: Vec<facts::Row>,
+    /// A port is a link only for a tab on this Mac: on another computer, `localhost` is not where the server is.
+    local: bool,
+    tab: usize,
+    theme: Theme,
+}
+
+impl Render for FactsCard {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let (local, tab) = (self.local, self.tab);
+        let rows = self.rows.iter().cloned().map(|row| {
+            let tone = match row.tone {
+                facts::Tone::Calm => theme.text,
+                facts::Tone::Dirty => theme.warn,
+                facts::Tone::Failing => theme.danger,
+            };
+            let value = if row.links.is_empty() || !local {
+                div().min_w_0().line_clamp(3).text_ellipsis().text_color(tone).child(SharedString::from(row.value)).into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(9.0))
+                    .children(row.links.iter().map(|&port| {
+                        probe::named(
+                            div()
+                                .id(("tab-port", usize::from(port)))
+                                .cursor_pointer()
+                                .text_color(theme.accent)
+                                .hover(|style| style.opacity(0.7))
+                                .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{port}")))
+                                .child(SharedString::from(format!(":{port}"))),
+                            move || format!("tab-port-{tab}-{port}"),
+                        )
+                    }))
+                    .into_any_element()
+            };
+            div()
+                .flex()
+                .items_baseline()
+                .gap(px(10.0))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .child(div().w(px(78.0)).flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(row.label))
+                .child(div().flex_1().min_w_0().child(value))
+        });
+        probe::named(div(), || "tab-card".to_string())
+            .flex()
+            .flex_col()
+            .gap(px(5.0))
+            .w(px(320.0))
+            .max_w(px(320.0))
+            .px(px(11.0))
+            .py(px(9.0))
+            .rounded(px(widgets::RADIUS))
+            .bg(widgets::tip_fill(theme))
+            .border_1()
+            .border_color(theme.overlay_border)
+            .shadow(soft_shadow(gpui_kit::black().opacity(0.22), 18.0))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(self.label.clone()),
+            )
+            .children(self.hint.clone().map(|hint| {
+                div().min_w_0().line_clamp(2).text_ellipsis().text_size(px(11.5)).line_height(px(16.0)).text_color(widgets::tip_hint(theme)).child(hint)
+            }))
+            .child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border))
+            .children(rows)
+    }
+}
+
+impl Workspace {
+    /// The card of the tab at `ix`, for what shows when it is rested on, or none when the tab has nothing to say of itself.
+    /// It stays when the pointer goes onto it, which is what makes a link in it something to click.
+    pub(super) fn facts_card(
+        &self,
+        ix: usize,
+        label: String,
+        hint: Option<String>,
+        cx: &gpui_kit::App,
+    ) -> Option<impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static> {
+        let found = self.tab_facts(ix, cx);
+        if found.is_empty() {
+            return None;
+        }
+        let (theme, local) = (self.theme, self.machine.is_none());
+        let (label, hint) = (SharedString::from(label), hint.map(SharedString::from).filter(|hint| !hint.is_empty()));
+        Some(move |_: &mut Window, cx: &mut gpui_kit::App| {
+            let rows = facts::card(&found, unix_now());
+            let (label, hint) = (label.clone(), hint.clone());
+            cx.new(|_| FactsCard { label, hint, rows, local, tab: ix, theme }).into()
+        })
+    }
+
+    /// The caption of a tab in the overview: its branch and its last message, on one line, when there is anything to say
+    /// and the person wants it said.
+    pub(super) fn facts_caption(&self, ix: usize, width: f32, cx: &gpui_kit::App) -> Vec<facts::Piece> {
+        facts::line(&self.tab_facts(ix, cx), self.config.tab_facts, room_for(width + 60.0))
+    }
+
+    /// What each tab says of itself, one line each, for scripts: the line as the sidebar draws it at a width of 80, and then
+    /// the rows of the card.
+    pub fn facts_report(&self, cx: &gpui_kit::App) -> String {
+        let now = unix_now();
+        (0..self.tabs.len())
+            .map(|ix| {
+                let found = self.tab_facts(ix, cx);
+                let line = facts::plain(&facts::line(&found, self.config.tab_facts, 80));
+                let card: Vec<String> = facts::card(&found, now).into_iter().map(|row| format!("{}: {}", row.label, row.value)).collect();
+                format!("tab {ix}: {line} || {}\n", card.join(" | "))
+            })
+            .collect()
+    }
+}
