@@ -13,7 +13,7 @@ pub fn live_in(product: Product, homes: &Homes, cwd: &Path, since: SystemTime, n
     let roots = roots_of(cwd);
     // Only the files written since the agent began can be its session, and only the newest of them are looked into: this is asked on
     // the thread that draws, and what is not looked into would be filtered out below.
-    listed(product, homes, &roots, Reach { files: LIVE_FILES, since: Some(since) })
+    listed(product, homes, &roots, Reach { files: LIVE_FILES, since: Some(since), only: None })
         .into_iter()
         // In this folder and not in one inside it: that is another place, where another agent may have been.
         .filter(|past| roots.contains(&past.cwd) || past.cwd.canonicalize().is_ok_and(|real| roots.contains(&real)))
@@ -46,9 +46,11 @@ fn listed(product: Product, homes: &Homes, roots: &[PathBuf], reach: Reach) -> V
 
 /// Whether the session `id` of `product`, which was in `cwd`, has something in it: it is one that its agent keeps, and something
 /// was asked in it (a session that was begun and not used is no more than a header). It is for a window that was told by an
-/// agent that it went back to a session and has nothing of it to show.
+/// agent that it went back to a session and has nothing of it to show. The one session is looked up by its id, where its file is
+/// named by it: not among the newest files of the folder (a session of last year is as good as one of today), and what was
+/// asked first is looked for further into the file than a list of titles reads.
 pub fn has_content(product: Product, homes: &Homes, cwd: &Path, id: &str) -> bool {
-    listed(product, homes, &roots_of(cwd), Reach::ALL).iter().any(|past| past.id == id)
+    listed(product, homes, &roots_of(cwd), Reach::one(id)).iter().any(|past| past.id == id)
 }
 
 /// The same, among the agents of this computer.
@@ -212,13 +214,13 @@ mod tests {
         let ids = |found: Vec<Past>| found.into_iter().map(|past| past.id).collect::<HashSet<String>>();
         let named = |prefix: &str, last: u64| (1..=last).map(|n| format!("{prefix}{n}")).collect::<HashSet<String>>();
         // The first thirty were written since 305 seconds ago, and of them the newest twenty are looked into.
-        let reach = Reach { files: LIVE_FILES, since: Some(now - Duration::from_secs(305)) };
+        let reach = Reach { files: LIVE_FILES, since: Some(now - Duration::from_secs(305)), only: None };
         assert_eq!(LIVE_FILES, 20);
         assert_eq!(ids(claude_sessions(&roots, &homes.claude, true, reach)), named("c", 20));
         assert_eq!(ids(omp_sessions(Product::Omp, &roots, &homes.omp, now, true, reach)), named("o", 20));
         assert_eq!(ids(codex_sessions(&roots, &homes.codex, now, true, reach)), named("x", 20));
         // Ones that were written since and are fewer than that are all there, and a time before them all keeps none out.
-        let reach = Reach { files: LIVE_FILES, since: Some(now - Duration::from_secs(95)) };
+        let reach = Reach { files: LIVE_FILES, since: Some(now - Duration::from_secs(95)), only: None };
         assert_eq!(ids(claude_sessions(&roots, &homes.claude, true, reach)), named("c", 9));
         assert_eq!(ids(codex_sessions(&roots, &homes.codex, now, true, reach)), named("x", 9));
         // The lists of earlier sessions reach as far as they did: every file.
@@ -280,6 +282,54 @@ mod tests {
         assert!(has_content(Product::Omp, &homes, &root, "omp-full"));
         // An agent that is told by nothing here has nothing in it.
         assert!(!has_content(Product::Codex, &homes, &root, "full"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_is_looked_up_by_its_id_and_found_as_the_oldest_of_nine_hundred_files_and_with_its_first_words_far_in() {
+        let dir = folder("one");
+        let (now, root) = (SystemTime::now(), dir.join("proj"));
+        std::fs::create_dir_all(&root).unwrap();
+        let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
+        let rollout = |id: &str| {
+            [
+                format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#),
+                r#"{"type":"event_msg","payload":{"type":"user_message","message":"asked"}}"#.to_string(),
+            ]
+        };
+        // Nine hundred sessions of each kind that are newer than the one that is wanted, which is the oldest of its folder (the
+        // newest rollout is the one whose name has the latest time): a list stops at the newest 800 files and never gets to it.
+        for n in 1..=900u64 {
+            claude_file(&homes, &root, &format!("c{n}"), cwd, "asked", n * 10, now);
+            omp_file(&homes, &root, &format!("o{n}"), cwd, "asked", n * 10, now);
+            let later = 900 - n;
+            let name = format!("sessions/2026/10/12/rollout-2026-10-12T10-{:02}-{:02}-x{n}.jsonl", later / 60, later % 60);
+            write(&homes.codex.join(name), &rollout(&format!("x{n}")), n * 10, now);
+        }
+        claude_file(&homes, &root, "c0", cwd, "the oldest", 400_000, now);
+        omp_file(&homes, &root, "o0", cwd, "the oldest", 400_000, now);
+        write(&homes.codex.join("sessions/2026/09/01/rollout-2026-09-01T10-00-00-x0.jsonl"), &rollout("x0"), 400_000, now);
+        let roots = roots_of(&root);
+        let listed_ids = |product| listed(product, &homes, &roots, Reach::ALL).into_iter().map(|past| past.id).collect::<HashSet<String>>();
+        for (product, oldest, newest, part) in [(Product::Claude, "c0", "c1", "1"), (Product::Omp, "o0", "o1", "1"), (Product::Codex, "x0", "x1", "1")] {
+            let list = listed_ids(product);
+            assert_eq!(list.len(), MOST_FILES, "{product:?}: a list reaches this many files");
+            assert!(!list.contains(oldest) && list.contains(newest), "{product:?}: the oldest is beyond the reach of a list");
+            assert!(has_content(product, &homes, &root, oldest), "{product:?}: and it is found by its id");
+            assert!(has_content(product, &homes, &root, newest), "{product:?}");
+            assert!(!has_content(product, &homes, &root, part), "{product:?}: an id is the whole end of a name, and not the end of another id");
+            assert!(!has_content(product, &homes, &root, &format!("{oldest}x")), "{product:?}: and none is made up of a name that is there");
+            assert!(!has_content(product, &homes, &dir.join("elsewhere"), oldest), "{product:?}: a session of another folder is not this one's");
+        }
+        // A session whose first message holds a file that was pasted whole: its first words are further in than the part of a file
+        // that a list reads (and it is not listed), and asked for by its id it is looked into as far as that goes.
+        claude_file(&homes, &root, "pasted", cwd, &"x".repeat(500 << 10), 5, now);
+        assert!(!listed_ids(Product::Claude).contains("pasted"));
+        assert!(has_content(Product::Claude, &homes, &root, "pasted"));
+        // Nothing was asked in it, however far its file goes: a header and a very long line that says nothing.
+        let long = format!(r#"{{"type":"summary","cwd":"{cwd}","pad":"{}"}}"#, "y".repeat(500 << 10));
+        write(&homes.claude.join("projects").join(claude_folder(&root)).join("nothing.jsonl"), &[long], 5, now);
+        assert!(!has_content(Product::Claude, &homes, &root, "nothing"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

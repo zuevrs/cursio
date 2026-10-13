@@ -41,6 +41,10 @@ pub use cli::command;
 /// The most of a file that is read to find what was asked first in it.
 const HEAD: u64 = 384 * 1024;
 
+/// The same for the one session that is looked up by its id (`Reach::one`): the thread that asks is not the one that draws, and
+/// a first message that holds a file that was pasted whole is longer than `HEAD`.
+const HEAD_OF_ONE: u64 = 16 << 20;
+
 /// The most files of an agent that are looked into for the ones of a project.
 const MOST_FILES: usize = 800;
 
@@ -51,18 +55,37 @@ const LIVE_FILES: usize = 20;
 /// How far a listing of an agent's files reaches into a folder: at most `files` of them, the newest first, and none that was last
 /// written before `since` (such a file is not opened: it is not what is asked for, and the head of one is up to `HEAD` bytes).
 #[derive(Clone, Copy)]
-struct Reach {
+struct Reach<'a> {
     files: usize,
     since: Option<SystemTime>,
+    /// Only the session with this id, which is told by the name of its file (see `names`): it is wherever it is among the files,
+    /// and not among the newest of them.
+    only: Option<&'a str>,
 }
 
-impl Reach {
+impl Reach<'_> {
     /// Every file that the earlier sessions of a project may be in.
-    const ALL: Reach = Reach { files: MOST_FILES, since: None };
+    const ALL: Reach<'static> = Reach { files: MOST_FILES, since: None, only: None };
+
+    /// The one session `id`, however old and however many files its folder has.
+    fn one(id: &str) -> Reach<'_> {
+        Reach { files: usize::MAX, since: None, only: Some(id) }
+    }
 
     /// Whether a file last written at `at` is within reach.
     fn takes(self, at: SystemTime) -> bool {
         self.since.is_none_or(|since| at >= since)
+    }
+
+    /// Whether a file named `stem` (without its extension) can be the session that is wanted: any can, where no one is named.
+    /// The id ends the name; the agents that put a time before it put one of `joiners` between.
+    fn names(self, stem: &str, joiners: &[char]) -> bool {
+        self.only.is_none_or(|id| stem == id || stem.strip_suffix(id).is_some_and(|before| before.ends_with(joiners)))
+    }
+
+    /// How much of a file is read to find what was asked first in it.
+    fn head(self) -> u64 {
+        if self.only.is_some() { HEAD_OF_ONE } else { HEAD }
     }
 }
 
@@ -439,6 +462,7 @@ fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach: Reach) ->
         let mut files: Vec<(SystemTime, PathBuf)> = files
             .flatten()
             .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
+            .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &[])))
             .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
             .collect();
         files.sort_by_key(|file| std::cmp::Reverse(file.0));
@@ -447,7 +471,7 @@ fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach: Reach) ->
             if live.contains(&id) {
                 continue;
             }
-            let Some(head) = claude_head(&path) else { continue };
+            let Some(head) = claude_head_to(&path, reach.head()) else { continue };
             // The folder that a session says it was in is the project's, or in it.
             let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
             let Some(title) = head.title else { continue };
@@ -465,8 +489,13 @@ struct ClaudeHead {
 }
 
 fn claude_head(path: &Path) -> Option<ClaudeHead> {
+    claude_head_to(path, HEAD)
+}
+
+/// The same, reading no more than `limit` bytes of the file.
+fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
     let mut head = ClaudeHead { cwd: None, title: None };
-    for line in head_lines(path)? {
+    for line in head_lines(path, limit)? {
         let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
         if head.cwd.is_none()
             && let Some(cwd) = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/'))
@@ -557,6 +586,7 @@ fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTim
             .flatten()
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
             .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
+            .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &['_'])))
             .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
             .collect();
         files.sort_by_key(|file| std::cmp::Reverse(file.0));
@@ -565,7 +595,7 @@ fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTim
             if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
                 continue;
             }
-            let Some(head) = omp_head(&path, product) else { continue };
+            let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
             let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
             if !within(roots, &cwd) {
                 continue;
@@ -592,10 +622,15 @@ struct OmpHead {
 /// taken when there is one (this one is the least sure: it was not in any file seen). That is looked for in pi's
 /// files only, so that what is listed of omp is what it was before; and only as far as the first part of a file goes.
 fn omp_head(path: &Path, product: Product) -> Option<OmpHead> {
+    omp_head_to(path, product, HEAD)
+}
+
+/// The same, reading no more than `limit` bytes of the file.
+fn omp_head_to(path: &Path, product: Product, limit: u64) -> Option<OmpHead> {
     let mut head = OmpHead { id: None, cwd: None, title: None };
     let mut asked_first = None;
     let mut named = None;
-    for line in head_lines(path)? {
+    for line in head_lines(path, limit)? {
         // What is wanted is known but for a name, which a record of its own can still give later in the file: it is
         // looked for by its word, before a line is read as a record.
         if head.id.is_some() && head.cwd.is_some() && (head.title.is_some() || asked_first.is_some()) {
@@ -1245,11 +1280,11 @@ pub fn collapsed(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-/// The first lines of a file, as many as are in its first part: a line that is
+/// The first lines of a file, as many as are in its first `limit` bytes: a line that is
 /// cut off by the end of that part is not one.
-fn head_lines(path: &Path) -> Option<Vec<String>> {
+fn head_lines(path: &Path, limit: u64) -> Option<Vec<String>> {
     let file = open_regular(path)?;
-    let mut reader = BufReader::new(file.take(HEAD));
+    let mut reader = BufReader::new(file.take(limit));
     let mut lines = Vec::new();
     loop {
         let mut line = Vec::new();
@@ -1501,7 +1536,7 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let seen = (head_lines(&fifo).is_none(), read_small(&fifo).is_none(), digest_file(Product::Claude, &fifo).is_none());
+            let seen = (head_lines(&fifo, HEAD).is_none(), read_small(&fifo).is_none(), digest_file(Product::Claude, &fifo).is_none());
             let _ = done.send(seen);
         });
         let seen = finished.recv_timeout(Duration::from_secs(5));
@@ -1510,7 +1545,7 @@ mod tests {
         // A file is read as it was.
         let file = std::env::temp_dir().join(format!("cursio-regular-{}", std::process::id()));
         std::fs::write(&file, "a\nb\n").unwrap();
-        assert_eq!(head_lines(&file), Some(vec!["a\n".to_string(), "b\n".to_string()]));
+        assert_eq!(head_lines(&file, HEAD), Some(vec!["a\n".to_string(), "b\n".to_string()]));
         assert_eq!(read_small(&file).as_deref(), Some("a\nb\n"));
         let _ = std::fs::remove_file(&file);
     }
@@ -2168,12 +2203,12 @@ mod tests {
         writeln!(file, "{}", "x".repeat(HEAD as usize + 10)).unwrap();
         writeln!(file, r#"{{"type":"user","cwd":"/w/app","message":{{"content":"never read"}}}}"#).unwrap();
         file.set_modified(now).unwrap();
-        assert_eq!(head_lines(&path).unwrap().len(), 0);
+        assert_eq!(head_lines(&path, HEAD).unwrap().len(), 0);
         // A last line that has no end is one that is being written.
         let path = dir.join("open.jsonl");
         std::fs::write(&path, "{\"a\":1}\n{\"b\":").unwrap();
-        assert_eq!(head_lines(&path).unwrap(), ["{\"a\":1}\n"]);
-        assert!(head_lines(&dir.join("none.jsonl")).is_none());
+        assert_eq!(head_lines(&path, HEAD).unwrap(), ["{\"a\":1}\n"]);
+        assert!(head_lines(&dir.join("none.jsonl"), HEAD).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

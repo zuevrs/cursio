@@ -62,13 +62,18 @@ pub(super) struct Ask<'a> {
     pub within: Option<Duration>,
     /// How far the files are looked into: the newest `reach.files` by when they were last written, and none written before
     /// `reach.since` (a file that is not within reach is not opened: the thread that draws asks for the session a pane is in).
-    pub reach: Reach,
+    /// Or, when `reach.only` names a session, its file and no other, wherever it is among the files.
+    pub reach: Reach<'a>,
 }
 
 /// The sessions of Codex in `home` that the question asks for, as many as its files tell of: the newest `MOST_FILES` of the
 /// ones kept, and of the ones put away (those only when they are asked for).
 pub(super) fn sessions(home: &Path, ask: Ask, now: SystemTime) -> Vec<Past> {
-    let mut files = newest(&home.join("sessions"), &[".jsonl"], false);
+    let mut files = match ask.reach.only {
+        // One session that is asked for by its id is looked for by the name of its file, and not among the newest of them.
+        Some(_) => named(&home.join("sessions"), ask.reach),
+        None => newest(&home.join("sessions"), &[".jsonl"], false),
+    };
     if ask.archived {
         // Put away, a file is `rollout-...json`: the extension is not the one it had.
         files.extend(newest(&home.join("archived_sessions"), &[".jsonl", ".json"], true));
@@ -136,6 +141,18 @@ fn newest(dir: &Path, ends: &[&str], put_away: bool) -> Vec<(PathBuf, bool)> {
     rollouts.reverse();
     rollouts.truncate(MOST_FILES);
     rollouts.into_iter().map(|path| (path, put_away)).collect()
+}
+
+/// The rollouts under `dir` that are the session `reach` asks for, however many there are: Codex ends the name of a file with the
+/// id of its session, after a dash (`rollout-2026-10-12T10-00-00-<id>.jsonl`).
+fn named(dir: &Path, reach: Reach) -> Vec<(PathBuf, bool)> {
+    let mut rollouts = Vec::new();
+    collect_rollouts(dir, &mut rollouts, 0, &[".jsonl"]);
+    rollouts
+        .into_iter()
+        .filter(|path| path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &['-'])))
+        .map(|path| (path, false))
+        .collect()
 }
 
 /// Every `rollout-*` file under the folder of the days, a few folders deep. What is not a regular file or a folder (a pipe, a link:
