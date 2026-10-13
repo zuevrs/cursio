@@ -537,13 +537,31 @@ impl Terminal {
     }
 
     /// Says something to the program that tells the conversation: a message
-    /// for the agent, the answer to what it asked, that it is to stop.
-    pub fn send_chat(&self, input: &chat::Input) {
+    /// for the agent, the answer to what it asked, that it is to stop. Whether it was sent: not while the agent's
+    /// sign-in goes on, nor while the link to the session server is down or being mended (see `Session::input`), so
+    /// whoever meant to say it keeps what it had, and says so.
+    pub fn send_chat(&self, input: &chat::Input) -> bool {
         // While the agent's sign-in goes on, what reads the keys is the sign-in: it is not to be typed into it.
         if self.signing_in() {
-            return;
+            return false;
         }
-        self.write(chat::input_command(input).into_bytes());
+        self.write(chat::input_command(input).into_bytes())
+    }
+
+    /// The conversation as a program in the pane would tell it, for the tests of the chat window.
+    #[cfg(test)]
+    pub(crate) fn hears(&mut self, events: &[chat::Event], cx: &mut Context<Self>) {
+        for event in events {
+            self.hear_chat(&serde_json::to_string(event).expect("an event is JSON"), cx);
+        }
+    }
+
+    /// Something that the window itself has to say in the conversation (a message that was not sent): a note that stays.
+    pub fn note(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(chat) = self.chat.as_mut() {
+            chat.say_here(text);
+            cx.notify();
+        }
     }
 
     /// Output inside a synchronized update waits for its end; this makes sure
@@ -789,13 +807,13 @@ impl Terminal {
         *self.term.lock().mode()
     }
 
-    /// Sends bytes to the program as if they were typed.
-    pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+    /// Sends bytes to the program as if they were typed. Whether they were sent (see `Session::input`).
+    pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
         let bytes = bytes.into();
         if bytes.is_empty() || matches!(self.link, Link::Waiting { .. }) {
-            return;
+            return false;
         }
-        self.session.input(self.id, &bytes);
+        self.session.input(self.id, &bytes)
     }
 
     /// Typing: the same, and the view jumps back to the live screen.

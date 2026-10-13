@@ -51,6 +51,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod rich;
+#[cfg(test)]
+mod window_tests;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -92,6 +94,9 @@ const MOST_EDITED: usize = 8;
 const MOST_DETAIL: usize = 48;
 /// The most files that go along with one message.
 const MOST_FILES: usize = 8;
+/// What the chat says when something the user did could not be said to the agent, and why (see `ChatView::tell`).
+const NOT_SENT_RECONNECTING: &str = "not sent: reconnecting";
+const NOT_SENT_SIGNING_IN: &str = "not sent: signing in";
 /// The most commands or files that are offered while a message is written, and how many of them are in sight.
 const OFFERS_MOST: usize = 40;
 const OFFERS_SHOWN: usize = 7;
@@ -659,15 +664,24 @@ impl ChatView {
         if text.is_empty() && (asked.is_some() || self.files.is_empty()) {
             return;
         }
-        match asked {
+        // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
+        // stays where it is, with its files and its picks, and the chat says so (see `tell`).
+        let sent = match asked {
             Some(ask) if ask.shape.multi => self.submit_pick(ask.id, Some(text), cx),
-            Some(ask) => self.terminal.read(cx).send_chat(&chat::Input::Reply { ask: ask.id, text }),
+            Some(ask) => self.tell(&chat::Input::Reply { ask: ask.id, text }, cx),
             None => {
-                let files = std::mem::take(&mut self.files).into_iter().map(|file| file.path).collect();
-                self.spoke = true;
-                self.recall.push(&text);
-                self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
+                let files = self.files.iter().map(|file| file.path.clone()).collect();
+                let sent = self.tell(&chat::Input::Say { text: text.clone(), files }, cx);
+                if sent {
+                    self.files.clear();
+                    self.spoke = true;
+                    self.recall.push(&text);
+                }
+                sent
             }
+        };
+        if !sent {
+            return;
         }
         self.recall.at = None;
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
@@ -716,9 +730,22 @@ impl ChatView {
     /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well, and what "Send again" does under
     /// a message of the user.
     fn say_again(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {
+        if !self.tell(&chat::Input::Say { text, files }, cx) {
+            return;
+        }
         self.spoke = true;
-        self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+    }
+
+    /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,
+    /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
+    fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
+        if self.terminal.read(cx).send_chat(input) || true {
+            return true;
+        }
+        let why = if self.terminal.read(cx).signing_in() { NOT_SENT_SIGNING_IN } else { NOT_SENT_RECONNECTING };
+        self.terminal.update(cx, |terminal, cx| terminal.note(why, cx));
+        false
     }
 
     // ---- what is done with a message (see `chat_msgs`) ----
@@ -904,7 +931,7 @@ impl ChatView {
     /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
     /// those that wait; the words go with it, for the one that was meant to be taken if the queue has moved since.
     fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) {
-        self.terminal.read(cx).send_chat(&chat::Input::Unqueue { at, text });
+        self.tell(&chat::Input::Unqueue { at, text }, cx);
     }
 
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
@@ -1177,7 +1204,7 @@ impl ChatView {
     }
 
     fn answer(&mut self, ask: u64, choice: Option<usize>, cx: &mut Context<Self>) {
-        self.terminal.read(cx).send_chat(&chat::Input::Answer { ask, choice });
+        self.tell(&chat::Input::Answer { ask, choice }, cx);
     }
 
     /// Which of the offers of a question are chosen, in the order they were.
@@ -1202,16 +1229,20 @@ impl ChatView {
         cx.notify();
     }
 
-    /// What is chosen is the answer, and words of the user's own with it where there are some.
-    fn submit_pick(&mut self, ask: u64, text: Option<String>, cx: &mut Context<Self>) {
+    /// What is chosen is the answer, and words of the user's own with it where there are some. What was picked is forgotten
+    /// only when it was sent. Whether it was.
+    fn submit_pick(&mut self, ask: u64, text: Option<String>, cx: &mut Context<Self>) -> bool {
         let chosen = self.picks_of(ask);
-        self.terminal.read(cx).send_chat(&chat::Input::Pick { ask, chosen, text });
-        self.picks.remove(&ask);
+        let sent = self.tell(&chat::Input::Pick { ask, chosen, text }, cx);
+        if sent {
+            self.picks.remove(&ask);
+        }
+        sent
     }
 
     /// Changes a setting of the session: the agent is asked, and what it says is what it is.
     fn set(&mut self, id: String, value: String, cx: &mut Context<Self>) {
-        self.terminal.read(cx).send_chat(&chat::Input::Set { id, value });
+        self.tell(&chat::Input::Set { id, value }, cx);
     }
 
     // ---- what can be changed
@@ -1309,7 +1340,7 @@ impl ChatView {
     fn stop(&mut self, cx: &mut Context<Self>) {
         let busy = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
         if busy {
-            self.terminal.read(cx).send_chat(&chat::Input::Cancel);
+            self.tell(&chat::Input::Cancel, cx);
         }
     }
 

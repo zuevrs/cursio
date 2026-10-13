@@ -679,6 +679,15 @@ impl ChatLog {
         self.can_fork = can;
     }
 
+    /// A note of the window's own (the program did not tell it), that stays: what could not be done and why. Said again
+    /// straight after itself it is one note, so that a click that is tried three times says it once.
+    pub fn say_here(&mut self, text: &str) {
+        if matches!(self.items.last(), Some(Item::Note { text: last, bad: true }) if last == text) {
+            return;
+        }
+        self.apply(Event::Note { text: text.to_string(), bad: true });
+    }
+
     /// Takes in what happened.
     pub fn apply(&mut self, event: Event) {
         if event == Event::Beat {
