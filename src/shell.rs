@@ -1933,7 +1933,9 @@ impl Shell {
         if self.is_far(key, cx) || agent.is_gone() {
             let menu = (agent.look == Look::Waiting).then(|| self.far_menu_of(key)).flatten();
             let stack = self.stack_of(key);
-            return Some(rail::Card { agent, menu, tail: Vec::new(), pending: self.rail_pending.clone(), runs: Vec::new(), stack });
+            // What is held or on its way for someone goes first; an answer that is kept for this agent is told when none is.
+            let pending = self.rail_pending.clone().or_else(|| self.kept_note(&agent));
+            return Some(rail::Card { agent, menu, tail: Vec::new(), pending, runs: Vec::new(), stack });
         }
         let screen = self
             .workspace_of(&key.0)
@@ -2268,6 +2270,10 @@ impl Shell {
         if self.rail_pending.as_ref().is_some_and(|held| held.stage == rail::Stage::Sending) {
             return;
         }
+        // An answer that is kept to be sent when its computer answers again is taken back too: the person says it is not to go.
+        if let Some(key) = self.rail_card.clone() {
+            self.asks.forget_kept(&key);
+        }
         self.rail_pending = None;
         self.rail_pending_task = None;
         self.rail_asked = None;
@@ -2446,6 +2452,7 @@ impl Shell {
                         rail::Stage::Held => String::new(),
                         rail::Stage::Sending => " | sending".to_string(),
                         rail::Stage::Failed(why) => format!(" | failed: {why}"),
+                        rail::Stage::Kept(why) => format!(" | failed: {why} | kept to be sent again"),
                     }
                 ));
                 out.push_str(&format!("footer: {}\n", held.words(held.key == card.agent.key)));

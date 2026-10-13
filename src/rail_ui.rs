@@ -1444,7 +1444,8 @@ impl Render for CardView {
             // An answer said to another computer is on its way, and cannot be taken back: it says so, and when it did
             // not get there it says why, with a way to put the words away.
             Some(held) if !held.is_held() => {
-                let failed = matches!(held.stage, rail::Stage::Failed(_));
+                let failed = matches!(held.stage, rail::Stage::Failed(_) | rail::Stage::Kept(_));
+                let kept = matches!(held.stage, rail::Stage::Kept(_));
                 div()
                     .h(px(FOOTER as f32))
                     .flex_none()
@@ -1452,7 +1453,9 @@ impl Render for CardView {
                     .items_center()
                     .gap(px(10.0))
                     .when(failed, |this| {
-                        this.child(action("rail-undo", assets::CHECK, "Dismiss", theme).on_click({
+                        // A kept answer is taken back (it is not sent when the computer answers); a note of one that was refused is put away.
+                        let (icon, words) = if kept { (assets::UNDO, "Take it back") } else { (assets::CHECK, "Dismiss") };
+                        this.child(action("rail-undo", icon, words, theme).on_click({
                             let pill = pill.clone();
                             move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Undo, cx)
                         }))

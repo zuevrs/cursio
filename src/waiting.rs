@@ -366,6 +366,20 @@ impl Refused {
     }
 }
 
+/// An answer that was taken and did not get there, because nothing reached the computer the ask is on. It stays with the ask, which is still
+/// asked, so that the person does not give it twice: it is sent when the computer answers again, if the ask is then what it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub pick: Pick,
+    /// What was chosen, in the words of the card.
+    pub label: String,
+    /// What the ask said when it was answered: the answer goes again to that ask and to none other, for "yes" to a question that has
+    /// changed since is worse than none.
+    pub asked: String,
+    /// Why it did not get there, in a line.
+    pub why: String,
+}
+
 struct Entry {
     waiting: Waiting,
     /// The last ident that each source said, kept when the source goes quiet: a source that comes back with another is
@@ -373,15 +387,21 @@ struct Entry {
     idents: HashMap<Source, String>,
     /// When it was raised, among all that were: what orders two that began at the same time.
     serial: u64,
+    /// The answer that did not get there (`Queue::unsent`).
+    kept: Option<Kept>,
 }
 
 /// What was answered through the queue: it stays for a while, so that what the sources still say of it is not taken for a new ask.
 struct Answered {
-    id: Id,
-    idents: HashMap<Source, String>,
+    /// The ask as it stood when it was answered, which is what an answer that did not get there gives back.
+    entry: Entry,
     by: Place,
     label: String,
+    pick: Pick,
     at: Instant,
+    /// The answer is on its way over a connection that may not be there (`Route::Remote`), and whether it got there is not known: the ask
+    /// is not asked again as a new one however long that takes (`Queue::delivered`, `Queue::unsent`).
+    awaiting: bool,
 }
 
 /// Everything that waits for the user, once each.
@@ -410,7 +430,9 @@ impl Queue {
         }
         let mut changes = Vec::new();
         // What was answered is forgotten when the agents have had time to take it up, or when nothing says it any more.
-        self.answered.retain(|key, done| now.saturating_duration_since(done.at) < ANSWER_HOLD && groups.contains_key(key));
+        self.answered.retain(|key, done| {
+            (done.awaiting || now.saturating_duration_since(done.at) < ANSWER_HOLD) && groups.contains_key(key)
+        });
         // What no source says is over.
         let mut over: Vec<Key> = self.entries.keys().filter(|key| !groups.contains_key(*key)).cloned().collect();
         over.sort();
@@ -426,7 +448,7 @@ impl Queue {
             group.sort_by_key(|item| item.source);
             // What was answered stays hidden for as long as the sources say only what they said then.
             if let Some(done) = self.answered.get(&key) {
-                if group.iter().all(|item| done.idents.get(&item.source) == Some(&item.ident)) {
+                if group.iter().all(|item| done.entry.idents.get(&item.source) == Some(&item.ident)) {
                     continue;
                 }
                 self.answered.remove(&key);
@@ -452,6 +474,9 @@ impl Queue {
                 changes.push(Change::Changed(now_is.id.clone()));
             }
             entry.waiting = now_is;
+            if entry.kept.as_ref().is_some_and(|kept| kept.asked != entry.waiting.title) {
+                entry.kept = None;
+            }
         }
         changes
     }
@@ -463,7 +488,7 @@ impl Queue {
         let since = now.checked_sub(waited).unwrap_or(now);
         let idents = group.iter().map(|item| (item.source, item.ident.clone())).collect();
         let waiting = merged(id.clone(), &key, group, since);
-        self.entries.insert(key, Entry { waiting, idents, serial: self.serial });
+        self.entries.insert(key, Entry { waiting, idents, serial: self.serial, kept: None });
         changes.push(Change::Raised(id));
     }
 
@@ -471,7 +496,7 @@ impl Queue {
     /// that a second answer (the chat and the rail at the same moment, a key pressed twice) is refused and sends nothing.
     pub fn answer(&mut self, id: &Id, by: Place, pick: Pick, now: Instant) -> Result<Taken, Refused> {
         let Some(key) = self.entries.iter().find(|(_, entry)| entry.waiting.id == *id).map(|(key, _)| key.clone()) else {
-            return Err(match self.answered.values().find(|done| done.id == *id) {
+            return Err(match self.answered.values().find(|done| done.entry.waiting.id == *id) {
                 Some(done) => Refused::Already { by: done.by, label: done.label.clone() },
                 None => Refused::Gone,
             });
@@ -489,11 +514,68 @@ impl Queue {
             Pick::Text(_) => return Err(Refused::NoSuchOffer),
             Pick::Skip => "Skipped".to_string(),
         };
-        let carry = Carry { route: waiting.route.clone(), pick, label: label.clone() };
+        let carry = Carry { route: waiting.route.clone(), pick: pick.clone(), label: label.clone() };
+        let awaiting = matches!(carry.route, Route::Remote { .. });
         let entry = self.entries.remove(&key).expect("it was just found");
         let change = Change::Removed { id: id.clone(), key: key.clone(), why: Why::Answered(by) };
-        self.answered.insert(key, Answered { id: id.clone(), idents: entry.idents, by, label, at: now });
+        self.answered.insert(key, Answered { entry, by, label, pick, at: now, awaiting });
         Ok(Taken { carry, change })
+    }
+
+    /// An answer that went over the connection to a computer got there: from now on it is held as any answer is, counting from now.
+    pub fn delivered(&mut self, key: &Key, now: Instant) {
+        if let Some(done) = self.answered.get_mut(key).filter(|done| done.awaiting) {
+            done.awaiting = false;
+            done.at = now;
+        }
+    }
+
+    /// An answer that went over the connection to a computer did not get there. The ask is still asked, and is the same one: it is back
+    /// as it was, under its own name, and nothing of it is raised again. With `keep` (nothing reached the computer) the answer stays with
+    /// it, to be sent when the computer answers again (`retry`); without (the computer was reached and refused it) the person sees why and
+    /// answers again. False when there is nothing to give back: the ask is gone, or another has taken its place.
+    pub fn unsent(&mut self, key: &Key, why: &str, keep: bool) -> bool {
+        if self.entries.contains_key(key) || !self.answered.get(key).is_some_and(|done| done.awaiting) {
+            return false;
+        }
+        let Some(done) = self.answered.remove(key) else {
+            return false;
+        };
+        let mut entry = done.entry;
+        entry.kept = keep.then(|| Kept { pick: done.pick, label: done.label, asked: entry.waiting.title.clone(), why: why.to_string() });
+        self.entries.insert(key.clone(), entry);
+        true
+    }
+
+    /// The answer that was kept for the ask of a pane, taken to be sent again now that the computer answers: through the queue, as an answer
+    /// is, so that the ask is gone from every place and a second answer is refused. None when nothing is kept, or when the ask is not what
+    /// it was meant for any more (its words changed, or it no longer offers what was chosen).
+    pub fn retry(&mut self, key: &Key, now: Instant) -> Option<Kept> {
+        let entry = self.entries.get_mut(key)?;
+        let kept = entry.kept.take()?;
+        if kept.asked != entry.waiting.title {
+            return None;
+        }
+        let id = entry.waiting.id.clone();
+        self.answer(&id, Place::Rail, kept.pick.clone(), now).ok().map(|_| kept)
+    }
+
+    /// The person takes the kept answer back: nothing is sent when the computer answers, and the ask waits as it did.
+    pub fn forget_kept(&mut self, key: &Key) -> bool {
+        self.entries.get_mut(key).and_then(|entry| entry.kept.take()).is_some()
+    }
+
+    /// The answer kept for the ask of a pane, for the card to say so.
+    pub fn kept_of(&self, key: &Key) -> Option<&Kept> {
+        self.entries.get(key)?.kept.as_ref()
+    }
+
+    /// The panes of a computer that an answer is kept for, in a fixed order.
+    pub fn kept_on(&self, machine: &str) -> Vec<Key> {
+        let mut keys: Vec<Key> =
+            self.entries.iter().filter(|(key, entry)| key.0.as_deref() == Some(machine) && entry.kept.is_some()).map(|(key, _)| key.clone()).collect();
+        keys.sort();
+        keys
     }
 
     /// Everything that waits, in the order it is to be met in: permissions and questions, then plans, then sign-ins, and the
@@ -551,8 +633,12 @@ impl Queue {
                 let machine = waiting.machine().map(|name| format!("{name}:")).unwrap_or_default();
                 let sources: Vec<String> = waiting.seen_by.iter().map(|source| format!("{source:?}").to_lowercase()).collect();
                 let offers: Vec<&str> = waiting.options.iter().map(|choice| choice.label.as_str()).collect();
+                let kept = match self.kept_of(&waiting.key) {
+                    Some(kept) => format!(" | unsent: {} ({})", kept.label, kept.why),
+                    None => String::new(),
+                };
                 format!(
-                    "{} of {total}: {} | pane {machine}{} | {} | {} | {} | {}",
+                    "{} of {total}: {} | pane {machine}{} | {} | {} | {} | {}{kept}",
                     at + 1,
                     waiting.kind.word().to_lowercase(),
                     waiting.pane(),
@@ -969,5 +1055,151 @@ mod tests {
         assert!(queue.sync(items, now + secs(3)).is_empty());
         assert_eq!(queue.count(), 250);
         assert!(began.elapsed() < secs(5), "500 asks are not slow");
+    }
+
+    fn far_key(n: u32) -> Key {
+        (Some("box".to_string()), n)
+    }
+
+    /// What a computer that is watched and not open says of a pane that waits.
+    fn far(n: u32, words: &str) -> Item {
+        let mut item = Item::new(far_key(n), Source::Remote, Kind::of_words(words), words, Route::Remote { machine: "box".into(), pane: n });
+        item.agent = "Claude Code".into();
+        item.options = choices(&["Yes", "No"]);
+        item
+    }
+
+    fn raised(changes: &[Change]) -> Id {
+        match changes {
+            [Change::Raised(id)] => id.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_far_answer_that_did_not_get_there_is_the_same_ask_and_the_answer_is_kept_for_it() {
+        let now = t0();
+        let said = || vec![far(1, "Permission: Run ls")];
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(said(), now));
+        let taken = queue.answer(&id, Place::Rail, Pick::Option(0), now + secs(1)).unwrap();
+        assert_eq!(taken.carry.route, Route::Remote { machine: "box".into(), pane: 1 });
+        assert_eq!(queue.count(), 0);
+        // The computer could not be reached: it is the same ask, under the same name, with the answer kept.
+        assert!(queue.unsent(&far_key(1), "Connection refused", true));
+        assert_eq!(queue.count(), 1);
+        assert_eq!(queue.of_pane(&far_key(1)).unwrap().id, id);
+        let kept = queue.kept_of(&far_key(1)).unwrap();
+        assert_eq!((kept.pick.clone(), kept.label.as_str(), kept.why.as_str()), (Pick::Option(0), "Yes", "Connection refused"));
+        assert_eq!(queue.kept_on("box"), [far_key(1)]);
+        assert!(queue.kept_on("other").is_empty());
+        assert!(queue.lines()[0].ends_with("| unsent: Yes (Connection refused)"), "{:?}", queue.lines());
+        // It goes on being said, for longer than an answer is held for: nothing is raised again, so nobody is told of it twice.
+        assert!(queue.sync(said(), now + secs(20)).is_empty());
+        assert!(queue.sync(said(), now + secs(90)).is_empty());
+        assert_eq!(queue.of_pane(&far_key(1)).unwrap().id, id);
+        assert!(queue.kept_of(&far_key(1)).is_some());
+    }
+
+    #[test]
+    fn the_hold_of_an_answer_that_is_on_its_way_does_not_run_out_while_the_computer_does_not_say() {
+        let now = t0();
+        let said = || vec![far(1, "Permission: Run ls")];
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(said(), now));
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        // ssh may take a minute to give up: what is said of the ask meanwhile is not a new ask.
+        assert!(queue.sync(said(), now + secs(16)).is_empty());
+        assert!(queue.sync(said(), now + secs(60)).is_empty());
+        assert_eq!(queue.count(), 0);
+        assert!(queue.unsent(&far_key(1), "no answer in 50 s", true));
+        assert_eq!(queue.of_pane(&far_key(1)).unwrap().id, id);
+    }
+
+    #[test]
+    fn once_the_answer_got_there_it_is_held_as_any_answer_is_counting_from_then() {
+        let now = t0();
+        let said = || vec![far(1, "Permission: Run ls")];
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(said(), now));
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        queue.delivered(&far_key(1), now + secs(40));
+        // Held for fifteen seconds from when it got there, and not from when it was picked.
+        assert!(queue.sync(said(), now + secs(50)).is_empty());
+        assert_eq!(queue.count(), 0);
+        let changes = queue.sync(said(), now + secs(56));
+        assert!(matches!(changes.as_slice(), [Change::Raised(again)] if *again != id), "{changes:?}");
+        // What got there cannot be given back.
+        assert!(!queue.unsent(&far_key(1), "late", true));
+    }
+
+    #[test]
+    fn one_retry_sends_once_and_one_that_fails_again_is_kept_again() {
+        let now = t0();
+        let said = || vec![far(1, "Permission: Run ls")];
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(said(), now));
+        queue.answer(&id, Place::Rail, Pick::Option(1), now).unwrap();
+        assert!(queue.unsent(&far_key(1), "Connection refused", true));
+        // The computer is back: the answer is taken once, through the queue, so that the ask is gone from every place.
+        let kept = queue.retry(&far_key(1), now + secs(30)).unwrap();
+        assert_eq!((kept.pick, kept.label.as_str()), (Pick::Option(1), "No"));
+        assert_eq!(queue.count(), 0);
+        assert!(queue.retry(&far_key(1), now + secs(31)).is_none(), "it is not sent a second time");
+        assert_eq!(queue.answer(&id, Place::Rail, Pick::Option(0), now + secs(31)), Err(Refused::Already { by: Place::Rail, label: "No".into() }));
+        assert!(queue.sync(said(), now + secs(32)).is_empty());
+        // The retry did not get there either: the ask is back, with the answer kept, for the next time.
+        assert!(queue.unsent(&far_key(1), "no answer in 50 s", true));
+        assert_eq!(queue.of_pane(&far_key(1)).unwrap().id, id);
+        assert!(queue.retry(&far_key(1), now + secs(90)).is_some());
+    }
+
+    #[test]
+    fn an_ask_that_was_answered_at_the_agents_own_screen_meanwhile_takes_the_kept_answer_with_it() {
+        let now = t0();
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(vec![far(1, "Permission: Run ls"), far(2, "Permission: Run cargo")], now).iter().take(1).cloned().collect::<Vec<_>>());
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        queue.unsent(&far_key(1), "Connection refused", true);
+        // The person answered it in the agent's screen: the computer says it no longer waits.
+        let changes = queue.sync(vec![far(2, "Permission: Run cargo")], now + secs(30));
+        assert_eq!(changes, [Change::Removed { id: id.clone(), key: far_key(1), why: Why::Withdrawn }]);
+        assert!(queue.kept_of(&far_key(1)).is_none());
+        assert!(queue.retry(&far_key(1), now + secs(31)).is_none(), "nothing is sent for an ask that is gone");
+        assert_eq!(queue.count(), 1);
+        // And one that asks something else by the time the computer is back is not answered by what was meant for the one before.
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(vec![far(1, "Permission: Run ls")], now));
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        queue.unsent(&far_key(1), "Connection refused", true);
+        let changes = queue.sync(vec![far(1, "Permission: Run rm -rf build")], now + secs(30));
+        assert_eq!(changes, [Change::Changed(id)]);
+        assert!(queue.kept_of(&far_key(1)).is_none(), "the words moved on, and so did what was kept");
+        assert!(queue.retry(&far_key(1), now + secs(31)).is_none());
+        assert_eq!(queue.count(), 1);
+    }
+
+    #[test]
+    fn an_answer_that_the_computer_refused_gives_the_ask_back_with_nothing_kept_and_the_person_takes_a_kept_one_back() {
+        let now = t0();
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(vec![far(1, "Permission: Run ls")], now));
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        // The computer was reached and said it asks something else now: the ask is back, and there is nothing to send again.
+        assert!(queue.unsent(&far_key(1), "it asks something else now", false));
+        assert_eq!(queue.count(), 1);
+        assert!(queue.kept_of(&far_key(1)).is_none());
+        assert!(!queue.unsent(&far_key(1), "twice", true), "there is nothing on its way to give back");
+        // A kept answer the person takes back is not sent.
+        queue.answer(&id, Place::Rail, Pick::Option(0), now + secs(1)).unwrap();
+        queue.unsent(&far_key(1), "Connection refused", true);
+        assert!(queue.forget_kept(&far_key(1)));
+        assert!(queue.retry(&far_key(1), now + secs(2)).is_none());
+        assert_eq!(queue.count(), 1);
+        // An answer that is not for a computer is never on its way: there is nothing to give back.
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(vec![said(1, Kind::Permission, "Permission: ls")], now));
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        assert!(!queue.unsent(&pane(1), "no", true));
     }
 }

@@ -512,9 +512,12 @@ pub enum Stage {
     Held,
     /// Said to another computer over ssh, and not answered yet: it cannot be taken back.
     Sending,
-    /// It did not get there, and it is not kept: the user has seen the question, may have answered it another way, and
-    /// a "yes" that comes later to a permission that has changed is worse than one that never came.
+    /// It did not get there, and it is not kept: the computer was reached and refused it (the question had changed, or was answered
+    /// at the keyboard), and a "yes" that comes later to a permission that has changed is worse than one that never came.
     Failed(String),
+    /// Nothing reached the computer, and the ask is still the same one: the answer is kept with it, and goes once when the computer
+    /// answers again, to that ask and to none other. It is the queue that keeps it (`waiting::Kept`); the card is drawn from that.
+    Kept(String),
 }
 
 impl Pending {
@@ -527,6 +530,7 @@ impl Pending {
             Stage::Held => self.held_words(here),
             Stage::Sending => format!("{}{on}\u{2026}", self.held_words(here)),
             Stage::Failed(why) => format!("Not sent to {}{on}: {why}", self.title),
+            Stage::Kept(why) => format!("Not sent to {}{on}: {why}. Will try again.", self.title),
         }
     }
 
