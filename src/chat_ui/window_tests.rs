@@ -160,6 +160,37 @@ fn what_the_pencil_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn what_a_conversation_that_begins_again_leaves_behind_in_the_window_is_let_go_of(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "one".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "two".into(), fresh: true },
+        Event::User { text: "three".into(), queued: false, files: Vec::new() },
+    ];
+    let (handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            for ix in 0..3 {
+                view.strips.borrow_mut().insert(ix, cx.focus_handle());
+            }
+            view.copied = Some((2, Instant::now()));
+        });
+        // The program begins again, with one message.
+        let again = [
+            Event::Reset,
+            Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s2".into()) },
+            Event::User { text: "fresh".into(), queued: false, files: Vec::new() },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&again, cx));
+        view.update(cx, |view, cx| {
+            view.sync(cx);
+            assert!(view.strips.borrow().is_empty(), "the focus handles of messages that are gone are let go of");
+            assert!(view.copied.is_none(), "and a tick of Copied is not left for the message that has that place now");
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_message_too_long_for_the_program_to_take_stays_in_the_field_and_the_chat_says_so(cx: &mut TestAppContext) {
     let (handle, terminal, view) = chat_window(cx, true, Vec::new());
     // More than half of what the program takes as one command, as words.
