@@ -302,6 +302,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::single_range_in_vec_init)]
     fn the_letters_that_were_looked_for_are_marked_in_the_label() {
         let entries = [entry("Color scheme"), entry("Text size")];
         let hit = &rank("sch", &entries)[0];

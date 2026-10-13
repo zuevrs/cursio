@@ -274,7 +274,7 @@ pub(super) fn css(line: &str, state: &mut State, t: &mut Tiler) {
             }
             b'0'..=b'9' => i = css_number(line, i, t),
             b'-' | b'+' if in_value && next.is_some_and(|byte| byte.is_ascii_digit() || byte == b'.') => i = css_number(line, i, t),
-            _ if css_ident_byte(c) && !(c == b'-' && !next.is_some_and(|byte| css_ident_byte(byte))) => {
+            _ if css_ident_byte(c) && (c != b'-' || next.is_some_and(css_ident_byte)) => {
                 let mut end = i;
                 while end < len && css_ident_byte(bytes[end]) {
                     end += 1;

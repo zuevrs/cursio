@@ -530,9 +530,9 @@ pub(super) fn diff(line: &str, t: &mut Tiler) {
         Kind::Attribute
     } else if ["diff ", "index ", "new file", "deleted file", "similarity ", "rename ", "old mode", "new mode", "Binary files"].iter().any(|head| line.starts_with(head)) {
         Kind::Comment
-    } else if line.starts_with("@@") {
+    } else if let Some(rest) = line.strip_prefix("@@") {
         // The ranges are the head; what follows is the line of the code that the hunk is in.
-        let end = line[2..].find("@@").map_or(len, |found| found + 4);
+        let end = rest.find("@@").map_or(len, |found| found + 4);
         t.put(0, end, Kind::Tag);
         return;
     } else if line.starts_with('+') {
