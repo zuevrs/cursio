@@ -3,10 +3,11 @@
 //! runs it inside GPUI and talks to the server about it.
 
 use crate::chat::{self, ChatLog};
+use crate::cmdblocks::{Blocks, Part};
 use crate::config::ClipboardOsc52;
 use crate::marks;
 use crate::notify::{self, Activity};
-use crate::osc::Notice;
+use crate::osc::{Finished, Notice};
 use crate::procinfo::{home, is_shell};
 use crate::session::{GridSize, Incoming, Proxy, Session, Sink};
 use crate::theme::TermPalette;
@@ -47,7 +48,12 @@ pub enum TerminalEvent {
     /// The conversation of an agent that speaks ACP in the pane has begun,
     /// changed, or ended: a window that knows how can show it as one.
     Chat,
+    /// A command that ran long is over, and the person asked to be told: what to say, and whether it ended badly.
+    CommandDone { failed: bool, text: String },
 }
+
+/// How long a command has to run to be news when it is over.
+const COMMAND_TOLD_AFTER: Duration = Duration::from_secs(10);
 
 impl EventEmitter<TerminalEvent> for Terminal {}
 
@@ -127,6 +133,14 @@ pub struct Terminal {
     pub history_at_once: bool,
     /// Whether the shell is started so that it says where its prompts and commands are (see `shellint`).
     pub shell_integration: bool,
+    /// Whether the pane shows what a shell that says where its commands are makes of them: a strip with a tick at each
+    /// block and its chips (`command_blocks` of the config). The jumps and the selections of a block work either way.
+    pub command_blocks: bool,
+    /// Whether a command that ran long and is over is news (`notify_commands` of the config).
+    pub notify_commands: bool,
+    /// The shell has said a command was over: what it said is then the word on how long a command took, and the foreground
+    /// program's change that says the same is not told again.
+    commands_heard: bool,
     /// Whether the program is started as a terminal that speaks the Tern Surface Protocol (see `tsp`), which the server
     /// answers for it.
     pub tsp: bool,
@@ -308,6 +322,9 @@ impl Terminal {
             light: false,
             history_at_once: true,
             shell_integration: true,
+            command_blocks: true,
+            notify_commands: false,
+            commands_heard: false,
             tsp: false,
             ask: None,
             palette,
@@ -372,6 +389,7 @@ impl Terminal {
                     cx.emit(TerminalEvent::Notice(notice));
                 }
                 Incoming::Chat(json) => self.hear_chat(&json, cx),
+                Incoming::CommandDone(done) => self.command_done(done, cx),
                 Incoming::Pty(PtyEvent::ClipboardStore(_, text)) => {
                     if let Some(item) = clipboard_write(clipboard_setting(), text) {
                         cx.write_to_clipboard(item);
@@ -643,10 +661,32 @@ impl Terminal {
                     .running_since
                     .take()
                     .map_or(Duration::ZERO, |since| since.elapsed());
-                cx.emit(TerminalEvent::Finished { program, took });
+                // A shell that says when its commands are over has said it already, with the status.
+                if !(self.notify_commands && self.commands_heard) {
+                    cx.emit(TerminalEvent::Finished { program, took });
+                }
             }
             cx.notify();
         }
+    }
+
+    /// The shell said a command is over. A command that ran longer than `COMMAND_TOLD_AFTER` is news when the person
+    /// asked for that, once: the shell says each command's end once, and `osc` lets only the first of two through.
+    fn command_done(&mut self, done: Finished, cx: &mut Context<Self>) {
+        let Some(began) = done.started else {
+            return;
+        };
+        self.commands_heard = true;
+        let took = Duration::from_millis(done.ended.saturating_sub(began));
+        if !self.notify_commands || took < COMMAND_TOLD_AFTER {
+            return;
+        }
+        let failed = matches!(done.exit, Some(code) if code != 0);
+        let text = match done.exit {
+            Some(code) => format!("Command finished: exit {code}"),
+            None => "Command finished".to_string(),
+        };
+        cx.emit(TerminalEvent::CommandDone { failed, text });
     }
 
     /// Whether the program worked for a while, and has stopped printing.
@@ -854,10 +894,11 @@ impl Terminal {
     pub fn jump_to_prompt(&self, previous: bool) -> bool {
         let mut term = self.term.lock();
         let top = Line(-(term.grid().display_offset() as i32));
-        let found = marks::marks(&term);
-        match marks::jump(&found, top, previous) {
+        let blocks = Blocks::of(&term);
+        let wanted = if previous { blocks.previous_prompt(top) } else { blocks.next_prompt(top) };
+        match wanted {
             Some(line) => marks::show_at_top(&mut term, line),
-            None if !previous && !found.is_empty() && term.grid().display_offset() > 0 => {
+            None if !previous && blocks.has_prompts() && term.grid().display_offset() > 0 => {
                 term.scroll_display(Scroll::Bottom);
                 true
             }
@@ -868,14 +909,41 @@ impl Terminal {
     /// Selects what the last command that printed anything printed, and says whether the shell has told enough to find it.
     pub fn select_last_output(&self) -> bool {
         let mut term = self.term.lock();
-        let Some((first, last)) = marks::last_output(&term) else {
+        let last = term.grid().last_column();
+        let Some(selection) = Blocks::of(&term).last_with_output().and_then(|block| block.output_selection(last)) else {
             return false;
         };
-        let end = term.grid().last_column();
-        let mut selection = Selection::new(SelectionType::Lines, Point::new(first, Column(0)), Side::Left);
-        selection.update(Point::new(last, end), Side::Right);
         term.selection = Some(selection);
         true
+    }
+
+    /// Selects the output, or the command, of the block that has this row in it, with the selection the terminal has for
+    /// anything else (so it is copied, extended and cleared as any is), and says whether there was something to select.
+    pub fn select_block(&self, line: Line, part: Part) -> bool {
+        let mut term = self.term.lock();
+        let last = term.grid().last_column();
+        let blocks = Blocks::of(&term);
+        let selection = blocks.block_at(line).and_then(|block| match part {
+            Part::Output => block.output_selection(last),
+            Part::Command => Some(block.command_selection(last)),
+        });
+        let Some(selection) = selection else {
+            return false;
+        };
+        term.selection = Some(selection);
+        true
+    }
+
+    /// The output, or the command, of the block that has this row in it, as the text to put on the clipboard: wrapped
+    /// rows joined, and no newline at the end that would run the command when it is pasted at a prompt.
+    pub fn block_text(&self, line: Line, part: Part) -> Option<String> {
+        let term = self.term.lock();
+        let blocks = Blocks::of(&term);
+        let block = blocks.block_at(line)?;
+        match part {
+            Part::Output => block.output_text(&term),
+            Part::Command => Some(block.command_text(&term)),
+        }
     }
 
     /// The visible screen as plain text, for tests and for "copy screen".

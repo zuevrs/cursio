@@ -22,6 +22,7 @@ mod asked;
 mod browser;
 mod chat;
 mod checkpoint;
+mod cmdblocks;
 mod codex_bridge;
 mod codex_hooks;
 mod complete;

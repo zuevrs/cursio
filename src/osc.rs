@@ -56,12 +56,27 @@ enum Ask {
 }
 
 /// What the output holds that the emulator underneath does not act on, and where it ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Tap {
     /// `CSI > q`: what terminal is this?
     Version,
     /// `OSC 133 ; B`: the prompt ends here, and began `up` rows above (the line feeds since `OSC 133 ; A`).
     PromptEnd { up: u16 },
+    /// `OSC 133 ; C`: what was typed at the prompt is run, and its output begins here.
+    CommandStart,
+    /// `OSC 133 ; D ; status`: the command is done, with the status the shell said when it said one.
+    CommandEnd { exit: Option<i32> },
+    /// `OSC 7`: the shell is in this folder.
+    Cwd(String),
+}
+
+/// A command that a shell said it had finished, for whoever wants to be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finished {
+    pub exit: Option<i32>,
+    /// When the prompt's mark says the command began, in milliseconds since the epoch, when it is still in the rows.
+    pub started: Option<u64>,
+    pub ended: u64,
 }
 
 /// Finds what a program says that the emulator underneath does not act on, in order, with where each ends. The bytes
@@ -69,14 +84,30 @@ pub enum Tap {
 #[derive(Default)]
 pub struct Taps {
     state: Ask,
-    /// The first bytes of the operating system command that is being read: enough to tell `133;A` from the rest.
-    command: [u8; 16],
-    length: usize,
+    /// The operating system command that is being read: as much of it as a mark or a folder needs.
+    command: Vec<u8>,
+    /// The command is longer than that, and is none of those.
+    long: bool,
     /// The line feeds since a prompt began, while one has begun and not ended.
     prompt: Option<u16>,
     /// The prompt that began is the one that asks for the rest of a command (`k=s` or `k=c`), which is not marked.
     continuation: bool,
+    /// Whose marks are heard: those of Cursio's own shell scripts (`true`, they say `cursio` in a parameter) or those of
+    /// a shell that had its own, whichever came first. A shell that says its marks twice makes each once.
+    origin: Option<bool>,
+    /// The folder the shell last said it is in.
+    pub cwd: Option<String>,
+    /// The commands that were said to be done since this was last emptied, the oldest first, as many as can be of use.
+    pub finished: Vec<Finished>,
+    /// What time it is, for a test.
+    #[cfg(test)]
+    pub now: Option<u64>,
 }
+
+/// How much of an operating system command is kept: a folder is the longest of what is of use.
+const KEPT: usize = 2048;
+/// How many finished commands are kept for whoever asks.
+const FINISHED_KEPT: usize = 16;
 
 impl Taps {
     /// What was said in `bytes`, with the offset just after each.
@@ -111,9 +142,10 @@ impl Taps {
                 (Ask::Osc, ESC) => Ask::OscEscape,
                 (Ask::Osc | Ask::OscEscape, CAN | SUB) => Ask::Ground,
                 (Ask::Osc, _) => {
-                    if self.length < self.command.len() {
-                        self.command[self.length] = byte;
-                        self.length += 1;
+                    if self.command.len() < KEPT {
+                        self.command.push(byte);
+                    } else {
+                        self.long = true;
                     }
                     Ask::Osc
                 }
@@ -122,7 +154,8 @@ impl Taps {
                 (_, ESC) => Ask::Escape,
                 (Ask::Escape, b'[') => Ask::Csi,
                 (Ask::Escape, b']') => {
-                    self.length = 0;
+                    self.command.clear();
+                    self.long = false;
                     Ask::Osc
                 }
                 (Ask::Csi, b'>') => Ask::Marked,
@@ -139,7 +172,16 @@ impl Taps {
 
     /// An operating system command ended at `end`.
     fn command_ends(&mut self, end: usize, found: &mut Vec<(usize, Tap)>) {
-        let command = &self.command[..self.length];
+        if self.long {
+            return;
+        }
+        let command = &self.command[..];
+        if let Some(uri) = command.strip_prefix(b"7;") {
+            if let Some(path) = file_path(uri) {
+                found.push((end, Tap::Cwd(path)));
+            }
+            return;
+        }
         let Some(rest) = command.strip_prefix(b"133;") else {
             return;
         };
@@ -148,28 +190,61 @@ impl Taps {
         if !rest.is_empty() && rest[0] != b';' {
             return;
         }
+        let params = || rest.split(|&byte| byte == b';');
+        let ours = params().any(|param| param == b"cursio");
         match kind {
             Some(b'A') => {
+                let continuation = rest.windows(3).any(|key| key == b"k=s" || key == b"k=c");
+                // The first prompt that is one of its own says whose marks these are; the other's are left out.
+                if !continuation && *self.origin.get_or_insert(ours) != ours {
+                    return;
+                }
                 self.prompt = Some(0);
-                self.continuation = rest.windows(3).any(|key| key == b"k=s" || key == b"k=c");
+                self.continuation = continuation;
             }
             Some(b'B') => {
+                if self.origin.is_some_and(|origin| origin != ours) {
+                    return;
+                }
                 if let Some(up) = self.prompt.take()
                     && !self.continuation
                 {
                     found.push((end, Tap::PromptEnd { up }));
                 }
             }
+            Some(b'C') if self.origin.is_none_or(|origin| origin == ours) => found.push((end, Tap::CommandStart)),
+            Some(b'D') if self.origin.is_none_or(|origin| origin == ours) => {
+                let exit = params().skip(1).find_map(|param| std::str::from_utf8(param).ok()?.parse().ok());
+                found.push((end, Tap::CommandEnd { exit }));
+            }
             _ => {}
         }
     }
+
+    /// The time, as marks are stamped with it: milliseconds since the epoch.
+    fn stamp(&self) -> u64 {
+        #[cfg(test)]
+        if let Some(now) = self.now {
+            return now;
+        }
+        crate::marks::now()
+    }
+}
+
+/// The path in what `OSC 7` says (`file://host/path`, with the path in percent-encoding), when it says one.
+fn file_path(uri: &[u8]) -> Option<String> {
+    let rest = uri.strip_prefix(b"file://")?;
+    let path = &rest[rest.iter().position(|&byte| byte == b'/')?..];
+    let decoded = crate::marks::decode(path);
+    (!decoded.is_empty()).then_some(decoded)
 }
 
 /// Gives the emulator what a program printed, in pieces that end where something the emulator does not act on does, and
 /// does what is due at each. A program asks for the version, and then for its device attributes, which the emulator
 /// does answer, and reads on until that second answer comes: so the answer to the first (put among the emulator's own
 /// replies in `replies`, which are sent in order, if there is anyone to answer) has to come before it. And where a
-/// prompt ends, the row the cursor is on is marked (see `marks`), which can only be done where the cursor has come to.
+/// prompt ends, the row the cursor is on is marked (see `marks`), which can only be done where the cursor has come to; the
+/// start and the end of a command are written into that mark, and the folder the shell says it is in goes with the next.
 pub fn advance<L: EventListener>(
     parser: &mut Processor<StdSyncHandler>,
     term: &mut Term<L>,
@@ -190,9 +265,25 @@ pub fn advance<L: EventListener>(
             // Under a held update the bytes have not been acted on yet, and the cursor is not where the prompt ended.
             Tap::PromptEnd { up } => {
                 if parser.sync_bytes_count() == 0 {
-                    crate::marks::tag(term, up);
+                    crate::marks::tag(term, up, taps.cwd.as_deref());
                 }
             }
+            Tap::CommandStart => {
+                if parser.sync_bytes_count() == 0 {
+                    crate::marks::command_started(term, taps.stamp());
+                }
+            }
+            Tap::CommandEnd { exit } => {
+                if parser.sync_bytes_count() == 0 {
+                    let ended = taps.stamp();
+                    let started = crate::marks::command_ended(term, exit, ended).and_then(|mark| mark.started);
+                    if taps.finished.len() >= FINISHED_KEPT {
+                        taps.finished.remove(0);
+                    }
+                    taps.finished.push(Finished { exit, started, ended });
+                }
+            }
+            Tap::Cwd(path) => taps.cwd = Some(path),
         }
     }
     parser.advance(term, &bytes[from..]);
@@ -814,7 +905,7 @@ mod tests {
         for byte in bytes {
             found.extend(taps.hear(&[*byte]).into_iter().map(|(_, tap)| tap));
         }
-        assert_eq!(found, vec![Tap::PromptEnd { up: 3 }]);
+        assert_eq!(found, vec![Tap::CommandEnd { exit: Some(0) }, Tap::PromptEnd { up: 3 }]);
         // The line feeds before the prompt, and after it, are not its rows.
         let found: Vec<Tap> = heard(b"\n\n\x1b]133;A\x07\n\x1b]133;B\x07\n\n").into_iter().map(|(_, tap)| tap).collect();
         assert_eq!(found, vec![Tap::PromptEnd { up: 1 }]);
@@ -827,11 +918,95 @@ mod tests {
         assert_eq!(heard(b"\x1b]133;A;k=c\x07> \x1b]133;B\x07"), vec![]);
         // The end of one that did not begin, other commands that begin alike, and commands that were cancelled.
         assert_eq!(heard(b"\x1b]133;B\x07"), vec![]);
-        assert_eq!(heard(b"\x1b]133;A\x07\x1b]133;C\x07\x1b]133;D;0\x07\x1b]1330;B\x07\x1b]133;Bx\x07"), vec![]);
+        assert_eq!(heard(b"\x1b]133;A\x07\x1b]1330;B\x07\x1b]133;Bx\x07\x1b]133;Cx\x07\x1b]133;E;0\x07"), vec![]);
         assert_eq!(heard(b"\x1b]133;A\x07\x1b]133;B\x18\x07"), vec![]);
         // Nor what is only text.
         assert_eq!(heard(b"\x1b]133;A\x07 ]133;B\x07"), vec![]);
         assert_eq!(heard(b"plenty of output \n\n\x1b[31m red \x1b[0m"), vec![]);
+    }
+
+    fn taps(bytes: &[u8]) -> Vec<Tap> {
+        heard(bytes).into_iter().map(|(_, tap)| tap).collect()
+    }
+
+    #[test]
+    fn the_start_and_the_end_of_a_command_are_found_with_the_status_the_shell_gave() {
+        assert_eq!(taps(b"\x1b]133;C\x07out\n\x1b]133;D;0\x07"), vec![Tap::CommandStart, Tap::CommandEnd { exit: Some(0) }]);
+        assert_eq!(taps(b"\x1b]133;D;130\x1b\\"), vec![Tap::CommandEnd { exit: Some(130) }]);
+        assert_eq!(taps(b"\x1b]133;D;-1\x07"), vec![Tap::CommandEnd { exit: Some(-1) }]);
+        // Said with no status, or with something that is not one, or with what follows it.
+        assert_eq!(taps(b"\x1b]133;D\x07"), vec![Tap::CommandEnd { exit: None }]);
+        assert_eq!(taps(b"\x1b]133;D;\x07"), vec![Tap::CommandEnd { exit: None }]);
+        assert_eq!(taps(b"\x1b]133;D;oops\x07"), vec![Tap::CommandEnd { exit: None }]);
+        assert_eq!(taps(b"\x1b]133;D;2;cursio\x07"), vec![Tap::CommandEnd { exit: Some(2) }]);
+        assert_eq!(taps(b"\x1b]133;C;cursio\x07"), vec![Tap::CommandStart]);
+        // In pieces cut anywhere.
+        let mut taps = Taps::default();
+        let mut found = Vec::new();
+        for byte in b"x\x1b]133;C\x07y\x1b]133;D;7\x1b\\" {
+            found.extend(taps.hear(&[*byte]).into_iter().map(|(_, tap)| tap));
+        }
+        assert_eq!(found, vec![Tap::CommandStart, Tap::CommandEnd { exit: Some(7) }]);
+    }
+
+    #[test]
+    fn the_folder_the_shell_is_in_is_found_decoded_and_only_when_it_is_a_file_address() {
+        assert_eq!(taps(b"\x1b]7;file://host/Users/me/my%20proj\x07"), vec![Tap::Cwd("/Users/me/my proj".into())]);
+        assert_eq!(taps(b"\x1b]7;file:///tmp\x1b\\"), vec![Tap::Cwd("/tmp".into())]);
+        assert_eq!(taps("\x1b]7;file://h/%D0%BF\x07".as_bytes()), vec![Tap::Cwd("/п".into())]);
+        assert!(taps(b"\x1b]7;https://x.y/z\x07\x1b]7;file://host\x07\x1b]7;\x07\x1b]70;file:///a\x07").is_empty());
+        // A folder is long, and a command that is much longer is not looked at, and what follows it is.
+        let mut bytes = b"\x1b]7;file:///".to_vec();
+        bytes.extend(std::iter::repeat_n(b'a', KEPT * 2));
+        bytes.extend(b"\x07\x1b]7;file:///after\x07");
+        assert_eq!(taps(&bytes), vec![Tap::Cwd("/after".into())]);
+        let mut bytes = b"\x1b]7;file:///".to_vec();
+        bytes.extend(std::iter::repeat_n(b'b', 1500));
+        bytes.extend(b"\x07");
+        assert_eq!(taps(&bytes).len(), 1);
+    }
+
+    #[test]
+    fn whose_marks_are_heard_is_decided_by_the_first_prompt_and_the_others_are_left_out() {
+        // Cursio's shell script first: a shell that says its own after it is not heard.
+        let mut ours = Taps::default();
+        let found: Vec<Tap> = ours
+            .hear(b"\x1b]133;A;cursio\x07\x1b]133;A\x07$ \x1b]133;B\x07\x1b]133;B;cursio\x07\x1b]133;C\x07\x1b]133;C;cursio\x07\x1b]133;D;1\x07\x1b]133;D;0;cursio\x07")
+            .into_iter()
+            .map(|(_, tap)| tap)
+            .collect();
+        assert_eq!(found, vec![Tap::PromptEnd { up: 0 }, Tap::CommandStart, Tap::CommandEnd { exit: Some(0) }]);
+        // The other way round.
+        let mut theirs = Taps::default();
+        let found: Vec<Tap> = theirs
+            .hear(b"\x1b]133;A\x07\x1b]133;A;cursio\x07$ \x1b]133;B;cursio\x07\x1b]133;B\x07\x1b]133;C;cursio\x07\x1b]133;C\x07\x1b]133;D;1;cursio\x07\x1b]133;D;0\x07")
+            .into_iter()
+            .map(|(_, tap)| tap)
+            .collect();
+        assert_eq!(found, vec![Tap::PromptEnd { up: 0 }, Tap::CommandStart, Tap::CommandEnd { exit: Some(0) }]);
+        // Before any prompt there is nobody to prefer: the end of a command that began before this window did is taken.
+        assert_eq!(taps(b"\x1b]133;D;3;cursio\x07"), vec![Tap::CommandEnd { exit: Some(3) }]);
+        // The prompt for the rest of a command does not decide it.
+        let mut taps = Taps::default();
+        assert!(taps.hear(b"\x1b]133;A;k=s\x07> \x1b]133;B\x07").is_empty());
+        assert_eq!(taps.hear(b"\x1b]133;A;cursio\x07$ \x1b]133;B;cursio\x07").len(), 1);
+    }
+
+    #[test]
+    fn a_command_that_ends_is_kept_for_whoever_asks_with_when_it_began() {
+        let events = Recorder::default();
+        let mut term = Term::new(emulator(100, Osc52::OnlyCopy), &Size, events);
+        let (mut parser, mut taps) = (Processor::<StdSyncHandler>::new(), Taps::default());
+        taps.now = Some(1_000);
+        advance(&mut parser, &mut term, &mut taps, None, b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07");
+        taps.now = Some(4_000);
+        advance(&mut parser, &mut term, &mut taps, None, b"out\r\n\x1b]133;D;2\x07");
+        assert_eq!(taps.finished, vec![Finished { exit: Some(2), started: Some(1_000), ended: 4_000 }]);
+        // Many of them are not all kept.
+        for _ in 0..40 {
+            advance(&mut parser, &mut term, &mut taps, None, b"\x1b]133;D;0\x07");
+        }
+        assert_eq!(taps.finished.len(), FINISHED_KEPT);
     }
 
     #[test]

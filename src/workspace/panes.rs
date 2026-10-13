@@ -285,6 +285,7 @@ impl Workspace {
         let family = SharedString::from(self.config.font.family.clone());
         let option_as_meta = self.config.terminal.option_as_meta;
         let copy_on_select = self.config.terminal.copy_on_select;
+        let (command_blocks, notify_commands) = (self.config.terminal.command_blocks, self.config.terminal.notify_commands);
         let suggest = self.config.terminal.suggest;
         // The list of what Tab offers is the shell's, asked on this Mac: a pane
         // on another computer has its own Tab, unless that computer tells of its own.
@@ -300,6 +301,10 @@ impl Workspace {
             view.tab_menu = tab_menu;
             view.far = far;
             view.history = Some(history);
+        });
+        terminal.update(cx, |terminal, _| {
+            terminal.command_blocks = command_blocks;
+            terminal.notify_commands = notify_commands;
         });
         let subscriptions = vec![
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {
@@ -336,6 +341,10 @@ impl Workspace {
                     TerminalEvent::Chat => {
                         this.chat_changed(id, window, cx);
                         this.nudge_card(id, cx);
+                    }
+                    TerminalEvent::CommandDone { failed, text } => {
+                        let kind = if *failed { Kind::Failed } else { Kind::Finished };
+                        this.attend(id, kind, None, Some(text.clone()), window, cx)
                     }
                 }
             }),

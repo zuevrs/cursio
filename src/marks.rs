@@ -1,12 +1,17 @@
-//! Where the prompts are, for a shell that says so.
+//! Where the prompts are, for a shell that says so, and what it said of the command typed at each.
 //!
 //! A shell with integration marks where its prompt began with `ESC ] 133 ; A` and where it ends with `ESC ] 133 ; B` (see
 //! `osc::Taps`). The emulator underneath ignores both, and has no place to keep a position that goes on pointing at the
 //! same text when the text scrolls out of sight, is cut off the end of the history, is reflowed to another width, or is
 //! sent again to a window that has just come. So the mark is put into the text itself: the first cell of the row a prompt
 //! ends on carries a hyperlink of a made-up kind (`cursio-mark:prompt`, which `links` does not open), whose id says how many
-//! rows above that the prompt began. A cell goes where its text goes, and the server's picture of the screen, which is what
-//! a window is sent, replays it as the hyperlink it is.
+//! rows above that the prompt began, and, as the shell goes on to say it, when the command typed there started (`C`) and
+//! how and when it ended (`D`), and the folder it was typed in. A cell goes where its text goes, and the server's picture
+//! of the screen, which is what a window is sent, replays it as the hyperlink it is.
+//!
+//! The id is a list: `up1,c2,s1700000000000,e1700000000250,x0,w/Users/me`, where a part is a letter and its value, in
+//! the order those are said, and a folder is in percent-encoding so that no part holds a comma, a colon or a semicolon,
+//! which a hyperlink's id may not.
 //!
 //! What it does not survive: a program drawing over that cell (a prompt that is redrawn says where it is again, but a row
 //! that was erased is no longer a prompt), and the rows of a screen that was cleared.
@@ -14,91 +19,195 @@
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::{Dimensions as _, Grid, Scroll};
 use alacritty_terminal::index::{Column, Line};
-use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
+use alacritty_terminal::term::cell::{Cell, Hyperlink};
 use alacritty_terminal::term::{Term, TermMode};
+use std::fmt::Write as _;
 
 /// What the mark is, as a link. It is not one `links::allowed` would open.
 const URI: &str = "cursio-mark:prompt";
 
-/// A prompt that the shell said it drew.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A folder longer than this is not kept: it is in every mark, and every mark is in the picture of the screen.
+const CWD_LONGEST: usize = 400;
+
+/// A prompt that the shell said it drew, and what it said of the command typed at it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
     /// The row the prompt ends on, where the command is typed.
     pub line: Line,
     /// How many rows above that it began (a prompt of two lines: one).
     pub up: u16,
+    /// The column it ended at, which is where the command begins on its row.
+    pub column: u16,
+    /// When the command's output began, and when it ended, in milliseconds since the epoch by the clock of whoever heard
+    /// it, and the status it ended with. Each is there when the shell said it.
+    pub started: Option<u64>,
+    pub ended: Option<u64>,
+    pub exit: Option<i32>,
+    /// The folder the shell was in.
+    pub cwd: Option<String>,
 }
 
 impl Mark {
+    /// A mark on this row, that says nothing yet.
+    pub fn new(line: Line) -> Mark {
+        Mark { line, up: 0, column: 0, started: None, ended: None, exit: None, cwd: None }
+    }
+
     /// The row the prompt began on.
-    pub fn start(self) -> Line {
+    pub fn start(&self) -> Line {
         Line(self.line.0 - i32::from(self.up))
+    }
+
+    /// What the cell says, as the hyperlink's id.
+    fn id(&self) -> String {
+        let mut id = format!("up{}", self.up);
+        if self.column > 0 {
+            let _ = write!(id, ",c{}", self.column);
+        }
+        if let Some(at) = self.started {
+            let _ = write!(id, ",s{at}");
+        }
+        if let Some(at) = self.ended {
+            let _ = write!(id, ",e{at}");
+        }
+        if let Some(code) = self.exit {
+            let _ = write!(id, ",x{code}");
+        }
+        if let Some(cwd) = &self.cwd {
+            let _ = write!(id, ",w{}", encode(cwd));
+        }
+        id
+    }
+
+    /// What an id says. A part that is not understood is left out, so that a newer window or server can say more.
+    fn parse(line: Line, id: &str) -> Mark {
+        let mut mark = Mark::new(line);
+        for part in id.split(',') {
+            if let Some(up) = part.strip_prefix("up") {
+                mark.up = up.parse().unwrap_or(0);
+                continue;
+            }
+            let Some((key, value)) = part.split_at_checked(1) else { continue };
+            match key {
+                "c" => mark.column = value.parse().unwrap_or(0),
+                "s" => mark.started = value.parse().ok(),
+                "e" => mark.ended = value.parse().ok(),
+                "x" => mark.exit = value.parse().ok(),
+                "w" => mark.cwd = Some(decode(value.as_bytes())),
+                _ => {}
+            }
+        }
+        mark
     }
 }
 
-/// Marks the row the cursor is on as the end of a prompt that began `up` rows above. A program that has a screen of its
-/// own (the alternate one) has no prompt.
-pub fn tag<T: EventListener>(term: &mut Term<T>, up: u16) {
+/// The time, as marks are stamped with it: milliseconds since the epoch.
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
+}
+
+/// A folder as it goes in an id: what is plain stays, the rest is `%` and two hexadecimal digits.
+fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/._~@+-".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// What `encode` made, and what a shell says in `OSC 7` (the same encoding): text, with what is not valid left as it is.
+pub fn decode(text: &[u8]) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut at = 0;
+    while at < text.len() {
+        let hex = |digit: u8| char::from(digit).to_digit(16);
+        if text[at] == b'%'
+            && let (Some(high), Some(low)) = (text.get(at + 1).and_then(|&d| hex(d)), text.get(at + 2).and_then(|&d| hex(d)))
+        {
+            bytes.push((high * 16 + low) as u8);
+            at += 3;
+        } else {
+            bytes.push(text[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn write(grid: &mut Grid<Cell>, mark: &Mark) {
+    grid[mark.line][Column(0)].set_hyperlink(Some(Hyperlink::new(Some(mark.id()), URI.to_string())));
+}
+
+/// Marks the row the cursor is on as the end of a prompt that began `up` rows above, in the folder `cwd` when the shell
+/// said which. A program that has a screen of its own (the alternate one) has no prompt.
+pub fn tag<T: EventListener>(term: &mut Term<T>, up: u16, cwd: Option<&str>) {
     if term.mode().contains(TermMode::ALT_SCREEN) {
         return;
     }
     let grid = term.grid_mut();
-    let line = grid.cursor.point.line;
-    grid[line][Column(0)].set_hyperlink(Some(Hyperlink::new(Some(format!("up{up}")), URI.to_string())));
+    let mut mark = Mark::new(grid.cursor.point.line);
+    mark.up = up;
+    mark.column = u16::try_from(grid.cursor.point.column.0).unwrap_or(u16::MAX);
+    mark.cwd = cwd.filter(|cwd| cwd.len() <= CWD_LONGEST).map(str::to_string);
+    write(grid, &mark);
+}
+
+/// The last prompt at or above the cursor, which is the one whose command is being run or has just been.
+fn last_mark(grid: &Grid<Cell>) -> Option<Mark> {
+    let top = grid.topmost_line().0;
+    (top..=grid.cursor.point.line.0).rev().find_map(|line| link(grid, Line(line)))
+}
+
+fn link(grid: &Grid<Cell>, line: Line) -> Option<Mark> {
+    let link = grid[line][Column(0)].hyperlink()?;
+    (link.uri() == URI).then(|| Mark::parse(line, link.id()))
+}
+
+/// The shell said the command typed at the last prompt is run, at `now`. Said again, or said with no prompt that it could
+/// be of, it changes nothing; a command that was run is not started again.
+pub fn command_started<T: EventListener>(term: &mut Term<T>, now: u64) -> bool {
+    if term.mode().contains(TermMode::ALT_SCREEN) {
+        return false;
+    }
+    let grid = term.grid_mut();
+    let Some(mut mark) = last_mark(grid) else { return false };
+    if mark.started.is_some() || mark.ended.is_some() {
+        return false;
+    }
+    mark.started = Some(now);
+    write(grid, &mark);
+    true
+}
+
+/// The shell said the command is done, at `now`, with this status when it said one. The mark that says it, when there is
+/// one of a command that has not ended (a prompt that scrolled off the history has none, and what is left must not be
+/// given its status).
+pub fn command_ended<T: EventListener>(term: &mut Term<T>, exit: Option<i32>, now: u64) -> Option<Mark> {
+    if term.mode().contains(TermMode::ALT_SCREEN) {
+        return None;
+    }
+    let grid = term.grid_mut();
+    let mut mark = last_mark(grid).filter(|mark| mark.ended.is_none())?;
+    mark.ended = Some(now);
+    mark.exit = exit;
+    write(grid, &mark);
+    Some(mark)
+}
+
+/// The prompts there are on these rows, the oldest first.
+pub fn scan(grid: &Grid<Cell>, from: Line, to: Line) -> Vec<Mark> {
+    (from.0.max(grid.topmost_line().0)..=to.0.min(grid.bottommost_line().0)).filter_map(|line| link(grid, Line(line))).collect()
 }
 
 /// The prompts there are in the history and on the screen, the oldest first. A scan of the rows, which a key press can
 /// afford and a frame cannot.
 pub fn marks<T: EventListener>(term: &Term<T>) -> Vec<Mark> {
     let grid = term.grid();
-    let mut found = Vec::new();
-    for line in grid.topmost_line().0..=grid.bottommost_line().0 {
-        if let Some(link) = grid[Line(line)][Column(0)].hyperlink()
-            && link.uri() == URI
-        {
-            let up = link.id().strip_prefix("up").and_then(|up| up.parse().ok()).unwrap_or(0);
-            found.push(Mark { line: Line(line), up });
-        }
-    }
-    found
-}
-
-fn wraps(grid: &Grid<Cell>, line: Line) -> bool {
-    grid[line][grid.last_column()].flags.contains(Flags::WRAPLINE)
-}
-
-fn blank(grid: &Grid<Cell>, line: Line) -> bool {
-    (0..grid.columns()).all(|column| matches!(grid[line][Column(column)].c, ' ' | '\0'))
-}
-
-/// The first and the last row of what the last command that gave any output printed, when the shell has said where
-/// its prompts were. The command was typed at one prompt (and may have wrapped over more rows than that one), and
-/// the output ends where the next prompt began, less the blank rows that end it. A prompt that was answered with
-/// nothing but Return has no output, and the one before it is looked at.
-pub fn last_output<T: EventListener>(term: &Term<T>) -> Option<(Line, Line)> {
-    let grid = term.grid();
-    for pair in marks(term).windows(2).rev() {
-        let (typed, next) = (pair[0], pair[1]);
-        let mut first = Line(typed.line.0 + 1);
-        while first < next.start() && wraps(grid, Line(first.0 - 1)) {
-            first = Line(first.0 + 1);
-        }
-        let mut last = Line(next.start().0 - 1);
-        while last >= first && blank(grid, last) {
-            last = Line(last.0 - 1);
-        }
-        if first <= last {
-            return Some((first, last));
-        }
-    }
-    None
-}
-
-/// Where a jump to the previous or the next prompt goes from the row at the top of the view: the row the prompt began on.
-/// `None` when there is none that way.
-pub fn jump(found: &[Mark], top: Line, previous: bool) -> Option<Line> {
-    let starts = found.iter().map(|mark| mark.start());
-    if previous { starts.filter(|start| *start < top).max() } else { starts.filter(|start| *start > top).min() }
+    scan(grid, grid.topmost_line(), grid.bottommost_line())
 }
 
 /// Scrolls the view so that this row is at its top, as far as the history goes, and says whether that moved it.
@@ -238,52 +347,6 @@ mod tests {
     }
 
     #[test]
-    fn what_the_last_command_printed_is_found_and_an_empty_return_is_skipped() {
-        let mut shell = Shell::new(40, 30, 100);
-        session(&mut shell);
-        // The last prompt waits; the one before it was `pwd`, with `/home/me` and a blank row.
-        let (first, last) = last_output(&shell.term).unwrap();
-        assert_eq!((shell.row(first), shell.row(last)), ("/home/me".to_string(), "/home/me".to_string()));
-        assert_eq!(first, last);
-
-        // Before `pwd` there was a bare Return, and before that `ls`.
-        let mut shell = Shell::new(40, 30, 100);
-        shell.prompt("ls");
-        shell.feed("a.txt\r\nb.txt\r\n");
-        shell.prompt("");
-        shell.prompt("");
-        let (first, last) = last_output(&shell.term).unwrap();
-        assert_eq!((shell.row(first), shell.row(last)), ("a.txt".to_string(), "b.txt".to_string()));
-
-        // Nothing has been run: there is no output.
-        let mut shell = Shell::new(40, 30, 100);
-        shell.prompt("");
-        assert_eq!(last_output(&shell.term), None);
-    }
-
-    #[test]
-    fn a_command_that_wrapped_is_not_part_of_its_output() {
-        let mut shell = Shell::new(20, 30, 100);
-        shell.prompt(&"x".repeat(30));
-        shell.feed("the output\r\n");
-        shell.prompt("");
-        let (first, last) = last_output(&shell.term).unwrap();
-        assert_eq!((shell.row(first), shell.row(last)), ("the output".to_string(), "the output".to_string()));
-    }
-
-    #[test]
-    fn a_jump_goes_to_where_the_prompt_began_from_the_top_of_the_view() {
-        let found = [Mark { line: Line(3), up: 1 }, Mark { line: Line(10), up: 1 }, Mark { line: Line(20), up: 2 }];
-        // The starts are 2, 9 and 18.
-        assert_eq!(jump(&found, Line(18), true), Some(Line(9)));
-        assert_eq!(jump(&found, Line(2), true), None);
-        assert_eq!(jump(&found, Line(2), false), Some(Line(9)));
-        assert_eq!(jump(&found, Line(18), false), None);
-        assert_eq!(jump(&found, Line(-5), false), Some(Line(2)));
-        assert_eq!(jump(&[], Line(0), true), None);
-    }
-
-    #[test]
     fn the_view_is_scrolled_to_put_a_row_at_its_top_as_far_as_the_history_goes() {
         let mut shell = Shell::new(40, 6, 100);
         for n in 0..30 {
@@ -313,5 +376,80 @@ mod tests {
         shell.parser.stop_sync(&mut shell.term);
         shell.feed("\x1b[?1049h\x1b]133;A\x07$ \x1b]133;B\x07");
         assert!(marks(&shell.term).is_empty());
+    }
+
+    #[test]
+    fn what_the_shell_says_of_a_command_is_written_into_its_prompts_mark_and_read_back() {
+        let mut shell = Shell::new(40, 20, 100);
+        shell.feed("\x1b]7;file://h/Users/me/a%20b%2Cc\x07");
+        shell.taps.now = Some(1_000);
+        shell.prompt("ls");
+        shell.feed("\x1b]133;C\x07out\r\n");
+        shell.taps.now = Some(1_250);
+        shell.feed("\x1b]133;D;3\x07");
+        shell.prompt("");
+        let found = marks(&shell.term);
+        assert_eq!(found.len(), 2);
+        let first = &found[0];
+        assert_eq!((first.up, first.column), (1, 2));
+        assert_eq!((first.started, first.ended, first.exit), (Some(1_000), Some(1_250), Some(3)));
+        assert_eq!(first.cwd.as_deref(), Some("/Users/me/a b,c"));
+        // The prompt that waits says nothing of a command.
+        assert_eq!((found[1].started, found[1].ended, found[1].exit), (None, None, None));
+    }
+
+    #[test]
+    fn a_marks_id_says_what_it_holds_and_is_read_by_a_window_that_knows_less_or_more() {
+        let mut mark = Mark::new(Line(4));
+        mark.up = 2;
+        mark.column = 3;
+        mark.started = Some(1_700_000_000_000);
+        mark.ended = Some(1_700_000_000_250);
+        mark.exit = Some(-1);
+        mark.cwd = Some("/tmp/\u{43f} x;y:z,w%".to_string());
+        let id = mark.id();
+        assert!(!id.contains([';', ':', ' ']), "{id}");
+        assert_eq!(Mark::parse(Line(4), &id), mark);
+        // The oldest ids said nothing more than how far up, and the newer may say what is not known here yet.
+        assert_eq!(Mark::parse(Line(9), "up1"), Mark { up: 1, ..Mark::new(Line(9)) });
+        assert_eq!(Mark::parse(Line(9), "up1,q77,s5,zz"), Mark { up: 1, started: Some(5), ..Mark::new(Line(9)) });
+        assert_eq!(Mark::parse(Line(9), "up1,s,x,cx"), Mark { up: 1, ..Mark::new(Line(9)) });
+        assert_eq!(Mark::parse(Line(9), "").up, 0);
+        assert_eq!(decode(b"/a%20b%zz%4"), "/a b%zz%4");
+    }
+
+    #[test]
+    fn the_start_and_the_end_are_said_once_and_only_of_a_prompt_that_is_there() {
+        let mut shell = Shell::new(40, 20, 100);
+        // Nothing to say it of.
+        assert!(!command_started(&mut shell.term, 1));
+        assert!(command_ended(&mut shell.term, Some(0), 2).is_none());
+        shell.prompt("ls");
+        assert!(command_started(&mut shell.term, 10));
+        assert!(!command_started(&mut shell.term, 11));
+        assert_eq!(command_ended(&mut shell.term, Some(0), 20).map(|mark| (mark.started, mark.ended)), Some((Some(10), Some(20))));
+        assert!(command_ended(&mut shell.term, Some(1), 30).is_none());
+        assert_eq!(marks(&shell.term)[0].exit, Some(0));
+        // Not on a screen of its own.
+        shell.prompt("vim");
+        shell.feed("\x1b[?1049h");
+        assert!(!command_started(&mut shell.term, 40));
+        assert!(command_ended(&mut shell.term, Some(0), 50).is_none());
+    }
+
+    #[test]
+    fn what_was_said_of_commands_is_in_the_picture_of_the_screen_a_window_is_sent() {
+        let mut shell = Shell::new(40, 6, 100);
+        shell.feed("\x1b]7;file:///Users/me/proj\x07");
+        shell.taps.now = Some(5);
+        session(&mut shell);
+        shell.feed("\x1b]133;C\x07");
+        shell.taps.now = Some(9);
+        shell.feed("\x1b]133;D;2\x07");
+        let bytes = snapshot::snapshot(&mut shell.term, None);
+        let mut fresh = Shell::new(40, 6, 100);
+        osc::advance(&mut fresh.parser, &mut fresh.term, &mut fresh.taps, None, &bytes);
+        assert_eq!(marks(&fresh.term), marks(&shell.term));
+        assert!(marks(&fresh.term).iter().any(|mark| mark.exit == Some(2) && mark.cwd.as_deref() == Some("/Users/me/proj")));
     }
 }

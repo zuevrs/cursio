@@ -84,6 +84,8 @@ pub enum Incoming {
     Lost,
     /// A synchronized update is holding output back until this time.
     SyncUntil(Instant),
+    /// The shell said a command is over (see `osc::Finished`).
+    CommandDone(osc::Finished),
 }
 
 /// What the window is told that is about no pane it shows.
@@ -177,6 +179,9 @@ impl Sink {
             let mut term = self.term.lock();
             // What a program asks is answered by the server, which is always there.
             osc::advance(&mut parser, &mut term, &mut lock(&self.taps), None, bytes);
+        }
+        for done in std::mem::take(&mut lock(&self.taps).finished) {
+            self.proxy.send(Incoming::CommandDone(done));
         }
         let held = parser.sync_bytes_count();
         if let Some(until) = parser.sync_timeout().sync_timeout() { self.proxy.send(Incoming::SyncUntil(until)) }
