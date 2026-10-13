@@ -1564,13 +1564,9 @@ impl TerminalView {
         match command {
             Command::PreviousPrompt => self.step_to_prompt(true, cx),
             Command::NextPrompt => self.step_to_prompt(false, cx),
-            Command::SelectLastOutput => {
-                if self.terminal.read(cx).select_last_output() {
-                    cx.notify();
-                }
-            }
-            Command::CopyLastOutput => {
-                if self.terminal.read(cx).select_last_output() && self.copy_selection(cx) {
+            Command::SelectLastOutput | Command::CopyLastOutput => {
+                let copy = matches!(command, Command::CopyLastOutput);
+                if self.terminal.read(cx).select_last_output() && (!copy || self.copy_selection(cx)) {
                     cx.notify();
                 }
             }
