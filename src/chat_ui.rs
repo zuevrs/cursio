@@ -1315,10 +1315,13 @@ impl ChatView {
                 continue;
             }
             if Some(at) == mode {
-                // Careful is grey and calm; free is in the colour of a warning, filled, so that it is not missed.
+                // Careful is grey and calm; edits has a quiet tint of the accent; free is in the colour of a warning, filled, so that it is not missed.
                 let (ink, fill, hover) = match risk_of(&setting.current, setting.current_name()) {
                     Risk::Careful => (dim(theme), bare, theme.pill_hover),
-                    Risk::Edits => (mix(dim(theme), theme.text, 0.5), bare, theme.pill_hover),
+                    Risk::Edits => {
+                        let ink = legible_on(theme.accent, over(theme.accent.opacity(0.12), ground), theme);
+                        (ink, theme.accent.opacity(0.12), theme.accent.opacity(0.20))
+                    }
                     Risk::Free => {
                         let ink = legible_on(theme.warn, over(theme.warn.opacity(0.14), ground), theme);
                         (ink, theme.warn.opacity(0.14), theme.warn.opacity(0.24))
@@ -1512,10 +1515,23 @@ impl ChatView {
             );
         }
         if let Some(ask) = log.asked() {
+            let ask_ix = log.items.iter().rposition(|item| matches!(item, Item::Ask(other) if other.id == ask.id));
             let title = ask.title.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
+            let step = ask.shape.step.filter(|(_, of)| *of > 1).map(|(at, of)| format!("{at}/{of}"));
+            let warn = legible_on(theme.warn, field_ground(theme), theme);
             return Some(
-                pill.child(widgets::dot(theme.warn, 6.0))
-                    .child(div().flex_none().text_color(theme.warn).font_weight(FontWeight::MEDIUM).child("Waiting for you"))
+                pill.cursor_pointer()
+                    .hover(|style| style.bg(mix(field_ground(theme), theme.text, 0.06)))
+                    .when_some(ask_ix, |this, ix| {
+                        this.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.reveal(ix, cx);
+                        }))
+                    })
+                    .child(widgets::dot(theme.warn, 6.0))
+                    .child(div().flex_none().text_color(warn).font_weight(FontWeight::MEDIUM).child("Waiting for you"))
+                    .when_some(step, |this, step| {
+                        this.child(div().flex_none().font_family(self.mono.clone()).text_color(dim(theme)).child(SharedString::from(step)))
+                    })
                     .child(div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {title}"))))
                     .into_any_element(),
             );
@@ -2353,6 +2369,26 @@ fn fold_words(kinds: &[&str]) -> String {
         line.replace_range(..1, &first);
     }
     line
+}
+
+/// What the line of a folded run says: how long the agent worked when that is told, joined with what its tools did (`Worked for 45s · ran 4 commands, read 2 files`)
+/// when the run had tools other than thinking, or what the tools did alone when the turn had more than one run or is still going.
+fn fold_line_words(worked: Option<u64>, kinds: &[&str]) -> String {
+    let summary = fold_words(kinds);
+    match worked {
+        Some(secs) => {
+            let time = worked_words(secs);
+            if kinds.iter().any(|&kind| kind != "think") && !summary.is_empty() {
+                let mut rest = summary;
+                let first = rest[..1].to_lowercase();
+                rest.replace_range(..1, &first);
+                format!("{time} \u{b7} {rest}")
+            } else {
+                time
+            }
+        }
+        None => summary,
+    }
 }
 
 /// What the agent said in the turn that the footer at `footer` ends, to be copied: its messages, with a blank line between them,
@@ -4047,12 +4083,27 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .into_any_element()
 }
 
-/// A line that stands for what an agent thought, which opens.
+/// A line that stands for what an agent thought, which opens. While the thought is the last thing in a turn that is still at work,
+/// its word shimmers.
 fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let key = format!("thought-{ix}");
-    let open = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
+    let (open, thinking) = view
+        .read_with(cx, |this, cx| {
+            let active = this
+                .terminal
+                .read(cx)
+                .chat()
+                .is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len());
+            (this.is_open(&key, false), active)
+        })
+        .unwrap_or((false, false));
     let toggle = view.clone();
+    let label: AnyElement = if thinking && widgets::moves() {
+        ShimmerText::new("Thinking").id(("thought-shimmer", ix)).into_any_element()
+    } else {
+        SharedString::from("Thinking").into_any_element()
+    };
     // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`).
     let header = div()
         .id(("thought", ix))
@@ -4068,7 +4119,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .text_color(dim)
         .hover(|style| style.bg(theme.pill_hover))
         .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, 14.0, dim)))
-        .child("Thinking")
+        .child(label)
         .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();
@@ -4290,10 +4341,7 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    let words = match worked {
-        Some(secs) => worked_words(secs),
-        None => fold_words(&kinds.iter().map(String::as_str).collect::<Vec<_>>()),
-    };
+    let words = fold_line_words(worked, &kinds.iter().map(String::as_str).collect::<Vec<_>>());
     let toggle = view.clone();
     // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
     // its words start where the words of the answer and the face over them start.
@@ -5866,6 +5914,13 @@ mod tests {
         assert_eq!(fold_words(&["edit", "move", "delete"]), "Changed 3 files");
         assert_eq!(fold_words(&["search", "fetch", "think", "other", "mcp"]), "Searched 1 time, fetched 1 page, thought 1 time, used 2 other tools");
         assert_eq!(fold_words(&[]), "");
+        // When the turn is over and had one run, its line tells both how long it worked and what tools it used.
+        assert_eq!(
+            fold_line_words(Some(45), &["execute", "execute", "read"]),
+            "Worked for 45s \u{b7} ran 2 commands, read 1 file"
+        );
+        assert_eq!(fold_line_words(Some(12), &["think", "think"]), "Worked for 12s");
+        assert_eq!(fold_line_words(None, &["execute", "read"]), "Ran 1 command, read 1 file");
     }
 
     #[test]
