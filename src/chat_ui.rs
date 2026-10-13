@@ -4792,7 +4792,7 @@ mod tests {
         let said = Item::Said("one".to_string());
         assert_eq!(signature(&said), signature(&Item::Said("one".to_string())));
         assert_ne!(signature(&said), signature(&Item::Said("one two".to_string())));
-        let tool = |state, details: Vec<Detail>| Item::Tool(Tool { id: "t".into(), title: "Read".into(), kind: "read".into(), state, details, whole: Vec::new() });
+        let tool = |state, details: Vec<Detail>| Item::Tool(Tool { id: "t".into(), title: "Read".into(), kind: "read".into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None });
         assert_ne!(signature(&tool(ToolState::Running, vec![])), signature(&tool(ToolState::Done, vec![])));
         assert_ne!(
             signature(&tool(ToolState::Done, vec![])),
@@ -4805,7 +4805,7 @@ mod tests {
     #[test]
     fn a_row_that_has_more_to_open_to_is_not_the_same_row_and_the_way_to_it_says_how_much_there_is() {
         let tool = |whole: Vec<Detail>| {
-            Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole })
+            Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole, parent: None, agent: None, args: None })
         };
         assert_ne!(signature(&tool(vec![])), signature(&tool(vec![Detail::Output("x".into())])));
         assert_eq!(all_words(60, 0), "Show all 60 lines");
@@ -4824,7 +4824,7 @@ mod tests {
         // A code alone is a row with an exit and a card with nothing to open.
         assert_eq!((exit_of(&[Detail::Exit(1)]), lines_of(&[Detail::Exit(1)]).len()), (Some(1), 0));
         // A row that has a code is not the row that has none.
-        let tool = |details| Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details, whole: Vec::new() });
+        let tool = |details| Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details, whole: Vec::new(), parent: None, agent: None, args: None });
         assert_ne!(signature(&tool(printed)), signature(&tool(ended)));
     }
 
@@ -5046,7 +5046,7 @@ mod tests {
     }
 
     fn tool(id: &str, title: &str, kind: &str, state: ToolState) -> Item {
-        Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new() })
+        Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
     }
 
     fn user(text: &str) -> Item {
@@ -5213,7 +5213,7 @@ mod tests {
     }
 
     fn edit(id: &str, lines: Vec<Detail>) -> Item {
-        Item::Tool(Tool { id: id.into(), title: "Edit".into(), kind: "edit".into(), state: ToolState::Done, details: lines, whole: Vec::new() })
+        Item::Tool(Tool { id: id.into(), title: "Edit".into(), kind: "edit".into(), state: ToolState::Done, details: lines, whole: Vec::new(), parent: None, agent: None, args: None })
     }
 
     #[test]
@@ -5788,7 +5788,7 @@ mod tests {
 
     #[test]
     fn what_a_read_tool_printed_is_read_in_the_language_of_the_file_in_its_title() {
-        let tool = |title: &str, kind: &str| Tool { id: "t".into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: vec![], whole: vec![] };
+        let tool = |title: &str, kind: &str| Tool { id: "t".into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: vec![], whole: vec![], parent: None, agent: None, args: None };
         assert_eq!(read_lang(&tool("Read src/main.rs", "read")), Some(highlight::Lang::Rust));
         assert_eq!(read_lang(&tool("Read `Cargo.toml`", "read")), Some(highlight::Lang::Toml));
         assert_eq!(read_lang(&tool("Reading \"web/app.tsx\":", "read")), Some(highlight::Lang::TypeScript));

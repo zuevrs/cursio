@@ -2072,7 +2072,7 @@ fn a_window_is_told_how_the_conversation_goes() {
     assert_eq!(told[0], chat::Event::Said { text: "Looking ".into(), fresh: false });
     assert_eq!(told[1], chat::Event::Said { text: "now.".into(), fresh: false });
     assert!(
-        matches!(&told[2], chat::Event::ToolBegan { id, title, kind } if id == "t1" && title == "Read main.rs" && kind == "read"),
+        matches!(&told[2], chat::Event::ToolBegan { id, title, kind, .. } if id == "t1" && title == "Read main.rs" && kind == "read"),
         "{told:?}"
     );
     assert!(

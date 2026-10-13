@@ -15,6 +15,7 @@
 
 mod ask;
 mod auth;
+mod child;
 mod cli;
 mod dialect;
 mod engine;

@@ -1,0 +1,292 @@
+use super::*;
+
+// ---- calls that start a child agent, and the calls that a child agent makes ---------------------------------------
+//
+// An agent can hand a piece of its work to another agent (a subagent, a child), and says that as a tool call like any other: Claude Code's
+// `Task` (now `Agent`), OpenCode's `task`, omp's `task`. What the child does in its turn is told as calls of their own, which Claude Code's
+// adapter marks with the id of the call that began the child (`parentToolUseId`, in `_meta.claudeCode`); omp and OpenCode do not say it in
+// ACP, and for them the call that began the child is all there is. Each shape is read here by what is in it and not by who sent it.
+
+/// The keys under which an update says which call it is a step of.
+const PARENT_KEYS: [&str; 4] = ["parentToolUseId", "parent_tool_use_id", "parentToolCallId", "parent_tool_call_id"];
+
+/// The names under which agents call the tool that starts a child, as `_meta` or `name` say it (case does not matter).
+const CHILD_TOOLS: [&str; 3] = ["task", "agent", "subagent"];
+
+/// What kind of call that starts a child it is, as the window is told: a kind of its own, since none of those of the protocol says it.
+pub(super) const KIND: &str = "subagent";
+
+/// The call that an update says it is a step of: the `parentToolUseId` that Claude Code's adapter puts in `_meta.claudeCode`, in `_meta`
+/// itself, or on the update, in any of the spellings that agents use.
+pub(super) fn parent_of(update: &Value) -> Option<String> {
+    let meta = update.get("_meta");
+    [meta.and_then(|meta| meta.get("claudeCode")), meta, Some(update)]
+        .into_iter()
+        .flatten()
+        .find_map(|place| PARENT_KEYS.iter().find_map(|key| text(place, key).filter(|id| !id.is_empty())))
+        .map(str::to_string)
+}
+
+/// The name that the agent calls the tool by: `_meta.claudeCode.toolName` (Claude Code's adapter), or the `name` of the call.
+pub(super) fn name_of(update: &Value) -> Option<String> {
+    let meta = update.get("_meta").and_then(|meta| meta.get("claudeCode"));
+    meta.and_then(|meta| text(meta, "toolName")).or_else(|| text(update, "name")).filter(|name| !name.is_empty()).map(str::to_string)
+}
+
+/// Whether a name is that of a tool that starts a child agent.
+fn is_child_tool(name: &str) -> bool {
+    CHILD_TOOLS.iter().any(|known| name.eq_ignore_ascii_case(known))
+}
+
+/// A line of text, cut to what a row can say.
+fn brief(words: &str, most: usize) -> Option<String> {
+    let line = words.lines().map(str::trim).find(|line| !line.is_empty())?;
+    Some(cut(line, most))
+}
+
+/// The tasks that an input hands out, where it is omp's batch (`tasks[]`, each with an `assignment`).
+fn batch(input: &Value) -> Option<&Vec<Value>> {
+    input.get("tasks").and_then(Value::as_array).filter(|tasks| !tasks.is_empty() && tasks.iter().all(|task| task.get("assignment").is_some()))
+}
+
+/// What kind of child agent a call starts, when it starts one: the `subagent_type` that Claude Code and OpenCode say, or the `agent` of
+/// omp, or nothing (an empty word) where the call is a child's but its kind is not said. `None` for any other call. It is a child when its
+/// tool is called `Task`, `Agent` or `task`, or its input is shaped like one: a `subagent_type`, or a batch of tasks with assignments.
+pub(super) fn agent_of(name: Option<&str>, title: &str, input: Option<&Value>) -> Option<String> {
+    let said = |key: &str| input.and_then(|input| text(input, key)).filter(|word| !word.trim().is_empty()).map(|word| cut(word.trim(), 40));
+    if let Some(kind) = said("subagent_type") {
+        return Some(kind);
+    }
+    if input.and_then(batch).is_some() {
+        return Some(said("agent").unwrap_or_else(|| "task".to_string()));
+    }
+    let named = name.is_some_and(is_child_tool) || (name.is_none() && is_child_tool(title.trim()));
+    // A tool of that name that was given a task to do (a `prompt`, a `description`) starts a child; one that was given nothing yet may be
+    // told of before its input is, and is one all the same by its name.
+    named.then(|| said("agent").unwrap_or_default())
+}
+
+/// What a call that starts a child was sent to do, in a line, when the input says: its `description`, or, for omp's batch, that of the
+/// first task and how many others there are.
+pub(super) fn about_of(input: Option<&Value>) -> Option<String> {
+    let input = input?;
+    if let Some(tasks) = batch(input) {
+        let first = tasks.iter().find_map(|task| text(task, "description").or_else(|| text(task, "assignment")).and_then(|words| brief(words, 120)))?;
+        return Some(if tasks.len() > 1 { format!("{first} (+{} more)", tasks.len() - 1) } else { first });
+    }
+    text(input, "description").or_else(|| text(input, "prompt")).and_then(|words| brief(words, 120))
+}
+
+/// Whether a title says nothing of its own: it is the name of the tool, which is what an agent calls a call that it has told nothing
+/// about yet.
+pub(super) fn is_generic(title: &str, name: Option<&str>) -> bool {
+    let title = title.trim();
+    title.is_empty() || title == "tool call" || is_child_tool(title) || name.is_some_and(|name| title.eq_ignore_ascii_case(name))
+}
+
+/// How many keys of an input are told, and how long a value is told.
+const MOST_KEYS: usize = 3;
+const MOST_VALUE: usize = 48;
+
+/// What a call was given, in a line, for a call of a tool that the row cannot say more of: the first keys of its input with their values,
+/// each value cut short (`query: is:open label:bug, repo: cursio/cursio, limit: 5`). Nothing for an input that is not an object, or is empty.
+pub(super) fn args_of(input: Option<&Value>) -> Option<String> {
+    let object = input?.as_object().filter(|object| !object.is_empty())?;
+    let told: Vec<String> = object
+        .iter()
+        .take(MOST_KEYS)
+        .map(|(key, value)| {
+            let said = match value {
+                Value::String(words) => brief(words, MOST_VALUE).unwrap_or_default(),
+                Value::Array(items) => format!("[{}]", items.len()),
+                Value::Object(fields) => format!("{{{}}}", fields.len()),
+                other => other.to_string(),
+            };
+            format!("{key}: {said}")
+        })
+        .collect();
+    let more = object.len().saturating_sub(MOST_KEYS);
+    Some(if more > 0 { format!("{}, +{more} more", told.join(", ")) } else { told.join(", ") })
+}
+
+/// Whether a call is of a tool of a server that the agent has (an MCP tool), by how agents word it: Claude Code's and omp's `mcp__server__tool`,
+/// Codex's `Tool: server/tool`.
+pub(super) fn is_mcp(title: &str, name: Option<&str>) -> bool {
+    let words = name.unwrap_or(title);
+    words.starts_with("mcp__") || title.starts_with("mcp__") || title.starts_with("Tool: ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_call_a_step_belongs_to_is_found_wherever_the_agent_says_it() {
+        let claude = json!({"sessionUpdate": "tool_call", "toolCallId": "c", "_meta": {"claudeCode": {"toolName": "Read", "parentToolUseId": "t1"}}});
+        assert_eq!(parent_of(&claude).as_deref(), Some("t1"));
+        assert_eq!(name_of(&claude).as_deref(), Some("Read"));
+        for update in [
+            json!({"_meta": {"parentToolUseId": "t2"}}),
+            json!({"_meta": {"claudeCode": {"parent_tool_use_id": "t2"}}}),
+            json!({"parentToolCallId": "t2"}),
+            json!({"_meta": {"parent_tool_call_id": "t2"}}),
+        ] {
+            assert_eq!(parent_of(&update).as_deref(), Some("t2"), "{update}");
+        }
+        // Nothing, an empty id and a number are no parent.
+        for update in [json!({}), json!({"_meta": {"claudeCode": {"parentToolUseId": ""}}}), json!({"_meta": {"parentToolUseId": 7}}), json!({"_meta": null})] {
+            assert_eq!(parent_of(&update), None, "{update}");
+        }
+        assert_eq!(name_of(&json!({"name": "read_file"})).as_deref(), Some("read_file"));
+        assert_eq!(name_of(&json!({"title": "x"})), None);
+    }
+
+    #[test]
+    fn a_call_that_starts_a_child_is_known_by_its_tool_or_its_input_and_says_what_kind() {
+        let claude = json!({"description": "Explore it", "prompt": "Look.", "subagent_type": "Explore"});
+        assert_eq!(agent_of(Some("Task"), "Explore it", Some(&claude)).as_deref(), Some("Explore"));
+        // The input alone is enough, and so is the name alone, before the input is told.
+        assert_eq!(agent_of(None, "x", Some(&claude)).as_deref(), Some("Explore"));
+        assert_eq!(agent_of(Some("Task"), "Task", Some(&json!({}))).as_deref(), Some(""));
+        assert_eq!(agent_of(Some("Agent"), "Agent", None).as_deref(), Some(""));
+        assert_eq!(agent_of(None, "task", None).as_deref(), Some(""));
+        // omp: a batch of tasks that have assignments, by the agent that runs them (or the plain one).
+        let omp = json!({"agent": "explore", "tasks": [{"id": "A", "description": "Find it", "assignment": "Target: x"}]});
+        assert_eq!(agent_of(None, "task", Some(&omp)).as_deref(), Some("explore"));
+        let plain = json!({"tasks": [{"id": "A", "assignment": "Do it"}, {"id": "B", "assignment": "Do that"}]});
+        assert_eq!(agent_of(None, "Fix both", Some(&plain)).as_deref(), Some("task"));
+        // Other calls are not children, whatever they are given: a todo list has tasks too, but no assignments.
+        assert_eq!(agent_of(Some("Bash"), "ls", Some(&json!({"command": "ls"}))), None);
+        assert_eq!(agent_of(Some("TodoWrite"), "Update todos", Some(&json!({"tasks": [{"content": "a"}]}))), None);
+        assert_eq!(agent_of(Some("Read"), "Task list.md", Some(&json!({"file_path": "x"}))), None);
+        assert_eq!(agent_of(None, "Run the task", None), None);
+        // A long kind is cut and a blank one is none.
+        assert_eq!(agent_of(Some("Task"), "t", Some(&json!({"subagent_type": "  "}))).as_deref(), Some(""));
+        assert!(agent_of(None, "t", Some(&json!({"subagent_type": "x".repeat(200)}))).is_some_and(|kind| kind.chars().count() <= 40));
+    }
+
+    #[test]
+    fn what_a_child_was_sent_to_do_is_one_line_and_a_batch_says_how_many_more() {
+        assert_eq!(about_of(Some(&json!({"description": "  Explore it\nmore", "prompt": "p"}))).as_deref(), Some("Explore it"));
+        assert_eq!(about_of(Some(&json!({"prompt": "\n\nLook at the rows\nand say"}))).as_deref(), Some("Look at the rows"));
+        let batch = json!({"tasks": [{"description": "Find it", "assignment": "a"}, {"assignment": "b"}, {"assignment": "c"}]});
+        assert_eq!(about_of(Some(&batch)).as_deref(), Some("Find it (+2 more)"));
+        assert_eq!(about_of(Some(&json!({"tasks": [{"assignment": "Only one"}]}))).as_deref(), Some("Only one"));
+        assert_eq!((about_of(None), about_of(Some(&json!({}))), about_of(Some(&json!("text")))), (None, None, None));
+    }
+
+    #[test]
+    fn a_title_that_is_the_name_of_the_tool_says_nothing() {
+        for title in ["", "  ", "tool call", "Task", "task", "Agent"] {
+            assert!(is_generic(title, None), "{title:?}");
+        }
+        assert!(is_generic("Bash", Some("bash")));
+        assert!(!is_generic("Explore the codebase", Some("Task")));
+        assert!(!is_generic("Bash", None));
+    }
+
+    #[test]
+    fn what_a_call_was_given_is_told_by_its_first_keys_each_cut_short() {
+        let input = json!({"query": "is:open label:bug", "repo": "cursio/cursio", "limit": 5, "sort": "updated", "page": 2});
+        assert_eq!(args_of(Some(&input)).as_deref(), Some("query: is:open label:bug, repo: cursio/cursio, limit: 5, +2 more"));
+        assert_eq!(args_of(Some(&json!({"ids": [1, 2, 3], "filter": {"a": 1}}))).as_deref(), Some("ids: [3], filter: {1}"));
+        let long = args_of(Some(&json!({"text": "w".repeat(500)}))).unwrap();
+        assert!(long.chars().count() < 70, "{long}");
+        assert_eq!((args_of(None), args_of(Some(&json!({}))), args_of(Some(&json!([1])))), (None, None, None));
+    }
+
+    fn call(id: &str, title: &str, kind: &str, status: &str, meta: Value, input: Value) -> Value {
+        json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": title, "kind": kind, "status": status, "_meta": meta, "rawInput": input})
+    }
+
+    fn update(id: &str, status: &str, meta: Value, input: Value) -> Value {
+        json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": status, "_meta": meta, "rawInput": input})
+    }
+
+    fn claude(tool: &str, parent: Option<&str>) -> Value {
+        match parent {
+            Some(parent) => json!({"claudeCode": {"toolName": tool, "parentToolUseId": parent}}),
+            None => json!({"claudeCode": {"toolName": tool}}),
+        }
+    }
+
+    /// What a window is told of the calls, as `(id, title, kind, parent, agent, args)`; `Info` is `+` and `Began` is `*`.
+    fn told(draws: Vec<Draw>) -> Vec<String> {
+        draws
+            .into_iter()
+            .filter_map(|draw| match draw {
+                Draw::Began { id, title, kind, parent, agent, args } => Some(format!("* {id} {title:?} {kind} {parent:?} {agent:?} {args:?}")),
+                Draw::Info { id, title, kind, parent, agent, args } => Some(format!("+ {id} {title:?} {kind} {parent:?} {agent:?} {args:?}")),
+                Draw::Ended { id, ok, .. } => Some(format!("- {id} {ok}")),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_transcript_tells_a_window_which_calls_start_a_child_and_which_are_steps_of_one() {
+        let mut transcript = Transcript::default();
+        // Claude Code: the call that starts the child is told at first with nothing of what it was given, and told of again with all of it.
+        let began = told(transcript.update(&call("t1", "Task", "think", "pending", claude("Task", None), json!({}))));
+        assert_eq!(began, [r#"* t1 "Task" subagent None None None"#]);
+        let given = json!({"description": "Explore the rows", "prompt": "Look.", "subagent_type": "Explore"});
+        let known = told(transcript.update(&update("t1", "in_progress", claude("Task", None), given)));
+        assert_eq!(known, [r#"+ t1 "Explore the rows" subagent None Some("Explore") None"#]);
+        // What it does is told with the call it is a step of, once; and a call that says nothing new is told of no more.
+        let step = told(transcript.update(&call("k1", "Read a.rs", "read", "pending", claude("Read", Some("t1")), json!({}))));
+        assert_eq!(step, [r#"* k1 "Read a.rs" read Some("t1") None None"#]);
+        assert!(told(transcript.update(&update("k1", "in_progress", claude("Read", Some("t1")), json!({"file_path": "a.rs"})))).is_empty());
+        // A later update that leaves out what it said before does not take it away.
+        assert!(told(transcript.update(&update("k1", "in_progress", Value::Null, Value::Null))).is_empty());
+        assert_eq!(told(transcript.update(&update("k1", "completed", Value::Null, Value::Null))), ["- k1 true"]);
+        assert_eq!(told(transcript.update(&update("t1", "completed", Value::Null, Value::Null))), ["- t1 true"]);
+        // A call that is nobody's step and starts nobody is told as it always was: once, and its title on its first mention is what it is.
+        let plain = told(transcript.update(&call("p1", "Run ls", "execute", "pending", claude("Bash", None), json!({"command": "ls"}))));
+        assert_eq!(plain, [r#"* p1 "Run ls" execute None None None"#]);
+        let more = json!({"sessionUpdate": "tool_call_update", "toolCallId": "p1", "title": "Run ls -la", "status": "in_progress"});
+        assert!(told(transcript.update(&more)).is_empty());
+    }
+
+    #[test]
+    fn a_transcript_knows_a_child_by_how_omp_and_opencode_start_one() {
+        let mut transcript = Transcript::default();
+        // omp says its batch of tasks in the input and names the call as it names any other: the title is what the intent was.
+        let batch = json!({"agent": "explore", "tasks": [{"id": "A", "description": "Find the rows", "assignment": "Target: rows"}, {"id": "B", "assignment": "Target: cards"}]});
+        let began = told(transcript.update(&call("o1", "task", "other", "pending", Value::Null, batch)));
+        assert_eq!(began, [r#"* o1 "Find the rows (+1 more)" subagent None Some("explore") None"#]);
+        // OpenCode: a call titled `task`, which says its input a little later.
+        let began = told(transcript.update(&call("c1", "task", "other", "pending", Value::Null, Value::Null)));
+        assert_eq!(began, [r#"* c1 "task" subagent None None None"#]);
+        let given = json!({"description": "Check the cards", "prompt": "Check.", "subagent_type": "general"});
+        let known = told(transcript.update(&update("c1", "in_progress", Value::Null, given)));
+        assert_eq!(known, [r#"+ c1 "Check the cards" subagent None Some("general") None"#]);
+        // A todo list is not a child, nor is a call that only has a task in its words.
+        let todo = told(transcript.update(&call("d1", "Update todos", "other", "pending", claude("TodoWrite", None), json!({"todos": [{"content": "a"}]}))));
+        assert_eq!(todo, [r#"* d1 "Update todos" other None None None"#]);
+        let read = told(transcript.update(&call("r1", "Read Task list.md", "read", "pending", Value::Null, json!({"file_path": "Task list.md"}))));
+        assert_eq!(read, [r#"* r1 "Read Task list.md" read None None None"#]);
+    }
+
+    #[test]
+    fn a_transcript_tells_what_a_tool_of_a_server_was_given_when_it_is_known() {
+        let mut transcript = Transcript::default();
+        let began = told(transcript.update(&call("m1", "mcp__github__search_issues", "other", "pending", claude("mcp__github__search_issues", None), json!({}))));
+        assert_eq!(began, [r#"* m1 "mcp__github__search_issues" other None None None"#]);
+        let given = json!({"query": "is:open label:bug", "repo": "cursio/cursio", "limit": 5});
+        let known = told(transcript.update(&update("m1", "in_progress", Value::Null, given)));
+        assert_eq!(known, [r#"+ m1 "mcp__github__search_issues" other None None Some("query: is:open label:bug, repo: cursio/cursio, limit: 5")"#]);
+        assert!(told(transcript.update(&update("m1", "in_progress", Value::Null, Value::Null))).is_empty());
+        // Codex says a tool of a server in its title, and says its arguments when it begins it.
+        let began = told(transcript.update(&call("m2", "Tool: github/get_issue", "other", "pending", Value::Null, json!({"number": 7}))));
+        assert_eq!(began, [r#"* m2 "Tool: github/get_issue" other None None Some("number: 7")"#]);
+    }
+
+    #[test]
+    fn a_tool_of_a_server_is_known_by_how_agents_word_it() {
+        assert!(is_mcp("mcp__github__search_issues", None));
+        assert!(is_mcp("Search issues", Some("mcp__github__search_issues")));
+        assert!(is_mcp("Tool: github/search_issues", None));
+        assert!(!is_mcp("Read src/main.rs", Some("Read")));
+        assert!(!is_mcp("mcp is a word", None));
+    }
+}
