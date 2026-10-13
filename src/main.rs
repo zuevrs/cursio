@@ -103,6 +103,8 @@ mod dictation;
 #[cfg(feature = "gui")]
 mod element;
 #[cfg(feature = "gui")]
+mod farwatch;
+#[cfg(feature = "gui")]
 mod field;
 #[cfg(feature = "gui")]
 mod files;
