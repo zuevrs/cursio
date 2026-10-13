@@ -90,6 +90,14 @@ impl Workspace {
         agents
     }
 
+    /// The panes of the tab in front, as the rail names them: where the person is looking, and so where the jump key does not go.
+    pub fn front_panes(&self) -> Vec<rail::Key> {
+        match self.tabs.get(self.active) {
+            Some(tab) => tab.root.leaves().into_iter().map(|id| (self.machine.clone(), id)).collect(),
+            None => Vec::new(),
+        }
+    }
+
     /// What a pane's screen says now, for the rail's card.
     pub fn pane_screen(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
         Some(self.panes.get(&id)?.terminal.read(cx).screen_text())
