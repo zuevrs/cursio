@@ -1019,7 +1019,7 @@ impl TerminalView {
                 .gap(px(6.0))
                 .cursor_pointer()
                 .text_size(px(12.5))
-                .when(primary, |button| button.bg(theme.accent).text_color(theme.on_fill))
+                .when(primary, |button| button.bg(theme.pick).text_color(theme.on_pick))
                 .when(!primary, |button| {
                     button.border_1().border_color(theme.card_border).text_color(theme.text).hover(|style| style.bg(theme.pill_hover))
                 })

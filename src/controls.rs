@@ -13,7 +13,7 @@
 //! one look for what cannot be used (`DISABLED`). All of them are made of the colours `Theme` has.
 //!
 //! Where motion is wanted (`widgets::moves`) the fill of what is pointed at fades in and out over `FADE_HOVER` (`lit`), and
-//! a sheet or a menu comes up in `FADE_SHEET` and rises `RISE_SHEET` points (`arrive`). Where it is not, the fill is the
+//! a sheet or a menu fades in over `FADE_SHEET` and moves `RISE_SHEET` points (none: it does not move, `arrive`). Where it is not, the fill is the
 //! plain hover style of the element, and nothing here asks for a frame of its own.
 
 use crate::theme::Theme;
@@ -71,9 +71,10 @@ pub const CAP: f32 = 18.0;
 
 /// How long the fill of what is pointed at takes to come and to go.
 pub const FADE_HOVER: Duration = Duration::from_millis(100);
-/// How long a sheet or a menu takes to come up, and how far below its place it starts.
+/// How long a sheet or a menu takes to come up, and how far below its place it starts: it only fades, it does not move
+/// (a sheet that slides is seen as it goes, a fade is not).
 pub const FADE_SHEET: Duration = Duration::from_millis(120);
-pub const RISE_SHEET: f32 = 6.0;
+pub const RISE_SHEET: f32 = 0.0;
 
 /// How clear what cannot be used is.
 pub const DISABLED: f32 = 0.45;
@@ -572,7 +573,7 @@ pub fn rising(done: f32) -> (f32, f32) {
     (way, (1.0 - way) * RISE_SHEET)
 }
 
-/// What comes up over the window (the palette, a menu) arrives: it fades in and rises a few points, in a moment. `id` tells it
+/// What comes up over the window (the palette, a menu) arrives: it fades in, in a moment, in its place. `id` tells it
 /// from the other things that arrive. Where motion is not wanted it is the card as it is.
 pub fn arrive(card: Div, id: &'static str) -> AnyElement {
     if !widgets::moves() {
@@ -732,8 +733,9 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_rises_six_points_as_it_comes_and_ends_in_its_place() {
-        assert_eq!(rising(0.0), (0.0, RISE_SHEET));
+    fn a_sheet_fades_in_without_moving_and_ends_in_its_place() {
+        assert_eq!(RISE_SHEET, 0.0);
+        assert_eq!(rising(0.0), (0.0, 0.0));
         assert_eq!(rising(1.0), (1.0, 0.0));
         let mut last = 0.0;
         for step in 0..=20 {

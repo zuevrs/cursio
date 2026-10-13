@@ -1941,7 +1941,7 @@ impl ListDelegate for Rows {
                 (
                     range,
                     HighlightStyle {
-                        color: Some(if chosen { theme.on_fill } else { theme.accent }),
+                        color: Some(if chosen { theme.on_pick } else { theme.accent }),
                         font_weight: Some(gpui_kit::FontWeight::BOLD),
                         ..Default::default()
                     },

@@ -519,15 +519,16 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.list_active_border = transparent_black();
     colors.list_even = transparent_black();
     colors.list_head = transparent_black();
-    // The one thing to do.
-    colors.primary = ours.accent;
-    colors.primary_hover = ours.accent.opacity(0.88);
-    colors.primary_active = ours.accent.opacity(0.74);
-    colors.primary_foreground = ours.on_fill;
-    colors.button_primary = ours.accent;
-    colors.button_primary_hover = ours.accent.opacity(0.88);
-    colors.button_primary_active = ours.accent.opacity(0.74);
-    colors.button_primary_foreground = ours.on_fill;
+    // The one thing to do: a deep fill with white on it, as a picked row has (the pale accent is for lines and words).
+    let (lift, sink) = (over(white().opacity(0.1), ours.pick), over(black().opacity(0.14), ours.pick));
+    colors.primary = ours.pick;
+    colors.primary_hover = lift;
+    colors.primary_active = sink;
+    colors.primary_foreground = ours.on_pick;
+    colors.button_primary = ours.pick;
+    colors.button_primary_hover = lift;
+    colors.button_primary_active = sink;
+    colors.button_primary_foreground = ours.on_pick;
     // Something else that can be done: a chip.
     colors.secondary = ours.chip;
     colors.secondary_hover = hover;
@@ -572,8 +573,8 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.sidebar_border = ours.card_border;
     colors.sidebar_accent = ours.row_selected;
     colors.sidebar_accent_foreground = ours.text;
-    colors.sidebar_primary = ours.accent;
-    colors.sidebar_primary_foreground = ours.on_fill;
+    colors.sidebar_primary = ours.pick;
+    colors.sidebar_primary_foreground = ours.on_pick;
     theme.radius = px(crate::widgets::RADIUS);
     theme.radius_lg = px(crate::widgets::CARD_RADIUS);
     theme.shadow = false;
