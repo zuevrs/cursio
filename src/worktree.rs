@@ -485,7 +485,22 @@ fn carry_one(top: &Path, new: &Path, relative: &Path) -> Result<(), String> {
     }
     let to = new.join(relative);
     if let Some(folder) = to.parent() {
-        fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+        // Each folder on the way is looked at before the next is made: a link among them (the project can have one in its
+        // files) that leaves the task would take the making of the folders out of it, and the check of the end comes too late.
+        let mut at = new.to_path_buf();
+        for part in relative.parent().into_iter().flat_map(Path::components) {
+            at.push(part);
+            match fs::symlink_metadata(&at) {
+                Ok(meta) if meta.is_dir() => {}
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    if !at.canonicalize().is_ok_and(|real| real.starts_with(new) && real.is_dir()) {
+                        return Err("its place in the task is a link that leaves it".to_string());
+                    }
+                }
+                Ok(_) => return Err("its place in the task is not a folder".to_string()),
+                Err(_) => fs::create_dir(&at).map_err(|error| error.to_string())?,
+            }
+        }
         // A folder of the new worktree that is a link must not take the file out of it.
         if !folder.canonicalize().is_ok_and(|folder| folder.starts_with(new)) {
             return Err("its place in the task is a link that leaves it".to_string());
@@ -1464,6 +1479,32 @@ mod tests {
         // Another is another, and what the link pointed at was not touched.
         assert_ne!(private_log_in(&dir, "t"), log);
         assert_eq!(fs::read_to_string(&precious).unwrap(), "keep");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_link_on_the_way_in_the_task_is_looked_at_before_a_folder_is_made_through_it() {
+        let dir = folder("carry-link");
+        let (top, new, outside) = (dir.join("top"), dir.join("new"), dir.join("outside"));
+        fs::create_dir_all(top.join("linked/sub")).unwrap();
+        fs::write(top.join("linked/sub/.env"), "A=1\n").unwrap();
+        fs::create_dir_all(top.join("inside/deep")).unwrap();
+        fs::write(top.join("inside/deep/.env"), "B=2\n").unwrap();
+        fs::create_dir_all(&new).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        // A link of the project's files that leaves the task, as git has checked it out in the new folder.
+        std::os::unix::fs::symlink(&outside, new.join("linked")).unwrap();
+        let carried = carry_env(&top, &new, &["linked/sub/.env".to_string()]);
+        assert!(carried.copied.is_empty(), "{carried:?}");
+        assert!(carried.skipped.len() == 1 && carried.skipped[0].1.contains("link that leaves"), "{carried:?}");
+        assert!(!outside.join("sub").exists(), "a folder was made outside the task");
+        assert!(fs::read_dir(&outside).unwrap().next().is_none(), "something was made outside the task");
+        // A link that stays in the task is followed, and a folder that is not there yet is made.
+        fs::create_dir_all(new.join("real")).unwrap();
+        std::os::unix::fs::symlink(new.join("real"), new.join("inside")).unwrap();
+        let carried = carry_env(&top, &new, &["inside/deep/.env".to_string()]);
+        assert_eq!(carried.copied, ["inside/deep/.env"], "{carried:?}");
+        assert_eq!(fs::read_to_string(new.join("real/deep/.env")).unwrap(), "B=2\n");
         let _ = fs::remove_dir_all(&dir);
     }
 
