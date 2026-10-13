@@ -74,6 +74,9 @@ impl AgentLog {
     }
 }
 
+/// The most numbered things of a page `names_of` keeps: a line of prose that begins with a large `[number]` is no element.
+const MOST_NAMES: usize = 4096;
+
 /// What the agent called a numbered thing of the page, from the lines of the last look: `[3] button "Sign in"` is `Sign in`.
 pub fn names_of(outline: &str) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
@@ -82,7 +85,7 @@ pub fn names_of(outline: &str) -> Vec<String> {
         let Some(rest) = line.strip_prefix('[') else { continue };
         let Some((number, rest)) = rest.split_once("] ") else { continue };
         let Ok(number) = number.parse::<usize>() else { continue };
-        if number == 0 {
+        if number == 0 || number > MOST_NAMES {
             continue;
         }
         let (role, after) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -90,7 +93,9 @@ pub fn names_of(outline: &str) -> Vec<String> {
         if names.len() < number {
             names.resize(number, String::new());
         }
-        names[number - 1] = if name.is_empty() { role.to_string() } else { name.to_string() };
+        if names[number - 1].is_empty() {
+            names[number - 1] = if name.is_empty() { role.to_string() } else { name.to_string() };
+        }
     }
     names
 }
@@ -745,11 +750,11 @@ mod tests {
 
     #[test]
     fn the_names_of_what_was_numbered_come_out_of_the_lines_of_the_look() {
-        let text = "page \"Shop\" https://example.com/\n  heading1 \"Welcome\"\n  [1] textbox \"Your name\" = \"Ada\"\n  [2] link \"Second page\" \u{2192} https://x/\n  [3] button\n  [5] checkbox \"I agree\" [unchecked]\n";
+        let text = "page \"Shop\" https://example.com/\n  heading1 \"Welcome\"\n  [1] textbox \"Your name\" = \"Ada\"\n  [2] link \"Second page\" \u{2192} https://x/\n  [3] button\n  [5] checkbox \"I agree\" [unchecked]\n  [1] First footnote in prose\n  [9999999999] huge number in prose\n";
         let names = names_of(text);
         assert_eq!(names, vec!["Your name", "Second page", "button", "", "I agree"]);
         assert!(names_of("").is_empty());
-        assert!(names_of("[x] a\n[0] b\n").is_empty());
+        assert!(names_of("[x] a\n[0] b\n[9999999999] c\n").is_empty());
     }
 
     #[test]
