@@ -1,0 +1,1172 @@
+//! Handing a piece of work from one agent to another, and forking a session.
+//!
+//! A hand-off is not a copy of a transcript: it is a brief that the next agent can start from. It says what the person
+//! asked (the first thing, and the last few), which files were touched, how far the plan had come, and what the agent
+//! last said, with where it all was. What nobody wrote down (the decisions) is not guessed. The brief is Markdown with a
+//! size that has a hard limit; what had to be left out to fit it says so at its foot. It is made from the items of a
+//! conversation (`chat::Item`) or, for a session that is over, from the file its agent kept (`read_file`), a line at a time:
+//! what is kept is small however long the session was.
+//!
+//! A fork is another thing: the same agent goes on from a session as a session of its own (`fork_route` says how each
+//! agent does it, and which cannot).
+//!
+//! Nothing here touches a window, so the session server that runs on a computer with no screen compiles it too.
+
+use crate::acp::{Step, StepStatus};
+use crate::chat::{Item, ToolState};
+use crate::sessions::Product;
+use serde_json::Value;
+use std::collections::{HashSet, VecDeque};
+use std::io::{BufRead, Read};
+use std::path::{Path, PathBuf};
+
+/// How long a brief may be unless it is told otherwise, in characters.
+pub const DEFAULT_LIMIT: usize = 6_000;
+/// How many of the briefs that were written are kept.
+pub const MOST_KEPT: usize = 50;
+/// How many of the person's last messages the brief has, after the first.
+const LAST_ASKS: usize = 5;
+/// The most that is kept of the last thing the agent said, in characters.
+const LAST_SAID: usize = 1_500;
+/// How many files are remembered, however many were touched.
+const MOST_TOUCHED: usize = 200;
+/// How many steps of a plan are remembered.
+const MOST_STEPS: usize = 60;
+/// How much of a message is kept at all, in characters: what is longer is cut where it is read.
+const MOST_KEPT_TEXT: usize = 4_000;
+/// A line of a session file that is longer than this is let go of: it is a picture or a dump, no words of anyone's.
+const MOST_LINE: usize = 4 << 20;
+/// How much of a session file is read, in bytes: a session of a day is far less, and a bound is a bound.
+const MOST_READ: u64 = 512 << 20;
+
+// ---- what a brief is made from -------------------------------------------------------------------------------------
+
+/// Who the session was with, and where: what the brief says before it says what happened.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// The agent, as it is called ("Claude Code").
+    pub product: String,
+    /// The session, by the id that the agent knows it by, when it is known.
+    pub session: Option<String>,
+    /// The folder it was in.
+    pub folder: String,
+    /// The branch the folder was on, when it is known.
+    pub branch: Option<String>,
+}
+
+/// A conversation as a brief is made from it: whom it was with, the things in it, and what git says changed in the folder
+/// (for a session whose edits are not among its items).
+pub struct View<'a> {
+    pub origin: Origin,
+    pub items: &'a [Item],
+    pub changed: &'a [String],
+}
+
+/// What a brief is made of, a piece at a time (see `Builder::finish`).
+#[derive(Default)]
+pub struct Builder {
+    asks: usize,
+    first: Option<String>,
+    tail: VecDeque<String>,
+    touched: Vec<String>,
+    seen: HashSet<String>,
+    plan: Vec<Step>,
+    last: Option<String>,
+    last_len: usize,
+}
+
+/// The things a brief says, in the order a reader wants them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Brief {
+    pub origin: Origin,
+    /// The first thing the person asked: what the work is for.
+    pub goal: String,
+    /// What the person asked: the first, and the last five, the oldest first.
+    pub asked: Vec<String>,
+    /// How many messages the person sent in all.
+    pub asks: usize,
+    /// The files that were changed, as the folder knows them, in the order they were first touched.
+    pub touched: Vec<String>,
+    /// How far the plan had come when it ended, step by step.
+    pub plan: Vec<Step>,
+    /// The first part of what the agent said last, and how long it was.
+    pub last: String,
+    pub last_len: usize,
+}
+
+/// A text as it is kept of what was said: control characters (an escape that moves a terminal, a stray byte) are not words, a
+/// line has no space at its end, and more than one empty line in a row is one. A text that is too long is cut where it is read.
+fn plain(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len().min(MOST_KEPT_TEXT * 4));
+    let mut blank = 0;
+    for line in text.replace("\r\n", "\n").split('\n') {
+        let line: String = line.chars().filter(|ch| !ch.is_control() || *ch == '\t').collect();
+        let line = line.trim_end();
+        if line.is_empty() {
+            blank += 1;
+            if blank > 1 {
+                continue;
+            }
+        } else {
+            blank = 0;
+        }
+        kept.push_str(line);
+        kept.push('\n');
+        if kept.len() > MOST_KEPT_TEXT * 4 {
+            break;
+        }
+    }
+    let kept = kept.trim().to_string();
+    cut(&kept, MOST_KEPT_TEXT).0
+}
+
+/// The first `most` characters of a text, with a mark where it was cut; whether it was.
+fn cut(text: &str, most: usize) -> (String, bool) {
+    if text.chars().count() <= most {
+        return (text.to_string(), false);
+    }
+    let head: String = text.chars().take(most.saturating_sub(1)).collect();
+    (format!("{}\u{2026}", head.trim_end()), true)
+}
+
+impl Builder {
+    pub fn new() -> Builder {
+        Builder::default()
+    }
+
+    /// The person said something.
+    pub fn asked(&mut self, text: &str) {
+        let text = crate::report::redact(&plain(text));
+        if text.is_empty() {
+            return;
+        }
+        self.asks += 1;
+        if self.first.is_none() {
+            self.first = Some(text);
+            return;
+        }
+        self.tail.push_back(text);
+        while self.tail.len() > LAST_ASKS {
+            self.tail.pop_front();
+        }
+    }
+
+    /// The agent said something: what it says last is what the brief carries.
+    pub fn said(&mut self, text: &str) {
+        let text = plain(text);
+        if text.is_empty() {
+            return;
+        }
+        self.last_len = text.chars().count();
+        self.last = Some(crate::report::redact(&cut(&text, LAST_SAID).0));
+    }
+
+    /// A file was changed.
+    pub fn edited(&mut self, path: &str) {
+        let path = plain(path);
+        if path.is_empty() || path.contains('\n') || self.touched.len() >= MOST_TOUCHED || !self.seen.insert(path.clone()) {
+            return;
+        }
+        self.touched.push(path);
+    }
+
+    /// The plan is this now (the last word on it is the one that counts).
+    pub fn planned(&mut self, steps: &[Step]) {
+        self.plan = steps
+            .iter()
+            .take(MOST_STEPS)
+            .map(|step| Step { what: crate::report::redact(&cut(&plain(&step.what), 160).0), status: step.status })
+            .collect();
+    }
+
+    /// One thing of a conversation.
+    pub fn push(&mut self, item: &Item) {
+        match item {
+            Item::User { text, queued: false, .. } => self.asked(text),
+            Item::Said(text) => self.said(text),
+            Item::Plan(steps) => self.planned(steps),
+            Item::Tool(tool) if !matches!(tool.state, ToolState::Failed | ToolState::Stopped) => {
+                if let Some(path) = path_of_edit(&tool.kind, &tool.title, &tool.details) {
+                    self.edited(&path);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The brief: where it was, and what was gathered.
+    pub fn finish(self, origin: Origin, changed: &[String]) -> Brief {
+        let mut builder = self;
+        for path in changed {
+            builder.edited(path);
+        }
+        let Builder { asks, first, tail, touched, plan, last, last_len, .. } = builder;
+        let goal = first.clone().unwrap_or_default();
+        let asked: Vec<String> = first.into_iter().chain(tail).collect();
+        let relative = |path: String| match path.strip_prefix(&format!("{}/", origin.folder.trim_end_matches('/'))) {
+            Some(inside) if !inside.is_empty() => inside.to_string(),
+            _ => path,
+        };
+        Brief {
+            origin: origin.clone(),
+            goal,
+            asked,
+            asks,
+            touched: touched.into_iter().map(relative).collect(),
+            plan,
+            last: last.unwrap_or_default(),
+            last_len,
+        }
+    }
+}
+
+/// The file a call of a tool changed, when it is one that changes a file: what the call said, else the last word of its title if that
+/// is a path (`Edit src/main.rs`).
+fn path_of_edit(kind: &str, title: &str, details: &[crate::acp::Detail]) -> Option<String> {
+    if !matches!(kind, "edit" | "write" | "delete" | "move") {
+        return None;
+    }
+    let told = details.iter().find_map(|detail| match detail {
+        crate::acp::Detail::File(path) => Some(path.clone()),
+        _ => None,
+    });
+    told.or_else(|| title.split_whitespace().last().filter(|word| word.contains('/') || word.contains('.')).map(str::to_string))
+}
+
+impl Brief {
+    /// The brief of a conversation.
+    pub fn from(view: &View) -> Brief {
+        let mut builder = Builder::new();
+        for item in view.items {
+            builder.push(item);
+        }
+        builder.finish(view.origin.clone(), view.changed)
+    }
+}
+
+// ---- the words of it -----------------------------------------------------------------------------------------------
+
+/// How much of each part a brief keeps. A brief that is too long for its limit is made again with the next of these, which keeps
+/// less, and what was left out is said at its foot.
+struct Level {
+    goal: usize,
+    ask: usize,
+    tail: usize,
+    last: usize,
+    files: usize,
+    steps: usize,
+}
+
+const LEVELS: [Level; 6] = [
+    Level { goal: 800, ask: 400, tail: 5, last: LAST_SAID, files: 30, steps: 20 },
+    Level { goal: 500, ask: 250, tail: 4, last: 900, files: 15, steps: 12 },
+    Level { goal: 300, ask: 160, tail: 3, last: 500, files: 8, steps: 8 },
+    Level { goal: 200, ask: 100, tail: 2, last: 250, files: 4, steps: 5 },
+    Level { goal: 120, ask: 70, tail: 1, last: 120, files: 2, steps: 3 },
+    Level { goal: 60, ask: 40, tail: 0, last: 60, files: 0, steps: 0 },
+];
+
+/// Every line of a text as a quotation: what the person or the agent wrote cannot then be taken for a heading of the brief.
+fn quote(text: &str) -> String {
+    text.lines().map(|line| if line.is_empty() { ">".to_string() } else { format!("> {line}") }).collect::<Vec<_>>().join("\n")
+}
+
+/// An item of a numbered list: the lines after the first are under the first.
+fn numbered(n: usize, text: &str) -> String {
+    let mut lines = text.lines();
+    let mut item = format!("{n}. {}", lines.next().unwrap_or_default());
+    for line in lines {
+        item.push_str("\n   ");
+        item.push_str(line);
+    }
+    item
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+}
+
+impl Brief {
+    /// The brief as Markdown, in at most `limit` characters. What does not fit is cut, the oldest and the least first, and the
+    /// foot of the brief says what.
+    pub fn to_markdown(&self, limit: usize) -> String {
+        for level in &LEVELS {
+            let text = self.render(level);
+            if text.chars().count() <= limit {
+                return text;
+            }
+        }
+        // Not even the least fits: the head of the least that there is, and the cut said.
+        let text = self.render(&LEVELS[LEVELS.len() - 1]);
+        let mark = format!("\n\n[cut: the rest of the brief did not fit in {limit} characters]");
+        let room = limit.saturating_sub(mark.chars().count());
+        let head: String = text.chars().take(room).collect();
+        let mut text = format!("{head}{mark}");
+        if text.chars().count() > limit {
+            text = text.chars().take(limit).collect();
+        }
+        text
+    }
+
+    fn render(&self, level: &Level) -> String {
+        let origin = &self.origin;
+        let mut left: Vec<String> = Vec::new();
+        let mut out = String::new();
+        out.push_str("# Handoff brief\n\n");
+        out.push_str(&format!(
+            "You are picking up work that was started in {}. This is a brief and not a transcript: look at the files yourself before you rely on it.\n\n",
+            origin.product
+        ));
+        out.push_str(&format!("- Folder: {}\n", origin.folder));
+        if let Some(branch) = &origin.branch {
+            out.push_str(&format!("- Branch: {branch}\n"));
+        }
+        match &origin.session {
+            Some(session) => out.push_str(&format!("- Came from: {}, session {session}\n", origin.product)),
+            None => out.push_str(&format!("- Came from: {}\n", origin.product)),
+        }
+
+        out.push_str("\n## Goal\n\n");
+        if self.goal.is_empty() {
+            out.push_str("Nothing was asked in the session.\n");
+        } else {
+            let (goal, was_cut) = cut(&self.goal, level.goal);
+            out.push_str(&quote(&goal));
+            out.push('\n');
+            if was_cut {
+                left.push("the first message was cut".to_string());
+            }
+        }
+
+        if self.asks > 1 {
+            out.push_str("\n## What was asked after that, in order\n\n");
+            let later: Vec<&String> = self.asked.iter().skip(1).collect();
+            let shown = later.len().min(level.tail);
+            let between = self.asks - 1 - shown;
+            if between > 0 {
+                out.push_str(&format!("({} in between left out)\n", count(between, "message", "messages")));
+                left.push(format!("{between} of the person's {} messages", self.asks));
+            }
+            let first_shown = later.len() - shown;
+            let mut cut_any = false;
+            for (at, ask) in later.iter().skip(first_shown).enumerate() {
+                let (words, was_cut) = cut(ask, level.ask);
+                cut_any |= was_cut;
+                out.push_str(&numbered(self.asks - shown + at + 1, &words));
+                out.push('\n');
+            }
+            if cut_any {
+                left.push("some messages were cut".to_string());
+            }
+        }
+
+        out.push_str("\n## Decisions\n\nNone recorded: nobody wrote them down, and they are not guessed here.\n");
+
+        out.push_str("\n## Files touched\n\n");
+        if self.touched.is_empty() {
+            out.push_str("None were seen.\n");
+        } else {
+            for path in self.touched.iter().take(level.files) {
+                out.push_str(&format!("- {}\n", cut(path, 120).0));
+            }
+            if self.touched.len() > level.files {
+                let more = self.touched.len() - level.files;
+                out.push_str(&format!("- and {} more\n", count(more, "file", "files")));
+                left.push(format!("{} not listed", count(more, "file", "files")));
+            }
+        }
+
+        out.push_str("\n## Plan\n\n");
+        if self.plan.is_empty() {
+            out.push_str("No plan was kept.\n");
+        } else {
+            for step in self.plan.iter().take(level.steps) {
+                let mark = match step.status {
+                    StepStatus::Done => "[x]",
+                    StepStatus::Doing => "[~]",
+                    StepStatus::Pending => "[ ]",
+                };
+                let note = if step.status == StepStatus::Doing { " (in progress)" } else { "" };
+                out.push_str(&format!("- {mark} {}{note}\n", step.what));
+            }
+            if self.plan.len() > level.steps {
+                let more = self.plan.len() - level.steps;
+                out.push_str(&format!("- and {} more\n", count(more, "step", "steps")));
+                left.push(format!("{} of the plan not listed", count(more, "step", "steps")));
+            }
+        }
+
+        out.push_str(&format!("\n## Where it stopped\n\nThe last thing {} said:\n\n", origin.product));
+        if self.last.is_empty() {
+            out.push_str("> (it said nothing)\n");
+        } else {
+            let (last, was_cut) = cut(&self.last, level.last);
+            out.push_str(&quote(&last));
+            out.push('\n');
+            if was_cut || self.last_len > self.last.chars().count() {
+                left.push(format!("the last message is cut ({} characters in all)", crate::chat::grouped(self.last_len as u64)));
+            }
+        }
+
+        if !left.is_empty() {
+            out.push_str("\n## Left out to fit\n\n");
+            for note in &left {
+                out.push_str(&format!("- {note}\n"));
+            }
+        }
+        out
+    }
+}
+
+// ---- the first thing the next agent is told ------------------------------------------------------------------------
+
+/// Where the next agent reads the brief.
+pub enum Where<'a> {
+    /// In a file, on the computer it runs on.
+    File(&'a Path),
+    /// In the words of the first message itself: for an agent that cannot read a file of this computer.
+    Inline(&'a str),
+}
+
+/// The first message of the agent that goes on with the work. A file is named in one line, which can be typed or sent anywhere;
+/// the inline form has the brief after a line of its own.
+pub fn first_prompt(from: &str, folder: &str, brief: Where) -> String {
+    let lead = format!("You are continuing work that was started in {from}, in {folder}.");
+    let care = "It is a brief and not a transcript, so look at the files yourself before you rely on it. Then carry on from where it stopped.";
+    match brief {
+        Where::File(path) => format!(
+            "{lead} Read the handoff brief at {} first: it says what was asked, which files were touched, the plan and where it stopped. {care}",
+            path.display()
+        ),
+        Where::Inline(text) => format!("{lead} The handoff brief follows: it says what was asked, which files were touched, the plan and where it stopped. {care}\n\n{text}"),
+    }
+}
+
+/// A word as a shell takes it: as it is when it is plain, else in single quotes.
+pub fn shell_word(word: &str) -> String {
+    let plain = |ch: char| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch);
+    if !word.is_empty() && word.chars().all(plain) { word.to_string() } else { format!("'{}'", word.replace('\'', "'\\''")) }
+}
+
+/// What is typed in a shell to start an agent in its own screen (`command`, as the list of agents has it) with a first message: the
+/// agent takes it as its first message when it starts, so nothing is typed into its screen before its prompt is there.
+pub fn terminal_with_prompt(product: Product, command: &str, prompt: &str) -> String {
+    let word = shell_word(prompt);
+    match product {
+        Product::Claude | Product::Codex | Product::Omp | Product::Pi | Product::Cursor => format!("{command} {word}"),
+        // OpenCode's screen takes the first message as a flag.
+        Product::OpenCode => format!("{command} --prompt {word}"),
+    }
+}
+
+/// The branch that the folder is on, read from the repository's HEAD file where it is (a worktree has a `.git` file that says where
+/// its own is), and none for a folder that is no repository or a HEAD that is on no branch. Git itself is not asked: this is read
+/// where a menu is opened.
+pub fn branch_of(folder: &Path) -> Option<String> {
+    let mut dir = Some(folder);
+    while let Some(at) = dir {
+        let dot = at.join(".git");
+        let git_dir = if dot.is_dir() {
+            Some(dot)
+        } else if dot.is_file() {
+            let said = std::fs::read_to_string(&dot).ok()?;
+            let target = said.lines().find_map(|line| line.strip_prefix("gitdir:"))?.trim();
+            Some(if Path::new(target).is_absolute() { PathBuf::from(target) } else { at.join(target) })
+        } else {
+            None
+        };
+        if let Some(git_dir) = git_dir {
+            let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+            return head.trim().strip_prefix("ref: refs/heads/").map(str::to_string).filter(|name| !name.is_empty());
+        }
+        dir = at.parent();
+    }
+    None
+}
+
+// ---- the file it is kept in ----------------------------------------------------------------------------------------
+
+/// A name made of letters and digits for a file: `Claude Code` is `claude-code`.
+fn slug(name: &str) -> String {
+    let words: Vec<String> = name
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    if words.is_empty() { "agent".to_string() } else { words.join("-") }
+}
+
+/// Writes a brief where only the user can read it, as `<time>-<from>-to-<to>.md` in `dir`, and keeps the newest `MOST_KEPT` of the
+/// briefs there. Where it is.
+pub fn save(dir: &Path, from: &str, to: &str, markdown: &str, now: u64) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let stem = format!("{}-{}-to-{}", crate::report::stamp(now), slug(from), slug(to));
+    let mut tries = 0;
+    let (path, mut file) = loop {
+        let name = if tries == 0 { format!("{stem}.md") } else { format!("{stem}-{}.md", tries + 1) };
+        let path = dir.join(name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+            Ok(file) => break (path, file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && tries < 99 => tries += 1,
+            Err(error) => return Err(error),
+        }
+    };
+    file.write_all(markdown.as_bytes())?;
+    prune(dir, MOST_KEPT);
+    Ok(path)
+}
+
+/// The oldest briefs in `dir` go until `keep` are left: their names begin with the time, so the names are the order.
+fn prune(dir: &Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut names: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "md") && path.is_file())
+        .collect();
+    names.sort();
+    let extra = names.len().saturating_sub(keep);
+    for path in names.into_iter().take(extra) {
+        std::fs::remove_file(path).ok();
+    }
+}
+
+// ---- reading the file of a session that is over ----------------------------------------------------------------------
+
+/// The text of the content of a message: it is a string, or a list of parts of which the ones that are words count.
+fn words_of(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter(|part| matches!(part.get("type").and_then(Value::as_str), Some("text" | "input_text" | "output_text")))
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Whether what a "user" line says is something a program added, and not the person: a wrapper in angle brackets, or the
+/// instructions of a folder that an agent puts in front of its first message.
+fn is_added(text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with('<') || text.starts_with("# AGENTS.md") || text.starts_with("Caveat: The messages below")
+}
+
+/// The steps of a todo list in the words of any of the agents.
+fn steps_in(list: &Value) -> Vec<Step> {
+    list.as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let what = ["content", "step", "title", "text"].iter().find_map(|key| item.get(*key).and_then(Value::as_str))?;
+                    let status = match item.get("status").and_then(Value::as_str) {
+                        Some("completed" | "done") => StepStatus::Done,
+                        Some("in_progress" | "doing") => StepStatus::Doing,
+                        _ => StepStatus::Pending,
+                    };
+                    Some(Step { what: what.to_string(), status })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The files that the lines of a patch name (`*** Update File: path`).
+fn patched_files(text: &str, into: &mut Builder) {
+    for line in text.lines() {
+        if let Some(path) = ["*** Add File: ", "*** Update File: ", "*** Delete File: "].iter().find_map(|head| line.strip_prefix(head)) {
+            into.edited(path.trim());
+        }
+    }
+}
+
+/// Every string in a piece of JSON, in the order they come (the ones that are far down are not looked for).
+fn strings_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::String(text) => out.push(text),
+        Value::Array(items) => items.iter().take(20).for_each(|item| strings_in(item, out)),
+        Value::Object(map) => map.values().take(20).for_each(|item| strings_in(item, out)),
+        _ => {}
+    }
+}
+
+/// A file to be read, if it is a regular one: a pipe that is named like a session file is none, and is not waited for (opening one that
+/// nobody writes to blocks for ever).
+fn open_regular(path: &Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+/// What one line of a session file adds to a brief.
+fn line_of(product: Product, line: &Value, into: &mut Builder) {
+    let kind = line.get("type").and_then(Value::as_str).unwrap_or_default();
+    match product {
+        Product::Claude => {
+            if line.get("isSidechain").and_then(Value::as_bool) == Some(true) || line.get("isMeta").and_then(Value::as_bool) == Some(true) {
+                return;
+            }
+            let message = line.get("message").unwrap_or(&Value::Null);
+            match kind {
+                "user" => {
+                    let said = words_of(message.get("content").unwrap_or(&Value::Null));
+                    if !said.trim().is_empty() && !is_added(&said) {
+                        into.asked(&said);
+                    }
+                }
+                "assistant" => {
+                    let parts = message.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
+                    for part in &parts {
+                        match part.get("type").and_then(Value::as_str) {
+                            Some("text") => into.said(part.get("text").and_then(Value::as_str).unwrap_or_default()),
+                            Some("tool_use") => {
+                                let input = part.get("input").unwrap_or(&Value::Null);
+                                match part.get("name").and_then(Value::as_str) {
+                                    Some("Edit" | "Write" | "MultiEdit" | "NotebookEdit") => {
+                                        if let Some(path) = ["file_path", "notebook_path", "path"].iter().find_map(|key| input.get(*key).and_then(Value::as_str)) {
+                                            into.edited(path);
+                                        }
+                                    }
+                                    Some("TodoWrite") => into.planned(&steps_in(input.get("todos").unwrap_or(&Value::Null))),
+                                    _ => {}
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Product::Codex => {
+            if kind != "response_item" {
+                return;
+            }
+            let payload = line.get("payload").unwrap_or(&Value::Null);
+            match payload.get("type").and_then(Value::as_str) {
+                Some("message") => {
+                    let said = words_of(payload.get("content").unwrap_or(&Value::Null));
+                    match payload.get("role").and_then(Value::as_str) {
+                        Some("user") if !said.trim().is_empty() && !is_added(&said) => into.asked(&said),
+                        Some("assistant") => into.said(&said),
+                        _ => {}
+                    }
+                }
+                Some("function_call" | "custom_tool_call") => {
+                    let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
+                    let given = payload.get("arguments").or_else(|| payload.get("input")).and_then(Value::as_str).unwrap_or_default();
+                    if name == "update_plan" {
+                        if let Ok(arguments) = serde_json::from_str::<Value>(given) {
+                            into.planned(&steps_in(arguments.get("plan").unwrap_or(&Value::Null)));
+                        }
+                    } else {
+                        // A patch is the text of the call itself (a custom tool, `apply_patch`), or a string inside its JSON
+                        // arguments (a shell call that runs it): its lines say which files it touches.
+                        patched_files(given, into);
+                        if let Ok(arguments) = serde_json::from_str::<Value>(given) {
+                            let mut texts = Vec::new();
+                            strings_in(&arguments, &mut texts);
+                            for text in texts.into_iter().take(20) {
+                                patched_files(text, into);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        // omp, and pi, which it is a fork of: one `message` line for each thing said, the calls of tools among the parts.
+        Product::Omp | Product::Pi | Product::Cursor | Product::OpenCode => {
+            if kind != "message" {
+                return;
+            }
+            let message = line.get("message").unwrap_or(&Value::Null);
+            match message.get("role").and_then(Value::as_str) {
+                Some("user") => {
+                    let said = words_of(message.get("content").unwrap_or(&Value::Null));
+                    if !said.trim().is_empty() && !is_added(&said) {
+                        into.asked(&said);
+                    }
+                }
+                Some("assistant") => {
+                    let parts = message.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
+                    for part in &parts {
+                        match part.get("type").and_then(Value::as_str) {
+                            Some("text") => into.said(part.get("text").and_then(Value::as_str).unwrap_or_default()),
+                            Some("toolCall") => {
+                                let name = part.get("name").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+                                let arguments = part.get("arguments").unwrap_or(&Value::Null);
+                                if matches!(name.as_str(), "edit" | "write" | "ast_edit")
+                                    && let Some(path) = ["path", "file_path", "file"].iter().find_map(|key| arguments.get(*key).and_then(Value::as_str))
+                                {
+                                    into.edited(path);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The brief of a session that its agent kept in a file, read a line at a time: a line that is not JSON, or is more than a few
+/// megabytes, is let go of, and so are bytes that are not UTF-8 (the words around them are kept). None where the file cannot be
+/// opened.
+pub fn read_file(product: Product, path: &Path, origin: Origin, changed: &[String]) -> Option<Brief> {
+    let file = open_regular(path)?;
+    let mut reader = std::io::BufReader::new(file.take(MOST_READ));
+    let mut builder = Builder::new();
+    let mut line: Vec<u8> = Vec::new();
+    loop {
+        line.clear();
+        // One byte over the bound: a line that is longer than it is let go of to its end.
+        let read = (&mut reader).take(MOST_LINE as u64 + 1).read_until(b'\n', &mut line).ok()?;
+        if read == 0 {
+            break;
+        }
+        if line.len() > MOST_LINE && line.last() != Some(&b'\n') {
+            loop {
+                let mut skipped = Vec::new();
+                let more = (&mut reader).take(1 << 20).read_until(b'\n', &mut skipped).ok()?;
+                if more == 0 || skipped.last() == Some(&b'\n') {
+                    break;
+                }
+            }
+            continue;
+        }
+        let text = String::from_utf8_lossy(&line);
+        if let Ok(value) = serde_json::from_str::<Value>(text.trim()) {
+            line_of(product, &value, &mut builder);
+        }
+    }
+    Some(builder.finish(origin, changed))
+}
+
+// ---- forking -------------------------------------------------------------------------------------------------------
+
+/// What an agent said it can do, as far as it matters for forking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    /// `sessionCapabilities.fork` was in what it answered to `initialize`.
+    pub fork: bool,
+}
+
+/// How an agent forks a session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// Over ACP, in a chat: `session/fork`, and the chat goes on in the session that it makes.
+    AcpFork,
+    /// The agent's own screen, with these words after its name (`claude --resume ID --fork-session`).
+    ResumeFlag(Vec<String>),
+    /// The agent's own screen, started by a command of its own (`codex fork ID`).
+    Subcommand(Vec<String>),
+}
+
+/// How `product` forks the session `id`, or none where it cannot.
+///
+/// `chat` is what a conversation that is going on knows: what the agent said it can do. The agent's own screen, and the row of a
+/// session that is over, ask nothing of it (`None`): they go by what each agent's own program offers.
+/// - Claude Code: `--resume ID --fork-session`, in its own screen. A chat of it (the adapter) forks only if it says it can.
+/// - Codex: `codex fork ID`, in its own screen; a chat of it only if it says it can.
+/// - omp: over ACP (`session/fork`, which it states), in a chat. Its own screen has no flag for it (it has `--resume` and `--continue`).
+/// - pi, Cursor Agent, OpenCode: nothing that is known of their own screens; a chat of them forks if it says it can, and the row of a
+///   session that is over has no Fork for them.
+pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Option<Route> {
+    // Only an id that the agent could have written is put in a command (see `Product::resume`).
+    product.resume(id)?;
+    match chat {
+        Some(said) => said.fork.then_some(Route::AcpFork),
+        None => match product {
+            Product::Claude => Some(Route::ResumeFlag(vec!["--resume".into(), id.into(), "--fork-session".into()])),
+            Product::Codex => Some(Route::Subcommand(vec!["fork".into(), id.into()])),
+            Product::Omp => Some(Route::AcpFork),
+            Product::Pi | Product::Cursor | Product::OpenCode => None,
+        },
+    }
+}
+
+impl Route {
+    /// What is typed in a shell to fork the session `id` of `product` by this route.
+    pub fn command(&self, product: Product, id: &str) -> Option<String> {
+        match self {
+            Route::AcpFork => {
+                // `chat` writes `--resume ID`: the same line, for a session that is made from another.
+                let chat = product.chat(Some(id))?;
+                Some(chat.replacen(&format!(" --resume {id}"), &format!(" --fork {id}"), 1))
+            }
+            Route::ResumeFlag(words) | Route::Subcommand(words) => Some(format!("{} {}", product.key(), words.iter().map(|word| shell_word(word)).collect::<Vec<_>>().join(" "))),
+        }
+    }
+
+    /// Whether it is a conversation that is made (a chat), and not the agent's own screen.
+    pub fn is_chat(&self) -> bool {
+        matches!(self, Route::AcpFork)
+    }
+}
+
+/// What a tab that is a fork is called.
+pub fn forked_name(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() { "Fork".to_string() } else { format!("{name} (fork)") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::Tool;
+    use crate::acp::Detail;
+
+    fn origin() -> Origin {
+        Origin { product: "Claude Code".into(), session: Some("abc-123".into()), folder: "/work/proj".into(), branch: Some("main".into()) }
+    }
+
+    fn user(text: &str) -> Item {
+        Item::User { text: text.into(), queued: false, files: Vec::new() }
+    }
+
+    fn edit(path: &str, state: ToolState) -> Item {
+        Item::Tool(Tool {
+            id: "1".into(),
+            title: format!("Edit {path}"),
+            kind: "edit".into(),
+            state,
+            details: vec![Detail::File(path.into()), Detail::Added("x".into())],
+            whole: Vec::new(),
+            parent: None,
+            agent: None,
+            args: None,
+        })
+    }
+
+    fn view<'a>(items: &'a [Item], changed: &'a [String]) -> View<'a> {
+        View { origin: origin(), items, changed }
+    }
+
+    #[test]
+    fn a_session_with_edits_and_a_plan_has_them_in_the_brief() {
+        let items = vec![
+            user("Make the parser keep going after an error"),
+            Item::Said("Looking at it".into()),
+            Item::Plan(vec![
+                Step { what: "Read the parser".into(), status: StepStatus::Done },
+                Step { what: "Change the loop".into(), status: StepStatus::Doing },
+                Step { what: "Add a test".into(), status: StepStatus::Pending },
+            ]),
+            edit("/work/proj/src/parser.rs", ToolState::Done),
+            edit("/work/proj/src/parser.rs", ToolState::Done),
+            edit("/work/proj/src/lexer.rs", ToolState::Done),
+            edit("/work/proj/src/never.rs", ToolState::Failed),
+            user("Also keep the line number"),
+            Item::Said("Done with the loop; the test is next.".into()),
+        ];
+        let brief = Brief::from(&view(&items, &[]));
+        assert_eq!(brief.goal, "Make the parser keep going after an error");
+        assert_eq!(brief.asked, ["Make the parser keep going after an error", "Also keep the line number"]);
+        assert_eq!(brief.touched, ["src/parser.rs", "src/lexer.rs"], "once each, inside the folder by their relative names, and not the one that failed");
+        assert_eq!(brief.plan.len(), 3);
+        assert_eq!(brief.last, "Done with the loop; the test is next.");
+        let text = brief.to_markdown(DEFAULT_LIMIT);
+        for wanted in [
+            "# Handoff brief",
+            "started in Claude Code",
+            "- Folder: /work/proj",
+            "- Branch: main",
+            "session abc-123",
+            "> Make the parser keep going after an error",
+            "2. Also keep the line number",
+            "## Decisions\n\nNone recorded",
+            "- src/parser.rs",
+            "- [x] Read the parser",
+            "- [~] Change the loop (in progress)",
+            "- [ ] Add a test",
+            "> Done with the loop; the test is next.",
+        ] {
+            assert!(text.contains(wanted), "{wanted:?} is not in\n{text}");
+        }
+        assert!(!text.contains("never.rs") && !text.contains("Left out"), "{text}");
+    }
+
+    #[test]
+    fn a_session_with_none_says_so_in_each_place_and_guesses_nothing() {
+        let brief = Brief::from(&view(&[], &[]));
+        let text = brief.to_markdown(DEFAULT_LIMIT);
+        for wanted in ["Nothing was asked in the session.", "None recorded", "None were seen.", "No plan was kept.", "(it said nothing)"] {
+            assert!(text.contains(wanted), "{wanted:?} is not in\n{text}");
+        }
+        // The folder's own changes stand in for edits that were not seen.
+        let changed = vec!["src/a.rs".to_string(), "README.md".to_string()];
+        let brief = Brief::from(&view(&[user("hi")], &changed));
+        assert_eq!(brief.touched, changed);
+        assert!(brief.to_markdown(DEFAULT_LIMIT).contains("- README.md"));
+        // What waits for its turn was not said yet.
+        let waits = [Item::User { text: "later".into(), queued: true, files: Vec::new() }];
+        assert_eq!(Brief::from(&view(&waits, &[])).asks, 0);
+    }
+
+    #[test]
+    fn ten_thousand_messages_are_the_first_and_the_last_five_and_the_brief_is_still_in_its_limit() {
+        let items: Vec<Item> = (1..=10_000).map(|n| user(&format!("message number {n}"))).collect();
+        let brief = Brief::from(&view(&items, &[]));
+        assert_eq!(brief.asks, 10_000);
+        assert_eq!(brief.asked.len(), 6);
+        assert_eq!(brief.asked[0], "message number 1");
+        assert_eq!(brief.asked[5], "message number 10000");
+        assert_eq!(brief.asked[1], "message number 9996");
+        let text = brief.to_markdown(DEFAULT_LIMIT);
+        assert!(text.chars().count() <= DEFAULT_LIMIT);
+        assert!(text.contains("(9994 messages in between left out)"), "what was left out in between is counted: {text}");
+        assert!(text.contains("9996. message number 9996"), "{text}");
+        assert!(text.contains("10000. message number 10000"), "the messages keep their own numbers: {text}");
+        assert!(text.contains("## Left out to fit") && text.contains("9994 of the person's 10000 messages"), "{text}");
+    }
+
+    #[test]
+    fn a_brief_is_cut_to_fit_its_limit_and_says_what_was_cut() {
+        let long = "word ".repeat(2_000);
+        let mut items = vec![user(&long)];
+        items.extend((0..50).map(|n| user(&format!("{long} {n}"))));
+        items.extend((0..120).map(|n| edit(&format!("/work/proj/src/file_{n}.rs"), ToolState::Done)));
+        items.push(Item::Plan((0..80).map(|n| Step { what: format!("step {n}"), status: StepStatus::Pending }).collect()));
+        items.push(Item::Said(long.clone()));
+        let brief = Brief::from(&view(&items, &[]));
+        for limit in [DEFAULT_LIMIT, 3_000, 1_500, 800, 400, 120, 20, 0] {
+            let text = brief.to_markdown(limit);
+            assert!(text.chars().count() <= limit, "{limit}: {} characters", text.chars().count());
+        }
+        let text = brief.to_markdown(DEFAULT_LIMIT);
+        assert!(text.contains("## Left out to fit"), "{text}");
+        assert!(text.contains("the first message was cut") || text.contains("the last message is cut"), "{text}");
+        assert!(text.contains("files not listed") || text.contains("120 files"), "{text}");
+        // A limit that is far too small is cut where it is, and says so.
+        let tiny = brief.to_markdown(300);
+        assert!(tiny.contains("[cut: the rest of the brief did not fit in 300 characters]"), "{tiny}");
+        // Nothing the person wrote can be a heading of the brief: it is a quotation.
+        let tricky = Brief::from(&view(&[user("## Decisions\nall of them are made\n# Handoff brief")], &[]));
+        let text = tricky.to_markdown(DEFAULT_LIMIT);
+        assert_eq!(text.matches("\n## Decisions").count(), 1, "{text}");
+        assert!(text.contains("> ## Decisions"), "{text}");
+    }
+
+    #[test]
+    fn junk_in_what_was_said_is_not_in_the_brief() {
+        let said = "fine \u{1b}[31mred\u{1b}[0m\u{0}\u{7} text\r\nsecond line   \n\n\n\n\nthird";
+        let brief = Brief::from(&view(&[user(said)], &[]));
+        assert_eq!(brief.goal, "fine [31mred[0m text\nsecond line\n\nthird");
+        assert!(!brief.to_markdown(DEFAULT_LIMIT).chars().any(|ch| ch.is_control() && ch != '\n'));
+    }
+
+    #[test]
+    fn what_looks_like_a_key_or_a_token_is_taken_out_before_it_is_kept() {
+        let items = [
+            user("use the key sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 for it, and password=hunter2hunter2"),
+            Item::Said("the header is Authorization: Bearer abcdefghijklmnop1234567890 and ghp_0123456789abcdefghijklmnopqrstuvwxyzAB".into()),
+        ];
+        let text = Brief::from(&view(&items, &[])).to_markdown(DEFAULT_LIMIT);
+        for secret in ["sk-ant-api03", "hunter2hunter2", "abcdefghijklmnop1234567890", "ghp_0123456789"] {
+            assert!(!text.contains(secret), "{secret} is in\n{text}");
+        }
+        assert!(text.contains("removed"), "{text}");
+    }
+
+    #[test]
+    fn the_first_message_is_a_line_with_the_path_or_the_brief_itself() {
+        let one = first_prompt("Claude Code", "/work/proj", Where::File(Path::new("/data/handoffs/20261013T120000Z-claude-code-to-codex.md")));
+        assert!(!one.contains('\n'), "one line: it can be typed and quoted");
+        assert!(one.contains("started in Claude Code, in /work/proj"));
+        assert!(one.contains("/data/handoffs/20261013T120000Z-claude-code-to-codex.md"));
+        let inline = first_prompt("omp", "/p", Where::Inline("# Handoff brief\n\nbody"));
+        assert!(inline.ends_with("\n\n# Handoff brief\n\nbody") && inline.contains("started in omp"));
+    }
+
+    #[test]
+    fn a_first_message_is_quoted_for_the_shell_and_given_to_the_agents_that_take_one() {
+        assert_eq!(shell_word("plain/word-1.md"), "plain/word-1.md");
+        assert_eq!(shell_word("it's here"), r"'it'\''s here'");
+        assert_eq!(shell_word(""), "''");
+        assert_eq!(terminal_with_prompt(Product::Claude, "claude", "go on, it's late"), r"claude 'go on, it'\''s late'");
+        assert_eq!(terminal_with_prompt(Product::Codex, "codex", "go"), "codex go");
+        assert_eq!(terminal_with_prompt(Product::OpenCode, "opencode", "go on"), "opencode --prompt 'go on'");
+        // The command is the one the list of agents has, whatever it is.
+        assert_eq!(terminal_with_prompt(Product::Omp, "sh /tmp/omp.sh --fast", "go"), "sh /tmp/omp.sh --fast go");
+    }
+
+    #[test]
+    fn the_branch_is_read_from_head_in_a_repository_a_worktree_and_not_in_a_folder_that_is_neither() {
+        let root = scratch("branch");
+        let repo = root.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir_all(repo.join("src/deep")).unwrap();
+        std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/feature/x\n").unwrap();
+        assert_eq!(branch_of(&repo.join("src/deep")).as_deref(), Some("feature/x"));
+        // A worktree: its `.git` is a file that says where its own folder is.
+        let tree = root.join("tree");
+        std::fs::create_dir_all(&tree).unwrap();
+        let own = repo.join(".git/worktrees/tree");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("HEAD"), "ref: refs/heads/par/task\n").unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
+        assert_eq!(branch_of(&tree).as_deref(), Some("par/task"));
+        // A HEAD on no branch has none, and neither has a folder that is in no repository.
+        std::fs::write(own.join("HEAD"), "0123456789abcdef0123456789abcdef01234567\n").unwrap();
+        assert_eq!(branch_of(&tree), None);
+        let lone = root.join("lone");
+        std::fs::create_dir_all(&lone).unwrap();
+        assert!(branch_of(&lone).is_none() || root.ancestors().any(|dir| dir.join(".git").exists()));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-handoff-{name}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_brief_is_written_privately_under_a_name_with_the_time_and_the_agents_and_the_oldest_of_fifty_go() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("save").join("handoffs");
+        let path = save(&dir, "Claude Code", "Codex", "# brief\n", 1_791_900_000).unwrap();
+        assert_eq!(path.file_name().unwrap().to_str().unwrap(), "20261013T140000Z-claude-code-to-codex.md");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# brief\n");
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        // The same second, the same two agents: another file, and nothing is written over.
+        let again = save(&dir, "Claude Code", "Codex", "# other\n", 1_791_900_000).unwrap();
+        assert_ne!(path, again);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# brief\n");
+        for n in 1..=60u64 {
+            save(&dir, "omp", "pi", "x", 1_791_900_000 + n * 60).unwrap();
+        }
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names.len(), MOST_KEPT);
+        assert!(names[0].starts_with("20261013T14") && names[0].contains("omp-to-pi"), "the old ones are the ones that went: {names:?}");
+        assert!(!names.iter().any(|name| name.contains("claude-code")));
+        std::fs::remove_dir_all(dir.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn the_file_of_a_claude_session_gives_what_was_asked_what_was_edited_the_plan_and_the_last_words() {
+        let dir = scratch("claude");
+        let file = dir.join("s.jsonl");
+        let lines = [
+            r#"{"type":"user","cwd":"/work/proj","message":{"role":"user","content":"Fix the build"}}"#,
+            r#"{"type":"user","isMeta":true,"message":{"role":"user","content":"added by the program"}}"#,
+            r#"{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"On it."},{"type":"tool_use","name":"Edit","input":{"file_path":"/work/proj/Cargo.toml"}}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"ok"}]}}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[{"content":"Fix it","status":"completed"},{"content":"Test it","status":"in_progress"}]}}]}}"#,
+            "this line is not json at all",
+            r#"{"type":"user","isSidechain":true,"message":{"role":"user","content":"a subagent's task"}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"And run the tests"}]}}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Build is green."}]}}"#,
+        ];
+        std::fs::write(&file, lines.join("\n")).unwrap();
+        let brief = read_file(Product::Claude, &file, origin(), &[]).unwrap();
+        assert_eq!(brief.asked, ["Fix the build", "And run the tests"]);
+        assert_eq!(brief.touched, ["Cargo.toml"]);
+        assert_eq!(brief.plan, [Step { what: "Fix it".into(), status: StepStatus::Done }, Step { what: "Test it".into(), status: StepStatus::Doing }]);
+        assert_eq!(brief.last, "Build is green.");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_files_of_codex_and_omp_are_read_the_same_way() {
+        let dir = scratch("others");
+        let codex = dir.join("c.jsonl");
+        let lines = [
+            r#"{"type":"session_meta","payload":{"id":"x","cwd":"/work/proj"}}"#,
+            r##"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for /work/proj"}]}}"##,
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>cwd</environment_context>"}]}}"#,
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Add a flag"}]}}"#,
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"Add a flag"}}"#,
+            r#"{"type":"response_item","payload":{"type":"function_call","name":"apply_patch","arguments":"{\"input\":\"*** Begin Patch\\n*** Update File: src/cli.rs\\n@@\\n*** Add File: src/flag.rs\\n*** End Patch\"}"}}"#,
+            r#"{"type":"response_item","payload":{"type":"function_call","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"Parse it\",\"status\":\"completed\"},{\"step\":\"Use it\",\"status\":\"pending\"}]}"}}"#,
+            r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Flag added."}]}}"#,
+        ];
+        std::fs::write(&codex, lines.join("\n")).unwrap();
+        let brief = read_file(Product::Codex, &codex, origin(), &[]).unwrap();
+        assert_eq!(brief.asked, ["Add a flag"], "what the program added is not the person, and a message told twice is told once");
+        assert_eq!(brief.touched, ["src/cli.rs", "src/flag.rs"]);
+        assert_eq!(brief.plan.len(), 2);
+        assert_eq!(brief.last, "Flag added.");
+
+        let omp = dir.join("o.jsonl");
+        let lines = [
+            r#"{"type":"title","v":1,"title":"x","pad":"      "}"#,
+            r#"{"type":"session","version":3,"id":"abc","cwd":"/work/proj"}"#,
+            r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"Rename the module"}]}}"#,
+            r#"{"type":"message","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"},{"type":"toolCall","name":"edit","arguments":{"path":"/work/proj/src/mod.rs"}},{"type":"text","text":"Renamed."}]}}"#,
+        ];
+        std::fs::write(&omp, lines.join("\n")).unwrap();
+        let brief = read_file(Product::Omp, &omp, origin(), &[]).unwrap();
+        assert_eq!((brief.asked.as_slice(), brief.touched.as_slice(), brief.last.as_str()), (&["Rename the module".to_string()][..], &["src/mod.rs".to_string()][..], "Renamed."));
+        assert!(read_file(Product::Omp, &dir.join("missing.jsonl"), origin(), &[]).is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_file_with_bytes_that_are_not_utf8_and_a_line_too_long_is_read_as_far_as_it_makes_sense() {
+        let dir = scratch("junk");
+        let file = dir.join("j.jsonl");
+        let mut bytes: Vec<u8> = Vec::new();
+        bytes.extend(b"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"caf\xc3\xa9 before the junk\"}}\n");
+        bytes.extend(b"\xff\xfe\x00\x01 not a line of anything \xc3\n");
+        bytes.extend(b"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"bad \xff byte inside\"}}\n");
+        // A line past the bound, with no newline for a while, and a line after it.
+        bytes.extend(b"{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"");
+        bytes.extend(std::iter::repeat_n(b'x', MOST_LINE + 10));
+        bytes.extend(b"\"}]}}\n");
+        bytes.extend(b"{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"the end\"}]}}\n");
+        std::fs::write(&file, bytes).unwrap();
+        let brief = read_file(Product::Claude, &file, origin(), &[]).unwrap();
+        assert_eq!(brief.asks, 2);
+        assert_eq!(brief.goal, "caf\u{e9} before the junk");
+        assert_eq!(brief.last, "the end");
+        assert!(!brief.to_markdown(DEFAULT_LIMIT).contains('\u{0}'));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn each_agent_forks_by_what_it_offers_and_one_that_cannot_has_no_route() {
+        let id = "5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44";
+        let says = Some(Capabilities { fork: true });
+        let silent = Some(Capabilities { fork: false });
+        // A chat forks over ACP when the agent said it can, and not otherwise, whatever the product.
+        for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Cursor, Product::OpenCode] {
+            assert_eq!(fork_route(product, says, id), Some(Route::AcpFork), "{product:?}");
+            assert_eq!(fork_route(product, silent, id), None, "{product:?}");
+        }
+        // The agent's own screen, and the row of a session that is over, by what each program offers.
+        assert_eq!(fork_route(Product::Claude, None, id), Some(Route::ResumeFlag(vec!["--resume".into(), id.into(), "--fork-session".into()])));
+        assert_eq!(fork_route(Product::Codex, None, id), Some(Route::Subcommand(vec!["fork".into(), id.into()])));
+        assert_eq!(fork_route(Product::Omp, None, id), Some(Route::AcpFork));
+        for product in [Product::Pi, Product::Cursor, Product::OpenCode] {
+            assert_eq!(fork_route(product, None, id), None, "{product:?} has no way that is known");
+        }
+        // An id that could not be one is no session to fork.
+        assert_eq!(fork_route(Product::Claude, None, "--dangerously-skip-permissions"), None);
+        assert_eq!(fork_route(Product::Claude, says, "a b"), None);
+    }
+
+    #[test]
+    fn what_is_typed_to_fork_names_the_agents_own_words_and_a_chat_forks_where_it_would_resume() {
+        let id = "5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44";
+        let command = |product: Product| fork_route(product, None, id).and_then(|route| route.command(product, id));
+        assert_eq!(command(Product::Claude).as_deref(), Some("claude --resume 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 --fork-session"));
+        assert_eq!(command(Product::Codex).as_deref(), Some("codex fork 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44"));
+        assert_eq!(command(Product::Omp).as_deref(), Some(r#""$CURSIO_BIN" acp --name "omp" --fork 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 -- omp acp"#));
+        assert_eq!(command(Product::Pi), None);
+        assert!(Route::AcpFork.is_chat() && !Route::Subcommand(Vec::new()).is_chat());
+        assert_eq!(forked_name("Fix the build"), "Fix the build (fork)");
+        assert_eq!(forked_name("  "), "Fork");
+    }
+}

@@ -39,6 +39,7 @@ mod far;
 mod firstrun;
 mod forward;
 mod gitops;
+mod handoff;
 mod highlight;
 mod history;
 mod hooks;
