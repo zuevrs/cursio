@@ -5,6 +5,7 @@ use super::*;
 use crate::chat::Event;
 use crate::session::Session;
 use crate::wire::PaneInfo;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions};
 
 /// A file that goes along with a message, in a folder of this run's own.
@@ -119,6 +120,41 @@ fn a_stop_a_pick_and_a_message_said_again_that_did_not_go_say_so_and_the_picks_a
             view.stop(cx);
         });
         assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_pencil_of_a_message_keeps_what_is_attached_to_the_draft_and_adds_the_files_of_the_message(cx: &mut TestAppContext) {
+    let old = a_file("old.txt");
+    let said = vec![Event::User { text: "an older question".into(), queued: false, files: vec![old.to_str().unwrap().into()] }];
+    let (handle, _terminal, view) = chat_window(cx, true, said);
+    let draft = a_file("draft.txt");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.attach(std::slice::from_ref(&draft), cx);
+            view.composer.update(cx, |input, cx| input.set_value("my draft", window, cx));
+            view.edit_message(0, window, cx);
+            assert_eq!(view.draft(cx), "an older question");
+            assert_eq!(view.attached(), [draft.to_str().unwrap(), old.to_str().unwrap()], "the files of the draft stay, those of the message come on top");
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn what_the_pencil_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) {
+    let said = vec![Event::User { text: "an older question".into(), queued: false, files: Vec::new() }];
+    let (handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("my draft", window, cx));
+            view.edit_message(0, window, cx);
+            assert_eq!(view.draft(cx), "an older question");
+        });
+        window.render_frame(cx);
+        window.press("cmd-z", cx);
+        assert_eq!(view.read(cx).draft(cx), "my draft", "the draft is in the history of the field");
     })
     .unwrap();
 }

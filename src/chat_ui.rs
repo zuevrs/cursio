@@ -830,10 +830,11 @@ impl ChatView {
     /// that the conversation is not rewritten.
     fn edit_message(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some((text, files)) = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix)) else { return };
-        self.files.clear();
+        // The draft is not thrown away: its files stay attached (those of the message come on top), and the words are put in the field in
+        // the way that keeps its history, so that Command-Z brings the draft back.
         self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
         self.composer.update(cx, |input, cx| {
-            input.set_value(text.clone(), window, cx);
+            input.replace_all(text.clone(), window, cx);
             input.set_cursor_position(end_of(&text), window, cx);
         });
         self.empty = text.trim().is_empty();
