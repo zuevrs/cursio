@@ -169,6 +169,8 @@ mod region;
 #[cfg(feature = "gui")]
 mod region_ui;
 #[cfg(feature = "gui")]
+mod runs_inbox;
+#[cfg(feature = "gui")]
 mod scale;
 #[cfg(feature = "gui")]
 mod search;

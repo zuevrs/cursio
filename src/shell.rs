@@ -35,6 +35,7 @@ use gpui_kit::{
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
+mod schedules;
 mod watching;
 use watching::{FarJob, Watching};
 
@@ -1780,6 +1781,18 @@ impl Shell {
         farwatch::in_order(agents, elsewhere, away)
     }
 
+    /// What the rail shows: the agents, and in among them the entry of each computer whose schedules have runs that the
+    /// person has not seen, each before the first that is less pressing than it. (The jump key goes to panes, and an
+    /// entry is no pane: it takes `rail_agents`.)
+    fn rail_entries(&self, cx: &App) -> Vec<rail::Agent> {
+        let mut agents = self.rail_agents(cx);
+        for entry in self.schedule_entries(cx) {
+            let at = agents.iter().position(|agent| agent.look.urgency() > entry.look.urgency()).unwrap_or(agents.len());
+            agents.insert(at, entry);
+        }
+        agents
+    }
+
     /// The workspace of a machine, once it is connected.
     fn workspace_of(&self, machine: &Option<String>) -> Option<Entity<Workspace>> {
         let ix = match machine {
@@ -1797,10 +1810,13 @@ impl Shell {
     fn rail_card_of(&self, agents: &[rail::Agent], cx: &App) -> Option<rail::Card> {
         let key = self.rail_card.as_ref()?;
         let agent = agents.iter().find(|agent| &agent.key == key)?.clone();
+        if key.1 == crate::runs_inbox::ENTRY {
+            return Some(self.schedule_card(agent, cx));
+        }
         // The screen of an agent of a computer that is not open is not here: what it asks was read over ssh.
         if self.is_far(key, cx) || agent.is_gone() {
             let menu = (agent.look == Look::Waiting).then(|| self.far_menu_of(key)).flatten();
-            return Some(rail::Card { agent, menu, tail: Vec::new(), pending: self.rail_pending.clone() });
+            return Some(rail::Card { agent, menu, tail: Vec::new(), pending: self.rail_pending.clone(), runs: Vec::new() });
         }
         let screen = self
             .workspace_of(&key.0)
@@ -1812,7 +1828,7 @@ impl Shell {
             .unwrap_or_default();
         let menu = (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten();
         let tail = rail::tail_of(&screen, rail::TAIL);
-        Some(rail::Card { agent, menu, tail, pending: self.rail_pending.clone() })
+        Some(rail::Card { agent, menu, tail, pending: self.rail_pending.clone(), runs: Vec::new() })
     }
 
     /// Puts the rail in order with how things are: who is there, what the
@@ -1820,7 +1836,7 @@ impl Shell {
     fn refresh_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
         let theme = self.local().read(cx).theme;
         self.rail.set_theme(theme, cx);
-        let agents = self.rail_agents(cx);
+        let agents = self.rail_entries(cx);
         self.wake_watching(window, cx);
         self.read_far_menu(&agents, window, cx);
         if self.rail_card.as_ref().is_some_and(|key| !agents.iter().any(|agent| &agent.key == key)) {
@@ -1997,7 +2013,7 @@ impl Shell {
         if !self.rail_inbox {
             return;
         }
-        let agents = self.rail_agents(cx);
+        let agents = self.rail_entries(cx);
         self.rail_card = rail::next_urgent(&agents, from);
     }
 
@@ -2133,10 +2149,15 @@ impl Shell {
             self.refresh_rail(window, cx);
             return;
         }
-        let agents = self.rail_agents(cx);
+        let agents = self.rail_entries(cx);
         let Some(first) = agents.first() else {
             return;
         };
+        self.open_card(first.key.clone(), window, cx);
+    }
+
+    /// The card of an entry, with the keyboard: what the inbox key and the palette's "Show Schedule Runs" bring.
+    fn open_card(&mut self, key: rail::Key, window: &mut Window, cx: &mut Context<Self>) {
         self.rail.undismiss();
         if self.rail.show == Show::Never {
             self.rail.show = match self.config.rail.show {
@@ -2144,7 +2165,7 @@ impl Shell {
                 configured => configured,
             };
         }
-        self.rail_card = Some(first.key.clone());
+        self.rail_card = Some(key);
         self.rail_inbox = true;
         self.rail.force(true);
         self.refresh_rail(window, cx);
@@ -2288,6 +2309,17 @@ impl Shell {
                 ));
                 out.push_str(&format!("footer: {}\n", held.words(held.key == card.agent.key)));
             }
+            for (ix, row) in card.runs.iter().enumerate() {
+                out.push_str(&format!(
+                    "run {}: {} | {} | {} | {} | seats {}\n",
+                    ix + 1,
+                    row.title,
+                    row.chip(),
+                    row.reason,
+                    row.when,
+                    row.seats.len()
+                ));
+            }
         } else {
             out.push_str("card: none\n");
         }
@@ -2357,6 +2389,8 @@ impl Shell {
             "continue" => card.map(RailEvent::Continue),
             "forget" => card.map(RailEvent::Forget),
             "retry" => card.map(RailEvent::Retry),
+            // A row of the schedules' card: `runopen N`, `runread N`, `runsread`.
+            "runopen" | "runread" | "runsread" => self.run_event_of(what, text, cx),
             // The pointer comes onto the rail, or goes off it.
             "hover" => Some(RailEvent::Hover(text.trim() != "off")),
             _ => None,
@@ -2381,6 +2415,11 @@ impl Shell {
         // The button going up where it was pressed is a click to the toolkit,
         // and not to the user, when the rail was taken along the edge.
         if self.dragged_just_now() && !matches!(event, RailEvent::Grab | RailEvent::Hover(_)) {
+            return;
+        }
+        // The card of the schedules' runs is its own: what its rows and keys ask is done in `shell/schedules.rs`.
+        if self.on_run_event(event, window, cx) {
+            self.refresh_rail(window, cx);
             return;
         }
         match event {
@@ -2476,7 +2515,7 @@ impl Shell {
             RailEvent::Answer(key, option) => self.answer_later(key, *option, window, cx),
             RailEvent::Undo => self.take_back(),
             RailEvent::Step(by) => {
-                let agents = self.rail_agents(cx);
+                let agents = self.rail_entries(cx);
                 if let Some(to) = rail::step(&agents, self.rail_card.as_ref(), *by) {
                     self.rail_card = Some(to);
                 }
@@ -2509,7 +2548,7 @@ impl Shell {
                 self.publish_extras(cx);
             }
             RailEvent::Dismiss => {
-                let urgent = rail::Tally::of(&self.rail_agents(cx)).urgent();
+                let urgent = rail::Tally::of(&self.rail_entries(cx)).urgent();
                 self.rail.dismiss(urgent);
                 self.rail_card = None;
             }
@@ -2518,6 +2557,8 @@ impl Shell {
                     workspace.update(cx, |workspace, cx| workspace.set_up_pane(key.1, cx));
                 }
             }
+            // The rows of the schedules' card were dealt with before this (`on_run_event`).
+            RailEvent::OpenRun(..) | RailEvent::ReadRun(..) | RailEvent::ReadAllRuns(_) => {}
             RailEvent::Hover(on) => {
                 // A test says where the pointer is: the looks at it go on from there.
                 self.rail_pointer.set(*on);

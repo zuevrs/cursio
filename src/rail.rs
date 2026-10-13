@@ -422,6 +422,9 @@ pub struct Card {
     /// An answer that was picked a moment ago and has not gone yet: it can
     /// still be taken back.
     pub pending: Option<Pending>,
+    /// The runs of the schedules that are news, for the entry that stands for them (`runs_inbox::ENTRY`): its card lists
+    /// them. Empty for an agent.
+    pub runs: Vec<crate::runs_inbox::Row>,
 }
 
 /// An answer picked on the card, held back for a moment so that the user
@@ -781,6 +784,9 @@ pub fn card_height(card: &Card) -> f64 {
 /// The same, told whether it has a line of limits to say (the first thing in its body).
 pub fn card_height_with(card: &Card, limits: bool) -> f64 {
     let agent = &card.agent;
+    if agent.key.1 == crate::runs_inbox::ENTRY {
+        return crate::runs_inbox::card_height(&card.runs);
+    }
     let mut blocks: Vec<f64> = Vec::new();
     if limits {
         blocks.push(LIMITS);
@@ -1129,7 +1135,7 @@ mod tests {
     fn a_card_with_helpers_is_taller_by_what_it_says_of_them() {
         let mut asked = agent(1, Look::Working);
         asked.task = Some("fix the build".to_string());
-        let bare = Card { agent: asked, menu: None, tail: Vec::new(), pending: None };
+        let bare = Card { agent: asked, menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
         let mut with = bare.clone();
         with.agent.subagents = vec![helper("Explore", false), helper("Plan", true)];
         let more = card_height(&with) - card_height(&bare);
@@ -1157,7 +1163,7 @@ mod tests {
 
     #[test]
     fn a_card_that_says_why_the_agent_is_silent_is_taller_by_that_note() {
-        let bare = Card { agent: agent(1, Look::Working), menu: None, tail: vec!["a line".to_string()], pending: None };
+        let bare = Card { agent: agent(1, Look::Working), menu: None, tail: vec!["a line".to_string()], pending: None, runs: Vec::new() };
         let mut with = bare.clone();
         with.agent.silence = Some(Silence::SetUp(crate::welcome::Agent::Claude));
         let more = card_height(&with) - card_height(&bare);
@@ -1613,7 +1619,7 @@ mod tests {
 
     #[test]
     fn what_the_card_has_to_say_makes_it_taller() {
-        let plain = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None };
+        let plain = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
         let mut busy = plain.clone();
         busy.agent.task = Some("fix the build".into());
         busy.agent.activity = Some("Ran cargo test".into());
@@ -1641,13 +1647,13 @@ mod tests {
 
     #[test]
     fn a_line_of_limits_is_a_block_of_the_body_and_the_card_is_taller_for_it() {
-        let mut asked = Card { agent: agent(1, Look::Working), menu: None, tail: Vec::new(), pending: None };
+        let mut asked = Card { agent: agent(1, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
         asked.agent.task = Some("fix the build".into());
         // Another block in the body: it is what the block is, and the gap that goes with it.
         let (bare, with) = (card_height_with(&asked, false), card_height_with(&asked, true));
         assert_eq!(with - bare, LIMITS + BLOCK);
         // Alone in the body, it is the block (and the few points over what is counted).
-        let idle = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None };
+        let idle = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
         assert!(card_height_with(&idle, true) >= card_height_with(&idle, false));
         // Nothing has been told in this test, so the card has no such line.
         assert_eq!(card_height(&asked), bare);
@@ -1730,7 +1736,7 @@ mod tests {
 
     #[test]
     fn a_longer_message_makes_the_card_taller() {
-        let mut short = Card { agent: agent(1, Look::Done), menu: None, tail: Vec::new(), pending: None };
+        let mut short = Card { agent: agent(1, Look::Done), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
         short.agent.message = Some("All green.".into());
         let mut long = short.clone();
         long.agent.message = Some("x".repeat(120));
@@ -1830,7 +1836,7 @@ mod tests {
         assert_eq!(entry.word(), "Unreachable");
         assert_eq!(agent(1, Look::Idle).word(), "Idle");
         // And its card has no field for a reply: it is as tall as a card of an agent that has no pane.
-        let card = |agent: Agent| Card { agent, menu: None, tail: Vec::new(), pending: None };
+        let card = |agent: Agent| Card { agent, menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
         assert_eq!(card_height(&card(entry)), card_height(&card(Agent { outside: Some(Outside { host: "ssh".into(), cwd: None, resume: None, quiet_secs: None }), ..agent(0, Look::Idle) })));
     }
 

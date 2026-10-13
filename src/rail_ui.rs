@@ -34,6 +34,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+mod runs;
+
 /// How round the card's corners are.
 const RADIUS: f64 = 22.0;
 
@@ -77,6 +79,12 @@ pub enum RailEvent {
     Forget(Key),
     /// The entry of a computer that cannot be reached: ask it again now.
     Retry(Key),
+    /// The entry of the schedules' runs: this run (by its number) is opened as a tab, and read.
+    OpenRun(Key, u64),
+    /// The same entry: this run is read, and goes off the card.
+    ReadRun(Key, u64),
+    /// The same entry: every run that can be read is ("Mark all read").
+    ReadAllRuns(Key),
 }
 
 /// What the rail's windows show.
@@ -749,7 +757,7 @@ impl CardView {
                 "e" if over => Some(RailEvent::Clear(key)),
                 // A reply that was written is sent by the key that sends it.
                 "enter" if !has_text => Some(RailEvent::Reveal(key)),
-                "r" => {
+                "r" if key.1 != crate::runs_inbox::ENTRY => {
                     cx.stop_propagation();
                     self.take_keyboard(true, window, cx);
                     return;
@@ -1006,6 +1014,10 @@ impl Render for CardView {
         let Some(card) = state.card.clone() else {
             return div().size_full().into_any_element();
         };
+        // The runs of the schedules are no agent: their card is a list.
+        if card.agent.key.1 == crate::runs_inbox::ENTRY {
+            return self.runs_card(&card, cx);
+        }
         let agent = card.agent.clone();
         let key = agent.key.clone();
         let tone = tone(agent.look, &theme);
@@ -2143,7 +2155,7 @@ mod tests {
     #[test]
     fn a_card_is_level_with_its_circle_in_the_pill_that_has_no_button_above_it() {
         let agents = [agent(1, Look::Working), agent(2, Look::Waiting)];
-        let asked = Card { agent: agents[1].clone(), menu: None, tail: Vec::new(), pending: None };
+        let asked = Card { agent: agents[1].clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
         let (pill, card) = looks(screen(), Side::Right, rail::MIDDLE, &agents, Some(&asked), false);
         let card = card.expect("the card of an agent that is in the pill");
         let centre = pill.frame.y + pill.frame.h - (PAD + PILL_PAD + DOT + DOT_GAP + DOT / 2.0);
