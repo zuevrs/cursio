@@ -3,6 +3,7 @@
 //! shows its conversation on; it knows nothing of what is said in it.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use unicode_width::UnicodeWidthChar;
 
@@ -10,9 +11,31 @@ use unicode_width::UnicodeWidthChar;
 /// to be able to put it back.
 static BEFORE: OnceLock<(i32, libc::termios)> = OnceLock::new();
 
-/// Puts the terminal back as it was, if it was changed. Safe to call from a
+/// Whether the terminal is known to be gone: the other side of it is closed, which is what a hang-up says and what the end of the
+/// keys says. Nothing is asked of a terminal after that, and there is nothing to put back on it. The kernel of macOS 26.5.1 went
+/// down four times (a pointer-authentication failure in its EndpointSecurity driver, always with `tcsetattr` as the call, made by the
+/// hang-up handler of `cursio acp`) when a pane's terminal was closed at the very time that the program on it put the terminal back.
+static GONE: AtomicBool = AtomicBool::new(false);
+
+/// What a binary that does not ask a terminal that is gone anything has in it, for the e2e runner to look for before it lets an older one
+/// start the programs of panes on a Mac whose kernel went down (the runner refuses a binary without it there).
+pub const TTY_SAFE: &str = "cursio-tty-safe-1";
+
+/// Says that the terminal is gone, so that it is not asked anything from now on. Safe to call from a signal handler.
+pub fn gone() {
+    GONE.store(true, Ordering::SeqCst);
+}
+
+fn is_gone() -> bool {
+    GONE.load(Ordering::SeqCst)
+}
+
+/// Puts the terminal back as it was, if it was changed and is still there. Safe to call from a
 /// signal handler.
 pub fn restore_now() {
+    if is_gone() {
+        return;
+    }
     if let Some((fd, saved)) = BEFORE.get() {
         // SAFETY: tcsetattr is async-signal-safe, and `saved` is not written
         // after it is set.
@@ -59,6 +82,9 @@ impl Raw {
 
 impl Drop for Raw {
     fn drop(&mut self) {
+        if is_gone() {
+            return;
+        }
         // SAFETY: as in `on`.
         unsafe {
             libc::tcsetattr(self.fd, libc::TCSANOW, &self.saved);
@@ -68,6 +94,9 @@ impl Drop for Raw {
 
 /// How wide the terminal is, in columns.
 pub fn columns(fd: i32) -> usize {
+    if is_gone() {
+        return 80;
+    }
     // SAFETY: an ioctl that fills in a struct of our own.
     unsafe {
         let mut size: libc::winsize = std::mem::zeroed();
@@ -738,6 +767,59 @@ mod tests {
 
     fn keys(bytes: &[u8]) -> Vec<Key> {
         Decoder::default().feed(bytes)
+    }
+
+    /// A pseudo-terminal of the test's own: its two descriptors, the master first.
+    fn pseudo_terminal() -> (i32, i32) {
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: openpty fills in two descriptors, which the test closes.
+        let made = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        assert_eq!(made, 0, "no pseudo-terminal to try with");
+        (master, slave)
+    }
+
+    fn is_canonical(fd: i32) -> bool {
+        // SAFETY: reads the settings of an open terminal into a value of our own.
+        unsafe {
+            let mut mode: libc::termios = std::mem::zeroed();
+            assert_eq!(libc::tcgetattr(fd, &mut mode), 0);
+            mode.c_lflag & libc::ICANON != 0
+        }
+    }
+
+    #[test]
+    fn a_terminal_is_put_back_unless_it_is_gone() {
+        // Both halves are in one test: what is gone stays gone for the whole process.
+        let (master, slave) = pseudo_terminal();
+        assert!(is_canonical(slave), "a new terminal takes a line at a time");
+        let raw = Raw::on(slave).expect("a pseudo-terminal is a terminal");
+        assert!(!is_canonical(slave), "the keys are raw");
+        restore_now();
+        assert!(is_canonical(slave), "the handler puts it back");
+        drop(raw);
+        assert!(is_canonical(slave), "and so does the guard");
+        // SAFETY: the descriptors are the test's own.
+        unsafe {
+            libc::close(slave);
+            libc::close(master);
+        }
+
+        // Once it is gone it is asked nothing: not by the handler of a hang-up, not by the guard, not for its size. The kernel of
+        // macOS 26.5.1 could not take a question to a terminal whose other side was being closed.
+        let (master, slave) = pseudo_terminal();
+        let raw = Raw::on(slave).expect("a pseudo-terminal is a terminal");
+        assert!(!is_canonical(slave));
+        gone();
+        restore_now();
+        assert!(!is_canonical(slave), "nothing is put back on a terminal that is gone");
+        drop(raw);
+        assert!(!is_canonical(slave), "the guard puts nothing back either");
+        assert_eq!(columns(slave), 80, "and its size is not asked for");
+        // SAFETY: the descriptors are the test's own.
+        unsafe {
+            libc::close(slave);
+            libc::close(master);
+        }
     }
 
     #[test]
