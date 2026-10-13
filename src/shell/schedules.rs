@@ -43,7 +43,7 @@ impl Shell {
             .find(|(machine, _)| machine == &agent.key.0)
             .map(|(machine, news)| runs_inbox::rows(machine.as_deref(), news, now))
             .unwrap_or_default();
-        rail::Card { agent, menu: None, tail: Vec::new(), pending: None, runs: rows }
+        rail::Card { agent, menu: None, tail: Vec::new(), pending: None, runs: rows, stack: rail::Stack::default() }
     }
 
     /// The runs of a computer that are news, as the card lists them.
