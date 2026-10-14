@@ -655,7 +655,8 @@ pub(super) fn parse_patch_diffs(patch: &str, default_path: Option<&str>) -> Vec<
         *in_hunk = false;
     };
 
-    for line in patch.lines() {
+    let mut lines = patch.lines().peekable();
+    while let Some(line) = lines.next() {
         if line.starts_with("*** Begin Patch") || line.starts_with("*** End Patch") || line.starts_with("diff --git ") || line.starts_with("index ") {
             if line.starts_with("diff --git ") || line.starts_with("*** End Patch") {
                 flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
@@ -670,7 +671,12 @@ pub(super) fn parse_patch_diffs(patch: &str, default_path: Option<&str>) -> Vec<
             in_hunk = true;
             continue;
         }
-        if let Some(rest) = line.strip_prefix("--- ") {
+        if (!in_hunk
+            || lines.peek().is_some_and(|next| {
+                next.strip_prefix("+++ ").is_some_and(|p| p == "/dev/null" || p.starts_with("b/") || p.starts_with("a/"))
+            }))
+            && let Some(rest) = line.strip_prefix("--- ")
+        {
             if !in_hunk || !old_lines.is_empty() || !new_lines.is_empty() {
                 flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
             }
@@ -681,7 +687,9 @@ pub(super) fn parse_patch_diffs(patch: &str, default_path: Option<&str>) -> Vec<
             }
             continue;
         }
-        if let Some(rest) = line.strip_prefix("+++ ") {
+        if !in_hunk
+            && let Some(rest) = line.strip_prefix("+++ ")
+        {
             let file = rest.split('\t').next().unwrap_or(rest).trim();
             if file != "/dev/null" {
                 let clean = file.strip_prefix("b/").or_else(|| file.strip_prefix("a/")).unwrap_or(file);
@@ -1759,5 +1767,22 @@ mod tests {
     fn line_range_of_saturates_on_large_offset_and_limit() {
         let input = json!({"offset": u64::MAX, "limit": 100});
         assert_eq!(line_range_of(&input), Some((u64::MAX, u64::MAX - 1)));
+    }
+
+    #[test]
+    fn parse_patch_diffs_preserves_double_dash_and_plus_comments_in_hunks() {
+        let patch = "\
+--- a/schema.sql
++++ b/schema.sql
+@@ -1,4 +1,4 @@
+ SELECT 1;
+--- old comment
++++ new comment
+ SELECT 2;";
+        let diffs = parse_patch_diffs(patch, None);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0]["path"], "schema.sql");
+        assert_eq!(diffs[0]["oldText"], "SELECT 1;\n-- old comment\nSELECT 2;");
+        assert_eq!(diffs[0]["newText"], "SELECT 1;\n++ new comment\nSELECT 2;");
     }
 }
