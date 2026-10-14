@@ -114,6 +114,55 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
     }
 }
 
+    /// Where an arrow takes the keyboard among the four columns of the agent Kanban board.
+    /// Up and down move within the current column and wrap; left and right jump to the nearest non-empty column in that
+    /// direction (wrapping around) at the same row index, clamped to that column's length.
+    pub(super) fn step_board(by_col: &[Vec<usize>; 4], at: usize, way: Way) -> usize {
+        let non_empty: Vec<usize> = (0..4).filter(|&c| !by_col[c].is_empty()).collect();
+        if non_empty.is_empty() {
+            return 0;
+        }
+        let (col, row) = (0..4)
+            .find_map(|c| by_col[c].iter().position(|&ix| ix == at).map(|r| (c, r)))
+            .unwrap_or((non_empty[0], 0));
+        match way {
+            Way::Up => {
+                let members = &by_col[col];
+                if members.is_empty() {
+                    return by_col[non_empty[0]][0];
+                }
+                members[(row + members.len() - 1) % members.len()]
+            }
+            Way::Down => {
+                let members = &by_col[col];
+                if members.is_empty() {
+                    return by_col[non_empty[0]][0];
+                }
+                members[(row + 1) % members.len()]
+            }
+            Way::Left => {
+                for step_idx in 1..=4 {
+                    let next_col = (col + 4 - step_idx) % 4;
+                    let members = &by_col[next_col];
+                    if !members.is_empty() {
+                        return members[row.min(members.len() - 1)];
+                    }
+                }
+                at
+            }
+            Way::Right => {
+                for step_idx in 1..=4 {
+                    let next_col = (col + step_idx) % 4;
+                    let members = &by_col[next_col];
+                    if !members.is_empty() {
+                        return members[row.min(members.len() - 1)];
+                    }
+                }
+                at
+            }
+        }
+    }
+
 /// The rows (first, and one past the last) that show in a room `room` high when the grid is scrolled `top` down, with
 /// rows of `row_h`: the ones that are even partly in view.
 pub(super) fn visible_rows(top: f32, room: f32, row_h: f32, rows: usize) -> (usize, usize) {
@@ -378,7 +427,11 @@ impl Workspace {
         if ix < overview.cursor {
             overview.cursor -= 1;
         }
-        overview.cursor = overview.cursor.min(count);
+        let max_cursor = match overview.mode {
+            ViewMode::Grid => count,
+            ViewMode::Board => count.saturating_sub(1),
+        };
+        overview.cursor = overview.cursor.min(max_cursor);
         overview.reveal(count + 1);
         let focus = overview.focus.clone();
         window.focus(&focus, cx);
@@ -387,7 +440,12 @@ impl Workspace {
 
     /// The keys of the overview: the arrows move, Return takes the card, Escape puts it away.
     pub(super) fn overview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(overview) = self.overview.as_mut().filter(|overview| overview.closing.is_none()) else {
+        let Some((mode, cursor)) = self
+            .overview
+            .as_ref()
+            .filter(|overview| overview.closing.is_none())
+            .map(|overview| (overview.mode, overview.cursor))
+        else {
             return;
         };
         let way = match event.keystroke.key.as_str() {
@@ -398,7 +456,10 @@ impl Workspace {
             }
             "enter" => {
                 cx.stop_propagation();
-                let at = overview.cursor;
+                let at = match mode {
+                    ViewMode::Grid => cursor,
+                    ViewMode::Board => cursor.min(self.tabs.len().saturating_sub(1)),
+                };
                 self.pick_card(at, window, cx);
                 return;
             }
@@ -409,9 +470,23 @@ impl Workspace {
             _ => return,
         };
         cx.stop_propagation();
-        let count = self.tabs.len() + 1;
-        overview.cursor = step(overview.cursor, count, overview.cols, way);
-        overview.reveal(count);
+        match mode {
+            ViewMode::Grid => {
+                let count = self.tabs.len() + 1;
+                if let Some(overview) = self.overview.as_mut() {
+                    overview.cursor = step(overview.cursor, count, overview.cols, way);
+                    overview.reveal(count);
+                }
+            }
+            ViewMode::Board => {
+                let agents = self.agents(cx);
+                let by_col = self.board_columns(&agents, cx);
+                let next = step_board(&by_col, cursor, way);
+                if let Some(overview) = self.overview.as_mut() {
+                    overview.cursor = next;
+                }
+            }
+        }
         cx.notify();
     }
 
@@ -447,9 +522,13 @@ impl Workspace {
         if is_moving(widgets::moves(), overview.opened.elapsed(), None) {
             window.request_animation_frame();
         }
-        overview.cursor = overview.cursor.min(self.tabs.len());
+        let max_cursor = match overview.mode {
+            ViewMode::Grid => self.tabs.len(),
+            ViewMode::Board => self.tabs.len().saturating_sub(1),
+        };
+        overview.cursor = overview.cursor.min(max_cursor);
         // The first frame, and a window that was made another size: the card the keys are on stays in view.
-        if moved {
+        if moved && overview.mode == ViewMode::Grid {
             overview.reveal(self.tabs.len() + 1);
         }
     }
@@ -483,6 +562,22 @@ impl Workspace {
         classify_tab(&looks, attention, dirty)
     }
 
+    /// Groups tab indices into the four Kanban board columns (`NeedsInput`, `Working`, `ReviewReady`, `IdleDone`).
+    fn board_columns(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> [Vec<usize>; 4] {
+        let mut by_col: [Vec<usize>; 4] = Default::default();
+        for ix in 0..self.tabs.len() {
+            let col = self.tab_column(ix, agents, cx);
+            let slot = match col {
+                Column::NeedsInput => 0,
+                Column::Working => 1,
+                Column::ReviewReady => 2,
+                Column::IdleDone => 3,
+            };
+            by_col[slot].push(ix);
+        }
+        by_col
+    }
+
     /// Renders the four-column Agent Kanban Board inside the overview scroll area.
     fn render_board(
         &self,
@@ -495,18 +590,12 @@ impl Workspace {
         let inner_w = (viewport.0 - 2.0 * PANEL_PAD).max(320.0);
         let col_w = ((inner_w - 3.0 * CARD_GAP) / 4.0).clamp(180.0, CARD_MAX);
         let card_w = (col_w - 16.0).max(160.0);
-        let mut by_col: [Vec<usize>; 4] = Default::default();
-        for ix in 0..self.tabs.len() {
-            let col = self.tab_column(ix, agents, cx);
-            let slot = match col {
-                Column::NeedsInput => 0,
-                Column::Working => 1,
-                Column::ReviewReady => 2,
-                Column::IdleDone => 3,
-            };
-            by_col[slot].push(ix);
-        }
-        overview.drawn.set(self.tabs.len());
+        let card_h = card_w * PICTURE_RATIO + TITLE_HEIGHT;
+        let row_h = card_h + 10.0;
+        let room = (viewport.1 - self.bar_height()).max(0.0);
+        let top = -f32::from(overview.scroll.offset().y) - (PANEL_PAD + 20.0 + 34.0);
+        let by_col = self.board_columns(agents, cx);
+        let mut drawn = 0usize;
         let cols: Vec<gpui_kit::AnyElement> = Column::ALL
             .into_iter()
             .enumerate()
@@ -518,10 +607,20 @@ impl Workspace {
                     Column::ReviewReady => theme.warn,
                     Column::IdleDone => theme.text_dim,
                 };
-                let cards: Vec<gpui_kit::AnyElement> = members
-                    .iter()
-                    .map(|&ix| self.overview_card(ix, card_w, overview, agents, cx))
-                    .collect();
+                let (first, last) = visible_rows(top, room, row_h, members.len());
+                drawn += last.saturating_sub(first);
+                let mut cards: Vec<gpui_kit::AnyElement> = Vec::new();
+                if first > 0 {
+                    cards.push(div().h(px(first as f32 * row_h - 10.0)).flex_none().into_any_element());
+                }
+                cards.extend(
+                    members[first..last]
+                        .iter()
+                        .map(|&ix| self.overview_card(ix, card_w, overview, agents, cx)),
+                );
+                if last < members.len() {
+                    cards.push(div().h(px((members.len() - last) as f32 * row_h - 10.0)).flex_none().into_any_element());
+                }
                 let column_box = div()
                     .id(col.probe_name())
                     .w(px(col_w))
@@ -572,6 +671,7 @@ impl Workspace {
                 probe::named(column_box, move || col.probe_name().to_string()).into_any_element()
             })
             .collect();
+        overview.drawn.set(drawn);
         div()
             .w_full()
             .flex()
@@ -687,8 +787,12 @@ impl Workspace {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
+                        let tabs_len = this.tabs.len();
                         if let Some(ov) = this.overview.as_mut() {
                             ov.mode = target;
+                            if target == ViewMode::Board {
+                                ov.cursor = ov.cursor.min(tabs_len.saturating_sub(1));
+                            }
                             let focus = ov.focus.clone();
                             window.focus(&focus, cx);
                             cx.notify();
@@ -1321,5 +1425,24 @@ mod tests {
         assert_eq!(classify_tab(&[rail::Look::Done], false, 0), Column::IdleDone);
         assert_eq!(classify_tab(&[rail::Look::Idle], false, 0), Column::IdleDone);
         assert_eq!(classify_tab(&[], false, 0), Column::IdleDone);
+    }
+
+    #[test]
+    fn step_board_navigates_within_and_across_kanban_columns_and_never_selects_new_tab() {
+        let by_col = [vec![2, 5], vec![1], Vec::new(), vec![0, 3, 4]];
+        // Up and down wrap within the column.
+        assert_eq!(step_board(&by_col, 2, Way::Down), 5);
+        assert_eq!(step_board(&by_col, 5, Way::Down), 2);
+        assert_eq!(step_board(&by_col, 0, Way::Up), 4);
+        assert_eq!(step_board(&by_col, 4, Way::Down), 0);
+        // Right jumps to the next non-empty column, clamping row index.
+        assert_eq!(step_board(&by_col, 5, Way::Right), 1);
+        assert_eq!(step_board(&by_col, 1, Way::Right), 0, "skips empty ReviewReady column");
+        assert_eq!(step_board(&by_col, 4, Way::Right), 5, "wraps from IdleDone row 2 to NeedsInput clamped row 1");
+        // Left jumps to the previous non-empty column.
+        assert_eq!(step_board(&by_col, 0, Way::Left), 1, "skips empty ReviewReady column going left");
+        assert_eq!(step_board(&by_col, 2, Way::Left), 0, "wraps left from NeedsInput row 0 to IdleDone row 0");
+        // Out-of-bounds cursor (e.g. tabs.len() from Grid '+' card) snaps into the first non-empty column.
+        assert_eq!(step_board(&by_col, 6, Way::Down), 5);
     }
 }
