@@ -920,7 +920,7 @@ impl RigConfig {
 
 /// What a rig or a seat is called in the name of a pane: one word, without
 /// the slash that separates the two.
-fn rig_word(name: &str) -> String {
+pub(crate) fn rig_word(name: &str) -> String {
     name.trim()
         .chars()
         .map(|c| if c.is_whitespace() || c == '/' || c.is_control() { '-' } else { c })
@@ -949,7 +949,7 @@ fn an_hour() -> u32 {
 }
 
 /// How long a schedule's name may be: it is the front of the name of every pane of its runs.
-const MOST_SCHEDULE_NAME: usize = 20;
+pub(crate) const MOST_SCHEDULE_NAME: usize = 20;
 
 /// A run that starts by itself, on a time or an event: a rig, or one program in a folder.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
