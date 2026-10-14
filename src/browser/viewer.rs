@@ -488,7 +488,11 @@ impl Host {
                 }
             };
             if aimed.as_ref().is_none_or(|(on, ..)| *on != session) || resized {
-                if let Some((old, ..)) = aimed.take() {
+                let old = aimed.take().map(|(old, ..)| old);
+                for (old_session, ack) in drain_session_acks(old.as_deref(), &mut gate) {
+                    self.let_go(&old_session, Some(ack));
+                }
+                if let Some(old) = old {
                     self.unaim(&old);
                 }
                 resized = false;
@@ -496,10 +500,6 @@ impl Host {
                     ended = Some(error);
                     break;
                 }
-                for shot in gate.take_given_up() {
-                    self.let_go(&session, shot.ack);
-                }
-                gate = Gate::new(FRAME_GAP);
                 aimed = Some((session.clone(), Instant::now(), true));
                 now_at.loading = false;
                 look_now = true;
@@ -649,6 +649,9 @@ impl Host {
             }
         }
         if let Some((session, ..)) = aimed {
+            for (old_session, ack) in drain_session_acks(Some(&session), &mut gate) {
+                self.let_go(&old_session, Some(ack));
+            }
             self.unaim(&session);
         }
         ended.unwrap_or_default()
@@ -659,6 +662,19 @@ impl Host {
 struct Shot {
     jpeg: Vec<u8>,
     ack: Option<i64>,
+}
+
+/// Empties `gate` when the view switches sessions or resizes, returning the `(session, ack)` pairs that must be returned to the
+/// session that sent those frames before the new screencast starts.
+fn drain_session_acks(old_session: Option<&str>, gate: &mut Gate<Shot>) -> Vec<(String, i64)> {
+    let shots = gate.reset();
+    match old_session {
+        Some(old) => shots
+            .into_iter()
+            .filter_map(|shot| shot.ack.map(|ack| (old.to_string(), ack)))
+            .collect(),
+        None => Vec::new(),
+    }
 }
 
 /// How many frames have gone.
@@ -1096,5 +1112,19 @@ mod tests {
         let _ = ours.shutdown(std::net::Shutdown::Both);
         drop(ours);
         served.join().expect("the view ended with the stream");
+    }
+
+    #[test]
+    fn screencast_frames_in_the_gate_are_acknowledged_to_the_old_session() {
+        let now = Instant::now();
+        let mut gate = Gate::new(FRAME_GAP);
+        // Frame 1 goes out immediately (in flight); frame 2 is held; frame 3 replaces frame 2 (so 2 is given up and 3 is held).
+        assert!(gate.offer(Shot { jpeg: vec![1], ack: Some(10) }, now).is_some());
+        assert!(gate.offer(Shot { jpeg: vec![2], ack: Some(20) }, now).is_none());
+        assert!(gate.offer(Shot { jpeg: vec![3], ack: Some(30) }, now).is_none());
+
+        let acks = drain_session_acks(Some("S-old"), &mut gate);
+        assert_eq!(acks, vec![("S-old".to_string(), 20), ("S-old".to_string(), 30)]);
+        assert!(gate.ack(now + FRAME_GAP).is_none(), "nothing from the old session remains held in the reset gate");
     }
 }
