@@ -159,6 +159,7 @@ impl Workspace {
             self.deliver(target, Send::Ask(prompt), window, cx);
             return;
         }
+        Self::copy_prompt_to_clipboard(&prompt, cx);
         if std::env::var_os("CURSIO_SCRIPT").is_none() {
             let merged = crate::catalogue::merged(&self.config);
             let dirs = agents::search_dirs();
@@ -166,12 +167,20 @@ impl Workspace {
             if crate::catalogue::default_of(&merged.entries, &self.config, &state_of).is_some() {
                 self.new_chat(window, cx);
                 if let Some(tab) = self.tabs.get(self.active) {
+                    if let Some(chat) = self.panes.get(&tab.focused).and_then(|p| p.chat.clone()) {
+                        chat.update(cx, |chat, cx| chat.add_text(&prompt, window, cx));
+                    }
                     self.say_for(tab.focused, "Error copied to clipboard for the new chat".to_string(), false, SETTLED, cx);
                 }
                 return;
             }
         }
         self.say_for(from_pane, "Error packaged for chat and copied to clipboard".to_string(), false, SETTLED, cx);
+    }
+
+    /// Copies a packaged prompt to the system clipboard before announcing that it was copied.
+    pub(super) fn copy_prompt_to_clipboard(prompt: &str, cx: &mut gpui_kit::App) {
+        cx.write_to_clipboard(ClipboardItem::new_string(prompt.to_string()));
     }
 
     /// Puts where a picture is on the line of an agent, for it to look at it:
@@ -262,3 +271,22 @@ impl Workspace {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn fix_in_chat_clipboard_fallback_writes_prompt_to_clipboard(cx: &mut TestAppContext) {
+        let prompt = "```text\nerror[E0425]: cannot find value `x`\n```";
+        cx.update(|cx| {
+            Workspace::copy_prompt_to_clipboard(prompt, cx);
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()),
+                Some(prompt.to_string())
+            );
+        });
+    }
+}
+
