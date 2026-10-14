@@ -604,23 +604,37 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
     out
 }
 
-fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> std::path::PathBuf {
+fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::PathBuf, String> {
+    if cwd.as_os_str().is_empty() {
+        return Err("No working directory for hunk path".to_string());
+    }
     let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
     let direct = std::path::Path::new(cleaned);
-    if direct.is_absolute() {
-        return direct.to_path_buf();
+    if direct.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err(format!("Refused path outside working directory: {raw}"));
     }
-    let joined = cwd.join(direct);
-    if joined.exists() {
-        return joined;
-    }
-    if let Some(stripped) = cleaned.strip_prefix("a/").or_else(|| cleaned.strip_prefix("b/")) {
-        let alt = cwd.join(stripped);
-        if alt.exists() {
-            return alt;
+    let candidate = if direct.is_absolute() {
+        direct.to_path_buf()
+    } else {
+        let joined = cwd.join(direct);
+        if !joined.exists()
+            && let Some(stripped) = cleaned.strip_prefix("a/").or_else(|| cleaned.strip_prefix("b/"))
+            && cwd.join(stripped).exists()
+        {
+            cwd.join(stripped)
+        } else {
+            joined
         }
+    };
+    if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("Refused symlink path: {raw}"));
     }
-    joined
+    let canon_cwd = cwd.canonicalize().map_err(|err| format!("Could not resolve working directory: {err}"))?;
+    let canon_target = candidate.canonicalize().map_err(|err| format!("Could not read {raw}: {err}"))?;
+    if !canon_target.starts_with(&canon_cwd) {
+        return Err(format!("Refused path outside working directory: {raw}"));
+    }
+    Ok(candidate)
 }
 
 /// Computes the updated file contents after applying (`reverse = false`) or reverting (`reverse = true`) `hunk` on `content`.
@@ -704,7 +718,7 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
         .as_deref()
         .or(fallback_path)
         .ok_or_else(|| "No file path associated with hunk".to_string())?;
-    let target = resolve_hunk_path(cwd, raw_path);
+    let target = resolve_hunk_path(cwd, raw_path)?;
     let content = std::fs::read_to_string(&target).map_err(|err| format!("Could not read {raw_path}: {err}"))?;
     let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
     std::fs::write(&target, updated).map_err(|err| format!("Could not write {raw_path}: {err}"))?;
@@ -726,7 +740,7 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
             .as_deref()
             .or(fallback.as_deref())
             .ok_or_else(|| "No file path associated with hunk".to_string())?;
-        let target = resolve_hunk_path(cwd, raw_path);
+        let target = resolve_hunk_path(cwd, raw_path)?;
         let current = if let Some((_, _, content)) = staged.iter().find(|(p, _, _)| *p == target) {
             content.clone()
         } else {
@@ -1076,6 +1090,17 @@ mod tests {
             std::fs::read_to_string(&file_path).unwrap(),
             "fn parse(s: &str) {\n    old_call(s);\n}\n\nfn helper() {\n}\n"
         );
+
+        let outside = std::env::temp_dir().join(format!("cursio-hunk-outside-{}", std::process::id()));
+        std::fs::write(&outside, "secret\n").unwrap();
+        let link = dir.join("link.txt");
+        let _ = std::os::unix::fs::symlink(&outside, &link);
+        for bad in ["../outside.txt", outside.to_str().unwrap(), "link.txt"] {
+            let hunk = ToolHunk { index: 0, path: Some(bad.into()), skipped_before: None, added: 1, removed: 1, lines: vec![Detail::Removed("pwned".into()), Detail::Added("secret".into())] };
+            assert!(revert_hunk(&dir, None, &hunk).is_err(), "must reject {bad}");
+        }
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "secret\n");
+        let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
