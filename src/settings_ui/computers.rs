@@ -989,6 +989,620 @@ impl SettingsView {
         }
         out
     }
+
+    pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let words = "computers machines ssh remote server host install connect add mac mini";
+        let mut items = Vec::new();
+        if !self.config.machines.is_empty() {
+            items.push(Item::Block { label: "Your computers", words, body: self.machine_list(window, cx).into_any_element() });
+        }
+        items.push(Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() });
+        items
+    }
+
+    /// How a computer of the list stands, in a word, and in what colour; and
+    /// the dot that says it before the word is read.
+    fn standing_of(&self, name: &str) -> (&'static str, Hsla, Option<Hsla>) {
+        let theme = self.theme;
+        match self.standing.get(name) {
+            None => ("Not asked yet", theme.text_dim, None),
+            Some(Standing::Trying) => ("Asking\u{2026}", theme.text_dim, None),
+            Some(Standing::Installing) => ("Putting Cursio there\u{2026}", theme.text_dim, None),
+            Some(Standing::Reached(_)) => ("Ready", theme.ok, Some(theme.ok)),
+            Some(Standing::Failed(why)) if remote::is_missing(why) => {
+                ("Cursio is not there yet", theme.warn, Some(theme.waiting))
+            }
+            Some(Standing::Failed(_)) => ("Cannot be reached", theme.danger, Some(theme.danger)),
+        }
+    }
+
+    /// The other computers, which Cursio reaches over ssh: the ones that are added.
+    fn machine_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let rows: Vec<Div> = self
+            .config
+            .machines
+            .iter()
+            .enumerate()
+            .map(|(ix, machine)| {
+                let name = machine.name.trim().to_string();
+                let standing = self.standing.get(&name);
+                let (word, color, dot) = self.standing_of(&name);
+                let missing = matches!(standing, Some(Standing::Failed(why)) if remote::is_missing(why));
+                let reached = matches!(standing, Some(Standing::Reached(_)));
+                let asking = self.asking(&name);
+                // What went wrong is told under the computer, unless the
+                // steps of reaching it, which say it, are on the page.
+                let told: Vec<String> = match standing {
+                    _ if self.connecting.as_deref() == Some(name.as_str()) => Vec::new(),
+                    Some(Standing::Failed(why)) => why.lines().map(str::to_string).collect(),
+                    Some(Standing::Reached(Some(put))) => vec![format!("Cursio was put at {put}, and answers there")],
+                    _ => Vec::new(),
+                };
+                let failed = matches!(standing, Some(Standing::Failed(_)));
+                // Whether the Cursio there is this build, once the computer has answered.
+                let build = self.builds.get(&name).filter(|_| reached);
+                let behind = build.is_some_and(remote::Build::is_behind);
+                let (try_name, install_name, forget_name, open_name) =
+                    (name.clone(), name.clone(), machine.name.clone(), machine.name.clone());
+                let (agents_name, update_name, watch_name) = (name.clone(), name.clone(), name.clone());
+                let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
+                div()
+                    .flex_none()
+                    .px(px(14.0))
+                    .py(px(10.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .min_h(px(32.0))
+                            .child(match dot {
+                                Some(color) => widgets::dot(color, 8.0),
+                                None => div().size(px(8.0)).flex_none().rounded_full().border_1().border_color(theme.text_faint),
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .text_size(px(13.5))
+                                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                            .text_color(theme.text)
+                                            .child(SharedString::from(name.clone())),
+                                    )
+                                    .child(
+                                        div()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .font_family(mono.clone())
+                                            .text_size(px(11.5))
+                                            .text_color(theme.text_dim)
+                                            .child(SharedString::from(machine.host.clone())),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(12.5))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(color)
+                                    .child(word),
+                            )
+                            // Watched: its agents are on the rail whether or not it is open, asked after every few seconds.
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Watch"))
+                                    .child(self.switch_for(
+                                        ("watch-machine", ix),
+                                        format!("watch-machine-{ix}"),
+                                        machine.watch,
+                                        move |on| Pick::WatchMachine(watch_name.clone(), on),
+                                        cx,
+                                    )),
+                            )
+                            .when(reached, |row| {
+                                row.child(named(
+                                    widgets::button(("open-machine", ix), "Open", Kind::Primary, theme).on_click(
+                                        cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                            cx.emit(SettingsEvent::OpenMachine(open_name.clone()))
+                                        }),
+                                    ),
+                                    move || format!("open-machine-{ix}"),
+                                ))
+                                .child(named(
+                                    widgets::button(
+                                        ("agents-machine", ix),
+                                        "Agents",
+                                        if agents_open { Kind::Primary } else { Kind::Secondary },
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        this.toggle_agents_there(&agents_name, cx)
+                                    })),
+                                    move || format!("agents-machine-{ix}"),
+                                ))
+                                .child(named(
+                                    widgets::button(
+                                        ("update-machine", ix),
+                                        "Update there",
+                                        if behind { Kind::Primary } else { Kind::Secondary },
+                                        theme,
+                                    )
+                                        .when(asking, |button| button.opacity(0.5))
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            this.update_machine(&update_name, false, cx)
+                                        })),
+                                    move || format!("update-machine-{ix}"),
+                                ))
+                            })
+                            .when(missing, |row| {
+                                row.child(named(
+                                    widgets::button(("install-machine", ix), "Install there", Kind::Primary, theme)
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            this.install_machine(&install_name, cx)
+                                        })),
+                                    move || format!("install-machine-{ix}"),
+                                ))
+                            })
+                            .child(named(
+                                widgets::button(
+                                    ("try-machine", ix),
+                                    if failed && !missing { "Try again" } else { "Check" },
+                                    Kind::Secondary,
+                                    theme,
+                                )
+                                .when(asking, |button| button.opacity(0.5))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
+                                move || format!("try-machine-{ix}"),
+                            ))
+                            .child(named(
+                                controls::icon_button(("forget-machine", ix), assets::CLOSE, theme).on_click(cx.listener(
+                                    move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx),
+                                )),
+                                move || format!("forget-machine-{ix}"),
+                            )),
+                    )
+                    .when(!told.is_empty(), |column| {
+                        column.child(
+                            div()
+                                .pl(px(18.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.0))
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(if failed && !missing { theme.danger } else { theme.text_dim })
+                                .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
+                        )
+                    })
+                    .when_some(build, |column, build| {
+                        column.child(
+                            div()
+                                .pl(px(18.0))
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(if behind { theme.warn } else { theme.text_dim })
+                                .child(SharedString::from(match build {
+                                    remote::Build::Same => format!("The Cursio there is this one (build {})", crate::BUILD),
+                                    remote::Build::Other(id) => format!(
+                                        "Another build of Cursio is there ({id}; this one is {}): Update there puts this one there",
+                                        crate::BUILD
+                                    ),
+                                    remote::Build::Older => {
+                                        "An older Cursio is there, which cannot say which build it is: Update there puts this one there".to_string()
+                                    }
+                                })),
+                        )
+                    })
+                    .child(self.computers_under(&name, ix, window, cx))
+                    .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
+            })
+            .collect();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.caption("Your computers"))
+            .child(self.list_card(rows))
+    }
+
+    /// A way to add a computer: what it is called, where ssh goes, and the names that the ssh config gives.
+    fn machine_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        // The computers that the person's ssh knows: the names its config gives, and under them, quieter, the ones that
+        // ssh has been to (known_hosts). One that Cursio has on its list already is marked, and is not offered again.
+        let used: Vec<(String, String)> = self.config.machines.iter().map(|one| (one.name.clone(), one.host.clone())).collect();
+        let typed = self.machine_name.read(cx).text().trim().to_string();
+        let chips = |found: crate::machines::Found, most: usize, cx: &mut Context<Self>| -> Vec<AnyElement> {
+            self.ssh_hosts
+                .iter()
+                .filter(|host| host.found == found)
+                .take(most)
+                .map(|host| {
+                    let alias = host.name.clone();
+                    if host.is_used(&used) {
+                        return named(
+                            controls::chip(SharedString::from(format!("ssh-used-{alias}")), SharedString::from(alias.clone()), theme)
+                                .icon(assets::CHECK)
+                                .selected(true)
+                                .opacity(0.7),
+                            move || format!("ssh-used-{alias}"),
+                        )
+                        .into_any_element();
+                    }
+                    let chosen = typed.eq_ignore_ascii_case(&alias);
+                    let pointed = alias.clone();
+                    let label = alias.clone();
+                    named(
+                        widgets::chip(SharedString::from(format!("ssh-host-{alias}")), SharedString::from(alias.clone()), chosen, theme)
+                            .when(found == crate::machines::Found::KnownHosts, |chip| chip.opacity(0.7))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.suggest_machine(&pointed, window, cx))),
+                        move || format!("ssh-host-{label}"),
+                    )
+                    .into_any_element()
+                })
+                .collect()
+        };
+        let suggestions = chips(crate::machines::Found::Config, 10, cx);
+        let seen_before = chips(crate::machines::Found::KnownHosts, 8, cx);
+        // Where the one that is named in the first field goes, when its config says.
+        let goes_to = self
+            .ssh_hosts
+            .iter()
+            .find(|host| host.name.eq_ignore_ascii_case(&typed))
+            .and_then(|host| host.detail())
+            .map(|detail| format!("ssh goes to {detail}"));
+
+        let name = self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(FORM_NAME));
+        let host = self.text_box("machine-host", &self.machine_host, false, window, cx).flex_1();
+        let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
+        let ready = !typed.is_empty() && !self.machine_host.read(cx).text().trim().is_empty();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(self.block_title(
+                "Add a computer",
+                "Cursio goes there over ssh, with your own keys, and asks for nothing. The terminals it \
+                 has there open as tabs next to the ones here.",
+            ))
+            .when(!suggestions.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child("From your ssh config"))
+                        .children(suggestions),
+                )
+            })
+            .when(!seen_before.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_faint).child("ssh has been to"))
+                        .children(seen_before),
+                )
+            })
+            .when_some(goes_to, |column, goes_to| {
+                column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
+            })
+            .child(div().flex().items_center().gap(px(8.0)).child(name).child(host).child(named(
+                widgets::button("add-machine", "Connect", Kind::Primary, theme)
+                    .when(!ready, |button| button.opacity(0.5))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
+                || "add-machine".to_string(),
+            )))
+            .child(self.note_under_field(self.machine_note.clone().map(SharedString::from)))
+            .when_some(steps, |column, steps| column.child(steps))
+    }
+
+    /// The agents on a computer, and how each stands with Cursio there, with a
+    /// button for what a click could do: Cursio there writes into the settings
+    /// of an agent only when it is pressed, and keeps the file as it was.
+    fn agents_block(&self, name: &str, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let said = self.there_said.get(name);
+        let busy = self.there_busy.as_ref().filter(|(machine, _)| machine == name).map(|(_, agent)| *agent);
+        let mut block = div()
+            .ml(px(18.0))
+            .mt(px(2.0))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .p(px(10.0))
+            .rounded(px(controls::RADIUS))
+            .bg(theme.chip)
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(format!(
+                        "So that the agents on {name} tell Cursio when they work, wait or are done. Set up writes into \
+                         the agent\u{2019}s own settings there, and only when you press it: the file as it was is kept beside it."
+                    ))),
+            );
+        match self.there.get(name) {
+            None | Some(There::Looking) => {
+                block = block.child(controls::state_block(controls::Phase::Loading, controls::Room::Panel, "Looking\u{2026}", &theme));
+            }
+            Some(There::Unsaid(why)) => {
+                let (again, mono) = (name.to_string(), SharedString::from(self.config.font.family.clone()));
+                block = block.child(
+                    controls::state_block(controls::Phase::Failed, controls::Room::Panel, "Could not ask the agents there", &theme)
+                        .hint("Check that Cursio answers on that computer.")
+                        .reason(why, mono)
+                        .retry(
+                            format!("there-try-again-{}", probe::slug(name, || "computer".to_string())),
+                            cx.listener(move |this, _: &ClickEvent, _, cx| this.look_there(&again, cx)),
+                        ),
+                );
+            }
+            Some(There::Seen(entries)) => {
+                let mut absent: Vec<&'static str> = Vec::new();
+                for (ix, entry) in entries.iter().enumerate() {
+                    if entry.standing == welcome::Standing::Absent {
+                        absent.push(entry.agent.title());
+                        continue;
+                    }
+                    block = block.child(self.agent_there_row(name, ix, entry, said, busy, cx));
+                }
+                if !absent.is_empty() {
+                    block = block.child(
+                        div()
+                            .pt(px(4.0))
+                            .text_size(px(11.5))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(format!("Not found on {name}: {}", absent.join(", ")))),
+                    );
+                }
+            }
+        }
+        block
+    }
+
+    /// One agent on a computer: what it is, how it stands there, and the button.
+    fn agent_there_row(
+        &self,
+        machine: &str,
+        ix: usize,
+        entry: &welcome::Entry,
+        said: Option<&(welcome::Agent, Vec<String>, bool)>,
+        busy: Option<welcome::Agent>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        use welcome::Standing as How;
+        let theme = self.theme;
+        let agent = entry.agent;
+        let (detail, color) = match &entry.standing {
+            How::Absent => (String::new(), theme.text_dim),
+            How::Open => ("Not set up".to_string(), theme.text_dim),
+            How::Some(have, all) => (format!("{have} of {all} hooks are in"), theme.warn),
+            How::Untrusted => ("The hooks are in, and Codex does not trust them yet".to_string(), theme.warn),
+            How::Old => ("An older Cursio\u{2019}s extension is there".to_string(), theme.warn),
+            How::Done => (format!("Set up in {}", entry.place), theme.ok),
+            How::Itself => ("Needs nothing: it says how it is by itself".to_string(), theme.ok),
+            How::Trouble(problem) => (problem.clone(), theme.danger),
+        };
+        let working = busy == Some(agent);
+        let (set_name, take_name) = (machine.to_string(), machine.to_string());
+        let word = probe::slug(agent.title(), String::new);
+        let button = if working {
+            Some(div().text_size(px(12.0)).text_color(theme.text_dim).child("Working\u{2026}").into_any_element())
+        } else if entry.standing.can_set_up() {
+            let slug = word.clone();
+            Some(
+                named(
+                    widgets::button(("there-setup", ix), "Set up", Kind::Primary, theme)
+                        .when(busy.is_some(), |button| button.opacity(0.5))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_there(&set_name, agent, false, cx))),
+                    move || format!("there-setup-{slug}"),
+                )
+                .into_any_element(),
+            )
+        } else if entry.standing == welcome::Standing::Done {
+            let slug = word.clone();
+            Some(
+                named(
+                    widgets::button(("there-takeout", ix), "Take out", Kind::Quiet, theme)
+                        .when(busy.is_some(), |button| button.opacity(0.5))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_there(&take_name, agent, true, cx))),
+                    move || format!("there-takeout-{slug}"),
+                )
+                .into_any_element(),
+            )
+        } else {
+            None
+        };
+        let lines = said.filter(|(said_of, ..)| *said_of == agent);
+        // Which program it is, by its logo, as in the welcome.
+        let face = match crate::mark::auto_logo(agent.title()) {
+            Some(path) => widgets::Face::Logo(path),
+            None => widgets::Face::Initials(crate::rail::monogram(agent.title())),
+        };
+        div()
+            .flex_none()
+            .py(px(4.0))
+            .flex()
+            .items_start()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .pt(px(1.0))
+                    .child(widgets::disc(22.0, crate::mark::auto_rgb(agent.title()), face, None, theme)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(agent.title()),
+                    )
+                    .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(detail)))
+                    .when_some(lines, |column, (_, lines, bad)| {
+                        column.children(lines.iter().map(|line| {
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(if *bad { theme.danger } else { theme.text_dim })
+                                .child(SharedString::from(line.clone()))
+                        }))
+                    }),
+            )
+            .when_some(button, |row, button| row.child(button))
+    }
+
+    /// How far the steps of reaching a computer have come, in words, and what
+    /// is said under them (and whether it is bad news).
+    pub(super) fn progress(&self, name: &str) -> Option<Steps> {
+        let machine = self.machine_named(name)?;
+        let steps = |marks: [Mark; 3], words: [&'static str; 3], note: Option<(String, bool)>| Steps { marks, words, note };
+        Some(match self.standing.get(name) {
+            None => steps([Mark::Todo; 3], ["Reach it over ssh", "Look for Cursio there", "Open it as a tab"], None),
+            Some(Standing::Trying) => steps(
+                [Mark::Now, Mark::Todo, Mark::Todo],
+                ["Reaching it over ssh", "Look for Cursio there", "Open it as a tab"],
+                None,
+            ),
+            Some(Standing::Installing) => steps(
+                [Mark::Done, Mark::Now, Mark::Todo],
+                ["Reached over ssh", "Putting Cursio there", "Open it as a tab"],
+                None,
+            ),
+            Some(Standing::Reached(put)) => steps(
+                [Mark::Done, Mark::Done, Mark::Now],
+                ["Reached over ssh", "Cursio answers there", "Open it as a tab"],
+                put.as_ref().map(|put| (format!("Cursio was put at {put}."), false)),
+            ),
+            Some(Standing::Failed(why)) if remote::is_missing(why) => steps(
+                [Mark::Done, Mark::Missing, Mark::Todo],
+                ["Reached over ssh", "Cursio is not there yet", "Open it as a tab"],
+                Some((
+                    format!(
+                        "Cursio can copy itself to {}, to ~/.local/bin/cursio, if that computer is of the same \
+                         kind as this one. Press Install there above.",
+                        machine.name.trim()
+                    ),
+                    false,
+                )),
+            ),
+            Some(Standing::Failed(why)) => steps(
+                [Mark::Failed, Mark::Todo, Mark::Todo],
+                ["Could not reach it over ssh", "Look for Cursio there", "Open it as a tab"],
+                Some((why.clone(), true)),
+            ),
+        })
+    }
+
+    /// The steps of reaching a computer that was just added, each one as far
+    /// as it has come: it answers over ssh, Cursio is there, and its tabs
+    /// can be opened.
+    fn steps(&self, name: &str) -> Option<Div> {
+        let theme = self.theme;
+        let Steps { marks, words, note } = self.progress(name)?;
+        let note = note.map(|(text, bad)| (text, if bad { theme.danger } else { theme.text_dim }));
+        let steps: Vec<AnyElement> = marks
+            .iter()
+            .zip(words)
+            .enumerate()
+            .flat_map(|(ix, (mark, word))| {
+                let badge = div()
+                    .size(px(20.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .text_size(px(11.0))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .map(|badge| match mark {
+                        Mark::Done => badge.bg(theme.ok).child(glyph(assets::CHECK, controls::ICON_SMALL, theme.on_fill)),
+                        Mark::Missing => badge.bg(theme.waiting).child(glyph(assets::ALERT, controls::ICON_SMALL, theme.on_fill)),
+                        Mark::Failed => badge.bg(theme.danger).child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.on_fill)),
+                        Mark::Now => {
+                            badge.border_2().border_color(theme.accent).text_color(theme.accent).child((ix + 1).to_string())
+                        }
+                        Mark::Todo => badge.bg(theme.chip).text_color(theme.text_faint).child((ix + 1).to_string()),
+                    });
+                let step = div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(badge)
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(match mark {
+                                Mark::Todo => theme.text_faint,
+                                Mark::Now => theme.text,
+                                Mark::Done => theme.text_dim,
+                                Mark::Missing => theme.warn,
+                                Mark::Failed => theme.danger,
+                            })
+                            .child(word),
+                    )
+                    .into_any_element();
+                let line = (ix < 2)
+                    .then(|| div().w(px(18.0)).h(px(1.0)).flex_none().bg(theme.card_border).into_any_element());
+                [Some(step), line].into_iter().flatten()
+            })
+            .collect();
+        Some(
+            div()
+                .flex_none()
+                .p(px(12.0))
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .rounded(px(controls::RADIUS))
+                .bg(theme.chip)
+                .child(div().flex().flex_wrap().items_center().gap(px(10.0)).children(steps))
+                .when_some(note, |column, (text, color)| {
+                    column.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(color)
+                            .children(text.lines().map(|line| div().child(SharedString::from(line.to_string())))
+                                .collect::<Vec<_>>()),
+                    )
+                }),
+        )
+    }
 }
 
 /// The name of the last part of a path.
