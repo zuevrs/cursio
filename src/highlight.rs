@@ -330,16 +330,22 @@ impl SpanCache {
         }
         self.clock += 1;
         entry.stamp = self.clock;
+        let spans = Arc::clone(&entry.spans);
         self.order.push_back((key, self.clock));
+        if self.order.len() > self.cap.saturating_mul(2) {
+            self.order.retain(|(k, s)| self.map.get(k).is_some_and(|e| e.stamp == *s));
+        }
         self.hits += 1;
-        Some(Arc::clone(&entry.spans))
+        Some(spans)
     }
 
     fn insert(&mut self, key: (Lang, u64, usize), line: &str, spans: Arc<[Span]>) {
         self.misses += 1;
         self.clock += 1;
         let stamp = self.clock;
-        if !self.map.contains_key(&key) {
+        if self.map.contains_key(&key) {
+            self.order.retain(|(k, _)| *k != key);
+        } else {
             while self.map.len() >= self.cap {
                 let Some((old_key, old_stamp)) = self.order.pop_front() else {
                     self.map.clear();
@@ -429,18 +435,17 @@ impl Highlighter {
         let key = can_cache.then(|| (self.lang, hash_line(line), line.len()));
         if let Some(key) = key
             && let Ok(mut cache) = SPAN_CACHE.lock()
-            && let Some(found) = cache.get(key, line)
         {
-            return found.to_vec();
+            if let Some(found) = cache.get(key, line) {
+                return found.to_vec();
+            }
+            let out = self.lex_line_uncached(line);
+            if matches!(self.state, State::Code) {
+                cache.insert(key, line, Arc::from(out.as_slice()));
+            }
+            return out;
         }
-        let out = self.lex_line_uncached(line);
-        if let Some(key) = key
-            && matches!(self.state, State::Code)
-            && let Ok(mut cache) = SPAN_CACHE.lock()
-        {
-            cache.insert(key, line, Arc::from(out.as_slice()));
-        }
-        out
+        self.lex_line_uncached(line)
     }
 
     fn lex_line_uncached(&mut self, line: &str) -> Vec<Span> {

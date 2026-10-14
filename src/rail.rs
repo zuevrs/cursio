@@ -416,34 +416,35 @@ pub fn last_reply(key: &Key) -> Option<String> {
 pub fn set_last_reply(key: &Key, text: Option<String>) {
     SLOTS.with(|slots| {
         let mut slots = slots.borrow_mut();
-        match text.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-            Some(clean) => {
-                slots.last_reply.insert(key.clone(), clean);
-            }
-            None => {
-                slots.last_reply.remove(key);
-            }
+        let snippet = text.as_deref().map(last_reply_snippet).unwrap_or_default();
+        if snippet.is_empty() {
+            slots.last_reply.remove(key);
+        } else {
+            slots.last_reply.insert(key.clone(), snippet.join("\n"));
         }
     });
 }
 
 /// Extracts up to 2 clean, non-empty lines from the end of an agent's latest reply or output tail.
 pub fn last_reply_snippet(text: &str) -> Vec<String> {
-    let lines: Vec<String> = text
+    let mut tail: Vec<String> = text
         .lines()
+        .rev()
         .map(str::trim)
         .filter(|line| !line.is_empty())
+        .take(2)
         .map(|line| {
-            if line.chars().count() > 96 {
-                let head: String = line.chars().take(95).collect();
-                format!("{head}\u{2026}")
-            } else {
-                line.to_string()
+            let mut chars = line.chars();
+            let head: String = chars.by_ref().take(95).collect();
+            match (chars.next(), chars.next()) {
+                (Some(_), Some(_)) => format!("{head}\u{2026}"),
+                (Some(last), None) => format!("{head}{last}"),
+                (None, _) => head,
             }
         })
         .collect();
-    let start = lines.len().saturating_sub(2);
-    lines[start..].to_vec()
+    tail.reverse();
+    tail
 }
 
 /// Clears all per-slot pin, mute, cost, and reply metadata on the current thread.
@@ -462,6 +463,55 @@ pub fn reset_slot(key: &Key) {
         slots.cost_usd.remove(key);
         slots.last_reply.remove(key);
     });
+}
+
+/// Retains only slot metadata for panes in `live` on `machine`, pruning closed panes.
+pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::HashSet<u32>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let keep = |key: &Key| key.0.as_deref() != machine || live.contains(&key.1);
+        slots.pinned.retain(keep);
+        slots.muted.retain(keep);
+        slots.cost_usd.retain(|key, _| keep(key));
+        slots.last_reply.retain(|key, _| keep(key));
+    });
+}
+
+#[cfg(test)]
+mod slot_prune_tests {
+    use super::*;
+
+    #[test]
+    fn retain_machine_slots_prunes_closed_panes_and_set_last_reply_bounds_stored_text() {
+        clear_slot_controls();
+        let live_key: Key = (None, 1);
+        let dead_key: Key = (None, 2);
+        let remote_key: Key = (Some("remote".to_string()), 2);
+
+        set_pinned(&live_key, true);
+        set_pinned(&dead_key, true);
+        set_muted(&dead_key, true);
+        set_cost_usd(&dead_key, Some(1.25));
+        let huge = format!("prelude\n{}\n{}", "a".repeat(200), "b".repeat(200));
+        set_last_reply(&live_key, Some(huge));
+        set_last_reply(&dead_key, Some("gone soon".to_string()));
+        set_last_reply(&remote_key, Some("still on remote".to_string()));
+
+        let stored = last_reply(&live_key).expect("stored reply");
+        assert!(stored.chars().count() <= 200, "stored reply must be bounded: {}", stored.len());
+
+        let live: std::collections::HashSet<u32> = [1u32].into_iter().collect();
+        retain_machine_slots(None, &live);
+
+        assert!(is_pinned(&live_key));
+        assert!(last_reply(&live_key).is_some());
+        assert!(!is_pinned(&dead_key));
+        assert!(!is_muted(&dead_key));
+        assert_eq!(cost_usd(&dead_key), None);
+        assert_eq!(last_reply(&dead_key), None);
+        assert_eq!(last_reply(&remote_key).as_deref(), Some("still on remote"));
+        clear_slot_controls();
+    }
 }
 
 /// Two letters to tell an agent by in a small circle: the initials of two

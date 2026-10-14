@@ -428,6 +428,9 @@ fn execute(args: &[String]) -> Result<Said, Told> {
         }
         "diff" => {
             let (staged, base) = (line.flag("--staged"), line.flag("--base"));
+            if staged && base {
+                return Err(Told::Usage("diff: ask for --staged or --base, not both".to_string()));
+            }
             let most = match line.value("--max")? {
                 Some(most) => most.parse().map_err(|_| Told::Usage(format!("diff: --max is a number of bytes, not {most}")))?,
                 None => usize::MAX,
@@ -738,6 +741,8 @@ mod tests {
         let (_, said) = json_in(&repo, &["diff", "f.txt"]);
         assert_eq!(said["diff"], "", "all of it is staged now");
         assert_eq!(git_in(&repo, &["diff"]).0, 0, "no file named is the whole project, and all of it is staged now");
+        let (code, said) = json_in(&repo, &["diff", "--staged", "--base"]);
+        assert_eq!((code, said["error"]["kind"].as_str()), (2, Some("usage")));
         // Where git has no name for the person, the error says what to run.
         place.identify(false);
         let (code, said) = json_in(&repo, &["author"]);

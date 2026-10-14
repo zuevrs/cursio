@@ -865,4 +865,16 @@ fn span_cache_hits_on_unchanged_lines_invalidates_on_edits_and_evicts_lru_entrie
     let sh1 = cached_spans(Lang::Shell, "cargo test --release");
     let sh2 = cached_spans(Lang::Shell, "cargo test --release");
     assert!(std::sync::Arc::ptr_eq(&sh1, &sh2));
+
+    // Overwriting an existing key on a hash collision cleans up the old order entry instead of accumulating duplicates.
+    let mut collision_cache = SpanCache::new(2);
+    let shared_key = (Lang::Rust, 999, 6);
+    collision_cache.insert(shared_key, "line_a", std::sync::Arc::from(plain(6)));
+    collision_cache.insert(shared_key, "line_b", std::sync::Arc::from(plain(6)));
+    assert_eq!(collision_cache.len(), 1);
+    assert_eq!(
+        collision_cache.order.iter().filter(|(k, _)| *k == shared_key).count(),
+        1,
+        "overwriting an existing key must not leave duplicate order entries"
+    );
 }
