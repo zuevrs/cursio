@@ -392,3 +392,190 @@ fn a_config_that_is_deep_or_long_is_refused_or_read_and_does_not_end_the_program
         assert!(took < mutate::LIMIT * 10, "{what}: {took:?}");
     }
 }
+
+// ---- inline terminal images (Kitty APC G... and iTerm2 OSC 1337) -----------------------------------------------------
+
+fn term_images_corpus() -> Vec<Vec<u8>> {
+    // 1x1 red PNG in base64.
+    let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    // Stored zlib stream for 1x1 RGB pixel [0xff, 0x00, 0x7f] -> `\x78\x01\x01\x03\x00\xfc\xff\xff\x00\x7f\x01\x80\x01\x80` -> `eAEBAwD8//8AfwGAAYA=`
+    let zlib_rgb_b64 = "eAEBAwD8//8AfwGAAYA=";
+    vec![
+        format!("\x1b_Ga=T,f=100,i=1,c=4,r=2;{png_b64}\x1b\\").into_bytes(),
+        format!("\x1b_Ga=t,f=100,i=2,m=1;{}\x1b\\\x1b_Gm=0;{}\x1b\\", &png_b64[..32], &png_b64[32..]).into_bytes(),
+        b"\x1b_Ga=T,f=24,s=1,v=1,i=3;/wB/\x1b\\".to_vec(),
+        b"\x1b_Ga=T,f=32,s=1,v=1,i=4;/wB/AA==\x1b\\".to_vec(),
+        format!("\x1b_Ga=T,f=24,s=1,v=1,o=z,i=5;{zlib_rgb_b64}\x1b\\").into_bytes(),
+        b"\x1b_Ga=p,i=1,p=9,c=8,r=4\x1b\\".to_vec(),
+        b"\x1b_Ga=d,d=i,i=1\x1b\\".to_vec(),
+        b"\x1b_Ga=d,d=p,i=1,p=9\x1b\\".to_vec(),
+        b"\x1b_Ga=d,d=a\x1b\\".to_vec(),
+        format!("\x1b]1337;File=name=a.png;inline=1;width=4;height=2:{png_b64}\x07").into_bytes(),
+        format!("\x1b]1337;File=inline=1;width=120px;height=80px:{png_b64}\x1b\\").into_bytes(),
+        b"\x1b_Ga=T,f=24,s=4294967295,v=4294967295;AAAA\x1b\\".to_vec(),
+        b"\x1b_Ga=T,f=100,o=z;eAFjYAAAAAUAAQ==\x1b\\".to_vec(),
+    ]
+}
+
+#[test]
+fn the_store_and_parser_of_terminal_images_are_given_what_a_program_might_send() {
+    use crate::term_images::{ApcParser, ImageStore, MAX_BYTES, MAX_IMAGES, MAX_PLACEMENTS, decompress_zlib, image_dimensions};
+
+    let mut rng = Rng::new(0x61fa);
+    mutate::run("term_images", &term_images_corpus(), INPUTS, 0x61fb, |input| {
+        let mut store = ImageStore::new();
+        let apc = ApcParser::default();
+        for piece in mutate::pieces(&mut rng, input) {
+            // Exercise APC G... framing and OSC 1337 framing directly on arbitrary splits.
+            let _ = store.handle_kitty(piece, 0, 0, 0);
+            let _ = store.handle_iterm2(piece, 0, 0, 0);
+            let _ = decompress_zlib(piece, 64 * 1024);
+            let _ = image_dimensions(piece);
+            let _ = &apc;
+        }
+        let _ = store.handle_kitty(input, -5, 3, 10);
+        let _ = store.handle_iterm2(input, 12, 0, 0);
+        assert!(store.len() <= MAX_IMAGES, "{} images > {MAX_IMAGES}", store.len());
+        assert!(store.total_bytes() <= MAX_BYTES, "{} bytes > {MAX_BYTES}", store.total_bytes());
+        assert!(store.placement_count() <= MAX_PLACEMENTS, "{} placements > {MAX_PLACEMENTS}", store.placement_count());
+    });
+}
+
+#[test]
+fn terminal_images_survive_adversarial_zlib_truncated_base64_huge_dimensions_and_megabyte_lines() {
+    use crate::term_images::{ImageStore, MAX_BYTES, MAX_IMAGES, MAX_PLACEMENTS, PixelFormat, decode_base64, decompress_zlib, encode_uncompressed_png, image_dimensions};
+
+    let mut store = ImageStore::new();
+
+    // 1. Valid stored-block zlib roundtrip + Kitty o=z transmission.
+    let zlib_rgb_b64 = b"eAEBAwD8//8AfwN/AX8=";
+    let raw_zlib = decode_base64(zlib_rgb_b64).unwrap();
+    assert_eq!(decompress_zlib(&raw_zlib, 1024).as_deref(), Some(&[0xff, 0x00, 0x7f][..]));
+    let id = store.handle_kitty(b"a=T,f=24,s=1,v=1,o=z;eAEBAwD8//8AfwN/AX8=", 0, 0, 0);
+    assert!(id.is_some());
+
+    // 2. Invalid zlib streams: bad CMF/FLG, preset dict, truncated deflate, bad nlen, bad Adler-32, unknown btype=3, distance > out.len(), output > max_out.
+    for bad in [
+        &b""[..],
+        &b"\x78\x01"[..],
+        &b"\x78\x00\x01\x00\x00\xff\xff\x00\x00\x00\x01"[..], // bad FCHECK
+        &b"\x78\xbb\x01\x00\x00\xff\xff\x00\x00\x00\x01"[..], // FDICT set
+        &b"\x78\x01\x01\x04\x00\x00\x00abcd\x00\x00\x00\x01"[..], // len != !nlen
+        &b"\x78\x01\x07\x00\x00\x00\x00"[..], // btype = 3 (reserved)
+        &b"\x78\x01\x01\x03\x00\xfc\xff\xff\x00\x7f\xde\xad\xbe\xef"[..], // wrong adler32
+    ] {
+        assert!(decompress_zlib(bad, 1024).is_none());
+    }
+    assert!(decompress_zlib(&raw_zlib, 2).is_none(), "output exceeding max_out must be rejected");
+    assert!(store.handle_kitty(b"a=T,f=24,s=1,v=1,o=z;eAFjYAAAAAUAAQ==", 0, 0, 0).is_none());
+    assert!(store.handle_kitty(b"a=T,f=24,s=1,v=1,o=x;/wB/", 0, 0, 0).is_none());
+
+    // 3. Truncated base64, control chars \x00..\x1f, and arbitrary UTF-8 multibyte cuts in headers.
+    let utf8_hdr = "a=T,f=100,k=🔥🎉🚀,s=1,v=1;iVBORw0K";
+    for cut in 0..=utf8_hdr.len() {
+        let _ = store.handle_kitty(&utf8_hdr.as_bytes()[..cut], 0, 0, 0);
+        let _ = store.handle_iterm2(&utf8_hdr.as_bytes()[..cut], 0, 0, 0);
+    }
+    let ctrl_payload: Vec<u8> = (0u8..=0x1f).chain(b";AAAA".iter().copied()).collect();
+    let _ = store.handle_kitty(&ctrl_payload, 0, 0, 0);
+    let _ = store.handle_iterm2(&ctrl_payload, 0, 0, 0);
+
+    // 4. Negative / huge dimensions (u32::MAX, i32::MIN in BMP, 100000x100000 in PNG IHDR).
+    assert!(store.insert_image(None, PixelFormat::Rgb, 0, 10, vec![0; 30]).is_none());
+    assert!(store.insert_image(None, PixelFormat::Rgb, u32::MAX, u32::MAX, vec![0; 64]).is_none());
+    assert!(encode_uncompressed_png(u32::MAX, u32::MAX, 2, &[0; 64]).is_none());
+    let mut huge_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\xff\xff\xff\xff\xff\xff\xff\xff".to_vec();
+    huge_png.extend_from_slice(&[8, 6, 0, 0, 0]);
+    assert!(image_dimensions(&huge_png).is_none());
+    let mut min_bmp = vec![0u8; 30];
+    min_bmp[0..2].copy_from_slice(b"BM");
+    min_bmp[18..22].copy_from_slice(&i32::MIN.to_le_bytes());
+    min_bmp[22..26].copy_from_slice(&i32::MIN.to_le_bytes());
+    assert!(image_dimensions(&min_bmp).is_none());
+
+    // 5. 1 MB single line fed into Kitty and iTerm2 handlers and placement flood cap.
+    let one_mb = vec![b'A'; 1 << 20];
+    within("1 MB Kitty & iTerm2 line", 2, || {
+        let _ = store.handle_kitty(&one_mb, 0, 0, 0);
+        let _ = store.handle_iterm2(&one_mb, 0, 0, 0);
+    });
+    let valid_id = store.insert_image(Some(77), PixelFormat::Rgb, 1, 1, vec![1, 2, 3]).unwrap();
+    for row in 0..(MAX_PLACEMENTS * 3) {
+        store.place_image(valid_id, None, row as i32, 0, 0, Some(2), Some(1), None, None);
+    }
+    assert!(store.placement_count() <= MAX_PLACEMENTS);
+    assert!(store.len() <= MAX_IMAGES && store.total_bytes() <= MAX_BYTES);
+}
+
+// ---- structured terminal blocks (OSC 7770 tsp_cards and APC cursio;) -------------------------------------------------
+
+fn tsp_cards_corpus() -> Vec<Vec<u8>> {
+    corpus(&[
+        r#"7770;{"type":"task_start","id":"t1","title":"Build & test"}"#,
+        r#"7770;{"type":"tool_start","id":"c1","name":"cargo check","parent_id":"s1","output":"Checking cursio"}"#,
+        r#"7770;{"type":"tool_end","id":"c1","name":"cargo check","status":"done","elapsed_ms":340,"output":"Finished"}"#,
+        r#"7770;{"type":"subtask_start","id":"s1","agent":"worker","title":"Fuzz","status":"running","tools":2}"#,
+        r#"7770;{"type":"subtask_end","id":"s1","status":"done","tools":3}"#,
+        r#"7770;{"type":"thinking","id":"th1","text":"Checking edge cases","status":"done","elapsed_ms":120}"#,
+        r#"7770;{"type":"plan","id":"p1","phases":[{"title":"Fuzz","status":"done"},{"title":"Report","status":"running"}],"done":1,"total":2}"#,
+        r#"7770;{"type":"compact","id":"cm1","summary":"Summarized 42 turns"}"#,
+        r#"7770;{"type":"ask","id":"a1","kind":"select","question":"Which lane?","options":[{"label":"Fast","value":"fast","recommended":true},{"label":"Full"}],"other":true}"#,
+        r#"7770;{"type":"ask_clear","id":"a1"}"#,
+        r#"7770;{"type":"task_done","id":"t1","status":"done","elapsed_ms":1200}"#,
+        r#"cursio;tool_start;{"id":"c2","name":"rg","output":"src/main.rs:1"}"#,
+    ])
+}
+
+#[test]
+fn the_cards_of_osc_7770_are_given_what_a_program_might_emit() {
+    use crate::tsp_cards::{CardStore, MAX_SESSION_NODES, parse_osc};
+
+    mutate::run("tsp_cards", &tsp_cards_corpus(), INPUTS, 0x7770, |input| {
+        let text = String::from_utf8_lossy(input);
+        let mut store = CardStore::new();
+        for line in text.split('\n') {
+            if let Some(ev) = parse_osc(line) {
+                store.apply_at(ev, 0);
+            }
+        }
+        let cards = store.cards();
+        assert!(cards.len() <= MAX_SESSION_NODES);
+        if let Some(ask) = store.ask() {
+            let _ = ask.menu();
+            let _ = ask.answer(0);
+            let _ = ask.reply_press("ok");
+        }
+    });
+}
+
+#[test]
+fn tsp_cards_and_apc_cursio_survive_utf8_cuts_deep_json_and_megabyte_lines() {
+    use crate::tsp_cards::{CardStore, MAX_SESSION_NODES, parse_osc};
+
+    let sample = "7770;{\"type\":\"tool_start\",\"id\":\"t-🔥\",\"name\":\"rg 🎉\",\"parent_id\":\"sub-1\",\"output\":\"line 1\\nline 2 🚀\"}";
+    for cut in 0..=sample.len() {
+        let slice = String::from_utf8_lossy(&sample.as_bytes()[..cut]);
+        let _ = parse_osc(&slice);
+    }
+
+    // Deeply nested JSON (300 levels) must return None without stack overflow.
+    let deep = format!("7770;{{\"type\":\"task_start\",\"extra\":{}0{}}}", "[".repeat(300), "]".repeat(300));
+    assert!(parse_osc(&deep).is_none());
+
+    // 1 MB single line must be rejected immediately in < 1s.
+    let one_mb = format!("7770;{{\"type\":\"tool_start\",\"id\":\"big\",\"name\":\"x\",\"output\":\"{}\"}}", "a".repeat(1 << 20));
+    within("1 MB OSC 7770 line", 1, || assert!(parse_osc(&one_mb).is_none()));
+
+    // Subtask tool_count saturation at usize::MAX and node flood cap at MAX_SESSION_NODES.
+    let mut store = CardStore::new();
+    let max_sub = format!("7770;{{\"type\":\"subtask_start\",\"id\":\"smax\",\"agent\":\"a\",\"title\":\"t\",\"tools\":{}}}", usize::MAX);
+    store.apply(parse_osc(&max_sub).unwrap());
+    store.apply(parse_osc(r#"7770;{"type":"tool_start","id":"child","name":"sh","parent_id":"smax"}"#).unwrap());
+    for i in 0..(MAX_SESSION_NODES + 100) {
+        let ev = parse_osc(&format!(r#"7770;{{"type":"compact","id":"c-{i}","summary":"s"}}"#)).unwrap();
+        store.apply_at(ev, i as i32);
+    }
+    assert_eq!(store.node_count(), MAX_SESSION_NODES);
+    assert!(store.memory_bytes() > 0);
+}
+
