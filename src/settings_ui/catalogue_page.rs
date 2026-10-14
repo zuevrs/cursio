@@ -104,8 +104,12 @@ impl CataloguePage {
         self.merged = catalogue::merged(config);
         let dirs = agents::search_dirs();
         self.seen = self.merged.entries.iter().map(|entry| (entry.id.clone(), catalogue::probe(entry, &dirs, &self.by_shell))).collect();
-        self.checked = catalogue::remembered()
-            .into_iter().filter(|(id, _)| self.merged.entries.iter().any(|entry| &entry.id == id)).collect();
+        self.checked = self
+            .merged
+            .entries
+            .iter()
+            .filter_map(|entry| catalogue::remembered_for(entry).map(|checked| (entry.id.clone(), checked)))
+            .collect();
         if self.open.as_ref().is_some_and(|id| !self.merged.entries.iter().any(|entry| &entry.id == id)) {
             self.open = None;
         }
@@ -216,8 +220,10 @@ impl SettingsView {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.checking.remove(&own);
-                catalogue::remember(&own, &checked);
-                this.catalogue.checked.insert(own.clone(), checked);
+                catalogue::remember(&entry, &checked);
+                if this.catalogue.entry(&own).and_then(catalogue::remembered_for).is_some() {
+                    this.catalogue.checked.insert(own.clone(), checked);
+                }
                 this.catalogue.tasks.remove(&own);
                 cx.notify();
             });
