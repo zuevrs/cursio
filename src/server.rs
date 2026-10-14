@@ -181,6 +181,9 @@ struct PaneInner {
     tsp: Option<Box<Tsp>>,
     /// The Ask dialog that program has open, as the windows were last told.
     ask: Option<crate::tsp::Ask>,
+    /// Set once the chat that the pane was started to run has said `chat::Event::Over`: the key of the pane is not told to
+    /// any window after that.
+    chat_over: bool,
     /// When the program last printed, and whether it has since the scrollback was last saved (see `scrollsave`).
     printed: Instant,
     unsaved: bool,
@@ -248,7 +251,7 @@ impl Pane {
             cwd: inner.cwd.clone(),
             status: inner.status.clone(),
             ports: inner.ports.clone(),
-            chat: self.chat.clone(),
+            chat: (!inner.chat_over).then(|| self.chat.clone()).flatten(),
         }
     }
 }
@@ -428,6 +431,7 @@ impl Server {
                 taps: osc::Taps::default(),
                 tsp: spec.tsp.then(|| Box::new(Tsp::new(size, true))),
                 ask: None,
+                chat_over: false,
                 printed: Instant::now(),
                 unsaved: false,
             }),
@@ -536,6 +540,21 @@ impl Server {
         };
         self.apply_said(&pane, &mut lock(&pane.inner), said);
         client.reply(&Reply::Ok);
+    }
+
+    /// Looks through what a pane's program printed for what an agent reported of itself and for the end of a chat.
+    fn hear_output(&self, pane: &Pane, inner: &mut PaneInner, bytes: &[u8]) {
+        for heard in inner.reports.hear(bytes) {
+            match heard {
+                Heard::Report(report) => self.hear_report(pane, inner, &report),
+                Heard::Chat(frame) => {
+                    if pane.chat.as_ref().and_then(|key| crate::chat::open(&frame, key)).is_some_and(crate::chat::is_over) {
+                        inner.chat_over = true;
+                    }
+                }
+                Heard::Notice(_) => {}
+            }
+        }
     }
 
     /// What an agent in the pane reported of itself in what it printed.
@@ -1353,6 +1372,7 @@ impl tmuxsrv::Host for Server {
                 taps: osc::Taps::default(),
                 tsp: None,
                 ask: None,
+                chat_over: false,
                 printed: Instant::now(),
                 unsaved: false,
             }),
@@ -1552,11 +1572,7 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         // The scrollback on disk is out of date now; it is written when the program is quiet (see `save_panes`).
         inner.printed = Instant::now();
         inner.unsaved = true;
-        for heard in inner.reports.hear(bytes) {
-            if let Heard::Report(report) = heard {
-                server.hear_report(&pane, inner, &report);
-            }
-        }
+        server.hear_output(&pane, inner, bytes);
         if !inner.subscribers.is_empty() {
             inner.broadcast(Arc::new(wire::output(pane.id, bytes)));
         }
@@ -3460,6 +3476,7 @@ sleep 6
                 taps: osc::Taps::default(),
                 tsp: None,
                 ask: None,
+                chat_over: false,
                 printed: Instant::now(),
                 unsaved: false,
             }),
@@ -3514,6 +3531,50 @@ sleep 6
         late.send(&Request::List);
         let listed = late.wait_for(within, |reply| match reply { Reply::Panes(panes) => Some(format!("{panes:?}")), _ => None }).expect("the list");
         assert!(!listed.contains(first.reveal()) && !listed.contains(third.reveal()), "the list of panes holds no key");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pane_whose_chat_is_over_does_not_tell_its_key_to_any_window_afterwards() {
+        let dir = folder("chat-key-over");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, input: Option<&str>| match spawn(pane, input) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (first_pane, _) = seated_without_pty(&server, &spec_of(1, Some("cursio acp -- agent\r")));
+        let (plain_pane, _) = seated_without_pty(&server, &spec_of(2, Some("claude\r")));
+        let (third_pane, _) = seated_without_pty(&server, &spec_of(3, Some("'/opt/cursio' acp --thoughts -- agent\r")));
+        let (first, third) = (first_pane.chat.clone().expect("first chat key"), third_pane.chat.clone().expect("third chat key"));
+        let over = serde_json::to_string(&crate::chat::Event::Over).unwrap();
+        let hello = r#"{"t":"hello","who":"Claude","cwd":"~","ready":true}"#;
+        let frame = |rest: &str| format!("\x1b]7700;{rest}\x07").into_bytes();
+
+        // Forged Over frames (no key, empty, old word, another pane's key) and other events with the pane's key do not end
+        // the chat.
+        for rest in [over.clone(), format!(";{over}"), format!("1;{over}"), format!("{};{over}", third.reveal()), format!("{};{hello}", first.reveal())] {
+            server.hear_output(&first_pane, &mut lock(&first_pane.inner), &frame(&rest));
+            server.hear_output(&plain_pane, &mut lock(&plain_pane.inner), &frame(&rest));
+        }
+        assert!(matches!(first_pane.info_reply(&lock(&first_pane.inner)), Reply::Info { pane: 1, chat: Some(ref told), .. } if told == &first));
+        assert!(matches!(plain_pane.info_reply(&lock(&plain_pane.inner)), Reply::Info { pane: 2, chat: None, .. }));
+
+        // Once the pane's own key says Over, `info_reply` says `chat: None`, and a window that attaches later is never given
+        // the key.
+        server.hear_output(&first_pane, &mut lock(&first_pane.inner), &frame(&format!("{};{over}", first.reveal())));
+        assert!(matches!(first_pane.info_reply(&lock(&first_pane.inner)), Reply::Info { pane: 1, chat: None, .. }));
+        let mut late = Window::open(&path);
+        let within = Duration::from_secs(5);
+        late.send(&Request::Attach { pane: 1, cols: 0, rows: 0, cell_w: 0, cell_h: 0 });
+        assert_eq!(late.wait_for(within, |reply| match reply { Reply::Info { pane: 1, chat, .. } => Some(chat.clone()), _ => None }), Some(None));
+
+        // An Over frame cut across two reads is still found.
+        let whole = frame(&format!("{};{over}", third.reveal()));
+        let mid = whole.len() / 2;
+        server.hear_output(&third_pane, &mut lock(&third_pane.inner), &whole[..mid]);
+        assert!(matches!(third_pane.info_reply(&lock(&third_pane.inner)), Reply::Info { pane: 3, chat: Some(ref told), .. } if told == &third));
+        server.hear_output(&third_pane, &mut lock(&third_pane.inner), &whole[mid..]);
+        assert!(matches!(third_pane.info_reply(&lock(&third_pane.inner)), Reply::Info { pane: 3, chat: None, .. }));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
