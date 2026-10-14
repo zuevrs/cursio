@@ -461,6 +461,7 @@ fn load_store(base: &Path) -> Store {
 }
 
 fn save_store(base: &Path, store: &Store) -> Result<(), String> {
+    ensure_private_dir(base)?;
     let text = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
     limits::write_private(&state_file(base), &format!("{text}\n")).map_err(|e| e.to_string())
 }
@@ -1592,5 +1593,17 @@ mod tests {
         assert_eq!(listed[0].profile, "valid");
         assert!(!outside.exists());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_store_creates_private_accounts_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_dir("private-dir");
+        let base = root.join("nested").join("accounts");
+        record_error_in(&base, Product::Claude, "work", "rate limit exceeded", 1_760_000_000).unwrap();
+        let mode = std::fs::metadata(&base).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
