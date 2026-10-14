@@ -104,6 +104,34 @@ pub struct RailState {
 
 impl EventEmitter<RailEvent> for RailState {}
 
+impl RailState {
+    /// Whether the slot at `key` is pinned.
+    #[cfg(test)]
+    pub fn is_pinned(&self, key: &Key) -> bool {
+        rail::is_pinned(key)
+    }
+
+    /// Whether the slot at `key` is muted.
+    #[cfg(test)]
+    pub fn is_muted(&self, key: &Key) -> bool {
+        rail::is_muted(key)
+    }
+
+    /// Toggles the pinned state for `key` and re-sorts `self.agents`.
+    pub fn toggle_pin(&mut self, key: &Key) -> bool {
+        let pinned = rail::toggle_pin(key);
+        rail::arrange(&mut self.agents);
+        pinned
+    }
+
+    /// Toggles the muted state for `key` and re-sorts `self.agents`.
+    pub fn toggle_mute(&mut self, key: &Key) -> bool {
+        let muted = rail::toggle_mute(key);
+        rail::arrange(&mut self.agents);
+        muted
+    }
+}
+
 fn emit(state: &Entity<RailState>, event: RailEvent, cx: &mut App) {
     state.update(cx, |_, cx| cx.emit(event));
 }
@@ -378,6 +406,7 @@ fn circle(
                 );
         }
         Look::Waiting => {
+            let ring_alpha = if agent.is_muted() { 0.35 } else { 0.4 + 0.6 * wave(turn_of(clock, BREATH)) };
             circle = circle.child(
                 div()
                     .absolute()
@@ -387,7 +416,7 @@ fn circle(
                     .rounded_full()
                     .border_2()
                     .border_color(tone)
-                    .opacity(0.4 + 0.6 * wave(turn_of(clock, BREATH))),
+                    .opacity(ring_alpha),
             );
         }
         Look::Done | Look::Error => {
@@ -415,8 +444,13 @@ fn circle(
             }
         }
     }
+    if agent.is_muted() {
+        circle = circle.opacity(0.6);
+    }
     // A small dot at twelve o'clock when the agent is over pace on its limit, or waiting / finished / failed.
-    let top_dot = if primary.is_some_and(|part| part.pace == crate::limits::Pace::Over) {
+    let top_dot = if agent.is_muted() {
+        None
+    } else if primary.is_some_and(|part| part.pace == crate::limits::Pace::Over) {
         Some(theme.warn)
     } else if matches!(agent.look, Look::Waiting | Look::Done | Look::Error) {
         Some(tone)
@@ -1092,8 +1126,13 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
 }
 
 /// What the card shows of the agent's limits (`5h` and `7d`), with a bar for each, a dot where it is going faster than
-/// its time, and when it resets.
-fn limits_block(said: &crate::limits::Said, theme: Theme) -> gpui_kit::Div {
+/// its time, when it resets, and an optional quiet session cost badge (`$0.04`).
+fn limits_block(
+    said: Option<&crate::limits::Said>,
+    cost: Option<&str>,
+    mono: SharedString,
+    theme: Theme,
+) -> gpui_kit::Div {
     let gauge = |label: &'static str, part: &crate::limits::Part| {
         let color = limit_tone(part, &theme);
         div()
@@ -1145,6 +1184,26 @@ fn limits_block(said: &crate::limits::Said, theme: Theme) -> gpui_kit::Div {
                     ),
             )
     };
+    let cost_badge = cost.map(|words| {
+        crate::probe::named(
+            div()
+                .h(px(20.0))
+                .px(px(7.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .rounded_full()
+                .border_1()
+                .border_color(theme.card_border)
+                .bg(theme.card)
+                .font_family(mono)
+                .text_size(px(10.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text_dim)
+                .child(SharedString::from(words.to_string())),
+            || "rail-card-cost".into(),
+        )
+    });
     div()
         .h(px(rail::LIMITS as f32))
         .w_full()
@@ -1158,9 +1217,20 @@ fn limits_block(said: &crate::limits::Said, theme: Theme) -> gpui_kit::Div {
         .border_1()
         .border_color(theme.card_border)
         .bg(theme.chip)
-        .when(said.old.is_some(), |this| this.opacity(0.75))
-        .children(said.five.as_ref().map(|part| gauge("5h", part)))
-        .children(said.week.as_ref().map(|part| gauge("7d", part)))
+        .when(said.is_some_and(|s| s.old.is_some()), |this| this.opacity(0.75))
+        .children(said.and_then(|s| s.five.as_ref()).map(|part| gauge("5h", part)))
+        .children(said.and_then(|s| s.week.as_ref()).map(|part| gauge("7d", part)))
+        .when(said.is_none(), |this| {
+            this.child(
+                div()
+                    .flex_1()
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.text_dim)
+                    .child("Session cost"),
+            )
+        })
+        .children(cost_badge)
 }
 
 /// The small pointer tab on the side of the card that faces the rail, level with the circle the card opened from.
@@ -1268,6 +1338,76 @@ impl Render for CardView {
                     .child(div().size(px(6.0)).rounded_full().bg(tone))
                     .child(agent.word()),
             )
+            .child({
+                let pinned = agent.is_pinned();
+                let pill = pill.clone();
+                let key = key.clone();
+                crate::probe::named(
+                    div()
+                        .id("rail-card-pin")
+                        .h(px(22.0))
+                        .px(px(7.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if pinned { theme.accent } else { theme.card_border })
+                        .bg(if pinned { theme.accent.opacity(0.18) } else { theme.chip })
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if pinned { theme.accent } else { theme.text_dim })
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            pill.update(cx, |state, cx| {
+                                state.toggle_pin(&key);
+                                cx.emit(RailEvent::Step(0));
+                                cx.notify();
+                            });
+                            cx.notify();
+                        }))
+                        .child(glyph(assets::PIN, 11.0, if pinned { theme.accent } else { theme.text_dim }))
+                        .child(if pinned { "Pinned" } else { "Pin" }),
+                    || "rail-card-pin".into(),
+                )
+            })
+            .child({
+                let muted = agent.is_muted();
+                let pill = pill.clone();
+                let key = key.clone();
+                crate::probe::named(
+                    div()
+                        .id("rail-card-mute")
+                        .h(px(22.0))
+                        .px(px(7.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if muted { theme.warn } else { theme.card_border })
+                        .bg(if muted { theme.warn.opacity(0.18) } else { theme.chip })
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if muted { theme.warn } else { theme.text_dim })
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            pill.update(cx, |state, cx| {
+                                state.toggle_mute(&key);
+                                cx.emit(RailEvent::Step(0));
+                                cx.notify();
+                            });
+                            cx.notify();
+                        }))
+                        .child(if muted { "Muted" } else { "Mute" }),
+                    || "rail-card-mute".into(),
+                )
+            })
             .child(round_button("rail-card-close", assets::CLOSE, theme, 24.0).on_click({
                 let pill = pill.clone();
                 move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Close, cx)
@@ -1286,9 +1426,51 @@ impl Render for CardView {
             .flex()
             .flex_col()
             .gap(px(rail::BLOCK as f32));
-        // What is used of the limits of this agent, when it has told: a pair of bars right under its name.
-        if let Some(said) = crate::limits::said_for(&agent.name) {
-            body = body.child(limits_block(&said, theme));
+        // What is used of the limits of this agent, when it has told, or its session cost badge alongside it.
+        let said_limits = crate::limits::said_for(&agent.name);
+        let cost_words = agent.cost_words();
+        if said_limits.is_some() || cost_words.is_some() {
+            body = body.child(limits_block(said_limits.as_ref(), cost_words.as_deref(), mono.clone(), theme));
+        }
+        let reply_snippet = {
+            let lines = agent.last_reply_lines();
+            if !lines.is_empty() {
+                lines
+            } else if card.menu.is_some() && !card.tail.is_empty() {
+                rail::last_reply_snippet(&card.tail.join("\n"))
+            } else {
+                Vec::new()
+            }
+        };
+        if !reply_snippet.is_empty() {
+            body = body.child(crate::probe::named(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(label("LAST REPLY", theme))
+                    .child(
+                        div()
+                            .w_full()
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .rounded(px(10.0))
+                            .border_1()
+                            .border_color(theme.card_border)
+                            .bg(theme.chip)
+                            .text_size(px(11.5))
+                            .line_height(px(16.0))
+                            .text_color(theme.text)
+                            .children(reply_snippet.into_iter().map(|line| {
+                                div().truncate().child(SharedString::from(line))
+                            })),
+                    ),
+                || "rail-card-last-reply".into(),
+            ));
         }
         if let Some(silence) = agent.silence {
             body = body.child(silence_note(silence, &key, theme, &pill));
@@ -2359,6 +2541,7 @@ mod tests {
     use super::*;
 
     fn agent(pane: u32, look: Look) -> Agent {
+        rail::reset_slot(&(None, pane));
         Agent {
             key: (None, pane),
             name: "Claude Code".to_string(),
@@ -2473,5 +2656,85 @@ mod tests {
         assert_eq!(limit_tone(&part(39, crate::limits::Pace::Over), &theme), theme.warn);
         assert_eq!(limit_tone(&part(80, crate::limits::Pace::Under), &theme), theme.warn);
         assert_eq!(limit_tone(&part(92, crate::limits::Pace::On), &theme), theme.danger);
+    }
+
+    #[gpui_kit::test]
+    fn card_renders_pin_mute_controls_last_reply_and_cost_badge_and_toggles_via_rail_event(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        rail::clear_slot_controls();
+        let theme = Theme::new(crate::theme::Appearance::Dark);
+        let first = agent(1, Look::Working);
+        let second = agent(2, Look::Idle)
+            .with_cost_usd(0.04)
+            .with_last_reply("Refactored rail sorting\nAll unit tests green");
+        let card = Card {
+            agent: second.clone(),
+            menu: None,
+            tail: Vec::new(),
+            pending: None,
+            runs: Vec::new(),
+            stack: Default::default(),
+        };
+        let state = cx.new(|_| RailState {
+            theme,
+            mono: "Menlo".into(),
+            agents: vec![first.clone(), second.clone()],
+            card: Some(card),
+            side: Side::Right,
+            tucked: false,
+        });
+        let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
+        let handle = cx.update(|cx| {
+            gpui_kit::init(cx);
+            let events = events.clone();
+            cx.subscribe(&state, move |_, ev: &RailEvent, _| {
+                events.borrow_mut().push(ev.clone());
+            })
+            .detach();
+            let (handle, _view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| CardView::new(state.clone(), window, cx))
+            })
+            .expect("a window");
+            handle
+        });
+
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(360.0), px(400.0)));
+            crate::probe::forget();
+            window.render_frame(cx);
+            assert!(crate::probe::centre("rail-card-pin").is_some(), "expected rail-card-pin control");
+            assert!(crate::probe::centre("rail-card-mute").is_some(), "expected rail-card-mute control");
+            assert!(crate::probe::centre("rail-card-cost").is_some(), "expected rail-card-cost control");
+            assert!(crate::probe::centre("rail-card-last-reply").is_some(), "expected rail-card-last-reply control");
+
+            // Toggle pin via RailState and verify slot ordering updates (Pinned Idle moves before unpinned Working).
+            state.update(cx, |state, cx| {
+                assert!(state.toggle_pin(&(None, 2)));
+                cx.emit(RailEvent::Step(0));
+            });
+            window.render_frame(cx);
+            {
+                let s = state.read(cx);
+                assert!(s.is_pinned(&(None, 2)));
+                let order: Vec<u32> = s.agents.iter().map(|a| a.key.1).collect();
+                assert_eq!(order, vec![2, 1], "pinned slot 2 should sort before working slot 1");
+            }
+
+            // Toggle mute via RailState and verify muted slot moves to the end.
+            state.update(cx, |state, cx| {
+                assert!(state.toggle_mute(&(None, 2)));
+                cx.emit(RailEvent::Step(0));
+            });
+            window.render_frame(cx);
+            {
+                let s = state.read(cx);
+                assert!(s.is_muted(&(None, 2)));
+                let order: Vec<u32> = s.agents.iter().map(|a| a.key.1).collect();
+                assert_eq!(order, vec![1, 2], "muted slot 2 should sort last");
+            }
+        })
+        .unwrap();
+        assert!(!events.borrow().is_empty(), "expected RailEvent emissions on pin/mute toggle");
+        rail::clear_slot_controls();
     }
 }

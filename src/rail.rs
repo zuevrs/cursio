@@ -244,6 +244,213 @@ impl Agent {
     pub fn logo(&self) -> Option<&'static str> {
         crate::mark::auto_logo(&self.name)
     }
+
+    /// Whether this agent slot is pinned to the top of the rail.
+    pub fn is_pinned(&self) -> bool {
+        is_pinned(&self.key)
+    }
+
+    /// Whether this agent slot is muted (suppressing attention pulse/auto-popup and sorting last).
+    pub fn is_muted(&self) -> bool {
+        is_muted(&self.key)
+    }
+
+    /// Builder helper to mark this agent slot as pinned or unpinned.
+    #[cfg(test)]
+    pub fn pinned(self, pinned: bool) -> Self {
+        set_pinned(&self.key, pinned);
+        self
+    }
+
+    /// Builder helper to mark this agent slot as muted or unmuted.
+    #[cfg(test)]
+    pub fn muted(self, muted: bool) -> Self {
+        set_muted(&self.key, muted);
+        self
+    }
+
+    /// Session cost in USD reported for this slot, when known.
+    pub fn cost_usd(&self) -> Option<f64> {
+        cost_usd(&self.key)
+    }
+
+    /// Formatted session cost badge text (e.g. `$0.04`), when known.
+    pub fn cost_words(&self) -> Option<String> {
+        self.cost_usd().and_then(format_cost_usd)
+    }
+
+    /// Builder helper to attach a session cost in USD to this slot.
+    #[cfg(test)]
+    pub fn with_cost_usd(self, amount: f64) -> Self {
+        set_cost_usd(&self.key, Some(amount));
+        self
+    }
+
+    /// Latest reply or activity text recorded for this slot.
+    pub fn last_reply(&self) -> Option<String> {
+        last_reply(&self.key)
+    }
+
+    /// Up to 2 clean lines of the slot's latest reply or activity snippet.
+    pub fn last_reply_lines(&self) -> Vec<String> {
+        self.last_reply().map(|text| last_reply_snippet(&text)).unwrap_or_default()
+    }
+
+    /// Builder helper to attach a latest reply or activity snippet to this slot.
+    #[cfg(test)]
+    pub fn with_last_reply(self, text: impl Into<String>) -> Self {
+        set_last_reply(&self.key, Some(text.into()));
+        self
+    }
+}
+
+#[derive(Default)]
+struct SlotControls {
+    pinned: std::collections::HashSet<Key>,
+    muted: std::collections::HashSet<Key>,
+    cost_usd: std::collections::HashMap<Key, f64>,
+    last_reply: std::collections::HashMap<Key, String>,
+}
+
+thread_local! {
+    static SLOTS: std::cell::RefCell<SlotControls> = std::cell::RefCell::new(SlotControls::default());
+}
+
+/// Whether the slot at `key` is pinned.
+pub fn is_pinned(key: &Key) -> bool {
+    SLOTS.with(|slots| slots.borrow().pinned.contains(key))
+}
+
+/// Whether the slot at `key` is muted.
+pub fn is_muted(key: &Key) -> bool {
+    SLOTS.with(|slots| slots.borrow().muted.contains(key))
+}
+
+/// Sets whether the slot at `key` is pinned.
+pub fn set_pinned(key: &Key, pinned: bool) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        if pinned {
+            slots.pinned.insert(key.clone());
+        } else {
+            slots.pinned.remove(key);
+        }
+    });
+}
+
+/// Sets whether the slot at `key` is muted.
+pub fn set_muted(key: &Key, muted: bool) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        if muted {
+            slots.muted.insert(key.clone());
+        } else {
+            slots.muted.remove(key);
+        }
+    });
+}
+
+/// Toggles the pinned state for `key` and returns the new state.
+pub fn toggle_pin(key: &Key) -> bool {
+    let next = !is_pinned(key);
+    set_pinned(key, next);
+    next
+}
+
+/// Toggles the muted state for `key` and returns the new state.
+pub fn toggle_mute(key: &Key) -> bool {
+    let next = !is_muted(key);
+    set_muted(key, next);
+    next
+}
+
+/// Session cost in USD for `key`, when known.
+pub fn cost_usd(key: &Key) -> Option<f64> {
+    SLOTS.with(|slots| slots.borrow().cost_usd.get(key).copied())
+}
+
+/// Sets the session cost in USD for `key`.
+pub fn set_cost_usd(key: &Key, amount: Option<f64>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        match amount.filter(|v| v.is_finite() && *v > 0.0) {
+            Some(v) => {
+                slots.cost_usd.insert(key.clone(), v);
+            }
+            None => {
+                slots.cost_usd.remove(key);
+            }
+        }
+    });
+}
+
+/// Formats a session cost in USD as a compact badge string (`$0.04`, `<$0.01`).
+pub fn format_cost_usd(amount: f64) -> Option<String> {
+    if !amount.is_finite() || amount <= 0.0 {
+        return None;
+    }
+    if amount < 0.01 {
+        Some("<$0.01".to_string())
+    } else {
+        Some(format!("${amount:.2}"))
+    }
+}
+
+/// Latest reply or activity snippet recorded for `key`.
+pub fn last_reply(key: &Key) -> Option<String> {
+    SLOTS.with(|slots| slots.borrow().last_reply.get(key).cloned())
+}
+
+/// Sets the latest reply or activity snippet for `key`.
+pub fn set_last_reply(key: &Key, text: Option<String>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        match text.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            Some(clean) => {
+                slots.last_reply.insert(key.clone(), clean);
+            }
+            None => {
+                slots.last_reply.remove(key);
+            }
+        }
+    });
+}
+
+/// Extracts up to 2 clean, non-empty lines from the end of an agent's latest reply or output tail.
+pub fn last_reply_snippet(text: &str) -> Vec<String> {
+    let lines: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            if line.chars().count() > 96 {
+                let head: String = line.chars().take(95).collect();
+                format!("{head}\u{2026}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    let start = lines.len().saturating_sub(2);
+    lines[start..].to_vec()
+}
+
+/// Clears all per-slot pin, mute, cost, and reply metadata on the current thread.
+#[cfg(test)]
+pub fn clear_slot_controls() {
+    SLOTS.with(|slots| *slots.borrow_mut() = SlotControls::default());
+}
+
+/// Clears per-slot metadata for a single `key`.
+#[cfg(test)]
+pub fn reset_slot(key: &Key) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        slots.pinned.remove(key);
+        slots.muted.remove(key);
+        slots.cost_usd.remove(key);
+        slots.last_reply.remove(key);
+    });
 }
 
 /// Two letters to tell an agent by in a small circle: the initials of two
@@ -324,11 +531,25 @@ pub fn brief(secs: u64) -> String {
     }
 }
 
+/// Priority key for sorting rail slots:
+/// `Asking` (unmuted) first -> `Pinned` -> `Working` -> `Idle/Done` -> `Muted` last.
+pub fn slot_rank(agent: &Agent) -> (u8, u8) {
+    if agent.is_muted() {
+        return (5, agent.look.urgency());
+    }
+    if agent.look == Look::Waiting {
+        return (0, u8::from(!agent.is_pinned()));
+    }
+    if agent.is_pinned() {
+        return (1, agent.look.urgency());
+    }
+    (2, agent.look.urgency())
+}
+
 /// The agents in the order the rail shows them: what wants the user first,
-/// the rest as they were (one machine after another, the panes in the order
-/// they were opened).
+/// then pinned slots, working, done/idle, and muted slots last.
 pub fn arrange(agents: &mut [Agent]) {
-    agents.sort_by_key(|agent| agent.look.urgency());
+    agents.sort_by_key(slot_rank);
 }
 
 /// What the agents say all together.
@@ -345,6 +566,10 @@ impl Tally {
     pub fn of(agents: &[Agent]) -> Tally {
         let mut tally = Tally::default();
         for agent in agents {
+            if agent.is_muted() {
+                tally.idle += 1;
+                continue;
+            }
             match agent.look {
                 Look::Waiting => tally.waiting += 1,
                 Look::Error => tally.failed += 1,
@@ -1178,6 +1403,7 @@ mod tests {
     use super::*;
 
     fn agent(pane: u32, look: Look) -> Agent {
+        reset_slot(&(None, pane));
         Agent {
             key: (None, pane),
             name: "Claude Code".to_string(),
@@ -2392,5 +2618,59 @@ mod tests {
             input_ask.reply_press("feat/omp-tsp"),
             vec![Press::Text(Command::Answer { id: "ask-in".into(), value: "feat/omp-tsp".into() }.to_osc())]
         );
+    }
+
+    #[test]
+    fn arrange_sorts_asking_then_pinned_then_working_then_idle_then_muted() {
+        clear_slot_controls();
+        let muted_asking = agent(1, Look::Waiting).muted(true);
+        let idle = agent(2, Look::Idle);
+        let working = agent(4, Look::Working);
+        let pinned_idle = agent(5, Look::Idle).pinned(true);
+        let pinned_working = agent(6, Look::Working).pinned(true);
+        let asking = agent(7, Look::Waiting);
+
+        let mut slots = vec![muted_asking, idle, working, pinned_idle, asking, pinned_working];
+        arrange(&mut slots);
+
+        let order: Vec<u32> = slots.iter().map(|a| a.key.1).collect();
+        // Asking (7) -> Pinned Working (6), Pinned Idle (5) -> Working (4) -> Idle (2) -> Muted (1)
+        assert_eq!(order, vec![7, 6, 5, 4, 2, 1]);
+        clear_slot_controls();
+    }
+
+    #[test]
+    fn muted_slots_do_not_trigger_attention_or_auto_popup_and_pin_mute_toggle_cleanly() {
+        clear_slot_controls();
+        let key = (None, 42);
+        assert!(!is_pinned(&key));
+        assert!(!is_muted(&key));
+        assert!(toggle_pin(&key));
+        assert!(is_pinned(&key));
+        assert!(!toggle_pin(&key));
+        assert!(!is_pinned(&key));
+
+        let noisy = agent(42, Look::Waiting).muted(true);
+        let tally = Tally::of(std::slice::from_ref(&noisy));
+        assert_eq!(tally.urgent(), 0, "muted waiting slot must not count as urgent");
+        let mut dismissed = Dismissal::at(0);
+        assert!(
+            dismissed.holds(tally.urgent()),
+            "muted slot alone must not break dismissal or auto-popup the rail"
+        );
+        clear_slot_controls();
+    }
+
+    #[test]
+    fn cost_and_last_reply_snippet_format_cleanly_for_rail_card() {
+        clear_slot_controls();
+        let slot = agent(10, Look::Working)
+            .with_cost_usd(0.042)
+            .with_last_reply("First line\nSecond line\nThird line");
+        assert_eq!(slot.cost_words().as_deref(), Some("$0.04"));
+        assert_eq!(slot.last_reply_lines(), vec!["Second line".to_string(), "Third line".to_string()]);
+        assert_eq!(format_cost_usd(0.003).as_deref(), Some("<$0.01"));
+        assert_eq!(format_cost_usd(0.0), None);
+        clear_slot_controls();
     }
 }

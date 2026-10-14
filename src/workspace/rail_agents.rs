@@ -66,8 +66,26 @@ impl Workspace {
                     (Node::Leaf(_), Some(name)) => rigs::seat_of(&self.config.rigs, name),
                     _ => None,
                 };
+                let key = (self.machine.clone(), id);
+                let cost_usd = terminal
+                    .chat()
+                    .and_then(|chat| chat.usage.as_ref())
+                    .and_then(|usage| usage.cost.as_ref())
+                    .map(|cost| cost.amount);
+                rail::set_cost_usd(&key, cost_usd);
+                let last_reply = terminal
+                    .chat()
+                    .and_then(|chat| {
+                        chat.items.iter().rev().find_map(|item| match item {
+                            crate::chat::Item::Said(text) if !text.trim().is_empty() => Some(text.clone()),
+                            _ => None,
+                        })
+                    })
+                    .or_else(|| status.and_then(|s| s.activity.clone().or_else(|| s.message.clone())))
+                    .or_else(|| terminal.tsp().current_activity().map(str::to_string));
+                rail::set_last_reply(&key, last_reply);
                 agents.push(rail::Agent {
-                    key: (self.machine.clone(), id),
+                    key,
                     name,
                     seat: seat.map(|(_, seat)| seat.to_string()),
                     place: match seat {
