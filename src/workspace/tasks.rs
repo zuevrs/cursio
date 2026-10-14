@@ -268,6 +268,7 @@ impl Workspace {
         }
         let base = form.bases.get(form.base).cloned();
         let agent = form.agent.and_then(|ix| form.agents.get(ix).cloned());
+        let cow_cfg = self.config.worktree_cow;
         form.making = Some("Making the worktree\u{2026}".to_string());
         form.step = Step::Git;
         form.stop = worktree::Stop::default();
@@ -279,7 +280,8 @@ impl Workspace {
                 .spawn({
                     let stop = stop.clone();
                     async move {
-                        let options = worktree::Options { branch: None, dir };
+                        let cow = if !cow_cfg { Some(false) } else { project.cow.or(Some(cow_cfg)) };
+                        let options = worktree::Options { branch: None, dir, cow };
                         let plan = worktree::plan(&project, &typed, base.as_deref(), &options)?;
                         let made = worktree::make_files_unless(&plan, &stop)?;
                         Ok::<_, String>((plan, made))

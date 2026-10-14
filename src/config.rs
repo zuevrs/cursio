@@ -1170,7 +1170,7 @@ impl BrowserPanel {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
     pub theme: ThemeChoice,
@@ -1254,6 +1254,10 @@ pub struct Config {
     /// `<project>-worktrees/<task>`, so that a project that lives in a synced or watched folder is not made to watch
     /// the work of its tasks as its own.
     pub worktree_dir: Option<String>,
+    /// Whether a new task on macOS clones `.env` and heavy build/dependency caches (`target`, `node_modules`, `.venv`,
+    /// `.next`) from the main worktree using APFS Copy-on-Write (`clonefile(2)` / `cp -cR`), falling back cleanly when
+    /// across volumes or on another filesystem. Default `true` on macOS.
+    pub worktree_cow: bool,
     /// The editor that "Open in editor" (the head of a file that is read over the panes) opens a file in: the name of an app of
     /// the Mac (`Zed`, `Visual Studio Code`), or a program of a terminal (`nvim`), which runs in a tab. Left out, it is `$VISUAL`, then
     /// `$EDITOR`, and when neither is set the app the Mac has for the file.
@@ -1285,6 +1289,58 @@ pub struct Config {
     pub own_acp: Vec<AcpAgentConfig>,
     /// The agent that New Chat starts: its name, or its id in the catalogue. Left out, it is the first that is ready.
     pub default_chat_agent: Option<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            theme: ThemeChoice::default(),
+            glass: false,
+            tabs: TabsLayout::default(),
+            agent_icons: AgentIcons::default(),
+            tab_facts: crate::facts::Shown::default(),
+            ui_scale: UiScale::default(),
+            density: Density::default(),
+            font: FontConfig::default(),
+            terminal: TerminalConfig::default(),
+            window: WindowConfig::default(),
+            hotkey: HotkeyConfig::default(),
+            menubar: MenubarConfig::default(),
+            notifications: NotificationConfig::default(),
+            voice: VoiceConfig::default(),
+            rail: RailConfig::default(),
+            region: RegionConfig::default(),
+            tools: ToolsConfig::default(),
+            usage: UsageConfig::default(),
+            agents: Vec::new(),
+            builtin_agents: None,
+            agent_programs: Vec::new(),
+            acp_agents: Vec::new(),
+            own_screen_agents: Vec::new(),
+            chat_tools: ChatTools::default(),
+            checkpoints: false,
+            checkpoints_max_files: None,
+            checkpoints_max_mib: None,
+            tsp_agents: Vec::new(),
+            project_roots: Vec::new(),
+            machines: Vec::new(),
+            forwards: Vec::new(),
+            rigs: Vec::new(),
+            clipboard_osc52: ClipboardOsc52::default(),
+            worktree_dir: None,
+            worktree_cow: cfg!(target_os = "macos"),
+            editor: None,
+            schedules: Schedules::default(),
+            next_waiting: String::new(),
+            rail_everywhere: None,
+            dock_badge: None,
+            diff_view: DiffView::default(),
+            diff_kit: false,
+            browser_panel: BrowserPanel::default(),
+            own_acp: Vec::new(),
+            default_chat_agent: None,
+        }
+    }
 }
 
 impl Config {
@@ -1749,6 +1805,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # gets in .cursio/worktree.toml: `copy` (files to copy as .env is) and `setup`
 # (what to run in the new folder, once, before the agent starts).
 # worktree_dir = "~/Projects/tasks"
+# worktree_cow = true
 
 # A key that works from anywhere and goes to the agent that has waited for you
 # longest: Cursio comes forward on its tab and pane, and a note on the screen says
@@ -2549,6 +2606,10 @@ mod tests {
         assert_eq!(Config::parse("").unwrap().worktree_dir, None);
         assert_eq!(Config::parse("worktree_dir = \"  ~/tasks \"").unwrap().worktree_dir.as_deref(), Some("~/tasks"));
         assert_eq!(Config::parse("worktree_dir = \"   \"").unwrap().worktree_dir, None);
+        assert_eq!(Config::default().worktree_cow, cfg!(target_os = "macos"));
+        assert_eq!(Config::parse("").unwrap().worktree_cow, cfg!(target_os = "macos"));
+        assert!(!Config::parse("worktree_cow = false").unwrap().worktree_cow);
+        assert!(Config::parse("worktree_cow = true").unwrap().worktree_cow);
     }
 
     #[test]

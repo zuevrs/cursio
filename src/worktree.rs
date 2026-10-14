@@ -33,6 +33,10 @@ const SETUP_LOG: &str = "cursio-setup.log";
 /// The files that are copied to a task if the project has them and git does not: what a project needs to run and
 /// keeps out of git.
 const CARRIED: [&str; 5] = [".env", ".env.local", ".envrc", ".npmrc", ".tool-versions"];
+/// Heavy untracked build and dependency caches that are cloned into a new task via APFS Copy-on-Write (`clonefile(2)`)
+/// on macOS when present in the project. Across volumes or on filesystems without CoW, they are left alone rather than
+/// deep-copied.
+pub const COW_CACHES: [&str; 4] = ["target", "node_modules", ".venv", ".next"];
 /// The most that is copied of one file: these are small files, and a big one in the list is a mistake.
 const MOST_COPIED: u64 = 1 << 20;
 /// The most files the project's file may list, and the most of what it says that is read.
@@ -216,6 +220,10 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
 struct Settings {
     /// More files to copy to a task, by their paths from the project.
     copy: Vec<String>,
+    /// More untracked cache folders to clone with Copy-on-Write on macOS.
+    caches: Vec<String>,
+    /// Whether Copy-on-Write cloning of files and cache folders is enabled for this project.
+    cow: Option<bool>,
     /// A command to run in the task once it is made.
     setup: Option<String>,
 }
@@ -244,6 +252,7 @@ fn read_settings(top: &Path) -> (Settings, Option<String>) {
                 return (Settings::default(), Some(format!("the setup in {SETTINGS} is not a command")));
             }
             settings.copy.truncate(MOST_LISTED);
+            settings.caches.truncate(MOST_LISTED);
             (settings, None)
         }
         Err(error) => (Settings::default(), Some(format!("{SETTINGS}: {}", Config::mistake_in(&text, &error)))),
@@ -291,6 +300,39 @@ fn carry_list(top: &Path, listed: &[String]) -> Vec<String> {
     wanted
 }
 
+/// The untracked cache directories (`target`, `node_modules`, `.venv`, `.next`, plus any in `.cursio/worktree.toml`)
+/// that exist as real folders in `top` or `main` and have no tracked files in git.
+fn cache_list(top: &Path, main: &Path, listed: &[String]) -> Vec<String> {
+    let mut wanted: Vec<String> = Vec::new();
+    for name in COW_CACHES.iter().map(|name| (*name).to_string()).chain(listed.iter().cloned()) {
+        let Some(clean) = safe_relative(&name) else { continue };
+        let name = clean.to_string_lossy().into_owned();
+        if wanted.contains(&name) {
+            continue;
+        }
+        let in_top = fs::symlink_metadata(top.join(&clean)).is_ok_and(|meta| meta.is_dir());
+        let in_main = fs::symlink_metadata(main.join(&clean)).is_ok_and(|meta| meta.is_dir());
+        if in_top || in_main {
+            wanted.push(name);
+        }
+    }
+    if wanted.is_empty() {
+        return wanted;
+    }
+    let mut args = vec!["ls-files", "-z", "--"];
+    args.extend(wanted.iter().map(String::as_str));
+    if let Ok(said) = run(top, &args, GIT_QUICK)
+        && said.ok
+    {
+        let tracked: Vec<&str> = said.out.split('\0').filter(|name| !name.is_empty()).collect();
+        wanted.retain(|name| {
+            let prefix = format!("{name}/");
+            !tracked.iter().any(|path| *path == name.as_str() || path.starts_with(&prefix))
+        });
+    }
+    wanted
+}
+
 // ---- the project a task is made from ------------------------------------------------------------------------------
 
 /// What a task is made from, as the folder a person is in says it: all that the form shows before anything is made.
@@ -306,6 +348,10 @@ pub struct Project {
     pub branches: Vec<String>,
     /// The files that will be copied to a task.
     pub carry: Vec<String>,
+    /// The untracked cache directories that can be cloned with Copy-on-Write on macOS.
+    pub caches: Vec<String>,
+    /// Whether the project's file turns Copy-on-Write on or off (`None` leaves it to the config).
+    pub cow: Option<bool>,
     /// What the project says to run in a task once it is made.
     pub setup: Option<String>,
     /// What is wrong with the project's file, in words.
@@ -331,7 +377,9 @@ pub fn look(dir: &Path) -> Result<Project, String> {
         .map(|text| text.lines().map(str::to_string).filter(|name| !name.is_empty()).take(MOST_BRANCHES).collect())
         .unwrap_or_default();
     let (settings, trouble) = read_settings(&top);
-    Ok(Project { carry: carry_list(&top, &settings.copy), setup: settings.setup, top, main, branch, branches, trouble })
+    let carry = carry_list(&top, &settings.copy);
+    let caches = cache_list(&top, &main, &settings.caches);
+    Ok(Project { carry, caches, cow: settings.cow, setup: settings.setup, top, main, branch, branches, trouble })
 }
 
 /// What more is asked of a plan than the project and a name.
@@ -341,6 +389,8 @@ pub struct Options {
     pub branch: Option<String>,
     /// The folder that holds the tasks of every project (`worktree_dir` of the config).
     pub dir: Option<PathBuf>,
+    /// Whether Copy-on-Write cloning (`worktree_cow` of the config) is enabled.
+    pub cow: Option<bool>,
 }
 
 /// What making a task comes to: where, on which branch, from what, what is copied, and what runs.
@@ -353,6 +403,8 @@ pub struct Plan {
     pub base: String,
     pub base_commit: String,
     pub path: PathBuf,
+    /// Whether APFS Copy-on-Write cloning is enabled for this task.
+    pub cow: bool,
 }
 
 /// Whether a word that was typed can be passed to git as a name of something: it must not be taken for an option.
@@ -392,7 +444,8 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
     if fs::symlink_metadata(&path).is_ok() {
         return Err(format!("{} is there already: another name", path.display()));
     }
-    Ok(Plan { project: project.clone(), name, branch, base, base_commit, path })
+    let cow = options.cow.or(project.cow).unwrap_or(cfg!(target_os = "macos"));
+    Ok(Plan { project: project.clone(), name, branch, base, base_commit, path, cow })
 }
 
 // ---- making it -------------------------------------------------------------------------------------------------------
@@ -468,7 +521,75 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Carried {
     pub copied: Vec<String>,
+    /// Heavy untracked cache folders cloned via APFS Copy-on-Write (`clonefile(2)` / `cp -cR`).
+    pub cloned: Vec<String>,
     pub skipped: Vec<(String, String)>,
+}
+
+/// Outcome of attempting an APFS Copy-on-Write clone (`clonefile(2)` / `cp -cR`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CowOutcome {
+    /// Cloned instantaneously with Copy-on-Write.
+    Cloned,
+    /// Cross-device (`EXDEV`), non-APFS (`ENOTSUP`), or disabled; caller falls back or skips.
+    Unsupported,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Forces `try_clonefile` to report `CowOutcome::Unsupported` so tests can exercise non-APFS / cross-volume fallback.
+    static TEST_FORCE_NO_COW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Attempts to clone `from` to `to` using macOS APFS Copy-on-Write (`clonefile(2)` with `cp -cR` fallback for trees).
+/// Never follows symlinks at the root (`CLONE_NOFOLLOW`), and returns `Ok(CowOutcome::Unsupported)` when across
+/// filesystems (`EXDEV`) or on a volume that does not support `clonefile`.
+pub fn try_clonefile(from: &Path, to: &Path) -> Result<CowOutcome, String> {
+    #[cfg(test)]
+    if TEST_FORCE_NO_COW.with(std::cell::Cell::get) {
+        return Ok(CowOutcome::Unsupported);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        let from_c = CString::new(from.as_os_str().as_bytes()).map_err(|_| "invalid source path".to_string())?;
+        let to_c = CString::new(to.as_os_str().as_bytes()).map_err(|_| "invalid target path".to_string())?;
+        // SAFETY: `from_c` and `to_c` are valid NUL-terminated paths; `CLONE_NOFOLLOW` (0x0001) refuses to follow a symlink at the root.
+        const CLONE_NOFOLLOW: u32 = 0x0001;
+        let rc = unsafe { libc::clonefile(from_c.as_ptr(), to_c.as_ptr(), CLONE_NOFOLLOW) };
+        if rc == 0 {
+            return Ok(CowOutcome::Cloned);
+        }
+        let err = std::io::Error::last_os_error();
+        match err.raw_os_error() {
+            Some(libc::EEXIST) => return Err("it is there already".to_string()),
+            Some(libc::EXDEV | libc::ENOTSUP | libc::EOPNOTSUPP | libc::ENOSYS | libc::EINVAL) => {
+                return Ok(CowOutcome::Unsupported);
+            }
+            _ => {}
+        }
+        if from.is_dir() {
+            let status = Command::new("/bin/cp")
+                .args(["-cR", "--"])
+                .arg(from)
+                .arg(to)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            if status.is_ok_and(|s| s.success()) {
+                return Ok(CowOutcome::Cloned);
+            }
+            let _ = fs::remove_dir_all(to);
+        }
+        Ok(CowOutcome::Unsupported)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (from, to);
+        Ok(CowOutcome::Unsupported)
+    }
 }
 
 /// Copies the files that a project keeps out of git and a task needs (`.env` and the like, and the ones the project's
@@ -477,6 +598,11 @@ pub struct Carried {
 /// only when it stays in the project; `.git` is never touched; a path that climbs is refused. The copy is made private
 /// first and has the mode of the original last, so that what is secret is not readable for a moment.
 pub fn carry_env(top: &Path, new: &Path, list: &[String]) -> Carried {
+    carry_env_with_cow(top, new, list, cfg!(target_os = "macos"))
+}
+
+/// Like [`carry_env`], using APFS Copy-on-Write when `cow` is true and falling back to a byte copy when unsupported.
+pub fn carry_env_with_cow(top: &Path, new: &Path, list: &[String], cow: bool) -> Carried {
     let mut done = Carried::default();
     let (Ok(top), Ok(new)) = (top.canonicalize(), new.canonicalize()) else {
         done.skipped.push((String::new(), "the folders are not there".to_string()));
@@ -487,7 +613,7 @@ pub fn carry_env(top: &Path, new: &Path, list: &[String]) -> Carried {
             done.skipped.push((name.clone(), "it is not a path inside the project".to_string()));
             continue;
         };
-        match carry_one(&top, &new, &relative) {
+        match carry_one(&top, &new, &relative, cow) {
             Ok(()) => done.copied.push(name.clone()),
             Err(why) => done.skipped.push((name.clone(), why)),
         }
@@ -495,18 +621,7 @@ pub fn carry_env(top: &Path, new: &Path, list: &[String]) -> Carried {
     done
 }
 
-fn carry_one(top: &Path, new: &Path, relative: &Path) -> Result<(), String> {
-    let from = top.join(relative).canonicalize().map_err(|_| "it is not there".to_string())?;
-    if !from.starts_with(top) {
-        return Err("it is a link that leaves the project".to_string());
-    }
-    let meta = fs::metadata(&from).map_err(|error| error.to_string())?;
-    if !meta.is_file() {
-        return Err("it is not a file".to_string());
-    }
-    if meta.len() > MOST_COPIED {
-        return Err("it is too big to be one of these".to_string());
-    }
+fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
     let to = new.join(relative);
     if let Some(folder) = to.parent() {
         // Each folder on the way is looked at before the next is made: a link among them (the project can have one in its
@@ -530,6 +645,34 @@ fn carry_one(top: &Path, new: &Path, relative: &Path) -> Result<(), String> {
             return Err("its place in the task is a link that leaves it".to_string());
         }
     }
+    Ok(())
+}
+
+fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), String> {
+    let from = top.join(relative).canonicalize().map_err(|_| "it is not there".to_string())?;
+    if !from.starts_with(top) {
+        return Err("it is a link that leaves the project".to_string());
+    }
+    let meta = fs::metadata(&from).map_err(|error| error.to_string())?;
+    if !meta.is_file() {
+        return Err("it is not a file".to_string());
+    }
+    if meta.len() > MOST_COPIED {
+        return Err("it is too big to be one of these".to_string());
+    }
+    ensure_parent_inside(new, relative)?;
+    let to = new.join(relative);
+    if fs::symlink_metadata(&to).is_ok() {
+        return Err("it is there already".to_string());
+    }
+    let mode = fs::Permissions::from_mode(meta.permissions().mode() & 0o7777);
+    if cow && matches!(try_clonefile(&from, &to), Ok(CowOutcome::Cloned)) {
+        if let Err(error) = fs::set_permissions(&to, mode) {
+            let _ = fs::remove_file(&to);
+            return Err(error.to_string());
+        }
+        return Ok(());
+    }
     let mut source = fs::File::open(&from).map_err(|error| error.to_string())?;
     let mut target = match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&to) {
         Ok(file) => file,
@@ -538,12 +681,54 @@ fn carry_one(top: &Path, new: &Path, relative: &Path) -> Result<(), String> {
     };
     let copied = std::io::copy(&mut source, &mut target)
         .map_err(|error| error.to_string())
-        .and_then(|_| fs::set_permissions(&to, fs::Permissions::from_mode(meta.permissions().mode() & 0o7777)).map_err(|error| error.to_string()));
+        .and_then(|_| fs::set_permissions(&to, mode).map_err(|error| error.to_string()));
     if let Err(error) = copied {
         let _ = fs::remove_file(&to);
         return Err(error);
     }
     Ok(())
+}
+
+/// Clones heavy untracked cache folders (`target`, `node_modules`, `.venv`, `.next`, plus any in `.cursio/worktree.toml`)
+/// from the project into `new` using APFS Copy-on-Write (`clonefile(2)`). When `cow` is false or the filesystem does not
+/// support CoW (e.g. across volumes), caches are skipped rather than deep-copied.
+pub fn clone_caches(project: &Project, new: &Path, cow: bool, stop: &Stop) -> Vec<String> {
+    if !cow || project.caches.is_empty() {
+        return Vec::new();
+    }
+    let (Ok(top), Ok(new)) = (project.top.canonicalize(), new.canonicalize()) else {
+        return Vec::new();
+    };
+    let main = project.main.canonicalize().unwrap_or_else(|_| top.clone());
+    let mut cloned = Vec::new();
+    for name in &project.caches {
+        if stop.asked() {
+            break;
+        }
+        let Some(relative) = safe_relative(name) else { continue };
+        let source = if fs::symlink_metadata(top.join(&relative)).is_ok_and(|meta| meta.is_dir()) {
+            top.join(&relative)
+        } else if fs::symlink_metadata(main.join(&relative)).is_ok_and(|meta| meta.is_dir()) {
+            main.join(&relative)
+        } else {
+            continue;
+        };
+        let Ok(real) = source.canonicalize() else { continue };
+        if !real.starts_with(&top) && !real.starts_with(&main) {
+            continue;
+        }
+        if ensure_parent_inside(&new, &relative).is_err() {
+            continue;
+        }
+        let to = new.join(&relative);
+        if fs::symlink_metadata(&to).is_ok() {
+            continue;
+        }
+        if matches!(try_clonefile(&real, &to), Ok(CowOutcome::Cloned)) {
+            cloned.push(name.clone());
+        }
+    }
+    cloned
 }
 
 /// How the project's setup ended.
@@ -747,12 +932,23 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
         return Err(STOPPED_FIRST.to_string());
     }
     let created = create(plan)?;
-    let carried = carry_env(&plan.project.top, &created.path, &plan.project.carry);
+    let mut carried = if plan.cow {
+        carry_env(&plan.project.top, &created.path, &plan.project.carry)
+    } else {
+        carry_env_with_cow(&plan.project.top, &created.path, &plan.project.carry, false)
+    };
+    carried.cloned = clone_caches(&plan.project, &created.path, plan.cow, stop);
     let mut notes = Vec::new();
     if let Some(admin) = git_dir_of(&created.path)
         && let Some(mut marker) = read_marker(&admin)
     {
-        marker.copied = carried.copied.clone();
+        let mut marked = carried.copied.clone();
+        for name in &carried.cloned {
+            if !marked.contains(name) {
+                marked.push(name.clone());
+            }
+        }
+        marker.copied = marked;
         if let Err(error) = write_marker(&admin, &marker) {
             notes.push(format!("the files that were copied are not marked: {error}"));
         }
@@ -977,6 +1173,14 @@ impl State {
 /// How an entry stands, asked of git. A base that is gone is replaced by where the project is. What is asked of the
 /// branches is asked in the project, so that it can be asked of a task whose folder is gone; what has changed is
 /// only in the folder.
+fn copied_or_inside(copied: &[String], path: &str) -> bool {
+    let trimmed = path.trim_end_matches('/');
+    copied.iter().any(|entry| {
+        let entry = entry.trim_end_matches('/');
+        path == entry || trimmed == entry || path.starts_with(&format!("{entry}/"))
+    })
+}
+
 pub fn state_of(entry: &Entry, main: &Entry) -> State {
     let base = entry
         .base
@@ -994,7 +1198,7 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
             .map(|said| {
                 disk::parse_status(said.out.as_bytes())
                     .iter()
-                    .filter(|change| !entry.copied.contains(&change.path))
+                    .filter(|change| !copied_or_inside(&entry.copied, &change.path))
                     .count()
             })
             .unwrap_or(0)
@@ -1171,7 +1375,11 @@ fn new_task(rest: &[String]) -> Result<i32, String> {
 }
 
 fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
-    let args = crate::control::Args::read(rest, &["--setup", "--no-setup", "--json"], &["--agent", "--base", "--branch", "--repo", "--pane"])?;
+    let args = crate::control::Args::read(
+        rest,
+        &["--setup", "--no-setup", "--cow", "--no-cow", "--json"],
+        &["--agent", "--base", "--branch", "--repo", "--pane"],
+    )?;
     let json = args.flag(&["--json"]);
     let [name] = args.words.as_slice() else {
         return Err("cursio worktree new NAME [--agent AGENT] [--base BRANCH]".to_string());
@@ -1181,7 +1389,16 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     // The agent is found before anything is made: a name that is wrong makes nothing.
     let agent = args.option(&["--agent"]).map(|wanted| find_agent(config, wanted)).transpose()?;
     let project = look(&repo_of(&args)?)?;
-    let options = Options { branch: args.option(&["--branch"]).map(str::to_string), dir };
+    let cow = if args.flag(&["--no-cow"]) {
+        Some(false)
+    } else if args.flag(&["--cow"]) {
+        Some(true)
+    } else if !config.worktree_cow {
+        Some(false)
+    } else {
+        project.cow.or(Some(config.worktree_cow))
+    };
+    let options = Options { branch: args.option(&["--branch"]).map(str::to_string), dir, cow };
     let plan = plan(&project, name, args.option(&["--base"]), &options)?;
     if let Some(trouble) = &project.trouble {
         eprintln!("cursio: {trouble}");
@@ -1206,6 +1423,9 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     said.push(format!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]));
     if !made.carried.copied.is_empty() {
         said.push(format!("copied  {}", made.carried.copied.join(", ")));
+    }
+    if !made.carried.cloned.is_empty() {
+        said.push(format!("cloned  {}", made.carried.cloned.join(", ")));
     }
     for (name, why) in &made.carried.skipped {
         said.push(format!("not copied  {name}: {why}"));
@@ -1619,16 +1839,16 @@ mod tests {
         assert!(plan_with(&project, "nothing", Some("no-such-thing")).unwrap_err().contains("no-such-thing"));
         assert!(plan_with(&project, "option", Some("--output=/tmp/x")).is_err(), "a base is not an option of git");
         // A branch of the person's own, which git has to take.
-        let own = Options { branch: Some("feature/login".into()), dir: None };
+        let own = Options { branch: Some("feature/login".into()), dir: None, cow: None };
         assert_eq!(plan(&project, "mine", None, &own).unwrap().branch, "feature/login");
-        let bad = Options { branch: Some("a b..c".into()), dir: None };
+        let bad = Options { branch: Some("a b..c".into()), dir: None, cow: None };
         assert!(plan(&project, "bad", None, &bad).unwrap_err().contains("branch"));
-        let option = Options { branch: Some("-x".into()), dir: None };
+        let option = Options { branch: Some("-x".into()), dir: None, cow: None };
         assert!(plan(&project, "option", None, &option).is_err());
         // The config's folder, and a folder inside the project (which would show as its changes).
-        let elsewhere = Options { branch: None, dir: Some(dir.join("tasks")) };
+        let elsewhere = Options { branch: None, dir: Some(dir.join("tasks")), cow: None };
         assert_eq!(plan(&project, "there", None, &elsewhere).unwrap().path, dir.join("tasks/app/there"));
-        let inside = Options { branch: None, dir: Some(top.join("tasks")) };
+        let inside = Options { branch: None, dir: Some(top.join("tasks")), cow: None };
         assert!(plan(&project, "inside", None, &inside).unwrap_err().contains("inside the project"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2125,5 +2345,66 @@ mod tests {
         let said = look(&outside).unwrap_err();
         assert!(said.ends_with(" is not in a git repository"), "git's own words are not said again after ours: {said}");
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn apfs_cow_clones_heavy_caches_and_falls_back_cleanly_when_unsupported_or_disabled() {
+        let Some((dir, top)) = repository("cow-caches") else { return };
+        // Populate standard heavy cache directories in the main worktree.
+        fs::create_dir_all(top.join("target/release")).unwrap();
+        fs::write(top.join("target/release/app"), "compiled-binary").unwrap();
+        fs::create_dir_all(top.join("node_modules/pkg")).unwrap();
+        fs::write(top.join("node_modules/pkg/index.js"), "module.exports = 1;").unwrap();
+        fs::create_dir_all(top.join(".venv/bin")).unwrap();
+        fs::write(top.join(".venv/bin/python"), "#!/bin/sh\n").unwrap();
+        fs::create_dir_all(top.join(".next/cache")).unwrap();
+        fs::write(top.join(".next/cache/build"), "next-cache").unwrap();
+
+        let project = look(&top).unwrap();
+        assert_eq!(project.caches, ["target", "node_modules", ".venv", ".next"]);
+
+        // 1. With CoW enabled (default on macOS), all untracked cache trees and `.env` are cloned into the new task,
+        //    and do NOT count as uncommitted work when checking archive state.
+        let plan_cow = plan(&project, "with-cow", None, &Options { cow: Some(true), ..Options::default() }).unwrap();
+        assert!(plan_cow.cow);
+        let made_cow = make(&plan_cow, false).unwrap();
+        assert_eq!(made_cow.carried.copied, [".env"]);
+        if cfg!(target_os = "macos") {
+            assert_eq!(made_cow.carried.cloned, ["target", "node_modules", ".venv", ".next"]);
+            assert_eq!(fs::read_to_string(made_cow.path.join("target/release/app")).unwrap(), "compiled-binary");
+            assert_eq!(fs::read_to_string(made_cow.path.join("node_modules/pkg/index.js")).unwrap(), "module.exports = 1;");
+            assert_eq!(fs::read_to_string(made_cow.path.join(".venv/bin/python")).unwrap(), "#!/bin/sh\n");
+            assert_eq!(fs::read_to_string(made_cow.path.join(".next/cache/build")).unwrap(), "next-cache");
+        }
+        let entries = list(&top).unwrap();
+        let cow_entry = entries.iter().find(|e| e.name == "with-cow").unwrap();
+        let state = state_of(cow_entry, &entries[0]);
+        assert_eq!(state.changed, 0, "CoW-cloned cache directories must not count as dirty task changes");
+
+        // 2. With `worktree_cow = false`, `.env` is still byte-copied, and heavy caches are not cloned.
+        let plan_off = plan(&project, "no-cow", None, &Options { cow: Some(false), ..Options::default() }).unwrap();
+        assert!(!plan_off.cow);
+        let made_off = make(&plan_off, false).unwrap();
+        assert_eq!(made_off.carried.copied, [".env"]);
+        assert!(made_off.carried.cloned.is_empty());
+        assert_eq!(fs::read_to_string(made_off.path.join(".env")).unwrap(), "TOKEN=secret\n");
+        assert!(!made_off.path.join("target").exists());
+        assert!(!made_off.path.join("node_modules").exists());
+
+        // 3. When the filesystem or cross-volume boundary does not support CoW (`EXDEV` / `ENOTSUP`),
+        //    `try_clonefile` returns `CowOutcome::Unsupported`, `.env` falls back to byte-copy, and heavy caches are skipped cleanly.
+        TEST_FORCE_NO_COW.with(|f| f.set(true));
+        let outcome = try_clonefile(&top.join(".env"), &dir.join("probe-env"));
+        let plan_fallback = plan(&project, "fallback", None, &Options { cow: Some(true), ..Options::default() }).unwrap();
+        let made_fallback = make(&plan_fallback, false);
+        TEST_FORCE_NO_COW.with(|f| f.set(false));
+        assert_eq!(outcome, Ok(CowOutcome::Unsupported));
+        let made_fallback = made_fallback.unwrap();
+        assert_eq!(made_fallback.carried.copied, [".env"]);
+        assert!(made_fallback.carried.cloned.is_empty());
+        assert_eq!(fs::read_to_string(made_fallback.path.join(".env")).unwrap(), "TOKEN=secret\n");
+        assert!(!made_fallback.path.join("target").exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
