@@ -139,6 +139,10 @@ impl Workspace {
     /// The protocol has no way to say from which message, so it is from the end, and the button says so.
     pub(super) fn fork_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.source_of_pane(id, cx) else { return };
+        if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
+            self.say(id, working_notice(source.product), true, cx);
+            return;
+        }
         let Some(route) = self.pane_fork_route(id, &source, cx) else {
             self.say(id, format!("{} cannot fork this session", source.product.name()), true, cx);
             return;
@@ -178,6 +182,10 @@ impl Workspace {
     /// it keeps the session in, where the list of sessions has it.
     pub(super) fn hand_off_pane(&mut self, id: PaneId, to: Product, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.source_of_pane(id, cx) else { return };
+        if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
+            self.say(id, working_notice(source.product), true, cx);
+            return;
+        }
         let Some(target) = self.hand_off_targets(Some(source.product)).into_iter().find(|target| target.product == to) else {
             self.say(id, format!("{} cannot be started here", to.name()), true, cx);
             return;
@@ -267,7 +275,7 @@ impl Workspace {
             tab.name = Some(format!("{} \u{2190} {from}", target.label));
         }
         if let (true, Some(pane)) = (target.chat, pane) {
-            self.say_when_up(pane, prompt, window, cx);
+            self.say_when_up(pane, prompt, saved, window, cx);
         }
         // The original keeps its conversation as it was: a line says where the work went.
         let words = format!("Handed off to {}", target.label);
@@ -286,26 +294,35 @@ impl Workspace {
 
     /// Says `text` to the conversation in `pane` as soon as the agent there is up, which is waited for a minute and a half at most:
     /// a message said before it is ready would be lost, and the first prompt of a hand-off is not to be.
-    fn say_when_up(&mut self, pane: PaneId, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn say_when_up(&mut self, pane: PaneId, text: String, saved: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let began = Instant::now();
-            while began.elapsed() < UP_WITHIN {
-                let said = this.update_in(cx, |this, _, cx| {
-                    let terminal = this.panes.get(&pane)?.terminal.clone();
-                    let terminal = terminal.read(cx);
-                    match terminal.chat() {
-                        Some(log) if log.over => Some(false),
-                        Some(log) if log.ready => {
-                            terminal.send_chat(&chat::Input::Say { text: text.clone(), files: Vec::new() });
-                            Some(true)
+            loop {
+                let elapsed = began.elapsed();
+                let step = this.update_in(cx, |this, _, cx| {
+                    let Some(terminal) = this.panes.get(&pane).map(|pane| pane.terminal.clone()) else {
+                        return PromptPoll::Sent;
+                    };
+                    let (over, sent) = {
+                        let terminal = terminal.read(cx);
+                        match terminal.chat() {
+                            Some(log) if log.over => (true, None),
+                            Some(log) if log.ready => {
+                                let ok = terminal.send_chat(&chat::Input::Say { text: text.clone(), files: Vec::new() });
+                                (false, Some(ok))
+                            }
+                            _ => (false, None),
                         }
-                        _ => None,
+                    };
+                    let step = poll_prompt(over, sent, elapsed);
+                    if step == PromptPoll::Expired {
+                        this.say(pane, unsent_brief_words(saved.as_deref()), true, cx);
                     }
+                    step
                 });
-                match said {
-                    Ok(Some(_)) => return,
-                    Ok(None) => cx.background_executor().timer(Duration::from_millis(200)).await,
-                    Err(_) => return,
+                match step {
+                    Ok(PromptPoll::Sent | PromptPoll::Expired) | Err(_) => return,
+                    Ok(PromptPoll::Wait) => cx.background_executor().timer(Duration::from_millis(200)).await,
                 }
             }
         })
@@ -341,3 +358,88 @@ impl Workspace {
         self.open_pane_menu_of(id, at, true, window, cx);
     }
 }
+
+/// What a step of waiting to send the first prompt of a hand-off decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PromptPoll {
+    /// The conversation took the prompt.
+    Sent,
+    /// The conversation is not ready yet, or refused the prompt for now: wait and try again.
+    Wait,
+    /// The conversation ended before taking the prompt, or `UP_WITHIN` is over.
+    Expired,
+}
+
+fn poll_prompt(over: bool, sent: Option<bool>, elapsed: Duration) -> PromptPoll {
+    if over {
+        PromptPoll::Expired
+    } else if sent == Some(true) {
+        PromptPoll::Sent
+    } else if elapsed >= UP_WITHIN {
+        PromptPoll::Expired
+    } else {
+        PromptPoll::Wait
+    }
+}
+
+fn unsent_brief_words(saved: Option<&Path>) -> String {
+    match saved {
+        Some(path) => format!("The hand-off brief could not be sent in time: it is saved at {}", path.display()),
+        None => "The hand-off brief could not be sent in time".to_string(),
+    }
+}
+
+fn chat_is_working(log: &chat::ChatLog) -> bool {
+    !log.over && (log.working.is_some() || log.asked().is_some())
+}
+
+fn working_notice(product: Product) -> String {
+    format!("{} is at work: wait for the turn to end, or stop it first", product.name())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_polling_waits_when_refused_and_expires_after_timeout_or_exit() {
+        assert_eq!(poll_prompt(false, None, Duration::from_secs(1)), PromptPoll::Wait);
+        assert_eq!(
+            poll_prompt(false, Some(false), Duration::from_secs(5)),
+            PromptPoll::Wait,
+            "a refused send_chat while signing in or reconnecting must keep polling"
+        );
+        assert_eq!(poll_prompt(false, Some(true), Duration::from_secs(5)), PromptPoll::Sent);
+        assert_eq!(poll_prompt(false, Some(false), UP_WITHIN), PromptPoll::Expired);
+        assert_eq!(poll_prompt(false, None, UP_WITHIN + Duration::from_secs(1)), PromptPoll::Expired);
+        assert_eq!(poll_prompt(true, None, Duration::from_secs(2)), PromptPoll::Expired);
+        assert!(unsent_brief_words(Some(Path::new("/tmp/brief.md"))).contains("/tmp/brief.md"));
+    }
+
+    #[test]
+    fn fork_and_handoff_refuse_while_chat_is_working() {
+        let mut log = chat::ChatLog::default();
+        assert!(!chat_is_working(&log));
+
+        log.apply(chat::Event::Started);
+        assert!(chat_is_working(&log), "a turn that has started is working");
+
+        log.apply(chat::Event::Done { how: chat::How::Fine, words: "done".into(), secs: 1 });
+        assert!(!chat_is_working(&log), "a finished turn can be forked or handed off");
+
+        log.apply(chat::Event::Ask {
+            id: 1,
+            what: chat::AskKind::Question,
+            title: "Which branch?".into(),
+            details: Vec::new(),
+            offers: vec!["main".into()],
+            shape: chat::Shape::default(),
+        });
+        assert!(chat_is_working(&log), "an unanswered ask mid-turn still blocks fork and hand-off");
+
+        log.apply(chat::Event::Over);
+        assert!(!chat_is_working(&log), "an ended process is no longer working");
+        assert_eq!(working_notice(Product::Claude), "Claude Code is at work: wait for the turn to end, or stop it first");
+    }
+}
+
