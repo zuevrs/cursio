@@ -421,6 +421,15 @@ pub struct ChatView {
     _subscriptions: Vec<Subscription>,
 }
 
+fn sync_stamps(stamps: &mut HashMap<usize, SystemTime>, items: &[Item], now: SystemTime) {
+    stamps.retain(|&at, _| matches!(items.get(at), Some(Item::Footer { .. } | Item::User { queued: false, .. })));
+    for (at, item) in items.iter().enumerate() {
+        if matches!(item, Item::Footer { .. } | Item::User { queued: false, .. }) {
+            stamps.entry(at).or_insert(now);
+        }
+    }
+}
+
 impl ChatView {
     pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, local: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
@@ -659,12 +668,7 @@ impl ChatView {
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
         // user says (the time of day in the pill that shows over it while it is pointed at).
-        for (at, item) in log.items.iter().enumerate().skip(seen) {
-            if matches!(item, Item::Footer { .. } | Item::User { .. }) {
-                self.stamps.insert(at, SystemTime::now());
-            }
-        }
-        self.stamps.retain(|at, _| *at < log.items.len());
+        sync_stamps(&mut self.stamps, &log.items, SystemTime::now());
         // What belongs to a message that is gone is let go of: a handle of the focus for each message that ever had its buttons drawn
         // would be kept for good, and the tick of Copied would be on the message that has its place now.
         self.strips.borrow_mut().retain(|at, _| *at < log.items.len());
@@ -714,6 +718,7 @@ impl ChatView {
                 self.strips.borrow_mut().clear();
                 self.copied = None;
                 self.opened = None;
+                self.toggled = None;
                 self.heads.clear();
                 self.spoke = false;
                 self.widened = false;
@@ -8297,6 +8302,48 @@ mod tests {
         let ended = Took { id: 1, began, took: Some(Duration::from_secs(4)) };
         let ago = ended.ended_ago().expect("it ended");
         assert!(ago >= Duration::from_secs(6) && ago < Duration::from_secs(7), "{ago:?}");
+    }
+
+    #[test]
+    fn sync_stamps_only_stamps_sent_user_messages_and_footers_even_after_queued_items_shift() {
+        let mut stamps = HashMap::new();
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        let t1 = SystemTime::UNIX_EPOCH + Duration::from_secs(200);
+        let t2 = SystemTime::UNIX_EPOCH + Duration::from_secs(300);
+
+        let items_with_queue = vec![
+            Item::User { text: "First".into(), attachments: Vec::new(), queued: false },
+            Item::Said("Working...".into()),
+            Item::User { text: "Follow up".into(), attachments: Vec::new(), queued: true },
+        ];
+        sync_stamps(&mut stamps, &items_with_queue, t0);
+        assert_eq!(stamps.get(&0), Some(&t0));
+        assert!(!stamps.contains_key(&2), "queued message is not stamped until sent");
+
+        // Agent appends another item before the queued message, then finishes and sends the queued message.
+        let items_after_turn = vec![
+            Item::User { text: "First".into(), attachments: Vec::new(), queued: false },
+            Item::Said("Working...".into()),
+            Item::Said("Done.".into()),
+            Item::Footer { secs: 2, words: None },
+            Item::User { text: "Follow up".into(), attachments: Vec::new(), queued: true },
+        ];
+        sync_stamps(&mut stamps, &items_after_turn, t1);
+        assert_eq!(stamps.get(&0), Some(&t0), "existing stamp preserved");
+        assert_eq!(stamps.get(&3), Some(&t1), "footer stamped when it arrives");
+        assert!(!stamps.contains_key(&2), "said item at old index 2 has no stale stamp");
+        assert!(!stamps.contains_key(&4), "still-queued user message is not stamped");
+
+        let items_sent = vec![
+            Item::User { text: "First".into(), attachments: Vec::new(), queued: false },
+            Item::Said("Working...".into()),
+            Item::Said("Done.".into()),
+            Item::Footer { secs: 2, words: None },
+            Item::User { text: "Follow up".into(), attachments: Vec::new(), queued: false },
+        ];
+        sync_stamps(&mut stamps, &items_sent, t2);
+        assert_eq!(stamps.get(&3), Some(&t1), "footer keeps its original stamp");
+        assert_eq!(stamps.get(&4), Some(&t2), "unqueued user message receives its sent timestamp");
     }
 }
 
