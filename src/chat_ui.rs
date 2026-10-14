@@ -3277,9 +3277,11 @@ enum Risk {
 fn risk_of(value: &str, name: &str) -> Risk {
     let words = format!("{value} {name}").to_lowercase().replace(['-', '_'], " ");
     let has = |any: &[&str]| any.iter().any(|word| words.contains(word));
-    if has(&["bypass", "full access", "danger", "yolo", "dont ask", "don't ask", "auto approve", "accept all", "allow all", "never ask", "no approval"]) {
+    if has(&["bypass", "full access", "danger", "yolo", "dont ask", "dontask", "don't ask", "auto approve", "accept all", "allow all", "never ask", "no approval"]) {
         Risk::Free
-    } else if has(&["accept edits", "acceptedits", "auto edit", "autoedit", "workspace write", "auto accept"]) || words.split_whitespace().any(|word| word == "auto") {
+    } else if has(&["accept edits", "acceptedits", "auto edit", "autoedit", "workspace write", "auto accept"])
+        || words.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == "auto")
+    {
         Risk::Edits
     } else {
         Risk::Careful
@@ -3331,8 +3333,8 @@ impl ModeTone {
 /// `read-only`, `bypassPermissions`). Leave to act without asking is told first, as the chip has always told it: what is dangerous
 /// is not given the colour of a calm kind because of one of its words.
 pub(crate) fn mode_tone_of(value: &str, name: &str) -> ModeTone {
-    let words = format!("{value} {name}").to_lowercase().replace(['-', '_'], " ");
-    let has = |any: &[&str]| words.split_whitespace().any(|word| any.contains(&word));
+    let words = format!("{value} {name}").to_lowercase();
+    let has = |any: &[&str]| words.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| any.contains(&word));
     let risk = risk_of(value, name);
     if risk == Risk::Free {
         ModeTone::Free
@@ -8222,7 +8224,12 @@ mod tests {
             ("workspace-write", "Workspace Write", ModeTone::Edit),
             ("build", "Build", ModeTone::Edit),
             ("bypassPermissions", "Bypass Permissions", ModeTone::Free),
+            ("dontAsk", "Don't Ask", ModeTone::Free),
+            ("dontAsk", "Skip prompts", ModeTone::Free),
             ("full-access", "Full Access", ModeTone::Free),
+            ("default", "Default (read-only)", ModeTone::Ask),
+            ("mode", "Ask/Chat", ModeTone::Ask),
+            ("mode", "Default (plan)", ModeTone::Plan),
             ("default", "Default", ModeTone::Quiet),
             ("something-new", "Something new", ModeTone::Quiet),
             ("", "", ModeTone::Quiet),
@@ -8320,9 +8327,9 @@ mod tests {
         let t2 = SystemTime::UNIX_EPOCH + Duration::from_secs(300);
 
         let items_with_queue = vec![
-            Item::User { text: "First".into(), attachments: Vec::new(), queued: false },
+            Item::User { text: "First".into(), files: Vec::new(), queued: false },
             Item::Said("Working...".into()),
-            Item::User { text: "Follow up".into(), attachments: Vec::new(), queued: true },
+            Item::User { text: "Follow up".into(), files: Vec::new(), queued: true },
         ];
         sync_stamps(&mut stamps, &items_with_queue, t0);
         assert_eq!(stamps.get(&0), Some(&t0));
@@ -8330,11 +8337,11 @@ mod tests {
 
         // Agent appends another item before the queued message, then finishes and sends the queued message.
         let items_after_turn = vec![
-            Item::User { text: "First".into(), attachments: Vec::new(), queued: false },
+            Item::User { text: "First".into(), files: Vec::new(), queued: false },
             Item::Said("Working...".into()),
             Item::Said("Done.".into()),
-            Item::Footer { secs: 2, words: None },
-            Item::User { text: "Follow up".into(), attachments: Vec::new(), queued: true },
+            Item::Footer { how: How::Fine, words: String::new(), secs: 2 },
+            Item::User { text: "Follow up".into(), files: Vec::new(), queued: true },
         ];
         sync_stamps(&mut stamps, &items_after_turn, t1);
         assert_eq!(stamps.get(&0), Some(&t0), "existing stamp preserved");
@@ -8343,11 +8350,11 @@ mod tests {
         assert!(!stamps.contains_key(&4), "still-queued user message is not stamped");
 
         let items_sent = vec![
-            Item::User { text: "First".into(), attachments: Vec::new(), queued: false },
+            Item::User { text: "First".into(), files: Vec::new(), queued: false },
             Item::Said("Working...".into()),
             Item::Said("Done.".into()),
-            Item::Footer { secs: 2, words: None },
-            Item::User { text: "Follow up".into(), attachments: Vec::new(), queued: false },
+            Item::Footer { how: How::Fine, words: String::new(), secs: 2 },
+            Item::User { text: "Follow up".into(), files: Vec::new(), queued: false },
         ];
         sync_stamps(&mut stamps, &items_sent, t2);
         assert_eq!(stamps.get(&3), Some(&t1), "footer keeps its original stamp");
