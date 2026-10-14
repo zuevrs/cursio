@@ -1568,7 +1568,9 @@ fn actions_run(link: &str) -> Option<ActionsRun> {
         return None;
     }
     // A name that is handed to `gh --repo` is plain: no option, no path out of it.
-    let name = |word: &str| !word.is_empty() && !word.starts_with('-') && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte));
+    let name = |word: &str| {
+        !word.is_empty() && !word.starts_with('-') && word != "." && word != ".." && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    };
     let number = |word: &str| !word.is_empty() && word.len() <= 20 && word.bytes().all(|byte| byte.is_ascii_digit());
     if !(name(host) && name(owner) && name(repo)) {
         return None;
@@ -2930,5 +2932,193 @@ mod tests {
         assert_eq!(deleted_hunks.len(), 1);
         revert_hunk(&repo, "branch_only.txt", &deleted_hunks[0].head).unwrap();
         assert_eq!(fs::read_to_string(repo.join("branch_only.txt")).unwrap(), "on feature branch\n");
+    }
+
+    #[test]
+    fn the_last_commit_is_taken_back_with_what_it_changed_staged_again_and_what_it_said_given_back() {
+        let Some(place) = Place::new("undo-last") else { return };
+        let repo = place.repo("r");
+        place.write(&repo, "a.txt", "one\n");
+        place.save(&repo, "first");
+        place.write(&repo, "a.txt", "two\n");
+        place.write(&repo, "b.txt", "new\n");
+        let second = place.save(&repo, "second\n\nwith a body");
+        let undone = undo_last_commit(&repo).expect("taken back");
+        assert_eq!(undone.oid, second);
+        assert_eq!(undone.short, second[..7]);
+        assert_eq!(undone.message, "second\n\nwith a body");
+        // The branch is at the first commit again, and nothing the second one changed is lost: it is staged.
+        assert_eq!(place.git(&repo, &["log", "--format=%s"]), "first");
+        let said = place.git(&repo, &["status", "--porcelain"]);
+        assert!(said.contains("M  a.txt") && said.contains("A  b.txt"), "{said}");
+        assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "two\n");
+    }
+
+    #[test]
+    fn the_first_commit_and_a_merge_are_not_taken_back_and_nothing_is_changed() {
+        let Some(place) = Place::new("undo-refused") else { return };
+        let repo = place.repo("r");
+        // Before the first commit there is nothing to take back.
+        assert_eq!(undo_last_commit(&repo), Err(Error::NothingToUndo));
+        place.write(&repo, "a.txt", "one\n");
+        let first = place.save(&repo, "first");
+        assert_eq!(undo_last_commit(&repo), Err(Error::NothingToUndo));
+        assert_eq!(place.git(&repo, &["rev-parse", "HEAD"]), first);
+        // A merge has two sides, and going back by one commit would say which is meant.
+        place.git(&repo, &["checkout", "-q", "-b", "side"]);
+        place.write(&repo, "s.txt", "side\n");
+        place.save(&repo, "on the side");
+        place.git(&repo, &["checkout", "-q", "main"]);
+        place.write(&repo, "m.txt", "main\n");
+        place.save(&repo, "on main");
+        place.git(&repo, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+        let merged = place.git(&repo, &["rev-parse", "HEAD"]);
+        assert_eq!(undo_last_commit(&repo), Err(Error::MergeCommit));
+        assert_eq!(place.git(&repo, &["rev-parse", "HEAD"]), merged);
+    }
+
+    #[test]
+    fn taking_a_commit_back_that_cannot_be_is_refused_in_words_and_told_apart_on_the_wire() {
+        assert_eq!(Error::NothingToUndo.to_string(), "there is no earlier commit to go back to");
+        assert!(Error::MergeCommit.to_string().contains("merge"), "{}", Error::MergeCommit);
+        assert_eq!(serde_json::to_value(Error::MergeCommit).unwrap()["kind"], "merge_commit");
+        let back: Error = serde_json::from_value(serde_json::json!({ "kind": "nothing_to_undo" })).unwrap();
+        assert_eq!(back, Error::NothingToUndo);
+    }
+
+    #[test]
+    fn a_branch_is_made_where_head_is_and_gone_to_and_what_is_changed_goes_along() {
+        let Some(place) = Place::new("create-branch") else { return };
+        let repo = place.repo("r");
+        place.write(&repo, "a.txt", "one\n");
+        let first = place.save(&repo, "first");
+        place.write(&repo, "a.txt", "edited\n");
+        create_branch(&repo, "feature/x").expect("made");
+        assert_eq!(place.git(&repo, &["branch", "--show-current"]), "feature/x");
+        assert_eq!(place.git(&repo, &["rev-parse", "HEAD"]), first);
+        assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "edited\n");
+        // A name that is a branch already is refused by git, and nothing is done.
+        assert!(create_branch(&repo, "main").is_err());
+        assert_eq!(place.git(&repo, &["branch", "--show-current"]), "feature/x");
+        // A name that cannot be a branch does not reach git.
+        for bad in ["", "-x", "a..b", "a b", "a~b"] {
+            assert!(matches!(create_branch(&repo, bad), Err(Error::BadName { .. })), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_address_of_a_check_says_which_run_of_github_actions_and_which_job_it_is() {
+        let run = |repo: &str, number: &str, job: Option<&str>| Some(ActionsRun { repo: repo.into(), run: number.into(), job: job.map(Into::into) });
+        assert_eq!(actions_run("https://github.com/acme/widgets/actions/runs/123/job/456"), run("acme/widgets", "123", Some("456")));
+        // What follows `?` and `#` is not part of it, and a run with no job is a run.
+        assert_eq!(actions_run("https://github.com/acme/widgets/actions/runs/123?pr=7#step:3:1"), run("acme/widgets", "123", None));
+        assert_eq!(actions_run("  https://github.com/Acme/.github/actions/runs/9  "), run("Acme/.github", "9", None));
+        // A host that is not github.com is named for `gh --repo`.
+        assert_eq!(actions_run("http://ghe.example.com/acme/widgets/actions/runs/9/job/1").map(|found| found.repo), Some("ghe.example.com/acme/widgets".to_string()));
+        for not in [
+            "",
+            "https://github.com/acme/widgets/pull/1/checks",
+            "https://github.com/acme/widgets/actions/runs/abc",
+            "https://github.com/acme/widgets/actions/runs/",
+            "https://github.com/-x/widgets/actions/runs/1",
+            "https://github.com/a b/c/actions/runs/1",
+            "https://github.com/a/../actions/runs/1",
+            "ftp://github.com/a/b/actions/runs/1",
+            "https://example.com/status/ok",
+        ] {
+            assert_eq!(actions_run(not), None, "{not:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_terminal_would_act_on_is_left_out_of_what_a_check_said() {
+        assert_eq!(inert("\u{1b}[31mred\u{1b}[0m"), "red");
+        assert_eq!(inert("a\u{1b}]0;title\u{7}b"), "ab");
+        assert_eq!(inert("a\u{1b}]8;;http://x\u{1b}\\link\u{1b}]8;;\u{1b}\\b"), "alinkb");
+        assert_eq!(inert("tab\there\nline\r\n"), "tab\there\nline\n");
+        assert_eq!(inert("bell\u{7} nul\u{0} del\u{7f}"), "bell nul del");
+        assert_eq!(inert("\u{1b}"), "");
+        assert_eq!(inert("caf\u{e9} \u{2713}"), "caf\u{e9} \u{2713}");
+    }
+
+    #[test]
+    fn the_end_of_a_log_is_kept_by_lines_and_by_bytes_and_it_says_what_was_left_out() {
+        assert_eq!(log_tail("one\ntwo\n"), "one\ntwo");
+        let lines: String = (1..=300).map(|n| format!("line {n}\n")).collect();
+        let tail = log_tail(&lines);
+        assert!(tail.starts_with("[180 earlier lines left out]\nline 181\n"), "{}", &tail[..50]);
+        assert!(tail.ends_with("line 300"));
+        assert_eq!(tail.lines().count(), 121);
+        let one: String = (1..=121).map(|n| format!("l{n}\n")).collect();
+        assert!(log_tail(&one).starts_with("[1 earlier line left out]\nl2\n"));
+        // By bytes: a hundred lines of a thousand bytes keep what fits in 16 KB, from the start of a line.
+        let wide: String = (0..100).map(|n| format!("{n:03}{}\n", "x".repeat(997))).collect();
+        let kept = log_tail(&wide);
+        let body = kept.split_once('\n').expect("a notice, then lines").1;
+        assert!(kept.starts_with('['), "{}", &kept[..40]);
+        assert!(body.len() <= MOST_LOG_BYTES, "{}", body.len());
+        assert!(body.starts_with(&format!("{:03}", 100 - body.lines().count())), "{}", &body[..10]);
+        // A single line that is longer than that is cut at its start, on the edge of a character.
+        let cut = log_tail(&"\u{20ac}".repeat(10_000));
+        assert!(cut.len() <= MOST_LOG_BYTES && !cut.is_empty());
+        assert!(cut.chars().all(|ch| ch == '\u{20ac}'));
+        // What a terminal would act on is gone from it.
+        assert_eq!(log_tail("\u{1b}[31mred\u{1b}[0m\n\u{1b}]0;title\u{7}ok\r\n"), "red\nok");
+    }
+
+    #[test]
+    fn what_the_checks_of_the_pull_request_say_of_one_is_told_in_lines_made_plain() {
+        let printed = r#"[
+            {"name":"build","state":"FAILURE","bucket":"fail","link":"https://ci.example.com/b/1","workflow":"CI",
+             "description":"2 failing\ttests\n\u001b[31mred","startedAt":"2026-10-14T20:00:00Z","completedAt":"2026-10-14T20:05:00Z"},
+            {"name":"lint","state":"SUCCESS","bucket":"pass"}]"#;
+        assert_eq!(
+            checks_summary(printed, "build", None).as_deref(),
+            Some(
+                "check: build\nworkflow: CI\nstate: FAILURE\nbucket: fail\ndescription: 2 failing tests red\nlink: https://ci.example.com/b/1\n\
+                 started: 2026-10-14T20:00:00Z\ncompleted: 2026-10-14T20:05:00Z"
+            )
+        );
+        assert_eq!(checks_summary(printed, "lint", None).as_deref(), Some("check: lint\nstate: SUCCESS\nbucket: pass"));
+        // The link the window knows stands in for one that gh did not print.
+        assert_eq!(checks_summary(printed, "lint", Some("https://x.test/l")).as_deref(), Some("check: lint\nstate: SUCCESS\nbucket: pass\nlink: https://x.test/l"));
+        assert_eq!(checks_summary(printed, "deploy", None), None);
+        assert_eq!(checks_summary("no pull requests found", "build", None), None);
+    }
+
+    #[test]
+    fn the_end_of_what_a_failed_run_said_is_read_from_the_run_that_the_link_names() {
+        let Some(place) = Place::new("check-log-run") else { return };
+        let repo = place.repo("r");
+        place.fake_gh();
+        let lines: String = (1..=300).map(|n| format!("line {n}\n")).collect();
+        place.gh_says(&lines, "", 0);
+        let said = check_failure_log(&repo, "build", Some("https://github.com/acme/widgets/actions/runs/123/job/456?pr=7")).expect("a log");
+        assert_eq!(place.gh_args(), [["run", "view", "123", "--repo", "acme/widgets", "--log-failed", "--job", "456"]]);
+        assert!(said.starts_with("[180 earlier lines left out]\nline 181\n"), "{said}");
+        assert!(said.ends_with("line 300"), "{said}");
+    }
+
+    #[test]
+    fn a_check_that_has_no_run_to_read_is_told_from_the_pull_request_and_what_goes_wrong_is_said() {
+        let Some(place) = Place::new("check-log-pr") else { return };
+        let repo = place.repo("r");
+        place.fake_gh();
+        let printed = r#"[{"name":"deploy","state":"FAILURE","bucket":"fail","description":"timed out"}]"#;
+        place.gh_says(printed, "", 0);
+        let said = check_failure_log(&repo, "deploy", Some("https://ci.example.com/d/1")).expect("a summary");
+        assert_eq!(said, "check: deploy\nstate: FAILURE\nbucket: fail\ndescription: timed out\nlink: https://ci.example.com/d/1");
+        assert_eq!(place.gh_args(), [["pr", "checks", "--json", "name,state,bucket,link,workflow,description,startedAt,completedAt"]]);
+        // A name the pull request does not list is said so.
+        place.gh_says("[]", "", 0);
+        let none = check_failure_log(&repo, "deploy", None);
+        assert!(matches!(&none, Err(Error::GhFailed { output, .. }) if output.contains("lists no check called deploy")), "{none:?}");
+        // gh failing is an error and not an empty log; a run link that gh cannot read is tried again through the pull request.
+        place.gh_forget();
+        place.gh_says("", "boom", 1);
+        assert!(check_failure_log(&repo, "deploy", Some("https://github.com/acme/widgets/actions/runs/1")).is_err());
+        assert_eq!(place.gh_args().len(), 2);
+        place.no_gh();
+        assert_eq!(check_failure_log(&repo, "deploy", None), Err(Error::GhMissing));
     }
 }

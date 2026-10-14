@@ -65,22 +65,59 @@ fn send_words(target: Target, label: &str, room: Room) -> String {
     }
 }
 
-/// How many letters of mono the path in the head can have, by how wide the overlay is and what else the head holds: what is
-/// taken is the mark, the counts, the words that come and go, and the way to close.
-fn path_room(width: f32, counts: Option<&diff::Count>, updated: bool, hint: bool) -> usize {
+/// How wide the overlay has to be for the head to hold the switch between unified and split and the buttons to the file before and
+/// the file after; narrower, it holds the path, the counts and the way to close, and those two are by their keys.
+const TOOLS_FROM: f32 = 520.0;
+/// What the switch takes of the head, with the gap before it: its two segments (`controls::segment`, a little under 140 points).
+const TOGGLE_ROOM: f32 = controls::SM + 140.0;
+/// What the two buttons to the other files take (round buttons of 22 points), with the gap before each.
+const STEPS_ROOM: f32 = controls::SM + 22.0 + controls::SM + 22.0;
+
+/// What the head of the overlay holds besides the mark, the path, the counts and the way to close: the words and buttons that come
+/// and go, so that `path_room` can leave room for each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Parts {
+    /// "Updated", for a few seconds after the file changed on the disk.
+    updated: bool,
+    /// The quiet line that says a line of the change can be clicked.
+    hint: bool,
+    /// The switch between unified and split.
+    toggle: bool,
+    /// The buttons to the file before this one and the file after it.
+    steps: bool,
+}
+
+impl Parts {
+    /// What the head holds when the overlay is `width` wide: the switch and the buttons to the other files only from `TOOLS_FROM`, and
+    /// only for a change that is shown.
+    fn of(width: f32, shown: bool, updated: bool, hint: bool) -> Parts {
+        let tools = shown && width >= TOOLS_FROM;
+        Parts { updated, hint, toggle: tools, steps: tools }
+    }
+}
+
+/// How much of the width of the head is taken by what is not the path: the mark, the counts, and each of `parts` that is there,
+/// and the way to close, with the gaps between them.
+fn head_taken(counts: Option<&diff::Count>, parts: Parts) -> f32 {
     let digits = |count: usize| count.max(1).ilog10() as f32 + 1.0;
     let counts = counts.map_or(0.0, |count| 48.0 + 7.0 * (digits(count.added) + digits(count.removed)));
-    let taken = controls::MD
+    controls::MD
         + 16.0
         + controls::SM
         + controls::SM
         + counts
         + controls::SM
-        + if updated { controls::SM + 50.0 } else { 0.0 }
-        + if hint { controls::SM + 150.0 } else { 0.0 }
+        + if parts.updated { controls::SM + 50.0 } else { 0.0 }
+        + if parts.hint { controls::SM + 150.0 } else { 0.0 }
+        + if parts.toggle { TOGGLE_ROOM } else { 0.0 }
+        + if parts.steps { STEPS_ROOM } else { 0.0 }
         + 22.0
-        + controls::SM;
-    (((width - taken) / (TITLE * 0.6)).floor().max(0.0) as usize).max(6)
+        + controls::SM
+}
+
+/// How many letters of mono the path in the head can have, by how wide the overlay is and what else the head holds (`head_taken`).
+fn path_room(width: f32, counts: Option<&diff::Count>, parts: Parts) -> usize {
+    (((width - head_taken(counts, parts)) / (TITLE * 0.6)).floor().max(0.0) as usize).max(6)
 }
 
 /// A file name cut to at most `most` letters from its middle, so that its start and its extension stay.
@@ -784,8 +821,8 @@ impl Workspace {
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
         let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
         let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint;
-        let toggle = matches!(peek.state, Looked::Shown(_));
-        let header = self.peek_head(peek, area.w, counts, (updated, hint, toggle), &mono, cx);
+        let parts = Parts::of(area.w, matches!(peek.state, Looked::Shown(_)), updated, hint);
+        let header = self.peek_head(peek, area.w, counts, parts, &mono, cx);
         let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
@@ -900,13 +937,14 @@ impl Workspace {
         peek: &Peek,
         width: f32,
         counts: Option<(usize, usize)>,
-        (updated, hint, toggle): (bool, bool, bool),
+        parts: Parts,
         mono: &SharedString,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let theme = self.theme;
         let counts = counts.map(|(added, removed)| diff::Count { added, removed, binary: false });
-        let (folders, name) = fit_path(&peek.path, path_room(width, counts.as_ref(), updated, hint || toggle));
+        let (folders, name) = fit_path(&peek.path, path_room(width, counts.as_ref(), parts));
+        let (before, after) = self.peek_neighbours(peek);
         let tint = mark_tint(peek.mark, theme);
         div()
             .flex_none()
@@ -970,17 +1008,51 @@ impl Workspace {
                     .map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))),
             )
             .child(div().flex_1())
-            .when(updated, |head| head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.accent).child("Updated")))
-            .when(hint, |head| {
+            .when(parts.updated, |head| head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.accent).child("Updated")))
+            .when(parts.hint, |head| {
                 head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_faint).child("Click a line to comment"))
             })
-            .when(toggle, |head| head.child(self.view_toggle(cx)))
+            .when(parts.toggle, |head| head.child(self.view_toggle(cx)))
+            .when(parts.steps, |head| {
+                head.child(self.step_button("peek-prev-file", assets::CHEVRON_UP, "Previous file", "[", before, false, cx))
+                    .child(self.step_button("peek-next-file", assets::CHEVRON_DOWN, "Next file", "]", after, true, cx))
+            })
             .child(probe::named(
                 round_button("peek-close", assets::CLOSE, theme, 22.0)
                     .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_peek(window, cx))),
                 || "peek-close".to_string(),
             ))
+    }
+
+    /// Whether there is a changed file before this one and after it, as `[` and `]` count them.
+    fn peek_neighbours(&self, peek: &Peek) -> (bool, bool) {
+        let Some(tree) = self.files.tree.as_ref() else { return (false, false) };
+        let paths: Vec<&str> = tree.changes().iter().map(|change| change.path.as_str()).collect();
+        (kit::neighbour(&paths, &peek.path, false).is_some(), kit::neighbour(&paths, &peek.path, true).is_some())
+    }
+
+    /// A round button of the head that goes to the file before or after this one among the changed files. At the end of the list
+    /// it is dim and does nothing.
+    fn step_button(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        label: &'static str,
+        key: &'static str,
+        on: bool,
+        forward: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            round_button(id, icon, theme, 22.0)
+                .tooltip(widgets::tip(label, None, Some(key.to_string()), theme))
+                .when(!on, |button| button.opacity(controls::DISABLED).cursor_default())
+                .when(on, |button| button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.peek_file(forward, window, cx)))),
+            move || id.to_string(),
+        )
+        .into_any_element()
     }
 
     /// The button that hands something to the agent in front: one look wherever it is. It is lit when the pane takes what it
@@ -1463,24 +1535,49 @@ mod tests {
     #[test]
     fn the_head_has_room_for_the_path_by_how_wide_the_overlay_is_and_what_else_it_holds() {
         let counts = diff::Count { added: 3, removed: 2, binary: false };
-        let wide = path_room(1100.0, Some(&counts), false, true);
-        let narrow = path_room(320.0, Some(&counts), true, false);
+        let (updated, hint) = (Parts { updated: true, ..Parts::default() }, Parts { hint: true, ..Parts::default() });
+        let wide = path_room(1100.0, Some(&counts), hint);
+        let narrow = path_room(320.0, Some(&counts), updated);
         assert!(wide > narrow, "{wide} {narrow}");
-        // What else is in the head takes from the path: the words that come and go, and the counts.
-        assert!(path_room(600.0, Some(&counts), false, false) > path_room(600.0, Some(&counts), true, false));
-        assert!(path_room(600.0, Some(&counts), false, false) > path_room(600.0, Some(&counts), false, true));
-        assert!(path_room(600.0, None, false, false) > path_room(600.0, Some(&counts), false, false));
+        // What else is in the head takes from the path: the words and buttons that come and go, and the counts.
+        let bare = path_room(600.0, Some(&counts), Parts::default());
+        assert!(bare > path_room(600.0, Some(&counts), updated));
+        assert!(bare > path_room(600.0, Some(&counts), hint));
+        assert!(bare > path_room(600.0, Some(&counts), Parts { toggle: true, ..Parts::default() }));
+        assert!(bare > path_room(600.0, Some(&counts), Parts { steps: true, ..Parts::default() }));
+        assert!(path_room(600.0, None, Parts::default()) > bare);
         let long = diff::Count { added: 12_345, removed: 6_789, binary: false };
-        assert!(path_room(600.0, Some(&counts), false, false) > path_room(600.0, Some(&long), false, false));
+        assert!(bare > path_room(600.0, Some(&long), Parts::default()));
         // The narrowest overlay (320 pt) still has the name of a file; and no width, not even none, has less than that.
         assert!(narrow >= 6);
-        assert_eq!(path_room(0.0, None, true, true), 6);
+        assert_eq!(path_room(0.0, None, Parts { updated: true, hint: true, toggle: true, steps: true }), 6);
         // More width never takes room from the path.
         let mut last = 0;
         for width in (0..1600).step_by(40) {
-            let room = path_room(width as f32, Some(&counts), false, false);
+            let room = path_room(width as f32, Some(&counts), Parts::default());
             assert!(room >= last, "{width}");
             last = room;
+        }
+    }
+
+    #[test]
+    fn the_switch_and_the_buttons_to_the_other_files_come_from_520_points_and_only_for_a_change_that_is_shown() {
+        assert_eq!(Parts::of(519.0, true, false, false), Parts::default());
+        assert_eq!(Parts::of(520.0, true, false, false), Parts { toggle: true, steps: true, ..Parts::default() });
+        assert_eq!(Parts::of(1000.0, false, true, true), Parts { updated: true, hint: true, ..Parts::default() });
+        assert_eq!(Parts::of(320.0, true, true, false), Parts { updated: true, ..Parts::default() });
+    }
+
+    #[test]
+    fn the_head_never_holds_more_than_the_overlay_is_wide_so_the_close_is_not_clipped() {
+        // At every width from 320 pt, with all that can be in the head at that width (and the counts of a big change): what is not the
+        // path, and the least the path has, fit in the width, so the way to close is not pushed out of the head.
+        let counts = diff::Count { added: 1_234, removed: 5_678, binary: false };
+        let least = 6.0 * TITLE * 0.6;
+        for width in (320..=1600).step_by(8) {
+            let width = width as f32;
+            let parts = Parts::of(width, true, true, head_room(width).hint);
+            assert!(head_taken(Some(&counts), parts) + least <= width, "{width}: {parts:?}");
         }
     }
 
