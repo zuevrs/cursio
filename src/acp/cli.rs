@@ -220,7 +220,18 @@ pub(super) fn event_of(line: String, long: bool) -> Ev {
 }
 
 fn lines_in(tx: mpsc::Sender<Ev>) {
-    each_line(std::io::stdin(), MOST_MESSAGE, |line, _| tx.send(Ev::Said(line)).is_ok());
+    each_line(std::io::stdin(), MOST_MESSAGE, |line, _| {
+        if line.contains("\x1b]7701;") {
+            let mut decoder = Decoder::default();
+            for key in decoder.feed(line.as_bytes()) {
+                if tx.send(Ev::Key(key)).is_err() {
+                    return false;
+                }
+            }
+            return true;
+        }
+        tx.send(Ev::Said(line)).is_ok()
+    });
     let _ = tx.send(Ev::InputEnd);
 }
 
@@ -350,6 +361,16 @@ impl Agent {
 
 /// Runs the agent, and says what it says as events: its messages, what it writes on its error output, and its end.
 pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
+    start_agent_mode(command, cwd, tx, backlog, false)
+}
+
+pub(super) fn start_agent_mode(
+    command: &[String],
+    cwd: &Path,
+    tx: &mpsc::Sender<Ev>,
+    backlog: &Arc<Backlog>,
+    omp_rpc: bool,
+) -> std::io::Result<Agent> {
     let mut child = Command::new(&command[0])
         .args(&command[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
@@ -366,17 +387,37 @@ pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>,
     let from_agent = child.stdout.take().expect("piped");
     let errors = child.stderr.take().expect("piped");
     let retired = Arc::new(AtomicBool::new(false));
+    let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::new())));
 
     let (lines, written) = mpsc::channel::<String>();
     let waiting = Arc::new(AtomicUsize::new(0));
     let to = Outbox { lines, waiting: waiting.clone(), most: MOST_WAITING };
+    let (write_tx, write_retired, write_backlog, write_bridge) = (tx.clone(), retired.clone(), backlog.clone(), bridge.clone());
     std::thread::spawn(move || {
         let mut stdin = stdin;
         for line in written {
             // A line goes out whole with its end, in one write. It waits, and is counted, until it is written: one that a
             // full pipe holds up is not room for more.
             let cost = line.len() + PER_LINE;
-            let wrote = stdin.write_all(format!("{line}\n").as_bytes()).and_then(|()| stdin.flush());
+            let (out_lines, loopbacks) = if let Some(ref b) = write_bridge {
+                let mut guard = b.lock().unwrap_or_else(|e| e.into_inner());
+                guard.from_engine(&line)
+            } else {
+                (vec![line], Vec::new())
+            };
+            for msg in loopbacks {
+                if write_retired.load(Ordering::Acquire) || !write_backlog.send(&write_tx, Ev::Agent(msg), &write_retired) {
+                    waiting.fetch_sub(cost, Ordering::AcqRel);
+                    return;
+                }
+            }
+            let mut wrote = Ok(());
+            for out_line in out_lines {
+                wrote = stdin.write_all(format!("{out_line}\n").as_bytes()).and_then(|()| stdin.flush());
+                if wrote.is_err() {
+                    break;
+                }
+            }
             waiting.fetch_sub(cost, Ordering::AcqRel);
             if wrote.is_err() {
                 return;
@@ -388,11 +429,36 @@ pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>,
     let log = std::thread::spawn(move || {
         each_line(errors, MOST_TALK, |line, _| log_retired.load(Ordering::Acquire) || log_backlog.send(&log_tx, Ev::Log(line), &log_retired));
     });
-    let (says_tx, says_retired, says_backlog) = (tx.clone(), retired.clone(), backlog.clone());
+    let (says_tx, says_retired, says_backlog, says_bridge, says_to) = (tx.clone(), retired.clone(), backlog.clone(), bridge, to.clone());
     let says = std::thread::spawn(move || {
         // Once it is let go of, what it says is emptied and not heard (an agent whose pipe is full is stuck, not gone).
         each_line(from_agent, MOST_MESSAGE, |line, long| {
-            says_retired.load(Ordering::Acquire) || says_backlog.send(&says_tx, event_of(line, long), &says_retired)
+            if says_retired.load(Ordering::Acquire) {
+                return true;
+            }
+            if let Some(ref b) = says_bridge {
+                if long {
+                    return says_backlog.send(&says_tx, event_of(line, true), &says_retired);
+                }
+                if omp_rpc::parse_stdout_frame(&line).is_none() {
+                    return says_backlog.send(&says_tx, Ev::Noise(line), &says_retired);
+                }
+                let (replies, msgs) = {
+                    let mut guard = b.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.from_rpc(&line)
+                };
+                for r in replies {
+                    let _ = says_to.send(r);
+                }
+                for m in msgs {
+                    if !says_backlog.send(&says_tx, Ev::Agent(m), &says_retired) {
+                        return false;
+                    }
+                }
+                true
+            } else {
+                says_backlog.send(&says_tx, event_of(line, long), &says_retired)
+            }
         });
     });
     let (end_tx, end_retired) = (tx.clone(), retired.clone());
@@ -581,10 +647,15 @@ fn run(mut options: Options) -> i32 {
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
     let interactive = options.interactive;
+    if let Some(resolved_cmd) = super::omp_rpc::resolve_omp_rpc_command(&options.command, options.omp_rpc) {
+        options.command = resolved_cmd;
+        options.omp_rpc = true;
+    }
+    let omp_rpc = options.omp_rpc;
     // In a pane that was started to run a chat, which has a key of its own and shows the conversation in its own way
     // (see `chat::Token`). A pane that has none, as one where a person typed this by hand, is no chat: its screen is the
     // agent's own, and nothing of a conversation is written on it.
-    let key = if interactive { chat::token_here() } else { None };
+    let key = if interactive || omp_rpc { chat::token_here() } else { None };
     options.chat = key.is_some();
 
     // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
@@ -594,7 +665,7 @@ fn run(mut options: Options) -> i32 {
     let (configured, cwd) = (options.command.clone(), options.cwd.clone());
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(Backlog::new(MOST_QUEUED));
-    let mut agent = match start_agent(&command, &cwd, &tx, &backlog) {
+    let mut agent = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
         Err(error) => {
             drop(raw);
@@ -691,7 +762,7 @@ fn run(mut options: Options) -> i32 {
             let _ = stdout.flush();
             if result.is_ok() {
                 // The agent that was is not the one that is signed in: this is begun again, and the old one let go of.
-                match start_agent(&command, &cwd, &tx, &backlog) {
+                match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
                     Ok(fresh) => {
                         // The new one is what ends with this program before the old one is let go of.
                         let old = std::mem::replace(&mut agent, fresh);

@@ -60,10 +60,11 @@ pub struct Options {
     /// The tool servers that go in the requests that begin a session or go back to one: what `tools` comes to for the
     /// program that runs (see `tools::servers_here`). Where it is set, and not by `parse_args`, is `cli::command`.
     pub mcp_servers: Vec<McpServerSpec>,
-    /// Whether, and within which limits, a turn keeps a checkpoint of the project's files when it begins and when it ends (see
-    /// `checkpoint`): asked at each turn, so that the switch in Settings reaches a chat that is open. None, which is what a program
+    /// Whether the turns keep checkpoints (see `checkpoint`): asked at each turn, so that the switch in Settings reaches a chat that is open. None, which is what a program
     /// that nobody set it for and the tests have, is never. Where it is set, and not by `parse_args`, is `cli::command`.
     pub checkpoints: Option<fn() -> Option<crate::checkpoint::Limits>>,
+    /// Drive `omp --mode rpc` over JSON-lines stdio instead of ACP JSON-RPC (`--omp-rpc`, or when `omp --mode rpc` is given).
+    pub omp_rpc: bool,
 }
 
 /// What the config says of the checkpoints of a turn, as it is now: the limits to make them within, or none where `checkpoints` is off.
@@ -112,6 +113,7 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       cwd, title and updatedAt as the agent gave them, and
                       resume (the method that goes back to it); then end the
                       agent. An empty array has its reason on the error output
+  --omp-rpc           drive omp via its native JSON-lines `--mode rpc` protocol
   --no-color
 
   cursio acp -- gemini --experimental-acp
@@ -139,6 +141,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         tools: ChatTools::None,
         mcp_servers: Vec::new(),
         checkpoints: None,
+        omp_rpc: false,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -193,6 +196,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
             "--once" => options.once = true,
             "--list" => options.list = true,
             "--thoughts" => options.thoughts = true,
+            "--omp-rpc" => options.omp_rpc = true,
             "--no-color" => options.color = false,
             "-h" | "--help" => return Err(String::new()),
             flag if flag.starts_with('-') => return Err(format!("no option {flag}")),

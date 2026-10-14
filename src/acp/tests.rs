@@ -21,6 +21,7 @@ fn options(interactive: bool) -> Options {
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),
         checkpoints: None,
+        omp_rpc: false,
     }
 }
 
