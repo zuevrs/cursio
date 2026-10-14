@@ -594,13 +594,25 @@ pub enum RpcStdoutFrame {
     Subagent(Value),
 }
 
+/// Maximum byte length of a single JSON line accepted by `parse_command` or `parse_stdout_frame` (2 MiB).
+pub const MAX_RPC_LINE_BYTES: usize = 2 * 1024 * 1024;
+
+/// Maximum in-flight RPC requests or elicitation dialogs tracked by `OmpRpcBridge`.
+pub const MAX_PENDING_RPC: usize = 512;
+
 /// Parses a JSON line sent to `omp --mode rpc` into a command frame.
 pub fn parse_command(line: &str) -> Option<RpcCommandFrame> {
+    if line.len() > MAX_RPC_LINE_BYTES {
+        return None;
+    }
     serde_json::from_str(line.trim()).ok()
 }
 
 /// Parses a JSON line emitted by `omp --mode rpc` on stdout.
 pub fn parse_stdout_frame(line: &str) -> Option<RpcStdoutFrame> {
+    if line.len() > MAX_RPC_LINE_BYTES {
+        return None;
+    }
     let value: Value = serde_json::from_str(line.trim()).ok()?;
     match value.get("type").and_then(Value::as_str)? {
         "response" => serde_json::from_value(value).ok().map(RpcStdoutFrame::Response),
@@ -1432,9 +1444,22 @@ impl OmpRpcBridge {
         }
     }
 
+    /// Number of in-flight RPC commands tracked by the bridge.
+    pub fn pending_command_count(&self) -> usize {
+        self.req_commands.len()
+    }
+
+    /// Number of in-flight interactive extension UI elicitations tracked by the bridge.
+    pub fn pending_elicit_count(&self) -> usize {
+        self.pending_elicit.len()
+    }
+
     fn alloc_rpc_id(&mut self, cmd_name: &str) -> String {
         let id = format!("rpc_{}", self.next_req_seq);
-        self.next_req_seq += 1;
+        self.next_req_seq = self.next_req_seq.wrapping_add(1);
+        if self.req_commands.len() >= MAX_PENDING_RPC {
+            self.req_commands.clear();
+        }
         self.req_commands.insert(id.clone(), cmd_name.to_string());
         id
     }
@@ -1616,7 +1641,10 @@ impl OmpRpcBridge {
                     }
                     RpcEvent::ExtensionUiRequest(req) if req.is_dialog() => {
                         let elicit_id = self.next_elicit_id;
-                        self.next_elicit_id += 1;
+                        self.next_elicit_id = self.next_elicit_id.wrapping_add(1);
+                        if self.pending_elicit.len() >= MAX_PENDING_RPC {
+                            self.pending_elicit.clear();
+                        }
                         self.pending_elicit.insert(elicit_id, req.clone());
                         to_engine.extend(translate_event_to_acp(&self.session_id, &event, elicit_id));
                         return (to_rpc, to_engine);

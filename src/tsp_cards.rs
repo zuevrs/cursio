@@ -382,8 +382,29 @@ impl Event {
     }
 }
 
+/// Most recorded nodes kept in one `OSC 7770` session before the oldest node is evicted.
+pub const MAX_SESSION_NODES: usize = 512;
+
+/// Most UTF-8 bytes kept in a single node's text/output/summary field.
+pub const MAX_NODE_TEXT: usize = 64 * 1024;
+
+fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text
+}
+
 /// Parses an `OSC 7770` payload (with or without outer `\x1b]7770;...\x1b\\` framing) into an [`Event`].
 pub fn parse_osc(raw: &str) -> Option<Event> {
+    if raw.len() > crate::tsp::STRING_LIMIT {
+        return None;
+    }
     let mut s = raw.trim();
     if let Some(rest) = s.strip_prefix("\x1b]") {
         s = rest;
@@ -767,6 +788,9 @@ pub struct Session {
     next_seq: usize,
 }
 
+/// Alias for [`Session`] used by card-store callers and protocol tests.
+pub type CardStore = Session;
+
 impl Session {
     pub fn new() -> Self {
         Self::default()
@@ -775,6 +799,28 @@ impl Session {
     /// Recorded TSP nodes in terminal order.
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
+    }
+
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Approximate heap bytes held by recorded nodes and active ask in this session.
+    pub fn memory_bytes(&self) -> usize {
+        let node_bytes: usize = self
+            .nodes
+            .iter()
+            .map(|n| match n {
+                Node::TaskRun { id, title, .. } => id.len() + title.len(),
+                Node::Subtask { id, agent, title, .. } => id.len() + agent.len() + title.len(),
+                Node::ToolRun { id, name, output, .. } => id.len() + name.len() + output.len(),
+                Node::Thinking { id, text, .. } => id.len() + text.len(),
+                Node::Plan { id, phases, .. } => id.len() + phases.iter().map(|p| p.name.len()).sum::<usize>(),
+                Node::Compact { id, summary, .. } => id.len() + summary.len(),
+            })
+            .sum();
+        let ask_bytes = self.ask.as_ref().map_or(0, |a| a.question.len());
+        node_bytes + ask_bytes
     }
 
     pub fn nodes_mut(&mut self) -> &mut [Node] {
@@ -861,10 +907,18 @@ impl Session {
 
     fn alloc_id(&mut self, given: String, prefix: &str) -> String {
         if !given.is_empty() {
-            return given;
+            return truncate_utf8(given, 256);
         }
-        self.next_seq += 1;
+        self.next_seq = self.next_seq.wrapping_add(1);
         format!("{prefix}-{}", self.next_seq)
+    }
+
+    fn push_node(&mut self, node: Node) {
+        if self.nodes.len() >= MAX_SESSION_NODES {
+            let idx = self.nodes.iter().position(|n| !n.is_running()).unwrap_or(0);
+            self.nodes.remove(idx);
+        }
+        self.nodes.push(node);
     }
 
     /// Applies an [`Event`] at line `0`.
@@ -879,6 +933,7 @@ impl Session {
         match event {
             Event::TaskStart { id, title } => {
                 let id = self.alloc_id(id, "task");
+                let title = truncate_utf8(title, MAX_NODE_TEXT);
                 if !title.is_empty() {
                     self.current_task = Some(title.clone());
                 }
@@ -892,7 +947,7 @@ impl Session {
                     *status = NodeStatus::Running;
                     *l = line;
                 } else {
-                    self.nodes.push(Node::TaskRun {
+                    self.push_node(Node::TaskRun {
                         id,
                         title,
                         status: NodeStatus::Running,
@@ -927,6 +982,8 @@ impl Session {
             }
             Event::SubtaskStart { id, agent, title, status, tool_count } => {
                 let id = self.alloc_id(id, "subtask");
+                let agent = truncate_utf8(agent, 256);
+                let title = truncate_utf8(title, MAX_NODE_TEXT);
                 self.current_activity = Some(if title.is_empty() { agent.clone() } else { format!("{agent}: {title}") });
                 if let Some(Node::Subtask { agent: a, title: t, status: s, tool_count: tc, .. }) =
                     self.nodes.iter_mut().find(|n| matches!(n, Node::Subtask { id: existing, .. } if existing == &id))
@@ -942,7 +999,7 @@ impl Session {
                         *tc = tool_count;
                     }
                 } else {
-                    self.nodes.push(Node::Subtask {
+                    self.push_node(Node::Subtask {
                         id,
                         agent,
                         title,
@@ -975,12 +1032,14 @@ impl Session {
             }
             Event::ToolStart { id, name, parent_id, output } => {
                 let id = self.alloc_id(id, "tool");
+                let name = truncate_utf8(name, 512);
+                let output = truncate_utf8(output, MAX_NODE_TEXT);
                 self.current_activity = Some(name.clone());
                 if let Some(parent) = parent_id.as_deref()
                     && let Some(Node::Subtask { tool_count, .. }) =
                         self.nodes.iter_mut().find(|n| matches!(n, Node::Subtask { id: existing, .. } if existing == parent))
                 {
-                    *tool_count += 1;
+                    *tool_count = tool_count.saturating_add(1);
                 }
                 if let Some(Node::ToolRun { name: n, status, output: out, .. }) =
                     self.nodes.iter_mut().find(|n| matches!(n, Node::ToolRun { id: existing, .. } if existing == &id))
@@ -993,7 +1052,7 @@ impl Session {
                         *out = output;
                     }
                 } else {
-                    self.nodes.push(Node::ToolRun {
+                    self.push_node(Node::ToolRun {
                         id,
                         name,
                         status: NodeStatus::Running,
@@ -1006,6 +1065,8 @@ impl Session {
                 }
             }
             Event::ToolEnd { id, name, status, elapsed_ms, output } => {
+                let name = name.map(|n| truncate_utf8(n, 512));
+                let output = output.map(|o| truncate_utf8(o, MAX_NODE_TEXT));
                 let target = self.nodes.iter_mut().rev().find(|n| match n {
                     Node::ToolRun { id: existing, status: s, .. } => {
                         if id.is_empty() {
@@ -1030,7 +1091,7 @@ impl Session {
                     *end_line = Some(line);
                 } else {
                     let id = self.alloc_id(id, "tool");
-                    self.nodes.push(Node::ToolRun {
+                    self.push_node(Node::ToolRun {
                         id,
                         name: name.unwrap_or_else(|| "tool".to_string()),
                         status,
@@ -1044,6 +1105,7 @@ impl Session {
             }
             Event::Thinking { id, text, status, elapsed_ms } => {
                 let id = self.alloc_id(id, "thinking");
+                let text = truncate_utf8(text, MAX_NODE_TEXT);
                 if let Some(Node::Thinking { text: t, status: s, elapsed_ms: el, end_line, .. }) =
                     self.nodes.iter_mut().find(|n| matches!(n, Node::Thinking { id: existing, .. } if existing == &id))
                 {
@@ -1058,7 +1120,7 @@ impl Session {
                         *end_line = Some(line);
                     }
                 } else {
-                    self.nodes.push(Node::Thinking {
+                    self.push_node(Node::Thinking {
                         id,
                         text,
                         status,
@@ -1069,8 +1131,11 @@ impl Session {
                     });
                 }
             }
-            Event::Plan { id, phases, done, total } => {
+            Event::Plan { id, mut phases, done, total } => {
                 let id = self.alloc_id(id, "plan");
+                if phases.len() > 128 {
+                    phases.truncate(128);
+                }
                 let (calc_done, calc_total) = phase_counts(&phases);
                 let done = done.unwrap_or(calc_done);
                 let total = total.unwrap_or(calc_total);
@@ -1084,7 +1149,7 @@ impl Session {
                         *end_line = Some(line);
                     }
                 } else {
-                    self.nodes.push(Node::Plan {
+                    self.push_node(Node::Plan {
                         id,
                         phases,
                         done,
@@ -1097,7 +1162,8 @@ impl Session {
             }
             Event::Compact { id, summary } => {
                 let id = self.alloc_id(id, "compact");
-                self.nodes.push(Node::Compact {
+                let summary = truncate_utf8(summary, MAX_NODE_TEXT);
+                self.push_node(Node::Compact {
                     id,
                     summary,
                     line,

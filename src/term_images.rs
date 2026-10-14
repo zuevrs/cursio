@@ -17,6 +17,12 @@ pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 /// Longest single APC or OSC 1337 payload accumulated before the stream is dropped (4 MiB).
 pub const MAX_APC_PAYLOAD: usize = 4 * 1024 * 1024;
 
+/// Most grid placements kept in one terminal before the oldest placement is evicted.
+pub const MAX_PLACEMENTS: usize = 256;
+
+/// Largest pixel width or height accepted for an inline terminal image.
+pub const MAX_IMAGE_DIM: u32 = 16_384;
+
 /// Format of the pixel payload handed to the store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PixelFormat {
@@ -159,6 +165,7 @@ impl Placement {
 struct PendingKitty {
     action: char,
     format: u32,
+    compression: Option<u8>,
     id: Option<u32>,
     placement_id: Option<u32>,
     width: u32,
@@ -185,19 +192,21 @@ impl ImageStore {
         Self::default()
     }
 
-    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.images.len()
     }
 
-    #[cfg(test)]
+    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.images.is_empty()
     }
 
-    #[cfg(test)]
     pub fn total_bytes(&self) -> usize {
         self.total_bytes
+    }
+
+    pub fn placement_count(&self) -> usize {
+        self.placements.len()
     }
 
     pub fn placements(&self) -> &[Placement] {
@@ -210,7 +219,7 @@ impl ImageStore {
 
     /// Touches an image in the LRU order and returns whether it exists.
     pub fn touch(&mut self, id: u32) -> bool {
-        self.clock += 1;
+        self.clock = self.clock.wrapping_add(1);
         let tick = self.clock;
         if let Some(img) = self.images.iter_mut().find(|img| img.id == id) {
             img.last_used = tick;
@@ -230,7 +239,7 @@ impl ImageStore {
         height: u32,
         bytes: Vec<u8>,
     ) -> Option<u32> {
-        if width == 0 || height == 0 || bytes.is_empty() {
+        if width == 0 || height == 0 || width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM || bytes.is_empty() {
             return None;
         }
         let byte_len = bytes.len();
@@ -241,14 +250,14 @@ impl ImageStore {
             PixelFormat::Png => bytes.clone(),
             PixelFormat::Rgb => {
                 let expected = (width as usize).checked_mul(height as usize)?.checked_mul(3)?;
-                if bytes.len() < expected {
+                if expected > MAX_BYTES || bytes.len() < expected {
                     return None;
                 }
                 encode_uncompressed_png(width, height, 2, &bytes[..expected])?
             }
             PixelFormat::Rgba => {
                 let expected = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
-                if bytes.len() < expected {
+                if expected > MAX_BYTES || bytes.len() < expected {
                     return None;
                 }
                 encode_uncompressed_png(width, height, 6, &bytes[..expected])?
@@ -283,7 +292,7 @@ impl ImageStore {
             return None;
         }
 
-        self.clock += 1;
+        self.clock = self.clock.wrapping_add(1);
         self.total_bytes += byte_len;
         self.images.push(StoredImage {
             id: assigned_id,
@@ -323,6 +332,9 @@ impl ImageStore {
         });
         if let Some(p) = placement_id.filter(|&p| p > 0) {
             self.placements.retain(|existing| !(existing.image_id == image_id && existing.placement_id == p));
+        }
+        if self.placements.len() >= MAX_PLACEMENTS {
+            self.placements.remove(0);
         }
         self.placements.push(Placement {
             image_id,
@@ -379,6 +391,7 @@ impl ImageStore {
 
         let mut action: Option<char> = None;
         let mut format: Option<u32> = None;
+        let mut compression: Option<u8> = None;
         let mut id: Option<u32> = None;
         let mut placement_id: Option<u32> = None;
         let mut width: Option<u32> = None;
@@ -391,10 +404,14 @@ impl ImageStore {
         for pair in header.split(|&b| b == b',') {
             let Some(eq) = pair.iter().position(|&b| b == b'=') else { continue };
             let (k, v) = (&pair[..eq], &pair[eq + 1..]);
-            let val_str = std::str::from_utf8(v).ok()?;
+            let Ok(val_str) = std::str::from_utf8(v) else {
+                self.pending_kitty = None;
+                return None;
+            };
             match k {
                 b"a" => action = val_str.chars().next(),
                 b"f" => format = val_str.parse().ok(),
+                b"o" => compression = v.first().copied(),
                 b"i" => id = val_str.parse().ok(),
                 b"p" => placement_id = val_str.parse().ok(),
                 b"s" => width = val_str.parse().ok(),
@@ -407,11 +424,17 @@ impl ImageStore {
             }
         }
 
+        // If a non-transmit command (`a=p` or `a=d`) arrives while a multi-chunk transmit was open, abort the chunked state.
+        if matches!(action, Some('p' | 'd')) {
+            self.pending_kitty = None;
+        }
+
         // Handle multi-chunk continuation (`m=1` followed by `m=0`).
         if more || self.pending_kitty.is_some() {
             let pending = self.pending_kitty.get_or_insert_with(|| PendingKitty {
                 action: action.unwrap_or('T'),
                 format: format.unwrap_or(100),
+                compression,
                 id,
                 placement_id,
                 width: width.unwrap_or(0),
@@ -425,6 +448,9 @@ impl ImageStore {
             }
             if let Some(f) = format {
                 pending.format = f;
+            }
+            if compression.is_some() {
+                pending.compression = compression;
             }
             if id.is_some() {
                 pending.id = id;
@@ -444,7 +470,7 @@ impl ImageStore {
             if rows.is_some() {
                 pending.rows = rows;
             }
-            if pending.encoded.len() + data.len() > MAX_APC_PAYLOAD {
+            if pending.encoded.len().saturating_add(data.len()) > MAX_APC_PAYLOAD {
                 self.pending_kitty = None;
                 return None;
             }
@@ -456,6 +482,7 @@ impl ImageStore {
             return self.finish_kitty_transmit(
                 finished.action,
                 finished.format,
+                finished.compression,
                 finished.id,
                 finished.placement_id,
                 finished.width,
@@ -474,6 +501,7 @@ impl ImageStore {
             'T' | 't' => self.finish_kitty_transmit(
                 action,
                 format.unwrap_or(100),
+                compression,
                 id,
                 placement_id,
                 width.unwrap_or(0),
@@ -511,6 +539,7 @@ impl ImageStore {
         &mut self,
         action: char,
         format: u32,
+        compression: Option<u8>,
         id: Option<u32>,
         placement_id: Option<u32>,
         width: u32,
@@ -522,7 +551,12 @@ impl ImageStore {
         col: u16,
         history_size: usize,
     ) -> Option<u32> {
-        let raw = decode_base64(encoded)?;
+        let decoded = decode_base64(encoded)?;
+        let raw = match compression {
+            None => decoded,
+            Some(b'z') => decompress_zlib(&decoded, MAX_BYTES)?,
+            Some(_) => return None,
+        };
         let (pixel_format, w, h) = match format {
             100 => {
                 let (pw, ph) = image_dimensions(&raw).unwrap_or((width.max(1), height.max(1)));
@@ -620,7 +654,7 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" && &bytes[12..16] == b"IHDR" {
         let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
         let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        if w > 0 && h > 0 {
+        if w > 0 && h > 0 && w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM {
             return Some((w, h));
         }
     }
@@ -628,7 +662,7 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() >= 10 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
         let w = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
         let h = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
-        if w > 0 && h > 0 {
+        if w > 0 && h > 0 && w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM {
             return Some((w, h));
         }
     }
@@ -636,16 +670,270 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() >= 26 && &bytes[0..2] == b"BM" {
         let w = i32::from_le_bytes([bytes[18], bytes[19], bytes[20], bytes[21]]).unsigned_abs();
         let h = i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]).unsigned_abs();
-        if w > 0 && h > 0 {
+        if w > 0 && h > 0 && w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM {
             return Some((w, h));
         }
     }
     None
 }
 
+/// Decompresses an RFC 1950 zlib stream (`o=z` in Kitty Graphics) up to `max_out` bytes,
+/// validating the zlib header, deflate blocks (stored, fixed Huffman, and dynamic Huffman),
+/// and trailing Adler-32 checksum. Returns `None` on malformed, truncated, or oversized streams.
+pub fn decompress_zlib(data: &[u8], max_out: usize) -> Option<Vec<u8>> {
+    if data.len() < 6 {
+        return None;
+    }
+    let cmf = data[0];
+    let flg = data[1];
+    if (cmf & 0x0f) != 8 || (cmf >> 4) > 7 || (flg & 0x20) != 0 {
+        return None;
+    }
+    if !((u16::from(cmf) << 8) | u16::from(flg)).is_multiple_of(31) {
+        return None;
+    }
+    let deflate = &data[2..data.len() - 4];
+    let expected_adler = u32::from_be_bytes([
+        data[data.len() - 4],
+        data[data.len() - 3],
+        data[data.len() - 2],
+        data[data.len() - 1],
+    ]);
+
+    struct Bits<'a> {
+        buf: &'a [u8],
+        pos: usize,
+        bit_buf: u64,
+        bit_cnt: u8,
+    }
+    impl<'a> Bits<'a> {
+        fn fill(&mut self, need: u8) {
+            while self.bit_cnt < need && self.pos < self.buf.len() {
+                self.bit_buf |= u64::from(self.buf[self.pos]) << self.bit_cnt;
+                self.pos += 1;
+                self.bit_cnt += 8;
+            }
+        }
+        fn read(&mut self, n: u8) -> Option<u32> {
+            if n == 0 {
+                return Some(0);
+            }
+            self.fill(n);
+            if self.bit_cnt < n {
+                return None;
+            }
+            let val = (self.bit_buf & ((1u64 << n) - 1)) as u32;
+            self.bit_buf >>= n;
+            self.bit_cnt -= n;
+            Some(val)
+        }
+        fn align_byte(&mut self) {
+            let rem = self.bit_cnt & 7;
+            self.bit_buf >>= rem;
+            self.bit_cnt -= rem;
+        }
+        fn read_bytes(&mut self, len: usize) -> Option<&'a [u8]> {
+            self.align_byte();
+            let rewind = (self.bit_cnt / 8) as usize;
+            self.pos = self.pos.checked_sub(rewind)?;
+            self.bit_buf = 0;
+            self.bit_cnt = 0;
+            let end = self.pos.checked_add(len)?;
+            let slice = self.buf.get(self.pos..end)?;
+            self.pos = end;
+            Some(slice)
+        }
+    }
+
+    struct Huff {
+        counts: [u16; 16],
+        symbols: Vec<u16>,
+    }
+    impl Huff {
+        fn build(lengths: &[u8]) -> Option<Self> {
+            let mut counts = [0u16; 16];
+            for &len in lengths {
+                if len as usize >= counts.len() {
+                    return None;
+                }
+                if len > 0 {
+                    counts[len as usize] = counts[len as usize].checked_add(1)?;
+                }
+            }
+            let mut offsets = [0u16; 16];
+            let mut total = 0u16;
+            for bits in 1..=15 {
+                offsets[bits] = total;
+                total = total.checked_add(counts[bits])?;
+            }
+            let mut symbols = vec![0u16; total as usize];
+            for (sym, &len) in lengths.iter().enumerate() {
+                if len > 0 {
+                    let idx = offsets[len as usize] as usize;
+                    offsets[len as usize] += 1;
+                    *symbols.get_mut(idx)? = sym as u16;
+                }
+            }
+            Some(Self { counts, symbols })
+        }
+        fn decode(&self, bits: &mut Bits<'_>) -> Option<u16> {
+            let mut code = 0i32;
+            let mut first = 0i32;
+            let mut index = 0i32;
+            for len in 1..=15 {
+                code |= bits.read(1)? as i32;
+                let count = i32::from(self.counts[len]);
+                if code - count < first {
+                    return self.symbols.get((index + (code - first)) as usize).copied();
+                }
+                index += count;
+                first = (first + count) << 1;
+                code <<= 1;
+            }
+            None
+        }
+    }
+
+    const LEN_BASE: [u16; 29] = [
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+        131, 163, 195, 227, 258,
+    ];
+    const LEN_EXTRA: [u8; 29] = [
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+    ];
+    const DIST_BASE: [u16; 30] = [
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025,
+        1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+    ];
+    const DIST_EXTRA: [u8; 30] = [
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
+        13, 13,
+    ];
+    const CL_ORDER: [usize; 19] = [
+        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+    ];
+
+    let mut bits = Bits { buf: deflate, pos: 0, bit_buf: 0, bit_cnt: 0 };
+    let mut out = Vec::new();
+
+    loop {
+        let bfinal = bits.read(1)?;
+        let btype = bits.read(2)?;
+        match btype {
+            0 => {
+                let hdr = bits.read_bytes(4)?;
+                let len = u16::from_le_bytes([hdr[0], hdr[1]]);
+                let nlen = u16::from_le_bytes([hdr[2], hdr[3]]);
+                if len != !nlen {
+                    return None;
+                }
+                let len_usize = len as usize;
+                if out.len().checked_add(len_usize)? > max_out {
+                    return None;
+                }
+                let block = bits.read_bytes(len_usize)?;
+                out.extend_from_slice(block);
+            }
+            1 | 2 => {
+                let (lit_huff, dist_huff) = if btype == 1 {
+                    let mut lit = vec![8u8; 144];
+                    lit.extend( std::iter::repeat_n(9u8, 112));
+                    lit.extend(std::iter::repeat_n(7u8, 24));
+                    lit.extend(std::iter::repeat_n(8u8, 8));
+                    let dist = vec![5u8; 32];
+                    (Huff::build(&lit)?, Huff::build(&dist)?)
+                } else {
+                    let hlit = bits.read(5)? as usize + 257;
+                    let hdist = bits.read(5)? as usize + 1;
+                    let hclen = bits.read(4)? as usize + 4;
+                    if hlit > 286 || hdist > 30 {
+                        return None;
+                    }
+                    let mut cl_lens = [0u8; 19];
+                    for &idx in CL_ORDER.iter().take(hclen) {
+                        cl_lens[idx] = bits.read(3)? as u8;
+                    }
+                    let cl_huff = Huff::build(&cl_lens)?;
+                    let mut lens = Vec::with_capacity(hlit + hdist);
+                    while lens.len() < hlit + hdist {
+                        let sym = cl_huff.decode(&mut bits)?;
+                        match sym {
+                            0..=15 => lens.push(sym as u8),
+                            16 => {
+                                let prev = *lens.last()?;
+                                let rep = bits.read(2)? as usize + 3;
+                                if lens.len() + rep > hlit + hdist {
+                                    return None;
+                                }
+                                lens.resize(lens.len() + rep, prev);
+                            }
+                            17 => {
+                                let rep = bits.read(3)? as usize + 3;
+                                if lens.len() + rep > hlit + hdist {
+                                    return None;
+                                }
+                                lens.resize(lens.len() + rep, 0);
+                            }
+                            18 => {
+                                let rep = bits.read(7)? as usize + 11;
+                                if lens.len() + rep > hlit + hdist {
+                                    return None;
+                                }
+                                lens.resize(lens.len() + rep, 0);
+                            }
+                            _ => return None,
+                        }
+                    }
+                    (Huff::build(&lens[..hlit])?, Huff::build(&lens[hlit..])?)
+                };
+
+                loop {
+                    let sym = lit_huff.decode(&mut bits)?;
+                    if sym < 256 {
+                        if out.len() >= max_out {
+                            return None;
+                        }
+                        out.push(sym as u8);
+                    } else if sym == 256 {
+                        break;
+                    } else {
+                        let l_idx = (sym as usize).checked_sub(257)?;
+                        let base_len = *LEN_BASE.get(l_idx)? as usize;
+                        let extra_len = bits.read(*LEN_EXTRA.get(l_idx)?)? as usize;
+                        let length = base_len + extra_len;
+                        let d_sym = dist_huff.decode(&mut bits)? as usize;
+                        let base_dist = *DIST_BASE.get(d_sym)? as usize;
+                        let extra_dist = bits.read(*DIST_EXTRA.get(d_sym)?)? as usize;
+                        let dist = base_dist + extra_dist;
+                        if dist == 0 || dist > out.len() || out.len().checked_add(length)? > max_out {
+                            return None;
+                        }
+                        for _ in 0..length {
+                            let b = out[out.len() - dist];
+                            out.push(b);
+                        }
+                    }
+                }
+            }
+            _ => return None,
+        }
+        if bfinal != 0 {
+            break;
+        }
+    }
+
+    if adler32(&out) != expected_adler {
+        return None;
+    }
+    Some(out)
+}
+
 /// Wraps raw RGB (`color_type = 2`) or RGBA (`color_type = 6`) pixels into a valid PNG stream
 /// using stored (uncompressed) deflate blocks so GPUI can render raw Kitty `f=24` / `f=32` images.
 pub fn encode_uncompressed_png(width: u32, height: u32, color_type: u8, pixels: &[u8]) -> Option<Vec<u8>> {
+    if width == 0 || height == 0 || width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM {
+        return None;
+    }
     let channels: usize = match color_type {
         2 => 3,
         6 => 4,
@@ -653,11 +941,12 @@ pub fn encode_uncompressed_png(width: u32, height: u32, color_type: u8, pixels: 
     };
     let row_bytes = (width as usize).checked_mul(channels)?;
     let expected = row_bytes.checked_mul(height as usize)?;
-    if pixels.len() < expected {
+    if expected > MAX_BYTES || pixels.len() < expected {
         return None;
     }
 
-    let mut raw_scanlines = Vec::with_capacity((row_bytes + 1) * height as usize);
+    let scanline_cap = row_bytes.checked_add(1)?.checked_mul(height as usize)?;
+    let mut raw_scanlines = Vec::with_capacity(scanline_cap);
     for row in 0..height as usize {
         raw_scanlines.push(0u8); // Filter type 0 (None).
         let start = row * row_bytes;

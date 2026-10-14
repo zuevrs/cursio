@@ -230,3 +230,112 @@ fn an_agent_that_starts_tools_and_never_ends_them_is_not_held_for_ever() {
     assert!(transcript.tools.len() <= 100_000, "{} tools held that were begun and never ended", transcript.tools.len());
     assert_eq!(notes, 1, "told once in the transcript when the cap is reached");
 }
+
+// ---- omp --mode rpc translator and bridge (omp_rpc) + dialect normalizers (dialect) ----------------------------------
+
+fn omp_rpc_corpus() -> Vec<Vec<u8>> {
+    let lines = [
+        r#"{"type":"agent_start"}"#,
+        r#"{"type":"message_update","messageId":"m1","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":"Hello ✓"}}"#,
+        r#"{"type":"message_update","messageId":"m1","message":{"role":"assistant"},"assistantMessageEvent":{"type":"thinking_delta","delta":"Checking bounds"}}"#,
+        r#"{"type":"tool_execution_start","toolCallId":"tc_1","toolName":"edit","args":{"path":"src/main.rs","line":42},"intent":"Edit main.rs"}"#,
+        r#"{"type":"tool_execution_update","toolCallId":"tc_1","toolName":"bash","args":{"command":"cargo test"},"partialResult":{"content":[{"type":"text","text":"running 1 test"}]}}"#,
+        r#"{"type":"tool_execution_end","toolCallId":"tc_1","toolName":"bash","result":{"content":[{"type":"text","text":"ok"}]},"isError":false}"#,
+        r#"{"type":"auto_compaction_start","reason":"threshold"}"#,
+        r#"{"type":"auto_compaction_end","result":{"tokensBefore":64000},"aborted":false,"willRetry":false}"#,
+        r#"{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":500,"errorMessage":"429"}"#,
+        r#"{"type":"auto_retry_end","success":false,"attempt":3,"finalError":"overloaded"}"#,
+        r#"{"type":"extension_ui_request","id":"u1","method":"select","title":"Choose","options":["a","b"],"optionDetails":[{"description":"first"},{"description":"second"}]}"#,
+        r#"{"type":"extension_ui_request","id":"u2","method":"confirm","title":"Proceed?","message":"Deploy now"}"#,
+        r#"{"type":"extension_ui_request","id":"u3","method":"input","title":"Branch","placeholder":"main"}"#,
+        r#"{"type":"prompt_result","status":"completed"}"#,
+        r#"{"id":"rpc_1","type":"response","command":"get_state","success":true,"data":{"sessionId":"s-1","thinkingLevel":"xhigh","model":{"provider":"anthropic","id":"claude-sonnet-4-6","contextWindow":200000}}}"#,
+        r#"{"id":"rpc_2","type":"response","command":"get_session_stats","success":true,"data":{"tokens":{"total":12000},"cost":0.03}}"#,
+        r#"{"type":"prompt","id":"req_9","message":"fix bug","streamingBehavior":"steer"}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"sessionId":"s-1","prompt":[{"type":"text","text":"!cargo check"}]}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"session/set_config_option","params":{"sessionId":"s-1","configId":"thinking","value":"xhigh"}}"#,
+    ];
+    lines.into_iter().map(|l| l.as_bytes().to_vec()).collect()
+}
+
+#[test]
+fn omp_rpc_and_dialect_normalizers_are_fuzzed_against_arbitrary_mutations_and_edge_cases() {
+    use super::dialect;
+    use super::omp_rpc::{OmpRpcBridge, RpcStdoutFrame, parse_command, parse_stdout_frame, translate_acp_to_rpc, translate_event_to_acp, translate_event_to_chat};
+
+    mutate::run("omp_rpc & dialect", &omp_rpc_corpus(), INPUTS, 0x097c, |input| {
+        let text = String::from_utf8_lossy(input);
+        let mut bridge = OmpRpcBridge::new();
+        for line in text.lines() {
+            let _ = parse_command(line);
+            if let Some(frame) = parse_stdout_frame(line)
+                && let RpcStdoutFrame::Event(ev) = &frame
+            {
+                let _ = translate_event_to_acp("s1", ev, 1);
+                let _ = translate_event_to_chat(ev, 1);
+            }
+            let _ = bridge.from_rpc(line);
+            let _ = bridge.from_engine(line);
+            if let Some(msg) = wire::parse(line) {
+                let _ = translate_acp_to_rpc(&msg, true);
+                let _ = translate_acp_to_rpc(&msg, false);
+            }
+        }
+        // Exercise dialect normalizers on the mutated string and JSON values.
+        let val = serde_json::from_str::<Value>(&text).ok();
+        let str_val = Value::String(text.to_string());
+        let target_val = val.as_ref().unwrap_or(&str_val);
+        let _ = dialect::canonical_kind(Some(&text), Some(&text), &text, Some(target_val));
+        let _ = dialect::file_span_of(Some(target_val), Some(target_val));
+        let _ = dialect::normalize_title("read", &text, Some(&text), Some(target_val), Some(target_val));
+        let _ = dialect::diffs_of(Some(target_val), Some(target_val), "completed");
+        let _ = dialect::phases_of(target_val);
+        let _ = dialect::subagents_of(target_val);
+        let _ = dialect::todo_phases_of(target_val, &text);
+        let _ = dialect::task_agents_of(target_val, Some(&text));
+        let _ = dialect::shown_of(std::slice::from_ref(target_val), Some(target_val), Some(target_val), "completed");
+    });
+
+    // Explicit adversarial edge cases:
+    // 1. Multi-byte UTF-8 boundary cuts around dialect prefix slices ("todos", "subagents", diff headers, line numbers).
+    for tricky in [
+        "todos🔥: [1/2] step",
+        "todo🎉\n- [x] αβγ\n- [ ] δεζ",
+        "subagents🚀:\n- worker_1 (running): checking 🔍",
+        "@@ -1,3 +1,3 @@ src/🔥.rs\n-old\n+new 🚀",
+        " 10 | fn main() { /* 🔥 */ }",
+        "src/acp/omp_rpc.rs:42:10",
+        "src/🔥.rs#L10-L20",
+    ] {
+        for cut in 0..=tricky.len() {
+            let sub = String::from_utf8_lossy(&tricky.as_bytes()[..cut]);
+            let val = json!({"content": [{"type": "text", "text": sub.as_ref()}], "rawOutput": {"output": sub.as_ref()}, "rawInput": {"patch": sub.as_ref()}});
+            let _ = dialect::normalize_title("read", &sub, Some(&sub), Some(&val), Some(&val));
+            let _ = dialect::diffs_of(Some(&val), Some(&val), "completed");
+            let _ = dialect::phases_of(&val);
+            let _ = dialect::subagents_of(&val);
+            let _ = dialect::todo_phases_of(&val, &sub);
+            let _ = dialect::task_agents_of(&val, Some(&sub));
+            let _ = dialect::shown_of(std::slice::from_ref(&val), Some(&val), Some(&val), "completed");
+        }
+    }
+
+    // 2. Deeply nested JSON (300 levels) and 1 MB single lines.
+    let deep = format!("{{\"type\":\"tool_execution_start\",\"args\":{}0{}}}", "[".repeat(300), "]".repeat(300));
+    assert!(parse_stdout_frame(&deep).is_none());
+    assert!(parse_command(&deep).is_none());
+
+    let one_mb = format!(r#"{{"type":"message_update","assistantMessageEvent":{{"type":"text_delta","delta":"{}"}}}}"#, "x".repeat(1 << 20));
+    within("1 MB omp_rpc stdout frame & dialect", 2, || {
+        let mut bridge = OmpRpcBridge::new();
+        let (_, msgs) = bridge.from_rpc(&one_mb);
+        assert_eq!(msgs.len(), 1);
+        let big_val = json!({"content": [{"type": "text", "text": "y".repeat(1 << 20)}]});
+        let _ = dialect::diffs_of(Some(&big_val), Some(&big_val), "completed");
+        let _ = dialect::phases_of(&big_val);
+        let _ = dialect::subagents_of(&big_val);
+        let _ = dialect::todo_phases_of(&big_val, "todo");
+        let _ = dialect::task_agents_of(&big_val, Some("task"));
+    });
+}
+
