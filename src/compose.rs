@@ -81,18 +81,21 @@ pub fn lay_out(text: &str, from: (usize, usize), rows: usize, cols: usize) -> La
     if end.1 >= cols {
         end = (end.0 + 1, 0);
     }
-    // Moved up as far as it takes for the last row to be on the screen.
+    // Moved up as far as it takes for the last row to be on the screen; what would be above the first row is let go of.
     let last = placed.last().map_or(end.0, |p| p.row).max(end.0);
     let up = last.saturating_sub(rows - 1);
+    let mut dropped = 0;
     if up > 0 {
+        dropped = placed.iter().take_while(|p| p.row < up).count();
+        placed.drain(..dropped);
         for p in &mut placed {
-            p.row = p.row.saturating_sub(up);
+            p.row -= up;
         }
         end.0 = end.0.saturating_sub(up);
     }
     // Rows of text, joined from the characters that sit on them.
     let mut pieces: Vec<Piece> = Vec::new();
-    for (p, ch) in placed.iter().zip(text.chars()) {
+    for (p, ch) in placed.iter().zip(text.chars().skip(dropped)) {
         match pieces.last_mut() {
             Some(piece) if piece.row == p.row => {
                 piece.text.push(ch);
@@ -186,6 +189,9 @@ mod tests {
         assert!(rows.windows(2).all(|pair| pair[0] <= pair[1]));
         // Nothing is placed above the first row: what does not fit up there is let go of.
         assert!(laid.placed.iter().all(|p| p.row <= 1));
+        assert!(laid.pieces.iter().all(|p| p.col + p.cells <= 4), "scrolled-off rows must not be merged onto row 0 past the right edge");
+        assert_eq!(laid.pieces[0].text, "cdef");
+        assert_eq!(laid.pieces[1].text, "gh");
     }
 
     #[test]
