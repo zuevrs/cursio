@@ -22,6 +22,7 @@ mod engine;
 #[cfg(test)]
 mod fuzz;
 mod list;
+pub mod omp_rpc;
 mod options;
 pub mod plan;
 #[cfg(test)]
