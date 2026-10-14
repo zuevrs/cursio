@@ -111,7 +111,7 @@ fn param(segment: &[u8]) -> Option<(String, String)> {
 
 /// Parses a structured agent event from an APC `cursio;<json>` payload (or an OSC
 /// `777;notify;warp://cli-agent;<json>` payload).
-pub fn parse_osc(payload: &[u8]) -> Option<Value> {
+pub fn parse_apc_cursio(payload: &[u8]) -> Option<Value> {
     let text = std::str::from_utf8(payload).ok()?.trim();
     let json_str = text
         .strip_prefix("cursio;")
@@ -1785,7 +1785,7 @@ impl UsageReport {
 /// Structured session events emitted by `omp` / TSP (`todo_state`, `todo_reminder`, `todo_auto_clear`, `subagent_progress`, `task_done`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum Event {
+pub enum SessionEvent {
     TodoState {
         #[serde(default)]
         phases: Vec<Phase>,
@@ -1805,12 +1805,12 @@ pub enum Event {
     },
 }
 
-impl Event {
+impl SessionEvent {
     /// Converts a TSP session event into the corresponding `chat::Event` when applicable.
     pub fn to_chat_event(&self) -> Option<crate::chat::Event> {
         match self {
-            Event::TodoState { phases } => Some(crate::chat::Event::Plan { steps: phases_to_plan(phases) }),
-            Event::TodoReminder { todos } => {
+            SessionEvent::TodoState { phases } => Some(crate::chat::Event::Plan { steps: phases_to_plan(phases) }),
+            SessionEvent::TodoReminder { todos } => {
                 let phases = if todos.is_empty() {
                     Vec::new()
                 } else {
@@ -1818,9 +1818,9 @@ impl Event {
                 };
                 Some(crate::chat::Event::Plan { steps: phases_to_plan(&phases) })
             }
-            Event::TodoAutoClear => Some(crate::chat::Event::Plan { steps: Vec::new() }),
-            Event::SubagentProgress { subagents } => Some(crate::chat::Event::Subagents { items: subagents.clone() }),
-            Event::TaskDone { usage } => usage.as_ref().and_then(UsageReport::to_chat_usage),
+            SessionEvent::TodoAutoClear => Some(crate::chat::Event::Plan { steps: Vec::new() }),
+            SessionEvent::SubagentProgress { subagents } => Some(crate::chat::Event::Subagents { items: subagents.clone() }),
+            SessionEvent::TaskDone { usage } => usage.as_ref().and_then(UsageReport::to_chat_usage),
         }
     }
 }
@@ -2377,7 +2377,7 @@ mod tests {
                 cost: Some(crate::chat::Cost { amount: 0.042, currency: "USD".into() }),
             })
         );
-        let ev: Event = serde_json::from_value(raw).expect("task_done event");
+        let ev: SessionEvent = serde_json::from_value(raw).expect("task_done event");
         assert_eq!(
             ev.to_chat_event(),
             Some(crate::chat::Event::Usage {
