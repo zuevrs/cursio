@@ -1954,7 +1954,9 @@ impl Shell {
             .and_then(|workspace| workspace.read(cx).pane_ask(key.1, cx))
             .and_then(|ask| ask.menu());
         let menu = tsp_menu.or_else(|| (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten());
-        let tail = rail::tail_of(&screen, rail::TAIL);
+        // A chat shows its conversation, not the screen of the program under it: its card has no screen to show.
+        let chat = self.workspace_of(&key.0).is_some_and(|workspace| workspace.read(cx).pane_chats(key.1));
+        let tail = if chat { Vec::new() } else { rail::tail_of(&screen, rail::TAIL) };
         let stack = self.stack_of(key);
         Some(rail::Card { agent, menu, tail, pending: self.rail_pending.clone(), runs: Vec::new(), stack })
     }
@@ -2379,6 +2381,11 @@ impl Shell {
         );
         let dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".to_string());
         let chips = rail::host_chips(&state.agents);
+        // What stands under the circles that are shown, as the pill works it out.
+        let (shown, _) = rail::seats(state.agents.len());
+        let usage: Vec<Option<u32>> =
+            state.agents.iter().take(shown).map(|agent| rail::usage_of(crate::limits::said_for(&agent.name).as_ref())).collect();
+        let sublabels = rail::sublabels(&state.agents[..shown], &usage);
         for (ix, agent) in state.agents.iter().enumerate() {
             out.push_str(&format!(
                 "{}: {} | {} | {} | machine {} | task {} | activity {} | said {}{}{}\n",
@@ -2398,6 +2405,9 @@ impl Shell {
             }
             if let Some(chip) = &chips[ix] {
                 out.push_str(&format!("   chip: {chip}\n"));
+            }
+            if let Some(Some(sub)) = sublabels.get(ix) {
+                out.push_str(&format!("   sublabel: {}\n", sub.words()));
             }
             if let Some(gone) = &agent.gone {
                 out.push_str(&format!(
@@ -2459,6 +2469,13 @@ impl Shell {
                 }
                 None => out.push_str("menu: none\n"),
             }
+            // What the body is made of, and what is in the capsule under it: the card is drawn from these.
+            let blocks = rail::blocks_of(card, rail::limits_told(&card.agent));
+            let names: Vec<&str> = blocks.iter().map(rail::Block::name).collect();
+            out.push_str(&format!("body: {}\n", if names.is_empty() { "-".to_string() } else { names.join(" ") }));
+            let tools: Vec<&str> = rail::tools_of(&card.agent).into_iter().map(rail::Tool::name).collect();
+            out.push_str(&format!("composer: {}\n", if tools.is_empty() { "buttons".to_string() } else { tools.join(" ") }));
+            out.push_str(&format!("card height: {:.0}\n", rail::card_height(card)));
             out.push_str(&format!("tail: {} lines\n", card.tail.len()));
             for line in &card.tail {
                 out.push_str(&format!("  | {line}\n"));
