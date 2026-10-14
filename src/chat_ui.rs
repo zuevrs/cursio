@@ -86,9 +86,8 @@ const CHIP: f32 = 26.0;
 const SHIELD: &str = "cursio/mark-shield.svg";
 /// How many lines of a change are shown before the way to all of them.
 const CUT_DIFF: usize = 12;
-/// The radius of the field, and of the bubble of what the user said: one card, a little rounder than the rest, as in the apps
-/// that this is set beside.
-const ROUND: f32 = 14.0;
+/// The radius of the composer card (`12.0`).
+const ROUND: f32 = 12.0;
 /// How wide the bubble of what the user said may be, as a part of the column.
 const BUBBLE: f32 = 0.75;
 /// The most rows of the card of what a turn changed that are shown before the rest are counted.
@@ -1476,6 +1475,74 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Follow-up messages that wait for their turn while the agent works, docked as a top cap of the composer card.
+    fn queued_strip(&self, rounded_top: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let dim = dim(theme);
+        let view = cx.entity().downgrade();
+        let rows: Vec<(usize, usize, String, usize)> = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                log.items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(ix, item)| match item {
+                        Item::User { text, queued: true, files } => Some((ix, log.queue_place(ix), text.clone(), files.len())),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if rows.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .id("chat-queued-strip")
+                .w_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .when(rounded_top, |this| this.rounded_t(px(ROUND)))
+                .bg(field_ground(theme))
+                .border_x_1()
+                .border_t_1()
+                .border_color(theme.card_border)
+                .children(rows.into_iter().enumerate().map(|(n, (ix, place, text, file_count))| {
+                    let (view, said) = (view.clone(), text.clone());
+                    let summary = if !text.trim().is_empty() {
+                        text.lines().next().unwrap_or_default().trim().to_string()
+                    } else {
+                        format!("{file_count} attached {}", if file_count == 1 { "file" } else { "files" })
+                    };
+                    div()
+                        .w_full()
+                        .h(px(28.0))
+                        .px(px(S3))
+                        .flex()
+                        .items_center()
+                        .gap(px(S2))
+                        .when(n > 0, |this| this.border_t_1().border_color(theme.card_border))
+                        .text_size(px(META))
+                        .text_color(dim)
+                        .child(glyph(assets::STEER, 12.0, theme.text_faint))
+                        .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Queued"))
+                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(summary)))
+                        .child(named(
+                            round_button(("chat-unqueue-cap", ix), assets::CLOSE, theme, 20.0)
+                                .tooltip(widgets::tip("Take it back", Some("It is not said to the agent"), None, theme))
+                                .on_click(move |_: &ClickEvent, _, cx| {
+                                    view.update(cx, |this, cx| this.unqueue(place, said.clone(), cx)).ok();
+                                }),
+                            move || format!("chat-unqueue-{ix}"),
+                        ))
+                }))
+                .into_any_element(),
+        )
+    }
+
     /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (for how long, and how to stop it), it
     /// waits to be answered, it is over. Nothing when nothing is.
     fn edge(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1751,14 +1818,24 @@ impl Render for ChatView {
             };
             named(div().flex_none().child(faded), move || id.to_string())
         };
-        // What goes along the bottom of the field: the way to attach and how freely the agent acts on the left, and on the right the model,
-        // what the context has come to, and the send. On one line where there is room. In a pane that is too narrow for both, the right
-        // goes to a line of its own, still at the right edge, and a group that is wider than the pane wraps in itself: a chip is never
-        // squeezed, and none (the send least of all) is pushed out of the field. The send has a little more room before it than the chips
-        // have between them, as it is a button and they are words.
-        let left = div().flex().flex_wrap().items_center().gap(px(S1)).children(clip).children(chips);
-        let right = div().flex().flex_wrap().items_center().justify_end().gap(px(S1)).ml_auto().children(picks).children(usage).child(action.ml(px(S1)));
-        let bottom = div().flex().flex_wrap().items_center().gap(px(S1)).pt(px(S1)).child(left).child(right);
+        // What goes along the bottom control bar of the composer: the `+` attachment button and the setting chips (mode, model, effort) on
+        // the left, and the context usage and Send/Stop button on the right. On one line where there is room; in a narrow pane a group wraps
+        // cleanly without squeezing a chip or pushing any control outside the composer card.
+        let left = div().flex().flex_wrap().items_center().gap(px(S1)).children(clip).children(chips).children(picks);
+        let right = div().flex().flex_wrap().items_center().justify_end().gap(px(S1)).ml_auto().children(usage).child(action.ml(px(S1)));
+        let bottom = div()
+            .w_full()
+            .min_h(px(30.0))
+            .px(px(S2))
+            .py(px(3.0))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(S1))
+            .border_t_1()
+            .border_color(theme.card_border)
+            .child(left)
+            .child(right);
         let input = div()
             .min_w_0()
             .py(px(2.0))
@@ -1790,38 +1867,56 @@ impl Render for ChatView {
                 }
             }))
             .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
-        // What is going on, and the plan, are pills that sit on the top edge of the field (the column the field is in is what they
-        // are placed in).
+        // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card.
         let pins = self.pins_chip(cx);
         let status = self.edge(cx);
         let strip = self.plan_strip(cx);
-        let edge = status.is_some().then(|| {
-            div()
-                .absolute()
-                .top(px(-CHIP / 2.0))
-                .left(px(S3))
-                .right(px(S3))
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .children(status)
-        });
-        // The field is one card: a fill, a hairline, and, while the keyboard is in it, a ring in the accent, which comes and goes by fading.
+        let queued = self.queued_strip(strip.is_none(), cx);
+        let has_cap = strip.is_some() || queued.is_some();
+        let (status_above, edge) = if has_cap {
+            (
+                status.map(|pill| div().w_full().px(px(S3)).mb(px(S1)).flex().items_center().gap(px(S2)).child(pill)),
+                None,
+            )
+        } else {
+            (
+                None,
+                status.map(|pill| {
+                    div()
+                        .absolute()
+                        .top(px(-CHIP / 2.0))
+                        .left(px(S3))
+                        .right(px(S3))
+                        .flex()
+                        .items_center()
+                        .gap(px(S2))
+                        .child(pill)
+                }),
+            )
+        };
+        // The composer is one elevated card: a surface fill, a subtle border, and while focused a ring in the accent, which fades in and out.
         let focused = self.focus.is_focused(window);
         if focused != self.ring.0 {
             self.ring = (focused, self.ring.1 + 1);
         }
         let epoch = self.ring.1;
-        let (idle, ringed) = (theme.card_border, mix(theme.card_border, theme.accent, 0.35));
+        let (idle, ringed) = (theme.card_border, theme.accent);
         let (from, to) = if focused { (idle, ringed) } else { (ringed, idle) };
-        let field = div()
+        let top_area = div()
+            .w_full()
             .flex()
             .flex_col()
             .px(px(S3))
             .pt(px(S2))
-            .pb(px(S2))
-            .rounded(px(ROUND))
-            .bg(field_fill(theme))
+            .pb(px(S1))
+            .children(files)
+            .child(input);
+        let field = div()
+            .flex()
+            .flex_col()
+            .when(has_cap, |this| this.rounded_b(px(ROUND)))
+            .when(!has_cap, |this| this.rounded(px(ROUND)))
+            .bg(field_ground(theme))
             .border_1()
             .border_color(to)
             // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
@@ -1829,8 +1924,7 @@ impl Render for ChatView {
                 this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent).border_2())
                     .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.attach(dropped.paths(), cx)))
             })
-            .children(files)
-            .child(input)
+            .child(top_area)
             .child(bottom);
         // Known by name, so that a script can see that what is in the field stays in it (the lint of the layout reads it).
         let field = named(field, || "chat-field".to_string());
@@ -1845,9 +1939,8 @@ impl Render for ChatView {
             div()
                 .flex()
                 .flex_col()
-                // The plan is over the field, and the pills that sit on the field's edge reach up into the room under it.
-                .children(strip)
-                .child(div().w_full().relative().children(offers).child(field).children(edge)),
+                .children(status_above)
+                .child(div().w_full().relative().children(offers).children(strip).children(queued).child(field).children(edge)),
         )
         .flex_none()
         .px(px(S4))
