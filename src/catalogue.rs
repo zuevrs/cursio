@@ -147,6 +147,124 @@ fn is_executable(path: &Path) -> bool {
     std::fs::metadata(path).map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
 
+// ---- first-class ACP presets --------------------------------------------------------------------------------------------
+
+/// A first-class ACP preset for native ACP CLI agents (`Gemini CLI`, `Qwen Code`, `Kimi CLI`, `Goose`) with binary detection,
+/// version check, and authentication hints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Preset {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub binary: &'static str,
+    pub command: &'static [&'static str],
+    pub version_args: &'static [&'static str],
+    pub env: &'static [&'static str],
+    pub sign_in: &'static str,
+    pub homepage: &'static str,
+}
+
+pub const PRESETS: &[Preset] = &[
+    Preset {
+        id: "gemini-cli",
+        name: "Gemini CLI",
+        binary: "gemini",
+        command: &["gemini", "--acp"],
+        version_args: &["--version"],
+        env: &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        sign_in: "gemini",
+        homepage: "https://github.com/google-gemini/gemini-cli",
+    },
+    Preset {
+        id: "qwen-code",
+        name: "Qwen Code",
+        binary: "qwen",
+        command: &["qwen", "--acp"],
+        version_args: &["--version"],
+        env: &["DASHSCOPE_API_KEY", "OPENAI_API_KEY"],
+        sign_in: "qwen",
+        homepage: "https://github.com/QwenLM/qwen-code",
+    },
+    Preset {
+        id: "kimi-cli",
+        name: "Kimi CLI",
+        binary: "kimi",
+        command: &["kimi", "acp"],
+        version_args: &["--version"],
+        env: &["KIMI_API_KEY", "MOONSHOT_API_KEY"],
+        sign_in: "kimi login",
+        homepage: "https://github.com/MoonshotAI/kimi-cli",
+    },
+    Preset {
+        id: "goose",
+        name: "Goose",
+        binary: "goose",
+        command: &["goose", "acp"],
+        version_args: &["--version"],
+        env: &["OPENAI_API_KEY", "ANTHROPIC_API_KEY"],
+        sign_in: "goose configure",
+        homepage: "https://block.github.io/goose",
+    },
+];
+
+/// Returns all first-class ACP presets.
+pub fn presets() -> &'static [Preset] {
+    PRESETS
+}
+
+/// Finds a first-class ACP preset by its agent name or slug id.
+pub fn preset_for(name_or_id: &str) -> Option<&'static Preset> {
+    let key = slug(name_or_id);
+    presets().iter().find(|preset| preset.id == key || preset.name.eq_ignore_ascii_case(name_or_id.trim()))
+}
+
+impl Preset {
+    /// Structured authentication hints (environment variables and terminal login command) for this preset.
+    pub fn auth_hints(&self) -> Vec<AuthHint> {
+        let mut hints: Vec<AuthHint> = self.env.iter().map(|var| AuthHint::EnvVar((*var).to_string())).collect();
+        if !self.sign_in.is_empty() {
+            hints.push(AuthHint::Terminal(self.sign_in.to_string()));
+        }
+        hints
+    }
+
+    /// Detects the preset's binary path in `dirs`.
+    pub fn detect_binary(&self, dirs: &[PathBuf]) -> Option<PathBuf> {
+        agents::find(self.binary, dirs)
+    }
+
+    /// Whether the preset's binary is installed in `dirs` or known to the user's shell.
+    pub fn is_installed(&self, dirs: &[PathBuf], by_shell: &HashSet<String>) -> bool {
+        self.detect_binary(dirs).is_some() || by_shell.contains(self.binary)
+    }
+
+    /// Runs `<binary> --version` (from `dirs`) and returns the tidied version string when the binary exits cleanly.
+    pub fn check_version(&self, dirs: &[PathBuf]) -> Option<String> {
+        let program = self.detect_binary(dirs)?;
+        version_of_binary(&program, self.version_args)
+    }
+}
+
+/// Runs `program` with `args` (typically `["--version"]`) and returns the first non-empty output line.
+pub fn version_of_binary(program: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("TERM", "dumb")
+        .env("NO_COLOR", "1")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let line = first_line_of(&stdout);
+    let chosen = if line.is_empty() { first_line_of(&stderr) } else { line };
+    (!chosen.is_empty()).then_some(chosen)
+}
+
 // ---- what is known of the agents ----------------------------------------------------------------------------------------
 
 /// What is known of getting an agent and signing in to it, by the name `agents` knows it by. What is not here is left out and
@@ -296,6 +414,13 @@ fn from_known(agent: &Agent) -> Entry {
     }
     if let Some(agent) = first_run {
         auth.push(AuthHint::Terminal(firstrun::sign_in_line(agent)));
+    }
+    if let Some(preset) = preset_for(&agent.name) {
+        for hint in preset.auth_hints() {
+            if !auth.contains(&hint) {
+                auth.push(hint);
+            }
+        }
     }
     Entry {
         id: slug(&agent.name),
@@ -588,6 +713,12 @@ impl State {
 /// The quick look: whether the program is here (a few `stat` calls; and what the person's own shell says it has, which is what
 /// version managers make of a PATH). It starts nothing.
 pub fn probe(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> State {
+    if !entry.own
+        && let Some(preset) = preset_for(&entry.id)
+        && preset.is_installed(dirs, by_shell)
+    {
+        return State::Found;
+    }
     if entry.program_in(dirs).is_some() || by_shell.contains(&entry.needs) {
         State::Found
     } else {
@@ -1013,10 +1144,16 @@ pub fn check(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>, signed
         Err(why) => return nothing(State::Failed(why)),
     };
     let reply = talk(&launch);
-    let (who, ways) = match &reply {
+    let (mut who, ways) = match &reply {
         Reply::Initialized { who, ways, .. } => (who.clone(), ways.clone()),
         _ => (None, Vec::new()),
     };
+    if who.is_none()
+        && !entry.own
+        && let Some(preset) = preset_for(&entry.id)
+    {
+        who = preset.check_version(dirs);
+    }
     Checked { state: state_after(&reply, signed_here), reply: Some(reply), who, ways }
 }
 
@@ -1724,5 +1861,54 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(dir);
         assert!(gone, "grandchild {pid} outlived talk_within");
+    }
+
+    #[test]
+    fn first_class_acp_presets_for_gemini_qwen_kimi_and_goose_have_commands_auth_hints_binary_detection_and_version_check() {
+        let entries = builtin();
+        let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap_or_else(|| panic!("{name}"));
+
+        let expected = [
+            ("Gemini CLI", "gemini-cli", "gemini", &["gemini", "--acp"][..], "GEMINI_API_KEY", "gemini"),
+            ("Qwen Code", "qwen-code", "qwen", &["qwen", "--acp"][..], "DASHSCOPE_API_KEY", "qwen"),
+            ("Kimi CLI", "kimi-cli", "kimi", &["kimi", "acp"][..], "KIMI_API_KEY", "kimi login"),
+            ("Goose", "goose", "goose", &["goose", "acp"][..], "OPENAI_API_KEY", "goose configure"),
+        ];
+
+        let dir = temp("presets");
+        let empty_dirs: Vec<PathBuf> = Vec::new();
+        let search_dirs = vec![dir.clone()];
+
+        for (name, id, binary, command, env_var, sign_in) in expected {
+            let preset = preset_for(name).unwrap_or_else(|| panic!("missing preset for {name}"));
+            assert_eq!(preset_for(id), Some(preset));
+            assert_eq!(preset.id, id);
+            assert_eq!(preset.binary, binary);
+            assert_eq!(preset.command, command);
+            assert_eq!(preset.version_args, ["--version"]);
+            assert!(preset.auth_hints().contains(&AuthHint::EnvVar(env_var.to_string())));
+            assert!(preset.auth_hints().contains(&AuthHint::Terminal(sign_in.to_string())));
+
+            let entry = by(name);
+            assert_eq!(entry.kind, Kind::Acp);
+            assert_eq!(entry.command, command);
+            assert_eq!(entry.needs, binary);
+            assert!(entry.auth.contains(&AuthHint::EnvVar(env_var.to_string())), "{name}: {:?}", entry.auth);
+            assert!(entry.auth.contains(&AuthHint::Terminal(sign_in.to_string())), "{name}: {:?}", entry.auth);
+
+            // Binary detection before and after placing stand-in executable.
+            assert_eq!(preset.detect_binary(&empty_dirs), None);
+            assert!(!preset.is_installed(&empty_dirs, &HashSet::new()));
+            assert!(preset.is_installed(&empty_dirs, &HashSet::from([binary.to_string()])));
+            assert_eq!(probe(entry, &empty_dirs, &HashSet::new()), State::NotFound);
+
+            stand_in(&dir, binary, &format!("if [ \"$1\" = \"--version\" ]; then echo '{binary} 1.2.3'; exit 0; fi; exit 1"));
+            assert_eq!(preset.detect_binary(&search_dirs), Some(dir.join(binary)));
+            assert!(preset.is_installed(&search_dirs, &HashSet::new()));
+            assert_eq!(probe(entry, &search_dirs, &HashSet::new()), State::Found);
+            assert_eq!(preset.check_version(&search_dirs).as_deref(), Some(&*format!("{binary} 1.2.3")));
+        }
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
