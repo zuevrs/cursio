@@ -689,8 +689,40 @@ fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_ki
     })
 }
 
+fn forget_pill_probes() {
+    for prefix in ["rail-slot-", "rail-sub-", "rail-more"] {
+        crate::probe::forget_named(prefix);
+    }
+}
+
+fn forget_card_probes() {
+    for prefix in [
+        "rail-card",
+        "rail-setup",
+        "rail-ask-",
+        "rail-continue",
+        "rail-forget",
+        "rail-retry",
+        "rail-open",
+        "rail-stop",
+        "rail-seen",
+        "rail-send",
+        "rail-reply",
+        "rail-close",
+        "rail-flip",
+        "rail-pin",
+        "rail-mute",
+        "rail-undo",
+        "rail-send-now",
+        "inbox-",
+    ] {
+        crate::probe::forget_named(prefix);
+    }
+}
+
 impl Render for Pill {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        forget_pill_probes();
         let state = self.state.read(cx);
         let theme = state.theme;
         let agents = state.agents.clone();
@@ -2000,6 +2032,7 @@ impl CardView {
 
 impl Render for CardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        forget_card_probes();
         let state = self.state.read(cx);
         let theme = state.theme;
         let side = state.side;
@@ -2620,11 +2653,13 @@ impl Host {
 
     /// Puts the pill away.
     pub fn close(&mut self, animated: bool, cx: &mut Context<Shell>) {
+        forget_pill_probes();
         let toward = Some(self.side);
         Self::take(self.pill.take(), cx, animated, toward);
     }
 
     pub fn close_card(&mut self, animated: bool, cx: &mut Context<Shell>) {
+        forget_card_probes();
         let toward = Some(self.side);
         Self::take(self.card.take(), cx, animated, toward);
     }
@@ -3258,6 +3293,9 @@ mod tests {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             assert!(!view.read(cx).typing(window, cx), "switching to an outside card releases the reply field focus");
+            assert!(crate::probe::centre("rail-stop").is_none(), "stale rail-stop probe cleared on outside card");
+            assert!(crate::probe::centre("rail-reply").is_none(), "stale rail-reply probe cleared on outside card");
+            assert!(crate::probe::centre("rail-forget").is_some(), "rail-forget drawn on outside card");
         })
         .unwrap();
         rail::clear_slot_controls();
