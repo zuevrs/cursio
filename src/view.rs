@@ -212,6 +212,9 @@ pub struct TerminalView {
     /// The bar for finding text in this pane, while it is open.
     pub find: Option<Entity<FindBar>>,
     find_events: Option<Subscription>,
+    /// The hybrid bottom prompt bar on this terminal pane, while it is open.
+    pub prompt_bar: Option<Entity<crate::workspace::prompt_bar::PromptBar>>,
+    prompt_bar_events: Option<Subscription>,
     /// The link under the pointer while ⌘ is held.
     pub hover_link: Option<Link>,
     pointer: Option<Point<Pixels>>,
@@ -287,6 +290,8 @@ impl TerminalView {
             marked_caret: 0,
             find: None,
             find_events: None,
+            prompt_bar: None,
+            prompt_bar_events: None,
             hover_link: None,
             pointer: None,
             tick_rows: Vec::new(),
@@ -308,6 +313,9 @@ impl TerminalView {
         self.theme = theme;
         self.terminal.update(cx, |terminal, _| terminal.palette = theme.term);
         if let Some(bar) = &self.find {
+            bar.update(cx, |bar, cx| bar.set_theme(theme, cx));
+        }
+        if let Some(bar) = &self.prompt_bar {
             bar.update(cx, |bar, cx| bar.set_theme(theme, cx));
         }
         cx.notify();
@@ -359,6 +367,61 @@ impl TerminalView {
     /// the answer.
     pub fn type_into_find(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match &self.find {
+            Some(bar) if bar.read(cx).has_focus(window, cx) => {
+                bar.update(cx, |bar, cx| bar.type_text(text, window, cx));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Toggles the hybrid bottom prompt bar (`Command::TogglePromptBar`).
+    pub fn toggle_prompt_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.prompt_bar.is_some() {
+            self.close_prompt_bar(window, cx);
+            return;
+        }
+        let terminal = self.terminal.clone();
+        let theme = self.theme;
+        let history = self.history.clone();
+        let bar = cx.new(|cx| {
+            crate::workspace::prompt_bar::PromptBar::new(terminal, theme, history, window, cx)
+        });
+        self.prompt_bar_events = Some(cx.subscribe_in(
+            &bar,
+            window,
+            |this, _, event: &crate::workspace::prompt_bar::PromptBarEvent, window, cx| match event {
+                crate::workspace::prompt_bar::PromptBarEvent::Close => {
+                    this.close_prompt_bar(window, cx);
+                }
+                crate::workspace::prompt_bar::PromptBarEvent::SendToAgent(prompt) => {
+                    cx.emit(TerminalViewEvent::FixInChat(prompt.clone()));
+                }
+            },
+        ));
+        self.prompt_bar = Some(bar);
+        cx.notify();
+    }
+
+    pub fn close_prompt_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.prompt_bar.take().is_none() {
+            return;
+        }
+        self.prompt_bar_events = None;
+        probe::forget_named("term-prompt-bar");
+        probe::forget_named("term-prompt-mode");
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Types into the hybrid prompt bar when it has the keyboard.
+    pub fn type_into_prompt_bar(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match &self.prompt_bar {
             Some(bar) if bar.read(cx).has_focus(window, cx) => {
                 bar.update(cx, |bar, cx| bar.type_text(text, window, cx));
                 true

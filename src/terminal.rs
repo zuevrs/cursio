@@ -1280,6 +1280,7 @@ impl Drop for Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::term_images::{APC_MAX_PAYLOAD, ApcEvent, ApcParser};
     use alacritty_terminal::event::EventListener;
     use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 
@@ -1611,8 +1612,5 @@ mod tests {
         assert_eq!(events, vec![ApcEvent::AgentEvent(serde_json::json!({"ok": true}))]);
     }
 }
-
-#[cfg(test)]
-pub use crate::term_images::{APC_MAX_PAYLOAD, ApcEvent, ApcParser};
 
 

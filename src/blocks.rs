@@ -8,9 +8,7 @@
 
 pub use crate::cmdblocks::{OutputLens, apply_lens};
 #[cfg(test)]
-pub use crate::cmdblocks::{
-    ERROR_TAIL_LINES, detect_lens, fold_stacktrace_frames, format_json_lens, package_error_for_agent, tail_lines,
-};
+use crate::cmdblocks::{detect_lens, package_error_for_agent};
 use gpui_kit::{Bounds, Hsla, PathBuilder, Pixels, Window, fill, point, px, size};
 
 #[allow(unused_imports)]

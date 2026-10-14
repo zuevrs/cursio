@@ -69,6 +69,9 @@ impl Workspace {
         if view.update(cx, |view, cx| view.type_into_find(text, window, cx)) {
             return;
         }
+        if view.update(cx, |view, cx| view.type_into_prompt_bar(text, window, cx)) {
+            return;
+        }
         view.update(cx, |view, cx| view.type_input(text, cx));
     }
 

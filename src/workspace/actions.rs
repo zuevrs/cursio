@@ -173,6 +173,11 @@ impl Workspace {
             Command::NewChat => self.new_chat(window, cx),
             Command::NewChatWith => self.open_chat_agents(window, cx),
             Command::AddChatAgent => cx.emit(WorkspaceEvent::ChatAgents),
+            Command::TogglePromptBar => {
+                if let Some(view) = self.focused_pane().filter(|p| !p.shows_chat()).map(|p| p.view.clone()) {
+                    view.update(cx, |view, cx| view.toggle_prompt_bar(window, cx));
+                }
+            }
         }
     }
 
