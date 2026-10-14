@@ -813,6 +813,18 @@ impl Workspace {
                         || "files".to_string(),
                     ))
                     .child(probe::named(
+                        controls::icon_button("bar-browser", assets::GLOBE, theme)
+                            .selected(self.browser.window_open)
+                            .tooltip(widgets::tip(
+                                "Browser",
+                                Some("Open the browser as a full pane card"),
+                                None,
+                                theme,
+                            ))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_browser_window(window, cx))),
+                        || "bar-browser".to_string(),
+                    ))
+                    .child(probe::named(
                         controls::icon_button("palette", assets::COMMAND, theme)
                             .tooltip(widgets::tip(
                                 "Commands",
