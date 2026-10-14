@@ -438,6 +438,7 @@ struct Found {
 struct Flash {
     page: Page,
     title: &'static str,
+    epoch: usize,
     /// Whether the page was scrolled to it already: it is once, and the person's own scrolling is let be after.
     scrolled: std::cell::Cell<bool>,
 }
@@ -548,6 +549,7 @@ pub struct SettingsView {
     counts: [usize; Page::ALL.len()],
     /// The row that was gone to, while it is lit, and the place it was laid out at (to scroll to it once).
     flash: Option<Flash>,
+    flash_epoch: usize,
     flash_at: std::cell::Cell<Option<usize>>,
     _flash_task: Option<Task<()>>,
     /// The groups of advanced settings that are open, by their ids: the line of each opens and closes it, a page that holds
@@ -640,6 +642,7 @@ impl SettingsView {
             cursor: 0,
             counts: [0; Page::ALL.len()],
             flash: None,
+            flash_epoch: 0,
             flash_at: std::cell::Cell::new(None),
             _flash_task: None,
             expanded_advanced: HashSet::new(),
@@ -679,8 +682,13 @@ impl SettingsView {
     /// The file says this now.
     pub fn show(&mut self, config: &Config, chosen: ThemeChoice, cx: &mut Context<Self>) {
         let roots_changed = self.config.project_roots != config.project_roots;
+        let before = advanced_set(self.page, &self.config);
         self.config = config.clone();
-        self.open_what_is_set(self.page);
+        for group in advanced_set(self.page, &self.config) {
+            if !before.contains(&group) {
+                self.expanded_advanced.insert(group);
+            }
+        }
         self.catalogue_refresh();
         self.chosen = chosen;
         self.problem = None;
@@ -1856,6 +1864,7 @@ impl SettingsView {
     /// The wash that says which row a search went to: it fades where motion is wanted, and stays while the row is lit where it
     /// is not. `bleed` is how far it goes beyond what it is behind, and `radius` how round its corners are.
     fn wash(&self, bleed: f32, radius: f32) -> AnyElement {
+        let epoch = self.flash.as_ref().map_or(self.flash_epoch, |flash| flash.epoch);
         let wash = div()
             .absolute()
             .top(px(-bleed))
@@ -1864,7 +1873,7 @@ impl SettingsView {
             .right(px(-bleed))
             .rounded(px(radius))
             .bg(self.theme.accent.opacity(0.16));
-        widgets::eased(widgets::moves(), wash, "settings-flash", FLASH, |wash: Div, done| {
+        widgets::eased(widgets::moves(), wash, ("settings-flash", epoch), FLASH, |wash: Div, done| {
             wash.opacity(widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW))
         })
         .into_any_element()
@@ -3282,7 +3291,9 @@ impl SettingsView {
         // What was found in a group of advanced settings is shown there, so the group is open.
         self.expanded_advanced.extend(group);
         window.focus(&self.focus, cx);
-        self.flash = Some(Flash { page, title, scrolled: std::cell::Cell::new(false) });
+        self.flash_epoch = self.flash_epoch.wrapping_add(1);
+        let epoch = self.flash_epoch;
+        self.flash = Some(Flash { page, title, epoch, scrolled: std::cell::Cell::new(false) });
         self._flash_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLASH).await;
             let _ = this.update(cx, |this, cx| {

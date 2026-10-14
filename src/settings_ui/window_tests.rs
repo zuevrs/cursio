@@ -323,10 +323,11 @@ fn a_computer_has_its_name_and_what_to_do_first_on_one_line_and_its_tools_under_
 
 #[gpui_kit::test]
 fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) {
-    let config = Config::default();
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
+    let mut config = Config::default();
+    config.terminal.history_file = "~/.zsh_history".into();
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &config);
     let light = Theme::new(Appearance::Light);
-    cx.update_window(handle, |_, _, cx| {
+    cx.update_window(handle, |_, window, cx| {
         let mut updates = 0usize;
         let _sub_fallback = cx.observe(&view.read(cx).fallback, |_, _| updates += 1);
         let subs: Vec<_> = view
@@ -338,6 +339,14 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
             .collect();
         view.update(cx, |view, cx| {
             view.set_theme(light, cx);
+            assert!(view.expanded_advanced.contains(ADVANCED_TERMINAL));
+            // Manually closing an advanced group stays closed when another setting on the page saves.
+            view.toggle_advanced(ADVANCED_TERMINAL, window, cx);
+            assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
+            let mut next = config.clone();
+            next.terminal.visual_bell = !next.terminal.visual_bell;
+            view.show(&next, ThemeChoice::Auto, cx);
+            assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
         });
         drop(subs);
         assert_eq!(updates, 6, "fallback font + 5 computer fields should all be notified on set_theme");
