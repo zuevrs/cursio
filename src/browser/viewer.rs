@@ -378,9 +378,19 @@ impl Host {
         self.touch();
     }
 
-    /// What the window says, until it has nothing more to say: the acknowledgements and the size go to the pump, what the person
-    /// does is done at once, and what takes a while is done on a thread of its own so that the mouse is not held up by it.
+    /// What the window says, until it has nothing more to say: the acknowledgements and the size go straight to the pump, while
+    /// everything that changes the tab or acts on the page goes to one worker queue in the order it arrived so that an input or a
+    /// navigation right after a tab switch reaches the new tab without holding up frame acknowledgements.
     fn hear_window(self: &Arc<Host>, mut stream: UnixStream, out: &Arc<Mutex<UnixStream>>, wake: &mpsc::Sender<Wake>) {
+        let (actions, work) = mpsc::channel::<Cmd>();
+        let worker = {
+            let (host, out, wake) = (self.clone(), out.clone(), wake.clone());
+            std::thread::spawn(move || {
+                for cmd in work {
+                    host.run_window_cmd(cmd, &out, &wake);
+                }
+            })
+        };
         while let Ok(line) = stream::read_line(&mut stream, 1 << 20) {
             if line.trim().is_empty() {
                 continue;
@@ -406,35 +416,63 @@ impl Host {
                 | Cmd::InputKey { .. }
                 | Cmd::InputText { .. }
                 | Cmd::Navigate { .. }
-                | Cmd::InputStop => {
-                    if let Err(error) = self.input(cmd) {
-                        let _ = tell(out, &Header::Said { ok: false, text: error });
-                    }
-                    self.touch();
-                }
-                Cmd::InputCopy { .. } => match self.input(cmd) {
-                    Ok(text) => {
-                        let _ = tell(out, &Header::Copied { text });
-                    }
-                    Err(error) => {
-                        let _ = tell(out, &Header::Said { ok: false, text: error });
-                    }
-                },
-                Cmd::Back | Cmd::Forward | Cmd::Reload | Cmd::Tab { .. } | Cmd::NewTab { .. } | Cmd::CloseTab { .. } => {
-                    let (host, out, wake) = (self.clone(), out.clone(), wake.clone());
-                    std::thread::spawn(move || {
-                        if let Err(error) = host.run(cmd) {
-                            let _ = tell(&out, &Header::Said { ok: false, text: error });
-                        }
-                        let _ = wake.send(Wake::Look);
-                    });
+                | Cmd::InputStop
+                | Cmd::InputCopy { .. }
+                | Cmd::Back
+                | Cmd::Forward
+                | Cmd::Reload
+                | Cmd::Tab { .. }
+                | Cmd::NewTab { .. }
+                | Cmd::CloseTab { .. } => {
+                    let _ = actions.send(cmd);
                 }
                 _ => {
                     let _ = tell(out, &Header::Said { ok: false, text: "that is not for a view".to_string() });
                 }
             }
         }
+        drop(actions);
         let _ = wake.send(Wake::Stop);
+        let _ = worker.join();
+    }
+
+    fn run_window_cmd(&self, cmd: Cmd, out: &Arc<Mutex<UnixStream>>, wake: &mpsc::Sender<Wake>) {
+        match cmd {
+            Cmd::InputMouse { .. }
+            | Cmd::InputWheel { .. }
+            | Cmd::InputKey { .. }
+            | Cmd::InputText { .. }
+            | Cmd::Navigate { .. }
+            | Cmd::InputStop => {
+                let navigated = matches!(cmd, Cmd::Navigate { .. });
+                if let Err(error) = self.input(cmd) {
+                    let _ = tell(out, &Header::Said { ok: false, text: error });
+                }
+                if navigated {
+                    let _ = wake.send(Wake::Look);
+                }
+                self.touch();
+            }
+            Cmd::InputCopy { .. } => {
+                match self.input(cmd) {
+                    Ok(text) => {
+                        let _ = tell(out, &Header::Copied { text });
+                    }
+                    Err(error) => {
+                        let _ = tell(out, &Header::Said { ok: false, text: error });
+                    }
+                }
+                self.touch();
+            }
+            Cmd::Back | Cmd::Forward | Cmd::Reload | Cmd::Tab { .. } | Cmd::NewTab { .. } | Cmd::CloseTab { .. } => {
+                if let Err(error) = self.run(cmd) {
+                    let _ = tell(out, &Header::Said { ok: false, text: error });
+                }
+                let _ = wake.send(Wake::Look);
+                self.touch();
+            }
+            _ => {}
+        }
     }
 
     /// A frame goes to the window, and the browser is told it is done with it.
@@ -1127,5 +1165,66 @@ mod tests {
         let acks = drain_session_acks(Some("S-old"), &mut gate);
         assert_eq!(acks, vec![("S-old".to_string(), 20), ("S-old".to_string(), 30)]);
         assert!(gate.ack(now + FRAME_GAP).is_none(), "nothing from the old session remains held in the reset gate");
+    }
+
+    #[test]
+    fn input_and_navigation_sent_right_after_a_tab_switch_reach_the_new_tab() {
+        let calls: Calls = Arc::default();
+        let recorded = calls.clone();
+        let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+            lock(&recorded).push(asked.clone());
+            let id = asked["id"].clone();
+            let session = asked["sessionId"].clone();
+            match asked["method"].as_str() {
+                Some("Target.getTargets") => vec![json!({"id": id, "result": {"targetInfos": [
+                    {"targetId": "T1", "type": "page", "title": "First", "url": "https://one.example/"},
+                    {"targetId": "T2", "type": "page", "title": "Second", "url": "https://two.example/"}
+                ]}})],
+                Some("Target.attachToTarget") => {
+                    let target = asked["params"]["targetId"].as_str().unwrap_or("T1");
+                    if target == "T2" {
+                        std::thread::sleep(Duration::from_millis(40));
+                        vec![json!({"id": id, "result": {"sessionId": "S2"}})]
+                    } else {
+                        vec![json!({"id": id, "result": {"sessionId": "S1"}})]
+                    }
+                }
+                Some("Page.startScreencast") => vec![
+                    json!({"id": id, "result": {}}),
+                    json!({"method": "Page.screencastFrame", "sessionId": session,
+                           "params": {"data": base64(&jpeg(160, 100)), "sessionId": 1, "metadata": {"deviceWidth": 640, "deviceHeight": 400}}}),
+                ],
+                _ => vec![json!({"id": id, "result": {}})],
+            }
+        });
+        let host = host_of(cdp);
+        let (window, served) = open(&host, (640, 400));
+        let _ = next_frame(&window);
+
+        // Switch to tab 2 and immediately navigate and click without waiting for the tab switch to finish first.
+        window.link.send(&Cmd::Tab { index: 2 }).expect("tab");
+        window.link.send(&Cmd::Navigate { url: "https://two.example/next".into() }).expect("navigate");
+        window
+            .link
+            .send(&Cmd::InputMouse { kind: "pressed".into(), x: 10.0, y: 20.0, button: "left".into(), buttons: 1, clicks: 1, modifiers: 0 })
+            .expect("mouse");
+
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until {
+            let asked = lock(&calls);
+            if asked.iter().any(|call| call["method"] == "Input.dispatchMouseEvent") {
+                break;
+            }
+            drop(asked);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        window.link.close();
+        served.join().expect("over");
+
+        let asked = lock(&calls);
+        let nav = asked.iter().find(|call| call["method"] == "Page.navigate").expect("navigate call");
+        let mouse = asked.iter().find(|call| call["method"] == "Input.dispatchMouseEvent").expect("mouse call");
+        assert_eq!(nav["sessionId"], "S2", "navigation after Tab(2) must go to tab 2's session");
+        assert_eq!(mouse["sessionId"], "S2", "click after Tab(2) must go to tab 2's session");
     }
 }
