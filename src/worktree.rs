@@ -545,6 +545,9 @@ thread_local! {
 /// Never follows symlinks at the root (`CLONE_NOFOLLOW`), and returns `Ok(CowOutcome::Unsupported)` when across
 /// filesystems (`EXDEV`) or on a volume that does not support `clonefile`.
 pub fn try_clonefile(from: &Path, to: &Path) -> Result<CowOutcome, String> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err("it is there already".to_string());
+    }
     #[cfg(test)]
     if TEST_FORCE_NO_COW.with(std::cell::Cell::get) {
         return Ok(CowOutcome::Unsupported);
@@ -2404,6 +2407,13 @@ mod tests {
         assert!(made_fallback.carried.cloned.is_empty());
         assert_eq!(fs::read_to_string(made_fallback.path.join(".env")).unwrap(), "TOKEN=secret\n");
         assert!(!made_fallback.path.join("target").exists());
+
+        // Pre-existing target directory is refused upfront and never removed even if source clone fails.
+        let existing = dir.join("pre-existing");
+        fs::create_dir_all(&existing).unwrap();
+        fs::write(existing.join("keep.txt"), "safe").unwrap();
+        assert_eq!(try_clonefile(&dir.join("missing-src"), &existing), Err("it is there already".to_string()));
+        assert_eq!(fs::read_to_string(existing.join("keep.txt")).unwrap(), "safe");
 
         let _ = fs::remove_dir_all(&dir);
     }
