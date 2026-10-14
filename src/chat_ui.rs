@@ -1308,11 +1308,19 @@ impl ChatView {
             self.tell(&say, cx);
             return;
         }
-        if !self.unqueue(place, text, cx) {
+        let working = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some());
+        if working {
+            for i in (1..=place).rev() {
+                self.queue_move(i, i - 1, cx);
+            }
+            if self.terminal.read(cx).chat().is_some_and(can_cancel_for_send_now) {
+                self.tell(&chat::Input::QueueMove { from: 0, to: 0 }, cx);
+            }
+            cx.notify();
             return;
         }
-        if self.terminal.read(cx).chat().is_some_and(can_cancel_for_send_now) {
-            self.tell(&chat::Input::Cancel, cx);
+        if !self.unqueue(place, text, cx) {
+            return;
         }
         self.tell(&say, cx);
         cx.notify();
