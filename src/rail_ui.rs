@@ -11,9 +11,9 @@ use crate::field::{Field, FieldEvent};
 use crate::menu::Kind as MenuKind;
 use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::{
-    self, ACTIVITY, Agent, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, HEADER,
-    HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY,
-    SECTION, Show, Side, Silence, TAIL_LINE, TAIL_PAD, Tally,
+    self, ACTIVITY, Agent, Block, CAPTION, CAPTION_GAP, CARD_WIDTH, Card, DOT, Dismissal, FOOTER, HAIRLINE,
+    HEADER, HELPER, INSET, Key, LABEL, LABEL_ROOM, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY,
+    SECTION, SLOT_GAP, SUBLABEL, SUBLABEL_GAP, Show, Side, Silence, TAIL_LINE, TAIL_PAD, Tally, Tool,
 };
 use crate::shell::Shell;
 use crate::summon::Frame;
@@ -23,10 +23,10 @@ use crate::workspace::{glyph, round_button};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::AppContext as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyWindowHandle, App, ClickEvent, Context, Entity, EventEmitter,
+    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, ClickEvent, Context, Entity, EventEmitter,
     FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
-    Task, Transformation, Window, WindowId, div, percentage, px, relative, transparent_black,
+    Task, Transformation, Window, WindowId, div, percentage, px, relative,
     white,
 };
 use std::cell::{Cell, RefCell};
@@ -37,7 +37,10 @@ use std::time::{Duration, Instant};
 mod runs;
 
 /// How round the card's corners are.
-const RADIUS: f64 = 22.0;
+const RADIUS: f64 = 18.0;
+
+/// The picture of the button that mutes an agent: the kit's bell, which the app does not draw itself.
+const BELL: &str = "icons/bell.svg";
 
 /// What the user did in the rail.
 #[derive(Clone, Debug, PartialEq)]
@@ -255,6 +258,12 @@ fn avatar(agent: &Agent, size: f32, theme: Theme) -> gpui_kit::Div {
         (None, None) => None,
     };
     if let Some(opacity) = faint {
+        // The logo of the program when it is known: two letters (`CC`, `CO`) are what several programs share. A computer
+        // that cannot be reached is no program, and keeps its letters.
+        let face = match agent.logo().filter(|_| agent.gone.is_none()) {
+            Some(path) => glyph(path, (size - inset * 2.0) * 0.6, theme.text_dim).into_any_element(),
+            None => SharedString::from(agent.monogram()).into_any_element(),
+        };
         return div()
             .absolute()
             .top(px(inset))
@@ -270,7 +279,7 @@ fn avatar(agent: &Agent, size: f32, theme: Theme) -> gpui_kit::Div {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.text_dim)
             .opacity(opacity)
-            .child(SharedString::from(agent.monogram()));
+            .child(face);
     }
     widgets::disc(size - inset * 2.0, agent.tint(), face_of(agent), None, theme)
         .absolute()
@@ -329,21 +338,21 @@ fn limit_tone(part: &crate::limits::Part, theme: &Theme) -> Hsla {
 
 /// The circle of an agent. A ring says how it is: one that turns for work,
 /// one that breathes for a question, a still one for what is over, and a
-/// radial gauge when the agent has told of its limits.
+/// radial gauge when the agent has told of its limits (`said`). It is lit when
+/// the pointer is on its slot (`group`), and not only when it is on the circle.
 fn circle(
-    ix: usize,
     agent: &Agent,
     chip: Option<&str>,
+    said: Option<&crate::limits::Said>,
     selected: bool,
+    group: &SharedString,
     theme: Theme,
     clock: Duration,
-) -> Stateful<gpui_kit::Div> {
+) -> gpui_kit::Div {
     let tone = tone(agent.look, &theme);
     let size = DOT as f32;
-    let said = crate::limits::said_for(&agent.name);
-    let primary = said.as_ref().and_then(|said| said.five.as_ref().or(said.week.as_ref()));
+    let primary = said.and_then(|said| said.five.as_ref().or(said.week.as_ref()));
     let mut circle = div()
-        .id(("agent", ix))
         .relative()
         .size(px(size))
         .flex_none()
@@ -353,9 +362,7 @@ fn circle(
         // The one whose card is open is lifted off the glass, and marked at
         // its edge even when it has no ring of its own to show.
         .when(selected, |this| this.bg(theme.pill_active))
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover).border_color(theme.accent.opacity(0.65)))
-        .active(|style| style.bg(theme.pill_active))
+        .group_hover(group.clone(), |style| style.bg(theme.pill_hover).border_color(theme.accent.opacity(0.65)))
         .child(avatar(agent, size, theme));
     let quiet = agent.outside.as_ref().is_some_and(|outside| outside.quiet_secs.is_some());
     match agent.look {
@@ -496,14 +503,15 @@ fn circle(
         );
     }
     // The helpers it has at work (its subagents): how many, as a number on
-    // the corner of its circle.
+    // the corner of its circle. It stays on the ring: what is said of the
+    // agent stands under the circle, in the slot (`slot`).
     let helpers = agent.helpers_at_work();
     if helpers > 0 {
         circle = circle.child(
             div()
                 .absolute()
                 .right(px(-4.0))
-                .bottom(px(-4.0))
+                .bottom(px(-2.0))
                 .h(px(18.0))
                 .min_w(px(18.0))
                 .px(px(2.0))
@@ -520,42 +528,68 @@ fn circle(
                 .text_color(theme.on_fill)
                 .child(SharedString::from(helpers.min(99).to_string())),
         );
-    } else {
-        // Under the circle, when no helper badge stands there: how much of the primary limit is used (`39%`), or how
-        // long the agent has been at its state (`2m`).
-        let sub = primary
-            .map(|part| (format!("{}%", part.percent), limit_tone(part, &theme)))
-            .or_else(|| (agent.look != Look::Idle && agent.for_secs >= 60).then(|| (rail::brief(agent.for_secs), theme.text_dim)));
-        if let Some((words, color)) = sub {
-            circle = circle.child(
-                div()
-                    .absolute()
-                    .left(px(-4.0))
-                    .right(px(-4.0))
-                    .bottom(px(-5.0))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .h(px(13.0))
-                            .px(px(4.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(theme.card_border)
-                            .bg(theme.card)
-                            .text_size(px(8.5))
-                            .line_height(px(11.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(color)
-                            .child(SharedString::from(words)),
-                    ),
-            );
-        }
     }
     circle
+}
+
+/// The words under a circle: what tells it from its neighbours, in one line.
+fn caption(words: SharedString, color: Hsla) -> gpui_kit::Div {
+    div()
+        .mt(px(SUBLABEL_GAP as f32))
+        .h(px(SUBLABEL as f32))
+        .max_w(px(PILL_WIDTH as f32 - 6.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .truncate()
+        .text_size(px(9.0))
+        .line_height(px(SUBLABEL as f32))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(color)
+        .child(words)
+}
+
+/// A slot of the pill: the circle of an agent, and under it (in a room of its own, so that nothing lies over the ring
+/// or the next slot) the words that tell it from the others. The whole slot is what the pointer picks, so the words
+/// open the card as the circle does.
+#[allow(clippy::too_many_arguments)]
+fn slot(
+    ix: usize,
+    agent: &Agent,
+    chip: Option<&str>,
+    said: Option<&crate::limits::Said>,
+    sub: Option<&rail::Sublabel>,
+    selected: bool,
+    theme: Theme,
+    clock: Duration,
+) -> Stateful<gpui_kit::Div> {
+    let group = SharedString::from(format!("rail-slot-{ix}"));
+    let primary = said.and_then(|said| said.five.as_ref().or(said.week.as_ref()));
+    let words = sub.map(|sub| {
+        // A figure of a limit is in the colour of how full it is; the rest is quiet.
+        let color = match (sub, primary) {
+            (rail::Sublabel::Usage(_), Some(part)) => limit_tone(part, &theme),
+            _ => theme.text_dim,
+        };
+        crate::probe::named(caption(SharedString::from(sub.words()), color), move || format!("rail-sub-{}", ix + 1))
+    });
+    crate::probe::named(
+        div()
+            .id(("agent", ix))
+            .group(group.clone())
+            .w_full()
+            .h(px(DOT as f32 + LABEL_ROOM as f32))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .cursor_pointer()
+            .active(|style| style.opacity(0.85))
+            .child(circle(agent, chip, said, selected, &group, theme, clock))
+            .children(words),
+        move || format!("rail-slot-{}", ix + 1),
+    )
 }
 
 /// The mark of an agent in the notch: a ring that turns for work, a dot that
@@ -682,13 +716,17 @@ impl Render for Pill {
         }
 
         let chips = rail::host_chips(&agents);
+        // What each circle has told of its limits, and from it what stands under the circle.
+        let told: Vec<Option<crate::limits::Said>> = agents.iter().take(shown).map(|agent| crate::limits::said_for(&agent.name)).collect();
+        let usage: Vec<Option<u32>> = told.iter().map(|said| rail::usage_of(said.as_ref())).collect();
+        let subs = rail::sublabels(&agents[..shown], &usage);
         let circles = agents.iter().take(shown).enumerate().map(|(ix, agent)| {
             let key = agent.key.clone();
             let selected = open.as_ref() == Some(&key);
             let pill = pill.clone();
             let hover_pill = pill.clone();
             let hover_key = key.clone();
-            circle(ix, agent, chips[ix].as_deref(), selected, theme, clock)
+            slot(ix, agent, chips[ix].as_deref(), told[ix].as_ref(), subs[ix].as_ref(), selected, theme, clock)
                 .on_hover(move |&hovered, _, cx| {
                     if hovered {
                         emit(&hover_pill, RailEvent::Peek(hover_key.clone()), cx);
@@ -699,18 +737,29 @@ impl Render for Pill {
                 })
         });
 
+        // The chip that says how many more there are is a slot like the others, with a word under it.
         let rest = div()
-            .size(px(DOT as f32))
+            .w_full()
+            .h(px(DOT as f32 + LABEL_ROOM as f32))
             .flex_none()
             .flex()
+            .flex_col()
             .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(theme.chip)
-            .text_size(px(11.5))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme.text_dim)
-            .child(SharedString::from(format!("+{more}")));
+            .child(
+                div()
+                    .size(px(DOT as f32))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(theme.chip)
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(format!("+{more}"))),
+            )
+            .child(caption(SharedString::from("more"), theme.text_faint));
 
         // The edge facing the screen has a crisp docked spine, while the inner side rounds out toward the card.
         let spine = div()
@@ -742,10 +791,13 @@ impl Render for Pill {
             .when(shown > 0, |this| {
                 this.child(
                     div()
+                        // The width of what the capsule holds: a slot is as wide as that, so that the words under a
+                        // circle may be wider than the circle.
+                        .w(px(PILL_WIDTH as f32 - 2.0))
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(px(DOT_GAP as f32))
+                        .gap(px(SLOT_GAP as f32))
                         .children(circles)
                         .when(more > 0, |this| this.child(rest)),
                 )
@@ -903,7 +955,7 @@ impl CardView {
     }
 }
 
-/// The keys the card answers to, in a few words for its corner.
+/// The keys the card answers to, in a few words for the line under the capsule.
 fn hint_of(card: &Card) -> String {
     let mut parts: Vec<String> = Vec::new();
     match &card.menu {
@@ -921,24 +973,6 @@ fn hint_of(card: &Card) -> String {
     parts.push("j/k".to_string());
     parts.push("esc".to_string());
     parts.join(" \u{b7} ")
-}
-
-fn bubble(text: String, theme: Theme, tint: Option<Hsla>, lines: usize) -> gpui_kit::Div {
-    // What `rail::bubble_height` counted: the padding, and the lines.
-    div()
-        .w_full()
-        .flex_none()
-        .px(px(12.0))
-        .py(px(8.0))
-        .rounded(px(14.0))
-        .border_1()
-        .border_color(tint.map_or(transparent_black(), |tint| tint.opacity(0.45)))
-        .bg(tint.map_or(theme.chip, |tint| tint.opacity(0.14)))
-        .text_size(px(12.5))
-        .line_height(px(LINE as f32))
-        .text_color(theme.text)
-        .line_clamp(lines)
-        .child(SharedString::from(text))
 }
 
 fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
@@ -1204,19 +1238,14 @@ fn limits_block(
             || "rail-card-cost".into(),
         )
     });
+    // A strip with nothing round it: the bars are what is drawn, and the card is the one surface.
     div()
         .h(px(rail::LIMITS as f32))
         .w_full()
         .flex_none()
-        .px(px(10.0))
-        .py(px(6.0))
         .flex()
         .items_center()
-        .gap(px(12.0))
-        .rounded(px(10.0))
-        .border_1()
-        .border_color(theme.card_border)
-        .bg(theme.chip)
+        .gap(px(14.0))
         .when(said.is_some_and(|s| s.old.is_some()), |this| this.opacity(0.75))
         .children(said.and_then(|s| s.five.as_ref()).map(|part| gauge("5h", part)))
         .children(said.and_then(|s| s.week.as_ref()).map(|part| gauge("7d", part)))
@@ -1251,26 +1280,345 @@ fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
     }
 }
 
-impl Render for CardView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = self.state.read(cx);
-        let theme = state.theme;
-        let side = state.side;
-        let mono = state.mono.clone();
-        let Some(card) = state.card.clone() else {
-            return div().size_full().into_any_element();
+/// The line between two sections of the card: the colour of its border, and as thin.
+fn hairline(theme: Theme) -> gpui_kit::Div {
+    div().w_full().h(px(HAIRLINE as f32)).flex_none().bg(theme.card_border)
+}
+
+/// What the agent said: prose in the card's own voice, as many lines as `rail::lines_of` counted (a line more would be
+/// cut off at the bottom of the card), with a thin bar of the colour of how it stands at its side.
+fn prose(text: String, theme: Theme, tone: Hsla) -> gpui_kit::Div {
+    let lines = rail::lines_of(&text, rail::SAID_LINES);
+    div()
+        .w_full()
+        .h(px(LINE as f32 * lines as f32))
+        .flex_none()
+        .flex()
+        .gap(px(10.0))
+        .child(div().w(px(2.0)).h_full().flex_none().rounded_full().bg(tone.opacity(0.7)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.5))
+                .line_height(px(LINE as f32))
+                .text_color(theme.text)
+                .line_clamp(lines)
+                .text_ellipsis()
+                .child(SharedString::from(text)),
+        )
+}
+
+/// What the agent was asked to do: a title, and the words in the quieter voice.
+fn asked(text: String, theme: Theme) -> gpui_kit::Div {
+    let lines = rail::lines_of(&text, rail::TASK_LINES);
+    div().flex_none().flex().flex_col().gap(px(rail::LABEL_GAP as f32)).child(label("ASKED", theme)).child(
+        div()
+            .w_full()
+            .h(px(LINE as f32 * lines as f32))
+            .text_size(px(12.5))
+            .line_height(px(LINE as f32))
+            .text_color(theme.text_dim)
+            .line_clamp(lines)
+            .text_ellipsis()
+            .child(SharedString::from(text)),
+    )
+}
+
+/// The question the agent asks, over its answers.
+fn question_of(text: String, theme: Theme) -> gpui_kit::Div {
+    let lines = rail::lines_of(&text, rail::QUESTION_LINES);
+    div()
+        .w_full()
+        .h(px(LINE as f32 * lines as f32))
+        .flex_none()
+        .text_size(px(12.5))
+        .line_height(px(LINE as f32))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text)
+        .line_clamp(lines)
+        .text_ellipsis()
+        .child(SharedString::from(text))
+}
+
+/// The answers the agent offers, a row for each. What is being held for this agent is shown made, and the others step
+/// back.
+fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
+    let key = card.agent.key.clone();
+    let held_here = card.pending.as_ref().filter(|held| held.key == key).map(|held| held.option);
+    let options = menu.options.iter().enumerate().map(|(ix, option)| {
+        let cursor = menu.cursor == Some(ix);
+        // A row that ticks something shows a box, ticked or not, and says what it is for.
+        let (ticked, option) = match crate::menu::tick(option) {
+            Some((on, rest)) => (Some(on), rest.to_string()),
+            None => (None, option.clone()),
         };
-        // The runs of the schedules are no agent: their card is a list.
-        if card.agent.key.1 == crate::runs_inbox::ENTRY {
-            return self.runs_card(&card, cx);
+        let chosen = held_here == Some(ix);
+        let stepped_back = held_here.is_some() && !chosen;
+        let pill = pill.clone();
+        let key = key.clone();
+        crate::probe::named(
+            div()
+                .id(("option", ix))
+                .h(px(OPTION as f32))
+                .px(px(10.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .rounded(px(12.0))
+                .border_1()
+                .border_color(if chosen {
+                    tone
+                } else if cursor {
+                    tone.opacity(0.8)
+                } else {
+                    theme.card_border
+                })
+                .bg(if chosen { tone.opacity(0.18) } else { theme.chip })
+                .when(stepped_back, |this| this.opacity(0.45))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .active(|style| style.bg(theme.pill_active))
+                .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Answer(key.clone(), ix), cx))
+                .child(
+                    div()
+                        .size(px(20.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(if chosen { tone } else { tone.opacity(0.2) })
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if chosen { white() } else { tone })
+                        .child(SharedString::from(match menu.kind {
+                            MenuKind::YesNo => if ix == 0 { "y" } else { "n" }.to_string(),
+                            _ => (ix + 1).to_string(),
+                        })),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.5))
+                        .text_color(theme.text)
+                        .child(SharedString::from(option)),
+                )
+                .children(ticked.map(|on| {
+                    div()
+                        .size(px(16.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(5.0))
+                        .border_1()
+                        .border_color(if on { tone } else { theme.text_faint })
+                        .when(on, |this| this.bg(tone).child(glyph(assets::CHECK, crate::controls::ICON_SMALL, white())))
+                })),
+            move || format!("rail-ask-{}", ix + 1),
+        )
+    });
+    div().flex_none().flex().flex_col().gap(px(OPTION_GAP as f32)).children(options)
+}
+
+/// The last lines of a screen, for a program that says nothing of its own.
+fn screen_view(lines: &[String], mono: SharedString, theme: Theme) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .h(px((TAIL_PAD + TAIL_LINE * lines.len() as f64) as f32))
+        .flex_none()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .justify_end()
+        .px(px(10.0))
+        .py(px((TAIL_PAD / 2.0) as f32))
+        .rounded(px(10.0))
+        .bg(theme.chip)
+        .font_family(mono)
+        .text_size(px(11.0))
+        .line_height(px(TAIL_LINE as f32))
+        .text_color(theme.text_dim)
+        .children(
+            lines.iter().map(|line| div().h(px(TAIL_LINE as f32)).flex_none().truncate().child(SharedString::from(line.clone()))),
+        )
+}
+
+/// The other asks that wait for the user, in the order of the queue: a line each, and a click opens its card.
+fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
+    let shown = stack.others.len().min(rail::STACK_SHOWN);
+    let left = stack.others.len() - shown;
+    let title = match stack.place {
+        Some((nth, of)) => format!("WAITING FOR YOU \u{b7} {nth} of {of}"),
+        None => format!("WAITING FOR YOU \u{b7} {}", stack.others.len()),
+    };
+    let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(rail::LABEL_GAP as f32)));
+    for (ix, row) in stack.others.iter().take(shown).enumerate() {
+        use crate::waiting::Kind as Asks;
+        let dot = match row.kind {
+            Asks::Permission => theme.warn,
+            Asks::Question | Asks::Plan => theme.accent,
+            Asks::SignIn => theme.text_faint,
+        };
+        let (pill, to) = (pill.clone(), row.key.clone());
+        block = block.child(
+            div()
+                .id(("queued", ix))
+                .h(px(rail::STACK_ROW as f32))
+                .flex_none()
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(8.0))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
+                .child(div().size(px(7.0)).flex_none().rounded_full().bg(dot))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(row.kind.word()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w(px(120.0))
+                        .truncate()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_dim)
+                        .child(SharedString::from(row.who.clone())),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(row.title.clone())),
+                ),
+        );
+    }
+    if left > 0 {
+        block = block.child(
+            div()
+                .h(px(rail::STACK_ROW as f32))
+                .pl(px(23.0))
+                .flex()
+                .items_center()
+                .text_size(px(11.5))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(format!("+{left} more"))),
+        );
+    }
+    block
+}
+
+/// One block of the body, drawn from what `rail::blocks_of` said it is.
+fn block_view(
+    block: &Block,
+    card: &Card,
+    tone: Hsla,
+    mono: &SharedString,
+    pill: &Entity<RailState>,
+    theme: Theme,
+) -> AnyElement {
+    let agent = &card.agent;
+    match block {
+        Block::Limits => {
+            limits_block(crate::limits::said_for(&agent.name).as_ref(), agent.cost_words().as_deref(), mono.clone(), theme)
+                .into_any_element()
         }
-        let agent = card.agent.clone();
+        Block::Silence => match agent.silence {
+            Some(silence) => silence_note(silence, &agent.key, theme, pill).into_any_element(),
+            None => div().into_any_element(),
+        },
+        Block::Task(text) => asked(text.clone(), theme).into_any_element(),
+        Block::Said(text) => {
+            // What the slot's last reply says keeps the name it has always had for the scripts.
+            let name = if *text == agent.last_reply_lines().join("\n") { "rail-card-last-reply" } else { "rail-card-said" };
+            crate::probe::named(prose(text.clone(), theme, tone), move || name.to_string()).into_any_element()
+        }
+        Block::Activity(text) => div()
+            .h(px(ACTIVITY as f32))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .child(glyph(assets::ZAP, crate::controls::ICON, theme.text_faint))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.5))
+                    .line_height(px(16.0))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(text.clone())),
+            )
+            .into_any_element(),
+        Block::Helpers => helpers_of(agent, tone, theme).into_any_element(),
+        Block::Question(text) => question_of(text.clone(), theme).into_any_element(),
+        Block::Options => match &card.menu {
+            Some(menu) => options_view(menu, card, tone, pill, theme).into_any_element(),
+            None => div().into_any_element(),
+        },
+        Block::Screen(lines) => {
+            crate::probe::named(screen_view(lines, mono.clone(), theme), || "rail-card-screen".into()).into_any_element()
+        }
+        Block::Stack => stack_view(&card.stack, pill, theme).into_any_element(),
+    }
+}
+
+/// A button inside the capsule the reply is written in: a round picture, as big as the capsule leaves room for.
+fn tool(id: &'static str, icon: &'static str, color: Hsla, theme: Theme) -> Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .size(px(28.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .active(|style| style.bg(theme.pill_active))
+        .child(glyph(icon, 14.0, color))
+}
+
+/// The capsule of the card's own shape that an answer in flight is told in, in place of the one the reply is written in:
+/// it is as tall, so that the card does not change its height for it.
+fn capsule(theme: Theme) -> gpui_kit::Div {
+    div()
+        .h(px(REPLY as f32))
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .border_color(theme.card_border)
+        .bg(theme.chip)
+}
+
+impl CardView {
+    /// The head of the card: who it is, how it stands, and what can be done with its place on the rail.
+    fn header(&self, card: &Card, tone: Hsla, theme: Theme, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let agent = &card.agent;
         let key = agent.key.clone();
-        let tone = tone(agent.look, &theme);
-        let has_text = !self.field.read(cx).text().trim().is_empty();
         let pill = self.state.clone();
 
-        let sub = {
+        // Under the name: where it is and how long it has been so, and then how it stands (`tmp · 4h 39m · ● Idle`).
+        // What it says of the place gives way when the card is narrow; how it stands is never cut short.
+        let about = {
             let mut parts: Vec<String> = Vec::new();
             if let Some(machine) = agent.machine() {
                 parts.push(machine.to_string());
@@ -1290,15 +1638,130 @@ impl Render for CardView {
             }
             parts.join(" \u{b7} ")
         };
+        let subtitle = div()
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .text_size(px(11.5))
+            .line_height(px(16.0))
+            .text_color(theme.text_dim)
+            .when(!about.is_empty(), |this| {
+                this.child(div().min_w_0().truncate().child(SharedString::from(about.clone())))
+                    .child(div().flex_none().child("\u{b7}"))
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tone)
+                    .child(div().size(px(6.0)).flex_none().rounded_full().bg(tone))
+                    .child(agent.word()),
+            );
 
-        let header = div()
+        let pin = {
+            let pinned = agent.is_pinned();
+            let pill = pill.clone();
+            let key = key.clone();
+            crate::probe::named(
+                div()
+                    .id("rail-card-pin")
+                    .size(px(24.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .when(pinned, |this| this.bg(theme.accent.opacity(0.18)))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .active(|style| style.bg(theme.pill_active))
+                    .tooltip(widgets::tip(
+                        if pinned { "Unpin" } else { "Pin" },
+                        Some("Keeps it at the top of the rail"),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        pill.update(cx, |state, cx| {
+                            state.toggle_pin(&key);
+                            cx.emit(RailEvent::Step(0));
+                            cx.notify();
+                        });
+                        cx.notify();
+                    }))
+                    .child(glyph(assets::PIN, 13.0, if pinned { theme.accent } else { theme.text_dim })),
+                || "rail-card-pin".into(),
+            )
+        };
+        let mute = {
+            let muted = agent.is_muted();
+            let pill = pill.clone();
+            let key = key.clone();
+            crate::probe::named(
+                div()
+                    .id("rail-card-mute")
+                    .h(px(24.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .active(|style| style.bg(theme.pill_active))
+                    .tooltip(widgets::tip(
+                        if muted { "Unmute" } else { "Mute" },
+                        Some("A muted agent does not pull the rail open, and goes last"),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        pill.update(cx, |state, cx| {
+                            state.toggle_mute(&key);
+                            cx.emit(RailEvent::Step(0));
+                            cx.notify();
+                        });
+                        cx.notify();
+                    }))
+                    // What is on is said in words: a bell that is not there says less than a word that is.
+                    .map(|this| {
+                        if muted {
+                            this.px(px(8.0))
+                                .bg(theme.warn.opacity(0.18))
+                                .text_size(px(10.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.warn)
+                                .child("Muted")
+                        } else {
+                            this.w(px(24.0)).child(glyph(BELL, 13.0, theme.text_dim))
+                        }
+                    }),
+                || "rail-card-mute".into(),
+            )
+        };
+        let close = crate::probe::named(
+            crate::probe::named(
+                round_button("rail-card-close", assets::CLOSE, theme, 24.0).on_click({
+                    let pill = pill.clone();
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Close, cx)
+                }),
+                || "rail-card-close".into(),
+            ),
+            || "rail-close".into(),
+        );
+
+        div()
             .h(px(HEADER as f32))
+            .w_full()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(badge(&agent, tone, theme))
-            .child(
+            .child(badge(agent, tone, theme))
+            .child(crate::probe::named(
                 div()
                     .flex_1()
                     .min_w_0()
@@ -1313,496 +1776,75 @@ impl Render for CardView {
                             .text_color(theme.text)
                             .child(SharedString::from(agent.title().to_string())),
                     )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(11.5))
-                            .line_height(px(16.0))
-                            .text_color(theme.text_dim)
-                            .child(SharedString::from(sub)),
-                    ),
-            )
-            .child(
-                div()
-                    .h(px(22.0))
-                    .px(px(9.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .rounded_full()
-                    .bg(tone.opacity(0.16))
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tone)
-                    .child(div().size(px(6.0)).rounded_full().bg(tone))
-                    .child(agent.word()),
-            )
-            .child({
-                let pinned = agent.is_pinned();
-                let pill = pill.clone();
-                let key = key.clone();
-                crate::probe::named(
-                    div()
-                        .id("rail-card-pin")
-                        .h(px(22.0))
-                        .px(px(7.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if pinned { theme.accent } else { theme.card_border })
-                        .bg(if pinned { theme.accent.opacity(0.18) } else { theme.chip })
-                        .text_size(px(10.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if pinned { theme.accent } else { theme.text_dim })
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                            pill.update(cx, |state, cx| {
-                                state.toggle_pin(&key);
-                                cx.emit(RailEvent::Step(0));
-                                cx.notify();
-                            });
-                            cx.notify();
-                        }))
-                        .child(glyph(assets::PIN, 11.0, if pinned { theme.accent } else { theme.text_dim }))
-                        .child(if pinned { "Pinned" } else { "Pin" }),
-                    || "rail-card-pin".into(),
-                )
-            })
-            .child({
-                let muted = agent.is_muted();
-                let pill = pill.clone();
-                let key = key.clone();
-                crate::probe::named(
-                    div()
-                        .id("rail-card-mute")
-                        .h(px(22.0))
-                        .px(px(7.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if muted { theme.warn } else { theme.card_border })
-                        .bg(if muted { theme.warn.opacity(0.18) } else { theme.chip })
-                        .text_size(px(10.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if muted { theme.warn } else { theme.text_dim })
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                            pill.update(cx, |state, cx| {
-                                state.toggle_mute(&key);
-                                cx.emit(RailEvent::Step(0));
-                                cx.notify();
-                            });
-                            cx.notify();
-                        }))
-                        .child(if muted { "Muted" } else { "Mute" }),
-                    || "rail-card-mute".into(),
-                )
-            })
-            .child(round_button("rail-card-close", assets::CLOSE, theme, 24.0).on_click({
-                let pill = pill.clone();
-                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Close, cx)
-            }));
+                    .child(subtitle),
+                || "rail-card-title".into(),
+            ))
+            .child(div().flex_none().flex().items_center().gap(px(2.0)).child(pin).child(mute).child(close))
+    }
 
-        let said = agent.message.clone().filter(|_| agent.look != Look::Working);
-        // What it said of the question it asks is the question: it is shown once, over the answers.
-        let said = said.filter(|said| match card.menu.as_ref().and_then(|menu| menu.question.as_deref()) {
-            Some(question) => !crate::menu::says_the_question(said, question),
-            None => true,
-        });
-        let mut body = div()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .gap(px(rail::BLOCK as f32));
-        // What is used of the limits of this agent, when it has told, or its session cost badge alongside it.
-        let said_limits = crate::limits::said_for(&agent.name);
-        let cost_words = agent.cost_words();
-        if said_limits.is_some() || cost_words.is_some() {
-            body = body.child(limits_block(said_limits.as_ref(), cost_words.as_deref(), mono.clone(), theme));
-        }
-        let reply_snippet = {
-            let lines = agent.last_reply_lines();
-            if !lines.is_empty() {
-                lines
-            } else if card.menu.is_some() && !card.tail.is_empty() {
-                rail::last_reply_snippet(&card.tail.join("\n"))
-            } else {
-                Vec::new()
-            }
-        };
-        if !reply_snippet.is_empty() {
-            body = body.child(crate::probe::named(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(label("LAST REPLY", theme))
-                    .child(
-                        div()
-                            .w_full()
-                            .px(px(10.0))
-                            .py(px(6.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .rounded(px(10.0))
-                            .border_1()
-                            .border_color(theme.card_border)
-                            .bg(theme.chip)
-                            .text_size(px(11.5))
-                            .line_height(px(16.0))
-                            .text_color(theme.text)
-                            .children(reply_snippet.into_iter().map(|line| {
-                                div().truncate().child(SharedString::from(line))
-                            })),
-                    ),
-                || "rail-card-last-reply".into(),
-            ));
-        }
-        if let Some(silence) = agent.silence {
-            body = body.child(silence_note(silence, &key, theme, &pill));
-        }
-        if let Some(task) = &agent.task {
-            body = body.child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(label("ASKED", theme))
-                    .child(bubble(task.clone(), theme, None, 3)),
-            );
-        }
-        if let Some(said) = said {
-            body = body.child(bubble(said, theme, Some(tone), 3));
-        }
-        if let Some(activity) = &agent.activity {
-            body = body.child(
-                div()
-                    .h(px(ACTIVITY as f32))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .child(glyph(assets::ZAP, crate::controls::ICON, theme.text_faint))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(11.5))
-                            .line_height(px(16.0))
-                            .text_color(theme.text_dim)
-                            .child(SharedString::from(activity.clone())),
-                    ),
-            );
-        }
-        if !agent.subagents.is_empty() {
-            body = body.child(helpers_of(&agent, tone, theme));
-        }
-        match &card.menu {
-            Some(menu) => {
-                if let Some(question) = &menu.question {
-                    body = body.child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.5))
-                            .line_height(px(LINE as f32))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .line_clamp(2)
-                            .child(SharedString::from(question.clone())),
-                    );
-                }
-                // What is being held for this agent: the choice that was made is
-                // shown made, and the others step back.
-                let held_here = card.pending.as_ref().filter(|held| held.key == key).map(|held| held.option);
-                let options = menu.options.iter().enumerate().map(|(ix, option)| {
-                    let cursor = menu.cursor == Some(ix);
-                    // A row that ticks something shows a box, ticked or not, and says what it is for.
-                    let (ticked, option) = match crate::menu::tick(option) {
-                        Some((on, rest)) => (Some(on), rest.to_string()),
-                        None => (None, option.clone()),
-                    };
-                    let chosen = held_here == Some(ix);
-                    let stepped_back = held_here.is_some() && !chosen;
-                    let pill = pill.clone();
-                    let key = key.clone();
-                    div()
-                        .id(("option", ix))
-                        .h(px(OPTION as f32))
-                        .px(px(10.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .rounded(px(12.0))
-                        .border_1()
-                        .border_color(if chosen {
-                            tone
-                        } else if cursor {
-                            tone.opacity(0.8)
-                        } else {
-                            theme.card_border
-                        })
-                        .bg(if chosen { tone.opacity(0.18) } else { theme.chip })
-                        .when(stepped_back, |this| this.opacity(0.45))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
-                        .on_click(move |_: &ClickEvent, _, cx| {
-                            emit(&pill, RailEvent::Answer(key.clone(), ix), cx)
-                        })
-                        .child(
-                            div()
-                                .size(px(20.0))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_full()
-                                .bg(if chosen { tone } else { tone.opacity(0.2) })
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if chosen { white() } else { tone })
-                                .child(SharedString::from(match menu.kind {
-                                    MenuKind::YesNo => if ix == 0 { "y" } else { "n" }.to_string(),
-                                    _ => (ix + 1).to_string(),
-                                })),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(12.5))
-                                .text_color(theme.text)
-                                .child(SharedString::from(option)),
-                        )
-                        .children(ticked.map(|on| {
-                            div()
-                                .size(px(16.0))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(5.0))
-                                .border_1()
-                                .border_color(if on { tone } else { theme.text_faint })
-                                .when(on, |this| this.bg(tone).child(glyph(assets::CHECK, crate::controls::ICON_SMALL, white())))
-                        }))
-                });
-                body = body.child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .gap(px(OPTION_GAP as f32))
-                        .children(options),
-                );
-            }
-            None if !card.tail.is_empty() => {
-                body = body.child(
-                    div()
-                        .w_full()
-                        .h(px((TAIL_PAD + TAIL_LINE * card.tail.len() as f64) as f32))
-                        .flex_none()
-                        .overflow_hidden()
-                        .flex()
-                        .flex_col()
-                        .justify_end()
-                        .px(px(10.0))
-                        .py(px((TAIL_PAD / 2.0) as f32))
-                        .rounded(px(12.0))
-                        .bg(theme.chip)
-                        .font_family(mono)
-                        .text_size(px(11.0))
-                        .line_height(px(TAIL_LINE as f32))
-                        .text_color(theme.text_dim)
-                        .children(card.tail.iter().map(|line| {
-                            div()
-                                .h(px(TAIL_LINE as f32))
-                                .flex_none()
-                                .truncate()
-                                .child(SharedString::from(line.clone()))
-                        })),
-                );
-            }
-            None => {}
-        }
-        // The other asks that wait for the user, in the order of the queue: a line each, and a click opens its card.
-        if !card.stack.others.is_empty() {
-            let shown = card.stack.others.len().min(rail::STACK_SHOWN);
-            let left = card.stack.others.len() - shown;
-            let title = match card.stack.place {
-                Some((nth, of)) => format!("WAITING FOR YOU \u{b7} {nth} of {of}"),
-                None => format!("WAITING FOR YOU \u{b7} {}", card.stack.others.len()),
-            };
-            let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(4.0)));
-            for (ix, row) in card.stack.others.iter().take(shown).enumerate() {
-                use crate::waiting::Kind as Asks;
-                let dot = match row.kind {
-                    Asks::Permission => theme.warn,
-                    Asks::Question | Asks::Plan => theme.accent,
-                    Asks::SignIn => theme.text_faint,
-                };
-                let (pill, to) = (pill.clone(), row.key.clone());
-                block = block.child(
-                    div()
-                        .id(("queued", ix))
-                        .h(px(rail::STACK_ROW as f32))
-                        .flex_none()
-                        .px(px(8.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .rounded(px(8.0))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
-                        .child(div().size(px(7.0)).flex_none().rounded_full().bg(dot))
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_size(px(11.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.text)
-                                .child(row.kind.word()),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .max_w(px(120.0))
-                                .truncate()
-                                .text_size(px(11.5))
-                                .text_color(theme.text_dim)
-                                .child(SharedString::from(row.who.clone())),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(11.5))
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(row.title.clone())),
-                        ),
-                );
-            }
-            if left > 0 {
-                block = block.child(
-                    div()
-                        .h(px(rail::STACK_ROW as f32))
-                        .pl(px(23.0))
-                        .flex()
-                        .items_center()
-                        .text_size(px(11.5))
-                        .text_color(theme.text_faint)
-                        .child(SharedString::from(format!("+{left} more"))),
-                );
-            }
-            body = body.child(block);
-        }
+    /// What is under the body. An agent has a capsule to write its answer in, with what belongs to it inside (to open
+    /// its pane, to stop it, to mark what it did as seen, to send), and the keys under it in a line of their own. One
+    /// that has no pane has a row of buttons instead.
+    fn composer(&self, card: &Card, tone: Hsla, theme: Theme, has_text: bool, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let agent = &card.agent;
+        let key = agent.key.clone();
+        let pill = self.state.clone();
+        let row = || div().h(px(FOOTER as f32)).w_full().flex_none().flex().items_center().gap(px(8.0));
 
-        let reply = div()
-            .h(px(REPLY as f32))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .pl(px(14.0))
-            .pr(px(5.0))
-            .rounded_full()
-            .border_1()
-            .border_color(theme.card_border)
-            .bg(theme.chip)
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(true, window, cx)))
-            .child(div().flex_1().min_w_0().child(self.field.clone()))
-            .child(
-                div()
-                    .id("rail-send")
-                    .size(px(28.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(if has_text { theme.accent } else { theme.pill_hover })
-                    .when(has_text, |this| this.cursor_pointer())
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
-                    .child(glyph(assets::SEND, 14.0, if has_text { theme.on_fill } else { theme.text_faint })),
-            );
-
-        let working = agent.look == Look::Working;
-        let over = matches!(agent.look, Look::Done | Look::Error);
-        // An agent outside Cursio has no pane: there is nothing to open, to stop or to answer. It can be gone back to
-        // in a tab here, when it said which session it is in, and sent away.
-        let outside_footer = agent.outside.as_ref().map(|outside| {
-            div()
-                .h(px(FOOTER as f32))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
+        // An agent outside Cursio has no pane: there is nothing to open, to stop or to answer. It can be gone back to in
+        // a tab here, when it said which session it is in, and sent away.
+        if let Some(outside) = &agent.outside {
+            return row()
                 .when(outside.resume.is_some(), |this| {
-                    this.child(action("rail-continue", assets::OPEN, "Continue here", theme).on_click({
-                        let (pill, key) = (pill.clone(), key.clone());
-                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Continue(key.clone()), cx)
-                    }))
+                    this.child(
+                        crate::probe::named(action("rail-continue", assets::OPEN, "Continue here", theme), || "rail-continue".into())
+                            .on_click({
+                                let (pill, key) = (pill.clone(), key.clone());
+                                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Continue(key.clone()), cx)
+                            }),
+                    )
                 })
-                .child(action("rail-forget", assets::CHECK, "Dismiss", theme).on_click({
-                    let (pill, key) = (pill.clone(), key.clone());
-                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Forget(key.clone()), cx)
-                }))
-                .child(div().flex_1())
-        });
+                .child(
+                    crate::probe::named(action("rail-forget", assets::CHECK, "Dismiss", theme), || "rail-forget".into()).on_click({
+                        let (pill, key) = (pill.clone(), key.clone());
+                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Forget(key.clone()), cx)
+                    }),
+                )
+                .child(div().flex_1());
+        }
         // The entry of a computer that cannot be reached has no pane either: it can be asked again, and the computer
         // can be opened (which says why in its own words, and tries to connect).
-        let gone_footer = agent.gone.as_ref().map(|_| {
-            div()
-                .h(px(FOOTER as f32))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(action("rail-retry", assets::OPEN, "Try again", theme).on_click({
-                    let (pill, key) = (pill.clone(), key.clone());
-                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Retry(key.clone()), cx)
-                }))
-                .child(action("rail-open", assets::OPEN, "Open computer", theme).on_click({
-                    let (pill, key) = (pill.clone(), key.clone());
-                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
-                }))
-                .child(div().flex_1())
-        });
-        let outside_footer = outside_footer.or(gone_footer);
-        let footer = match &card.pending {
+        if agent.gone.is_some() {
+            return row()
+                .child(
+                    crate::probe::named(action("rail-retry", assets::OPEN, "Try again", theme), || "rail-retry".into()).on_click({
+                        let (pill, key) = (pill.clone(), key.clone());
+                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Retry(key.clone()), cx)
+                    }),
+                )
+                .child(
+                    crate::probe::named(action("rail-open", assets::OPEN, "Open computer", theme), || "rail-open".into()).on_click({
+                        let (pill, key) = (pill.clone(), key.clone());
+                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
+                    }),
+                )
+                .child(div().flex_1());
+        }
+
+        let tools = rail::tools_of(agent);
+        let inside = match &card.pending {
             // An answer said to another computer is on its way, and cannot be taken back: it says so, and when it did
             // not get there it says why, with a way to put the words away.
             Some(held) if !held.is_held() => {
                 let failed = matches!(held.stage, rail::Stage::Failed(_) | rail::Stage::Kept(_));
                 let kept = matches!(held.stage, rail::Stage::Kept(_));
-                div()
-                    .h(px(FOOTER as f32))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
+                capsule(theme)
+                    .gap(px(8.0))
+                    .pl(px(if failed { 5.0 } else { 14.0 }))
+                    .pr(px(14.0))
                     .when(failed, |this| {
-                        // A kept answer is taken back (it is not sent when the computer answers); a note of one that was refused is put away.
+                        // A kept answer is taken back (it is not sent when the computer answers); a note of one that was
+                        // refused is put away.
                         let (icon, words) = if kept { (assets::UNDO, "Take it back") } else { (assets::CHECK, "Dismiss") };
                         this.child(action("rail-undo", icon, words, theme).on_click({
                             let pill = pill.clone();
@@ -1813,7 +1855,6 @@ impl Render for CardView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .max_h(px(FOOTER as f32))
                             .line_clamp(2)
                             .text_size(px(11.0))
                             .line_height(px(14.0))
@@ -1822,12 +1863,10 @@ impl Render for CardView {
                     )
             }
             // An answer is on its way, and can be taken back until it goes.
-            Some(held) => div()
-                .h(px(FOOTER as f32))
-                .flex_none()
-                .flex()
-                .items_center()
+            Some(held) => capsule(theme)
                 .gap(px(10.0))
+                .pl(px(5.0))
+                .pr(px(14.0))
                 .child(action("rail-undo", assets::UNDO, "Take it back", theme).on_click({
                     let pill = pill.clone();
                     move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Undo, cx)
@@ -1856,38 +1895,124 @@ impl Render for CardView {
                                 ),
                             ),
                         ),
-                )
-                .child(div().text_size(px(10.5)).text_color(theme.text_faint).child("esc")),
-            None => div()
-                .h(px(FOOTER as f32))
+                ),
+            None => crate::probe::named(
+                capsule(theme)
+                    .gap(px(2.0))
+                    .pl(px(14.0))
+                    .pr(px(5.0))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(true, window, cx)))
+                    .child(div().flex_1().min_w_0().child(self.field.clone()))
+                    .child(
+                        crate::probe::named(tool("rail-open", assets::OPEN, theme.text_dim, theme), || "rail-open".into())
+                            .tooltip(widgets::tip("Open in Cursio", Some("Shows its pane in the window"), None, theme))
+                            .on_click({
+                                let (pill, key) = (pill.clone(), key.clone());
+                                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
+                            }),
+                    )
+                    .when(tools.contains(&Tool::Stop), |this| {
+                        this.child(
+                            crate::probe::named(
+                                tool("rail-stop", assets::STOP, theme.danger, theme).bg(theme.danger.opacity(0.14)),
+                                || "rail-stop".into(),
+                            )
+                            .tooltip(widgets::tip("Stop", Some("Tells it to stop what it is doing"), None, theme))
+                            .on_click({
+                                let (pill, key) = (pill.clone(), key.clone());
+                                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx)
+                            }),
+                        )
+                    })
+                    .when(tools.contains(&Tool::Seen), |this| {
+                        this.child(
+                            crate::probe::named(
+                                tool("rail-seen", assets::CHECK, tone, theme).bg(tone.opacity(0.16)),
+                                || "rail-seen".into(),
+                            )
+                            .tooltip(widgets::tip("Seen", Some("Takes what it did off the rail"), None, theme))
+                            .on_click({
+                                let (pill, key) = (pill.clone(), key.clone());
+                                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)
+                            }),
+                        )
+                    })
+                    .child(
+                        crate::probe::named(
+                            div()
+                                .id("rail-send")
+                                .size(px(28.0))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(if has_text { theme.accent } else { theme.pill_hover })
+                                .when(has_text, |this| this.cursor_pointer())
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
+                                .child(glyph(assets::SEND, 14.0, if has_text { theme.on_fill } else { theme.text_faint })),
+                            || "rail-send".into(),
+                        ),
+                    ),
+                || "rail-reply".into(),
+            ),
+        };
+        // What the keys are, while nothing is in flight; what the one that matters does, while something is.
+        let keys = match &card.pending {
+            Some(held) if matches!(held.stage, rail::Stage::Held | rail::Stage::Kept(_)) => "esc take it back".to_string(),
+            Some(held) if matches!(held.stage, rail::Stage::Failed(_)) => "esc dismiss".to_string(),
+            Some(_) => String::new(),
+            None => hint_of(card),
+        };
+        div().w_full().flex_none().flex().flex_col().gap(px(CAPTION_GAP as f32)).child(inside).child(
+            div()
+                .w_full()
+                .h(px(CAPTION as f32))
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(8.0))
-                .child(action("rail-open", assets::OPEN, "Open in Cursio", theme).on_click({
-                    let (pill, key) = (pill.clone(), key.clone());
-                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
-                }))
-                .when(working || agent.look == Look::Waiting, |this| {
-                    this.child(action("rail-stop", assets::STOP, "Stop", theme).on_click({
-                        let (pill, key) = (pill.clone(), key.clone());
-                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx)
-                    }))
-                })
-                .when(over, |this| {
-                    this.child(action("rail-seen", assets::CHECK, "Seen", theme).on_click({
-                        let (pill, key) = (pill.clone(), key.clone());
-                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)
-                    }))
-                })
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .text_size(px(10.5))
-                        .text_color(theme.text_faint)
-                        .child(SharedString::from(hint_of(&card))),
-                ),
+                .justify_center()
+                .truncate()
+                .text_size(px(10.0))
+                .line_height(px(CAPTION as f32))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(keys)),
+        )
+    }
+}
+
+impl Render for CardView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let theme = state.theme;
+        let side = state.side;
+        let mono = state.mono.clone();
+        let Some(card) = state.card.clone() else {
+            return div().size_full().into_any_element();
         };
+        // The runs of the schedules are no agent: their card is a list.
+        if card.agent.key.1 == crate::runs_inbox::ENTRY {
+            return self.runs_card(&card, cx);
+        }
+        let agent = card.agent.clone();
+        let tone = tone(agent.look, &theme);
+        let has_text = !self.field.read(cx).text().trim().is_empty();
+        let pill = self.state.clone();
+
+        // The card is a column of sections with a hairline between them: the head, the body (when the agent has anything
+        // to say) and the composer. `rail::card_height_with` counts the same sections.
+        let blocks = rail::blocks_of(&card, rail::limits_told(&agent));
+        let header = self.header(&card, tone, theme, cx);
+        let composer = self.composer(&card, tone, theme, has_text, cx);
+        let body = (!blocks.is_empty()).then(|| {
+            let column = blocks
+                .iter()
+                .fold(div().w_full().flex_none().flex().flex_col().gap(px(rail::BLOCK as f32)), |column, block| {
+                    column.child(block_view(block, &card, tone, &mono, &pill, theme))
+                });
+            crate::probe::named(div().flex_1().min_h_0().overflow_hidden(), || "rail-card-body".into())
+                .child(crate::probe::named(column, || "rail-card-blocks".into()))
+        });
 
         div()
             .relative()
@@ -1903,7 +2028,7 @@ impl Render for CardView {
                 }
             }))
             .child(card_beak(side, theme))
-            .child(
+            .child(crate::probe::named(
                 div()
                     .relative()
                     .size_full()
@@ -1919,13 +2044,11 @@ impl Render for CardView {
                     .text_color(theme.text)
                     .when(agent.look != Look::Idle, |this| this.child(wash(tone, theme)))
                     .child(header)
-                    .child(body)
-                    .when(outside_footer.is_none(), |this| this.child(reply))
-                    .child(match outside_footer {
-                        Some(outside_footer) => outside_footer,
-                        None => footer,
-                    }),
-            )
+                    .child(hairline(theme))
+                    .when_some(body, |this, body| this.child(body).child(hairline(theme)))
+                    .child(composer),
+                || "rail-card".into(),
+            ))
             .into_any_element()
     }
 }
@@ -2565,6 +2688,116 @@ mod tests {
         Frame { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
     }
 
+    /// The controls that were drawn are known by one table for the whole process: the tests that read it take turns.
+    fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// What the last frame drew of the controls that begin with `rail-`, by name: x, y, width and height in points.
+    struct Seen(std::collections::BTreeMap<String, [f32; 4]>);
+
+    impl Seen {
+        fn read() -> Seen {
+            Seen(
+                crate::probe::all()
+                    .lines()
+                    .filter_map(|line| {
+                        let (name, rest) = line.split_once(": ")?;
+                        let at: Vec<f32> = rest.split(' ').filter_map(|number| number.parse().ok()).collect();
+                        (name.starts_with("rail-") && at.len() == 4).then(|| (name.to_string(), [at[0], at[1], at[2], at[3]]))
+                    })
+                    .collect(),
+            )
+        }
+
+        fn has(&self, name: &str) -> bool {
+            self.0.contains_key(name)
+        }
+
+        fn of(&self, name: &str) -> [f32; 4] {
+            *self.0.get(name).unwrap_or_else(|| panic!("{name} was not drawn; drawn: {:?}", self.0.keys().collect::<Vec<_>>()))
+        }
+    }
+
+    fn right(at: [f32; 4]) -> f32 {
+        at[0] + at[2]
+    }
+
+    fn bottom(at: [f32; 4]) -> f32 {
+        at[1] + at[3]
+    }
+
+    /// Whether a measure is what was counted: the table has whole points, and a sum of them is off by one.
+    fn is(got: f32, want: f64) -> bool {
+        (f64::from(got) - want).abs() <= 1.5
+    }
+
+    /// Draws the window until it has drawn every one of `wanted` (another test that sweeps the table takes what was drawn
+    /// away), and says what was drawn.
+    fn drawn(window: &mut Window, cx: &mut App, wanted: &[&str]) -> Seen {
+        use gpui_kit::test::TestWindowExt as _;
+        for _ in 0..8 {
+            window.render_frame(cx);
+            let seen = Seen::read();
+            if wanted.iter().all(|name| seen.has(name)) {
+                return seen;
+            }
+        }
+        Seen::read()
+    }
+
+    fn plain_card(agent: Agent) -> Card {
+        Card { agent, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() }
+    }
+
+    /// Cards that hold different things: nothing; a few words; work, with its limits and a long place; a question; a plain
+    /// shell; and an agent that has no pane.
+    fn cards() -> Vec<(&'static str, Card)> {
+        let mut said = plain_card(agent(2, Look::Done));
+        said.agent.message = Some("All the tests pass and the branch is ready to merge.".into());
+        said.tail = vec!["$ cargo test".into(), "ok".into()];
+
+        let mut busy = plain_card(
+            Agent {
+                place: Some("/Users/me/a-folder-with-a-very-long-name-for-a-project".into()),
+                task: Some("Fix the build".into()),
+                activity: Some("Ran cargo test".into()),
+                for_secs: 4 * 3600 + 39 * 60,
+                ..agent(3, Look::Working)
+            }
+            .with_cost_usd(0.04)
+            .with_last_reply("Moved the sort into rail.rs\nThe unit tests are green"),
+        );
+        busy.tail = vec!["noise of a screen".into()];
+
+        let mut asking = plain_card(Agent { message: Some("Do you want to proceed?".into()), ..agent(4, Look::Waiting) });
+        asking.menu = Some(crate::menu::Menu {
+            kind: crate::menu::Kind::List,
+            question: Some("Do you want to proceed?".into()),
+            options: vec!["Yes".into(), "Yes, always".into(), "No".into()],
+            cursor: Some(0),
+            more: false,
+        });
+        asking.tail = vec!["1. Yes".into(), "2. Yes, always".into(), "3. No".into()];
+
+        let mut shell = plain_card(Agent { name: "zsh".into(), ..agent(5, Look::Idle) });
+        shell.tail = vec!["$ ls".into(), "Cargo.toml".into(), "src".into()];
+
+        let outside = plain_card(Agent {
+            outside: Some(rail::Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None }),
+            ..agent(6, Look::Idle)
+        });
+        vec![
+            ("nothing to say", plain_card(agent(1, Look::Idle))),
+            ("said", said),
+            ("busy", busy),
+            ("asking", asking),
+            ("shell", shell),
+            ("outside", outside),
+        ]
+    }
+
     #[test]
     fn the_pills_glass_is_one_capsule_that_fills_its_window_but_for_the_margins() {
         for n in [0, 1, 3, 5, 8, 30] {
@@ -2598,7 +2831,7 @@ mod tests {
         let asked = Card { agent: agents[1].clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
         let (pill, card) = looks(screen(), Side::Right, rail::MIDDLE, &agents, Some(&asked), false);
         let card = card.expect("the card of an agent that is in the pill");
-        let centre = pill.frame.y + pill.frame.h - (PAD + PILL_PAD + DOT + DOT_GAP + DOT / 2.0);
+        let centre = pill.frame.y + pill.frame.h - (PAD + PILL_PAD + DOT + rail::DOT_GAP + DOT / 2.0);
         assert_eq!(rail::dot_level(pill.frame, 1), centre);
         // In the middle of a tall screen nothing holds the card back: its middle is on the circle's.
         assert!((card.frame.y + card.frame.h / 2.0 - centre).abs() < 1.0, "{:?} {centre}", card.frame);
@@ -2661,6 +2894,7 @@ mod tests {
     #[gpui_kit::test]
     fn card_renders_pin_mute_controls_last_reply_and_cost_badge_and_toggles_via_rail_event(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
         rail::clear_slot_controls();
         let theme = Theme::new(crate::theme::Appearance::Dark);
         let first = agent(1, Look::Working);
@@ -2735,6 +2969,183 @@ mod tests {
         })
         .unwrap();
         assert!(!events.borrow().is_empty(), "expected RailEvent emissions on pin/mute toggle");
+        rail::clear_slot_controls();
+    }
+
+    #[test]
+    fn the_bell_of_the_mute_button_is_in_the_bundle() {
+        use gpui_kit::AssetSource as _;
+        let bell = crate::assets::Assets.load(BELL).unwrap().expect("the kit's bell");
+        assert!(std::str::from_utf8(&bell).unwrap().contains("stroke=\"currentColor\""));
+    }
+
+    #[gpui_kit::test]
+    fn the_card_is_one_surface_as_tall_as_it_was_counted_and_its_composer_holds_its_keys(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        rail::clear_slot_controls();
+        let cards = cards();
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: vec![cards[0].1.agent.clone()],
+            card: None,
+            side: Side::Right,
+            tucked: false,
+        });
+        let handle = cx.update(|cx| {
+            gpui_kit::init(cx);
+            let (handle, _view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| CardView::new(state.clone(), window, cx))
+            })
+            .expect("a window");
+            handle
+        });
+        for (name, card) in &cards {
+            let height = rail::card_height(card);
+            state.update(cx, |state, cx| {
+                state.agents = vec![card.agent.clone()];
+                state.card = Some(card.clone());
+                cx.notify();
+            });
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(height as f32)));
+                window.bounds_changed(cx);
+                crate::probe::forget_named("rail-");
+                window.render_frame(cx);
+                let seen = drawn(window, cx, &["rail-card", "rail-card-title", "rail-card-close"]);
+                let blocks = rail::blocks_of(card, rail::limits_told(&card.agent));
+                let tools = rail::tools_of(&card.agent);
+
+                // One surface: the window less the margins round it, and as tall as the card was counted. What the table
+                // has of a control with a border is what is inside it.
+                let border = rail::BORDER;
+                let surface = seen.of("rail-card");
+                assert!(is(surface[0], PAD + border) && is(surface[1], PAD + border), "{name}: {surface:?}");
+                assert!(
+                    is(surface[2], CARD_WIDTH - 2.0 * (PAD + border)) && is(surface[3], height - 2.0 * (PAD + border)),
+                    "{name}: {surface:?} for {height}"
+                );
+                let inner_bottom = bottom(surface) - INSET as f32;
+
+                // The head is not crowded: the title ends where the first of the three buttons begins, and they follow one
+                // another to the edge of the card, with the long place of one of the cards cut short and not pushed on.
+                let (title, pin, mute, close) =
+                    (seen.of("rail-card-title"), seen.of("rail-card-pin"), seen.of("rail-card-mute"), seen.of("rail-card-close"));
+                assert!(right(title) <= pin[0] + 1.0, "{name}: {title:?} {pin:?}");
+                assert!(right(pin) <= mute[0] + 1.0 && right(mute) <= close[0] + 1.0, "{name}: {pin:?} {mute:?} {close:?}");
+                assert!(is(right(close), f64::from(right(surface)) - INSET), "{name}: {close:?} in {surface:?}");
+
+                // The body is what the blocks add up to, under the head and its hairline, or it is not there.
+                if blocks.is_empty() {
+                    assert!(!seen.has("rail-card-body"), "{name}");
+                } else {
+                    let (body, column) = (seen.of("rail-card-body"), seen.of("rail-card-blocks"));
+                    let counted = rail::body_height(&blocks, card);
+                    assert!(is(body[3], counted), "{name}: {body:?} for {counted}");
+                    assert!(is(column[3], counted - rail::BODY_SLACK), "{name}: {column:?} for {counted}");
+                    assert!(bottom(column) <= bottom(body) + 1.0, "{name}: {column:?} outgrows {body:?}");
+                    let top = f64::from(surface[1]) + INSET + HEADER + SECTION + HAIRLINE + SECTION;
+                    assert!(is(body[1], top), "{name}: {body:?} should begin at {top}");
+                }
+
+                // The composer: the capsule, with what belongs to it inside and in order, and the keys under it.
+                if tools.is_empty() {
+                    assert!(!seen.has("rail-reply") && !seen.has("rail-send"), "{name}");
+                    assert!(seen.has("rail-forget"), "{name}");
+                    assert!(bottom(seen.of("rail-forget")) <= inner_bottom + 1.0, "{name}");
+                } else {
+                    let reply = seen.of("rail-reply");
+                    assert!(is(reply[3], REPLY - 2.0 * border), "{name}: {reply:?}");
+                    assert!(
+                        is(bottom(reply) + border as f32, f64::from(inner_bottom) - CAPTION_GAP - CAPTION),
+                        "{name}: {reply:?} in {surface:?}"
+                    );
+                    let mut edge = reply[0];
+                    for tool in &tools {
+                        let at = seen.of(&format!("rail-{}", tool.name()));
+                        assert!(at[0] >= edge - 1.0 && at[1] >= reply[1] - 1.0 && bottom(at) <= bottom(reply) + 1.0, "{name}: {tool:?} {at:?} in {reply:?}");
+                        edge = right(at);
+                    }
+                    assert!(edge <= right(reply) + 1.0, "{name}: {edge} past {reply:?}");
+                    assert_eq!(tools.last(), Some(&Tool::Send), "{name}");
+                    for tool in [Tool::Stop, Tool::Seen] {
+                        assert_eq!(seen.has(&format!("rail-{}", tool.name())), tools.contains(&tool), "{name}: {tool:?}");
+                    }
+                }
+
+                // What the card says is the agent's own words and its limits, as prose: the lines of a screen are there for
+                // a plain shell and for nothing else.
+                assert_eq!(seen.has("rail-card-screen"), *name == "shell", "{name}");
+                assert_eq!(seen.has("rail-card-said"), *name == "said", "{name}");
+                assert_eq!(seen.has("rail-card-last-reply"), *name == "busy", "{name}");
+                assert_eq!(seen.has("rail-card-cost"), *name == "busy", "{name}");
+            })
+            .unwrap();
+        }
+        rail::clear_slot_controls();
+    }
+
+    #[gpui_kit::test]
+    fn the_words_under_a_circle_stand_between_its_ring_and_the_next_slot(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        rail::clear_slot_controls();
+        // Three of one program, in three places: nothing but their places tells them apart.
+        let at = |pane: u32, place: &str| Agent { place: Some(place.into()), ..agent(pane, Look::Idle) };
+        let agents = vec![at(1, "/Users/me/api"), at(2, "/Users/me/web"), at(3, "/Users/me/tmp")];
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: agents.clone(),
+            card: None,
+            side: Side::Right,
+            tucked: false,
+        });
+        let handle = cx.update(|cx| {
+            gpui_kit::init(cx);
+            let (handle, _view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| Pill::new(state.clone(), cx))
+            })
+            .expect("a window");
+            handle
+        });
+        let in_pill = |count: usize, cx: &mut gpui_kit::TestAppContext| {
+            cx.update_window(handle, |_, window, cx| {
+                let (w, h) = rail::rail_size(count);
+                window.resize(gpui_kit::size(px(w as f32), px(h as f32)));
+                window.bounds_changed(cx);
+                crate::probe::forget_named("rail-");
+                window.render_frame(cx);
+                drawn(window, cx, &["rail-slot-1"])
+            })
+            .unwrap()
+        };
+        let seen = in_pill(3, cx);
+        for ix in 0..3usize {
+            let (slot, words) = (seen.of(&format!("rail-slot-{}", ix + 1)), seen.of(&format!("rail-sub-{}", ix + 1)));
+            // The slots are one pitch apart, the first of them under the padding of the pill.
+            assert!(is(slot[1], PAD + PILL_PAD + ix as f64 * (DOT + rail::DOT_GAP)), "{ix}: {slot:?}");
+            assert!(is(slot[3], DOT + LABEL_ROOM), "{ix}: {slot:?}");
+            // The words begin a gap under the ring (the slot begins with it), and are as tall as the room they have.
+            assert!(is(words[1], f64::from(slot[1]) + DOT + SUBLABEL_GAP) && is(words[3], SUBLABEL), "{ix}: {words:?} under {slot:?}");
+            // They are in the capsule, and clear of the ring of the next slot.
+            assert!(words[0] >= PAD as f32 && right(words) <= (PAD + PILL_WIDTH) as f32, "{ix}: {words:?}");
+            if ix < 2 {
+                let next = seen.of(&format!("rail-slot-{}", ix + 2));
+                assert!(is(next[1] - bottom(words), SLOT_GAP), "{ix}: {words:?} then {next:?}");
+            } else {
+                // Under the last, the padding of the pill is what is left.
+                assert!(is(bottom(slot) + PILL_PAD as f32 - PAD as f32, rail::pill_height(3)), "{ix}: {slot:?}");
+            }
+        }
+        // One that is alone has nothing to tell it from, and nothing is put under it.
+        state.update(cx, |state, cx| {
+            state.agents = vec![agents[0].clone()];
+            cx.notify();
+        });
+        let seen = in_pill(1, cx);
+        assert!(seen.has("rail-slot-1") && !seen.has("rail-sub-1"), "{:?}", seen.0.keys().collect::<Vec<_>>());
         rail::clear_slot_controls();
     }
 }

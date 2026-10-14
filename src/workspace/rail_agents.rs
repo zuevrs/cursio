@@ -136,6 +136,12 @@ impl Workspace {
         Some(self.panes.get(&id)?.terminal.read(cx).screen_text_marked())
     }
 
+    /// Whether a pane shows its conversation and not its screen. What its screen says is then what nobody looks at (the
+    /// banner and the prompt of the program that talks to the agent for the chat), so the rail's card does not show it.
+    pub fn pane_chats(&self, id: PaneId) -> bool {
+        self.panes.get(&id).is_some_and(Pane::shows_chat)
+    }
+
     // ---- marks -------------------------------------------------------------
 
     /// Opens the menu to mark a pane with, near where it was asked for. The

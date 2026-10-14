@@ -245,6 +245,17 @@ impl Agent {
         crate::mark::auto_logo(&self.name)
     }
 
+    /// What its circle is told by, as one word: the picture that was chosen for it, else its program's logo, else its
+    /// letters, and the colour they are drawn in. Two circles with the same word look alike.
+    pub fn face_key(&self) -> String {
+        let tint = self.tint().rgb;
+        match (self.mark.glyph_path(), self.logo()) {
+            (Some(path), _) => format!("glyph {path} {tint:06x}"),
+            (None, Some(path)) => format!("logo {path} {tint:06x}"),
+            (None, None) => format!("letters {} {tint:06x}", self.monogram()),
+        }
+    }
+
     /// Whether this agent slot is pinned to the top of the rail.
     pub fn is_pinned(&self) -> bool {
         is_pinned(&self.key)
@@ -522,6 +533,82 @@ pub fn host_chips(agents: &[Agent]) -> Vec<Option<String>> {
         .collect()
 }
 
+/// How many letters of a place fit under a circle.
+pub const SUBLABEL_LETTERS: usize = 8;
+
+/// A place cut down to what fits under a circle: the last folder of a path (`/Users/me/api` is `api`), and an ellipsis
+/// where more than `SUBLABEL_LETTERS` letters were cut off. Nothing for a place that has no name.
+pub fn short_place(place: &str) -> Option<String> {
+    let name = place.trim().trim_end_matches('/').rsplit('/').next()?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some(if name.chars().count() <= SUBLABEL_LETTERS {
+        name.to_string()
+    } else {
+        name.chars().take(SUBLABEL_LETTERS - 1).chain(['\u{2026}']).collect()
+    })
+}
+
+/// What stands under a circle of the rail: something that tells it from its neighbours, or something of how it stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sublabel {
+    /// How much of its limit is used, in percent.
+    Usage(u32),
+    /// Where it works, short enough to fit.
+    Place(String),
+    /// How long it has been at work or waiting, in seconds.
+    Elapsed(u64),
+}
+
+impl Sublabel {
+    /// The words: `39%`, `api`, `4m`.
+    pub fn words(&self) -> String {
+        match self {
+            Sublabel::Usage(percent) => format!("{percent}%"),
+            Sublabel::Place(place) => place.clone(),
+            Sublabel::Elapsed(secs) => brief(*secs),
+        }
+    }
+}
+
+/// What stands under the circle of `agent`, given how much of its limit is used (when it told), whether it is one of
+/// several (`crowded`) and whether another circle looks just like it (`twin`).
+///
+/// How much is used goes first: it is what a circle of its own kind has to say. Two circles of one program share one
+/// limit though, and the same figure under both tells nothing between them, so there the place goes first (when it has
+/// one). Where nothing else is known, how long it has been at work or waiting, once that is a while.
+pub fn sublabel(agent: &Agent, usage: Option<u32>, crowded: bool, twin: bool) -> Option<Sublabel> {
+    if let Some(percent) = usage.filter(|_| !twin) {
+        return Some(Sublabel::Usage(percent));
+    }
+    if crowded && let Some(place) = agent.place.as_deref().and_then(short_place) {
+        return Some(Sublabel::Place(place));
+    }
+    if let Some(percent) = usage {
+        return Some(Sublabel::Usage(percent));
+    }
+    (matches!(agent.look, Look::Working | Look::Waiting) && agent.for_secs >= 60).then_some(Sublabel::Elapsed(agent.for_secs))
+}
+
+/// How much of its limit an agent has used, in percent, from what it told (the 5 hours' window, else the week's).
+pub fn usage_of(said: Option<&crate::limits::Said>) -> Option<u32> {
+    said.and_then(|said| said.five.as_ref().or(said.week.as_ref())).map(|part| part.percent)
+}
+
+/// What stands under each of the circles of `agents`, in order: `usage` is how much of its limit each has used.
+pub fn sublabels(agents: &[Agent], usage: &[Option<u32>]) -> Vec<Option<Sublabel>> {
+    let faces: Vec<String> = agents.iter().map(Agent::face_key).collect();
+    agents
+        .iter()
+        .enumerate()
+        .map(|(at, agent)| {
+            let twin = faces.iter().enumerate().any(|(other, face)| other != at && *face == faces[at]);
+            sublabel(agent, usage.get(at).copied().flatten(), agents.len() > 1, twin)
+        })
+        .collect()
+}
+
 /// A short while, as a small label says it: `12s`, `3m`, `1h 05m`.
 pub fn brief(secs: u64) -> String {
     match secs {
@@ -711,7 +798,7 @@ pub fn stack_height(stack: &Stack) -> f64 {
         return 0.0;
     }
     let shown = stack.others.len().min(STACK_SHOWN);
-    LABEL + 4.0 + STACK_ROW * (shown + usize::from(stack.others.len() > shown)) as f64
+    LABEL + LABEL_GAP + STACK_ROW * (shown + usize::from(stack.others.len() > shown)) as f64
 }
 
 /// The ask that a step of `by` from the one of `from` comes to, in the order of the queue; none past the ends, where the rail's own
@@ -946,23 +1033,39 @@ pub fn choice_of(menu: &Menu, key: &str) -> Option<usize> {
 /// How many lines of the screen the card shows.
 pub const TAIL: usize = 6;
 
-/// The last lines of a screen that say something: not the empty ones, nor
-/// the rules and boxes that are drawn around things.
+/// Whether a character belongs to the box a program draws round its words: all of the box-drawing block, corners and
+/// tees as well as the straight lines.
+fn is_box(ch: char) -> bool {
+    ('\u{2500}'..='\u{257f}').contains(&ch)
+}
+
+/// Whether a line of a screen is the program talking about itself and not about its work: how to stop it or leave it,
+/// which program it is and where (`omp · /private/tmp`), a prompt with nothing typed after it, or a rule.
+fn is_chrome(line: &str) -> bool {
+    // What a prompt is, alone on its line: a shell's, an agent's, a REPL's.
+    const PROMPTS: [&str; 6] = [">", "$", "%", "#", "\u{276f}", "\u{203a}"];
+    let lower = line.to_lowercase();
+    if lower.contains("ctrl-c stops what it is doing") || lower.contains("ctrl-d leaves") {
+        return true;
+    }
+    if PROMPTS.contains(&line) || line.chars().all(|ch| matches!(ch, '-' | '_' | '=')) {
+        return true;
+    }
+    // The banner: the name of the program, a dot, and the folder it is in.
+    line.split_once(" \u{b7} ").or_else(|| line.split_once(" \u{2022} ")).is_some_and(|(program, rest)| {
+        !program.is_empty() && !program.contains(char::is_whitespace) && rest.starts_with(['/', '~'])
+    })
+}
+
+/// The last lines of a screen that say something: not the empty ones, nor the rules and boxes that are drawn around
+/// things, nor what a program says of itself (its banner, how to leave it, a prompt with nothing after it). What stands
+/// inside a box is kept, without the box.
 pub fn tail_of(screen: &str, lines: usize) -> Vec<String> {
     let mut out: Vec<String> = screen
         .lines()
-        .map(|line| {
-            line.trim()
-                .trim_matches(|ch| "│┃║".contains(ch))
-                .trim()
-                .to_string()
-        })
-        .filter(|line| {
-            !line.is_empty()
-                && !line
-                    .chars()
-                    .all(|ch| "─━═╭╮╰╯┌┐└┘├┤╌-_ │┃║".contains(ch))
-        })
+        .map(|line| line.trim_matches(|ch: char| ch.is_whitespace() || is_box(ch)))
+        .filter(|line| !line.is_empty() && !is_chrome(line))
+        .map(str::to_string)
         .collect();
     let drop = out.len().saturating_sub(lines);
     out.drain(..drop);
@@ -982,9 +1085,20 @@ pub const PAD: f64 = 10.0;
 
 /// The width of the pill.
 pub const PILL_WIDTH: f64 = 48.0;
-/// A circle for an agent, and the space between circles.
+/// A circle for an agent.
 pub const DOT: f64 = 36.0;
-pub const DOT_GAP: f64 = 8.0;
+/// What stands under a circle, and tells it from its neighbours: a gap from the ring, and a line of words (`39%`,
+/// `api`, `4m`) as tall as `SUBLABEL`.
+pub const SUBLABEL_GAP: f64 = 3.0;
+pub const SUBLABEL: f64 = 12.0;
+/// The room under a circle that its words take.
+pub const LABEL_ROOM: f64 = SUBLABEL_GAP + SUBLABEL;
+/// The clear glass between one slot's words and the circle of the next.
+pub const SLOT_GAP: f64 = 6.0;
+/// From the bottom of one circle to the top of the next: the words under the first, and the glass after them. Words
+/// that stood on the ring (at `bottom: -5`) lay over the arc and over the next circle; here they have a place of their
+/// own.
+pub const DOT_GAP: f64 = LABEL_ROOM + SLOT_GAP;
 /// Round the circles, inside the pill.
 pub const PILL_PAD: f64 = 8.0;
 /// The part of the pill under the agents (none: the pill is only its circles).
@@ -1005,13 +1119,12 @@ pub fn seats(agents: usize) -> (usize, usize) {
 /// How tall the pill is: the agents, and the padding around them.
 pub fn pill_height(agents: usize) -> f64 {
     let (shown, more) = seats(agents);
+    // The chip that says how many more is a slot of its own, the size of a circle.
+    let slots = shown + usize::from(more > 0);
     let mut height = PILL_PAD * 2.0 + TOOLS;
-    if shown > 0 {
-        height += shown as f64 * DOT + (shown - 1) as f64 * DOT_GAP;
-    }
-    if more > 0 {
-        // The chip that says how many more is the size of a circle.
-        height += DOT_GAP + DOT;
+    if slots > 0 {
+        // Every slot has its words under it, the last one as well.
+        height += slots as f64 * DOT + (slots - 1) as f64 * DOT_GAP + LABEL_ROOM;
     }
     height
 }
@@ -1022,27 +1135,43 @@ pub fn rail_size(agents: usize) -> (f64, f64) {
 }
 
 /// The card's width, and the margins its window has.
-pub const CARD_WIDTH: f64 = 396.0;
+pub const CARD_WIDTH: f64 = 368.0;
 
 /// What the card is made of, in points. `CardView` draws with these, and the
 /// window is as tall as they add up to: the window cannot ask its content
 /// how tall it is, so the content is counted.
-pub const INSET: f64 = 16.0;
-/// Between the header, the body, the reply and the buttons.
-pub const SECTION: f64 = 12.0;
+pub const INSET: f64 = 12.0;
+/// Between the header, the body and the composer, and the hairlines that part them.
+pub const SECTION: f64 = 8.0;
 /// Between the things in the body.
 pub const BLOCK: f64 = 10.0;
 pub const HEADER: f64 = 38.0;
+/// The capsule the reply is written in, with the buttons that belong to it inside.
 pub const REPLY: f64 = 38.0;
+/// The row of buttons of a card that has no pane to answer in (an agent outside Cursio, a computer that cannot be
+/// reached), and the one under the list of the Schedules card.
 pub const FOOTER: f64 = 28.0;
+/// The keys the card answers to, as a quiet line under the capsule, and the gap before it.
+pub const CAPTION: f64 = 14.0;
+pub const CAPTION_GAP: f64 = 3.0;
+/// The whole of the composer: the capsule, and the keys under it.
+pub const COMPOSER: f64 = REPLY + CAPTION_GAP + CAPTION;
+/// The thin line between two sections of the card, and the border the card has on each side.
+pub const HAIRLINE: f64 = 1.0;
+pub const BORDER: f64 = 1.0;
+/// A few points over what the body counts: the layout rounds, and what is cut off at the bottom of the body would show.
+pub const BODY_SLACK: f64 = 2.0;
+/// The least and the most a card is tall.
+pub const CARD_MIN: f64 = 120.0;
+pub const CARD_MAX: f64 = 640.0;
 /// A line of the text the card is written in.
 pub const LINE: f64 = 18.0;
-/// What a bubble adds to its lines: its padding and its border.
-pub const BUBBLE: f64 = 18.0;
 pub const LABEL: f64 = 16.0;
+/// Between a title (`ASKED`) and what it is over.
+pub const LABEL_GAP: f64 = 4.0;
 pub const ACTIVITY: f64 = 18.0;
-/// The block of what is used of the limits of the agent (see `limits`), with its bars, when it has told.
-pub const LIMITS: f64 = 42.0;
+/// What is used of the limits of the agent (see `limits`), with its bars, when it has told, or its session cost.
+pub const LIMITS: f64 = 26.0;
 pub const OPTION: f64 = 36.0;
 pub const OPTION_GAP: f64 = 6.0;
 /// The note that says why an agent is not heard from, with its button.
@@ -1053,6 +1182,10 @@ pub const HELPER: f64 = 24.0;
 pub const HELPERS_SHOWN: usize = 4;
 /// The padding of the box that shows the screen.
 pub const TAIL_PAD: f64 = 16.0;
+/// How many lines the card gives to what the agent said, to what it was asked, and to its question.
+pub const SAID_LINES: usize = 3;
+pub const TASK_LINES: usize = 2;
+pub const QUESTION_LINES: usize = 2;
 
 /// How many lines a text takes in the card, up to `most`.
 pub fn lines_of(text: &str, most: usize) -> usize {
@@ -1063,11 +1196,6 @@ pub fn lines_of(text: &str, most: usize) -> usize {
         .map(|line| line.chars().count().div_ceil(WIDE).max(1))
         .sum();
     lines.clamp(1, most)
-}
-
-/// How tall a bubble with this text is, and how many lines it shows.
-pub fn bubble_height(text: &str, most: usize) -> f64 {
-    BUBBLE + LINE * lines_of(text, most) as f64
 }
 
 /// The helpers of an agent that the card lists: those at work first, and in
@@ -1090,63 +1218,225 @@ pub fn helpers_height(agent: &Agent) -> f64 {
         return 0.0;
     }
     let (shown, left) = helpers_listed(agent);
-    LABEL + 4.0 + HELPER * (shown.len() + usize::from(left > 0)) as f64
+    LABEL + LABEL_GAP + HELPER * (shown.len() + usize::from(left > 0)) as f64
+}
+
+/// Whether the card has a line of limits (or the cost of the session) to say: the first thing in its body.
+pub fn limits_told(agent: &Agent) -> bool {
+    crate::limits::line_for(&agent.name).is_some() || agent.cost_words().is_some()
+}
+
+/// One thing the body of a card says. The card is drawn from these and is as tall as they add up to, so that what is
+/// said and what is counted are one list: the window cannot ask its content how tall it is, and a block that was drawn
+/// and not counted is cut off at the bottom of the card.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Block {
+    /// How much of its limits it has used, and what the session cost.
+    Limits,
+    /// Why Cursio does not know how the agent is.
+    Silence,
+    /// What it was asked to do.
+    Task(String),
+    /// What it said last, as prose.
+    Said(String),
+    /// What it is doing now.
+    Activity(String),
+    /// The helpers it started.
+    Helpers,
+    /// The question it asks of the user.
+    Question(String),
+    /// The answers it offers.
+    Options,
+    /// The last lines of the screen of a program that says nothing of its own.
+    Screen(Vec<String>),
+    /// The other asks that wait for the user.
+    Stack,
+}
+
+impl Block {
+    /// What it is called in a report of the rail.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Block::Limits => "limits",
+            Block::Silence => "silence",
+            Block::Task(_) => "task",
+            Block::Said(_) => "said",
+            Block::Activity(_) => "activity",
+            Block::Helpers => "helpers",
+            Block::Question(_) => "question",
+            Block::Options => "options",
+            Block::Screen(_) => "screen",
+            Block::Stack => "stack",
+        }
+    }
+
+    /// How tall it is, in points.
+    pub fn height(&self, card: &Card) -> f64 {
+        match self {
+            Block::Limits => LIMITS,
+            Block::Silence => SILENCE,
+            Block::Task(text) => LABEL + LABEL_GAP + LINE * lines_of(text, TASK_LINES) as f64,
+            Block::Said(text) => LINE * lines_of(text, SAID_LINES) as f64,
+            Block::Activity(_) => ACTIVITY,
+            Block::Helpers => helpers_height(&card.agent),
+            Block::Question(text) => LINE * lines_of(text, QUESTION_LINES) as f64,
+            Block::Options => options_height(card.menu.as_ref().map_or(0, |menu| menu.options.len())),
+            Block::Screen(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
+            Block::Stack => stack_height(&card.stack),
+        }
+    }
+}
+
+/// How tall the answers of a menu are, a row for each.
+pub fn options_height(options: usize) -> f64 {
+    options as f64 * OPTION + options.saturating_sub(1) as f64 * OPTION_GAP
+}
+
+/// What the agent said, as the card gives it: prose. The state's own words come first when they are what has to be read
+/// (what it asks, what failed); else the end of its last reply; else the state's words. Nothing when it has said nothing,
+/// or only what the question over the answers says already (it is shown once).
+pub fn said_of(card: &Card) -> Option<String> {
+    let agent = &card.agent;
+    let question = card.menu.as_ref().and_then(|menu| menu.question.as_deref());
+    let repeats = |words: &str| question.is_some_and(|question| crate::menu::says_the_question(words, question));
+    let message = agent
+        .message
+        .as_deref()
+        .map(str::trim)
+        .filter(|said| !said.is_empty() && agent.look != Look::Working && !repeats(said));
+    let reply = agent.last_reply_lines().join("\n");
+    let reply = Some(reply).filter(|reply| !reply.is_empty() && !repeats(reply));
+    match (message, reply) {
+        (Some(message), reply) if reply.is_none() || matches!(agent.look, Look::Waiting | Look::Error) => Some(message.to_string()),
+        (_, reply) => reply,
+    }
+}
+
+/// What the body of the card says, in the order it says it. `limits` is whether it has a line of limits to say.
+///
+/// What the agent said, or its limits, are the card; the last lines of its screen are only for a program that says
+/// nothing of its own (a shell), and never for one that asks (the answers are the card) or whose screen nobody sees
+/// (a chat: the shell leaves `tail` empty for it).
+pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
+    let agent = &card.agent;
+    let mut blocks = Vec::new();
+    if limits {
+        blocks.push(Block::Limits);
+    }
+    if agent.silence.is_some() {
+        blocks.push(Block::Silence);
+    }
+    if let Some(task) = agent.task.as_deref().map(str::trim).filter(|task| !task.is_empty()) {
+        blocks.push(Block::Task(task.to_string()));
+    }
+    if let Some(said) = said_of(card) {
+        blocks.push(Block::Said(said));
+    }
+    if let Some(activity) = &agent.activity {
+        blocks.push(Block::Activity(activity.clone()));
+    }
+    if !agent.subagents.is_empty() {
+        blocks.push(Block::Helpers);
+    }
+    match &card.menu {
+        Some(menu) => {
+            if let Some(question) = &menu.question {
+                blocks.push(Block::Question(question.clone()));
+            }
+            if !menu.options.is_empty() {
+                blocks.push(Block::Options);
+            }
+        }
+        None if !limits && agent.message.is_none() && agent.last_reply().is_none() && !card.tail.is_empty() => {
+            blocks.push(Block::Screen(card.tail.clone()));
+        }
+        None => {}
+    }
+    if !card.stack.others.is_empty() {
+        blocks.push(Block::Stack);
+    }
+    blocks
+}
+
+/// How tall the body is for these blocks: the blocks, the gaps between them and a little over; nothing when it has none.
+pub fn body_height(blocks: &[Block], card: &Card) -> f64 {
+    if blocks.is_empty() {
+        return 0.0;
+    }
+    blocks.iter().map(|block| block.height(card)).sum::<f64>() + BLOCK * (blocks.len() - 1) as f64 + BODY_SLACK
+}
+
+/// What stands inside the capsule the reply is written in, besides the field, from left to right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    /// Shows the pane of the agent in the window.
+    Open,
+    /// Tells the agent to stop what it is doing.
+    Stop,
+    /// Takes what it did off the rail.
+    Seen,
+    /// Sends what was written.
+    Send,
+}
+
+impl Tool {
+    /// What it is called in a report of the rail.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::Open => "open",
+            Tool::Stop => "stop",
+            Tool::Seen => "seen",
+            Tool::Send => "send",
+        }
+    }
+}
+
+/// What is in the capsule of an agent: to open its pane, to stop it while it works or waits, to mark what it did as seen
+/// once it is over, and to send. An agent outside Cursio and the entry of a computer that cannot be reached have no
+/// capsule: they have no pane to answer in.
+pub fn tools_of(agent: &Agent) -> Vec<Tool> {
+    if agent.outside.is_some() || agent.gone.is_some() {
+        return Vec::new();
+    }
+    let mut tools = vec![Tool::Open];
+    match agent.look {
+        Look::Working | Look::Waiting => tools.push(Tool::Stop),
+        Look::Done | Look::Error => tools.push(Tool::Seen),
+        Look::Idle => {}
+    }
+    tools.push(Tool::Send);
+    tools
+}
+
+/// How tall the part under the body is: the capsule the reply is written in, with the keys under it. An agent outside
+/// Cursio has no pane to answer in, and nor has the entry of a computer that cannot be reached: a row of buttons instead.
+pub fn composer_height(agent: &Agent) -> f64 {
+    if agent.outside.is_some() || agent.gone.is_some() { FOOTER } else { COMPOSER }
 }
 
 /// How tall the card is, from what it has to say.
 pub fn card_height(card: &Card) -> f64 {
-    card_height_with(card, crate::limits::line_for(&card.agent.name).is_some())
+    card_height_with(card, limits_told(&card.agent))
 }
 
 /// The same, told whether it has a line of limits to say (the first thing in its body).
+///
+/// The card is a column of sections with `SECTION` between them: the header, a hairline, the body and a hairline under
+/// it (when it has anything to say), and the composer.
 pub fn card_height_with(card: &Card, limits: bool) -> f64 {
     let agent = &card.agent;
     if agent.key.1 == crate::runs_inbox::ENTRY {
         return crate::runs_inbox::card_height(&card.runs);
     }
-    let mut blocks: Vec<f64> = Vec::new();
-    if limits {
-        blocks.push(LIMITS);
+    let blocks = blocks_of(card, limits);
+    let mut sections = vec![HEADER, HAIRLINE];
+    if !blocks.is_empty() {
+        sections.push(body_height(&blocks, card));
+        sections.push(HAIRLINE);
     }
-    if agent.silence.is_some() {
-        blocks.push(SILENCE);
-    }
-    if let Some(task) = &agent.task {
-        blocks.push(LABEL + 4.0 + bubble_height(task, 3));
-    }
-    if agent.look != Look::Working
-        && let Some(said) = &agent.message {
-            blocks.push(bubble_height(said, 3));
-        }
-    if agent.activity.is_some() {
-        blocks.push(ACTIVITY);
-    }
-    if !agent.subagents.is_empty() {
-        blocks.push(helpers_height(agent));
-    }
-    match &card.menu {
-        Some(menu) => {
-            if let Some(question) = &menu.question {
-                blocks.push(LINE * lines_of(question, 2) as f64);
-            }
-            let options = menu.options.len() as f64;
-            blocks.push(options * OPTION + (options - 1.0).max(0.0) * OPTION_GAP);
-        }
-        None if !card.tail.is_empty() => blocks.push(TAIL_PAD + TAIL_LINE * card.tail.len() as f64),
-        None => {}
-    }
-    if !card.stack.others.is_empty() {
-        blocks.push(stack_height(&card.stack));
-    }
-    // A few points over what was counted: the layout rounds, and what is cut
-    // off at the bottom of the body would show.
-    let slack = if blocks.is_empty() { 0.0 } else { 4.0 };
-    let body = blocks.iter().sum::<f64>() + BLOCK * blocks.len().saturating_sub(1) as f64 + slack;
-    // An agent outside Cursio has no pane to answer in: no field to write the answer in.
-    // Nor has the entry of a computer that cannot be reached.
-    let reply = if agent.outside.is_some() || agent.gone.is_some() { 0.0 } else { REPLY + SECTION };
-    let height = PAD * 2.0 + INSET * 2.0 + HEADER + SECTION + body + SECTION + reply + FOOTER;
-    height.clamp(200.0, 640.0)
+    sections.push(composer_height(agent));
+    let inside = sections.iter().sum::<f64>() + SECTION * (sections.len() - 1) as f64;
+    (PAD * 2.0 + BORDER * 2.0 + INSET * 2.0 + inside).clamp(CARD_MIN, CARD_MAX)
 }
 
 fn fit(size: (f64, f64), area: Frame) -> (f64, f64) {
@@ -1813,6 +2103,54 @@ mod tests {
     }
 
     #[test]
+    fn what_a_program_says_of_itself_is_not_the_screen_of_its_card() {
+        // The screen of an idle chat of omp: its banner, how to leave it, and its prompt in a box. Nothing of it was said
+        // by the agent.
+        let idle = "\
+omp \u{b7} /private/tmp
+Ctrl-C stops what it is doing \u{b7} Ctrl-D leaves
+╭──────────────────────────────╮
+│ >                            │
+╰──────────────────────────────╯
+";
+        assert!(tail_of(idle, 6).is_empty(), "{:?}", tail_of(idle, 6));
+        // Each of the things on its own, in the words of another program too.
+        for line in [
+            "claude \u{b7} /Users/me/api",
+            "claude \u{b7} /",
+            "codex \u{2022} ~/work",
+            "Ctrl-D leaves",
+            "  Ctrl-C stops what it is doing  ",
+            ">",
+            "$",
+            "%",
+            "#",
+            "\u{276f}",
+            "\u{203a} ",
+            "-----",
+            "_____",
+            "=====",
+        ] {
+            assert!(tail_of(line, 3).is_empty(), "{line:?} -> {:?}", tail_of(line, 3));
+        }
+        // What it said stays, with its box taken off; so do lines that only look like the banner or the prompt.
+        let said = "\
+╭─ Reading ─╮
+│ cargo test: 3 passed │
+╰───╯
+omp \u{b7} running tests
+> fix the build
+The folder is /tmp \u{b7} not a banner
+";
+        assert_eq!(
+            tail_of(said, 6),
+            ["Reading", "cargo test: 3 passed", "omp \u{b7} running tests", "> fix the build", "The folder is /tmp \u{b7} not a banner"]
+        );
+        // It is still the last lines that are kept.
+        assert_eq!(tail_of(said, 2), ["> fix the build", "The folder is /tmp \u{b7} not a banner"]);
+    }
+
+    #[test]
     fn the_pill_grows_with_its_agents_up_to_a_few() {
         let heights: Vec<f64> = (0..=SEATS + 3).map(pill_height).collect();
         // Every agent adds a circle, until the chip takes the place of the last.
@@ -1897,15 +2235,36 @@ mod tests {
 
     #[test]
     fn the_pill_is_as_tall_as_its_circles_and_its_tools_say() {
-        // The padding alone; one circle; five; and more than there are seats for.
+        // The padding alone; one circle; five; and more than there are seats for. Every circle has the room for its words
+        // under it, the last one too.
         assert_eq!(pill_height(0), 16.0);
         assert_eq!(pill_height(0), PILL_PAD * 2.0 + TOOLS);
-        assert_eq!(pill_height(1), 52.0);
-        assert_eq!(pill_height(5), 228.0);
-        assert_eq!(pill_height(SEATS), 316.0);
+        assert_eq!(pill_height(1), 67.0);
+        assert_eq!(pill_height(1), PILL_PAD * 2.0 + DOT + LABEL_ROOM);
+        assert_eq!(pill_height(5), 295.0);
+        assert_eq!(pill_height(SEATS), 409.0);
         // A chip that says how many more takes the place of the last circle and a gap.
-        assert_eq!(pill_height(SEATS + 1), 316.0);
-        assert_eq!(pill_height(100), 316.0);
+        assert_eq!(pill_height(SEATS + 1), 409.0);
+        assert_eq!(pill_height(100), 409.0);
+    }
+
+    #[test]
+    fn the_words_under_a_circle_have_a_room_that_overlaps_neither_the_ring_nor_the_next_slot() {
+        // Under the ring by a gap, then the words, then clear glass before the next ring.
+        assert_eq!(LABEL_ROOM, SUBLABEL_GAP + SUBLABEL);
+        assert_eq!(DOT_GAP, LABEL_ROOM + SLOT_GAP);
+        const { assert!(SUBLABEL_GAP >= 3.0 && SLOT_GAP > 0.0) };
+        let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(3).1 };
+        for at in 0..2 {
+            // The system's coordinates go up: a thing under another has the smaller y.
+            let ring_bottom = dot_level(rail, at) - DOT / 2.0;
+            let words_bottom = ring_bottom - SUBLABEL_GAP - SUBLABEL;
+            let next_ring_top = dot_level(rail, at + 1) + DOT / 2.0;
+            assert_eq!(words_bottom - next_ring_top, SLOT_GAP, "{at}");
+        }
+        // Under the last circle the words have their room too, and then the padding of the pill.
+        let last_bottom = dot_level(rail, 2) - DOT / 2.0;
+        assert_eq!(last_bottom - LABEL_ROOM - (rail.y + PAD), PILL_PAD);
     }
 
     #[test]
@@ -1924,8 +2283,12 @@ mod tests {
                 let highest = dot_level(rail, 0) + DOT / 2.0;
                 let lowest = dot_level(rail, shown - 1) - DOT / 2.0;
                 assert_eq!(top - highest, PILL_PAD, "{agents}");
-                // What is under the last circle: the padding (and the "+N" chip when there are more than SEATS).
-                assert_eq!(lowest - bottom, TOOLS + PILL_PAD + if agents > SEATS { DOT + DOT_GAP } else { 0.0 }, "{agents}");
+                // What is under the last circle: its words, and the padding (and the "+N" chip when there are more than SEATS).
+                assert_eq!(
+                    lowest - bottom,
+                    TOOLS + PILL_PAD + LABEL_ROOM + if agents > SEATS { DOT + DOT_GAP } else { 0.0 },
+                    "{agents}"
+                );
             }
         }
     }
@@ -1936,8 +2299,9 @@ mod tests {
             let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(agents).1 };
             rail.y + rail.h - dot_level(rail, at)
         };
-        // The margin, the padding of the pill and half a circle; then a circle and a gap for each one on.
-        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (36.0, 80.0, 124.0));
+        // The margin, the padding of the pill and half a circle; then a circle and a gap (the room for its words) for each
+        // one on.
+        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (36.0, 93.0, 150.0));
         assert_eq!(from_top(1, 0), from_top(SEATS, 0));
     }
 
@@ -1966,7 +2330,9 @@ mod tests {
         let mut many = asking.clone();
         many.menu.as_mut().unwrap().options = vec!["x".to_string(); 40];
         assert_eq!(card_height(&many), 640.0);
-        assert!(card_height(&plain) >= 200.0);
+        // An agent with nothing to say is only its head and its composer.
+        assert_eq!(card_height(&plain), PAD * 2.0 + BORDER * 2.0 + INSET * 2.0 + HEADER + HAIRLINE + COMPOSER + SECTION * 2.0);
+        assert!(card_height(&plain) >= CARD_MIN);
     }
 
     #[test]
@@ -1981,6 +2347,198 @@ mod tests {
         assert!(card_height_with(&idle, true) >= card_height_with(&idle, false));
         // Nothing has been told in this test, so the card has no such line.
         assert_eq!(card_height(&asked), bare);
+    }
+
+    fn screen_card(agent: Agent, tail: &[&str]) -> Card {
+        let tail = tail.iter().map(|line| line.to_string()).collect();
+        Card { agent, menu: None, tail, pending: None, runs: Vec::new(), stack: Stack::default() }
+    }
+
+    fn names(blocks: &[Block]) -> Vec<&'static str> {
+        blocks.iter().map(Block::name).collect()
+    }
+
+    #[test]
+    fn the_card_is_as_tall_as_its_sections_and_the_gaps_between_them() {
+        let frame = PAD * 2.0 + BORDER * 2.0 + INSET * 2.0;
+        // Nothing to say: the header, a hairline and the composer, with a gap between each.
+        let mut said = screen_card(agent(1, Look::Done), &[]);
+        assert_eq!(card_height_with(&said, false), frame + HEADER + HAIRLINE + COMPOSER + SECTION * 2.0);
+        // Something to say: the body, and a hairline under it.
+        said.agent.message = Some("All green.".into());
+        let body = LINE + BODY_SLACK;
+        assert_eq!(body_height(&blocks_of(&said, false), &said), body);
+        assert_eq!(card_height_with(&said, false), frame + HEADER + HAIRLINE + body + HAIRLINE + COMPOSER + SECTION * 4.0);
+        // Two blocks have the gap of the body between them.
+        said.agent.task = Some("fix the build".into());
+        let two = LABEL + LABEL_GAP + LINE + BLOCK + LINE + BODY_SLACK;
+        assert_eq!(body_height(&blocks_of(&said, false), &said), two);
+        // No pane to answer in: a row of buttons takes the place of the composer, and is shorter.
+        let mut outside = screen_card(agent(2, Look::Idle), &[]);
+        outside.agent.outside = Some(Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None });
+        assert_eq!(card_height_with(&outside, false), frame + HEADER + HAIRLINE + FOOTER + SECTION * 2.0);
+        assert!(composer_height(&outside.agent) < composer_height(&said.agent));
+        // The composer is the capsule, a gap and the keys under it.
+        assert_eq!(COMPOSER, REPLY + CAPTION_GAP + CAPTION);
+    }
+
+    #[test]
+    fn what_the_agent_said_is_the_card_and_the_screen_is_only_for_a_program_that_says_nothing() {
+        // A shell has nothing but its screen.
+        let mut card = screen_card(agent(1, Look::Idle), &["$ cargo test", "3 passed"]);
+        assert_eq!(names(&blocks_of(&card, false)), ["screen"]);
+        assert_eq!(Block::Screen(card.tail.clone()).height(&card), TAIL_PAD + TAIL_LINE * 2.0);
+        // Limits, or something it said, are the card: the screen goes.
+        assert_eq!(names(&blocks_of(&card, true)), ["limits"]);
+        card.agent.message = Some("All green.".into());
+        assert_eq!(blocks_of(&card, false), [Block::Said("All green.".into())]);
+        // Its last reply is what it said, over the words of its state once it is over.
+        card.agent.message = None;
+        set_last_reply(&card.agent.key, Some("Refactored the sort\nAll tests green".into()));
+        assert_eq!(blocks_of(&card, false), [Block::Said("Refactored the sort\nAll tests green".into())]);
+        assert_eq!(Block::Said("Refactored the sort\nAll tests green".into()).height(&card), LINE * 2.0);
+        // What failed is read before what it said last; at work it has no words of its own and the reply stays.
+        card.agent.look = Look::Error;
+        card.agent.message = Some("The build failed".into());
+        assert_eq!(said_of(&card), Some("The build failed".to_string()));
+        card.agent.look = Look::Working;
+        assert_eq!(said_of(&card), Some("Refactored the sort\nAll tests green".to_string()));
+        // A chat has no screen to show (the shell leaves its tail empty), and so its body can be empty altogether.
+        let chat = screen_card(agent(2, Look::Idle), &[]);
+        assert!(blocks_of(&chat, false).is_empty());
+        assert_eq!(body_height(&[], &chat), 0.0);
+    }
+
+    #[test]
+    fn a_question_is_shown_once_with_its_answers_under_it() {
+        let mut asking = screen_card(agent(1, Look::Waiting), &["Do you want to proceed?", "1. Yes", "2. No"]);
+        asking.agent.message = Some("Do you want to proceed?".into());
+        asking.menu = Some(Menu {
+            kind: crate::menu::Kind::List,
+            question: Some("Do you want to proceed?".into()),
+            options: vec!["Yes".into(), "No".into()],
+            cursor: Some(0),
+            more: false,
+        });
+        // The words of its state are the question: they are shown once, over the answers, and the screen is not the card.
+        assert_eq!(names(&blocks_of(&asking, false)), ["question", "options"]);
+        assert_eq!(Block::Options.height(&asking), OPTION * 2.0 + OPTION_GAP);
+        // Other words of its state are read first.
+        asking.agent.message = Some("needs a permission".into());
+        assert_eq!(names(&blocks_of(&asking, false)), ["said", "question", "options"]);
+    }
+
+    #[test]
+    fn the_capsule_holds_what_the_state_of_the_agent_asks_for() {
+        let tools = |look: Look| tools_of(&agent(1, look));
+        assert_eq!(tools(Look::Idle), [Tool::Open, Tool::Send]);
+        assert_eq!(tools(Look::Working), [Tool::Open, Tool::Stop, Tool::Send]);
+        assert_eq!(tools(Look::Waiting), [Tool::Open, Tool::Stop, Tool::Send]);
+        assert_eq!(tools(Look::Done), [Tool::Open, Tool::Seen, Tool::Send]);
+        assert_eq!(tools(Look::Error), [Tool::Open, Tool::Seen, Tool::Send]);
+        // No pane to answer in, no capsule.
+        let mut outside = agent(2, Look::Idle);
+        outside.outside = Some(Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None });
+        assert!(tools_of(&outside).is_empty());
+        let mut away = agent(3, Look::Idle);
+        away.gone = Some(Gone { last_seen_secs: None, agents: 0, waiting: 0, why: None, stuck: false });
+        assert!(tools_of(&away).is_empty());
+        assert_eq!(Tool::Stop.name(), "stop");
+    }
+
+    #[test]
+    fn a_place_is_cut_down_to_what_fits_under_a_circle() {
+        assert_eq!(short_place("/Users/me/api"), Some("api".to_string()));
+        assert_eq!(short_place("/Users/me/api/"), Some("api".to_string()));
+        assert_eq!(short_place("tmp"), Some("tmp".to_string()));
+        // As many letters as fit are kept whole.
+        assert_eq!(short_place("exactly8"), Some("exactly8".to_string()));
+        assert_eq!(short_place("nine-char"), Some("nine-ch\u{2026}".to_string()));
+        // Letters count, and not bytes.
+        assert_eq!(short_place("/home/\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}-api-long"), Some("\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}-\u{2026}".to_string()));
+        // A place with no name has nothing to say.
+        assert_eq!(short_place("/"), None);
+        assert_eq!(short_place("  "), None);
+        assert_eq!(short_place(""), None);
+    }
+
+    #[test]
+    fn two_circles_of_one_program_look_alike_unless_one_was_given_a_picture() {
+        let named = |name: &str| Agent { name: name.into(), ..agent(1, Look::Idle) };
+        // The same program has the same logo, another program has another.
+        assert_eq!(named("Claude Code").face_key(), named("Claude Code").face_key());
+        assert_ne!(named("Claude Code").face_key(), named("Codex").face_key());
+        // A program without a logo has its letters, and the same letters look alike.
+        assert!(named("my-tool").face_key().starts_with("letters "));
+        assert_eq!(named("my-tool").face_key(), named("my-tool").face_key());
+        // What was chosen for a pane is what it is told by.
+        let chosen = Agent { mark: crate::mark::Mark::default().with_glyph(Some(0)), ..named("Claude Code") };
+        assert!(chosen.face_key().starts_with("glyph "));
+        assert_ne!(chosen.face_key(), named("Claude Code").face_key());
+    }
+
+    #[test]
+    fn what_stands_under_a_circle_is_what_tells_it_from_the_others() {
+        let at = |look: Look, place: Option<&str>, secs: u64| Agent {
+            place: place.map(str::to_string),
+            for_secs: secs,
+            ..agent(1, look)
+        };
+        // Alone with nothing told, there is nothing to say until it has been at work for a while.
+        assert_eq!(sublabel(&at(Look::Working, Some("tmp"), 5), None, false, false), None);
+        let long = at(Look::Working, Some("tmp"), 125);
+        assert_eq!(sublabel(&long, None, false, false), Some(Sublabel::Elapsed(125)));
+        assert_eq!(Sublabel::Elapsed(125).words(), "2m");
+        // How long is for what works or waits: an idle agent that has been idle for an hour says nothing of it.
+        assert_eq!(sublabel(&at(Look::Idle, Some("tmp"), 3600), None, false, false), None);
+        let waits = at(Look::Waiting, None, 90);
+        assert_eq!(sublabel(&waits, None, false, false), Some(Sublabel::Elapsed(90)));
+        // How much of its limit is used goes first, in any company that is not its own kind.
+        assert_eq!(sublabel(&long, Some(39), true, false), Some(Sublabel::Usage(39)));
+        assert_eq!(Sublabel::Usage(39).words(), "39%");
+        // With nothing told of that, a place tells it from the rest, and where it has none the time does.
+        assert_eq!(sublabel(&long, None, true, false), Some(Sublabel::Place("tmp".to_string())));
+        assert_eq!(Sublabel::Place("tmp".to_string()).words(), "tmp");
+        assert_eq!(sublabel(&waits, None, true, false), Some(Sublabel::Elapsed(90)));
+        // Two circles of one program share one limit: the same figure under both tells nothing between them, so the place
+        // goes first. Where there is none either, the figure is all there is.
+        assert_eq!(sublabel(&long, Some(39), true, true), Some(Sublabel::Place("tmp".to_string())));
+        assert_eq!(sublabel(&waits, Some(39), true, true), Some(Sublabel::Usage(39)));
+    }
+
+    #[test]
+    fn circles_of_one_program_are_told_apart_by_their_places() {
+        let at = |pane: u32, name: &str, place: &str| Agent {
+            name: name.into(),
+            place: Some(place.into()),
+            ..agent(pane, Look::Idle)
+        };
+        let words = |subs: Vec<Option<Sublabel>>| -> Vec<Option<String>> {
+            subs.into_iter().map(|sub| sub.map(|sub| sub.words())).collect()
+        };
+        let agents = vec![at(1, "Claude Code", "/Users/me/api"), at(2, "Claude Code", "/Users/me/tmp"), at(3, "Codex", "/Users/me/web")];
+        // They share one limit, 39%: under both of Claude the same figure tells nothing, so their places do. Codex has a
+        // face of its own, and a figure of its own.
+        assert_eq!(
+            words(sublabels(&agents, &[Some(39), Some(39), Some(7)])),
+            [Some("api".to_string()), Some("tmp".to_string()), Some("7%".to_string())]
+        );
+        // Several of one kind with no logo and nothing told: the place is all that tells them apart.
+        let plain = vec![at(1, "cursio", "/a/api"), at(2, "cursio", "/a/web"), at(3, "cursio", "/a/tmp")];
+        assert_eq!(
+            words(sublabels(&plain, &[None, None, None])),
+            [Some("api".to_string()), Some("web".to_string()), Some("tmp".to_string())]
+        );
+        // One alone is told by nothing it does not say itself.
+        assert_eq!(words(sublabels(&agents[..1], &[None])), [None]);
+        assert_eq!(words(sublabels(&agents[..1], &[Some(39)])), [Some("39%".to_string())]);
+        // A picture chosen for one of the two makes them no twins: each is told by its own figure.
+        let mut chosen = agents.clone();
+        chosen[1].mark = crate::mark::Mark::default().with_glyph(Some(0));
+        assert_eq!(
+            words(sublabels(&chosen[..2], &[Some(39), Some(39)])),
+            [Some("39%".to_string()), Some("39%".to_string())]
+        );
     }
 
     #[test]
