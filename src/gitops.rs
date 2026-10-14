@@ -105,6 +105,11 @@ pub enum Error {
     PrExists { url: String },
     /// Anything else that `gh` refused, in its own words.
     GhFailed { code: Option<i32>, output: String },
+    // What taking a commit back refuses (see `undo_last_commit`).
+    /// There is no commit before the last one (or no commit at all), so none can be taken off.
+    NothingToUndo,
+    /// The last commit is a merge, which is not taken off in one step.
+    MergeCommit,
 }
 
 impl Error {
@@ -173,6 +178,8 @@ impl std::fmt::Display for Error {
             Error::NotPushed => write!(f, "the branch is not on the remote yet: push it first"),
             Error::PrExists { url } => write!(f, "this branch has a pull request already: {url}"),
             Error::GhFailed { output, .. } => write!(f, "gh said: {}", gist(output)),
+            Error::NothingToUndo => write!(f, "there is no earlier commit to go back to"),
+            Error::MergeCommit => write!(f, "the last commit is a merge: take it back in a terminal, where its two sides can be told apart"),
         }
     }
 }
@@ -1445,6 +1452,15 @@ pub fn switch(root: &Path, branch: &str) -> Result<(), Error> {
     git_ok(root, &["checkout", branch, "--"], WRITE, false, None).map(|_| ())
 }
 
+/// Makes a branch of that name where HEAD is and goes to it (`git checkout -b`): what is changed in the folder and what is staged
+/// stay as they are. A name that is a branch already is refused by git in its own words, and nothing is done.
+pub fn create_branch(root: &Path, name: &str) -> Result<(), Error> {
+    if !branch_name(name) {
+        return Err(Error::BadName { name: name.chars().take(200).collect() });
+    }
+    git_ok(root, &["checkout", "-b", name, "--"], WRITE, false, None).map(|_| ())
+}
+
 /// A commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commit {
@@ -1485,6 +1501,213 @@ pub fn log(root: &Path, n: usize) -> Result<Vec<Commit>, Error> {
         return if ran.said().contains("does not have any commits yet") { Ok(Vec::new()) } else { Err(failure(&ran)) };
     }
     Ok(parse_log(&ran.out()))
+}
+
+/// A commit that `undo_last_commit` took off the branch: what it was, and everything it said, which is what the box for the next
+/// commit is given back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Undone {
+    pub oid: Oid,
+    pub short: String,
+    pub message: String,
+}
+
+/// Takes the last commit off the branch and leaves what it changed staged, as it was just before the commit was made
+/// (`git reset --soft HEAD~1`): nothing in the folder is touched, and the commit stays in the reflog. A commit with nothing before
+/// it is refused (`Error::NothingToUndo`), and so is a merge (`Error::MergeCommit`): a soft reset would not put its two sides back.
+/// Whether the commit was pushed is not asked here: the window offers this only for what is ahead of the remote.
+pub fn undo_last_commit(root: &Path) -> Result<Undone, Error> {
+    // `OID PARENT...`: the commit alone has nothing before it, with three words it is a merge.
+    let ran = git(root, &["rev-list", "--parents", "-n", "1", "HEAD"], QUICK, true, None)?;
+    if !ran.ok() {
+        let said = ran.said();
+        // `fatal: ambiguous argument 'HEAD': unknown revision`: a project with no commit at all.
+        return Err(match known(&said, ran.code) {
+            Some(error) => error,
+            None if said.contains("unknown revision") => Error::NothingToUndo,
+            None => Error::Failed { code: ran.code, output: said },
+        });
+    }
+    let said = ran.out();
+    let mut words = said.split_whitespace();
+    let oid = words.next().unwrap_or_default().to_string();
+    match words.count() {
+        0 => return Err(Error::NothingToUndo),
+        1 => {}
+        _ => return Err(Error::MergeCommit),
+    }
+    let message = head_message(root)?;
+    git_ok(root, &["reset", "--soft", "HEAD~1"], WRITE, false, None)?;
+    Ok(Undone { short: oid.chars().take(7).collect(), oid, message })
+}
+
+// ---- what a failed check said --------------------------------------------------------
+
+/// How much of a failed check's log is kept: the end of it, which is where a run says what broke.
+const MOST_LOG_LINES: usize = 120;
+const MOST_LOG_BYTES: usize = 16 * 1024;
+/// How much of what `gh pr checks` says of a check is kept for each thing it says.
+const MOST_SAID_OF_CHECK: usize = 300;
+
+/// Where the address of a check says its run is, when it is one of GitHub Actions: `https://HOST/OWNER/REPO/actions/runs/RUN`, and
+/// `/job/JOB` after it for a check that is one job of the run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ActionsRun {
+    /// What `gh --repo` takes: `OWNER/REPO`, with the host before it for one that is not github.com.
+    repo: String,
+    run: String,
+    job: Option<String>,
+}
+
+fn actions_run(link: &str) -> Option<ActionsRun> {
+    let link = link.trim().split(['?', '#']).next()?;
+    let rest = link.strip_prefix("https://").or_else(|| link.strip_prefix("http://"))?;
+    let mut parts = rest.split('/');
+    let (host, owner, repo) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next()? != "actions" || parts.next()? != "runs" {
+        return None;
+    }
+    // A name that is handed to `gh --repo` is plain: no option, no path out of it.
+    let name = |word: &str| !word.is_empty() && !word.starts_with('-') && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte));
+    let number = |word: &str| !word.is_empty() && word.len() <= 20 && word.bytes().all(|byte| byte.is_ascii_digit());
+    if !(name(host) && name(owner) && name(repo)) {
+        return None;
+    }
+    let run = parts.next().filter(|word| number(word))?.to_string();
+    let job = if parts.next() == Some("job") { parts.next().filter(|word| number(word)).map(str::to_string) } else { None };
+    let repo = if host.eq_ignore_ascii_case("github.com") { format!("{owner}/{repo}") } else { format!("{host}/{owner}/{repo}") };
+    Some(ActionsRun { repo, run, job })
+}
+
+/// A stranger's words made safe to put on a person's screen or on the line of an agent: what a terminal would act on (an escape
+/// sequence, whole, and the other control characters, but for line breaks and tabs) is left out. A CI log has colours in it.
+fn inert(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\x1b' => match chars.next() {
+                // Parameters, then the byte that ends it; a character that is neither ends it, unread.
+                Some('[') => {
+                    while let Some(&next) = chars.peek() {
+                        if !(' '..='~').contains(&next) {
+                            break;
+                        }
+                        chars.next();
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                // A string that goes on to the bell or to `ESC \`: OSC, DCS, SOS, PM and APC.
+                Some(']' | 'P' | 'X' | '^' | '_') => {
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' {
+                            break;
+                        }
+                        if next == '\x1b' {
+                            if chars.peek() == Some(&'\\') {
+                                chars.next();
+                            }
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\n' | '\t' => kept.push(ch),
+            ch if ch.is_control() => {}
+            ch => kept.push(ch),
+        }
+    }
+    kept
+}
+
+/// The end of a log: not more than `MOST_LOG_LINES` lines and `MOST_LOG_BYTES` bytes, from the start of a line (a single line that is
+/// longer than that is cut at its start), safe to put on the line of an agent (see `inert`). A first line says how many lines before
+/// them were left out.
+fn log_tail(log: &str) -> String {
+    let clean = inert(log);
+    let lines: Vec<&str> = clean.lines().collect();
+    let mut from = lines.len().saturating_sub(MOST_LOG_LINES);
+    let mut size: usize = lines[from..].iter().map(|line| line.len() + 1).sum();
+    while size > MOST_LOG_BYTES && from + 1 < lines.len() {
+        size -= lines[from].len() + 1;
+        from += 1;
+    }
+    let mut kept = lines[from..].join("\n");
+    if kept.len() > MOST_LOG_BYTES {
+        let mut at = kept.len() - MOST_LOG_BYTES;
+        while !kept.is_char_boundary(at) {
+            at += 1;
+        }
+        kept = kept[at..].to_string();
+    }
+    match from {
+        0 => kept,
+        1 => format!("[1 earlier line left out]\n{kept}"),
+        many => format!("[{many} earlier lines left out]\n{kept}"),
+    }
+}
+
+/// What `gh pr checks --json ...` printed of the checks called `name`, as lines of `field: words`; none when it printed no such
+/// check (or not what was asked for). It is what there is to say of a check that has no log of GitHub Actions to read: a service's.
+fn checks_summary(printed: &str, name: &str, link: Option<&str>) -> Option<String> {
+    let all: Vec<serde_json::Value> = serde_json::from_str(printed.trim()).ok()?;
+    let said = |item: &serde_json::Value, key: &str| {
+        let words = inert(item.get(key)?.as_str()?);
+        let words: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MOST_SAID_OF_CHECK).collect();
+        (!words.is_empty()).then_some(words)
+    };
+    let mut found = Vec::new();
+    for item in all.iter().filter(|item| item.get("name").and_then(|check| check.as_str()) == Some(name)) {
+        let mut lines = vec![format!("check: {}", said(item, "name").unwrap_or_default())];
+        for (label, key) in [("workflow", "workflow"), ("state", "state"), ("bucket", "bucket"), ("description", "description")] {
+            lines.extend(said(item, key).map(|words| format!("{label}: {words}")));
+        }
+        lines.extend(said(item, "link").or_else(|| link.map(str::to_string)).map(|words| format!("link: {words}")));
+        for (label, key) in [("started", "startedAt"), ("completed", "completedAt")] {
+            lines.extend(said(item, key).map(|words| format!("{label}: {words}")));
+        }
+        found.push(lines.join("\n"));
+    }
+    (!found.is_empty()).then(|| found.join("\n\n"))
+}
+
+/// What a failed check of the pull request of the branch said, to be put before an agent: the end of the log of what failed
+/// (`gh run view --log-failed`, when the address of the check says which run of GitHub Actions it is, and which job), and for a
+/// check that has none to read (a service's, a run still going, a log GitHub has cleared) what `gh pr checks` says of it. At most
+/// the last 120 lines and 16 KB, with what a terminal would act on left out. Every program is run by `run`, which takes from it
+/// the variables that point git at another repository (`forget_repository`).
+pub fn check_failure_log(root: &Path, check_name: &str, link: Option<&str>) -> Result<String, Error> {
+    if let Some(run) = link.and_then(actions_run) {
+        let mut args = vec!["run", "view", run.run.as_str(), "--repo", run.repo.as_str(), "--log-failed"];
+        if let Some(job) = run.job.as_deref() {
+            args.extend(["--job", job]);
+        }
+        let ran = gh::gh(root, &args, None, NETWORK)?;
+        if ran.ok() {
+            let said = ran.out();
+            if !said.trim().is_empty() {
+                return Ok(log_tail(&said));
+            }
+        } else {
+            // A run that is still going, or whose log was cleared, is told from the pull request instead; what no waiting or
+            // choosing mends (no sign-in, no network, no repository) is told as it is.
+            match gh::failure(&ran) {
+                error @ (Error::GhNotSignedIn | Error::Offline { .. } | Error::NotARepo) => return Err(error),
+                _ => {}
+            }
+        }
+    }
+    let fields = "name,state,bucket,link,workflow,description,startedAt,completedAt";
+    let ran = gh::gh(root, &["pr", "checks", "--json", fields], None, NETWORK)?;
+    // `gh pr checks` ends with a status that says how the checks stand: what it printed is read first.
+    match checks_summary(&ran.out(), check_name, link) {
+        Some(summary) => Ok(summary),
+        None if ran.ok() => Err(Error::GhFailed { code: ran.code, output: format!("the pull request lists no check called {check_name}") }),
+        None => Err(gh::failure(&ran)),
+    }
 }
 
 #[cfg(test)]
