@@ -145,17 +145,19 @@ impl Engine {
         }
     }
 
-    /// What an update of a tool says of omp's own plan: the list whole (`details.phases` of the result of its `todo` tool, which the flat
-    /// `plan` update is made from) and the subagents (`details.progress` of the updates of its `task` tool). A call that failed says neither.
+    /// What an update of a tool says of omp's own plan or of todo/subagent updates from Cursor Agent, Codex, OpenCode, and Pi:
+    /// the list whole (`details.phases` or `todos`/`plan`) and the subagents (`details.progress` or `subagents`). A call that failed says neither.
     fn learn_plan_of(&mut self, update: &Value, out: &mut Vec<Out>) {
         if !self.chat.on || text(update, "status") == Some("failed") {
             return;
         }
         let title = text(update, "title").or_else(|| text(update, "name")).unwrap_or_default();
-        if let Some(phases) = dialect::todo_phases_of(update, title) {
+        if let Some(phases) = dialect::todo_phases_of(update, title).or_else(|| dialect::phases_of(update)) {
             self.tell_todos(phases, out);
         }
-        if let Some((call, agents)) = dialect::task_agents_of(update, None)
+        let task_agents = dialect::task_agents_of(update, None)
+            .or_else(|| Some((text(update, "toolCallId")?.to_string(), dialect::subagents_of(update)?)));
+        if let Some((call, agents)) = task_agents
             && self.chat.roster.told_by_task(&call, agents)
         {
             let items = self.chat.roster.agents().to_vec();

@@ -70,16 +70,35 @@ fn unfenced(words: &str) -> Option<String> {
 }
 
 /// `content`, with the blocks of text that are one fenced block (see `unfenced`) as what is in them, and gone where nothing is: a row
-/// that lists the lines of an output would list the marks of the fence as lines of it, and say that there are two more.
+/// that lists the lines of an output would list the marks of the fence as lines of it, and say that there are two more. A fenced
+/// `diff` or `patch` block whose body parses as a unified diff or Codex patch becomes canonical `diff` content blocks.
 fn unwrapped(content: &[Value]) -> Vec<Value> {
-    content
-        .iter()
-        .filter_map(|block| match words_of(block).and_then(unfenced) {
-            Some(inside) if inside.trim().is_empty() => None,
-            Some(inside) => Some(text_block(&inside)),
-            None => Some(block.clone()),
-        })
-        .collect()
+    let mut out = Vec::new();
+    for block in content {
+        let Some(words) = words_of(block) else {
+            out.push(block.clone());
+            continue;
+        };
+        let is_diff_fence = words
+            .lines()
+            .next()
+            .and_then(fence_of)
+            .is_some_and(|(_, _, lang)| lang.eq_ignore_ascii_case("diff") || lang.eq_ignore_ascii_case("patch"));
+        match unfenced(words) {
+            Some(inside) if inside.trim().is_empty() => {}
+            Some(inside) if is_diff_fence => {
+                let diffs = parse_patch_diffs(&inside, None);
+                if diffs.is_empty() {
+                    out.push(text_block(&inside));
+                } else {
+                    out.extend(diffs);
+                }
+            }
+            Some(inside) => out.push(text_block(&inside)),
+            None => out.push(block.clone()),
+        }
+    }
+    out
 }
 
 /// A whole number that an exit code can be: what is written `2.0` is 2.
@@ -184,24 +203,789 @@ fn omp(content: &[Value], raw: &Value, input: Option<&Value>, status: &str) -> O
     Some(Shown { content: kept, exit: exit.or(ended.then_some(0)) })
 }
 
+fn has_diff(content: &[Value]) -> bool {
+    content.iter().any(|block| text(block, "type") == Some("diff"))
+}
+
 /// What a tool call shows of itself, when it is over: its `content` (that of the call, as far as it was told), `raw_output` and
 /// `input` as the agent said them, and its `status`. A result that fits no shape is shown as its `content` says it, and has no code;
 /// what `content` says in a fence is said without it (`unwrapped`). What omp prints, and what the shared words and OpenCode say apart
-/// from `content`, is the program's own output and is not read for fences.
+/// from `content`, is the program's own output and is not read for fences. Diffs reported in `rawOutput` or `rawInput` by Cursor Agent,
+/// Codex, OpenCode, or Pi are normalized into canonical `diff` blocks when `content` has none.
 pub(super) fn shown_of(content: &[Value], raw_output: Option<&Value>, input: Option<&Value>, status: &str) -> Shown {
-    let Some(raw) = raw_output.filter(|raw| raw.is_object()) else {
-        return Shown { content: unwrapped(content), exit: None };
-    };
-    if let Some(shown) = omp(content, raw, input, status) {
+    let raw = raw_output.filter(|raw| raw.is_object());
+    if let Some(raw) = raw
+        && let Some(shown) = omp(content, raw, input, status)
+    {
         return shown;
     }
-    let mut shown = Shown { content: unwrapped(content), exit: exit_of(raw) };
+    let mut shown = Shown { content: unwrapped(content), exit: raw.and_then(exit_of) };
+    if !has_diff(&shown.content) {
+        let diffs = diffs_of(raw, input, status);
+        if !diffs.is_empty() {
+            shown.content.extend(diffs);
+        }
+    }
     if !has_words(&shown.content)
-        && let Some(printed) = output_of(raw)
+        && !has_diff(&shown.content)
+        && let Some(printed) = raw.and_then(output_of)
     {
         shown.content.push(text_block(&printed));
     }
     shown
+}
+
+// ---- dialect normalization across Cursor Agent, Codex, OpenCode, and Pi -----------------------
+
+/// Normalized file path and optional 1-indexed inclusive line range `(start, end)` from a tool call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FileSpan {
+    pub path: String,
+    pub lines: Option<(u64, u64)>,
+}
+
+impl FileSpan {
+    /// Canonical display string: `path`, `path:line`, or `path:start-end`.
+    pub(super) fn shown(&self) -> String {
+        match self.lines {
+            Some((start, end)) if start > 0 && end > start => format!("{}:{start}-{end}", self.path),
+            Some((start, end)) if start > 0 && end == start => format!("{}:{start}", self.path),
+            _ => self.path.clone(),
+        }
+    }
+}
+
+/// Extracts the dialect tool name from `_meta` (`claudeCode`, `cursor`, `codex`, `opencode`, `pi`) or top-level tool fields.
+pub(super) fn tool_name_of(update: &Value) -> Option<String> {
+    let meta = update.get("_meta");
+    let from_meta = meta.and_then(|meta| {
+        for ns in ["claudeCode", "cursor", "codex", "opencode", "pi"] {
+            if let Some(sub) = meta.get(ns) {
+                for key in ["toolName", "tool", "name"] {
+                    if let Some(found) = some(text(sub, key)) {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+        some(text(meta, "toolName")).or_else(|| some(text(meta, "tool"))).or_else(|| some(text(meta, "name")))
+    });
+    from_meta
+        .or_else(|| some(text(update, "toolName")))
+        .or_else(|| some(text(update, "name")))
+        .or_else(|| update.get("rawOutput").and_then(|raw| raw.get("metadata")).and_then(|meta| some(text(meta, "tool"))))
+        .map(str::to_string)
+}
+
+/// Maps a raw tool identifier from Cursor Agent (`cursor-agent acp`), Codex (`codex-acp`), OpenCode (`opencode acp`), or Pi (`pi`)
+/// to Cursio's canonical tool name.
+pub(super) fn canonical_tool_name(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "read" | "read_file" | "readfile" | "view" | "view_file" | "cat" | "open_file" | "read_many_files" => "Read",
+        "edit" | "edit_file" | "str_replace" | "str_replace_editor" | "replace" | "apply_patch" | "patch" | "multiedit" | "multi_edit"
+        | "notebook_edit" => "Edit",
+        "write" | "write_file" | "create_file" | "delete_file" => "Write",
+        "execute" | "bash" | "sh" | "zsh" | "shell" | "run_terminal_cmd" | "run_terminal_command" | "exec_command" | "run_command"
+        | "terminal" | "command" => "Bash",
+        "search" | "grep" | "ripgrep" | "rg" | "codebase_search" | "semantic_search" | "codesearch" => "Grep",
+        "glob" | "find" | "find_by_name" | "file_search" | "list_dir" | "list_directory" | "ls" => "Glob",
+        "fetch" | "webfetch" | "web_fetch" | "websearch" | "web_search" => "WebFetch",
+        "task" | "subagent" | "sub_agent" | "agent" | "spawn_agent" | "delegate" => "Task",
+        "todowrite" | "todo_write" | "todoread" | "todo_read" | "update_todos" | "update_plan" | "todo" => "TodoWrite",
+        "think" | "thinking" => "Think",
+        _ => "Other",
+    }
+}
+
+fn kind_from_tool_token(token: &str) -> Option<&'static str> {
+    match canonical_tool_name(token) {
+        "Read" => Some("read"),
+        "Edit" | "Write" => Some("edit"),
+        "Bash" => Some("execute"),
+        "Grep" | "Glob" => Some("search"),
+        "WebFetch" => Some("fetch"),
+        "Task" => Some("subagent"),
+        "Think" => Some("think"),
+        _ => None,
+    }
+}
+
+/// Maps a tool call's raw `kind`, `_meta` tool name, `title`, and `rawInput` into Cursio's canonical `Tool` kind
+/// (`"read"`, `"edit"`, `"execute"`, `"search"`, `"fetch"`, `"subagent"`, `"think"`, `"other"`).
+pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, title: &str, input: Option<&Value>) -> String {
+    let raw = raw_kind.map(str::trim).unwrap_or_default();
+    match raw {
+        "read" | "edit" | "execute" | "search" | "fetch" | "subagent" | "think" | "delete" => return raw.to_string(),
+        "write" | "patch" | "apply_patch" | "file_edit" | "str_replace" | "multiedit" => return "edit".to_string(),
+        "bash" | "sh" | "shell" | "command" | "terminal" | "exec" | "exec_command" | "run_terminal_cmd" => return "execute".to_string(),
+        "grep" | "glob" | "find" | "ls" | "list_dir" | "codebase_search" => return "search".to_string(),
+        "webfetch" | "web_fetch" | "websearch" | "web_search" => return "fetch".to_string(),
+        "task" | "agent" | "spawn_agent" | "delegate" => return "subagent".to_string(),
+        _ => {}
+    }
+    if let Some(name) = tool_name
+        && let Some(kind) = kind_from_tool_token(name)
+    {
+        return kind.to_string();
+    }
+    let trimmed = title.trim();
+    if !trimmed.contains(' ')
+        && let Some(kind) = kind_from_tool_token(trimmed)
+    {
+        return kind.to_string();
+    }
+    if let Some(input) = input.filter(|value| value.is_object())
+        && (input.get("patch").and_then(Value::as_str).is_some()
+            || (input.get("old_string").is_some() && input.get("new_string").is_some())
+            || (input.get("oldText").is_some() && input.get("newText").is_some())
+            || (input.get("oldString").is_some() && input.get("newString").is_some()))
+    {
+        return "edit".to_string();
+    }
+    if raw.is_empty() { "other".to_string() } else { raw.to_string() }
+}
+
+/// Normalizes a file path string and extracts any inline `:start-end`, `:line`, or `#Lstart-Lend` suffix.
+pub(super) fn normalize_path(raw: &str) -> Option<FileSpan> {
+    let mut trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix("file://") {
+        trimmed = rest;
+    }
+    while let Some(rest) = trimmed.strip_prefix("./") {
+        trimmed = rest;
+    }
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Check `#L10-L25` or `#L10` anchor suffix.
+    if let Some((before, anchor)) = trimmed.rsplit_once("#L")
+        && !before.is_empty()
+        && let Some(lines) = parse_line_pair(anchor)
+    {
+        return Some(FileSpan { path: before.to_string(), lines: Some(lines) });
+    }
+    // Check `:10-25` or `:10:25` or `:10` suffix when the part before `:` has no spaces.
+    if let Some((before, tail)) = trimmed.rsplit_once(':')
+        && !before.is_empty()
+        && !before.ends_with(':')
+    {
+        if let Some((first, second)) = before.rsplit_once(':')
+            && !first.is_empty()
+            && let (Ok(start), Ok(end)) = (second.parse::<u64>(), tail.parse::<u64>())
+            && start > 0
+            && end >= start
+        {
+            return Some(FileSpan { path: first.to_string(), lines: Some((start, end)) });
+        }
+        if let Some(lines) = parse_line_pair(tail) {
+            return Some(FileSpan { path: before.to_string(), lines: Some(lines) });
+        }
+    }
+    Some(FileSpan { path: trimmed.to_string(), lines: None })
+}
+
+fn parse_line_pair(raw: &str) -> Option<(u64, u64)> {
+    let raw = raw.trim().trim_start_matches('L');
+    if let Some((left, right)) = raw.split_once('-').or_else(|| raw.split_once(':')) {
+        let start = left.trim().trim_start_matches('L').parse::<u64>().ok()?;
+        let end = right.trim().trim_start_matches('L').parse::<u64>().ok()?;
+        (start > 0 && end >= start).then_some((start, end))
+    } else {
+        let line = raw.parse::<u64>().ok()?;
+        (line > 0).then_some((line, line))
+    }
+}
+
+fn positive_u64(value: &Value, key: &str) -> Option<u64> {
+    value
+        .get(key)
+        .and_then(|entry| entry.as_u64().or_else(|| entry.as_i64().and_then(|n| u64::try_from(n).ok())))
+        .filter(|&n| n > 0)
+}
+
+fn non_negative_u64(value: &Value, key: &str) -> Option<u64> {
+    value.get(key).and_then(|entry| entry.as_u64().or_else(|| entry.as_i64().and_then(|n| u64::try_from(n).ok())))
+}
+
+/// Extracts a 1-indexed inclusive `(start, end)` line range from tool input/output fields across Cursor Agent, Codex, OpenCode, and Pi.
+pub(super) fn line_range_of(value: &Value) -> Option<(u64, u64)> {
+    if !value.is_object() {
+        return None;
+    }
+    for (start_key, end_key) in [
+        ("start_line", "end_line"),
+        ("startLine", "endLine"),
+        ("start_line_one_indexed", "end_line_one_indexed_inclusive"),
+        ("start_line_one_indexed", "end_line_one_indexed"),
+        ("line_start", "line_end"),
+        ("from_line", "to_line"),
+        ("from", "to"),
+    ] {
+        if let (Some(start), Some(end)) = (positive_u64(value, start_key), positive_u64(value, end_key))
+            && end >= start
+        {
+            return Some((start, end));
+        }
+    }
+    for key in ["line_range", "lineRange", "range", "lines"] {
+        if let Some(entry) = value.get(key) {
+            if let Some(arr) = entry.as_array()
+                && arr.len() == 2
+                && let (Some(start), Some(end)) = (arr[0].as_u64(), arr[1].as_u64())
+                && start > 0
+                && end >= start
+            {
+                return Some((start, end));
+            }
+            if let Some(text) = entry.as_str()
+                && let Some(pair) = parse_line_pair(text)
+            {
+                return Some(pair);
+            }
+            if let Some(pair) = line_range_of(entry) {
+                return Some(pair);
+            }
+        }
+    }
+    let offset = non_negative_u64(value, "offset").or_else(|| positive_u64(value, "start_line")).or_else(|| positive_u64(value, "startLine"));
+    let limit = positive_u64(value, "limit").or_else(|| positive_u64(value, "num_lines")).or_else(|| positive_u64(value, "max_lines"));
+    match (offset, limit) {
+        (Some(off), Some(lim)) => {
+            let start = off.max(1);
+            Some((start, start + lim - 1))
+        }
+        (Some(off), None) if off > 0 => Some((off, off)),
+        (None, Some(lim)) => Some((1, lim)),
+        _ => positive_u64(value, "line").map(|line| (line, line)),
+    }
+}
+
+fn raw_path_in(value: &Value) -> Option<&str> {
+    for key in ["file_path", "filePath", "target_file", "relative_workspace_path", "path", "file", "filename", "notebook_path"] {
+        if let Some(found) = some(text(value, key)) {
+            return Some(found);
+        }
+    }
+    if let Some(meta) = value.get("metadata") {
+        if let Some(filediff) = meta.get("filediff")
+            && let Some(found) = raw_path_in(filediff)
+        {
+            return Some(found);
+        }
+        if let Some(found) = raw_path_in(meta) {
+            return Some(found);
+        }
+    }
+    if let Some(details) = value.get("details")
+        && let Some(found) = raw_path_in(details)
+    {
+        return Some(found);
+    }
+    for patch_key in ["patch", "diff", "input"] {
+        if let Some(patch) = some(text(value, patch_key))
+            && let Some(first) = first_patch_path(patch)
+        {
+            return Some(first);
+        }
+    }
+    None
+}
+
+fn first_patch_path(patch: &str) -> Option<&str> {
+    for line in patch.lines() {
+        for prefix in ["*** Update File: ", "*** Add File: ", "*** Delete File: "] {
+            if let Some(rest) = line.strip_prefix(prefix).map(str::trim)
+                && !rest.is_empty()
+            {
+                return Some(rest);
+            }
+        }
+        if let Some(rest) = line.strip_prefix("+++ ").map(str::trim)
+            && rest != "/dev/null"
+        {
+            let path = rest.split('\t').next().unwrap_or(rest).trim();
+            let path = path.strip_prefix("b/").or_else(|| path.strip_prefix("a/")).unwrap_or(path);
+            if !path.is_empty() {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// Extracts a normalized `FileSpan` (path and optional 1-indexed line range) from tool `input` and `output`.
+pub(super) fn file_span_of(input: Option<&Value>, output: Option<&Value>) -> Option<FileSpan> {
+    let raw_path = input.and_then(raw_path_in).or_else(|| output.and_then(raw_path_in))?;
+    let mut span = normalize_path(raw_path)?;
+    if span.lines.is_none() {
+        span.lines = input
+            .and_then(line_range_of)
+            .or_else(|| output.and_then(line_range_of))
+            .or_else(|| output.and_then(|out| out.get("metadata")).and_then(line_range_of))
+            .or_else(|| output.and_then(|out| out.get("details")).and_then(line_range_of));
+    }
+    Some(span)
+}
+
+fn is_bare_tool_title(title: &str, tool_name: Option<&str>) -> bool {
+    let trimmed = title.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("tool call") {
+        return true;
+    }
+    if tool_name.is_some_and(|name| trimmed.eq_ignore_ascii_case(name)) {
+        return true;
+    }
+    !trimmed.contains(' ') && canonical_tool_name(trimmed) != "Other"
+}
+
+/// Normalizes a tool call's human-readable `title`, enriching bare dialect tool names with normalized file paths, line ranges,
+/// or command strings, and appending newly discovered line ranges when the title already names the file.
+pub(super) fn normalize_title(
+    title: &str,
+    kind: &str,
+    tool_name: Option<&str>,
+    input: Option<&Value>,
+    output: Option<&Value>,
+) -> String {
+    let span = file_span_of(input, output);
+    if is_bare_tool_title(title, tool_name) {
+        if let Some(token) = tool_name.or(Some(title.trim()))
+            && canonical_tool_name(token) == "TodoWrite"
+        {
+            return "Update todos".to_string();
+        }
+        match kind {
+            "read" => {
+                if let Some(span) = &span {
+                    return format!("Read {}", span.shown());
+                }
+            }
+            "edit" => {
+                if let Some(span) = &span {
+                    let verb = if tool_name.or(Some(title.trim())).is_some_and(|t| canonical_tool_name(t) == "Write") {
+                        "Write"
+                    } else {
+                        "Edit"
+                    };
+                    return format!("{verb} {}", span.shown());
+                }
+            }
+            "execute" => {
+                if let Some(cmd) = input
+                    .and_then(|inp| some(text(inp, "command")).or_else(|| some(text(inp, "cmd"))))
+                    .and_then(|cmd| cmd.lines().next())
+                    .map(str::trim)
+                    .filter(|cmd| !cmd.is_empty())
+                {
+                    return cmd.to_string();
+                }
+            }
+            "search" => {
+                if let Some(pattern) = input.and_then(|inp| some(text(inp, "pattern")).or_else(|| some(text(inp, "query")))) {
+                    return match span {
+                        Some(span) => format!("Search {pattern} in {}", span.shown()),
+                        None => format!("Search {pattern}"),
+                    };
+                }
+                if let Some(span) = &span {
+                    return format!("Search {}", span.shown());
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(span) = span
+        && span.lines.is_some()
+    {
+        let shown = span.shown();
+        if !title.contains(&shown) && title.ends_with(&span.path) {
+            let prefix = &title[..title.len() - span.path.len()];
+            return format!("{prefix}{shown}");
+        }
+    }
+    title.to_string()
+}
+
+fn diff_block(path: Option<&str>, old_text: &str, new_text: &str) -> Value {
+    match path.and_then(normalize_path) {
+        Some(span) => json!({"type": "diff", "path": span.path, "oldText": old_text, "newText": new_text}),
+        None => json!({"type": "diff", "oldText": old_text, "newText": new_text}),
+    }
+}
+
+fn before_after_in(value: &Value) -> Option<(&str, &str)> {
+    for (old_key, new_key) in [
+        ("oldText", "newText"),
+        ("old_string", "new_string"),
+        ("old_str", "new_str"),
+        ("oldString", "newString"),
+        ("before", "after"),
+        ("original", "modified"),
+        ("old", "new"),
+    ] {
+        if let (Some(old), Some(new)) = (text(value, old_key), text(value, new_key))
+            && (old != new || !old.is_empty())
+        {
+            return Some((old, new));
+        }
+    }
+    None
+}
+
+/// Parses a unified diff (`--- a/...`, `+++ b/...`, `@@ ... @@`) or Codex `apply_patch` (`*** Begin Patch`, `*** Update File: ...`)
+/// into canonical ACP `{"type": "diff", "path": ..., "oldText": ..., "newText": ...}` blocks.
+pub(super) fn parse_patch_diffs(patch: &str, default_path: Option<&str>) -> Vec<Value> {
+    let mut diffs = Vec::new();
+    let mut current_path: Option<String> = None;
+    let mut old_lines: Vec<&str> = Vec::new();
+    let mut new_lines: Vec<&str> = Vec::new();
+    let mut in_hunk = false;
+    let mut mode: Option<&str> = None;
+
+    let flush = |diffs: &mut Vec<Value>, path: &mut Option<String>, old_lines: &mut Vec<&str>, new_lines: &mut Vec<&str>, in_hunk: &mut bool| {
+        if *in_hunk && (!old_lines.is_empty() || !new_lines.is_empty()) {
+            let file = path.as_deref().or(default_path);
+            diffs.push(diff_block(file, &old_lines.join("\n"), &new_lines.join("\n")));
+        }
+        old_lines.clear();
+        new_lines.clear();
+        *in_hunk = false;
+    };
+
+    for line in patch.lines() {
+        if line.starts_with("*** Begin Patch") || line.starts_with("*** End Patch") || line.starts_with("diff --git ") || line.starts_with("index ") {
+            if line.starts_with("diff --git ") || line.starts_with("*** End Patch") {
+                flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
+                mode = None;
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("*** Update File: ").or_else(|| line.strip_prefix("*** Add File: ")).or_else(|| line.strip_prefix("*** Delete File: ")) {
+            flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
+            current_path = Some(rest.trim().to_string());
+            mode = Some(if line.starts_with("*** Add File:") { "add" } else if line.starts_with("*** Delete File:") { "delete" } else { "update" });
+            in_hunk = true;
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("--- ") {
+            if !in_hunk || !old_lines.is_empty() || !new_lines.is_empty() {
+                flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
+            }
+            let file = rest.split('\t').next().unwrap_or(rest).trim();
+            if file != "/dev/null" {
+                let clean = file.strip_prefix("a/").or_else(|| file.strip_prefix("b/")).unwrap_or(file);
+                current_path = Some(clean.to_string());
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("+++ ") {
+            let file = rest.split('\t').next().unwrap_or(rest).trim();
+            if file != "/dev/null" {
+                let clean = file.strip_prefix("b/").or_else(|| file.strip_prefix("a/")).unwrap_or(file);
+                current_path = Some(clean.to_string());
+            }
+            continue;
+        }
+        if line.starts_with("@@") {
+            in_hunk = true;
+            continue;
+        }
+        if !in_hunk {
+            continue;
+        }
+        if line.starts_with("\\ No newline at end of file") {
+            continue;
+        }
+        if let Some(added) = line.strip_prefix('+') {
+            new_lines.push(added);
+        } else if let Some(removed) = line.strip_prefix('-') {
+            old_lines.push(removed);
+        } else if let Some(same) = line.strip_prefix(' ') {
+            old_lines.push(same);
+            new_lines.push(same);
+        } else if line.is_empty() {
+            old_lines.push("");
+            new_lines.push("");
+        } else if mode == Some("add") {
+            new_lines.push(line);
+        } else if mode == Some("delete") {
+            old_lines.push(line);
+        }
+    }
+    flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
+    diffs
+}
+
+fn diffs_in_value(value: &Value, default_path: Option<&str>) -> Vec<Value> {
+    if !value.is_object() {
+        return Vec::new();
+    }
+    let path = raw_path_in(value).or(default_path);
+    if let Some((old, new)) = before_after_in(value) {
+        return vec![diff_block(path, old, new)];
+    }
+    if let Some(filediff) = value.get("filediff") {
+        let found = diffs_in_value(filediff, path);
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    if let Some(edits) = value.get("edits").and_then(Value::as_array) {
+        let mut old_parts = Vec::new();
+        let mut new_parts = Vec::new();
+        for edit in edits {
+            if let Some((old, new)) = before_after_in(edit) {
+                old_parts.push(old);
+                new_parts.push(new);
+            }
+        }
+        if !old_parts.is_empty() || !new_parts.is_empty() {
+            return vec![diff_block(path, &old_parts.join("\n"), &new_parts.join("\n"))];
+        }
+    }
+    if let Some(changes) = value.get("changes").and_then(Value::as_object) {
+        let mut out = Vec::new();
+        for (file, change) in changes {
+            if let Some((old, new)) = before_after_in(change) {
+                out.push(diff_block(Some(file.as_str()), old, new));
+            } else if let Some(patch) = some(text(change, "diff")).or_else(|| some(text(change, "patch"))) {
+                out.extend(parse_patch_diffs(patch, Some(file.as_str())));
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+    }
+    for key in ["diff", "patch"] {
+        if let Some(patch) = some(text(value, key)) {
+            let parsed = parse_patch_diffs(patch, path);
+            if !parsed.is_empty() {
+                return parsed;
+            }
+        }
+    }
+    for container in ["metadata", "details"] {
+        if let Some(sub) = value.get(container) {
+            let found = diffs_in_value(sub, path);
+            if !found.is_empty() {
+                return found;
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// Extracts normalized `{"type": "diff", ...}` blocks from `raw_output` and (when completed) `input`.
+pub(super) fn diffs_of(raw_output: Option<&Value>, input: Option<&Value>, status: &str) -> Vec<Value> {
+    let default_path = file_span_of(input, raw_output).map(|span| span.path);
+    if let Some(raw) = raw_output {
+        let found = diffs_in_value(raw, default_path.as_deref());
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    if status == "completed"
+        && let Some(inp) = input
+    {
+        let found = diffs_in_value(inp, default_path.as_deref());
+        if !found.is_empty() {
+            return found;
+        }
+        if let Some(patch) = some(text(inp, "input")) {
+            let parsed = parse_patch_diffs(patch, default_path.as_deref());
+            if !parsed.is_empty() {
+                return parsed;
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn todo_status_of(entry: &Value) -> plan::TodoStatus {
+    if entry.get("done") == Some(&Value::Bool(true)) || entry.get("completed") == Some(&Value::Bool(true)) {
+        return plan::TodoStatus::Completed;
+    }
+    match text(entry, "status").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "completed" | "done" | "complete" | "finished" => plan::TodoStatus::Completed,
+        "in_progress" | "in-progress" | "doing" | "running" | "active" | "working" => plan::TodoStatus::InProgress,
+        "cancelled" | "canceled" | "abandoned" | "skipped" => plan::TodoStatus::Abandoned,
+        "blocked" => plan::TodoStatus::Blocked,
+        _ => plan::TodoStatus::Pending,
+    }
+}
+
+fn todo_text_of(entry: &Value) -> Option<String> {
+    for key in ["content", "step", "title", "description", "text", "what", "name", "task"] {
+        if let Some(found) = some(text(entry, key)) {
+            return Some(found.trim().to_string());
+        }
+    }
+    None
+}
+
+fn todos_from_array(items: &[Value]) -> Option<Vec<plan::Todo>> {
+    let mut tasks = Vec::new();
+    for item in items {
+        let content = todo_text_of(item)?;
+        let notes = match item.get("notes") {
+            Some(Value::Array(arr)) => arr.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+            Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim().to_string()],
+            _ => Vec::new(),
+        };
+        tasks.push(plan::Todo {
+            content,
+            status: todo_status_of(item),
+            blocker: some(text(item, "blocker")).map(str::to_string),
+            notes,
+            details: some(text(item, "details")).map(str::to_string),
+        });
+    }
+    (!tasks.is_empty()).then_some(tasks)
+}
+
+fn phases_in_value(value: &Value) -> Option<Vec<plan::Phase>> {
+    if !value.is_object() {
+        return None;
+    }
+    if let Some(phases) = plan::phases_of_result(value) {
+        return Some(phases);
+    }
+    if let Some(phases) = value.get("phases").and_then(plan::phases_of) {
+        return Some(phases);
+    }
+    for key in ["todos", "plan", "steps", "entries"] {
+        if let Some(items) = value.get(key).and_then(Value::as_array)
+            && let Some(tasks) = todos_from_array(items)
+        {
+            return Some(vec![plan::Phase { name: String::new(), tasks }]);
+        }
+    }
+    for container in ["metadata", "details"] {
+        if let Some(sub) = value.get(container)
+            && let Some(phases) = phases_in_value(sub)
+        {
+            return Some(phases);
+        }
+    }
+    None
+}
+
+/// Normalizes todo / plan updates from Cursor Agent (`todo_write` / `todos`), Codex (`update_plan` / `plan`),
+/// OpenCode (`todowrite` / `metadata.todos`), Pi (`todo` / `details.todos`), and omp (`phases`) into `Vec<plan::Phase>`.
+pub(super) fn phases_of(update: &Value) -> Option<Vec<plan::Phase>> {
+    if text(update, "status") == Some("failed") {
+        return None;
+    }
+    if let Some(phases) = update.get("rawOutput").and_then(phases_in_value) {
+        return Some(phases);
+    }
+    if let Some(phases) = update.get("rawInput").and_then(phases_in_value) {
+        return Some(phases);
+    }
+    phases_in_value(update)
+}
+
+/// Normalizes todo / plan updates into transcript `Step` items.
+pub(super) fn steps_of(update: &Value) -> Option<Vec<Step>> {
+    let phases = phases_of(update)?;
+    let steps: Vec<Step> = phases
+        .into_iter()
+        .flat_map(|phase| phase.tasks)
+        .map(|todo| Step {
+            what: todo.content,
+            status: match todo.status {
+                plan::TodoStatus::Completed | plan::TodoStatus::Abandoned => StepStatus::Done,
+                plan::TodoStatus::InProgress => StepStatus::Doing,
+                plan::TodoStatus::Pending | plan::TodoStatus::Blocked => StepStatus::Pending,
+            },
+        })
+        .collect();
+    (!steps.is_empty()).then_some(steps)
+}
+
+fn subagent_status_of(raw: Option<&str>) -> plan::AgentStatus {
+    match raw.unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "completed" | "done" | "complete" | "succeeded" | "success" => plan::AgentStatus::Completed,
+        "running" | "in_progress" | "in-progress" | "working" | "active" | "started" => plan::AgentStatus::Running,
+        "failed" | "error" => plan::AgentStatus::Failed,
+        "aborted" | "cancelled" | "canceled" => plan::AgentStatus::Aborted,
+        _ => plan::AgentStatus::Pending,
+    }
+}
+
+fn subagent_from_entry(entry: &Value, index: usize) -> Option<plan::Subagent> {
+    let agent = ["agent", "subagent_type", "subagentType", "name", "role", "id"]
+        .iter()
+        .find_map(|key| some(text(entry, key)))?
+        .to_string();
+    let id = ["id", "toolCallId", "callId", "name", "agent"]
+        .iter()
+        .find_map(|key| some(text(entry, key)))
+        .unwrap_or(agent.as_str())
+        .to_string();
+    let description = ["description", "task", "assignment", "prompt", "title"]
+        .iter()
+        .find_map(|key| some(text(entry, key)))
+        .unwrap_or_default()
+        .to_string();
+    let task = ["task", "title"].iter().find_map(|key| some(text(entry, key))).unwrap_or(description.as_str()).to_string();
+    let assignment = ["assignment", "prompt"].iter().find_map(|key| some(text(entry, key))).unwrap_or_default().to_string();
+    let status = subagent_status_of(text(entry, "status"));
+    let tool = ["currentTool", "tool", "activeTool"].iter().find_map(|key| some(text(entry, key))).map(str::to_string);
+    let tool_count = ["toolCount", "tool_count", "steps"].iter().find_map(|key| entry.get(key).and_then(Value::as_u64)).unwrap_or(0);
+    let tokens = ["tokens", "tokenCount", "token_count", "total_tokens"]
+        .iter()
+        .find_map(|key| entry.get(key).and_then(Value::as_u64))
+        .unwrap_or(0);
+    let millis = ["durationMs", "duration_ms", "elapsedMs", "ms"].iter().find_map(|key| entry.get(key).and_then(Value::as_u64)).unwrap_or(0);
+    let glance = (tool_count > 0 || tokens > 0 || millis > 0 || tool.is_some()).then_some(plan::Glance {
+        tool_count,
+        tokens,
+        millis,
+        tool,
+        intent: some(text(entry, "lastIntent")).map(str::to_string),
+    });
+    Some(plan::Subagent {
+        id,
+        index: entry.get("index").and_then(Value::as_u64).unwrap_or(index as u64),
+        agent,
+        source: some(text(entry, "agentSource")).unwrap_or_default().to_string(),
+        description,
+        status,
+        task,
+        assignment,
+        session_file: some(text(entry, "sessionFile")).map(str::to_string),
+        parent_call: some(text(entry, "parentToolCallId")).map(str::to_string),
+        detached: false,
+        glance,
+    })
+}
+
+/// Normalizes subagent roster / progress payloads from Cursor Agent, Codex, OpenCode, Pi, and omp into `Vec<plan::Subagent>`.
+pub(super) fn subagents_of(update: &Value) -> Option<Vec<plan::Subagent>> {
+    let raw = update.get("rawOutput")?;
+    if let Some(agents) = plan::agents_of_result(raw) {
+        return Some(agents);
+    }
+    for container in [Some(raw), raw.get("details"), raw.get("metadata")] {
+        let Some(obj) = container else { continue };
+        for key in ["subagents", "agents", "progress"] {
+            if let Some(list) = obj.get(key).and_then(Value::as_array) {
+                let items: Vec<plan::Subagent> = list
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, item)| subagent_from_entry(item, idx))
+                    .collect();
+                if !items.is_empty() {
+                    return Some(items);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// The words with which omp, when nothing is signed in, begins what it says is wrong with a prompt (in `data.details` of an
@@ -682,5 +1466,292 @@ mod tests {
                 Step { what: "Run unit tests".into(), status: StepStatus::Doing },
             ])]
         );
+    }
+
+    #[test]
+    fn cursor_codex_opencode_and_pi_normalize_tool_names_file_ranges_diffs_todos_and_subagents() {
+        // 1. Cursor Agent (`cursor-agent acp`): read_file with 1-indexed line range, edit_file with old_string/new_string, todo_write, and subagent.
+        let mut transcript = Transcript::default();
+        let cursor_read = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "cur-r1",
+            "title": "read_file",
+            "kind": "other",
+            "status": "in_progress",
+            "_meta": {"cursor": {"toolName": "read_file"}},
+            "rawInput": {"target_file": "./src/lib.rs", "start_line_one_indexed": 10, "end_line_one_indexed_inclusive": 25}
+        });
+        let draws = transcript.update(&cursor_read);
+        assert_eq!(
+            draws,
+            vec![Draw::Began {
+                id: "cur-r1".into(),
+                title: "Read src/lib.rs:10-25".into(),
+                kind: "read".into(),
+                parent: None,
+                agent: None,
+                args: None,
+            }]
+        );
+
+        let cursor_edit = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "cur-e1",
+            "title": "edit_file",
+            "kind": "other",
+            "status": "completed",
+            "_meta": {"cursor": {"toolName": "edit_file"}},
+            "rawInput": {"target_file": "src/lib.rs", "old_string": "let a = 1;\nlet b = 2;", "new_string": "let a = 1;\nlet b = 3;"}
+        });
+        let draws = transcript.update(&cursor_edit);
+        assert_eq!(
+            draws,
+            vec![
+                Draw::Began {
+                    id: "cur-e1".into(),
+                    title: "Edit src/lib.rs".into(),
+                    kind: "edit".into(),
+                    parent: None,
+                    agent: None,
+                    args: None,
+                },
+                Draw::Ended {
+                    id: "cur-e1".into(),
+                    title: "Edit src/lib.rs".into(),
+                    ok: true,
+                    details: vec![
+                        Detail::File("src/lib.rs".into()),
+                        Detail::Same("let a = 1;".into()),
+                        Detail::Removed("let b = 2;".into()),
+                        Detail::Added("let b = 3;".into()),
+                    ],
+                },
+            ]
+        );
+
+        let cursor_todo = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "cur-t1",
+            "status": "completed",
+            "_meta": {"cursor": {"toolName": "todo_write"}},
+            "rawInput": {"todos": [
+                {"id": "1", "content": "Inspect dialect", "status": "completed"},
+                {"id": "2", "content": "Normalize diffs", "status": "in_progress"},
+                {"id": "3", "content": "Run tests", "status": "pending"}
+            ]}
+        });
+        let phases = phases_of(&cursor_todo).expect("cursor todos");
+        assert_eq!(phases.len(), 1);
+        assert_eq!(phases[0].tasks.len(), 3);
+        assert_eq!(phases[0].tasks[0].status, plan::TodoStatus::Completed);
+        assert_eq!(phases[0].tasks[1].status, plan::TodoStatus::InProgress);
+        assert_eq!(
+            steps_of(&cursor_todo).unwrap(),
+            vec![
+                Step { what: "Inspect dialect".into(), status: StepStatus::Done },
+                Step { what: "Normalize diffs".into(), status: StepStatus::Doing },
+                Step { what: "Run tests".into(), status: StepStatus::Pending },
+            ]
+        );
+
+        // 2. Codex (`codex-acp`): apply_patch with `*** Begin Patch`, exec_command, update_plan todos, and spawn_agent.
+        let codex_patch = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "cdx-p1",
+            "title": "apply_patch",
+            "kind": "patch",
+            "status": "completed",
+            "_meta": {"codex": {"toolName": "apply_patch"}},
+            "rawInput": {"patch": "*** Begin Patch\n*** Update File: src/main.rs\n@@\n fn main() {\n-    old();\n+    new();\n }\n*** End Patch"}
+        });
+        let draws = transcript.update(&codex_patch);
+        assert_eq!(
+            draws,
+            vec![
+                Draw::Began {
+                    id: "cdx-p1".into(),
+                    title: "Edit src/main.rs".into(),
+                    kind: "edit".into(),
+                    parent: None,
+                    agent: None,
+                    args: None,
+                },
+                Draw::Ended {
+                    id: "cdx-p1".into(),
+                    title: "Edit src/main.rs".into(),
+                    ok: true,
+                    details: vec![
+                        Detail::File("src/main.rs".into()),
+                        Detail::Same("fn main() {".into()),
+                        Detail::Removed("    old();".into()),
+                        Detail::Added("    new();".into()),
+                        Detail::Same("}".into()),
+                    ],
+                },
+            ]
+        );
+
+        let codex_plan = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "cdx-plan",
+            "status": "completed",
+            "_meta": {"codex": {"toolName": "update_plan"}},
+            "rawInput": {"plan": [
+                {"step": "Parse patch header", "status": "completed"},
+                {"step": "Emit canonical diff", "status": "in_progress"}
+            ]}
+        });
+        let phases = phases_of(&codex_plan).expect("codex plan");
+        assert_eq!(phases[0].tasks.len(), 2);
+        assert_eq!(phases[0].tasks[0].content, "Parse patch header");
+        assert_eq!(phases[0].tasks[0].status, plan::TodoStatus::Completed);
+        assert_eq!(phases[0].tasks[1].status, plan::TodoStatus::InProgress);
+
+        // 3. OpenCode (`opencode acp`): read with offset/limit, edit with metadata.filediff, todowrite with metadata.todos, and task subagent.
+        let opencode_read = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "oc-r1",
+            "title": "read",
+            "kind": "other",
+            "status": "in_progress",
+            "_meta": {"opencode": {"tool": "read"}},
+            "rawInput": {"filePath": "file:///work/src/acp.rs", "offset": 5, "limit": 10}
+        });
+        let draws = transcript.update(&opencode_read);
+        assert_eq!(
+            draws,
+            vec![Draw::Began {
+                id: "oc-r1".into(),
+                title: "Read /work/src/acp.rs:5-14".into(),
+                kind: "read".into(),
+                parent: None,
+                agent: None,
+                args: None,
+            }]
+        );
+
+        let opencode_edit = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "oc-e1",
+            "title": "edit",
+            "kind": "other",
+            "status": "completed",
+            "_meta": {"opencode": {"tool": "edit"}},
+            "rawOutput": {
+                "output": "Edited src/acp.rs",
+                "metadata": {
+                    "filediff": {
+                        "file": "src/acp.rs",
+                        "before": "pub mod wire;\npub mod ask;",
+                        "after": "pub mod wire;\npub mod dialect;\npub mod ask;"
+                    }
+                }
+            }
+        });
+        let draws = transcript.update(&opencode_edit);
+        assert_eq!(
+            draws,
+            vec![
+                Draw::Began {
+                    id: "oc-e1".into(),
+                    title: "Edit src/acp.rs".into(),
+                    kind: "edit".into(),
+                    parent: None,
+                    agent: None,
+                    args: None,
+                },
+                Draw::Ended {
+                    id: "oc-e1".into(),
+                    title: "Edit src/acp.rs".into(),
+                    ok: true,
+                    details: vec![
+                        Detail::File("src/acp.rs".into()),
+                        Detail::Same("pub mod wire;".into()),
+                        Detail::Added("pub mod dialect;".into()),
+                        Detail::Same("pub mod ask;".into()),
+                    ],
+                },
+            ]
+        );
+
+        let opencode_todo = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "oc-t1",
+            "status": "completed",
+            "_meta": {"opencode": {"tool": "todowrite"}},
+            "rawOutput": {
+                "metadata": {
+                    "todos": [
+                        {"id": "1", "content": "Wire opencode filediff", "status": "completed"},
+                        {"id": "2", "content": "Wire opencode todos", "status": "cancelled"}
+                    ]
+                }
+            }
+        });
+        let phases = phases_of(&opencode_todo).expect("opencode todos");
+        assert_eq!(phases[0].tasks[0].status, plan::TodoStatus::Completed);
+        assert_eq!(phases[0].tasks[1].status, plan::TodoStatus::Abandoned);
+
+        // 4. Pi (`pi`): edit with unified diff in `rawOutput.details.diff`, todo list in `rawOutput.details.todos`, and subagents in `rawOutput.details.subagents`.
+        let pi_edit = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "pi-e1",
+            "title": "edit",
+            "kind": "other",
+            "status": "completed",
+            "_meta": {"pi": {"tool": "edit"}},
+            "rawInput": {"path": "src/catalogue.rs:40-48"},
+            "rawOutput": {
+                "details": {
+                    "diff": "--- a/src/catalogue.rs\n+++ b/src/catalogue.rs\n@@ -40,2 +40,3 @@\n let a = 1;\n-let b = 2;\n+let b = 3;\n+let c = 4;"
+                }
+            }
+        });
+        let draws = transcript.update(&pi_edit);
+        assert_eq!(
+            draws,
+            vec![
+                Draw::Began {
+                    id: "pi-e1".into(),
+                    title: "Edit src/catalogue.rs:40-48".into(),
+                    kind: "edit".into(),
+                    parent: None,
+                    agent: None,
+                    args: None,
+                },
+                Draw::Ended {
+                    id: "pi-e1".into(),
+                    title: "Edit src/catalogue.rs:40-48".into(),
+                    ok: true,
+                    details: vec![
+                        Detail::File("src/catalogue.rs".into()),
+                        Detail::Same("let a = 1;".into()),
+                        Detail::Removed("let b = 2;".into()),
+                        Detail::Added("let b = 3;".into()),
+                        Detail::Added("let c = 4;".into()),
+                    ],
+                },
+            ]
+        );
+
+        let pi_subagent = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "pi-s1",
+            "status": "in_progress",
+            "_meta": {"pi": {"tool": "subagent"}},
+            "rawOutput": {
+                "details": {
+                    "subagents": [
+                        {"id": "sub-1", "agent": "explore", "description": "Scan dialect", "status": "running", "currentTool": "read", "toolCount": 3, "tokens": 1200, "durationMs": 800}
+                    ]
+                }
+            }
+        });
+        let agents = subagents_of(&pi_subagent).expect("pi subagents");
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].agent, "explore");
+        assert_eq!(agents[0].status, plan::AgentStatus::Running);
+        assert_eq!(agents[0].glance.as_ref().unwrap().tool.as_deref(), Some("read"));
+        assert_eq!(agents[0].glance.as_ref().unwrap().tool_count, 3);
     }
 }

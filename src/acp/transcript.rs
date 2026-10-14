@@ -502,6 +502,7 @@ impl Transcript {
                             })
                             .collect()
                     })
+                    .or_else(|| dialect::steps_of(update))
                     .unwrap_or_default();
                 if steps == self.plan {
                     return Vec::new();
@@ -580,6 +581,12 @@ impl Transcript {
         if let Some(name) = child::name_of(update) {
             tool.name = Some(name);
         }
+        if tool.kind == "other" || text(update, "kind").is_some() {
+            tool.kind = dialect::canonical_kind(Some(&tool.kind), tool.name.as_deref(), &tool.title, tool.input.as_ref());
+        }
+        if new || text(update, "title").is_some() || dialect::file_span_of(tool.input.as_ref(), tool.output.as_ref()).is_some() {
+            tool.title = dialect::normalize_title(&tool.title, &tool.kind, tool.name.as_deref(), tool.input.as_ref(), tool.output.as_ref());
+        }
         if let Some(parent) = child::parent_of(update) {
             tool.parent = Some(parent);
         }
@@ -655,7 +662,7 @@ impl Transcript {
             }
         }
         let call_title = self.tools.get(id).map(|tool| tool.title.clone()).unwrap_or_default();
-        if let Some(phases) = dialect::todo_phases_of(update, &call_title) {
+        if let Some(phases) = dialect::todo_phases_of(update, &call_title).or_else(|| dialect::phases_of(update)) {
             let steps = crate::tsp::phases_to_plan(&phases);
             if steps != self.plan {
                 self.plan = steps.clone();

@@ -8,29 +8,43 @@ use super::*;
 // ACP, and for them the call that began the child is all there is. Each shape is read here by what is in it and not by who sent it.
 
 /// The keys under which an update says which call it is a step of.
-const PARENT_KEYS: [&str; 4] = ["parentToolUseId", "parent_tool_use_id", "parentToolCallId", "parent_tool_call_id"];
+const PARENT_KEYS: [&str; 6] = [
+    "parentToolUseId",
+    "parent_tool_use_id",
+    "parentToolCallId",
+    "parent_tool_call_id",
+    "parentId",
+    "parent_id",
+];
 
 /// The names under which agents call the tool that starts a child, as `_meta` or `name` say it (case does not matter).
-const CHILD_TOOLS: [&str; 3] = ["task", "agent", "subagent"];
+const CHILD_TOOLS: [&str; 6] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "delegate"];
 
 /// What kind of call that starts a child it is, as the window is told: a kind of its own, since none of those of the protocol says it.
 pub(super) const KIND: &str = "subagent";
 
-/// The call that an update says it is a step of: the `parentToolUseId` that Claude Code's adapter puts in `_meta.claudeCode`, in `_meta`
-/// itself, or on the update, in any of the spellings that agents use.
+/// The call that an update says it is a step of: the `parentToolUseId` / `parentToolCallId` that adapters put in `_meta`
+/// (`claudeCode`, `cursor`, `codex`, `opencode`, `pi`), in `_meta` itself, or on the update, in any of the spellings that agents use.
 pub(super) fn parent_of(update: &Value) -> Option<String> {
     let meta = update.get("_meta");
-    [meta.and_then(|meta| meta.get("claudeCode")), meta, Some(update)]
-        .into_iter()
-        .flatten()
-        .find_map(|place| PARENT_KEYS.iter().find_map(|key| text(place, key).filter(|id| !id.is_empty())))
-        .map(str::to_string)
+    [
+        meta.and_then(|meta| meta.get("claudeCode")),
+        meta.and_then(|meta| meta.get("cursor")),
+        meta.and_then(|meta| meta.get("codex")),
+        meta.and_then(|meta| meta.get("opencode")),
+        meta.and_then(|meta| meta.get("pi")),
+        meta,
+        Some(update),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|place| PARENT_KEYS.iter().find_map(|key| text(place, key).filter(|id| !id.is_empty())))
+    .map(str::to_string)
 }
 
-/// The name that the agent calls the tool by: `_meta.claudeCode.toolName` (Claude Code's adapter), or the `name` of the call.
+/// The name that the agent calls the tool by: `_meta` (`claudeCode`, `cursor`, `codex`, `opencode`, `pi`), or the `name` of the call.
 pub(super) fn name_of(update: &Value) -> Option<String> {
-    let meta = update.get("_meta").and_then(|meta| meta.get("claudeCode"));
-    meta.and_then(|meta| text(meta, "toolName")).or_else(|| text(update, "name")).filter(|name| !name.is_empty()).map(str::to_string)
+    dialect::tool_name_of(update)
 }
 
 /// Whether a name is that of a tool that starts a child agent.
