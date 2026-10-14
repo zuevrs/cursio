@@ -55,6 +55,8 @@ const ASK_WITHIN: Duration = Duration::from_secs(8);
 const CONNECT_WITHIN: Duration = Duration::from_secs(2);
 /// How long the proxy is given to end by itself once its input is closed, before it is killed.
 const END_WITHIN: Duration = Duration::from_millis(500);
+/// The most that a line from a proxy speaking lines may grow to before it is cut off.
+const MOST_IN_A_LINE: usize = 16 << 20;
 
 // ---- WebSocket, the client's half --------------------------------------------------------------
 
@@ -65,6 +67,7 @@ mod ws {
 
     /// The most that a frame may say it holds: a thread read in full is large, a lie about the size is not believed.
     const MOST_IN_A_FRAME: u64 = 512 << 20;
+    pub const MOST_IN_A_MESSAGE: usize = 64 << 20;
     const MOST_IN_A_HEAD: usize = 16 << 10;
 
     /// What turns the connection to the control socket into a WebSocket. The key is the one in RFC 6455: the server
@@ -197,6 +200,9 @@ mod ws {
                     0x0..=0x2 => {
                         if opcode != 0 {
                             self.partial.clear();
+                        }
+                        if self.partial.len() + payload.len() > MOST_IN_A_MESSAGE {
+                            return Err("a message from the Codex server is larger than is taken".to_string());
                         }
                         self.partial.extend(payload);
                         if fin {
@@ -332,11 +338,17 @@ fn listen(mut reader: impl Read + Send + 'static, out: Out, tx: Sender<Incoming>
             if out.framing == Framing::Lines {
                 rest.extend_from_slice(&chunk[..n]);
                 while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
+                    if end > MOST_IN_A_LINE {
+                        return ended(Some("a line from the Codex server is longer than is taken".to_string()));
+                    }
                     let line: Vec<u8> = rest.drain(..=end).collect();
                     let line = String::from_utf8_lossy(&line).trim().to_string();
                     if !line.is_empty() && tx.send(Incoming::Message(line)).is_err() {
                         return;
                     }
+                }
+                if rest.len() > MOST_IN_A_LINE {
+                    return ended(Some("a line from the Codex server is longer than is taken".to_string()));
                 }
                 continue;
             }
@@ -999,6 +1011,31 @@ mod tests {
         assert!(huge.push(b"HTTP/1.1 101 x\r\n\r\n\x81\x7f\xff\xff\xff\xff\xff\xff\xff\xff").is_err(), "a frame that cannot be held");
         let mut odd = ws::Decoder::default();
         assert!(odd.push(b"HTTP/1.1 101 x\r\n\r\n\x83\x00").is_err(), "a kind of frame that is not one");
+
+        // Continuation frames without `fin` are bounded by `MOST_IN_A_MESSAGE`.
+        let mut fragments = ws::Decoder::default();
+        fragments.push(b"HTTP/1.1 101 x\r\n\r\n").unwrap();
+        let piece = vec![b'a'; 16 << 20];
+        fragments.push(&from_server(ws::TEXT, false, &piece)).unwrap();
+        for _ in 0..3 {
+            fragments.push(&from_server(0x0, false, &piece)).unwrap();
+        }
+        assert!(fragments.push(&from_server(0x0, false, &[b'a'])).is_err(), "a fragmented message past MOST_IN_A_MESSAGE is refused");
+
+        // A line without a newline in `Framing::Lines` mode is bounded by `MOST_IN_A_LINE`.
+        let (to_proxy_reader, to_proxy) = pipe();
+        let (from_proxy_reader, mut from_proxy) = pipe();
+        let link = connect(from_proxy_reader, to_proxy, Framing::Lines, Proxy(None)).unwrap();
+        let _keep = to_proxy_reader;
+        let chunk = vec![b'x'; 4 << 20];
+        for _ in 0..4 {
+            from_proxy.write_all(&chunk).unwrap();
+        }
+        from_proxy.write_all(b"x").unwrap();
+        match link.incoming.recv_timeout(Duration::from_secs(2)) {
+            Ok(Incoming::Closed(Some(why))) => assert!(why.contains("line"), "{why}"),
+            other => panic!("expected Closed with line limit error, got {other:?}"),
+        }
     }
 
     // ---- the question
