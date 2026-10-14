@@ -6,7 +6,7 @@
 use super::*;
 use crate::gitops::{CheckState, Kind};
 use crate::workspace::peek::Looked;
-use crate::workspace::ship::{self, Group, Light, Problem, Row, Sheet, SheetState, Where};
+use crate::workspace::ship::{self, BranchMenu, BranchState, Go, Group, Light, Problem, Row, Sheet, SheetState, Where};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
 use gpui_kit::component::switch::Switch;
 
@@ -503,7 +503,86 @@ impl Workspace {
             .border_color(theme.card_border)
             .child(self.ship_commit_box(cx))
             .child(self.ship_push_row(cx))
+            .child(self.ship_recent(cx))
             .into_any_element()
+    }
+
+    /// The disclosure at the bottom of the panel: the last few commits of the branch, and Undo on the one at the tip when it is
+    /// not pushed yet (`Ship::undo_offered`).
+    fn ship_recent(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let ship = &self.files.card.ship;
+        let open = ship.recent_open;
+        let toggle = probe::named(
+            div()
+                .id("ship-recent-toggle")
+                .self_start()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .cursor_pointer()
+                .text_size(px(11.5))
+                .text_color(theme.text_dim)
+                .hover(|style| style.text_color(theme.text))
+                .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, controls::ICON_SMALL, theme.text_dim))
+                .child("Recent commits")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ship_toggle_recent(cx))),
+            || "ship-recent-toggle".to_string(),
+        );
+        let mut column = div().flex_none().flex().flex_col().gap(px(3.0)).child(toggle);
+        if open {
+            let mono = SharedString::from(self.config.font.family.clone());
+            match ship.recent.as_ref().map(|recent| &recent.commits) {
+                None => column = column.child(said("Reading\u{2026}", theme)),
+                Some(Err(error)) => column = column.child(said(format!("Git could not list them: {}", ship::explain(error).0), theme)),
+                Some(Ok(commits)) if commits.is_empty() => column = column.child(said("No commit yet.", theme)),
+                Some(Ok(commits)) => {
+                    let undo = ship.undo_offered();
+                    let idle = ship.busy.is_none();
+                    for (ix, commit) in commits.iter().enumerate().take(ship::RECENT) {
+                        let mut line = div()
+                            .id(("ship-recent", ix))
+                            .flex_none()
+                            .h(px(22.0))
+                            .px(px(2.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .tooltip(widgets::tip_with(commit.subject.clone(), format!("{} by {}", commit.short, commit.author), theme))
+                            .child(div().flex_none().font_family(mono.clone()).text_size(px(10.5)).text_color(theme.text_faint).child(SharedString::from(commit.short.clone())))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(11.5))
+                                    .text_color(if ix == 0 { theme.text } else { theme.text_dim })
+                                    .child(SharedString::from(commit.subject.clone())),
+                            );
+                        if ix == 0 && undo {
+                            line = line.child(probe::named(
+                                small_action("ship-undo-commit", assets::UNDO, "Undo", theme)
+                                    .tooltip(widgets::tip(
+                                        "Take this commit back",
+                                        Some("What it changed is staged again, and its message is back in the box"),
+                                        None,
+                                        theme,
+                                    ))
+                                    .when(!idle, |button| button.opacity(controls::DISABLED).cursor_default())
+                                    .when(idle, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_undo(window, cx)))),
+                                || "ship-undo-commit".to_string(),
+                            ));
+                        }
+                        column = column.child(probe::named(line, move || format!("ship-recent-{ix}")));
+                    }
+                }
+            }
+            if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Recent) {
+                column = column.child(self.ship_problem(problem, cx));
+            }
+        }
+        column.into_any_element()
     }
 
     /// The message of a commit, how many files are staged, who it is by, and the buttons that commit.
@@ -691,21 +770,41 @@ impl Workspace {
         let push = ship::push_row(&read.status.branch);
         let busy = ship.busy;
         let idle = busy.is_none();
+        let picking = ship.branch_menu.is_some();
+        // The branch is a button: the picker opens under it.
+        let branch = probe::named(
+            div()
+                .id("ship-branch")
+                .min_w_0()
+                .h(px(22.0))
+                .px(px(4.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .rounded(px(6.0))
+                .when(picking, |pill| pill.bg(theme.pill_active))
+                .when(idle, |pill| pill.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
+                .tooltip(widgets::tip("Switch branch", Some("Or make a new one"), None, theme))
+                .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(SharedString::from(push.branch.clone())),
+                )
+                .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))
+                .when(idle, |pill| pill.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_toggle_branches(window, cx)))),
+            || "ship-branch".to_string(),
+        );
         let head = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(SharedString::from(push.branch.clone())),
-            )
+            .child(branch)
             .children(push.counts.clone().map(|counts| {
                 probe::named(
                     div()
@@ -765,7 +864,8 @@ impl Workspace {
             None => None,
         };
         let buttons = div().flex_none().flex().flex_wrap().items_center().gap(px(6.0)).children(pull).child(go).children(pr);
-        let mut column = div().flex_none().flex().flex_col().gap(px(6.0)).child(head).child(buttons);
+        let picker = ship.branch_menu.as_ref().map(|menu| self.ship_branch_menu(menu, cx));
+        let mut column = div().flex_none().flex().flex_col().gap(px(6.0)).child(head).children(picker).child(buttons);
         if push.first && ship.note.is_none() && ship.problem.is_none() {
             column = column.child(div().text_size(px(11.0)).text_color(theme.text_faint).child("The first push sets what this branch follows."));
         }
@@ -817,6 +917,126 @@ impl Workspace {
             column = column.child(self.ship_problem(problem, cx));
         }
         column.into_any_element()
+    }
+
+    /// The picker under the branch: where to find a branch or to name a new one, the branches that fit (the first is where Enter goes
+    /// when something is typed), and the row that makes a branch of what is typed.
+    fn ship_branch_menu(&self, menu: &BranchMenu, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let typed = menu.query.read(cx).text().to_string();
+        let mut rows = div().flex_none().flex().flex_col().gap(px(1.0));
+        match &menu.state {
+            BranchState::Loading => rows = rows.child(said("Reading the branches\u{2026}", theme)),
+            BranchState::Failed(error) => rows = rows.child(said(format!("Git could not list the branches: {}", ship::explain(error).0), theme)),
+            BranchState::Ready(found) => {
+                let (listed, more) = ship::branch_choices(found, &typed);
+                let typing = !typed.trim().is_empty();
+                for (ix, branch) in listed.iter().enumerate() {
+                    let name = branch.name.clone();
+                    let here = branch.current;
+                    rows = rows.child(probe::named(
+                        div()
+                            .id(("ship-branch-pick", ix))
+                            .flex_none()
+                            .h(px(22.0))
+                            .px(px(6.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .rounded(px(5.0))
+                            .cursor_pointer()
+                            .when(ix == 0 && typing, |row| row.bg(theme.pill_active))
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .child(div().w(px(controls::ICON_SMALL)).flex_none().when(here, |slot| slot.child(glyph(assets::CHECK, controls::ICON_SMALL, theme.accent))))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(12.0))
+                                    .text_color(if here { theme.text } else { theme.text_dim })
+                                    .child(SharedString::from(name.clone())),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.ship_switch(Go::Switch(name.clone()), window, cx);
+                            })),
+                        move || format!("ship-branch-pick-{ix}"),
+                    ));
+                }
+                if listed.is_empty() && !typing {
+                    rows = rows.child(said("This project has no branch yet.", theme));
+                }
+                if more > 0 {
+                    rows = rows.child(said(format!("{more} more: type to narrow them down"), theme));
+                }
+                if let Some(name) = ship::new_branch_of(&typed, found) {
+                    let make = name.clone();
+                    rows = rows.child(probe::named(
+                        div()
+                            .id("ship-branch-new")
+                            .flex_none()
+                            .h(px(22.0))
+                            .px(px(6.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .rounded(px(5.0))
+                            .cursor_pointer()
+                            .when(listed.is_empty(), |row| row.bg(theme.pill_active))
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.accent))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(12.0))
+                                    .text_color(theme.accent)
+                                    .child(SharedString::from(format!("Make branch {name}"))),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.ship_switch(Go::Create(make.clone()), window, cx);
+                            })),
+                        || "ship-branch-new".to_string(),
+                    ));
+                }
+            }
+        }
+        probe::named(
+            div()
+                .id("ship-branch-menu")
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .p(px(6.0))
+                .rounded(px(widgets::RADIUS))
+                .bg(theme.chip)
+                .border_1()
+                .border_color(theme.card_border)
+                // A click in it is not a click beside it (which puts it away), and it does not take the keyboard from the field.
+                .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.ship_branch_key(event, window, cx)))
+                .child(probe::named(
+                    div()
+                        .id("ship-branch-input")
+                        .flex_none()
+                        .px(px(8.0))
+                        .py(px(4.0))
+                        .rounded(px(5.0))
+                        .border_1()
+                        .border_color(theme.card_border)
+                        .child(menu.query.clone()),
+                    || "ship-branch-input".to_string(),
+                ))
+                .child(rows),
+            || "ship-branch-menu".to_string(),
+        )
+        .into_any_element()
     }
 
     // ---- the pull request -----------------------------------------------------------------------
@@ -900,7 +1120,26 @@ impl Workspace {
                     .when(linked, |line| line.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
                     .child(widgets::dot(check_colour(check.state, theme), 7.0))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(SharedString::from(ship::check_name(check))))
-                    .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(ship::check_word(check.state)))
+                    .child(if check.state == CheckState::Failed {
+                        // A failed check has a button in place of its word (the dot says it): what it said goes to an agent.
+                        let reading = ship.sending.as_ref().is_some_and(|(name, _)| *name == ship::check_name(check));
+                        probe::named(
+                            small_action(("ship-check-send", ix), assets::SEND, if reading { "Reading\u{2026}" } else { "Send to agent" }, theme)
+                                .tooltip(widgets::tip("Send the failure to an agent", Some("The end of its log, and the link"), None, theme))
+                                .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                                .when(reading, |button| button.opacity(controls::DISABLED).cursor_default())
+                                .when(!reading, |button| {
+                                    button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.ship_send_check(ix, window, cx);
+                                    }))
+                                }),
+                            move || format!("ship-check-send-{ix}"),
+                        )
+                        .into_any_element()
+                    } else {
+                        div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(ship::check_word(check.state)).into_any_element()
+                    })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if let Some(url) = url.as_deref() {
                             this.ship_open_url(url, cx);
