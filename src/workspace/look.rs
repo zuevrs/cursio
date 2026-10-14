@@ -40,6 +40,25 @@ impl Look {
         self.before = None;
     }
 
+    /// The picker is about to wear a scheme while the window wears `worn`: that one is kept, the first time only, so that moving
+    /// over any number of schemes still has one place to go back to.
+    pub(super) fn try_on(&mut self, worn: &'static str) {
+        self.before.get_or_insert(worn);
+    }
+
+    /// The picker was left without a choice (`worn` is what the window wears now): the scheme it began with, when the window is
+    /// in another one. Nothing when none was tried on, or when the window is back in the first one.
+    pub(super) fn put_back(&mut self, worn: &str) -> Option<&'static Scheme> {
+        let before = self.before.take()?;
+        if worn == before { None } else { schemes::find(before) }
+    }
+
+    /// The scheme that is the window's own, and so what is saved: the one the picker began with while it tries others on, else
+    /// the one worn.
+    pub(super) fn kept(&self, worn: &'static str) -> &'static str {
+        self.before.unwrap_or(worn)
+    }
+
     /// The scheme is kept: the next time its family is asked for, it is the one that comes.
     pub(super) fn remember(&mut self, scheme: &Scheme) {
         self.remembered[Self::slot(scheme.family)] = scheme.id;
@@ -122,17 +141,18 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         let entries = schemes::all().iter().map(Entry::scheme).collect();
-        let (current, theme) = (self.look.before.unwrap_or(self.theme.scheme), self.theme);
+        let (current, theme) = (self.kept_scheme(), self.theme);
         let palette = cx.new(|cx| Palette::themes(entries, current, theme, window, cx));
         self.show_palette(palette, window, cx);
     }
 
-    /// The picker moved onto a scheme: the window shows it. Nothing is saved until it is chosen.
+    /// The picker moved onto a scheme (with the keys, by typing, or by pointing at it): the window shows it. Nothing is saved
+    /// until it is chosen, and the scheme that was in use is kept for Escape.
     pub(super) fn preview_scheme(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scheme) = schemes::find(id) else {
             return;
         };
-        self.look.before.get_or_insert(self.theme.scheme);
+        self.look.try_on(self.theme.scheme);
         if self.theme.scheme != scheme.id {
             self.set_scheme(scheme, window, cx);
         }
@@ -140,19 +160,14 @@ impl Workspace {
 
     /// The picker was left without a choice: the scheme that was in use comes back.
     pub(super) fn end_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(before) = self.look.before.take() else {
-            return;
-        };
-        if self.theme.scheme != before
-            && let Some(scheme) = schemes::find(before)
-        {
+        if let Some(scheme) = self.look.put_back(self.theme.scheme) {
             self.set_scheme(scheme, window, cx);
         }
     }
 
     /// What is saved as the look: the scheme that is in use, and not one the picker is only trying.
     pub(super) fn kept_scheme(&self) -> &'static str {
-        self.look.before.unwrap_or(self.theme.scheme)
+        self.look.kept(self.theme.scheme)
     }
 
     /// The window lets the desktop show through, or stops. The setting is the same wherever it came from.
@@ -198,5 +213,81 @@ impl Workspace {
             },
             self.look.took.as_micros(),
         ) + &how_big
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ids of three schemes of the catalog, whatever it holds: two of one family and a third.
+    fn three() -> [&'static str; 3] {
+        let all = schemes::all();
+        let first = &all[0];
+        let same = all.iter().find(|scheme| scheme.id != first.id && scheme.family == first.family).expect("two schemes of a family");
+        let other = all.iter().find(|scheme| scheme.id != first.id && scheme.id != same.id).expect("a third scheme");
+        [first.id, same.id, other.id]
+    }
+
+    fn look_in(id: &'static str) -> Look {
+        Look::new(schemes::find(id).expect("a scheme of the catalog"), false)
+    }
+
+    #[test]
+    fn escape_puts_back_the_scheme_the_picker_began_with_whatever_it_tried_on_in_between() {
+        let [began, second, third] = three();
+        let mut look = look_in(began);
+        // The picker moves over two schemes: each time the window is told to wear the one under the keys, and the scheme it
+        // wears at that moment is what `preview_scheme` hands to `try_on`.
+        look.try_on(began);
+        look.try_on(second);
+        assert_eq!(look.kept(third), began, "what would be saved is what the window began with, not what is on it");
+        assert_eq!(look.put_back(third).map(|scheme| scheme.id), Some(began));
+        // The picker is over: nothing is left to put back, and what is worn is the scheme of the window again.
+        assert!(look.put_back(began).is_none());
+        assert_eq!(look.kept(began), began);
+    }
+
+    #[test]
+    fn a_scheme_that_is_chosen_stays_and_closing_the_picker_puts_nothing_back() {
+        let [began, chosen, _] = three();
+        let mut look = look_in(began);
+        look.try_on(began);
+        // Enter: `keep_scheme` settles first, then the palette closes and asks to put back.
+        look.settle();
+        assert!(look.put_back(chosen).is_none());
+        assert_eq!(look.kept(chosen), chosen);
+    }
+
+    #[test]
+    fn moving_back_onto_the_scheme_the_picker_began_with_leaves_nothing_to_put_back() {
+        let [began, tried, _] = three();
+        let mut look = look_in(began);
+        look.try_on(began);
+        // On `tried` the window wears it; back on the first row it wears `began` again, and Escape has nothing to change.
+        look.try_on(tried);
+        assert!(look.put_back(began).is_none());
+    }
+
+    #[test]
+    fn a_picker_that_tried_nothing_on_has_nothing_to_put_back() {
+        let [began, ..] = three();
+        let mut look = look_in(began);
+        assert!(look.put_back(began).is_none());
+        assert_eq!(look.kept(began), began);
+    }
+
+    #[test]
+    fn trying_a_scheme_on_does_not_change_where_the_key_for_light_and_dark_goes() {
+        let [began, tried, _] = three();
+        let family = schemes::find(began).unwrap().family;
+        let mut look = look_in(began);
+        look.try_on(began);
+        look.try_on(tried);
+        let _ = look.put_back(tried);
+        assert_eq!(look.scheme_of(family).id, began, "only a scheme that is kept is the one its family goes back to");
+        // Kept, it is: `keep_scheme` remembers it.
+        look.remember(schemes::find(tried).unwrap());
+        assert_eq!(look.scheme_of(family).id, tried);
     }
 }
