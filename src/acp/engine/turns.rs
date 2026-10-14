@@ -210,6 +210,12 @@ impl Engine {
 
     /// Ctrl-C: stop what is being done. A second time, leave.
     pub(super) fn cancel(&mut self, out: &mut Vec<Out>) {
+        self.cancel_turn(true, out);
+    }
+
+    /// Stops the active turn. When `drop_waiting` is true (a normal Stop), drops all queued follow-ups;
+    /// when false (`Send Now` steer), preserves the queue so `next()` immediately begins the front item.
+    pub(super) fn cancel_turn(&mut self, drop_waiting: bool, out: &mut Vec<Out>) {
         // The way to sign in that is asked is no work of the agent's to stop: it is given up.
         if self.asks.front().is_some_and(|pending| matches!(pending.what, What::SignIn { .. })) {
             return self.settle(Picked::Dismissed, out);
@@ -218,12 +224,14 @@ impl Engine {
             return;
         };
         if self.cancelling.is_some() {
-            self.leave(130, out);
+            if drop_waiting {
+                self.leave(130, out);
+            }
             return;
         }
         self.cancelling = Some(self.now);
         // What waited for its turn is not wanted after a Stop: the turn that ends is not followed by the next at once.
-        let dropped = self.drop_queue(out);
+        let dropped = if drop_waiting { self.drop_queue(out) } else { 0 };
         // What was asked of the user is answered: with nothing.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();
@@ -247,6 +255,23 @@ impl Engine {
             let words = if dropped == 1 { "1 message that waited was dropped".to_string() } else { format!("{dropped} messages that waited were dropped") };
             let shown = self.look.dim(&format!("  {words}"));
             self.note(out, &shown);
+        }
+    }
+
+    /// Promotes the queued message at `place` to the front of `self.queue` and cancels the active turn
+    /// without dropping the remaining waiting messages (`Send Now`).
+    pub(super) fn steer(&mut self, place: usize, out: &mut Vec<Out>) {
+        if place >= self.queue.len() {
+            return;
+        }
+        for i in (1..=place).rev() {
+            self.queue.swap(i, i - 1);
+            self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
+        }
+        if matches!(self.phase, Phase::Turn(_)) {
+            self.cancel_turn(false, out);
+        } else if self.phase == Phase::Idle {
+            self.next(out);
         }
     }
 
@@ -441,5 +466,25 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn steer_promotes_queued_message_and_cancels_turn_without_dropping_remaining_queue() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-steer".into());
+        engine.enter(Phase::Turn(1));
+        engine.queue.push_back(Saying { text: "first".into(), files: Vec::new() });
+        engine.queue.push_back(Saying { text: "second".into(), files: Vec::new() });
+        engine.queue.push_back(Saying { text: "third".into(), files: Vec::new() });
+
+        let mut out = Vec::new();
+        engine.steer(1, &mut out);
+        // "second" is promoted to the front of the queue, and "first" and "third" are preserved.
+        let texts: Vec<&str> = engine.queue.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, vec!["second", "first", "third"]);
+        assert!(engine.cancelling.is_some(), "active turn should be cancelling");
+        assert!(!out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Unqueued { .. }))), "must not drop queued items");
     }
 }

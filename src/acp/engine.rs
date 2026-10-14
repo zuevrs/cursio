@@ -1021,9 +1021,13 @@ impl Engine {
                 self.window(out, chat::Event::Truncated { keep });
             }
             chat::Input::QueueMove { from, to } => {
-                if from < self.queue.len() && to < self.queue.len() && from != to {
-                    self.queue.swap(from, to);
-                    self.window(out, chat::Event::QueueMoved { from, to });
+                if from < self.queue.len() && to < self.queue.len() {
+                    if from == to {
+                        self.steer(from, out);
+                    } else {
+                        self.queue.swap(from, to);
+                        self.window(out, chat::Event::QueueMoved { from, to });
+                    }
                 }
             }
         }

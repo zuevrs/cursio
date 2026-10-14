@@ -644,6 +644,20 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
             assert_eq!(log.items[2], Item::User { text: "First queued follow-up".into(), queued: true, files: Vec::new() });
         }
 
+        // Send Now on item 1 ("First queued follow-up") promotes it to index 0 while preserving "Second queued follow-up".
+        view.update(cx, |view, cx| {
+            view.queue_send_now(1, "First queued follow-up".into(), Vec::new(), cx);
+        });
+        {
+            let log = terminal.read(cx).chat().unwrap();
+            assert_eq!(log.items.len(), 3, "both queued items remain in transcript across Send Now");
+            assert_eq!(log.items[1], Item::User { text: "First queued follow-up".into(), queued: true, files: Vec::new() });
+            assert_eq!(log.items[2], Item::User { text: "Second queued follow-up".into(), queued: true, files: Vec::new() });
+        }
+        view.update(cx, |view, cx| {
+            view.queue_move(1, 0, cx);
+        });
+
         // Editing item 0 pulls it out of the queue and into the composer.
         view.update(cx, |view, cx| {
             view.queue_edit(0, "Second queued follow-up".into(), Vec::new(), window, cx);
