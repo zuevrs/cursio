@@ -98,6 +98,13 @@ pub fn open<'a>(rest: &'a str, token: &Token) -> Option<&'a str> {
     token.is(said).then_some(json)
 }
 
+/// Whether the JSON of a frame is `Event::Over`, without parsing every frame that comes by.
+pub fn is_over(json: &str) -> bool {
+    static OVER: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| serde_json::to_string(&Event::Over).expect("Event::Over is JSON"));
+    json.len() == OVER.len() && json == OVER.as_str()
+}
+
 /// The operating system command that carries an `Event`.
 pub const EVENT_CODE: &str = "7700";
 /// The one that carries an `Input`.
@@ -1862,5 +1869,23 @@ mod tests {
         let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();
         assert!(!json.contains('\n') && !json.contains('\x1b') && !json.contains('\x07'), "{json:?}");
         assert_eq!(serde_json::from_str::<Input>(json).unwrap(), input);
+    }
+
+    #[test]
+    fn over_is_recognised_without_parsing_every_frame() {
+        let over = serde_json::to_string(&Event::Over).unwrap();
+        assert_eq!(over, r#"{"t":"over"}"#);
+        assert!(is_over(&over));
+        for other in [
+            "",
+            r#"{"t":"beat"}"#,
+            r#"{"t":"hello","who":"Claude","cwd":"~","ready":true}"#,
+            r#"{"t":"said","text":"{\"t\":\"over\"}","fresh":true}"#,
+            r#"{"t":"over","extra":1}"#,
+            r#" {"t":"over"}"#,
+            r#"{"t":"over"} "#,
+        ] {
+            assert!(!is_over(other), "{other}");
+        }
     }
 }

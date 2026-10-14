@@ -224,6 +224,9 @@ impl Sink {
     fn hear_chat(&self, frame: &str) {
         let mut chatter = lock(&self.chatter);
         if let Some(json) = chatter.key.as_ref().and_then(|key| chat::open(frame, key)) {
+            if chat::is_over(json) {
+                chatter.key = None;
+            }
             self.proxy.send(Incoming::Chat(json.to_string()));
             return;
         }
@@ -1888,6 +1891,32 @@ mod tests {
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
         assert_eq!(passed_on(&mut third_rx), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_pane_forgets_its_key_when_its_conversation_is_over_and_hears_nothing_after() {
+        let server = fake(7);
+        let session = server.session(Duration::from_secs(2));
+        let (pane, mut rx) = looked_at(&session, 1);
+        server.say(&info_with(1, Some(KEY)));
+        until_told(&mut rx);
+        let over = serde_json::to_string(&chat::Event::Over).unwrap();
+        // An Over frame without the pane's key is dropped like any forged frame and forgets nothing.
+        for rest in [over.clone(), format!(";{over}"), format!("1;{over}"), format!("{OTHER_KEY};{over}")] {
+            pane.feed(&printed(&rest));
+        }
+        assert_eq!(passed_on(&mut rx), (vec![], vec![]));
+        assert_eq!(lock(&pane.chatter).dropped, 4);
+        pane.feed(&printed(&format!("{KEY};{HELLO}")));
+        assert_eq!(passed_on(&mut rx), (vec![HELLO.to_string()], vec![]));
+        // Once the program with the key says Over, that event is passed on and the key is forgotten: what is printed in the
+        // pane afterwards, even with the key that the shell still has in its environment, is dropped.
+        pane.feed(&printed(&format!("{KEY};{over}")));
+        assert_eq!(passed_on(&mut rx), (vec![over.clone()], vec![]));
+        pane.feed(&printed(&format!("{KEY};{HELLO}")));
+        pane.feed(&printed(&format!("{KEY};{over}")));
+        assert_eq!(passed_on(&mut rx), (vec![], vec![]));
+        assert_eq!(lock(&pane.chatter).dropped, 6);
     }
 
     #[test]
