@@ -19,6 +19,10 @@ use serde_json::Value;
 
 /// How many branches the pull request sheet offers to go into.
 const MOST_BASES: usize = 6;
+/// How many commits the list under the row of the push shows.
+pub(super) const RECENT: usize = 5;
+/// How many branches the picker lists at once; the rest is reached by typing.
+pub(super) const MOST_CHOICES: usize = 8;
 
 // ---- asking -----------------------------------------------------------------------
 
@@ -53,6 +57,14 @@ pub(super) enum Do {
     Author,
     LastMessage,
     Diff { path: String, staged: bool, base: bool },
+    /// Goes to a branch; with `create`, makes it where HEAD is and goes to it.
+    Switch { branch: String, create: bool },
+    /// The last few commits, for the list under the row of the push.
+    Recent,
+    /// Takes the last commit off the branch, what it changed staged again.
+    Undo,
+    /// The end of what a failed check said, for an agent.
+    CheckLog { name: String, link: Option<String> },
 }
 
 impl Do {
@@ -139,6 +151,26 @@ impl Do {
                 all.push(crate::remote::safe_git_path(path));
                 all
             }
+            Do::Switch { branch, create } => {
+                let mut all = said(&["switch"]);
+                if *create {
+                    all.push("--create".to_string());
+                }
+                // After the two dashes it is a name and nothing else, whatever it begins with.
+                all.push("--".to_string());
+                all.push(branch.clone());
+                all
+            }
+            Do::Recent => vec!["log".to_string(), "-n".to_string(), RECENT.to_string()],
+            Do::Undo => said(&["undo-commit"]),
+            Do::CheckLog { name, link } => {
+                let mut all = said(&["check-log"]);
+                opt(&mut all, "--name", name);
+                if let Some(link) = link {
+                    opt(&mut all, "--link", link);
+                }
+                all
+            }
         }
     }
 
@@ -151,6 +183,9 @@ impl Do {
             Do::Pull => "Pulling\u{2026}",
             Do::PrCreate { .. } => "Making the pull request\u{2026}",
             Do::Discard(_) => "Discarding\u{2026}",
+            Do::Switch { create: true, .. } => "Making the branch\u{2026}",
+            Do::Switch { .. } => "Switching\u{2026}",
+            Do::Undo => "Taking the commit back\u{2026}",
             _ => "Working\u{2026}",
         }
     }
@@ -592,6 +627,8 @@ pub(super) enum Where {
     Commit,
     /// In the row of the push.
     Push,
+    /// Under the list of the last commits.
+    Recent,
 }
 
 /// Something that went wrong: in words, the command that mends it, and what the program said (a hook's words).
@@ -641,6 +678,42 @@ pub(super) enum SheetState {
     Making,
     Made(String),
     Failed(gitops::Error),
+}
+
+/// The picker of branches, open under the branch of the push row: a field to find a branch or name a new one in, and the
+/// branches of the project.
+pub(super) struct BranchMenu {
+    pub root: PathBuf,
+    pub query: Entity<Field>,
+    pub state: BranchState,
+    pub work: Option<Task<()>>,
+    /// The field has had the keyboard since the picker opened: when it is lost after that, the picker is put away. Not before,
+    /// for the keyboard is given to it a moment after the picker is drawn.
+    pub held: bool,
+    _typing: Subscription,
+}
+
+pub(super) enum BranchState {
+    Loading,
+    Ready(Vec<gitops::BranchRef>),
+    Failed(gitops::Error),
+}
+
+/// What a click or Enter in the picker does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Go {
+    /// Goes to a branch that is there.
+    Switch(String),
+    /// Makes a branch of that name and goes to it.
+    Create(String),
+}
+
+/// The last commits of the branch, for the list under the push row, and the commit that HEAD was at when they were read: they
+/// are read again when it is another.
+pub(super) struct Recent {
+    pub root: PathBuf,
+    pub head: Option<gitops::Oid>,
+    pub commits: Result<Vec<gitops::Commit>, gitops::Error>,
 }
 
 /// What the Changes view keeps for a project that is not the one shown: what went wrong in it, what its push said, the message
@@ -702,6 +775,14 @@ pub(super) struct Ship {
     /// The folder git last said no to (not a repository, or a far computer that answered an error), and when: it is not
     /// asked about again at once, for a frame would start a process each time.
     pub failed_at: Option<(PathBuf, Instant)>,
+    /// The picker of branches, while it is open.
+    pub branch_menu: Option<BranchMenu>,
+    /// The list of the last commits under the push row is open, and what it lists.
+    pub recent_open: bool,
+    pub recent: Option<Recent>,
+    pub recent_reading: Option<Task<()>>,
+    /// The check whose log is being read to be sent to an agent (by its name, with its workflow), and the reading.
+    pub sending: Option<(String, Task<()>)>,
 }
 
 impl Ship {
@@ -772,6 +853,31 @@ impl Ship {
         false
     }
 
+    /// The last commit of a project was taken back, and `message` is what it said: the box of that project is given the message
+    /// again where it is empty (what was begun there since is not written over), and its next commit does not amend, for it is
+    /// another commit that would be amended now. True when the box on the screen is that project's and is to be filled.
+    fn undid(&mut self, root: &Path, message: &str, text: &str) -> bool {
+        if self.is_shown(root) {
+            self.amend = false;
+            return text.trim().is_empty() && !message.trim().is_empty();
+        }
+        let kept = self.parked.entry(root.to_path_buf()).or_default();
+        kept.amend = false;
+        if kept.text.trim().is_empty() {
+            kept.text = message.to_string();
+        }
+        false
+    }
+
+    /// Whether the last commit can be taken back from the list under the push row: it is on a branch, it is not pushed (the branch
+    /// is ahead of what it follows, or follows nothing), there is a commit before it, and the list is of the commit that HEAD is
+    /// at now and not of the one before a commit or an undo.
+    pub(super) fn undo_offered(&self) -> bool {
+        let (Some(read), Some(recent)) = (self.read.as_ref(), self.recent.as_ref()) else { return false };
+        let Ok(commits) = &recent.commits else { return false };
+        undo_wanted(&read.status.branch, commits.len()) && recent.root == read.root && recent.head == read.status.branch.oid
+    }
+
     pub(super) fn rows(&self) -> Vec<Row> {
         self.read.as_ref().map(|read| rows(&read.status, &read.settled)).unwrap_or_default()
     }
@@ -802,7 +908,7 @@ impl Ship {
 
     /// Something that can be asked a second time is waiting for the answer.
     pub(super) fn asking(&self) -> bool {
-        self.discarding.asked().is_some() || self.force || self.chip || self.menu
+        self.discarding.asked().is_some() || self.force || self.chip || self.menu || self.branch_menu.is_some()
     }
 
     pub(super) fn pr(&self) -> Option<&gitops::Pr> {
@@ -879,6 +985,26 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| this.ship_read(asked, kept, said, branch_changes, settled, cx));
             }));
         }
+        // The picker belongs to the project it was opened for.
+        if self.files.card.ship.branch_menu.as_ref().is_some_and(|menu| menu.root != root) {
+            self.files.card.ship.branch_menu = None;
+        }
+        // The last commits, only while the list of them is open: asked when there are none of this project, or HEAD is at another
+        // commit than they were read at (a commit, an undo, a pull, a switch).
+        let ship = &self.files.card.ship;
+        if ship.recent_open
+            && ship.recent_reading.is_none()
+            && let Some(read) = ship.read.as_ref().filter(|read| read.root == root)
+            && ship.recent.as_ref().is_none_or(|recent| recent.root != root || recent.head != read.status.branch.oid)
+        {
+            let head = read.status.branch.oid.clone();
+            let (asked, there) = (root.to_path_buf(), place.clone());
+            self.files.card.ship.recent_reading = Some(cx.spawn(async move |this, cx| {
+                let at = asked.clone();
+                let said = cx.background_executor().spawn(async move { ask(&there, &at, &Do::Recent) }).await;
+                let _ = this.update(cx, |this, cx| this.ship_recent_read(asked, head, said, cx));
+            }));
+        }
         // Who the commit is by: asked once for each project.
         if ask_author {
             let asked = root.to_path_buf();
@@ -931,6 +1057,15 @@ impl Workspace {
                 }
             }
         }
+    }
+
+    /// The last commits came back (or git could not say), for the commit that HEAD was at when they were asked.
+    fn ship_recent_read(&mut self, root: PathBuf, head: Option<gitops::Oid>, said: Result<Value, gitops::Error>, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.recent_reading = None;
+        let commits = said.map(|value| field::<Vec<gitops::Commit>>(&value, "commits").unwrap_or_default());
+        ship.recent = Some(Recent { root, head, commits });
+        cx.notify();
     }
 
     /// The files were seen to change: what git says of them is asked again.
@@ -1047,8 +1182,9 @@ impl Workspace {
         let ship = &mut self.files.card.ship;
         // And when it has waited longer than it is kept: the same click asks again.
         ship.discarding.expire(Instant::now());
+        // (Not the picker of branches: its own field has the keyboard, and it is put away below when that is lost.)
         if let Some(focus) = ship.focus.clone()
-            && ship.asking()
+            && (ship.discarding.asked().is_some() || ship.force || ship.menu)
             && !focus.is_focused(window)
             && !ship.chip
         {
@@ -1056,6 +1192,14 @@ impl Workspace {
             ship.force = false;
             ship.menu = false;
             cx.notify();
+        }
+        if let Some(menu) = ship.branch_menu.as_mut() {
+            let held = menu.query.read(cx).focus.is_focused(window);
+            menu.held |= held;
+            if menu.held && !held {
+                ship.branch_menu = None;
+                cx.notify();
+            }
         }
         if let Some(focus) = self.files.card.ship.focus.clone()
             && !self.files.card.ship.asking()
@@ -1082,6 +1226,7 @@ impl Workspace {
         ship.force = false;
         ship.chip = false;
         ship.menu = false;
+        ship.branch_menu = None;
         self.focus_current(window, cx);
         cx.notify();
     }
@@ -1126,7 +1271,8 @@ impl Workspace {
         let ship = &mut self.files.card.ship;
         let at = match &what {
             Do::Commit { .. } => Where::Commit,
-            Do::Push { .. } | Do::Force | Do::Pull => Where::Push,
+            Do::Push { .. } | Do::Force | Do::Pull | Do::Switch { .. } => Where::Push,
+            Do::Undo => Where::Recent,
             _ => Where::List,
         };
         match said {
@@ -1184,6 +1330,23 @@ impl Workspace {
                     }
                     Do::Discard(_) | Do::RevertHunk { .. } => {
                         ship.stale = true;
+                    }
+                    Do::Switch { .. } => {
+                        ship.stale = true;
+                        ship.branch_menu = None;
+                        // What the checks say is of the branch that was left.
+                        ship.prs.watcher.nudge();
+                    }
+                    Do::Undo => {
+                        ship.stale = true;
+                        if let Some(undone) = field::<gitops::Undone>(&value, "undone") {
+                            let text = ship.message.as_ref().map(|field| field.read(cx).value().to_string()).unwrap_or_default();
+                            if ship.undid(&root, &undone.message, &text)
+                                && let Some(field) = ship.message.clone()
+                            {
+                                field.update(cx, |field, cx| field.set_value(undone.message, window, cx));
+                            }
+                        }
                     }
                     _ => {}
                 }
@@ -1559,6 +1722,7 @@ impl Workspace {
         let ship = &mut self.files.card.ship;
         ship.chip = !ship.chip;
         if ship.chip {
+            ship.branch_menu = None;
             self.ship_ask_focus(window, cx);
             // Looked at, so asked again if it has been a while.
             self.files.card.ship.prs.watcher.nudge();
@@ -1567,6 +1731,142 @@ impl Workspace {
             }
         } else {
             self.focus_current(window, cx);
+        }
+        cx.notify();
+    }
+
+    // ---- the branch, the last commits, a failed check --------------------------------------------
+
+    /// The branch in the row of the push is clicked: the picker opens under it with the branches being read, or it is put away.
+    pub(super) fn ship_toggle_branches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.ship.branch_menu.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+            return;
+        }
+        let Ok((place, root)) = self.ship_target() else { return };
+        let theme = self.theme;
+        let query = cx.new(|cx| Field::new("Find a branch, or name a new one", theme, 12.0, window, cx));
+        let typing = cx.subscribe_in(&query, window, |_, _, _: &FieldEvent, _, cx| cx.notify());
+        let keys = query.read(cx).focus.clone();
+        let asked = root.clone();
+        let work = cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::Branches) }).await;
+            let _ = this.update(cx, |this, cx| this.ship_branches_read(asked, said, cx));
+        });
+        let ship = &mut self.files.card.ship;
+        // One question at a time: what else asks for Escape is put away.
+        ship.chip = false;
+        ship.menu = false;
+        ship.force = false;
+        ship.discarding.forget();
+        ship.branch_menu = Some(BranchMenu { root, query, state: BranchState::Loading, work: Some(work), held: false, _typing: typing });
+        window.focus(&keys, cx);
+        cx.notify();
+    }
+
+    fn ship_branches_read(&mut self, root: PathBuf, said: Result<Value, gitops::Error>, cx: &mut Context<Self>) {
+        let Some(menu) = self.files.card.ship.branch_menu.as_mut().filter(|menu| menu.root == root) else { return };
+        menu.work = None;
+        menu.state = match said {
+            Ok(value) => BranchState::Ready(field::<Vec<gitops::BranchRef>>(&value, "branches").unwrap_or_default()),
+            Err(error) => BranchState::Failed(error),
+        };
+        cx.notify();
+    }
+
+    /// A branch is picked in the picker, or the name of one to make: the picker is put away and the branch is gone to. Going to the
+    /// branch that is checked out is only putting the picker away.
+    pub(super) fn ship_switch(&mut self, go: Go, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        if ship.busy.is_some() {
+            return;
+        }
+        let current = ship.read.as_ref().and_then(|read| read.status.branch.name.clone());
+        ship.branch_menu = None;
+        match go {
+            Go::Switch(branch) if current.as_deref() == Some(branch.as_str()) => {
+                self.focus_current(window, cx);
+                cx.notify();
+            }
+            Go::Switch(branch) => self.ship_run(Do::Switch { branch, create: false }, window, cx),
+            Go::Create(branch) => self.ship_run(Do::Switch { branch, create: true }, window, cx),
+        }
+    }
+
+    /// The keys of the picker that its field leaves to it: Enter does what its first row says, Escape puts it away.
+    pub(super) fn ship_branch_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event.keystroke.key.as_str() {
+            "escape" => {
+                cx.stop_propagation();
+                self.files.card.ship.branch_menu = None;
+                self.focus_current(window, cx);
+                cx.notify();
+            }
+            "enter" => {
+                cx.stop_propagation();
+                let go = self.files.card.ship.branch_menu.as_ref().and_then(|menu| match &menu.state {
+                    BranchState::Ready(found) => go_on_enter(menu.query.read(cx).text(), found),
+                    _ => None,
+                });
+                if let Some(go) = go {
+                    self.ship_switch(go, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The disclosure under the push row is opened or closed: the last commits are read while it is open.
+    pub(super) fn ship_toggle_recent(&mut self, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.recent_open = !ship.recent_open;
+        self.card_follow(cx);
+        cx.notify();
+    }
+
+    /// "Undo" on the last commit: it is taken off the branch and what it changed is staged again. The box for the message is given
+    /// what the commit said when it is empty (`ship_did`).
+    pub(super) fn ship_undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.ship.undo_offered() {
+            self.ship_run(Do::Undo, window, cx);
+        }
+    }
+
+    /// "Send to agent" on a failed check: the end of what it said is read out of the way of the window, then put on the line of an
+    /// agent. One at a time.
+    pub(super) fn ship_send_check(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &self.files.card.ship;
+        let Some(check) = ship.pr().and_then(|pr| pr.checks.items.get(ix)).filter(|check| check.state == CheckState::Failed).cloned() else { return };
+        if ship.sending.is_some() {
+            return;
+        }
+        let Ok((place, root)) = self.ship_target() else { return };
+        let what = Do::CheckLog { name: check.name.clone(), link: check.url.clone() };
+        let key = check_name(&check);
+        let work = cx.spawn_in(window, async move |this, cx| {
+            let said = cx.background_executor().spawn(async move { ask(&place, &root, &what) }).await;
+            let log = said.map(|value| field::<String>(&value, "log").unwrap_or_default());
+            let _ = this.update_in(cx, |this, window, cx| this.ship_check_read(check, log, window, cx));
+        });
+        self.files.card.ship.sending = Some((key, work));
+        cx.notify();
+    }
+
+    /// What a failed check said was read, or could not be: either way the agent is told which check it is and where to look, and the
+    /// reason when there is no log. With no agent to take it, it is copied, and the person is told.
+    fn ship_check_read(&mut self, check: Check, log: Result<String, gitops::Error>, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.sending = None;
+        // The popover is put away so that the line of the agent can be seen; the keyboard goes back by `ship_keep`.
+        ship.chip = false;
+        let text = failure_message(&check, &log);
+        if self.who(cx).0 == Who::Nobody {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.emit(WorkspaceEvent::Tell("No agent is open: the failure of the check was copied to the clipboard".to_string()));
+        } else {
+            self.send_to_agent(Send::Ask(text), window, cx);
         }
         cx.notify();
     }
@@ -1603,6 +1903,12 @@ impl Workspace {
             && message.focus_handle(cx).is_focused(window)
         {
             message.update(cx, |message, cx| message.replace(text, window, cx));
+            return true;
+        }
+        if let Some(query) = ship.branch_menu.as_ref().map(|menu| menu.query.clone())
+            && query.read(cx).focus.is_focused(window)
+        {
+            query.update(cx, |query, cx| query.type_text(text, window, cx));
             return true;
         }
         false
@@ -1681,6 +1987,42 @@ impl Workspace {
         if ship.force {
             out.push_str("ship force push: asked\n");
         }
+        if let Some(menu) = &ship.branch_menu {
+            let typed = menu.query.read(cx).text();
+            match &menu.state {
+                BranchState::Loading => out.push_str("ship branches: reading\n"),
+                BranchState::Failed(error) => out.push_str(&format!("ship branches: not read: {}\n", explain(error).0)),
+                BranchState::Ready(found) => {
+                    let (listed, more) = branch_choices(found, typed);
+                    let names: Vec<String> = listed.iter().map(|branch| format!("{}{}", branch.name, if branch.current { "*" } else { "" })).collect();
+                    out.push_str(&format!(
+                        "ship branches: {} listed{}, typed \"{typed}\": {}{}\n",
+                        listed.len(),
+                        if more > 0 { format!(" and {more} more") } else { String::new() },
+                        names.join(", "),
+                        new_branch_of(typed, found).map(|name| format!("; can make {name}")).unwrap_or_default(),
+                    ));
+                }
+            }
+        }
+        if ship.recent_open {
+            match ship.recent.as_ref().map(|recent| &recent.commits) {
+                None => out.push_str("ship recent: reading\n"),
+                Some(Err(error)) => out.push_str(&format!("ship recent: not read: {}\n", explain(error).0)),
+                Some(Ok(commits)) => {
+                    let told: Vec<String> = commits.iter().map(|commit| format!("{} {}", commit.short, commit.subject)).collect();
+                    out.push_str(&format!(
+                        "ship recent: {}: {}, undo {}\n",
+                        commits.len(),
+                        told.join("; "),
+                        if ship.undo_offered() { "offered" } else { "not offered" },
+                    ));
+                }
+            }
+        }
+        if let Some((name, _)) = &ship.sending {
+            out.push_str(&format!("ship check: reading the log of {name}\n"));
+        }
         match (ship.pr(), ship.pr_error()) {
             (Some(pr), _) => out.push_str(&format!("ship pr: {}, chip {}{}\n", pr_said(pr), light_of(pr).word(), if ship.chip { ", open" } else { "" })),
             (None, Some(error)) => out.push_str(&format!("ship pr: not asked: {}\n", explain(error).0)),
@@ -1757,6 +2099,87 @@ pub(super) fn check_name(check: &Check) -> String {
         Some(workflow) if workflow != check.name && !workflow.is_empty() => format!("{workflow} / {}", check.name),
         _ => check.name.clone(),
     }
+}
+
+/// What the picker lists for what is typed: the branches of the project (not those of a remote) that have the words in their
+/// names, the one typed whole first, then those that begin with it, then the others, each in the order git gave (the latest
+/// commit first); at most `MOST_CHOICES`, and how many more there are.
+pub(super) fn branch_choices<'a>(branches: &'a [gitops::BranchRef], query: &str) -> (Vec<&'a gitops::BranchRef>, usize) {
+    let query = query.trim().to_lowercase();
+    let mut found: Vec<(u8, &gitops::BranchRef)> = branches
+        .iter()
+        .filter(|branch| !branch.remote)
+        .filter_map(|branch| {
+            let name = branch.name.to_lowercase();
+            let rank = if name == query {
+                0
+            } else if name.starts_with(&query) {
+                1
+            } else if name.contains(&query) {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, branch))
+        })
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    let more = found.len().saturating_sub(MOST_CHOICES);
+    (found.into_iter().take(MOST_CHOICES).map(|(_, branch)| branch).collect(), more)
+}
+
+/// The name that the picker offers to make a branch of: what is typed, with its spaces made dashes (as GitHub does), when git allows
+/// it as a branch name and no branch of the project has it already.
+pub(super) fn new_branch_of(query: &str, branches: &[gitops::BranchRef]) -> Option<String> {
+    let dashed = query.split_whitespace().collect::<Vec<_>>().join("-");
+    let name = crate::remote::safe_git_branch(&dashed)?;
+    (!branches.iter().any(|branch| !branch.remote && branch.name == name)).then(|| name.to_string())
+}
+
+/// What Enter does in the picker: goes to the first branch that is listed for what is typed (the one typed whole is first), and
+/// when none is, makes one of that name. Nothing when nothing is typed that could be a branch.
+pub(super) fn go_on_enter(query: &str, branches: &[gitops::BranchRef]) -> Option<Go> {
+    match branch_choices(branches, query).0.first() {
+        Some(branch) => Some(Go::Switch(branch.name.clone())),
+        None => new_branch_of(query, branches).map(Go::Create),
+    }
+}
+
+/// Whether the last commit may be taken back: HEAD is on a branch, the commit is not pushed (the branch is ahead of what it follows,
+/// or follows nothing yet), and `listed` commits were read, so that there is one before it.
+pub(super) fn undo_wanted(branch: &gitops::Branch, listed: usize) -> bool {
+    branch.name.is_some() && branch.oid.is_some() && (branch.ahead > 0 || branch.upstream.is_none()) && listed >= 2
+}
+
+/// A fence of backticks that nothing in the block can end: more than the longest run of them in it, and three at least.
+fn fence_of(block: &str) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for ch in block.chars() {
+        run = if ch == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    "`".repeat(longest.max(2) + 1)
+}
+
+/// What goes on the line of an agent for a check that failed: which check, where to read it, and the end of its log in a fence that
+/// nothing in the log can end (a log is somebody else's text, and so are the names). When the log could not be read the reason is
+/// said instead, so that the agent knows what it has.
+pub(super) fn failure_message(check: &Check, log: &Result<String, gitops::Error>) -> String {
+    let mut text = format!("The check \"{}\" failed on the pull request of this branch.\n", crate::diff::plain(&check_name(check), 200));
+    if let Some(url) = check.url.as_deref().filter(|url| url.starts_with("https://") || url.starts_with("http://")) {
+        text.push_str(&format!("Link: {}\n", crate::diff::plain(url, 500)));
+    }
+    match log {
+        Ok(log) if !log.trim().is_empty() => {
+            let log = log.trim_end();
+            let fence = fence_of(log);
+            text.push_str(&format!("\nThe end of what it said:\n{fence}text\n{log}\n{fence}\n"));
+        }
+        Ok(_) => text.push_str("\nIt said nothing that can be read here.\n"),
+        Err(error) => text.push_str(&format!("\nWhat it said could not be read here: {}\n", explain(error).0)),
+    }
+    text
 }
 
 #[cfg(test)]
