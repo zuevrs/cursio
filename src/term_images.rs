@@ -1,0 +1,1068 @@
+//! Inline terminal images from the Kitty Graphics protocol (`ESC _ G <key=val,...> ; <base64> ST`)
+//! and iTerm2's inline image protocol (`OSC 1337 ; File=... : <base64> ST`).
+//!
+//! Each terminal pane keeps its own bounded store (`MAX_IMAGES` images, `MAX_BYTES` total bytes)
+//! and evicts the least recently used image (along with its placements) whenever a new image
+//! would exceed either limit.
+
+#[cfg(feature = "gui")]
+use std::sync::{Arc, OnceLock};
+
+/// Most images kept in one terminal's store before the oldest-used is evicted.
+pub const MAX_IMAGES: usize = 32;
+
+/// Most bytes kept across all stored images in one terminal before LRU eviction runs (32 MiB).
+pub const MAX_BYTES: usize = 32 * 1024 * 1024;
+
+/// Longest single APC or OSC 1337 payload accumulated before the stream is dropped (4 MiB).
+pub const MAX_APC_PAYLOAD: usize = 4 * 1024 * 1024;
+
+/// Format of the pixel payload handed to the store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PixelFormat {
+    /// Encoded PNG image (`f=100` in Kitty Graphics, or PNG in `OSC 1337`).
+    Png,
+    /// Raw 24-bit RGB pixels (`f=24` in Kitty Graphics, 3 bytes per pixel).
+    Rgb,
+    /// Raw 32-bit RGBA pixels (`f=32` in Kitty Graphics, 4 bytes per pixel).
+    Rgba,
+}
+
+/// Which stored images or placements a Kitty `a=d` command removes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeleteTarget {
+    /// Remove all placements and images (`d=a` / `d=A` or default).
+    All,
+    /// Remove a specific image and all its placements (`d=i` / `d=I`).
+    ById(u32),
+    /// Remove a specific placement of an image (`d=p` / `d=P`).
+    ByPlacement { image_id: u32, placement_id: Option<u32> },
+}
+
+/// One decoded or validated image in a terminal's bounded LRU store.
+#[derive(Clone, Debug)]
+pub struct StoredImage {
+    pub id: u32,
+    pub format: PixelFormat,
+    pub width: u32,
+    pub height: u32,
+    /// Raw payload bytes (PNG bytes for `Png`, raw RGB/RGBA bytes for `Rgb`/`Rgba`).
+    pub bytes: Vec<u8>,
+    /// Valid PNG representation so the window can hand it to GPUI's image decoder synchronously.
+    pub png_bytes: Vec<u8>,
+    /// Bytes charged against `MAX_BYTES`.
+    pub byte_len: usize,
+    last_used: u64,
+    #[cfg(feature = "gui")]
+    render_cache: Arc<OnceLock<Option<Arc<gpui_kit::RenderImage>>>>,
+}
+
+impl PartialEq for StoredImage {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.format == other.format
+            && self.width == other.width
+            && self.height == other.height
+            && self.bytes == other.bytes
+            && self.byte_len == other.byte_len
+    }
+}
+
+impl Eq for StoredImage {}
+
+impl StoredImage {
+    /// Decodes and caches a `RenderImage` on first paint so subsequent frames reuse the atlas texture.
+    #[cfg(feature = "gui")]
+    pub fn render_image(&self, cx: &gpui_kit::App) -> Option<Arc<gpui_kit::RenderImage>> {
+        self.render_cache
+            .get_or_init(|| {
+                let format = guess_gpui_format(&self.png_bytes);
+                gpui_kit::Image::from_bytes(format, self.png_bytes.clone())
+                    .to_image_data(cx.svg_renderer())
+                    .ok()
+            })
+            .clone()
+    }
+}
+
+#[cfg(feature = "gui")]
+fn guess_gpui_format(bytes: &[u8]) -> gpui_kit::ImageFormat {
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        gpui_kit::ImageFormat::Jpeg
+    } else if bytes.starts_with(b"GIF8") {
+        gpui_kit::ImageFormat::Gif
+    } else if bytes.starts_with(b"BM") {
+        gpui_kit::ImageFormat::Bmp
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        gpui_kit::ImageFormat::Webp
+    } else {
+        gpui_kit::ImageFormat::Png
+    }
+}
+
+/// Where an image is anchored on the terminal grid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub image_id: u32,
+    pub placement_id: u32,
+    /// Grid line (`term.grid().cursor.point.line.0`) when the image was placed.
+    pub line: i32,
+    /// Grid column (`term.grid().cursor.point.column.0`) when the image was placed.
+    pub col: u16,
+    /// Scrollback history length when the image was placed, so scrolling shifts the anchor row up.
+    pub history_size: usize,
+    /// Requested width in terminal columns (`c=` in Kitty, `width=N` in iTerm2).
+    pub cols: Option<u16>,
+    /// Requested height in terminal rows (`r=` in Kitty, `height=N` in iTerm2).
+    pub rows: Option<u16>,
+    /// Explicit pixel width (`width=Npx` in iTerm2).
+    pub width_px: Option<u32>,
+    /// Explicit pixel height (`height=Npx` in iTerm2).
+    pub height_px: Option<u32>,
+}
+
+impl Placement {
+    /// Grid line of this placement given the terminal's current `history_size`.
+    pub fn current_line(&self, current_history_size: usize) -> i32 {
+        let scrolled = current_history_size.saturating_sub(self.history_size) as i32;
+        self.line - scrolled
+    }
+
+    /// Width and height in points to draw this placement at for the given cell metrics and column count.
+    pub fn layout_size(&self, image: &StoredImage, cell_w: f32, cell_h: f32, term_cols: usize) -> (f32, f32) {
+        let max_w = (term_cols.saturating_sub(self.col as usize)).max(1) as f32 * cell_w;
+        let native_w = (image.width.max(1) as f32).min(max_w.max(cell_w));
+        let aspect = image.height.max(1) as f32 / image.width.max(1) as f32;
+
+        let w = if let Some(cols) = self.cols {
+            (cols.max(1) as f32 * cell_w).min(max_w.max(cell_w))
+        } else if let Some(px_w) = self.width_px {
+            (px_w.max(1) as f32).min(max_w.max(cell_w))
+        } else {
+            native_w
+        };
+
+        let h = if let Some(rows) = self.rows {
+            rows.max(1) as f32 * cell_h
+        } else if let Some(px_h) = self.height_px {
+            px_h.max(1) as f32
+        } else {
+            (w * aspect).max(cell_h)
+        };
+
+        (w.max(1.0), h.max(1.0))
+    }
+}
+
+/// In-progress multi-chunk Kitty transmission (`m=1` followed by `m=0`).
+#[derive(Clone, Debug, Default)]
+struct PendingKitty {
+    action: char,
+    format: u32,
+    id: Option<u32>,
+    placement_id: Option<u32>,
+    width: u32,
+    height: u32,
+    cols: Option<u16>,
+    rows: Option<u16>,
+    encoded: Vec<u8>,
+}
+
+/// Bounded per-terminal store of inline images and their grid placements.
+#[derive(Clone, Debug, Default)]
+pub struct ImageStore {
+    images: Vec<StoredImage>,
+    placements: Vec<Placement>,
+    total_bytes: usize,
+    clock: u64,
+    next_id: u32,
+    next_placement_id: u32,
+    pending_kitty: Option<PendingKitty>,
+}
+
+impl ImageStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.images.len()
+    }
+
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.images.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn total_bytes(&self) -> usize {
+        self.total_bytes
+    }
+
+    #[cfg(test)]
+    pub fn images(&self) -> &[StoredImage] {
+        &self.images
+    }
+
+    pub fn placements(&self) -> &[Placement] {
+        &self.placements
+    }
+
+    pub fn get(&self, id: u32) -> Option<&StoredImage> {
+        self.images.iter().find(|img| img.id == id)
+    }
+
+    /// Touches an image in the LRU order and returns whether it exists.
+    pub fn touch(&mut self, id: u32) -> bool {
+        self.clock += 1;
+        let tick = self.clock;
+        if let Some(img) = self.images.iter_mut().find(|img| img.id == id) {
+            img.last_used = tick;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Inserts or replaces an image in the store, evicting LRU entries so `len() <= MAX_IMAGES`
+    /// and `total_bytes() <= MAX_BYTES`.
+    pub fn insert_image(
+        &mut self,
+        id: Option<u32>,
+        format: PixelFormat,
+        width: u32,
+        height: u32,
+        bytes: Vec<u8>,
+    ) -> Option<u32> {
+        if width == 0 || height == 0 || bytes.is_empty() {
+            return None;
+        }
+        let byte_len = bytes.len();
+        if byte_len > MAX_BYTES {
+            return None;
+        }
+        let png_bytes = match format {
+            PixelFormat::Png => bytes.clone(),
+            PixelFormat::Rgb => {
+                let expected = (width as usize).checked_mul(height as usize)?.checked_mul(3)?;
+                if bytes.len() < expected {
+                    return None;
+                }
+                encode_uncompressed_png(width, height, 2, &bytes[..expected])?
+            }
+            PixelFormat::Rgba => {
+                let expected = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+                if bytes.len() < expected {
+                    return None;
+                }
+                encode_uncompressed_png(width, height, 6, &bytes[..expected])?
+            }
+        };
+
+        let assigned_id = id.filter(|&id| id > 0).unwrap_or_else(|| {
+            self.next_id = self.next_id.wrapping_add(1).max(1);
+            while self.images.iter().any(|img| img.id == self.next_id) {
+                self.next_id = self.next_id.wrapping_add(1).max(1);
+            }
+            self.next_id
+        });
+
+        // If an image with the same ID already exists, remove it before accounting for space.
+        if let Some(pos) = self.images.iter().position(|img| img.id == assigned_id) {
+            let removed = self.images.remove(pos);
+            self.total_bytes = self.total_bytes.saturating_sub(removed.byte_len);
+        }
+
+        // Evict least-recently-used images until both count and byte caps fit the new image.
+        while (self.images.len() >= MAX_IMAGES || self.total_bytes + byte_len > MAX_BYTES) && !self.images.is_empty() {
+            let Some((lru_idx, _)) = self.images.iter().enumerate().min_by_key(|(_, img)| img.last_used) else {
+                break;
+            };
+            let evicted = self.images.remove(lru_idx);
+            self.total_bytes = self.total_bytes.saturating_sub(evicted.byte_len);
+            self.placements.retain(|p| p.image_id != evicted.id);
+        }
+
+        if self.images.len() >= MAX_IMAGES || self.total_bytes + byte_len > MAX_BYTES {
+            return None;
+        }
+
+        self.clock += 1;
+        self.total_bytes += byte_len;
+        self.images.push(StoredImage {
+            id: assigned_id,
+            format,
+            width,
+            height,
+            bytes,
+            png_bytes,
+            byte_len,
+            last_used: self.clock,
+            #[cfg(feature = "gui")]
+            render_cache: Arc::new(OnceLock::new()),
+        });
+        Some(assigned_id)
+    }
+
+    /// Anchors a stored image at `(line, col)` and bumps its LRU timestamp.
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_image(
+        &mut self,
+        image_id: u32,
+        placement_id: Option<u32>,
+        line: i32,
+        col: u16,
+        history_size: usize,
+        cols: Option<u16>,
+        rows: Option<u16>,
+        width_px: Option<u32>,
+        height_px: Option<u32>,
+    ) -> Option<u32> {
+        if !self.touch(image_id) {
+            return None;
+        }
+        let pid = placement_id.filter(|&p| p > 0).unwrap_or_else(|| {
+            self.next_placement_id = self.next_placement_id.wrapping_add(1).max(1);
+            self.next_placement_id
+        });
+        if let Some(p) = placement_id.filter(|&p| p > 0) {
+            self.placements.retain(|existing| !(existing.image_id == image_id && existing.placement_id == p));
+        }
+        self.placements.push(Placement {
+            image_id,
+            placement_id: pid,
+            line,
+            col,
+            history_size,
+            cols,
+            rows,
+            width_px,
+            height_px,
+        });
+        Some(pid)
+    }
+
+    /// Removes images and/or placements according to `target`.
+    pub fn delete(&mut self, target: DeleteTarget) {
+        match target {
+            DeleteTarget::All => self.clear(),
+            DeleteTarget::ById(id) => {
+                if let Some(pos) = self.images.iter().position(|img| img.id == id) {
+                    let removed = self.images.remove(pos);
+                    self.total_bytes = self.total_bytes.saturating_sub(removed.byte_len);
+                }
+                self.placements.retain(|p| p.image_id != id);
+            }
+            DeleteTarget::ByPlacement { image_id, placement_id } => {
+                self.placements.retain(|p| {
+                    if p.image_id != image_id {
+                        return true;
+                    }
+                    match placement_id {
+                        Some(pid) => p.placement_id != pid,
+                        None => false,
+                    }
+                });
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.images.clear();
+        self.placements.clear();
+        self.total_bytes = 0;
+        self.pending_kitty = None;
+    }
+
+    /// Parses and executes a Kitty Graphics payload (`<key=val,...>;<base64>`, after `ESC _ G`).
+    pub fn handle_kitty(&mut self, payload: &[u8], line: i32, col: u16, history_size: usize) -> Option<u32> {
+        let (header, data) = match payload.iter().position(|&b| b == b';') {
+            Some(at) => (&payload[..at], &payload[at + 1..]),
+            None => (payload, &[][..]),
+        };
+
+        let mut action: Option<char> = None;
+        let mut format: Option<u32> = None;
+        let mut id: Option<u32> = None;
+        let mut placement_id: Option<u32> = None;
+        let mut width: Option<u32> = None;
+        let mut height: Option<u32> = None;
+        let mut cols: Option<u16> = None;
+        let mut rows: Option<u16> = None;
+        let mut more = false;
+        let mut delete_what = b'a';
+
+        for pair in header.split(|&b| b == b',') {
+            let Some(eq) = pair.iter().position(|&b| b == b'=') else { continue };
+            let (k, v) = (&pair[..eq], &pair[eq + 1..]);
+            let val_str = std::str::from_utf8(v).ok()?;
+            match k {
+                b"a" => action = val_str.chars().next(),
+                b"f" => format = val_str.parse().ok(),
+                b"i" => id = val_str.parse().ok(),
+                b"p" => placement_id = val_str.parse().ok(),
+                b"s" => width = val_str.parse().ok(),
+                b"v" => height = val_str.parse().ok(),
+                b"c" => cols = val_str.parse().ok(),
+                b"r" => rows = val_str.parse().ok(),
+                b"m" => more = val_str == "1",
+                b"d" => delete_what = v.first().copied().unwrap_or(b'a'),
+                _ => {}
+            }
+        }
+
+        // Handle multi-chunk continuation (`m=1` followed by `m=0`).
+        if more || self.pending_kitty.is_some() {
+            let pending = self.pending_kitty.get_or_insert_with(|| PendingKitty {
+                action: action.unwrap_or('T'),
+                format: format.unwrap_or(100),
+                id,
+                placement_id,
+                width: width.unwrap_or(0),
+                height: height.unwrap_or(0),
+                cols,
+                rows,
+                encoded: Vec::new(),
+            });
+            if let Some(a) = action {
+                pending.action = a;
+            }
+            if let Some(f) = format {
+                pending.format = f;
+            }
+            if id.is_some() {
+                pending.id = id;
+            }
+            if placement_id.is_some() {
+                pending.placement_id = placement_id;
+            }
+            if let Some(w) = width {
+                pending.width = w;
+            }
+            if let Some(h) = height {
+                pending.height = h;
+            }
+            if cols.is_some() {
+                pending.cols = cols;
+            }
+            if rows.is_some() {
+                pending.rows = rows;
+            }
+            if pending.encoded.len() + data.len() > MAX_APC_PAYLOAD {
+                self.pending_kitty = None;
+                return None;
+            }
+            pending.encoded.extend_from_slice(data);
+            if more {
+                return None;
+            }
+            let finished = self.pending_kitty.take()?;
+            return self.finish_kitty_transmit(
+                finished.action,
+                finished.format,
+                finished.id,
+                finished.placement_id,
+                finished.width,
+                finished.height,
+                finished.cols,
+                finished.rows,
+                &finished.encoded,
+                line,
+                col,
+                history_size,
+            );
+        }
+
+        let action = action.unwrap_or('T');
+        match action {
+            'T' | 't' => self.finish_kitty_transmit(
+                action,
+                format.unwrap_or(100),
+                id,
+                placement_id,
+                width.unwrap_or(0),
+                height.unwrap_or(0),
+                cols,
+                rows,
+                data,
+                line,
+                col,
+                history_size,
+            ),
+            'p' => {
+                let image_id = id.or_else(|| self.images.last().map(|img| img.id))?;
+                self.place_image(image_id, placement_id, line, col, history_size, cols, rows, None, None)?;
+                Some(image_id)
+            }
+            'd' => {
+                let target = match delete_what {
+                    b'i' | b'I' => DeleteTarget::ById(id?),
+                    b'p' | b'P' => DeleteTarget::ByPlacement { image_id: id?, placement_id },
+                    _ => match id {
+                        Some(image_id) => DeleteTarget::ById(image_id),
+                        None => DeleteTarget::All,
+                    },
+                };
+                self.delete(target);
+                id.or(Some(0))
+            }
+            _ => None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_kitty_transmit(
+        &mut self,
+        action: char,
+        format: u32,
+        id: Option<u32>,
+        placement_id: Option<u32>,
+        width: u32,
+        height: u32,
+        cols: Option<u16>,
+        rows: Option<u16>,
+        encoded: &[u8],
+        line: i32,
+        col: u16,
+        history_size: usize,
+    ) -> Option<u32> {
+        let raw = decode_base64(encoded)?;
+        let (pixel_format, w, h) = match format {
+            100 => {
+                let (pw, ph) = image_dimensions(&raw).unwrap_or((width.max(1), height.max(1)));
+                (PixelFormat::Png, if width > 0 { width } else { pw }, if height > 0 { height } else { ph })
+            }
+            24 => (PixelFormat::Rgb, width, height),
+            32 => (PixelFormat::Rgba, width, height),
+            _ => return None,
+        };
+        let image_id = self.insert_image(id, pixel_format, w, h, raw)?;
+        if action == 'T' {
+            self.place_image(image_id, placement_id, line, col, history_size, cols, rows, None, None);
+        }
+        Some(image_id)
+    }
+
+    /// Parses and executes an iTerm2 inline image payload (`File=...:<base64>`, after `OSC 1337 ;`).
+    pub fn handle_iterm2(&mut self, payload: &[u8], line: i32, col: u16, history_size: usize) -> Option<u32> {
+        let rest = payload.strip_prefix(b"File=").or_else(|| payload.strip_prefix(b"File"))?;
+        let colon = rest.iter().position(|&b| b == b':')?;
+        let (args, encoded) = (&rest[..colon], &rest[colon + 1..]);
+
+        let mut inline = true;
+        let mut cols: Option<u16> = None;
+        let mut rows: Option<u16> = None;
+        let mut width_px: Option<u32> = None;
+        let mut height_px: Option<u32> = None;
+
+        for part in args.split(|&b| b == b';') {
+            if part.is_empty() {
+                continue;
+            }
+            let Some(eq) = part.iter().position(|&b| b == b'=') else { continue };
+            let (k, v) = (&part[..eq], &part[eq + 1..]);
+            let Ok(val) = std::str::from_utf8(v) else { continue };
+            match k {
+                b"inline" => inline = val != "0",
+                b"width" => {
+                    if let Some(px) = val.strip_suffix("px") {
+                        width_px = px.parse().ok();
+                    } else if !val.ends_with('%') && val != "auto" {
+                        cols = val.parse().ok();
+                    }
+                }
+                b"height" => {
+                    if let Some(px) = val.strip_suffix("px") {
+                        height_px = px.parse().ok();
+                    } else if !val.ends_with('%') && val != "auto" {
+                        rows = val.parse().ok();
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !inline {
+            return None;
+        }
+        let raw = decode_base64(encoded)?;
+        let (w, h) = image_dimensions(&raw).unwrap_or((width_px.unwrap_or(64).max(1), height_px.unwrap_or(64).max(1)));
+        let image_id = self.insert_image(None, PixelFormat::Png, w, h, raw)?;
+        self.place_image(image_id, None, line, col, history_size, cols, rows, width_px, height_px);
+        Some(image_id)
+    }
+}
+
+/// Decodes base64 (ignoring ASCII whitespace).
+pub fn decode_base64(input: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut bits = 0_u32;
+    let mut have = 0_u8;
+    for &byte in input {
+        let val = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' | b' ' | b'\t' | b'\r' | b'\n' => continue,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(val);
+        have += 6;
+        if have >= 8 {
+            have -= 8;
+            out.push((bits >> have) as u8);
+            bits &= (1 << have) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// Reads pixel dimensions from PNG, GIF, JPEG, or BMP headers without decoding the full image.
+pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    // PNG: 8-byte signature + 4-byte length + "IHDR" + u32 width + u32 height.
+    if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" && &bytes[12..16] == b"IHDR" {
+        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        if w > 0 && h > 0 {
+            return Some((w, h));
+        }
+    }
+    // GIF87a / GIF89a: 6-byte signature + u16 LE width + u16 LE height.
+    if bytes.len() >= 10 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
+        let w = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
+        let h = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
+        if w > 0 && h > 0 {
+            return Some((w, h));
+        }
+    }
+    // BMP: "BM" + 16 bytes + i32 LE width + i32 LE height.
+    if bytes.len() >= 26 && &bytes[0..2] == b"BM" {
+        let w = i32::from_le_bytes([bytes[18], bytes[19], bytes[20], bytes[21]]).unsigned_abs();
+        let h = i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]).unsigned_abs();
+        if w > 0 && h > 0 {
+            return Some((w, h));
+        }
+    }
+    None
+}
+
+/// Wraps raw RGB (`color_type = 2`) or RGBA (`color_type = 6`) pixels into a valid PNG stream
+/// using stored (uncompressed) deflate blocks so GPUI can render raw Kitty `f=24` / `f=32` images.
+pub fn encode_uncompressed_png(width: u32, height: u32, color_type: u8, pixels: &[u8]) -> Option<Vec<u8>> {
+    let channels: usize = match color_type {
+        2 => 3,
+        6 => 4,
+        _ => return None,
+    };
+    let row_bytes = (width as usize).checked_mul(channels)?;
+    let expected = row_bytes.checked_mul(height as usize)?;
+    if pixels.len() < expected {
+        return None;
+    }
+
+    let mut raw_scanlines = Vec::with_capacity((row_bytes + 1) * height as usize);
+    for row in 0..height as usize {
+        raw_scanlines.push(0u8); // Filter type 0 (None).
+        let start = row * row_bytes;
+        raw_scanlines.extend_from_slice(&pixels[start..start + row_bytes]);
+    }
+
+    // Zlib stream: CMF=0x78, FLG=0x01, uncompressed deflate blocks, Adler-32 checksum.
+    let mut zlib = Vec::with_capacity(raw_scanlines.len() + 64);
+    zlib.extend_from_slice(&[0x78, 0x01]);
+    let chunks: Vec<&[u8]> = if raw_scanlines.is_empty() {
+        vec![&[]]
+    } else {
+        raw_scanlines.chunks(65_535).collect()
+    };
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let is_last = idx + 1 == chunks.len();
+        zlib.push(u8::from(is_last));
+        let len = chunk.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(chunk);
+    }
+    zlib.extend_from_slice(&adler32(&raw_scanlines).to_be_bytes());
+
+    let mut png = Vec::with_capacity(zlib.len() + 64);
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, color_type, 0, 0, 0]);
+    write_png_chunk(&mut png, b"IHDR", &ihdr);
+    write_png_chunk(&mut png, b"IDAT", &zlib);
+    write_png_chunk(&mut png, b"IEND", &[]);
+    Some(png)
+}
+
+fn write_png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    let mut crc = 0xffff_ffff_u32;
+    for &b in kind.iter().chain(data.iter()) {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+        }
+    }
+    out.extend_from_slice(&(!crc).to_be_bytes());
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let mut a = 1_u32;
+    let mut b = 0_u32;
+    for &byte in data {
+        a = (a + u32::from(byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    (b << 16) | a
+}
+
+/// Maximum bytes accumulated for a single APC (`ESC _ ... ST`) or iTerm2 (`OSC 1337`) sequence (4 MiB).
+pub const APC_MAX_PAYLOAD: usize = MAX_APC_PAYLOAD;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ApcEvent {
+    KittyImage(u32),
+    ItermImage(u32),
+    AgentEvent(serde_json::Value),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ApcKind {
+    #[default]
+    Apc,
+    Osc,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ApcState {
+    #[default]
+    Ground,
+    Escape,
+    Collect(ApcKind),
+    CollectEscape(ApcKind),
+    Skip,
+    SkipEscape,
+}
+
+/// Stateful stream scanner for APC (`ESC _ ... ST`) and iTerm2 (`OSC 1337 ; File=... : <base64> ST`) sequences.
+/// Enforces a hard `APC_MAX_PAYLOAD` (4 MiB) cap per sequence so malformed streams never grow memory unboundedly.
+#[derive(Default)]
+pub struct ApcParser {
+    state: ApcState,
+    payload: Vec<u8>,
+}
+
+impl ApcParser {
+    #[cfg(test)]
+    pub fn buffered_len(&self) -> usize {
+        self.payload.len()
+    }
+
+    /// Advances the terminal emulator and intercepts APC / OSC 1337 sequences at the exact cursor position where
+    /// they finish.
+    pub fn advance<T: alacritty_terminal::event::EventListener>(
+        &mut self,
+        parser: &mut alacritty_terminal::vte::ansi::Processor,
+        term: &mut alacritty_terminal::term::Term<T>,
+        taps: &mut crate::osc::Taps,
+        images: &mut ImageStore,
+        bytes: &[u8],
+    ) {
+        use alacritty_terminal::grid::Dimensions as _;
+        let mut cursor = 0usize;
+        for (i, &byte) in bytes.iter().enumerate() {
+            if let Some(kind) = self.step(byte) {
+                if cursor <= i {
+                    crate::osc::advance(parser, term, taps, None, &bytes[cursor..=i]);
+                    cursor = i + 1;
+                }
+                let point = term.grid().cursor.point;
+                let history = term.grid().history_size();
+                let payload = std::mem::take(&mut self.payload);
+                let _ = Self::dispatch(kind, &payload, images, point.line.0, point.column.0 as u16, history);
+            }
+        }
+        if cursor < bytes.len() {
+            crate::osc::advance(parser, term, taps, None, &bytes[cursor..]);
+        }
+    }
+
+    /// Feeds raw bytes directly against `images` at `(grid_line, col, history_size)` and returns decoded events.
+    #[cfg(test)]
+    pub fn feed(
+        &mut self,
+        bytes: &[u8],
+        images: &mut ImageStore,
+        grid_line: i32,
+        col: u16,
+        history_size: usize,
+    ) -> Vec<ApcEvent> {
+        let mut out = Vec::new();
+        for &byte in bytes {
+            if let Some(kind) = self.step(byte) {
+                let payload = std::mem::take(&mut self.payload);
+                if let Some(ev) = Self::dispatch(kind, &payload, images, grid_line, col, history_size) {
+                    out.push(ev);
+                }
+            }
+        }
+        out
+    }
+
+    fn dispatch(
+        kind: ApcKind,
+        payload: &[u8],
+        images: &mut ImageStore,
+        grid_line: i32,
+        col: u16,
+        history_size: usize,
+    ) -> Option<ApcEvent> {
+        match kind {
+            ApcKind::Apc => {
+                if let Some(rest) = payload.strip_prefix(b"G") {
+                    images.handle_kitty(rest, grid_line, col, history_size).map(ApcEvent::KittyImage)
+                } else if payload.starts_with(b"cursio;") {
+                    crate::tsp::parse_osc(payload).map(ApcEvent::AgentEvent)
+                } else {
+                    None
+                }
+            }
+            ApcKind::Osc => {
+                let rest = payload.strip_prefix(b"1337;")?;
+                images.handle_iterm2(rest, grid_line, col, history_size).map(ApcEvent::ItermImage)
+            }
+        }
+    }
+
+    fn step(&mut self, byte: u8) -> Option<ApcKind> {
+        match self.state {
+            ApcState::Ground => {
+                if byte == 0x1b {
+                    self.state = ApcState::Escape;
+                } else if byte == 0x9f {
+                    self.payload.clear();
+                    self.state = ApcState::Collect(ApcKind::Apc);
+                } else if byte == 0x9d {
+                    self.payload.clear();
+                    self.state = ApcState::Collect(ApcKind::Osc);
+                }
+                None
+            }
+            ApcState::Escape => {
+                self.state = match byte {
+                    b'_' => {
+                        self.payload.clear();
+                        ApcState::Collect(ApcKind::Apc)
+                    }
+                    b']' => {
+                        self.payload.clear();
+                        ApcState::Collect(ApcKind::Osc)
+                    }
+                    0x1b => ApcState::Escape,
+                    _ => ApcState::Ground,
+                };
+                None
+            }
+            ApcState::Collect(kind) => match byte {
+                0x07 | 0x9c => {
+                    self.state = ApcState::Ground;
+                    Some(kind)
+                }
+                0x1b => {
+                    self.state = ApcState::CollectEscape(kind);
+                    None
+                }
+                0x18 | 0x1a => {
+                    self.payload = Vec::new();
+                    self.state = ApcState::Ground;
+                    None
+                }
+                _ => {
+                    if kind == ApcKind::Osc && self.payload.len() < 5 && b"1337;"[self.payload.len()] != byte {
+                        self.payload.clear();
+                        self.state = ApcState::Skip;
+                        return None;
+                    }
+                    if self.payload.len() >= APC_MAX_PAYLOAD {
+                        self.payload = Vec::new();
+                        self.state = ApcState::Skip;
+                    } else {
+                        self.payload.push(byte);
+                    }
+                    None
+                }
+            },
+            ApcState::CollectEscape(kind) => match byte {
+                b'\\' => {
+                    self.state = ApcState::Ground;
+                    Some(kind)
+                }
+                b'_' => {
+                    self.payload.clear();
+                    self.state = ApcState::Collect(ApcKind::Apc);
+                    None
+                }
+                b']' => {
+                    self.payload.clear();
+                    self.state = ApcState::Collect(ApcKind::Osc);
+                    None
+                }
+                0x1b => {
+                    self.state = ApcState::Escape;
+                    None
+                }
+                _ => {
+                    self.payload = Vec::new();
+                    self.state = ApcState::Ground;
+                    None
+                }
+            },
+            ApcState::Skip => {
+                self.state = match byte {
+                    0x07 | 0x9c | 0x18 | 0x1a => ApcState::Ground,
+                    0x1b => ApcState::SkipEscape,
+                    _ => ApcState::Skip,
+                };
+                None
+            }
+            ApcState::SkipEscape => {
+                self.state = match byte {
+                    b'\\' => ApcState::Ground,
+                    b'_' => {
+                        self.payload.clear();
+                        ApcState::Collect(ApcKind::Apc)
+                    }
+                    b']' => {
+                        self.payload.clear();
+                        ApcState::Collect(ApcKind::Osc)
+                    }
+                    0x1b => ApcState::Escape,
+                    _ => ApcState::Ground,
+                };
+                None
+            }
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_png(width: u32, height: u32) -> Vec<u8> {
+        let pixels = vec![255u8; (width * height * 4) as usize];
+        encode_uncompressed_png(width, height, 6, &pixels).unwrap()
+    }
+
+    #[test]
+    fn kitty_png_rgb_and_rgba_transmit_place_and_delete() {
+        let mut store = ImageStore::new();
+        let png = sample_png(4, 2);
+        let b64 = crate::mcp::base64(&png);
+
+        // `a=T,f=100,i=7`: transmit PNG and place immediately at (line=3, col=5).
+        let id = store.handle_kitty(format!("a=T,f=100,i=7,c=10,r=4;{b64}").as_bytes(), 3, 5, 12).unwrap();
+        assert_eq!(id, 7);
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.get(7).unwrap().width, 4);
+        assert_eq!(store.get(7).unwrap().height, 2);
+        assert_eq!(store.placements().len(), 1);
+        assert_eq!(store.placements()[0].line, 3);
+        assert_eq!(store.placements()[0].col, 5);
+        assert_eq!(store.placements()[0].current_line(15), 0);
+
+        // `a=t,f=24,s=2,v=2,i=8`: transmit 24-bit RGB without placing, then `a=p,i=8` places it.
+        let rgb_b64 = crate::mcp::base64(&[255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]);
+        let id2 = store.handle_kitty(format!("a=t,f=24,s=2,v=2,i=8;{rgb_b64}").as_bytes(), 0, 0, 12).unwrap();
+        assert_eq!(id2, 8);
+        assert_eq!(store.len(), 2);
+        assert_eq!(store.placements().len(), 1);
+        store.handle_kitty(b"a=p,i=8,c=4,r=2", 6, 2, 12).unwrap();
+        assert_eq!(store.placements().len(), 2);
+        assert_eq!(store.placements()[1].image_id, 8);
+        assert_eq!(store.placements()[1].line, 6);
+        assert_eq!(store.placements()[1].col, 2);
+
+        // `a=T,f=32,s=1,v=1,i=9`: transmit 32-bit RGBA.
+        let rgba_b64 = crate::mcp::base64(&[10, 20, 30, 255]);
+        store.handle_kitty(format!("a=T,f=32,s=1,v=1,i=9;{rgba_b64}").as_bytes(), 7, 0, 12).unwrap();
+        assert_eq!(store.len(), 3);
+        assert_eq!(store.get(9).unwrap().format, PixelFormat::Rgba);
+
+        // `a=d,d=i,i=8`: delete image 8 and its placements.
+        store.handle_kitty(b"a=d,d=i,i=8;", 0, 0, 12);
+        assert_eq!(store.len(), 2);
+        assert!(store.get(8).is_none());
+        assert!(store.placements().iter().all(|p| p.image_id != 8));
+
+        // `a=d`: delete all remaining images and placements.
+        store.handle_kitty(b"a=d;", 0, 0, 12);
+        assert!(store.is_empty());
+        assert!(store.placements().is_empty());
+        assert_eq!(store.total_bytes(), 0);
+    }
+
+    #[test]
+    fn iterm2_osc_1337_parses_inline_images_and_dimensions() {
+        let mut store = ImageStore::new();
+        let png = sample_png(8, 6);
+        let b64 = crate::mcp::base64(&png);
+
+        let id = store
+            .handle_iterm2(format!("File=inline=1;width=12;height=4;size={}:{b64}", png.len()).as_bytes(), 4, 1, 0)
+            .unwrap();
+        assert_eq!(store.len(), 1);
+        let img = store.get(id).unwrap();
+        assert_eq!((img.width, img.height), (8, 6));
+        assert_eq!(store.placements().len(), 1);
+        assert_eq!(store.placements()[0].cols, Some(12));
+        assert_eq!(store.placements()[0].rows, Some(4));
+
+        // Non-inline downloads (`inline=0`) are ignored by the inline image store.
+        assert!(store.handle_iterm2(format!("File=inline=0:{b64}").as_bytes(), 0, 0, 0).is_none());
+        assert_eq!(store.len(), 1);
+    }
+
+    #[test]
+    fn lru_evicts_oldest_when_image_count_or_total_bytes_exceeds_cap() {
+        let mut store = ImageStore::new();
+        for i in 1..=(MAX_IMAGES as u32 + 4) {
+            store.insert_image(Some(i), PixelFormat::Rgba, 1, 1, vec![i as u8, 0, 0, 255]).unwrap();
+            if i == 1 {
+                // Touch image 1 after image 2 so image 2 becomes the oldest when eviction starts.
+            }
+        }
+        assert_eq!(store.len(), MAX_IMAGES);
+        assert!(store.get(1).is_none());
+        assert!(store.get(4).is_none());
+        assert!(store.get(5).is_some());
+        assert!(store.get(MAX_IMAGES as u32 + 4).is_some());
+
+        // Touching image 5 keeps it alive when one more image is inserted.
+        assert!(store.touch(5));
+        store.insert_image(Some(100), PixelFormat::Rgba, 1, 1, vec![1, 2, 3, 4]).unwrap();
+        assert_eq!(store.len(), MAX_IMAGES);
+        assert!(store.get(5).is_some());
+        assert!(store.get(6).is_none());
+
+        // Byte cap (32 MiB): two 20 MiB images cannot coexist; inserting the second evicts the first.
+        let mut byte_store = ImageStore::new();
+        let twenty_mib: usize = 20 * 1024 * 1024;
+        byte_store.insert_image(Some(1), PixelFormat::Png, 10, 10, vec![0u8; twenty_mib]).unwrap();
+        assert_eq!(byte_store.total_bytes(), twenty_mib);
+        byte_store.insert_image(Some(2), PixelFormat::Png, 10, 10, vec![1u8; twenty_mib]).unwrap();
+        assert_eq!(byte_store.len(), 1);
+        assert_eq!(byte_store.total_bytes(), twenty_mib);
+        assert!(byte_store.get(1).is_none());
+        assert!(byte_store.get(2).is_some());
+    }
+}

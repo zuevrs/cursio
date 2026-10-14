@@ -445,6 +445,9 @@ enum State {
     Command,
     /// An escape inside one: the end of it, or the start of something else.
     CommandEscape,
+    /// Inside an application program command (`ESC _`), kept only while it begins with `cursio;`.
+    Apc,
+    ApcEscape,
     /// Inside one that is too long to be of use.
     Skip,
     SkipEscape,
@@ -513,6 +516,7 @@ impl Scanner {
             (State::Ground, _) => State::Ground,
 
             (State::Escape, b']') => self.begin(),
+            (State::Escape, b'_') => self.begin_apc(),
             (State::Escape, ESC) => State::Escape,
             (State::Escape, _) => State::Ground,
 
@@ -531,8 +535,32 @@ impl Scanner {
 
             (State::CommandEscape, b'\\') => self.finish(found),
             (State::CommandEscape, b']') => self.begin(),
+            (State::CommandEscape, b'_') => self.begin_apc(),
             (State::CommandEscape, ESC) => State::Escape,
             (State::CommandEscape, _) => State::Ground,
+
+            (State::Apc, BEL) => self.finish(found),
+            (State::Apc, ESC) => State::ApcEscape,
+            (State::Apc, CAN | SUB) => State::Ground,
+            (State::Apc, _) => {
+                const PREFIX: &[u8] = b"cursio;";
+                if self.command.len() < PREFIX.len() && byte != PREFIX[self.command.len()] {
+                    self.command.clear();
+                    State::Skip
+                } else if self.command.len() >= self.limit {
+                    self.command.clear();
+                    State::Skip
+                } else {
+                    self.command.push(byte);
+                    State::Apc
+                }
+            }
+
+            (State::ApcEscape, b'\\') => self.finish(found),
+            (State::ApcEscape, b']') => self.begin(),
+            (State::ApcEscape, b'_') => self.begin_apc(),
+            (State::ApcEscape, ESC) => State::Escape,
+            (State::ApcEscape, _) => State::Ground,
 
             (State::Skip, BEL | CAN | SUB) => State::Ground,
             (State::Skip, ESC) => State::SkipEscape,
@@ -540,6 +568,7 @@ impl Scanner {
 
             (State::SkipEscape, b'\\') => State::Ground,
             (State::SkipEscape, b']') => self.begin(),
+            (State::SkipEscape, b'_') => self.begin_apc(),
             (State::SkipEscape, ESC) => State::Escape,
             (State::SkipEscape, _) => State::Ground,
         };
@@ -548,6 +577,11 @@ impl Scanner {
     fn begin(&mut self) -> State {
         self.command.clear();
         State::Command
+    }
+
+    fn begin_apc(&mut self) -> State {
+        self.command.clear();
+        State::Apc
     }
 
     fn finish(&mut self, found: &mut Vec<Heard>) -> State {
@@ -570,6 +604,7 @@ impl Scanner {
                 None => rxvt(rest).map(Heard::Notice),
             },
             "99" => self.kitty(rest).map(Heard::Notice),
+            "cursio" => crate::tsp::parse_osc(command.as_bytes()).map(|_| Heard::Report(rest.trim().to_string())),
             crate::chat::EVENT_CODE => Some(Heard::Chat(rest.to_string())),
             _ => None,
         }

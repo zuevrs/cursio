@@ -79,6 +79,7 @@ mod shellint;
 mod snapshot;
 mod stdio;
 mod suggest;
+mod term_images;
 #[cfg(test)]
 mod testkit;
 mod tmux_cmd;
