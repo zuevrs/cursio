@@ -146,6 +146,7 @@ enum Link {
 
 pub struct Terminal {
     pub term: Arc<FairMutex<Term<Proxy>>>,
+    pub images: Arc<std::sync::Mutex<crate::term_images::ImageStore>>,
     session: Session,
     id: u32,
     sink: Arc<Sink>,
@@ -326,6 +327,7 @@ impl Terminal {
         );
         let term = Arc::new(FairMutex::new(term));
         let sink = Sink::new(term.clone(), proxy);
+        let images = sink.images.clone();
         session.register(id, sink.clone());
 
         let pump = cx.spawn(async move |this, cx| {
@@ -350,6 +352,7 @@ impl Terminal {
 
         Terminal {
             term,
+            images,
             session: session.clone(),
             id,
             sink,
@@ -1520,4 +1523,77 @@ mod tests {
         assert_eq!(term.history_size(), held);
         assert_eq!(oldest(&term), "line 0");
     }
+
+    #[test]
+    fn apc_parser_decodes_kitty_png_rgb_rgba_place_delete_iterm2_and_agent_events() {
+        let mut parser = ApcParser::default();
+        let mut store = crate::term_images::ImageStore::new();
+
+        // 1x1 red PNG via Kitty a=T,f=100,i=7
+        let png = crate::term_images::encode_uncompressed_png(1, 1, 6, &[255, 0, 0, 255]).unwrap();
+        let png_b64 = crate::mcp::base64(&png);
+        let seq = format!("\x1b_Ga=T,f=100,i=7,c=8,r=3;{png_b64}\x1b\\");
+        let events = parser.feed(seq.as_bytes(), &mut store, 2, 4, 10);
+        assert_eq!(events, vec![ApcEvent::KittyImage(7)]);
+        assert_eq!(store.placements().len(), 1);
+        assert_eq!(store.placements()[0].line, 2);
+        assert_eq!(store.placements()[0].col, 4);
+
+        // Place image 7 again via a=p,i=7,p=2
+        let events = parser.feed(b"\x1b_Ga=p,i=7,p=2,c=4,r=2;\x1b\\", &mut store, 6, 1, 10);
+        assert_eq!(events, vec![ApcEvent::KittyImage(7)]);
+        assert_eq!(store.placements().len(), 2);
+
+        // Raw RGB f=24 and RGBA f=32
+        let rgb_b64 = crate::mcp::base64(&[0u8, 255, 0, 0, 0, 255]);
+        let seq_rgb = format!("\x1b_Ga=t,f=24,s=2,v=1,i=8;{rgb_b64}\x1b\\");
+        assert_eq!(parser.feed(seq_rgb.as_bytes(), &mut store, 0, 0, 0), vec![ApcEvent::KittyImage(8)]);
+        let rgba_b64 = crate::mcp::base64(&[255u8, 255, 0, 128]);
+        let seq_rgba = format!("\x1b_Ga=T,f=32,s=1,v=1,i=9;{rgba_b64}\x1b\\");
+        assert_eq!(parser.feed(seq_rgba.as_bytes(), &mut store, 4, 0, 10), vec![ApcEvent::KittyImage(9)]);
+        assert_eq!(store.len(), 3);
+
+        // Delete image 7 via a=d,d=i,i=7
+        assert_eq!(parser.feed(b"\x1b_Ga=d,d=i,i=7;\x1b\\", &mut store, 0, 0, 10), vec![ApcEvent::KittyImage(7)]);
+        assert!(store.get(7).is_none());
+        assert_eq!(store.placements().len(), 1);
+
+        // iTerm2 OSC 1337 inline image
+        let iterm = format!("\x1b]1337;File=inline=1;width=6;height=2:{png_b64}\x07");
+        let events = parser.feed(iterm.as_bytes(), &mut store, 8, 2, 10);
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0], ApcEvent::ItermImage(_)));
+
+        // Custom cursio agent event over APC
+        let events = parser.feed(b"\x1b_cursio;{\"state\":\"thinking\",\"step\":2}\x1b\\", &mut store, 0, 0, 0);
+        assert_eq!(
+            events,
+            vec![ApcEvent::AgentEvent(serde_json::json!({"state": "thinking", "step": 2}))]
+        );
+    }
+
+    #[test]
+    fn apc_parser_caps_single_payload_at_four_mib_without_unbounded_growth() {
+        let mut parser = ApcParser::default();
+        let mut store = crate::term_images::ImageStore::new();
+        parser.feed(b"\x1b_Ga=T,f=100;", &mut store, 0, 0, 0);
+        let chunk = vec![b'A'; 1024 * 1024];
+        for _ in 0..6 {
+            parser.feed(&chunk, &mut store, 0, 0, 0);
+            assert!(parser.buffered_len() <= APC_MAX_PAYLOAD);
+        }
+        let events = parser.feed(b"\x1b\\", &mut store, 0, 0, 0);
+        assert!(events.is_empty());
+        assert_eq!(parser.buffered_len(), 0);
+        assert_eq!(store.len(), 0);
+
+        // Subsequent valid sequence still parses cleanly after an over-limit drop.
+        let events = parser.feed(b"\x1b_cursio;{\"ok\":true}\x1b\\", &mut store, 0, 0, 0);
+        assert_eq!(events, vec![ApcEvent::AgentEvent(serde_json::json!({"ok": true}))]);
+    }
 }
+
+#[cfg(test)]
+pub use crate::term_images::{APC_MAX_PAYLOAD, ApcEvent, ApcParser};
+
+

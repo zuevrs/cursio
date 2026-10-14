@@ -1746,6 +1746,63 @@ impl TerminalView {
         self.select_output_at_pointer(cx);
     }
 
+    /// Renders inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`) anchored to their grid cells.
+    fn images_view(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        probe::forget_named("term-image-");
+        let cell_w = f32::from(self.geometry.cell.width);
+        let cell_h = f32::from(self.geometry.cell.height);
+        if cell_w < 1.0 || cell_h < 1.0 {
+            return Vec::new();
+        }
+        let (offset, rows, cols, history_size, images_arc) = {
+            let terminal = self.terminal.read(cx);
+            let term = terminal.term.lock();
+            (
+                term.grid().display_offset() as i32,
+                term.screen_lines() as i32,
+                term.columns(),
+                term.grid().history_size(),
+                terminal.images.clone(),
+            )
+        };
+        let store = images_arc.lock().unwrap_or_else(|e| e.into_inner());
+        let placements = store.placements().to_vec();
+        if placements.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (idx, p) in placements.iter().enumerate() {
+            let Some(stored) = store.get(p.image_id) else {
+                continue;
+            };
+            let (w, h) = p.layout_size(stored, cell_w, cell_h, cols);
+            let span_rows = (h / cell_h).ceil().max(1.0) as i32;
+            let current_line = p.current_line(history_size);
+            let screen_row = current_line + offset;
+            if screen_row + span_rows < 0 || screen_row >= rows {
+                continue;
+            }
+            let left = p.col as f32 * cell_w;
+            let top = screen_row as f32 * cell_h;
+            let render_img = stored.render_image(cx);
+            let image_id = p.image_id;
+            let elem = div()
+                .id(("term-image", idx))
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(w))
+                .h(px(h))
+                .overflow_hidden()
+                .rounded(px(4.0))
+                .when_some(render_img, |d, ri| {
+                    d.child(gpui_kit::img(gpui_kit::ImageSource::Render(ri)).w(px(w)).h(px(h)))
+                });
+            out.push(probe::named(elem, move || format!("term-image-{image_id}")).into_any_element());
+        }
+        out
+    }
+
     /// What the palette asks of the pane in front for a shell that says where its commands are.
     pub fn block_command(&mut self, command: Command, cx: &mut Context<Self>) {
         match command {
@@ -1766,6 +1823,7 @@ impl TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        let images = self.images_view(cx);
         let blocks = self.blocks_view(cx);
         let tsp_cards = self.tsp_cards_view(cx);
         div()
@@ -1791,6 +1849,8 @@ impl Render for TerminalView {
             .on_scroll_wheel(cx.listener(Self::scroll_wheel))
             .on_drop(cx.listener(Self::drop_paths))
             .child(TerminalElement::new(cx.entity(), self.focus.clone()))
+            // Inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`).
+            .children(images)
             // The strip of ticks at the left edge, and the chips of a block, for a shell that says where its commands are.
             .children(blocks)
             // Collapsible native header strips/cards for active TSP nodes anchored to terminal rows.

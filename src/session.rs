@@ -174,6 +174,10 @@ pub struct Sink {
     scanner: Mutex<Scanner>,
     /// Finds where the prompts end, to mark them (see `osc::advance`).
     taps: Mutex<osc::Taps>,
+    /// Accumulates APC (`ESC _ ... ST`) and iTerm2 (`OSC 1337`) inline image payloads.
+    apc: Mutex<crate::term_images::ApcParser>,
+    /// Bounded per-terminal inline image store.
+    pub images: Arc<Mutex<crate::term_images::ImageStore>>,
     /// What decides whether a conversation that the pane's output says is one (see `chat::Token`).
     chatter: Mutex<Chatter>,
 }
@@ -201,6 +205,8 @@ impl Sink {
             parser: Mutex::new(Processor::new()),
             scanner: Mutex::new(Scanner::with_limit(osc::REPORT_LIMIT)),
             taps: Mutex::new(osc::Taps::default()),
+            apc: Mutex::new(crate::term_images::ApcParser::default()),
+            images: Arc::new(Mutex::new(crate::term_images::ImageStore::new())),
             chatter: Mutex::new(Chatter::default()),
         })
     }
@@ -248,7 +254,13 @@ impl Sink {
         {
             let mut term = self.term.lock();
             // What a program asks is answered by the server, which is always there.
-            osc::advance(&mut parser, &mut term, &mut lock(&self.taps), None, bytes);
+            lock(&self.apc).advance(
+                &mut parser,
+                &mut term,
+                &mut lock(&self.taps),
+                &mut lock(&self.images),
+                bytes,
+            );
         }
         for done in std::mem::take(&mut lock(&self.taps).finished) {
             self.proxy.send(Incoming::CommandDone(done));

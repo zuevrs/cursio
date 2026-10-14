@@ -109,6 +109,17 @@ fn param(segment: &[u8]) -> Option<(String, String)> {
         .then(|| (String::from_utf8_lossy(key).into_owned(), String::from_utf8_lossy(value).into_owned()))
 }
 
+/// Parses a structured agent event from an APC `cursio;<json>` payload (or an OSC
+/// `777;notify;warp://cli-agent;<json>` payload).
+pub fn parse_osc(payload: &[u8]) -> Option<Value> {
+    let text = std::str::from_utf8(payload).ok()?.trim();
+    let json_str = text
+        .strip_prefix("cursio;")
+        .or_else(|| text.strip_prefix("777;notify;warp://cli-agent;"))?;
+    let value: Value = serde_json::from_str(json_str.trim()).ok()?;
+    value.is_object().then_some(value)
+}
+
 /// What a message to the program looks like on the wire.
 fn wire(verb: char, body: &Value) -> Vec<u8> {
     let mut out = format!("\x1b_tsp;{verb};").into_bytes();
