@@ -2670,13 +2670,15 @@ impl Shell {
                 self.reply_far(key, text, window, cx);
             }
             RailEvent::Reply(key, text) => {
+                let Some(workspace) = self.workspace_of(&key.0) else {
+                    self.refresh_rail(window, cx);
+                    return;
+                };
                 if !self.take_reply(key, text, cx) {
                     self.refresh_rail(window, cx);
                     return;
                 }
-                if let Some(workspace) = self.workspace_of(&key.0) {
-                    workspace.update(cx, |workspace, cx| workspace.reply_to(key.1, text, cx));
-                }
+                workspace.update(cx, |workspace, cx| workspace.reply_to(key.1, text, cx));
                 // Said and done with: the user goes back to what they were doing,
                 // or on to the next that asks, from the inbox.
                 self.rail_card = None;

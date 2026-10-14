@@ -1038,8 +1038,15 @@ pub fn patch_for(path: &str, text: &str, head: &str, undo: bool) -> Option<Strin
     // for taking out.
     let at = if undo { new_start } else { old_start };
     let place = starts_new(at, taken, put);
+    let file_header = if at == 0 && taken == 0 {
+        format!("new file mode 100644\n--- /dev/null\n+++ b/{path}")
+    } else if place == 0 && put == 0 {
+        format!("deleted file mode 100644\n--- a/{path}\n+++ /dev/null")
+    } else {
+        format!("--- a/{path}\n+++ b/{path}")
+    };
     Some(format!(
-        "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -{at},{taken} +{place},{put} @@{rest}\n{out}"
+        "diff --git a/{path} b/{path}\n{file_header}\n@@ -{at},{taken} +{place},{put} @@{rest}\n{out}"
     ))
 }
 
@@ -2679,5 +2686,26 @@ mod tests {
         fs::write(admin.join("cursio-task"), r#"{"name":"wt-flag-base","base":"--is-ancestor","created":1,"copied":[]}"#).unwrap();
         let (resolved_base, _) = base_merge_oid(&wt_path).unwrap();
         assert_eq!(resolved_base, "main");
+
+        // Unstaging a newly added staged file (`@@ -1,N +0,0 @@` in reverse -> `+++ /dev/null`) removes it from the index,
+        // and reverting an unstaged file deletion (`@@ -1,N +0,0 @@` in reverse -> `--- /dev/null`) restores it.
+        place.write(&repo, "brand_new.txt", "alpha\nbeta\n");
+        stage(&repo, &["brand_new.txt".to_string()]).unwrap();
+        let staged_new_hunks = hunks(&repo, "brand_new.txt", Scope::Staged).unwrap();
+        assert_eq!(staged_new_hunks.len(), 1);
+        unstage_hunk(&repo, "brand_new.txt", &staged_new_hunks[0].head).unwrap();
+        let after_unstage = status(&repo).unwrap();
+        assert!(
+            after_unstage.files.iter().any(|f| f.path == "brand_new.txt" && f.index.is_none()),
+            "brand_new.txt should be unstaged from index: {:?}",
+            after_unstage.files
+        );
+        fs::remove_file(repo.join("brand_new.txt")).unwrap();
+
+        fs::remove_file(repo.join("branch_only.txt")).unwrap();
+        let deleted_hunks = hunks(&repo, "branch_only.txt", Scope::Unstaged).unwrap();
+        assert_eq!(deleted_hunks.len(), 1);
+        revert_hunk(&repo, "branch_only.txt", &deleted_hunks[0].head).unwrap();
+        assert_eq!(fs::read_to_string(repo.join("branch_only.txt")).unwrap(), "on feature branch\n");
     }
 }

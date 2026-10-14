@@ -401,11 +401,7 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
         }
         let output_range = (first <= last).then_some((first, last));
         let lens = if status != Status::Running {
-            output_range.and_then(|(first_out, last_out)| {
-                let sample_end = Line(last_out.0.min(first_out.0 + 200));
-                let text = term.bounds_to_string(Point::new(first_out, Column(0)), Point::new(sample_end, term.last_column()));
-                detect_lens(&text)
-            })
+            output_range.and_then(|(first_out, last_out)| cached_block_lens(term, mark, first_out, last_out))
         } else {
             None
         };
@@ -465,6 +461,113 @@ pub fn tail_lines(output: &str, max_lines: usize) -> String {
     lines[start..].join("\n")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct LensCacheKey {
+    started: Option<u64>,
+    ended: Option<u64>,
+    exit: Option<i32>,
+    column: u16,
+    span_rows: i32,
+    edge_hash: u64,
+}
+
+#[derive(Default)]
+struct LensCache {
+    entries: std::collections::HashMap<LensCacheKey, Option<OutputLens>>,
+    order: std::collections::VecDeque<LensCacheKey>,
+    hits: usize,
+    misses: usize,
+}
+
+static LENS_CACHE: std::sync::LazyLock<std::sync::Mutex<LensCache>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(LensCache::default()));
+
+fn hash_row_edges<T: EventListener>(term: &Term<T>, first_out: Line, last_out: Line) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let grid = term.grid();
+    let cols = grid.columns();
+    for line in [first_out, last_out] {
+        let row = &grid[line];
+        for col in 0..cols {
+            row[Column(col)].c.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+fn cached_block_lens<T: EventListener>(
+    term: &Term<T>,
+    mark: &Mark,
+    first_out: Line,
+    last_out: Line,
+) -> Option<OutputLens> {
+    let key = LensCacheKey {
+        started: mark.started,
+        ended: mark.ended,
+        exit: mark.exit,
+        column: mark.column,
+        span_rows: last_out.0 - first_out.0,
+        edge_hash: hash_row_edges(term, first_out, last_out),
+    };
+    if let Ok(mut cache) = LENS_CACHE.lock()
+        && let Some(&cached) = cache.entries.get(&key)
+    {
+        cache.hits += 1;
+        return cached;
+    }
+    let sample_end = Line(last_out.0.min(first_out.0 + 200));
+    let text = term.bounds_to_string(Point::new(first_out, Column(0)), Point::new(sample_end, term.last_column()));
+    let detected = detect_lens(&text);
+    if let Ok(mut cache) = LENS_CACHE.lock() {
+        cache.misses += 1;
+        if !cache.entries.contains_key(&key) {
+            while cache.entries.len() >= 256 {
+                if let Some(old) = cache.order.pop_front() {
+                    cache.entries.remove(&old);
+                } else {
+                    break;
+                }
+            }
+            cache.order.push_back(key);
+        }
+        cache.entries.insert(key, detected);
+    }
+    detected
+}
+
+#[cfg(test)]
+fn lens_cache_stats() -> (usize, usize) {
+    LENS_CACHE.lock().map(|c| (c.hits, c.misses)).unwrap_or((0, 0))
+}
+
+fn longest_backtick_run(text: &str) -> usize {
+    let mut best = 0;
+    let mut cur = 0;
+    for b in text.bytes() {
+        if b == b'`' {
+            cur += 1;
+            if cur > best {
+                best = cur;
+            }
+        } else {
+            cur = 0;
+        }
+    }
+    best
+}
+
+fn format_inline_code(text: &str) -> String {
+    let run = longest_backtick_run(text);
+    if run == 0 {
+        format!("`{text}`")
+    } else {
+        let ticks = "`".repeat(run + 1);
+        let pad = if text.starts_with('`') || text.ends_with('`') { " " } else { "" };
+        format!("{ticks}{pad}{text}{pad}{ticks}")
+    }
+}
+
 /// Packages a failed command block's command, exit code, working directory, and last 50 lines of output
 /// into a prompt ready to send to a Chat pane or coding agent.
 pub fn package_error_for_agent(
@@ -476,17 +579,22 @@ pub fn package_error_for_agent(
     let cmd = command.trim();
     let mut out = String::new();
     out.push_str("Fix this failed terminal command:\n");
-    out.push_str(&format!("- Command: `{}`\n", if cmd.is_empty() { "(unknown)" } else { cmd }));
+    let cmd_display = if cmd.is_empty() { "(unknown)" } else { cmd };
+    out.push_str(&format!("- Command: {}\n", format_inline_code(cmd_display)));
     out.push_str(&format!("- Exit code: {exit_code}\n"));
     if let Some(dir) = cwd.map(str::trim).filter(|d| !d.is_empty()) {
-        out.push_str(&format!("- Working directory: `{dir}`\n"));
+        out.push_str(&format!("- Working directory: {}\n", format_inline_code(dir)));
     }
     if let Some(raw) = output {
         let tail = tail_lines(raw.trim_end(), ERROR_TAIL_LINES);
         if !tail.trim().is_empty() {
-            out.push_str("\nOutput (last 50 lines):\n```\n");
+            let fence = "`".repeat(longest_backtick_run(&tail).max(2) + 1);
+            out.push_str("\nOutput (last 50 lines):\n");
+            out.push_str(&fence);
+            out.push('\n');
             out.push_str(&tail);
-            out.push_str("\n```");
+            out.push('\n');
+            out.push_str(&fence);
         }
     }
     out
@@ -777,9 +885,7 @@ pub fn format_transient_prompt(
         .filter(|s| !s.is_empty())
         .or_else(|| prompt_prefix_text.and_then(extract_cwd_from_prompt));
 
-    let branch = prompt_prefix_text
-        .and_then(extract_branch_from_prompt)
-        .or_else(|| cwd.and_then(read_git_head_branch));
+    let branch = prompt_prefix_text.and_then(extract_branch_from_prompt);
 
     let duration_text = duration.filter(|d| !d.is_zero()).map(lasted);
 
@@ -898,40 +1004,6 @@ fn is_plausible_branch_token(s: &str) -> bool {
         && !s.starts_with('/')
         && !s.starts_with('~')
         && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))
-}
-
-fn read_git_head_branch(cwd: &str) -> Option<String> {
-    let mut cur = Some(std::path::Path::new(cwd));
-    while let Some(dir) = cur {
-        let dot_git = dir.join(".git");
-        let head_path = if dot_git.is_dir() {
-            Some(dot_git.join("HEAD"))
-        } else if dot_git.is_file() {
-            std::fs::read_to_string(&dot_git)
-                .ok()
-                .and_then(|t| t.lines().next()?.strip_prefix("gitdir:").map(|s| s.trim().to_string()))
-                .map(|raw| {
-                    let p = std::path::PathBuf::from(raw);
-                    if p.is_absolute() { p.join("HEAD") } else { dir.join(p).join("HEAD") }
-                })
-        } else {
-            None
-        };
-        if let Some(head_file) = head_path
-            && let Ok(head) = std::fs::read_to_string(head_file)
-        {
-            let trimmed = head.trim();
-            if let Some(branch) = trimmed.strip_prefix("ref: refs/heads/") {
-                return Some(branch.to_string());
-            }
-            if trimmed.len() >= 7 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Some(trimmed[..7].to_string());
-            }
-            return None;
-        }
-        cur = dir.parent();
-    }
-    None
 }
 
 #[cfg(test)]
@@ -1606,5 +1678,42 @@ mod tests {
             "~/cursio-transient-proj on \u{e0a0} feat/transient [!]"
         );
         assert_eq!(shell.row(Line(active_start.0 + 2)), "\u{276f}");
+    }
+
+    #[test]
+    fn ticks_memoizes_finished_block_lens_and_package_error_escapes_backtick_fences() {
+        let mut shell = Shell::new(80, 40, 200);
+        shell.taps.now = Some(1_000);
+        shell.feed("\x1b]133;A\x07$ \x1b]133;B\x07cat payload.json\r\n");
+        shell.feed("\x1b]133;C\x07{\"ok\":true,\"items\":[1,2,3]}\r\n");
+        shell.taps.now = Some(1_200);
+        shell.feed("\x1b]133;D;0\x07");
+
+        let (hits_before, misses_before) = lens_cache_stats();
+        let first = ticks(&shell.term, Line(-200), Line(39));
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].lens, Some(OutputLens::Json));
+        let (hits_mid, misses_mid) = lens_cache_stats();
+        assert!(misses_mid > misses_before || hits_mid > hits_before);
+
+        let second = ticks(&shell.term, Line(-200), Line(39));
+        assert_eq!(second[0].lens, Some(OutputLens::Json));
+        let (hits_after, misses_after) = lens_cache_stats();
+        assert!(hits_after > hits_mid, "repeated ticks() must hit memoized lens cache");
+        assert_eq!(misses_after, misses_mid, "repeated ticks() must not re-run detect_lens");
+
+        let fenced = package_error_for_agent(
+            "echo `uname`",
+            1,
+            Some("/tmp/dir`with`tick"),
+            Some("error snippet:\n```rust\npanic!();\n```\ndone"),
+        );
+        assert!(fenced.contains("- Command: `` echo `uname` ``\n"), "{fenced}");
+        assert!(fenced.contains("- Working directory: ``/tmp/dir`with`tick``\n"), "{fenced}");
+        assert!(fenced.contains("\n````\nerror snippet:\n```rust\npanic!();\n```\ndone\n````"), "{fenced}");
+
+        // Transient prompt without prompt branch token does not read `.git/HEAD` from disk.
+        let tp = format_transient_prompt("cargo check", Some(env!("CARGO_MANIFEST_DIR")), Some("~/proj"), None, Some(0));
+        assert_eq!(tp.branch, None);
     }
 }

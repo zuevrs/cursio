@@ -693,14 +693,7 @@ impl Node {
                 }
             }
             Self::ToolRun { id, name, status, elapsed_ms, output, line, end_line, collapsed } => {
-                let preview = output
-                    .lines()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty())
-                    .map(|l| {
-                        let cut: String = l.chars().take(48).collect();
-                        if l.chars().count() > 48 { format!("{cut}\u{2026}") } else { cut }
-                    });
+                let preview = preview_first_line(output);
                 Card {
                     id: id.clone(),
                     kind: "tool",
@@ -723,7 +716,7 @@ impl Node {
                 status: *status,
                 badge: status.badge().to_string(),
                 elapsed: elapsed_ms.map(format_elapsed),
-                detail: (!text.is_empty()).then(|| text.lines().next().unwrap_or_default().to_string()),
+                detail: preview_first_line(text),
                 output: (!text.is_empty()).then(|| text.clone()),
                 can_copy: !text.is_empty(),
                 collapsed: *collapsed,
@@ -760,7 +753,7 @@ impl Node {
                 status: NodeStatus::Done,
                 badge: "compact".to_string(),
                 elapsed: None,
-                detail: (!summary.is_empty()).then(|| summary.clone()),
+                detail: preview_first_line(summary),
                 output: (!summary.is_empty()).then(|| summary.clone()),
                 can_copy: !summary.is_empty(),
                 collapsed: *collapsed,
@@ -768,6 +761,66 @@ impl Node {
                 end_line: *end_line,
             },
         }
+    }
+
+    /// Projects this node into a lightweight header [`Card`] without cloning full `output` buffers.
+    pub fn header_card(&self) -> Card {
+        match self {
+            Self::ToolRun { id, name, status, elapsed_ms, output, line, end_line, collapsed } => Card {
+                id: id.clone(),
+                kind: "tool",
+                title: if name.is_empty() { "tool".to_string() } else { name.clone() },
+                status: *status,
+                badge: status.badge().to_string(),
+                elapsed: elapsed_ms.map(format_elapsed),
+                detail: preview_first_line(output),
+                output: None,
+                can_copy: true,
+                collapsed: *collapsed,
+                line: *line,
+                end_line: *end_line,
+            },
+            Self::Thinking { id, text, status, elapsed_ms, line, end_line, collapsed } => Card {
+                id: id.clone(),
+                kind: "thinking",
+                title: "Thinking".to_string(),
+                status: *status,
+                badge: status.badge().to_string(),
+                elapsed: elapsed_ms.map(format_elapsed),
+                detail: preview_first_line(text),
+                output: None,
+                can_copy: !text.is_empty(),
+                collapsed: *collapsed,
+                line: *line,
+                end_line: *end_line,
+            },
+            Self::Compact { id, summary, line, end_line, collapsed } => Card {
+                id: id.clone(),
+                kind: "compact",
+                title: "Compacted context".to_string(),
+                status: NodeStatus::Done,
+                badge: "compact".to_string(),
+                elapsed: None,
+                detail: preview_first_line(summary),
+                output: None,
+                can_copy: !summary.is_empty(),
+                collapsed: *collapsed,
+                line: *line,
+                end_line: *end_line,
+            },
+            other => other.card(),
+        }
+    }
+}
+
+fn preview_first_line(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let mut chars = line.chars();
+    let cut: String = chars.by_ref().take(48).collect();
+    if chars.next().is_some() {
+        Some(format!("{cut}\u{2026}"))
+    } else {
+        Some(cut)
     }
 }
 
@@ -786,6 +839,7 @@ pub struct Session {
     nodes: Vec<Node>,
     ask: Option<Ask>,
     active: bool,
+    trusted: bool,
     cancel_pending: bool,
     current_task: Option<String>,
     current_activity: Option<String>,
@@ -846,6 +900,36 @@ impl Session {
         self.nodes.iter().any(Node::is_running)
     }
 
+    /// True when a top-level `TaskRun` node is currently running.
+    pub fn has_running_task(&self) -> bool {
+        self.nodes
+            .iter()
+            .any(|n| matches!(n, Node::TaskRun { status, .. } if status.is_running()))
+    }
+
+    /// Marks whether this session belongs to a dedicated TSP agent pane (`true`) or an arbitrary shell pane (`false`).
+    pub fn set_trusted(&mut self, trusted: bool) {
+        self.trusted = trusted;
+    }
+
+    pub fn is_trusted(&self) -> bool {
+        self.trusted
+    }
+
+    /// Clears any pending ask, activity, and running task state when a foreground shell command finishes.
+    pub fn finish_shell_command(&mut self) {
+        self.ask = None;
+        self.current_activity = None;
+        self.cancel_pending = false;
+        for node in &mut self.nodes {
+            if let Node::TaskRun { status, .. } = node
+                && status.is_running()
+            {
+                *status = NodeStatus::Done;
+            }
+        }
+    }
+
     pub fn ask(&self) -> Option<&Ask> {
         self.ask.as_ref()
     }
@@ -868,7 +952,10 @@ impl Session {
 
     /// Resets the session state when a terminal process exits.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            trusted: self.trusted,
+            ..Self::default()
+        };
     }
 
     /// Returns the bytes for the next Stop / cancel action: sends `Command::Cancel` first (`OSC 7770 ; cmd ; {"type":"cancel"} ST`),
@@ -898,6 +985,23 @@ impl Session {
     /// Projects active/recorded nodes into [`Card`] descriptors. Returns an empty Vec without allocating when empty.
     pub fn cards(&self) -> Vec<Card> {
         project_nodes(&self.nodes)
+    }
+
+    /// Projects only the nodes visible inside the `[0, rows)` viewport at `(display_offset, history_size)` into
+    /// lightweight header [`Card`]s without cloning 64 KiB node outputs or off-screen nodes.
+    pub fn visible_cards(&self, display_offset: i32, rows: i32, history_size: usize) -> Vec<(usize, i32, Card)> {
+        if self.nodes.is_empty() || rows <= 0 {
+            return Vec::new();
+        }
+        let history = history_size as i32;
+        let mut out = Vec::new();
+        for (at, node) in self.nodes.iter().enumerate() {
+            let row = node.line() - history + display_offset;
+            if row >= 0 && row < rows {
+                out.push((at, row, node.header_card()));
+            }
+        }
+        out
     }
 
     /// Toggles the collapsed state of node `id`.
@@ -933,10 +1037,13 @@ impl Session {
 
     /// Applies an [`Event`] anchored to terminal grid `line`.
     pub fn apply_at(&mut self, event: Event, line: i32) {
+        if matches!(event, Event::Ask { .. }) && !self.trusted && !self.has_running_task() {
+            return;
+        }
         self.active = true;
-        self.cancel_pending = false;
         match event {
             Event::TaskStart { id, title } => {
+                self.cancel_pending = false;
                 let id = self.alloc_id(id, "task");
                 let title = truncate_utf8(title, MAX_NODE_TEXT);
                 if !title.is_empty() {
@@ -964,6 +1071,7 @@ impl Session {
                 }
             }
             Event::TaskDone { id, status, elapsed_ms, .. } => {
+                self.cancel_pending = false;
                 self.ask = None;
                 self.current_activity = None;
                 self.last_status = Some(status);
@@ -1444,22 +1552,23 @@ mod gui {
             probe::forget_named("tsp-gutter-");
             self.had_tsp_cards = true;
 
-            let (cards, offset, rows) = {
+            let visible = {
                 let terminal = self.terminal.read(cx);
-                let term = terminal.term.lock();
-                let offset = term.grid().display_offset() as i32;
-                let rows = term.screen_lines() as i32;
-                (terminal.tsp().cards(), offset, rows)
+                let (offset, rows, history) = {
+                    let term = terminal.term.lock();
+                    (
+                        term.grid().display_offset() as i32,
+                        term.screen_lines() as i32,
+                        term.grid().history_size(),
+                    )
+                };
+                terminal.tsp().visible_cards(offset, rows, history)
             };
 
             let theme = self.theme;
             let mut laid = Vec::new();
 
-            for (at, card) in cards.into_iter().enumerate() {
-                let row = card.line + offset;
-                if row < 0 || row >= rows {
-                    continue;
-                }
+            for (at, row, card) in visible {
                 let top = row as f32 * cell_h;
                 let status_color = match card.status {
                     NodeStatus::Running => theme.accent,
@@ -1700,7 +1809,81 @@ mod blocks_tests {
         let mut session = Session::new();
         session.apply_at(Event::TaskStart { id: "task-1".into(), title: "Build".into() }, 0);
         assert_eq!(session.next_stop_bytes(), Command::Cancel.encode());
+        // Streaming thinking/tool events while cancel is pending must not reset `cancel_pending`,
+        // so the second Stop still escalates to SIGINT (`\x03`).
+        session.apply_at(
+            Event::Thinking {
+                id: "th-1".into(),
+                text: "still streaming".into(),
+                status: NodeStatus::Running,
+                elapsed_ms: None,
+            },
+            1,
+        );
+        session.apply_at(
+            Event::ToolStart {
+                id: "tl-1".into(),
+                name: "bash".into(),
+                parent_id: None,
+                output: String::new(),
+            },
+            2,
+        );
+        assert!(session.cancel_pending());
         assert_eq!(session.next_stop_bytes(), b"\x03".to_vec());
+
+        // Starting a new task resets `cancel_pending`.
+        let _ = session.next_stop_bytes();
+        assert!(session.cancel_pending());
+        session.apply_at(Event::TaskStart { id: "task-2".into(), title: "Next".into() }, 3);
+        assert!(!session.cancel_pending());
+    }
+
+    #[test]
+    fn untrusted_session_rejects_bare_ask_and_visible_cards_tracks_scroll_without_cloning_outputs() {
+        let mut session = Session::new();
+        let ask_ev = parse_osc(
+            r#"7770;{"type":"ask","id":"spoof-1","kind":"confirm","title":"Spoofed confirm?"}"#,
+        )
+        .expect("ask event");
+        // Untrusted session without a running task ignores bare `ask` events.
+        session.apply_at(ask_ev.clone(), 0);
+        assert!(session.ask().is_none());
+        assert!(!session.is_active());
+
+        // Once a task is running, `ask` is accepted, and `finish_shell_command` clears it.
+        session.apply_at(Event::TaskStart { id: "t-live".into(), title: "Agent turn".into() }, 2);
+        session.apply_at(ask_ev, 3);
+        assert!(session.ask().is_some());
+        session.finish_shell_command();
+        assert!(session.ask().is_none());
+        assert!(!session.has_running_task());
+
+        // `visible_cards` maps scrollback-adjusted lines into `[0, rows)` and omits full output clones.
+        session.apply_at(
+            Event::ToolStart {
+                id: "tool-scroll".into(),
+                name: "rg".into(),
+                parent_id: None,
+                output: "x".repeat(4096),
+            },
+            15,
+        );
+        // At history_size = 10, display_offset = 0, screen rows = 10:
+        // node at line 2 -> row = 2 - 10 + 0 = -8 (scrolled off top, excluded)
+        // node at line 15 -> row = 15 - 10 + 0 = 5 (visible at row 5)
+        let visible = session.visible_cards(0, 10, 10);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].1, 5);
+        assert_eq!(visible[0].2.id, "tool-scroll");
+        assert!(visible[0].2.output.is_none(), "header card must not clone 64 KiB output");
+        assert_eq!(visible[0].2.detail.as_deref().map(|s| s.chars().count()), Some(49));
+
+        // Scrolling back by 10 lines (`display_offset = 10`) brings line 2 into view at row 2.
+        let scrolled_back = session.visible_cards(10, 10, 10);
+        assert_eq!(scrolled_back.len(), 1);
+        assert_eq!(scrolled_back[0].1, 2);
+        assert_eq!(scrolled_back[0].2.id, "t-live");
     }
 
     #[test]

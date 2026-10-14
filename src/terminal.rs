@@ -453,6 +453,10 @@ impl Terminal {
                     cx.emit(TerminalEvent::Asked);
                 }
                 Incoming::TspEvent { line, event } => {
+                    self.tsp_session.set_trusted(self.tsp);
+                    if !self.allows_tsp_event(&event) {
+                        continue;
+                    }
                     let is_ask = matches!(event, crate::tsp::Event::Ask { .. } | crate::tsp::Event::AskClear { .. });
                     self.tsp_session.apply_at(event, line);
                     if is_ask {
@@ -755,6 +759,13 @@ impl Terminal {
                 if self.chat.take().is_some() {
                     cx.emit(TerminalEvent::Chat);
                 }
+                if !self.tsp {
+                    self.tsp_session.finish_shell_command();
+                    if self.ask.as_ref().is_some_and(|a| a.id.is_some()) {
+                        self.ask = None;
+                        cx.emit(TerminalEvent::Asked);
+                    }
+                }
             }
             self.process = Some(process);
             self.cwd = cwd;
@@ -776,6 +787,13 @@ impl Terminal {
     /// The shell said a command is over. A command that ran longer than `COMMAND_TOLD_AFTER` is news when the person
     /// asked for that, once: the shell says each command's end once, and `osc` lets only the first of two through.
     fn command_done(&mut self, done: Finished, cx: &mut Context<Self>) {
+        if !self.tsp {
+            self.tsp_session.finish_shell_command();
+            if self.ask.as_ref().is_some_and(|a| a.id.is_some()) {
+                self.ask = None;
+                cx.emit(TerminalEvent::Asked);
+            }
+        }
         let Some(began) = done.started else {
             return;
         };
@@ -887,6 +905,53 @@ impl Terminal {
         &mut self.tsp_session
     }
 
+    /// True when `process` is a passive log/stream viewer (`cat`, `curl`, `git`, `less`, etc.) whose stdout
+    /// must not spoof `OSC 7770` TSP agent state or asks.
+    pub fn is_passive_viewer_process(process: Option<&str>) -> bool {
+        let Some(raw) = process else { return false };
+        let name = raw
+            .split_whitespace()
+            .next()
+            .unwrap_or(raw)
+            .rsplit('/')
+            .next()
+            .unwrap_or(raw);
+        matches!(
+            name,
+            "cat"
+                | "bat"
+                | "less"
+                | "more"
+                | "head"
+                | "tail"
+                | "curl"
+                | "wget"
+                | "git"
+                | "grep"
+                | "rg"
+                | "sed"
+                | "awk"
+                | "jq"
+                | "strings"
+                | "xxd"
+                | "hexdump"
+        )
+    }
+
+    /// Whether an incoming `OSC 7770` [`crate::tsp::Event`] should be accepted on this pane.
+    pub fn allows_tsp_event(&self, event: &crate::tsp::Event) -> bool {
+        if self.tsp {
+            return true;
+        }
+        if Self::is_passive_viewer_process(self.process.as_deref()) {
+            return false;
+        }
+        if matches!(event, crate::tsp::Event::Ask { .. }) && !self.tsp_session.has_running_task() {
+            return false;
+        }
+        true
+    }
+
     /// Returns the output text for a TSP node by `id`: prefers the structured output carried on the node, and falls back
     /// to the terminal rows between the node's start and end lines.
     pub fn tsp_node_output(&self, id: &str) -> Option<String> {
@@ -894,9 +959,10 @@ impl Terminal {
         if let Some(output) = node.output().filter(|s| !s.is_empty()) {
             return Some(output.to_string());
         }
-        let start = node.line();
-        let end = node.end_line().unwrap_or(start).max(start);
         let term = self.term.lock();
+        let history = term.history_size() as i32;
+        let start = node.line() - history;
+        let end = node.end_line().unwrap_or(node.line()).max(node.line()) - history;
         let cols = term.columns();
         let top = -(term.history_size() as i32);
         let bottom = term.screen_lines() as i32 - 1;
@@ -1632,6 +1698,17 @@ mod tests {
         // Subsequent valid sequence still parses cleanly after an over-limit drop.
         let events = parser.feed(b"\x1b_cursio;{\"ok\":true}\x1b\\", &mut store, 0, 0, 0);
         assert_eq!(events, vec![ApcEvent::AgentEvent(serde_json::json!({"ok": true}))]);
+    }
+
+    #[test]
+    fn passive_viewer_processes_are_blocked_from_spoofing_tsp_events() {
+        assert!(Terminal::is_passive_viewer_process(Some("cat")));
+        assert!(Terminal::is_passive_viewer_process(Some("/usr/bin/curl -s https://example.com")));
+        assert!(Terminal::is_passive_viewer_process(Some("git log -p")));
+        assert!(Terminal::is_passive_viewer_process(Some("less -R build.log")));
+        assert!(!Terminal::is_passive_viewer_process(Some("omp")));
+        assert!(!Terminal::is_passive_viewer_process(Some("python3 fake_omp_7770.py")));
+        assert!(!Terminal::is_passive_viewer_process(None));
     }
 }
 

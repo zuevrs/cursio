@@ -77,7 +77,9 @@ impl Workspace {
                     .chat()
                     .and_then(|chat| {
                         chat.items.iter().rev().find_map(|item| match item {
-                            crate::chat::Item::Said(text) if !text.trim().is_empty() => Some(text.clone()),
+                            crate::chat::Item::Said(text) if !text.trim().is_empty() => {
+                                Some(rail::last_reply_snippet(text).join("\n"))
+                            }
                             _ => None,
                         })
                     })
@@ -115,6 +117,13 @@ impl Workspace {
                 });
             }
         }
+        let live: std::collections::HashSet<u32> = self
+            .panes
+            .iter()
+            .filter(|(_, p)| p.terminal.read(cx).exited.is_none())
+            .map(|(&id, _)| id)
+            .collect();
+        rail::retain_machine_slots(self.machine.as_deref(), &live);
         agents
     }
 

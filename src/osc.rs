@@ -434,7 +434,8 @@ pub fn advance<L: EventListener>(
             }
             Tap::Cwd(path) => taps.cwd = Some(path),
             Tap::Tsp(event) => {
-                let line = term.grid().cursor.point.line.0;
+                let history = alacritty_terminal::grid::Dimensions::history_size(term.grid()) as i32;
+                let line = history + term.grid().cursor.point.line.0;
                 taps.tsp_events.push((line, event));
             }
             Tap::Completions { line, candidates } => {
@@ -1304,5 +1305,30 @@ mod tests {
         assert_eq!(cached[0].word, "src/");
         assert!(cached[0].dir);
         crate::complete::clear_in_band_cache();
+    }
+
+    #[test]
+    fn tsp_event_line_tracks_scrollback_history_size() {
+        let events = Recorder::default();
+        let mut term = Term::new(emulator(100, Osc52::OnlyCopy), &Size, events);
+        let (mut parser, mut taps_state) = (Processor::<StdSyncHandler>::new(), Taps::default());
+
+        // Scroll the 24-row terminal so `history_size() > 0`.
+        for i in 0..30 {
+            advance(&mut parser, &mut term, &mut taps_state, None, format!("row {i}\r\n").as_bytes());
+        }
+        let history = term.history_size() as i32;
+        assert!(history > 0);
+        let cursor_row = term.grid().cursor.point.line.0;
+
+        advance(
+            &mut parser,
+            &mut term,
+            &mut taps_state,
+            None,
+            b"\x1b]7770;{\"type\":\"task_start\",\"id\":\"t-scroll\",\"title\":\"Scrolled\"}\x07",
+        );
+        assert_eq!(taps_state.tsp_events.len(), 1);
+        assert_eq!(taps_state.tsp_events[0].0, history + cursor_row);
     }
 }

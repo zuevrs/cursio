@@ -365,6 +365,9 @@ impl ImageStore {
                     self.total_bytes = self.total_bytes.saturating_sub(removed.byte_len);
                 }
                 self.placements.retain(|p| p.image_id != id);
+                if self.pending_kitty.as_ref().and_then(|p| p.id) == Some(id) {
+                    self.pending_kitty = None;
+                }
             }
             DeleteTarget::ByPlacement { image_id, placement_id } => {
                 self.placements.retain(|p| {
@@ -429,13 +432,20 @@ impl ImageStore {
             }
         }
 
-        // If a non-transmit command (`a=p` or `a=d`) arrives while a multi-chunk transmit was open, abort the chunked state.
-        if matches!(action, Some('p' | 'd')) {
+        // If a new transmit starts with a different id or fresh image headers while a previous multi-chunk
+        // transmit was left unfinished, discard the stale partial buffer first.
+        if matches!(action, None | Some('T' | 't'))
+            && self.pending_kitty.as_ref().is_some_and(|prev| {
+                (id.is_some() && prev.id.is_some() && id != prev.id)
+                    || (id.is_some() && prev.id.is_none() && (format.is_some() || width.is_some() || height.is_some()))
+                    || (!more && (format.is_some() || width.is_some() || height.is_some()) && id != prev.id)
+            })
+        {
             self.pending_kitty = None;
         }
 
-        // Handle multi-chunk continuation (`m=1` followed by `m=0`).
-        if more || self.pending_kitty.is_some() {
+        // Handle multi-chunk continuation (`m=1` followed by `m=0`) for transmit actions only.
+        if matches!(action, None | Some('T' | 't')) && (more || self.pending_kitty.is_some()) {
             let pending = self.pending_kitty.get_or_insert_with(|| PendingKitty {
                 action: action.unwrap_or('T'),
                 format: format.unwrap_or(100),
@@ -989,18 +999,36 @@ pub fn encode_uncompressed_png(width: u32, height: u32, color_type: u8, pixels: 
     Some(png)
 }
 
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+            bit += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
+
+fn crc32(kind: &[u8; 4], data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffff_u32;
+    for &b in kind.iter().chain(data.iter()) {
+        let idx = ((crc ^ u32::from(b)) & 0xff) as usize;
+        crc = (crc >> 8) ^ CRC32_TABLE[idx];
+    }
+    !crc
+}
+
 fn write_png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(kind);
     out.extend_from_slice(data);
-    let mut crc = 0xffff_ffff_u32;
-    for &b in kind.iter().chain(data.iter()) {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
-        }
-    }
-    out.extend_from_slice(&(!crc).to_be_bytes());
+    out.extend_from_slice(&crc32(kind, data).to_be_bytes());
 }
 
 fn adler32(data: &[u8]) -> u32 {
@@ -1136,12 +1164,6 @@ impl ApcParser {
             ApcState::Ground => {
                 if byte == 0x1b {
                     self.state = ApcState::Escape;
-                } else if byte == 0x9f {
-                    self.payload.clear();
-                    self.state = ApcState::Collect(ApcKind::Apc);
-                } else if byte == 0x9d {
-                    self.payload.clear();
-                    self.state = ApcState::Collect(ApcKind::Osc);
                 }
                 None
             }
@@ -1161,7 +1183,7 @@ impl ApcParser {
                 None
             }
             ApcState::Collect(kind) => match byte {
-                0x07 | 0x9c => {
+                0x07 => {
                     self.state = ApcState::Ground;
                     Some(kind)
                 }
@@ -1216,7 +1238,7 @@ impl ApcParser {
             },
             ApcState::Skip => {
                 self.state = match byte {
-                    0x07 | 0x9c | 0x18 | 0x1a => ApcState::Ground,
+                    0x07 | 0x18 | 0x1a => ApcState::Ground,
                     0x1b => ApcState::SkipEscape,
                     _ => ApcState::Skip,
                 };
@@ -1357,5 +1379,59 @@ mod tests {
         // Decompression-bomb PNG whose decoded RGBA exceeds MAX_BYTES (e.g. 16384x16384 = 1 GiB) is rejected even when compressed bytes are tiny.
         assert!(byte_store.insert_image(Some(3), PixelFormat::Png, 16_384, 16_384, vec![0u8; 64]).is_none());
         assert!(byte_store.get(3).is_none());
+    }
+
+    #[test]
+    fn utf8_emojis_and_smart_quotes_do_not_trigger_c1_apc_or_truncate_apc_payloads() {
+        let mut parser = ApcParser::default();
+        let mut store = ImageStore::new();
+
+        // Normal UTF-8 text containing 0x9f (😀 = F0 9F 98 80), 0x9d (🤔 = F0 9F A4 94), and 0x9c (“ = E2 80 9C)
+        // must never enter Collect state or buffer bytes.
+        let utf8_stream = "Hello 😀 world 🤔 “smart quotes” and more text\r\n";
+        let events = parser.feed(utf8_stream.as_bytes(), &mut store, 0, 0, 0);
+        assert!(events.is_empty());
+        assert_eq!(parser.buffered_len(), 0);
+
+        // An APC agent JSON payload containing “ (E2 80 9C, which ends in 0x9c) must not be truncated mid-string.
+        let apc_json = "\x1b_cursio;{\"title\":\"Say \u{201c}hello\u{201d} 😀\"}\x1b\\";
+        let events = parser.feed(apc_json.as_bytes(), &mut store, 0, 0, 0);
+        assert_eq!(
+            events,
+            vec![ApcEvent::AgentEvent(serde_json::json!({"title": "Say \u{201c}hello\u{201d} 😀"}))]
+        );
+    }
+
+    #[test]
+    fn kitty_chunked_transmit_survives_unrelated_delete_and_resets_on_new_image_id() {
+        let mut store = ImageStore::new();
+        let png = sample_png(4, 4);
+        let b64 = crate::mcp::base64(&png);
+        let mid = b64.len() / 2;
+        let (part1, part2) = (&b64[..mid], &b64[mid..]);
+
+        // Seed an unrelated image 99 first.
+        store.handle_kitty(format!("a=t,f=100,i=99;{b64}").as_bytes(), 0, 0, 0).unwrap();
+        assert!(store.get(99).is_some());
+
+        // Start chunked transmit for image 10 (`m=1`), then delete unrelated image 99 mid-transfer, then finish `m=0`.
+        assert!(store.handle_kitty(format!("a=T,f=100,i=10,m=1;{part1}").as_bytes(), 1, 0, 0).is_none());
+        store.handle_kitty(b"a=d,d=i,i=99;", 1, 0, 0);
+        assert!(store.get(99).is_none());
+        let finished_id = store.handle_kitty(format!("m=0;{part2}").as_bytes(), 1, 0, 0);
+        assert_eq!(finished_id, Some(10), "unrelated delete must not abort in-flight chunked transmit");
+        assert!(store.get(10).is_some());
+
+        // Start an aborted chunked transmit for image 20 (`m=1` with garbage), then send a fresh single-chunk image 21.
+        assert!(store.handle_kitty(format!("a=T,f=100,i=20,m=1;{part1}").as_bytes(), 2, 0, 0).is_none());
+        let fresh_id = store.handle_kitty(format!("a=T,f=100,i=21;{b64}").as_bytes(), 2, 0, 0);
+        assert_eq!(fresh_id, Some(21), "new transmit with different id must discard stale partial state");
+        assert!(store.get(21).is_some());
+    }
+
+    #[test]
+    fn table_crc32_matches_ieee_standard_check_value() {
+        // Standard IEEE 802.3 CRC-32 of "123456789" is 0xCBF43926.
+        assert_eq!(crc32(b"1234", b"56789"), 0xcbf4_3926);
     }
 }

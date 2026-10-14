@@ -126,18 +126,18 @@ impl Shell {
 
     /// Records a free-text reply from the rail against the unified queue when the pane has a queued ask.
     pub(super) fn take_reply(&mut self, key: &rail::Key, text: &str, cx: &mut Context<Self>) -> bool {
-        let picked_for = self.rail_asked.take().filter(|(asked, _)| asked == key).map(|(_, id)| id);
-        let Some(id) = picked_for.or_else(|| self.ask_of(key)) else {
+        let Some(workspace) = self.workspace_of(&key.0) else {
+            return false;
+        };
+        let Some(result) = answer_reply_in_queue(true, &mut self.rail_asked, &mut self.asks, key, text, Instant::now()) else {
             return true;
         };
-        match self.asks.answer(&id, Place::Rail, waiting::Pick::Text(text.trim().to_string()), Instant::now()) {
+        match result {
             Ok(taken) => {
                 if let Change::Removed { id, .. } = &taken.change {
                     self.notifier.withdraw_ask(id.as_str(), cx);
                 }
-                if let Route::Acp { pane, ask } = &taken.carry.route
-                    && let Some(workspace) = self.workspace_of(&pane.0)
-                {
+                if let Route::Acp { pane, ask } = &taken.carry.route {
                     workspace.update(cx, |workspace, cx| workspace.note_answered_from(pane.1, *ask, Place::Rail.words(), cx));
                 }
                 self.asks_answered += 1;
@@ -231,6 +231,24 @@ impl Shell {
     }
 }
 
+/// Answers a free-text reply in `asks` only when the target workspace is present (`has_workspace`), leaving
+/// `rail_asked` and the queued ask untouched if the workspace is missing.
+fn answer_reply_in_queue(
+    has_workspace: bool,
+    rail_asked: &mut Option<(rail::Key, waiting::Id)>,
+    asks: &mut waiting::Queue,
+    key: &rail::Key,
+    text: &str,
+    now: Instant,
+) -> Option<Result<waiting::Taken, waiting::Refused>> {
+    if !has_workspace {
+        return None;
+    }
+    let picked_for = rail_asked.take().filter(|(asked, _)| asked == key).map(|(_, id)| id);
+    let id = picked_for.or_else(|| asks.of_pane(key).map(|waiting| waiting.id.clone()))?;
+    Some(asks.answer(&id, Place::Rail, waiting::Pick::Text(text.trim().to_string()), now))
+}
+
 /// What the system is told of an ask: the agent, where it is and on which computer in the title, and what it asks in the body.
 fn ask_note(waiting: &waiting::Waiting) -> notify::Note {
     let parts = [waiting.machine().map(str::to_string), Some(waiting.agent.clone()), waiting.place.clone()];
@@ -276,5 +294,25 @@ mod tests {
         assert_eq!((note.title.as_str(), note.body.as_str()), ("Cursio", "Question: Which mode?"));
         // The tag of the notification is the pane's, and its name is the ask's: a click finds the pane from either.
         assert_eq!(notify::untag(&format!("cursio:{}", queue.of_pane(&key).unwrap().id)), Some((None, 1)));
+    }
+
+    #[test]
+    fn reply_with_missing_workspace_does_not_consume_queued_ask() {
+        let now = Instant::now();
+        let key = (Some("gone-box".to_string()), 7);
+        let item = Item::new(key.clone(), Source::Status, Kind::Question, "Branch name?", Route::Keys { pane: key.clone() });
+        let mut queue = Queue::default();
+        queue.sync(vec![item], now);
+        let ask_id = queue.of_pane(&key).unwrap().id.clone();
+        let mut rail_asked = Some((key.clone(), ask_id.clone()));
+
+        let res = answer_reply_in_queue(false, &mut rail_asked, &mut queue, &key, "main", now);
+        assert!(res.is_none());
+        assert_eq!(rail_asked.as_ref().map(|(_, id)| id), Some(&ask_id), "rail_asked must remain intact when workspace is gone");
+        assert!(queue.of_pane(&key).is_some(), "queued ask must not be consumed when workspace is gone");
+
+        let res = answer_reply_in_queue(true, &mut rail_asked, &mut queue, &key, "main", now);
+        assert!(matches!(res, Some(Ok(_))));
+        assert!(queue.of_pane(&key).is_none(), "queued ask is consumed once workspace is present");
     }
 }
