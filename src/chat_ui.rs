@@ -1518,6 +1518,7 @@ impl ChatView {
     }
 
     /// Sets explicit context file paths to suggest as dashed pills above the composer.
+    #[allow(dead_code)]
     pub fn set_suggested_files(&mut self, files: Vec<String>, cx: &mut Context<Self>) {
         self.suggested_files = files;
         self.dismissed_suggestions.clear();
@@ -1525,6 +1526,7 @@ impl ChatView {
     }
 
     /// Sets an explicit failed command `(command, exit_code)` to suggest as a dashed pill above the composer.
+    #[allow(dead_code)]
     pub fn set_suggested_error(&mut self, error: Option<(String, i32)>, cx: &mut Context<Self>) {
         self.suggested_error = error;
         cx.notify();
@@ -2244,7 +2246,106 @@ impl ChatView {
     /// Opens the plan over the field to all its steps, or shuts it to a line. What was chosen stays for this conversation.
     fn toggle_strip(&mut self, cx: &mut Context<Self>) {
         self.strip_open = !self.strip_open;
+        if self.terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty()) {
+            self.todos_open = !self.todos_open;
+        }
         cx.notify();
+    }
+
+    /// Toggles the Phases & Todos drawer (`chat-todos-drawer`) between expanded and collapsed.
+    pub(crate) fn toggle_todos(&mut self, cx: &mut Context<Self>) {
+        self.todos_open = !self.todos_open;
+        cx.notify();
+    }
+
+    /// Toggles the Subagents Roster (`chat-subagents-roster`) between expanded and collapsed.
+    pub(crate) fn toggle_subagents(&mut self, cx: &mut Context<Self>) {
+        self.subagents_open = !self.subagents_open;
+        cx.notify();
+    }
+
+    /// Sends a steer prompt for a running subagent (`chat-subagent-steer-{id}`) or prefills the composer draft.
+    pub(crate) fn steer_subagent(&mut self, id: String, agent: String, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = self.composer.read(cx).value().trim().to_string();
+        if draft.is_empty() {
+            let prompt = format!("Steer {agent}#{id}: ");
+            self.add_text(&prompt, window, cx);
+            let _ = self.terminal.read(cx).send_chat(&chat::Input::Say {
+                text: format!("Steer {agent}#{id}"),
+                files: Vec::new(),
+            });
+            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("Steering subagent {agent}#{id}"), cx));
+        } else {
+            let prompt = format!("[Steer {agent}#{id}] {draft}");
+            let _ = self.terminal.read(cx).send_chat(&chat::Input::Say {
+                text: prompt.clone(),
+                files: Vec::new(),
+            });
+            self.terminal.update(cx, |terminal, cx| terminal.note(&prompt, cx));
+            self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+            self.empty = true;
+        }
+        cx.notify();
+    }
+
+    /// Cancels a running subagent (`chat-subagent-cancel-{id}`) and records a cancellation note.
+    pub(crate) fn cancel_subagent(&mut self, id: String, agent: String, cx: &mut Context<Self>) {
+        self.cancelled_subagents.insert(id.clone());
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::Say {
+            text: format!("Cancel subagent {agent}#{id}"),
+            files: Vec::new(),
+        });
+        self.terminal.update(cx, |terminal, cx| {
+            terminal.note(&format!("Cancelled subagent {agent}#{id}"), cx);
+        });
+        cx.notify();
+    }
+
+    /// Collapsible Phases & Todos drawer above the composer (`chat-todos-drawer`) when `ChatLog.todos` is non-empty.
+    fn todos_drawer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let phases = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| log.todos.clone())
+            .unwrap_or_default();
+        if phases.is_empty() {
+            forget_named("chat-todos-");
+            forget_named("chat-todo-");
+            return None;
+        }
+        if !self.todos_open {
+            forget_named("chat-todo-");
+        }
+        Some(rich::todos_drawer(&phases, self.todos_open, self.theme, &self.mono, &cx.entity().downgrade()))
+    }
+
+    /// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) when `ChatLog.subagents` is non-empty.
+    fn subagents_roster(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let mut agents = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| log.subagents.clone())
+            .unwrap_or_default();
+        if agents.is_empty() {
+            forget_named("chat-subagents-");
+            forget_named("chat-subagent-");
+            return None;
+        }
+        for sub in &mut agents {
+            if self.cancelled_subagents.contains(&sub.id) {
+                sub.status = crate::acp::plan::AgentStatus::Aborted;
+                if let Some(glance) = &mut sub.glance {
+                    glance.tool = None;
+                }
+            }
+        }
+        if !self.subagents_open {
+            forget_named("chat-subagents-roster");
+            forget_named("chat-subagent-");
+        }
+        Some(rich::subagents_roster(&agents, self.subagents_open, self.theme, &self.mono, &cx.entity().downgrade()))
     }
 
     /// Follow-up messages that wait for their turn while the agent works, docked as a top cap of the composer card.
@@ -2549,6 +2650,10 @@ impl Render for ChatView {
         forget_named("chat-file-");
         forget_named("chat-suggest-");
         forget_named("chat-stop-spinner");
+        forget_named("chat-todos-");
+        forget_named("chat-todo-");
+        forget_named("chat-subagents-");
+        forget_named("chat-subagent-");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -2777,11 +2882,13 @@ impl Render for ChatView {
             .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
         // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card.
         let pins = self.header_bar(cx);
+        let todos = self.todos_drawer(cx);
+        let subagents = self.subagents_roster(cx);
         let status = self.edge(cx);
         let strip = self.plan_strip(cx);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
-        let (status_above, edge) = if has_cap {
+        let (status_above, edge) = if has_cap || todos.is_some() || subagents.is_some() {
             (
                 status.map(|pill| div().w_full().px(px(S3)).mb(px(S1)).flex().items_center().gap(px(S2)).child(pill)),
                 None,
@@ -2850,6 +2957,8 @@ impl Render for ChatView {
             div()
                 .flex()
                 .flex_col()
+                .children(todos)
+                .children(subagents)
                 .children(status_above)
                 .child(div().w_full().min_w_0().relative().flex().flex_col().children(offers).children(strip).children(queued).child(field).children(edge)),
         )
