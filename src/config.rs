@@ -1291,6 +1291,7 @@ pub struct Config {
     pub default_chat_agent: Option<String>,
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for Config {
     fn default() -> Self {
         Config {
