@@ -805,7 +805,7 @@ fn picked_row(row: Stateful<gpui_kit::Div>, theme: Theme) -> Stateful<gpui_kit::
 }
 
 /// A small button with a picture and a word, in the line of a row: what a row can be asked to do besides its click.
-fn small_action(id: impl Into<ElementId>, icon: &'static str, label: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<SharedString>, theme: Theme) -> Stateful<gpui_kit::Div> {
     div()
         .id(id)
         .h(px(20.0))
@@ -822,7 +822,7 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: &'static st
         .text_color(theme.text_dim)
         .hover(|style| style.bg(theme.pill_active).text_color(theme.text))
         .child(glyph(icon, controls::ICON_SMALL, theme.text_dim))
-        .child(label)
+        .child(label.into())
 }
 
 /// The pencil at the end of a row, which is there while the row is pointed at: it is for naming.
