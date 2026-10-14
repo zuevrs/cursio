@@ -144,7 +144,7 @@ impl Workspace {
                 .child(widgets::arrive(
                     widgets::card(theme)
                         .absolute()
-                        .top(px(BAR_HEIGHT - 4.0))
+                        .top(px(self.bar_height() - 4.0))
                         .left(px(left))
                         .w(px(WIDTH))
                         .p(px(14.0))
