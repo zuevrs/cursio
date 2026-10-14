@@ -92,8 +92,9 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
     let (verbs, now, then): (&[&str], &str, &str) = match tool.kind.as_str() {
         "execute" => (&["run", "running", "ran", "bash", "shell", "execute", "$"], "Running", if state == ToolState::Stopped { "Run" } else { "Ran" }),
         "read" => (&["read", "reading", "view", "open", "cat"], "Reading", "Read"),
-        "edit" => {
-            let wrote = first_word(title).is_some_and(|word| matches!(word.as_str(), "write" | "writing" | "wrote" | "create" | "creating" | "created"));
+        "edit" | "write" => {
+            let wrote = tool.kind == "write"
+                || first_word(title).is_some_and(|word| matches!(word.as_str(), "write" | "writing" | "wrote" | "create" | "creating" | "created"));
             (
                 &["edit", "editing", "edited", "write", "writing", "wrote", "create", "creating", "created", "update", "updating", "modify", "patch", "apply"],
                 if wrote { "Writing" } else { "Editing" },
@@ -506,6 +507,242 @@ pub fn strip(items: &[Item], working: bool, seen: &mut Seen, now: Instant) -> Op
     seen.finished.filter(|(was, at)| *was == item && now.saturating_duration_since(*at) < DONE_FOR).map(|_| strip)
 }
 
+// ---- hunks of a diff card and reverting them on disk --------------------------------------------------------------------------------
+
+/// Whether a hunk in an `edit` or `write` diff card is still undecided, accepted, or rejected (reverted on disk).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum HunkState {
+    #[default]
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+/// One hunk of an `edit` or `write` tool card, with its lines and the file it belongs to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolHunk {
+    pub index: usize,
+    pub path: Option<String>,
+    pub skipped_before: Option<usize>,
+    pub added: usize,
+    pub removed: usize,
+    pub lines: Vec<Detail>,
+}
+
+/// Extracts the diff hunks from a `Tool` (`whole` when available, otherwise `details`).
+pub fn hunks_of(tool: &Tool) -> Vec<ToolHunk> {
+    let source = if tool.whole.is_empty() { &tool.details } else { &tool.whole };
+    let (_, object) = words(tool, tool.state);
+    let fallback = (!object.is_empty() && object != tool.title.trim()).then_some(object.as_str()).or_else(|| {
+        let trimmed = tool.title.trim();
+        (!trimmed.is_empty()).then_some(trimmed)
+    });
+    hunks_from_details(fallback, source)
+}
+
+/// Splits a slice of `Detail` lines into individual diff hunks separated by `Detail::File` or `Detail::Skip`.
+pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Vec<ToolHunk> {
+    let mut out = Vec::new();
+    let mut current_path = fallback_path.map(|s| s.trim_matches(|c: char| matches!(c, '`' | '\'' | '"')).to_string());
+    let mut skipped_before = None;
+    let mut lines = Vec::new();
+    let mut added = 0usize;
+    let mut removed = 0usize;
+
+    let flush = |out: &mut Vec<ToolHunk>,
+                 current_path: &Option<String>,
+                 skipped_before: &mut Option<usize>,
+                 lines: &mut Vec<Detail>,
+                 added: &mut usize,
+                 removed: &mut usize| {
+        if *added > 0 || *removed > 0 {
+            let index = out.len();
+            out.push(ToolHunk {
+                index,
+                path: current_path.clone(),
+                skipped_before: skipped_before.take(),
+                added: *added,
+                removed: *removed,
+                lines: std::mem::take(lines),
+            });
+        } else {
+            lines.clear();
+            *skipped_before = None;
+        }
+        *added = 0;
+        *removed = 0;
+    };
+
+    for detail in details {
+        match detail {
+            Detail::File(path) => {
+                flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
+                current_path = Some(path.trim_matches(|c: char| matches!(c, '`' | '\'' | '"')).to_string());
+            }
+            Detail::Skip(n) => {
+                flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
+                skipped_before = Some(*n);
+            }
+            Detail::Added(_) => {
+                added += 1;
+                lines.push(detail.clone());
+            }
+            Detail::Removed(_) => {
+                removed += 1;
+                lines.push(detail.clone());
+            }
+            Detail::Same(_) => {
+                lines.push(detail.clone());
+            }
+            Detail::Output(_) | Detail::More(_) | Detail::Left(_) | Detail::Exit(_) => {}
+        }
+    }
+    flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
+    out
+}
+
+fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> std::path::PathBuf {
+    let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+    let direct = std::path::Path::new(cleaned);
+    if direct.is_absolute() {
+        return direct.to_path_buf();
+    }
+    let joined = cwd.join(direct);
+    if joined.exists() {
+        return joined;
+    }
+    if let Some(stripped) = cleaned.strip_prefix("a/").or_else(|| cleaned.strip_prefix("b/")) {
+        let alt = cwd.join(stripped);
+        if alt.exists() {
+            return alt;
+        }
+    }
+    joined
+}
+
+/// Computes the updated file contents after applying (`reverse = false`) or reverting (`reverse = true`) `hunk` on `content`.
+/// Returns an error if the hunk's expected lines do not match `content` (conflict check).
+pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHunk, reverse: bool) -> Result<String, String> {
+    let mut expected = Vec::new();
+    let mut replacement = Vec::new();
+    for line in &hunk.lines {
+        match line {
+            Detail::Same(text) => {
+                expected.push(text.as_str());
+                replacement.push(text.as_str());
+            }
+            Detail::Added(text) => {
+                if reverse {
+                    expected.push(text.as_str());
+                } else {
+                    replacement.push(text.as_str());
+                }
+            }
+            Detail::Removed(text) => {
+                if reverse {
+                    replacement.push(text.as_str());
+                } else {
+                    expected.push(text.as_str());
+                }
+            }
+            _ => {}
+        }
+    }
+    let trailing_newline = content.ends_with('\n');
+    let file_lines: Vec<&str> = content.lines().collect();
+    if expected.is_empty() {
+        if file_lines.is_empty() {
+            let mut out = replacement.join("\n");
+            if (trailing_newline || !out.is_empty()) && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            return Ok(out);
+        }
+        return Err(format!("Conflict in {path_display}: file on disk is not empty"));
+    }
+    if expected.len() > file_lines.len() {
+        return Err(format!("Conflict in {path_display}: file on disk has fewer lines than expected by hunk"));
+    }
+    let mut matches = Vec::new();
+    for start in 0..=(file_lines.len() - expected.len()) {
+        if file_lines[start..start + expected.len()] == expected[..] {
+            matches.push(start);
+        }
+    }
+    let pos = match matches.as_slice() {
+        [only] => *only,
+        [] => return Err(format!("Conflict in {path_display}: hunk lines no longer match file on disk")),
+        many => {
+            if let Some(skip) = hunk.skipped_before {
+                *many.iter().min_by_key(|&&p| p.abs_diff(skip)).unwrap()
+            } else {
+                return Err(format!("Conflict in {path_display}: hunk matches multiple locations ambiguously"));
+            }
+        }
+    };
+    let mut updated = Vec::with_capacity(file_lines.len() - expected.len() + replacement.len());
+    updated.extend_from_slice(&file_lines[..pos]);
+    updated.extend_from_slice(&replacement);
+    updated.extend_from_slice(&file_lines[pos + expected.len()..]);
+    if updated.is_empty() {
+        return Ok(String::new());
+    }
+    let mut out = updated.join("\n");
+    if trailing_newline {
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// Applies (`reverse = false`) or reverts (`reverse = true`) a single hunk on disk in `cwd`, checking for conflicts first.
+pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &ToolHunk, reverse: bool) -> Result<std::path::PathBuf, String> {
+    let raw_path = hunk
+        .path
+        .as_deref()
+        .or(fallback_path)
+        .ok_or_else(|| "No file path associated with hunk".to_string())?;
+    let target = resolve_hunk_path(cwd, raw_path);
+    let content = std::fs::read_to_string(&target).map_err(|err| format!("Could not read {raw_path}: {err}"))?;
+    let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
+    std::fs::write(&target, updated).map_err(|err| format!("Could not write {raw_path}: {err}"))?;
+    Ok(target)
+}
+
+/// Reverts a single hunk on disk in `cwd` (inverse patch application with conflict check).
+pub fn revert_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &ToolHunk) -> Result<std::path::PathBuf, String> {
+    apply_hunk(cwd, fallback_path, hunk, true)
+}
+
+/// Reverts a sequence of hunks from a turn in reverse order on disk, validating all hunks for conflicts before writing any file.
+/// Returns the number of distinct files written.
+pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> Result<usize, String> {
+    let mut staged: Vec<(std::path::PathBuf, String, String)> = Vec::new();
+    for (fallback, hunk) in hunks.iter().rev() {
+        let raw_path = hunk
+            .path
+            .as_deref()
+            .or(fallback.as_deref())
+            .ok_or_else(|| "No file path associated with hunk".to_string())?;
+        let target = resolve_hunk_path(cwd, raw_path);
+        let current = if let Some((_, _, content)) = staged.iter().find(|(p, _, _)| *p == target) {
+            content.clone()
+        } else {
+            std::fs::read_to_string(&target).map_err(|err| format!("Could not read {raw_path}: {err}"))?
+        };
+        let next = patch_content_with_hunk(&current, raw_path, hunk, true)?;
+        if let Some(entry) = staged.iter_mut().find(|(p, _, _)| *p == target) {
+            entry.2 = next;
+        } else {
+            staged.push((target, raw_path.to_string(), next));
+        }
+    }
+    let count = staged.len();
+    for (target, raw_path, content) in staged {
+        std::fs::write(&target, content).map_err(|err| format!("Could not write {raw_path}: {err}"))?;
+    }
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -794,5 +1031,48 @@ mod tests {
         assert!(strip(&finished, true, &mut seen, now).is_some());
         let next = vec![user(), plan(&[("A", StepStatus::Done), ("B", StepStatus::Done)]), plan(&[("C", StepStatus::Doing)])];
         assert_eq!(strip(&next, true, &mut seen, now).map(|got| got.words()).as_deref(), Some("Plan 0/1"));
+    }
+
+    #[test]
+    fn hunks_are_split_and_reverted_with_conflict_detection() {
+        let details = vec![
+            Detail::File("src/parser.rs".into()),
+            Detail::Same("fn parse(s: &str) {".into()),
+            Detail::Removed("    old_call(s);".into()),
+            Detail::Added("    new_call(s);".into()),
+            Detail::Same("}".into()),
+            Detail::Skip(10),
+            Detail::Same("fn helper() {".into()),
+            Detail::Added("    trace();".into()),
+            Detail::Same("}".into()),
+        ];
+        let hunks = hunks_from_details(None, &details);
+        assert_eq!(hunks.len(), 2);
+        assert_eq!((hunks[0].index, hunks[0].path.as_deref(), hunks[0].added, hunks[0].removed), (0, Some("src/parser.rs"), 1, 1));
+        assert_eq!((hunks[1].index, hunks[1].skipped_before, hunks[1].added, hunks[1].removed), (1, Some(10), 1, 0));
+
+        let on_disk = "fn parse(s: &str) {\n    new_call(s);\n}\n\nfn helper() {\n    trace();\n}\n";
+        let reverted_first = patch_content_with_hunk(on_disk, "src/parser.rs", &hunks[0], true).unwrap();
+        assert_eq!(reverted_first, "fn parse(s: &str) {\n    old_call(s);\n}\n\nfn helper() {\n    trace();\n}\n");
+
+        // Conflict when the file on disk was modified since the hunk.
+        let modified = "fn parse(s: &str) {\n    hand_edited(s);\n}\n";
+        assert!(patch_content_with_hunk(modified, "src/parser.rs", &hunks[0], true).is_err());
+
+        // Reverting all hunks of a turn on disk in a temp dir.
+        let dir = std::env::temp_dir().join(format!("cursio-hunk-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let file_path = dir.join("src/parser.rs");
+        std::fs::write(&file_path, on_disk).unwrap();
+
+        let turn_hunks: Vec<(Option<String>, ToolHunk)> = hunks.into_iter().map(|h| (None, h)).collect();
+        let count = revert_turn_hunks(&dir, &turn_hunks).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            std::fs::read_to_string(&file_path).unwrap(),
+            "fn parse(s: &str) {\n    old_call(s);\n}\n\nfn helper() {\n}\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -373,6 +373,10 @@ pub struct ChatView {
     /// a reading that comes for a sheet that was shut since from the one that is wanted.
     undo: Option<undo::Sheet>,
     undid: u64,
+    /// Per-hunk accept/reject decisions (`(tool_id, hunk_index) -> HunkState`).
+    hunk_states: HashMap<(String, usize), chat_tools::HunkState>,
+    /// Footer indices of turns whose changes were marked `Keep All` or reverted.
+    kept_turns: HashMap<usize, chat_tools::HunkState>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -494,6 +498,8 @@ impl ChatView {
             strips: RefCell::new(HashMap::new()),
             undo: None,
             undid: 0,
+            hunk_states: HashMap::new(),
+            kept_turns: HashMap::new(),
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -1414,6 +1420,242 @@ impl ChatView {
         cx.notify();
     }
 
+    pub(crate) fn hunk_state(&self, tool_id: &str, h: usize) -> chat_tools::HunkState {
+        self.hunk_states.get(&(tool_id.to_string(), h)).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn turn_change_state(&self, footer_ix: usize) -> chat_tools::HunkState {
+        self.kept_turns.get(&footer_ix).copied().unwrap_or_default()
+    }
+
+    fn find_tool_hunk(&self, tool_id: &str, h: usize, cx: &App) -> Option<(PathBuf, Option<String>, chat_tools::ToolHunk)> {
+        let term = self.terminal.read(cx);
+        let log = term.chat()?;
+        let cwd = if log.cwd.is_empty() { term.cwd.clone().unwrap_or_default() } else { PathBuf::from(&log.cwd) };
+        let tool = log.items.iter().enumerate().find_map(|(ix, item)| match item {
+            Item::Tool(tool) if tool.id == tool_id || (tool.id.is_empty() && ix.to_string() == tool_id) => Some(tool),
+            _ => None,
+        })?;
+        let (_, said) = chat_tools::words(tool, tool.state);
+        let fallback = (!said.is_empty()).then_some(said);
+        let hunks = chat_tools::hunks_of(tool);
+        let hunk = hunks.into_iter().find(|one| one.index == h)?;
+        Some((cwd, fallback, hunk))
+    }
+
+    pub(crate) fn accept_hunk(&mut self, tool_id: String, h: usize, root: usize, cx: &mut Context<Self>) {
+        let prev = self.hunk_state(&tool_id, h);
+        if prev == chat_tools::HunkState::Accepted {
+            return;
+        }
+        if prev == chat_tools::HunkState::Rejected && self.local
+            && let Some((cwd, fallback, hunk)) = self.find_tool_hunk(&tool_id, h, cx)
+            && let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref())
+        {
+            let candidate = cwd.join(raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"')));
+            if candidate.exists() || Path::new(raw_path).is_absolute() {
+                if let Err(err) = chat_tools::apply_hunk(&cwd, fallback.as_deref(), &hunk, false) {
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                    return;
+                }
+            }
+        }
+        self.hunk_states.insert((tool_id, h), chat_tools::HunkState::Accepted);
+        if let Some(row) = chat_msgs::row_of(root, self.from) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(row..row + 1, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn reject_hunk(&mut self, tool_id: String, h: usize, root: usize, cx: &mut Context<Self>) {
+        if self.hunk_state(&tool_id, h) == chat_tools::HunkState::Rejected {
+            return;
+        }
+        if self.local
+            && let Some((cwd, fallback, hunk)) = self.find_tool_hunk(&tool_id, h, cx)
+            && let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref())
+        {
+            let cleaned = raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+            let direct = Path::new(cleaned);
+            let exists = if direct.is_absolute() {
+                direct.exists()
+            } else {
+                cwd.join(direct).exists()
+                    || cleaned
+                        .strip_prefix("a/")
+                        .or_else(|| cleaned.strip_prefix("b/"))
+                        .is_some_and(|s| cwd.join(s).exists())
+            };
+            if exists {
+                if let Err(err) = chat_tools::revert_hunk(&cwd, fallback.as_deref(), &hunk) {
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                    return;
+                }
+            }
+        }
+        self.hunk_states.insert((tool_id, h), chat_tools::HunkState::Rejected);
+        if let Some(row) = chat_msgs::row_of(root, self.from) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(row..row + 1, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn keep_turn_changes(&mut self, footer_ix: usize, cx: &mut Context<Self>) {
+        let tool_hunks: Vec<(String, usize, usize)> = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                let end = footer_ix.min(log.items.len());
+                let start = log.items[..end]
+                    .iter()
+                    .rposition(|item| matches!(item, Item::User { queued: false, .. }))
+                    .map_or(0, |at| at + 1);
+                let mut out = Vec::new();
+                for (at, item) in log.items[start..end].iter().enumerate() {
+                    let row_ix = start + at;
+                    if let Item::Tool(tool) = item {
+                        let id = if tool.id.is_empty() { row_ix.to_string() } else { tool.id.clone() };
+                        for hunk in chat_tools::hunks_of(tool) {
+                            out.push((id.clone(), hunk.index, row_ix));
+                        }
+                    }
+                }
+                out
+            })
+            .unwrap_or_default();
+        for (id, h, row_ix) in tool_hunks {
+            if self.hunk_state(&id, h) == chat_tools::HunkState::Pending {
+                self.hunk_states.insert((id, h), chat_tools::HunkState::Accepted);
+                if let Some(row) = chat_msgs::row_of(row_ix, self.from) {
+                    self.list.update(cx, |list, cx| {
+                        list.remeasure_items(row..row + 1, cx);
+                    });
+                }
+            }
+        }
+        self.kept_turns.insert(footer_ix, chat_tools::HunkState::Accepted);
+        if let Some(row) = chat_msgs::row_of(footer_ix, self.from) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(row..row + 1, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn revert_turn_changes(&mut self, footer_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Check if this turn has an associated git checkpoint right after its footer.
+        let checkpoint_turn = self.terminal.read(cx).chat().and_then(|log| match log.items.get(footer_ix + 1) {
+            Some(Item::Checkpoint { turn, scope, root, files }) if *files > 0 => Some(crate::chat_checkpoint::Turn {
+                root: PathBuf::from(root),
+                scope: scope.clone(),
+                n: *turn,
+            }),
+            _ => None,
+        });
+        if let Some(turn) = checkpoint_turn
+            && let Ok(reading) = crate::chat_checkpoint::read(&turn)
+        {
+            if !reading.conflicts.is_empty() {
+                self.open_undo(turn, window, cx);
+                return;
+            }
+            if let Ok(report) = crate::chat_checkpoint::undo(&turn.root, &reading.start, &reading.end, &[]) {
+                let said = Item::Undone {
+                    turn: turn.n,
+                    again: false,
+                    words: crate::chat_checkpoint::done_words(&report, false),
+                    root: turn.root.to_string_lossy().into_owned(),
+                    around: crate::chat_checkpoint::way_back(&report),
+                };
+                self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
+                self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+                cx.notify();
+                return;
+            }
+        }
+
+        // Otherwise revert the turn's file patches directly on disk (inverse patch application with conflict check).
+        let (cwd, pending_hunks, all_ids) = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                let cwd = if log.cwd.is_empty() {
+                    self.terminal.read(cx).cwd.clone().unwrap_or_default()
+                } else {
+                    PathBuf::from(&log.cwd)
+                };
+                let end = footer_ix.min(log.items.len());
+                let start = log.items[..end]
+                    .iter()
+                    .rposition(|item| matches!(item, Item::User { queued: false, .. }))
+                    .map_or(0, |at| at + 1);
+                let mut hunks = Vec::new();
+                let mut ids = Vec::new();
+                for (at, item) in log.items[start..end].iter().enumerate() {
+                    let row_ix = start + at;
+                    if let Item::Tool(tool) = item {
+                        let id = if tool.id.is_empty() { row_ix.to_string() } else { tool.id.clone() };
+                        let (_, said) = chat_tools::words(tool, tool.state);
+                        let fallback = (!said.is_empty()).then_some(said);
+                        for hunk in chat_tools::hunks_of(tool) {
+                            let idx = hunk.index;
+                            if self.hunk_state(&id, idx) != chat_tools::HunkState::Rejected {
+                                hunks.push((fallback.clone(), hunk));
+                            }
+                            ids.push((id.clone(), idx, row_ix));
+                        }
+                    }
+                }
+                (cwd, hunks, ids)
+            })
+            .unwrap_or_default();
+
+        if self.local && !pending_hunks.is_empty() {
+            let any_exists = pending_hunks.iter().any(|(fallback, hunk)| {
+                hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
+                    let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+                    let direct = Path::new(cleaned);
+                    if direct.is_absolute() {
+                        direct.exists()
+                    } else {
+                        cwd.join(direct).exists()
+                            || cleaned
+                                .strip_prefix("a/")
+                                .or_else(|| cleaned.strip_prefix("b/"))
+                                .is_some_and(|s| cwd.join(s).exists())
+                    }
+                })
+            });
+            if any_exists {
+                if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &pending_hunks) {
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                    return;
+                }
+            }
+        }
+        for (id, h, row_ix) in all_ids {
+            self.hunk_states.insert((id, h), chat_tools::HunkState::Rejected);
+            if let Some(row) = chat_msgs::row_of(row_ix, self.from) {
+                self.list.update(cx, |list, cx| {
+                    list.remeasure_items(row..row + 1, cx);
+                });
+            }
+        }
+        self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+        if let Some(row) = chat_msgs::row_of(footer_ix, self.from) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(row..row + 1, cx);
+            });
+        }
+        cx.notify();
+    }
+
     /// Whether what a row shows is shown: what is usual for it (`usual`), turned over if the user did.
     fn is_open(&self, key: &str, usual: bool) -> bool {
         usual != self.flipped.contains(key)
@@ -1694,6 +1936,12 @@ impl Render for ChatView {
         forget_named("chat-earlier");
         forget_named("turn-undo-");
         forget_named("undo-");
+        forget_named("chat-hunk-accept-");
+        forget_named("chat-hunk-reject-");
+        forget_named("turn-changes-");
+        forget_named("turn-keep-all-");
+        forget_named("turn-revert-");
+        forget_named("turn-open-changes-");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -3340,9 +3588,12 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
     let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
     let key = format!("edits-{ix}");
     let open = view.read_with(cx, |this, _| this.is_open(&key, true)).unwrap_or(true);
-    let title = format!("Edited {} {}", files.len(), if files.len() == 1 { "file" } else { "files" });
+    let turn_state = view.read_with(cx, |this, _| this.turn_change_state(ix)).unwrap_or_default();
+    let title = format!("{} {} changed", files.len(), if files.len() == 1 { "file" } else { "files" });
     let chevron = |open: bool| glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint);
-    let (shut, away, review) = (view.clone(), view.clone(), view.clone());
+    let (shut, away, keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone(), view.clone(), view.clone());
+    let kept = turn_state == chat_tools::HunkState::Accepted;
+    let reverted = turn_state == chat_tools::HunkState::Rejected;
     let header = div()
         .w_full()
         .h(px(36.0))
@@ -3351,7 +3602,7 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
         .items_center()
         .gap(px(S2))
         .text_size(px(ROW))
-        .child(
+        .child(named(
             div()
                 .id(("edits", ix))
                 .flex_1()
@@ -3370,24 +3621,64 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 })
                 .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
                 .child(counts_chip((added, removed), theme, mono)),
-        )
+            move || format!("turn-changes-{ix}"),
+        ))
         .child(named(
-            Button::new(("review", ix))
-                .label("Review")
+            Button::new(("turn-keep", ix))
+                .label(if kept { "Kept" } else { "Keep All" })
                 .outline()
                 .compact()
                 .with_size(Size::XSmall)
                 .h(px(PILL - 2.0))
-                .px(px(S3))
+                .px(px(S2))
                 .rounded(px(PILL / 2.0))
                 .text_size(px(META))
-                .text_color(theme.text)
+                .text_color(if kept { green(theme) } else { theme.text })
                 .tab_stop(false)
-                .tooltip("See the changes in the list of changes")
+                .tooltip("Accept all hunks from this turn")
                 .on_click(move |_: &ClickEvent, _, cx| {
-                    review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                    keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
                 }),
-            move || format!("chat-review-{ix}"),
+            move || format!("turn-keep-all-{ix}"),
+        ))
+        .child(named(
+            Button::new(("turn-revert", ix))
+                .label(if reverted { "Reverted" } else { "Revert Turn" })
+                .outline()
+                .compact()
+                .with_size(Size::XSmall)
+                .h(px(PILL - 2.0))
+                .px(px(S2))
+                .rounded(px(PILL / 2.0))
+                .text_size(px(META))
+                .text_color(if reverted { red(theme) } else { dim })
+                .tab_stop(false)
+                .tooltip("Revert this turn's file changes on disk")
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
+                }),
+            move || format!("turn-revert-{ix}"),
+        ))
+        .child(named(
+            named(
+                Button::new(("review", ix))
+                    .label("Open in Changes")
+                    .outline()
+                    .compact()
+                    .with_size(Size::XSmall)
+                    .h(px(PILL - 2.0))
+                    .px(px(S2))
+                    .rounded(px(PILL / 2.0))
+                    .text_size(px(META))
+                    .text_color(theme.text)
+                    .tab_stop(false)
+                    .tooltip("See the changes in the list of changes")
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                    }),
+                move || format!("chat-review-{ix}"),
+            ),
+            move || format!("turn-open-changes-{ix}"),
         ))
         .child(
             div()

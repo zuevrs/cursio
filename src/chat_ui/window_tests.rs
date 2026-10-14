@@ -396,3 +396,100 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
     }
 }
 
+#[gpui_kit::test]
+fn inline_hunk_accept_reject_and_turn_changes_summary_bar_work_in_window(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("cursio-hunk-win-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let file_path = dir.join("src/parser.rs");
+    std::fs::write(
+        &file_path,
+        "pub fn parse(input: &str) {\n    step_one_v2(input);\n}\n\npub fn finish() {\n    step_two_v2();\n}\n",
+    )
+    .unwrap();
+
+    let said = vec![
+        Event::Hello {
+            who: "Claude Code".into(),
+            cwd: dir.to_string_lossy().into_owned(),
+            ready: true,
+            session: Some("s-hunks".into()),
+        },
+        Event::User { text: "update parser".into(), queued: false, files: Vec::new() },
+        Event::ToolBegan {
+            id: "t42".into(),
+            title: "Edit src/parser.rs".into(),
+            kind: "edit".into(),
+            parent: None,
+            agent: None,
+            args: None,
+        },
+        Event::ToolEnded {
+            id: "t42".into(),
+            title: "Edit src/parser.rs".into(),
+            ok: true,
+            details: vec![
+                Detail::File("src/parser.rs".into()),
+                Detail::Same("pub fn parse(input: &str) {".into()),
+                Detail::Removed("    step_one_v1(input);".into()),
+                Detail::Added("    step_one_v2(input);".into()),
+                Detail::Same("}".into()),
+                Detail::Skip(2),
+                Detail::Same("pub fn finish() {".into()),
+                Detail::Removed("    step_two_v1();".into()),
+                Detail::Added("    step_two_v2();".into()),
+                Detail::Same("}".into()),
+            ],
+            stopped: false,
+        },
+        Event::Said { text: "Updated both steps.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 2 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        view.update(cx, |view, cx| {
+            view.folds.insert(1, true);
+            cx.notify();
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-hunk-accept-t42-0:"), "missing chat-hunk-accept-t42-0 in:\n{all}");
+        assert!(all.contains("chat-hunk-reject-t42-0:"), "missing chat-hunk-reject-t42-0 in:\n{all}");
+        assert!(all.contains("chat-hunk-accept-t42-1:"), "missing chat-hunk-accept-t42-1 in:\n{all}");
+        assert!(all.contains("chat-hunk-reject-t42-1:"), "missing chat-hunk-reject-t42-1 in:\n{all}");
+        assert!(all.contains("turn-changes-3:"), "missing turn-changes-3 in:\n{all}");
+        assert!(all.contains("turn-keep-all-3:"), "missing turn-keep-all-3 in:\n{all}");
+        assert!(all.contains("turn-revert-3:"), "missing turn-revert-3 in:\n{all}");
+        assert!(all.contains("turn-open-changes-3:"), "missing turn-open-changes-3 in:\n{all}");
+
+        // Rejecting hunk 0 reverts only hunk 0 on disk.
+        view.update(cx, |view, cx| {
+            view.reject_hunk("t42".into(), 0, 1, cx);
+            assert_eq!(view.hunk_state("t42", 0), chat_tools::HunkState::Rejected);
+            assert_eq!(view.hunk_state("t42", 1), chat_tools::HunkState::Pending);
+        });
+        let content_after_reject0 = std::fs::read_to_string(&file_path).unwrap();
+        assert_eq!(
+            content_after_reject0,
+            "pub fn parse(input: &str) {\n    step_one_v1(input);\n}\n\npub fn finish() {\n    step_two_v2();\n}\n"
+        );
+
+        // Reverting the turn reverts the remaining non-rejected hunk (hunk 1).
+        view.update(cx, |view, cx| {
+            view.revert_turn_changes(3, window, cx);
+            assert_eq!(view.turn_change_state(3), chat_tools::HunkState::Rejected);
+            assert_eq!(view.hunk_state("t42", 1), chat_tools::HunkState::Rejected);
+        });
+        let content_after_turn_revert = std::fs::read_to_string(&file_path).unwrap();
+        assert_eq!(
+            content_after_turn_revert,
+            "pub fn parse(input: &str) {\n    step_one_v1(input);\n}\n\npub fn finish() {\n    step_two_v1();\n}\n"
+        );
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

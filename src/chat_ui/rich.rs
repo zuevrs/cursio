@@ -48,7 +48,7 @@ struct Parts {
 /// of the list that holds it, and how deep in the calls of child agents it is (0 for a row of the list).
 pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
     let server = tools::server_of(&tool.title).is_some() || (tool.args.is_some() && tool.kind == "other");
-    let known = matches!(tool.kind.as_str(), "execute" | "read" | "edit" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT) || server;
+    let known = matches!(tool.kind.as_str(), "execute" | "read" | "edit" | "write" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT) || server;
     if !known {
         return None;
     }
@@ -58,7 +58,7 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
         tools::SUBAGENT => subagent(&look, depth, cx),
         "execute" => command(&look, cx),
         "read" => read(&look, cx),
-        "edit" | "delete" | "move" => change(&look, cx),
+        "edit" | "write" | "delete" | "move" => change(&look, cx),
         "search" => search(&look, cx),
         "fetch" => fetch(&look, cx),
         _ => by_server(&look, cx),
@@ -388,16 +388,152 @@ fn change(look: &Look, cx: &App) -> AnyElement {
     let all = Some((!tool.whole.is_empty() || kept + left > cut, all_words(kept, left)));
     let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(edits), preview: None, line: None };
     let whole = tool.whole.clone();
+    let tool_id = tool.id.clone();
     frame(
         look,
         parts,
         |all_open| {
             let source: &[Detail] = if all_open && !whole.is_empty() { &whole } else { lines };
+            if edits {
+                let hunks = tools::hunks_from_details(Some(&shown_path), source);
+                if !hunks.is_empty() {
+                    return Some(hunk_cards(&tool_id, look.root, &hunks, if all_open { usize::MAX } else { cut }, look, cx));
+                }
+            }
             Some(lit(source, if all_open { usize::MAX } else { cut }, look, None))
         },
         all,
         cx,
     )
+}
+
+fn hunk_cards(
+    tool_id: &str,
+    root: usize,
+    hunks: &[tools::ToolHunk],
+    most: usize,
+    look: &Look,
+    cx: &App,
+) -> AnyElement {
+    let theme = look.theme;
+    let dim = dim(theme);
+    let mono = look.mono.clone();
+    let id_prefix = if tool_id.is_empty() { look.ix.to_string() } else { tool_id.to_string() };
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(S2))
+        .children(hunks.iter().map(|hunk| {
+            let h = hunk.index;
+            let state = look.view.read_with(cx, |this, _| this.hunk_state(&id_prefix, h)).unwrap_or_default();
+            let (accept_view, reject_view) = (look.view.clone(), look.view.clone());
+            let (accept_id, reject_id) = (id_prefix.clone(), id_prefix.clone());
+            let (accept_probe, reject_probe) = (id_prefix.clone(), id_prefix.clone());
+            let head_label = match (&hunk.path, hunk.skipped_before) {
+                (Some(path), Some(skip)) => format!("{path} \u{b7} +{skip} lines"),
+                (Some(path), None) => format!("{path} \u{b7} Hunk {}", h + 1),
+                (None, Some(skip)) => format!("Hunk {} \u{b7} +{skip} lines", h + 1),
+                (None, None) => format!("Hunk {}", h + 1),
+            };
+            let status_badge = match state {
+                tools::HunkState::Pending => None,
+                tools::HunkState::Accepted => Some((
+                    "Accepted",
+                    legible_on(theme.ok, over(theme.ok.opacity(0.14), theme.chip), theme),
+                    theme.ok.opacity(0.14),
+                )),
+                tools::HunkState::Rejected => Some((
+                    "Reverted",
+                    legible_on(theme.warn, over(theme.warn.opacity(0.14), theme.chip), theme),
+                    theme.warn.opacity(0.14),
+                )),
+            };
+            let accept_active = state == tools::HunkState::Accepted;
+            let reject_active = state == tools::HunkState::Rejected;
+            let accept_btn = named(
+                Button::new(SharedString::from(format!("hunk-accept-{id_prefix}-{h}")))
+                    .label(if accept_active { "Accepted" } else { "Accept" })
+                    .outline()
+                    .compact()
+                    .with_size(Size::XSmall)
+                    .h(px(20.0))
+                    .px(px(S2))
+                    .rounded(px(S1))
+                    .text_size(px(11.0))
+                    .text_color(if accept_active { green(theme) } else { theme.text })
+                    .tab_stop(false)
+                    .tooltip("Keep this hunk")
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        accept_view.update(cx, |this, cx| this.accept_hunk(accept_id.clone(), h, root, cx)).ok();
+                    }),
+                move || format!("chat-hunk-accept-{accept_probe}-{h}"),
+            );
+            let reject_btn = named(
+                Button::new(SharedString::from(format!("hunk-reject-{id_prefix}-{h}")))
+                    .label(if reject_active { "Reverted" } else { "Reject" })
+                    .outline()
+                    .compact()
+                    .with_size(Size::XSmall)
+                    .h(px(20.0))
+                    .px(px(S2))
+                    .rounded(px(S1))
+                    .text_size(px(11.0))
+                    .text_color(if reject_active { red(theme) } else { dim })
+                    .tab_stop(false)
+                    .tooltip("Revert this hunk on disk")
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        reject_view.update(cx, |this, cx| this.reject_hunk(reject_id.clone(), h, root, cx)).ok();
+                    }),
+                move || format!("chat-hunk-reject-{reject_probe}-{h}"),
+            );
+            let bar = div()
+                .w_full()
+                .h(px(28.0))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .border_b_1()
+                .border_color(theme.card_border)
+                .bg(mix(theme.chip, theme.text, 0.03))
+                .text_size(px(META))
+                .text_color(dim)
+                .child(glyph(assets::FILE_CODE, 12.0, dim))
+                .child(div().flex_1().min_w_0().truncate().font_family(mono.clone()).child(SharedString::from(head_label)))
+                .child(counts_chip((hunk.added, hunk.removed), theme, &mono))
+                .when_some(status_badge, |this, (words, fg, bg)| {
+                    this.child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .bg(bg)
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg)
+                            .child(words),
+                    )
+                })
+                .child(accept_btn)
+                .child(reject_btn);
+            let body = details_lit(&hunk.lines, most.min(MOST_CARD), theme, &mono, None)
+                .rounded(px(0.0))
+                .border_0();
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .rounded(px(CARD))
+                .overflow_hidden()
+                .bg(theme.chip)
+                .border_1()
+                .border_color(theme.card_border)
+                .when(reject_active, |this| this.opacity(0.68))
+                .child(bar)
+                .child(body)
+        }))
+        .into_any_element()
 }
 
 // ---- a search -----------------------------------------------------------------------------------------------------------------
