@@ -294,6 +294,31 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Handles a mouse-down on a split divider between panes: a double-click (`click_count >= 2`)
+    /// equalizes that split to `50/50` (`0.5`), whereas a single click begins dragging the divider.
+    pub(super) fn divider_mouse_down(
+        &mut self,
+        path: Vec<bool>,
+        axis: Axis,
+        parent: Rect,
+        click_count: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if click_count >= 2 {
+            self.drag = None;
+            if let Some(tab) = self.tabs.get_mut(self.active)
+                && tab.root.reset_ratio(&path)
+            {
+                self.tmux_dragged(&path, axis, parent, 0.5, cx);
+                self.touch(cx);
+                cx.notify();
+            }
+            return;
+        }
+        self.drag = Some(Drag { path, axis, parent });
+        cx.notify();
+    }
+
     pub(super) fn render_pane(
         &self,
         id: PaneId,
