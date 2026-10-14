@@ -841,13 +841,21 @@ impl CardView {
     /// Readies the reply for the agent that is shown: what was typed for
     /// another is not for this one.
     fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let state = self.state.read(cx);
-        let theme = state.theme;
-        let Some(card) = &state.card else {
+        let (theme, card) = {
+            let state = self.state.read(cx);
+            (state.theme, state.card.clone())
+        };
+        let Some(card) = &card else {
             self.prepared = None;
+            if self.typing(window, cx) {
+                window.focus(&self.focus, cx);
+            }
             cx.notify();
             return;
         };
+        if !card_can_reply(card) && self.typing(window, cx) {
+            window.focus(&self.focus, cx);
+        }
         let key = card.agent.key.clone();
         // An agent that asks for words of the user's own (omp's `Other (type your own)`) is answered in the field.
         let own = card.menu.as_ref().is_some_and(|menu| menu.kind == MenuKind::Text);
@@ -917,6 +925,7 @@ impl CardView {
             return;
         }
         let can_clear = card_can_clear(&card);
+        let can_reply = card_can_reply(&card);
         let has_text = !self.field.read(cx).text().trim().is_empty();
         let can_reveal = card_enter_reveals(&key, has_text);
         let event = if let Some(choice) = card.menu.as_ref().and_then(|menu| rail::choice_of(menu, said)) {
@@ -928,7 +937,7 @@ impl CardView {
                 "e" if can_clear => Some(RailEvent::Clear(key)),
                 // A reply that was written is sent by the key that sends it; Schedules has no reply field.
                 "enter" if can_reveal => Some(RailEvent::Reveal(key)),
-                "r" if key.1 != crate::runs_inbox::ENTRY => {
+                "r" if can_reply => {
                     cx.stop_propagation();
                     self.take_keyboard(true, window, cx);
                     return;
@@ -1899,10 +1908,18 @@ impl CardView {
             None => crate::probe::named(
                 capsule(theme)
                     .gap(px(2.0))
-                    .pl(px(14.0))
                     .pr(px(5.0))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(true, window, cx)))
-                    .child(div().flex_1().min_w_0().child(self.field.clone()))
+                    .child(
+                        div()
+                            .h_full()
+                            .pl(px(14.0))
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(true, window, cx)))
+                            .child(self.field.clone()),
+                    )
                     .child(
                         crate::probe::named(tool("rail-open", assets::OPEN, theme.text_dim, theme), || "rail-open".into())
                             .tooltip(widgets::tip("Open in Cursio", Some("Shows its pane in the window"), None, theme))
@@ -2655,6 +2672,10 @@ pub(super) fn card_can_clear(card: &Card) -> bool {
     }
 }
 
+fn card_can_reply(card: &Card) -> bool {
+    card.agent.key.1 != crate::runs_inbox::ENTRY && !rail::tools_of(&card.agent).is_empty() && card.pending.is_none()
+}
+
 fn card_enter_reveals(key: &rail::Key, has_text: bool) -> bool {
     key.1 == crate::runs_inbox::ENTRY || !has_text
 }
@@ -3146,6 +3167,99 @@ mod tests {
         });
         let seen = in_pill(1, cx);
         assert!(seen.has("rail-slot-1") && !seen.has("rail-sub-1"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+        rail::clear_slot_controls();
+    }
+
+    #[gpui_kit::test]
+    fn only_cards_with_a_reply_field_focus_it_and_tool_buttons_do_not(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::InputEvent as _;
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        rail::clear_slot_controls();
+        let live = plain_card(Agent { message: Some("Working".into()), ..agent(1, Look::Working) });
+        let outside = plain_card(Agent {
+            outside: Some(rail::Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None }),
+            ..agent(2, Look::Done)
+        });
+        let gone = plain_card(Agent {
+            gone: Some(rail::Gone { last_seen_secs: Some(60), agents: 1, waiting: 0, why: Some("Connection refused".into()), stuck: false }),
+            ..agent(3, Look::Error)
+        });
+        let held = Card {
+            pending: Some(rail::Pending {
+                key: (None, 1),
+                title: "Claude Code".into(),
+                label: "Yes".into(),
+                hold: 2.0,
+                serial: 1,
+                stage: rail::Stage::Held,
+                option: 0,
+            }),
+            ..live.clone()
+        };
+        assert!(card_can_reply(&live));
+        assert!(!card_can_reply(&outside));
+        assert!(!card_can_reply(&gone));
+        assert!(!card_can_reply(&held));
+
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: vec![live.agent.clone(), outside.agent.clone()],
+            card: Some(live.clone()),
+            side: Side::Right,
+            tucked: false,
+        });
+        let (handle, view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| CardView::new(state.clone(), window, cx))
+            })
+            .expect("a window")
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&live) as f32)));
+            window.bounds_changed(cx);
+            window.render_frame(cx);
+            // Clicking `rail-stop` must not put the keyboard into the reply field.
+            let stop = crate::probe::centre("rail-stop").expect("rail-stop drawn");
+            let position = gpui_kit::point(px(stop.0), px(stop.1));
+            window.dispatch_event(
+                gpui_kit::MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                gpui_kit::MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            assert!(!view.read(cx).typing(window, cx), "clicking Stop must not focus the reply field");
+            // Focusing the reply field on a live card and then switching to an outside card returns focus to the card.
+            view.update(cx, |this, cx| this.take_keyboard(true, window, cx));
+            assert!(view.read(cx).typing(window, cx));
+        })
+        .unwrap();
+        state.update(cx, |state, cx| {
+            state.card = Some(outside.clone());
+            cx.notify();
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(!view.read(cx).typing(window, cx), "switching to an outside card releases the reply field focus");
+        })
+        .unwrap();
         rail::clear_slot_controls();
     }
 }
