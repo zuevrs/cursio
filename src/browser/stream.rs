@@ -234,6 +234,18 @@ impl<T> Gate<T> {
         std::mem::take(&mut self.given_up)
     }
 
+    /// Empties the gate for a new stream, returning every given-up and held frame that still needs to be acknowledged to the
+    /// browser on the previous session.
+    pub fn reset(&mut self) -> Vec<T> {
+        let mut all = std::mem::take(&mut self.given_up);
+        if let Some(held) = self.held.take() {
+            all.push(held);
+        }
+        self.in_flight = None;
+        self.sent_at = None;
+        all
+    }
+
     /// The window has the frame. The one that was kept goes, if it may.
     pub fn ack(&mut self, now: Instant) -> Option<T> {
         self.in_flight = None;
