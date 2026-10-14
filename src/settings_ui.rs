@@ -552,6 +552,7 @@ impl SettingsView {
         if view.page == Page::Agents {
             view.catalogue_open(cx);
         }
+        view.library_refresh(cx);
         view.look_at_ssh_hosts(cx);
         view
     }
@@ -632,7 +633,7 @@ impl SettingsView {
             self.limits_said = None;
         }
         if page == Page::Library {
-            self.library_open();
+            self.library_open(cx);
         }
         self.search.update(cx, |field, cx| field.clear(window, cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));

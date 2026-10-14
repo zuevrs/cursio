@@ -42,7 +42,7 @@ struct Preview {
     changes: bool,
 }
 
-/// What the Library page remembers between frames.
+    /// What the Library page remembers between frames.
 pub(super) struct LibraryPage {
     prompts: Vec<PromptRow>,
     skills: Vec<SkillRow>,
@@ -61,6 +61,62 @@ pub(super) struct LibraryPage {
     preview: Option<Preview>,
     /// The thing whose Remove was pressed once: a second press removes it.
     sure: Option<(store::Kind, String)>,
+    task: Option<gpui_kit::Task<()>>,
+}
+
+#[derive(Default)]
+struct Snapshot {
+    prompts: Vec<PromptRow>,
+    skills: Vec<SkillRow>,
+    servers: Vec<ServerRow>,
+    here: Vec<Who>,
+    problems: Vec<String>,
+}
+
+impl Snapshot {
+    fn read(library: &store::Library, folders: &store::Folders) -> Self {
+        let mut problems = Vec::new();
+        let here: Vec<Who> = Who::ALL.into_iter().filter(|agent| folders.here(*agent)).collect();
+        let prompts = library.prompts();
+        problems.extend(prompts.problems);
+        let prompts = prompts
+            .items
+            .iter()
+            .map(|prompt| PromptRow { name: prompt.name.clone(), about: prompt.description.clone(), asks: prompt.asks().len() })
+            .collect();
+        let skills = library.skills();
+        problems.extend(skills.problems);
+        let skills = skills
+            .items
+            .into_iter()
+            .map(|skill| SkillRow { chips: library_skills::chips(library, folders, &skill.name), name: skill.name, about: skill.description })
+            .collect();
+        let mut standing: Vec<(Who, Vec<(String, Has)>)> = Vec::new();
+        for agent in &here {
+            match library_mcp::states(library, folders, *agent) {
+                Ok(found) => standing.push((*agent, found)),
+                Err(why) => problems.push(format!("{}: {why}", agent.title())),
+            }
+        }
+        let servers = match library.servers() {
+            Ok(servers) => servers
+                .iter()
+                .map(|server| ServerRow {
+                    name: server.name.clone(),
+                    about: server.summary(),
+                    chips: standing
+                        .iter()
+                        .filter_map(|(agent, found)| found.iter().find(|(name, _)| *name == server.name).map(|(_, has)| (*agent, has.clone())))
+                        .collect(),
+                })
+                .collect(),
+            Err(why) => {
+                problems.push(why);
+                Vec::new()
+            }
+        };
+        Self { prompts, skills, servers, here, problems }
+    }
 }
 
 /// What each field of a form asks for, by the kind of thing the form makes.
@@ -142,7 +198,7 @@ fn told(said: &Said) -> Vec<(String, bool)> {
 impl LibraryPage {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> LibraryPage {
         let [name, first, second] = hints(store::Kind::Prompt);
-        let mut page = LibraryPage {
+        LibraryPage {
             prompts: Vec::new(),
             skills: Vec::new(),
             servers: Vec::new(),
@@ -155,9 +211,8 @@ impl LibraryPage {
             said: Vec::new(),
             preview: None,
             sure: None,
-        };
-        page.read();
-        page
+            task: None,
+        }
     }
 
     /// The fields of the form, for the theme to be told of.
@@ -165,63 +220,37 @@ impl LibraryPage {
         [&self.name, &self.first, &self.second]
     }
 
-    /// What the library holds, and how each agent that is here stands with it, read from the files again.
-    fn read(&mut self) {
-        let library = store::Library::current();
-        let folders = store::Folders::current();
-        self.problems.clear();
-        let here: Vec<Who> = Who::ALL.into_iter().filter(|agent| folders.here(*agent)).collect();
-        let prompts = library.prompts();
-        self.problems.extend(prompts.problems);
-        self.prompts = prompts
-            .items
-            .iter()
-            .map(|prompt| PromptRow { name: prompt.name.clone(), about: prompt.description.clone(), asks: prompt.asks().len() })
-            .collect();
-        let skills = library.skills();
-        self.problems.extend(skills.problems);
-        self.skills = skills
-            .items
-            .into_iter()
-            .map(|skill| SkillRow { chips: library_skills::chips(&library, &folders, &skill.name), name: skill.name, about: skill.description })
-            .collect();
-        let mut standing: Vec<(Who, Vec<(String, Has)>)> = Vec::new();
-        for agent in &here {
-            match library_mcp::states(&library, &folders, *agent) {
-                Ok(found) => standing.push((*agent, found)),
-                Err(why) => self.problems.push(format!("{}: {why}", agent.title())),
-            }
-        }
-        match library.servers() {
-            Ok(servers) => {
-                self.servers = servers
-                    .iter()
-                    .map(|server| ServerRow {
-                        name: server.name.clone(),
-                        about: server.summary(),
-                        chips: standing
-                            .iter()
-                            .filter_map(|(agent, found)| found.iter().find(|(name, _)| *name == server.name).map(|(_, has)| (*agent, has.clone())))
-                            .collect(),
-                    })
-                    .collect();
-            }
-            Err(why) => {
-                self.problems.push(why);
-                self.servers.clear();
-            }
-        }
-        self.here = here;
+    fn apply_snapshot(&mut self, snap: Snapshot) {
+        self.prompts = snap.prompts;
+        self.skills = snap.skills;
+        self.servers = snap.servers;
+        self.here = snap.here;
+        self.problems = snap.problems;
     }
 }
 
 impl SettingsView {
+    /// Reads the library and the agents' files on the background executor while keeping the last result visible.
+    pub(super) fn library_refresh(&mut self, cx: &mut Context<Self>) {
+        self.library.task = Some(cx.spawn(async move |this, cx| {
+            let snap = cx
+                .background_executor()
+                .spawn(async { Snapshot::read(&store::Library::current(), &store::Folders::current()) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.library.apply_snapshot(snap);
+                this.library.task = None;
+                cx.notify();
+            });
+        }));
+    }
+
     /// The page is opened: the library and the agents' files are read again, and what was said is let go.
-    pub(super) fn library_open(&mut self) {
-        self.library.read();
+    pub(super) fn library_open(&mut self, cx: &mut Context<Self>) {
         self.library.said.clear();
         self.library.preview = None;
         self.library.sure = None;
+        self.library_refresh(cx);
     }
 
     /// Whether the keyboard is in a field of the form.
@@ -284,17 +313,32 @@ impl SettingsView {
         match form_args(self.library.form, &name, &first, &second) {
             Err(why) => self.library.said = vec![(why, true)],
             Ok(args) => {
-                let mut said = Said::default();
-                let code = library_cmd::run_with(&store::Library::current(), &store::Folders::current(), &args, &mut said);
-                self.library.said = told(&said);
-                if code == 0 {
-                    for field in self.library.fields() {
-                        field.update(cx, |field, cx| field.clear(window, cx));
-                    }
-                    let focus = self.library.name.read(cx).focus.clone();
-                    window.focus(&focus, cx);
-                }
-                self.library.read();
+                let focus = self.library.name.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                self.library.task = Some(cx.spawn_in(window, async move |this, cx| {
+                    let (code, said, snap) = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let library = store::Library::current();
+                            let folders = store::Folders::current();
+                            let mut said = Said::default();
+                            let code = library_cmd::run_with(&library, &folders, &args, &mut said);
+                            let snap = Snapshot::read(&library, &folders);
+                            (code, said, snap)
+                        })
+                        .await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.library.said = told(&said);
+                        if code == 0 {
+                            for field in this.library.fields() {
+                                field.update(cx, |field, cx| field.clear(window, cx));
+                            }
+                        }
+                        this.library.apply_snapshot(snap);
+                        this.library.task = None;
+                        cx.notify();
+                    });
+                }));
             }
         }
         cx.notify();
@@ -304,12 +348,9 @@ impl SettingsView {
     fn library_remove(&mut self, kind: store::Kind, name: &str, cx: &mut Context<Self>) {
         self.library.preview = None;
         if self.library.sure.as_ref().is_some_and(|(sure_kind, sure_name)| *sure_kind == kind && sure_name == name) {
-            let mut said = Said::default();
-            let args = ["remove".to_string(), kind.word().to_string(), name.to_string()];
-            library_cmd::run_with(&store::Library::current(), &store::Folders::current(), &args, &mut said);
-            self.library.said = told(&said);
+            let args = vec!["remove".to_string(), kind.word().to_string(), name.to_string()];
             self.library.sure = None;
-            self.library.read();
+            self.library_run(args, cx);
         } else {
             self.library.sure = Some((kind, name.to_string()));
             self.library.said.clear();
@@ -321,28 +362,59 @@ impl SettingsView {
     fn library_ask(&mut self, title: String, args: Vec<String>, cx: &mut Context<Self>) {
         let mut dry = args.clone();
         dry.push("--dry-run".to_string());
-        let mut said = Said::default();
-        let code = library_cmd::run_with(&store::Library::current(), &store::Folders::current(), &dry, &mut said);
-        let lines = told(&said);
-        let changes = code == 0
-            && !lines.iter().any(|(text, _)| text.contains("nothing would be written"))
-            && lines.iter().any(|(text, _)| text.starts_with("files it would write") || text.trim_start().starts_with("would take"));
-        self.library.preview = Some(Preview { title, args, lines, changes });
         self.library.said.clear();
         self.library.sure = None;
         // The look is above the lists, where the click was not: the page is brought to it.
         self.scroll.set_offset(point(px(0.0), px(0.0)));
+        self.library.task = Some(cx.spawn(async move |this, cx| {
+            let (code, said) = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut said = Said::default();
+                    let code = library_cmd::run_with(&store::Library::current(), &store::Folders::current(), &dry, &mut said);
+                    (code, said)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let lines = told(&said);
+                let changes = code == 0
+                    && !lines.iter().any(|(text, _)| text.contains("nothing would be written"))
+                    && lines.iter().any(|(text, _)| text.starts_with("files it would write") || text.trim_start().starts_with("would take"));
+                this.library.preview = Some(Preview { title, args, lines, changes });
+                this.library.task = None;
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
     /// The change that was looked at is made, as it was read.
     fn library_apply(&mut self, cx: &mut Context<Self>) {
         let Some(preview) = self.library.preview.take() else { return };
-        let mut said = Said::default();
-        library_cmd::run_with(&store::Library::current(), &store::Folders::current(), &preview.args, &mut said);
-        self.library.said = told(&said);
-        self.library.read();
+        self.library_run(preview.args, cx);
         cx.notify();
+    }
+
+    fn library_run(&mut self, args: Vec<String>, cx: &mut Context<Self>) {
+        self.library.task = Some(cx.spawn(async move |this, cx| {
+            let (said, snap) = cx
+                .background_executor()
+                .spawn(async move {
+                    let library = store::Library::current();
+                    let folders = store::Folders::current();
+                    let mut said = Said::default();
+                    library_cmd::run_with(&library, &folders, &args, &mut said);
+                    let snap = Snapshot::read(&library, &folders);
+                    (said, snap)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.library.said = told(&said);
+                this.library.apply_snapshot(snap);
+                this.library.task = None;
+                cx.notify();
+            });
+        }));
     }
 
     fn library_let_go(&mut self, cx: &mut Context<Self>) {
@@ -753,5 +825,40 @@ mod tests {
         ] {
             assert!(form_args(kind, name, first, second).is_err(), "{kind:?} {name} {first} {second}");
         }
+    }
+
+    #[test]
+    fn reading_and_applying_a_library_of_200_skills_is_measured() {
+        let dir = std::env::temp_dir().join(format!("cursio-lib-measure-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folders = store::Folders::under(&dir);
+        std::fs::create_dir_all(&folders.claude).unwrap();
+        std::fs::create_dir_all(&folders.codex).unwrap();
+        let library = store::Library::at(dir.join("lib"));
+        for idx in 0..200 {
+            let name = format!("skill-{idx:03}");
+            let folder = library.skills_dir().join(&name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("SKILL.md"), format!("---\nname: {name}\ndescription: Skill {idx}\n---\nDo {idx}.\n")).unwrap();
+            for file_idx in 0..49 {
+                std::fs::write(folder.join(format!("part-{file_idx:02}.txt")), format!("line {idx} {file_idx}\n")).unwrap();
+            }
+        }
+        let read_started = std::time::Instant::now();
+        let snap = Snapshot::read(&library, &folders);
+        let read_elapsed = read_started.elapsed();
+        assert_eq!(snap.skills.len(), 200);
+
+        let args = vec!["install".into(), "skill".into(), "skill-000".into(), "--agent".into(), "claude".into()];
+        let apply_started = std::time::Instant::now();
+        let mut said = Said::default();
+        assert_eq!(library_cmd::run_with(&library, &folders, &args, &mut said), 0);
+        let snap_after = Snapshot::read(&library, &folders);
+        let apply_elapsed = apply_started.elapsed();
+        assert_eq!(snap_after.skills.len(), 200);
+        println!("LIBRARY_PAGE_MEASURE read={read_elapsed:?} apply_with_read={apply_elapsed:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(read_elapsed < std::time::Duration::from_secs(5), "read took {read_elapsed:?}");
+        assert!(apply_elapsed < std::time::Duration::from_secs(5), "apply took {apply_elapsed:?}");
     }
 }
