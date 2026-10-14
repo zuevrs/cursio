@@ -34,14 +34,12 @@ enum Stage {
 
 // ---- the rows ------------------------------------------------------------------------------------------------------------------
 
-/// The line under the end of a turn that was kept: that its files were, how many the turn changed, and, at its right, the way to take
-/// it back. The way shows on the last such line all the time, and on the others when the pointer is on the line (as the buttons at the
-/// end of a turn do); where the agent is at work, or is on another computer (whose files are not here), it is not offered.
 /// Whether the conversation is on this computer and at rest, with no undo already running.
 fn idle_for_undo(local: bool, sheet_working: bool, turn_working: bool, asked: bool) -> bool {
     local && !sheet_working && !turn_working && !asked
 }
 
+/// One answer for the rows, the sheet and its buttons, so that an undo that a click began is refused again at the moment it would write.
 fn may_undo(this: &ChatView, cx: &App) -> bool {
     let sheet_working = this.undo.as_ref().is_some_and(|sheet| matches!(sheet.stage, Stage::Working(_)));
     let Some(log) = this.terminal.read(cx).chat() else {
@@ -50,6 +48,9 @@ fn may_undo(this: &ChatView, cx: &App) -> bool {
     idle_for_undo(this.local, sheet_working, log.working.is_some(), log.asked().is_some())
 }
 
+/// The line under the end of a turn that was kept: that its files were, how many the turn changed, and, at its right, the way to take
+/// it back. The way shows on the last such line all the time, and on the others when the pointer is on the line (as the buttons at the
+/// end of a turn do); where the agent is at work, or is on another computer (whose files are not here), it is not offered.
 pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (last, busy, local) = view
         .read_with(cx, |this, cx| {
