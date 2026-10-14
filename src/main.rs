@@ -52,6 +52,7 @@ mod library_import;
 mod library_mcp;
 mod library_skills;
 mod limits;
+pub mod manager;
 mod marks;
 mod mcp;
 mod mcp_setup;
@@ -433,6 +434,7 @@ fn main() {
         Some("account") => {
             std::process::exit(on_machine("account", &rest()).unwrap_or_else(|| accounts::command(&rest())))
         }
+        Some("manager") => std::process::exit(manager::command(&rest())),
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
         Some("import") => std::process::exit(import::command(&rest())),

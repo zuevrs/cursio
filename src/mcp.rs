@@ -2060,6 +2060,8 @@ pub struct Server {
     /// that type into a pane, press keys in one, answer one or end one never work this one, for that is an agent
     /// talking to itself (and a chat that ends its own pane has ended itself).
     pane: Option<u32>,
+    /// Per-pane typing guard that holds automated `pane_send` / `agent_prompt` calls while a human is typing.
+    typing_guard: Mutex<crate::manager::TypingGuard>,
 }
 
 /// The pane the environment says this program runs in.
@@ -2115,7 +2117,101 @@ impl Server {
                 tools.push(tool);
             }
         }
-        Server { tools, withheld, runner, pane: own_pane() }
+        Server {
+            tools,
+            withheld,
+            runner,
+            pane: own_pane(),
+            typing_guard: Mutex::new(crate::manager::TypingGuard::new()),
+        }
+    }
+
+    /// Records a human keystroke on `(machine, pane)` at `now` so automated `pane_send` / `agent_prompt`
+    /// calls to that pane within the typing guard cooldown are held in the retained queue.
+    #[allow(dead_code)]
+    pub fn record_human_input(&self, machine: Option<&str>, pane: u32, now: Instant) {
+        locked(&self.typing_guard).record_human_input(machine, pane, now);
+    }
+
+    /// Flushes and executes any retained automated messages whose typing cooldown has expired at `now`.
+    #[allow(dead_code)]
+    pub fn flush_typing_guard(&self, now: Instant, cancel: &Cancel) -> Vec<Outcome> {
+        let ready = locked(&self.typing_guard).flush_expired(now);
+        ready.into_iter().map(|msg| self.run_retained(&msg, cancel)).collect()
+    }
+
+    /// Immediately flushes and executes all retained automated messages for `(machine, pane)`.
+    #[allow(dead_code)]
+    pub fn flush_pane_typing_guard(&self, machine: Option<&str>, pane: u32, cancel: &Cancel) -> Vec<Outcome> {
+        let ready = locked(&self.typing_guard).flush_pane(machine, pane);
+        ready.into_iter().map(|msg| self.run_retained(&msg, cancel)).collect()
+    }
+
+    fn run_retained(&self, msg: &crate::manager::RetainedMessage, cancel: &Cancel) -> Outcome {
+        let call = match msg.source {
+            crate::manager::AutomatedSource::McpPrompt => Argv::of(&["agent", "prompt"])
+                .option("--machine", msg.machine.as_deref())
+                .word(msg.pane.to_string())
+                .word("--")
+                .word("-")
+                .done(30)
+                .saying(&msg.text),
+            _ => Argv::of(&["send"])
+                .option("--machine", msg.machine.as_deref())
+                .flag("--no-enter", !msg.enter)
+                .word(msg.pane.to_string())
+                .word("--")
+                .word("-")
+                .done(30)
+                .saying(&msg.text),
+        };
+        self.runner.run(&call, cancel)
+    }
+
+    fn gate_with_typing_guard(&self, tool_name: &str, params: &Params, call: &Call, cancel: &Cancel) -> Option<Value> {
+        if !matches!(tool_name, "pane_send" | "agent_prompt") {
+            return None;
+        }
+        if locked(&self.typing_guard).is_empty() {
+            return None;
+        }
+        let wanted = params.some("pane")?;
+        let machine = params.some("machine");
+        let pane_id = match wanted.trim().parse::<u32>() {
+            Ok(num) => num,
+            Err(_) => {
+                let listed = self
+                    .runner
+                    .run(&Argv::of(&["ps", "--json"]).option("--machine", machine).done(30), cancel);
+                let panes = serde_json::from_str::<Value>(&listed.out).ok()?;
+                u32::try_from(pane_meant(&panes, wanted)?).ok()?
+            }
+        };
+        let text = call.stdin.clone().unwrap_or_default();
+        let enter = !call.argv.iter().any(|arg| arg == "--no-enter");
+        let source = if tool_name == "agent_prompt" {
+            crate::manager::AutomatedSource::McpPrompt
+        } else {
+            crate::manager::AutomatedSource::McpSend
+        };
+        let outcome = locked(&self.typing_guard).send_or_retain(machine, pane_id, text, enter, source, Instant::now());
+        match outcome {
+            crate::manager::GuardOutcome::Retained { remaining, retained_count } => Some(said(
+                &format!(
+                    "held by typing guard for pane {pane_id} ({}s cooldown remaining; {retained_count} retained)",
+                    remaining.as_secs().max(1)
+                ),
+                false,
+            )),
+            crate::manager::GuardOutcome::Deliver(messages) => {
+                if messages.len() > 1 {
+                    for earlier in &messages[..messages.len() - 1] {
+                        let _ = self.run_retained(earlier, cancel);
+                    }
+                }
+                None
+            }
+        }
     }
 
     /// The same, as if it were run in this pane (none: in no pane), whatever the environment of the test says.
@@ -2293,6 +2389,9 @@ impl Server {
             && let Some(refusal) = self.archiving_own_task(&checked, cancel)
         {
             return Ok(Some(said(&format!("{name}: {refusal}"), true)));
+        }
+        if let Some(retained_reply) = self.gate_with_typing_guard(tool.name, &checked, &call, cancel) {
+            return Ok(Some(retained_reply));
         }
         let outcome = self.runner.run(&call, cancel);
         Ok(answer_of(&call, outcome))
@@ -3593,5 +3692,28 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
         assert!(gone, "the sleep started by the helper was left running (pid {pid})");
+    }
+
+    #[test]
+    fn pane_send_and_agent_prompt_are_retained_by_typing_guard_when_human_typed_recently() {
+        let fake = Fake::saying("sent");
+        let server = server(&Options::default(), &fake);
+
+        server.record_human_input(None, 3, Instant::now());
+        let held = call_tool(&server, "pane_send", json!({ "pane": 3, "text": "hello from mcp" }));
+        assert_eq!(held["result"]["isError"], false);
+        assert!(text_of(&held).contains("held by typing guard for pane 3"), "{}", text_of(&held));
+        assert!(fake.calls().is_empty(), "held message must not execute while human is typing");
+
+        // Another pane without recent human typing still executes immediately.
+        let other = call_tool(&server, "pane_send", json!({ "pane": 4, "text": "to pane 4" }));
+        assert_eq!(other["result"]["isError"], false);
+        assert_eq!(fake.calls().len(), 1);
+
+        // Flushing pane 3 executes the retained message.
+        let outcomes = server.flush_pane_typing_guard(None, 3, &Cancel::default());
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(fake.calls().len(), 2);
+        assert_eq!(fake.calls()[1].stdin.as_deref(), Some("hello from mcp"));
     }
 }
