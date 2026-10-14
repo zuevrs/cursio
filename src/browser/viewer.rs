@@ -353,7 +353,7 @@ impl Host {
         // What the browser says and what the window says wake the same pump, so that an acknowledgement is not left waiting for
         // the next piece of news.
         let (wake, woken) = mpsc::channel::<Wake>();
-        let events = self.cdp.listen();
+        let (listener_id, events) = self.cdp.listen_id();
         let forwarder = {
             let wake = wake.clone();
             std::thread::spawn(move || {
@@ -369,12 +369,12 @@ impl Host {
             std::thread::spawn(move || host.hear_window(reading, &out, &wake))
         };
         let why = self.pump(&out, &woken, tab, size, quality.clamp(30, 90));
+        self.cdp.unlisten(listener_id);
         let _ = tell(&out, &Header::Bye { text: why });
         let _ = lock(&out).shutdown(std::net::Shutdown::Both);
         let _ = reader.join();
         drop(woken);
-        // The forwarder ends with the next thing the browser says (it is not waited for: a still page says nothing).
-        drop(forwarder);
+        let _ = forwarder.join();
         self.touch();
     }
 
@@ -1112,6 +1112,7 @@ mod tests {
         let _ = ours.shutdown(std::net::Shutdown::Both);
         drop(ours);
         served.join().expect("the view ended with the stream");
+        assert_eq!(host.cdp.listener_count(), 0, "the closed view's listener and forwarder are gone without waiting for another event");
     }
 
     #[test]
