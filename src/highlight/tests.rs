@@ -825,3 +825,44 @@ fn a_growing_text_of_no_language_has_its_lines_and_no_colours() {
     assert!(growing.line(0).unwrap().1.is_empty());
     assert_eq!(growing.lexed(), 0, "nothing is ever read by a lexer");
 }
+
+#[test]
+fn span_cache_hits_on_unchanged_lines_invalidates_on_edits_and_evicts_lru_entries() {
+    let mut cache = SpanCache::new(3);
+    assert!(cache.is_empty());
+    let first = cache.spans_for_line(Lang::Rust, "let alpha = 42;");
+    assert_eq!(cache.stats(), (0, 1));
+    let again = cache.spans_for_line(Lang::Rust, "let alpha = 42;");
+    assert_eq!(cache.stats(), (1, 1), "second lookup of identical line is a cache hit");
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
+
+    // Content change invalidates and produces fresh spans.
+    let edited = cache.spans_for_line(Lang::Rust, "let alpha = \"changed\";");
+    assert_eq!(cache.stats(), (1, 2));
+    assert_ne!(&*first, &*edited);
+
+    // Fill to capacity (3 entries: alpha=42, alpha="changed", beta=1).
+    let _ = cache.spans_for_line(Lang::Rust, "let beta = 1;");
+    assert_eq!(cache.len(), 3);
+    assert_eq!(cache.stats(), (1, 3));
+
+    // Touch "let alpha = 42;" so "let alpha = \"changed\";" becomes the LRU entry.
+    let _ = cache.spans_for_line(Lang::Rust, "let alpha = 42;");
+    assert_eq!(cache.stats(), (2, 3));
+
+    // Insert a 4th line: evicts "let alpha = \"changed\";" while keeping "let alpha = 42;".
+    let _ = cache.spans_for_line(Lang::Rust, "let gamma = 2;");
+    assert_eq!(cache.len(), 3);
+    assert_eq!(cache.stats(), (2, 4));
+
+    // "let alpha = 42;" is still a hit; "let alpha = \"changed\";" was evicted and misses.
+    let _ = cache.spans_for_line(Lang::Rust, "let alpha = 42;");
+    assert_eq!(cache.stats(), (3, 4));
+    let _ = cache.spans_for_line(Lang::Rust, "let alpha = \"changed\";");
+    assert_eq!(cache.stats(), (3, 5));
+
+    // Global cached_spans helper also returns consistent spans across languages.
+    let sh1 = cached_spans(Lang::Shell, "cargo test --release");
+    let sh2 = cached_spans(Lang::Shell, "cargo test --release");
+    assert!(std::sync::Arc::ptr_eq(&sh1, &sh2));
+}

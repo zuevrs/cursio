@@ -26,8 +26,11 @@
 //! The colours themselves (which kind is which colour, in a theme) are `colors`, the one part that has a window behind it.
 #![allow(dead_code)]
 
+use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::path::Path;
+use std::sync::{Arc, LazyLock, Mutex};
 
 mod code;
 mod data;
@@ -275,6 +278,130 @@ pub fn too_big(text: &str) -> bool {
     text.len() > MAX_BYTES || text.bytes().filter(|byte| *byte == b'\n').count() >= MAX_LINES
 }
 
+/// Maximum number of lines retained in the streaming highlight span cache.
+pub const SPAN_CACHE_CAP: usize = 4096;
+
+#[derive(Clone, Debug)]
+struct CacheEntry {
+    text: Box<str>,
+    spans: Arc<[Span]>,
+    stamp: u64,
+}
+
+/// Bounded LRU cache of highlighted spans keyed by `(Lang, content_hash, byte_len)`.
+pub struct SpanCache {
+    cap: usize,
+    clock: u64,
+    map: HashMap<(Lang, u64, usize), CacheEntry>,
+    order: VecDeque<((Lang, u64, usize), u64)>,
+    hits: usize,
+    misses: usize,
+}
+
+impl SpanCache {
+    pub fn new(cap: usize) -> Self {
+        let cap = cap.max(1);
+        SpanCache {
+            cap,
+            clock: 0,
+            map: HashMap::with_capacity(cap.min(1024)),
+            order: VecDeque::with_capacity(cap.min(1024)),
+            hits: 0,
+            misses: 0,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    pub fn stats(&self) -> (usize, usize) {
+        (self.hits, self.misses)
+    }
+
+    fn get(&mut self, key: (Lang, u64, usize), line: &str) -> Option<Arc<[Span]>> {
+        let entry = self.map.get_mut(&key)?;
+        if entry.text.as_ref() != line {
+            return None;
+        }
+        self.clock += 1;
+        entry.stamp = self.clock;
+        self.order.push_back((key, self.clock));
+        self.hits += 1;
+        Some(Arc::clone(&entry.spans))
+    }
+
+    fn insert(&mut self, key: (Lang, u64, usize), line: &str, spans: Arc<[Span]>) {
+        self.misses += 1;
+        self.clock += 1;
+        let stamp = self.clock;
+        if !self.map.contains_key(&key) {
+            while self.map.len() >= self.cap {
+                let Some((old_key, old_stamp)) = self.order.pop_front() else {
+                    self.map.clear();
+                    break;
+                };
+                if self.map.get(&old_key).is_some_and(|e| e.stamp == old_stamp) {
+                    self.map.remove(&old_key);
+                }
+            }
+        }
+        self.map.insert(
+            key,
+            CacheEntry {
+                text: line.into(),
+                spans,
+                stamp,
+            },
+        );
+        self.order.push_back((key, stamp));
+        if self.order.len() > self.cap.saturating_mul(2) {
+            self.order.retain(|(k, s)| self.map.get(k).is_some_and(|e| e.stamp == *s));
+        }
+    }
+
+    /// Looks up or computes the highlighted spans for a single stateless line of `lang`.
+    pub fn spans_for_line(&mut self, lang: Lang, line: &str) -> Arc<[Span]> {
+        if line.len() > MAX_LINE {
+            return Arc::from(plain(line.len()));
+        }
+        let key = (lang, hash_line(line), line.len());
+        if let Some(found) = self.get(key, line) {
+            return found;
+        }
+        let mut h = Highlighter::new(lang);
+        let computed: Arc<[Span]> = Arc::from(h.lex_line_uncached(line));
+        self.insert(key, line, Arc::clone(&computed));
+        computed
+    }
+}
+
+fn hash_line(line: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    line.hash(&mut hasher);
+    hasher.finish()
+}
+
+static SPAN_CACHE: LazyLock<Mutex<SpanCache>> = LazyLock::new(|| Mutex::new(SpanCache::new(SPAN_CACHE_CAP)));
+
+/// Returns cached syntax spans for `text` (a single line or short snippet in `lang`), computing and caching on a miss.
+pub fn cached_spans(lang: Lang, text: &str) -> Arc<[Span]> {
+    if too_big(text) {
+        return Arc::from(plain(text.len()));
+    }
+    if !text.contains('\n')
+        && text.len() <= MAX_LINE
+        && let Ok(mut cache) = SPAN_CACHE.lock()
+    {
+        return cache.spans_for_line(lang, text);
+    }
+    Arc::from(spans(lang, text))
+}
+
 /// A lexer that is fed the lines of a text in order, and remembers what it has to between them.
 #[derive(Clone, Debug)]
 pub struct Highlighter {
@@ -294,6 +421,29 @@ impl Highlighter {
     /// The spans of the next line, which is given without its newline: they tile it, and their ranges are in the line. A line
     /// that is too long (`MAX_LINE`) is one `Plain` span, and what was remembered is left as it was.
     pub fn line(&mut self, line: &str) -> Vec<Span> {
+        if line.len() > MAX_LINE {
+            return plain(line.len());
+        }
+        let can_cache = matches!(self.state, State::Code)
+            && !matches!(self.lang, Lang::Yaml | Lang::Toml | Lang::Markdown | Lang::Html | Lang::Css);
+        let key = can_cache.then(|| (self.lang, hash_line(line), line.len()));
+        if let Some(key) = key
+            && let Ok(mut cache) = SPAN_CACHE.lock()
+            && let Some(found) = cache.get(key, line)
+        {
+            return found.to_vec();
+        }
+        let out = self.lex_line_uncached(line);
+        if let Some(key) = key
+            && matches!(self.state, State::Code)
+            && let Ok(mut cache) = SPAN_CACHE.lock()
+        {
+            cache.insert(key, line, Arc::from(out.as_slice()));
+        }
+        out
+    }
+
+    fn lex_line_uncached(&mut self, line: &str) -> Vec<Span> {
         if line.len() > MAX_LINE {
             return plain(line.len());
         }
