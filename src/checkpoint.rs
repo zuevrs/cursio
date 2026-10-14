@@ -1457,6 +1457,14 @@ pub fn on_turn_start_with(scope: &str, root: &Path, limits: &Limits) -> Result<O
     })
 }
 
+/// Removes the ref of a checkpoint that was not kept (for instance, one that finished after its caller stopped waiting).
+pub fn discard(root: &Path, checkpoint: &Checkpoint) {
+    if let Ok(repo) = Repo::open(root, &Limits::default()) {
+        let name = format!("{NAMESPACE}{}/{}", checkpoint.scope, checkpoint.n);
+        let _ = repo.git().say(&["update-ref", "-d", &name, &checkpoint.commit], None);
+    }
+}
+
 /// The agent stopped: the checkpoint `N-end` of the latest turn that began and did not end. None when there is no
 /// such turn (a stop that came after the checkpoints were switched on, or one that is said twice). A scope that has
 /// grown to more than twice the turns that are kept is pruned as its turn ends (`tidy`).
