@@ -381,11 +381,7 @@ impl Git {
         Git { index: Some(index.to_path_buf()), ..self.clone() }
     }
 
-    /// Runs git with an argument list (never a shell string), nothing to read from a terminal, English messages,
-    /// the paths as they are (no quoting), no file-system monitor, and none of the variables that would point git at
-    /// another repository than the folder. What it said, when it said it in time.
-    fn say(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Said> {
-        let program = crate::disk::git().ok_or(Error::NoGit)?;
+    fn command(&self, program: &Path, args: &[&str], piped_in: bool) -> Command {
         let mut command = Command::new(program);
         command
             .args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false"])
@@ -398,7 +394,7 @@ impl Git {
             .env("GIT_AUTHOR_EMAIL", "checkpoints@cursio.invalid")
             .env("GIT_COMMITTER_NAME", "Cursio")
             .env("GIT_COMMITTER_EMAIL", "checkpoints@cursio.invalid")
-            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdin(if piped_in { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for var in [
@@ -411,12 +407,22 @@ impl Git {
             "GIT_PREFIX",
             "GIT_NAMESPACE",
             "GIT_QUARANTINE_PATH",
+            crate::chat::PANE_VARIABLE,
         ] {
             command.env_remove(var);
         }
         if let Some(index) = &self.index {
             command.env("GIT_INDEX_FILE", index);
         }
+        command
+    }
+
+    /// Runs git with an argument list (never a shell string), nothing to read from a terminal, English messages,
+    /// the paths as they are (no quoting), no file-system monitor, and none of the variables that would point git at
+    /// another repository than the folder. What it said, when it said it in time.
+    fn say(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Said> {
+        let program = crate::disk::git().ok_or(Error::NoGit)?;
+        let mut command = self.command(&program, args, input.is_some());
         let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {error}")))?;
         if let Some(bytes) = input
             && let Some(mut stdin) = child.stdin.take()
