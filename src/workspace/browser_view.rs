@@ -221,6 +221,83 @@ fn line_opacity(age: Duration) -> f32 {
     (1.0 - age.as_secs_f32() / LINE_FADES.as_secs_f32()).clamp(LINE_LEAST, 1.0)
 }
 
+/// A port of a remote computer that can be opened in the Browser panel through an SSH local port forward.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RemoteBrowserPort {
+    pub remote: u16,
+    pub local: Option<u16>,
+    pub state: Option<crate::forward::State>,
+    pub label: Option<String>,
+}
+
+/// Gathers the remote ports available for 1-click `Open in Browser Panel`: listening ports in the remote panes,
+/// configured port forwards for `machine`, and active on-demand forwards.
+pub(super) fn collect_remote_browser_ports(
+    machine: &str,
+    listening_ports: &[u16],
+    forwards: &[crate::config::ForwardConfig],
+) -> Vec<RemoteBrowserPort> {
+    let active = crate::forward::active_for_machine(machine);
+    let mut remote_ports: Vec<u16> = listening_ports.iter().copied().filter(|&port| port != 0).collect();
+    for forward in forwards.iter().filter(|forward| forward.machine.trim().eq_ignore_ascii_case(machine.trim())) {
+        if forward.remote != 0 && !remote_ports.contains(&forward.remote) {
+            remote_ports.push(forward.remote);
+        }
+    }
+    for (_, remote, _) in &active {
+        if *remote != 0 && !remote_ports.contains(remote) {
+            remote_ports.push(*remote);
+        }
+    }
+    remote_ports.sort_unstable();
+    remote_ports.dedup();
+    remote_ports
+        .into_iter()
+        .map(|remote| {
+            let active_entry = active.iter().find(|(_, r, _)| *r == remote);
+            let cfg_entry = forwards
+                .iter()
+                .find(|forward| forward.on && forward.machine.trim().eq_ignore_ascii_case(machine.trim()) && forward.remote == remote)
+                .or_else(|| {
+                    forwards
+                        .iter()
+                        .find(|forward| forward.machine.trim().eq_ignore_ascii_case(machine.trim()) && forward.remote == remote)
+                });
+            let local = active_entry
+                .map(|(local, _, _)| *local)
+                .or_else(|| cfg_entry.map(|forward| forward.local));
+            let state = active_entry
+                .map(|(_, _, state)| state.clone())
+                .or_else(|| local.and_then(|local| crate::forward::state(machine, local)));
+            let label = cfg_entry.and_then(|forward| forward.label.clone()).filter(|label| !label.trim().is_empty());
+            RemoteBrowserPort { remote, local, state, label }
+        })
+        .collect()
+}
+
+/// Resolves an address typed or clicked for the Browser panel: on a remote computer, loopback and bare port URLs
+/// ensure an SSH `-L` forward is running and route to `http://127.0.0.1:local_port/...`.
+pub(super) fn resolve_browser_address(
+    machine: Option<&crate::config::MachineConfig>,
+    forwards: &[crate::config::ForwardConfig],
+    typed: &str,
+) -> Result<String, String> {
+    let routed = crate::forward::route_browser_url(machine, forwards, typed)?;
+    stream::typed_address(&routed)
+}
+
+#[cfg(test)]
+pub(super) fn resolve_browser_address_with(
+    program: &str,
+    unit: Duration,
+    machine: Option<&crate::config::MachineConfig>,
+    forwards: &[crate::config::ForwardConfig],
+    typed: &str,
+) -> Result<String, String> {
+    let routed = crate::forward::route_browser_url_with(program, unit, machine, forwards, typed)?;
+    stream::typed_address(&routed)
+}
+
 /// The browser's bit of a mouse button, and its name.
 fn button_of(button: MouseButton) -> Option<(i64, &'static str)> {
     match button {
@@ -263,21 +340,34 @@ fn reach(start: bool, viewport: (u32, u32)) -> Reached {
 impl Workspace {
     // ---- keeping the view -------------------------------------------------
 
-    /// Whether the panel is where the browser is shown now: it is open, on this view, and the browser is on this computer.
+    /// Whether the panel is where the browser is shown now: it is open and on this view. On a remote computer, the
+    /// panel shows this Mac's `cursio browser` viewing forwarded ports (`http://127.0.0.1:local_port`).
     fn browser_wanted(&self) -> bool {
-        self.files.open && self.files.card.view == card::View::Browser && self.machine.is_none()
+        self.files.open && self.files.card.view == card::View::Browser
     }
 
-    /// Whether the Browser choice in the right panel's switch is shown: once the browser has been opened or used, or when it is
-    /// the current view.
+    /// Whether the Browser choice in the right panel's switch is shown: once the browser has been opened or used, when it is
+    /// the current view, or when a remote computer has port forwards configured or active.
     pub(super) fn browser_shown_in_switch(&self) -> bool {
-        self.browser.used || self.files.card.view == card::View::Browser
+        self.browser.used
+            || self.files.card.view == card::View::Browser
+            || self.machine.as_deref().is_some_and(|machine| {
+                self.config
+                    .forwards
+                    .iter()
+                    .any(|forward| forward.on && forward.machine.trim().eq_ignore_ascii_case(machine.trim()))
+                    || !crate::forward::active_for_machine(machine).is_empty()
+            })
     }
 
     /// Opens a view of the browser while the panel shows it, and lets go of it when it does not: a browser nobody watches is
     /// not sent a picture. Called with every frame; it does something only when something is different.
     pub(super) fn browser_follow(&mut self, cx: &mut Context<Self>) {
-        if self.files.card.view == card::View::Browser {
+        if self.files.card.view == card::View::Browser
+            || (self.machine.is_some()
+                && !self.browser.used
+                && self.panes.values().any(|pane| !pane.terminal.read(cx).ports.is_empty()))
+        {
             self.browser.used = true;
         }
         if self.browser_wanted() {
@@ -288,6 +378,21 @@ impl Workspace {
         } else if !matches!(self.browser.conn, Conn::Off) {
             self.browser_end(cx);
         }
+    }
+
+    /// Listening and forwarded ports on the remote computer that can be opened in the Browser panel with one click.
+    pub(super) fn browser_remote_ports(&self, cx: &gpui_kit::App) -> Vec<RemoteBrowserPort> {
+        let Some(machine) = self.machine.as_deref() else {
+            return Vec::new();
+        };
+        let mut listening: Vec<u16> = self
+            .panes
+            .values()
+            .flat_map(|held| held.terminal.read(cx).ports.iter().copied())
+            .collect();
+        listening.sort_unstable();
+        listening.dedup();
+        collect_remote_browser_ports(machine, &listening, &self.config.forwards)
     }
 
     /// Releases any decoded frame images waiting in the open view's queue.
@@ -650,23 +755,60 @@ impl Workspace {
 
     /// An address was typed and Enter pressed: a page is opened, or the reason it is not is said.
     fn browser_go(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match stream::typed_address(typed) {
+        let machine = self.machine.as_deref().and_then(|name| self.config.machine(name));
+        match resolve_browser_address(machine, &self.config.forwards, typed) {
             Err(why) => self.browser_say(why, cx),
-            Ok(url) => {
-                match &self.browser.conn {
-                    Conn::Live(live) => live.send(Cmd::Navigate { url }),
-                    Conn::Idle | Conn::Failed(_) => {
-                        self.browser.pending = Some(url);
-                        self.browser_begin(true, cx);
-                    }
-                    _ => return,
-                }
-                // The page it opens is what the person looks at, and types in.
-                let focus = self.browser.focus.clone();
-                window.focus(&focus, cx);
-                cx.notify();
-            }
+            Ok(url) => self.browser_navigate_url(url, window, cx),
         }
+    }
+
+    /// Navigates the Browser panel to `url`, starting the browser when it is idle or failed.
+    fn browser_navigate_url(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(field) = &self.browser.field {
+            field.update(cx, |field, cx| field.preset(&url, window, cx));
+        }
+        match &self.browser.conn {
+            Conn::Live(live) => live.send(Cmd::Navigate { url }),
+            Conn::Off | Conn::Idle | Conn::Failed(_) => {
+                self.browser.pending = Some(url);
+                self.browser_begin(true, cx);
+            }
+            _ => return,
+        }
+        // The page it opens is what the person looks at, and types in.
+        let focus = self.browser.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// 1-click `Open in Browser Panel` action: ensures an SSH local port forward (`-L local_port:127.0.0.1:remote_port`)
+    /// is active for `remote_port` on a remote workspace and opens `http://127.0.0.1:local_port` inside the Browser dock panel.
+    pub(super) fn browser_open_remote_port(&mut self, remote_port: u16, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.used = true;
+        if !self.files.open || self.files.card.view != card::View::Browser {
+            self.card_open(card::View::Browser, window, cx);
+        }
+        let url = match self.machine.as_deref() {
+            Some(name) => match self.config.machine(name) {
+                Some(machine) => crate::forward::local_url_for_remote_port(machine, remote_port, &self.config.forwards),
+                None => Err(format!("{name} is not in the config any more.")),
+            },
+            None => Ok(crate::forward::browser_url(remote_port)),
+        };
+        match url {
+            Ok(url) => self.browser_navigate_url(url, window, cx),
+            Err(why) => self.browser_say(why, cx),
+        }
+    }
+
+    /// Opens `raw_url` in the built-in Browser dock panel, auto-forwarding any remote `localhost:PORT` URL.
+    #[allow(dead_code)]
+    pub(super) fn browser_open_url(&mut self, raw_url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.used = true;
+        if !self.files.open || self.files.card.view != card::View::Browser {
+            self.card_open(card::View::Browser, window, cx);
+        }
+        self.browser_go(raw_url, window, cx);
     }
 
     // ---- the mouse ------------------------------------------------------------
@@ -912,42 +1054,138 @@ impl Workspace {
         let mono = SharedString::from(self.config.font.family.clone());
         let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
         self.browser.keys.set(self.browser.focus.is_focused(window));
-        let body = match (&self.machine, &self.browser.conn) {
-            (Some(machine), _) => block(Phase::Empty, format!("The browser of {machine} is not shown yet"))
-                .icon(assets::GLOBE)
-                .hint("It runs on that computer, where its agent is. This panel shows the browser of the computer Cursio is on.")
-                .into_any_element(),
-            (None, Conn::NoBrowser) => block(Phase::Failed, "No browser to show".to_string())
+        let body = match &self.browser.conn {
+            Conn::NoBrowser => block(Phase::Failed, "No browser to show".to_string())
                 .hint("Install Google Chrome, Chromium, Brave or Edge, or name one with CURSIO_BROWSER=/path/to/it.")
                 .reason("no Chromium-based browser was found on this computer", mono)
                 .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx)))
                 .into_any_element(),
-            (None, Conn::Failed(why)) => block(Phase::Failed, "The browser could not be shown".to_string())
-                .hint("Try again, or open a page from here to start it afresh.")
-                .reason(why, mono)
-                .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx)))
+            Conn::Failed(why) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.browser_remote_ports_bar(cx))
+                .child(
+                    div().flex_1().min_h_0().child(
+                        block(Phase::Failed, "The browser could not be shown".to_string())
+                            .hint("Try again, or open a page from here to start it afresh.")
+                            .reason(why, mono)
+                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx)))
+                            .into_any_element(),
+                    ),
+                )
                 .into_any_element(),
-            (None, Conn::Off | Conn::Starting) => {
+            Conn::Off | Conn::Starting => {
                 block(Phase::Loading, "Looking for the browser\u{2026}".to_string()).into_any_element()
             }
-            (None, Conn::Idle) => div()
+            Conn::Idle => div()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
                 .child(self.browser_address(false, window, cx))
+                .children(self.browser_remote_ports_bar(cx))
                 .child(
                     div().flex_1().min_h_0().child(
                         block(Phase::Empty, "Open a page".to_string())
                             .icon(assets::GLOBE)
-                            .hint("Type an address above, or let an agent open one: cursio browser open example.com")
+                            .hint(if self.machine.is_some() {
+                                "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
+                            } else {
+                                "Type an address above, or let an agent open one: cursio browser open example.com"
+                            })
                             .into_any_element(),
                     ),
                 )
                 .into_any_element(),
-            (None, Conn::Live(_)) => self.browser_live_body(width, window, cx).into_any_element(),
+            Conn::Live(_) => self.browser_live_body(width, window, cx).into_any_element(),
         };
         div().flex_1().min_h_0().flex().flex_col().child(body)
+    }
+
+    /// 1-click `Open in Browser Panel` strip for remote dev server ports and configured forwards.
+    fn browser_remote_ports_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let ports = self.browser_remote_ports(cx);
+        if ports.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let first_remote = ports[0].remote;
+        Some(
+            div()
+                .flex_none()
+                .px(px(8.0))
+                .py(px(4.0))
+                .border_b_1()
+                .border_color(theme.card_border)
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(4.0))
+                .child(probe::named(
+                    div()
+                        .id("browser-open-in-panel")
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .rounded(px(widgets::RADIUS))
+                        .bg(theme.accent.opacity(0.15))
+                        .text_size(px(11.0))
+                        .text_color(theme.accent)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.accent.opacity(0.24)))
+                        .tooltip(widgets::tip(
+                            "Open in Browser Panel",
+                            Some("Forwards the remote port over SSH (-L) and opens 127.0.0.1 in this panel"),
+                            None,
+                            theme,
+                        ))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.browser_open_remote_port(first_remote, window, cx);
+                        }))
+                        .child(SharedString::from(format!("Open in Browser Panel (:{first_remote})"))),
+                    || "browser-open-in-panel".to_string(),
+                ))
+                .children(ports.into_iter().map(|entry| {
+                    let remote = entry.remote;
+                    let listening = matches!(entry.state, Some(crate::forward::State::Listening));
+                    let text = match (&entry.label, entry.local) {
+                        (Some(label), Some(local)) if local != remote => format!(":{remote} \u{2192} :{local} ({label})"),
+                        (Some(label), _) => format!(":{remote} ({label})"),
+                        (None, Some(local)) if local != remote => format!(":{remote} \u{2192} :{local}"),
+                        (None, _) => format!(":{remote}"),
+                    };
+                    let tip_detail = match entry.local {
+                        Some(local) => format!("http://127.0.0.1:{local} \u{2190} 127.0.0.1:{remote}"),
+                        None => format!("Forwards 127.0.0.1:{remote} over SSH and opens it here"),
+                    };
+                    probe::named(
+                        div()
+                            .id(("browser-open-port", remote as usize))
+                            .h(px(22.0))
+                            .px(px(8.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .rounded(px(widgets::RADIUS))
+                            .bg(theme.chip)
+                            .text_size(px(11.0))
+                            .text_color(if listening { theme.text } else { theme.text_dim })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .tooltip(widgets::tip_with("Open in Browser Panel".to_string(), tip_detail, theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.browser_open_remote_port(remote, window, cx);
+                            }))
+                            .child(widgets::dot(if listening { theme.accent } else { theme.text_faint }, 5.0))
+                            .child(SharedString::from(text)),
+                        move || format!("browser-open-port-{remote}"),
+                    )
+                })),
+        )
     }
 
     /// The browser is open: its bar, its tabs, its page, what the agent is doing and the line of how things stand.
@@ -961,6 +1199,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(self.browser_address(true, window, cx))
+            .children(self.browser_remote_ports_bar(cx))
             .child(self.browser_tabs(cx))
             .child(self.browser_page(driving, window, cx))
             .children(self.browser_agent(driving))
@@ -1310,16 +1549,28 @@ impl Workspace {
     /// What the panel shows, in words, for the harness.
     pub(super) fn browser_describe(&self, out: &mut String) {
         let browser = &self.browser;
-        let state = match (&self.machine, &browser.conn) {
-            (Some(machine), _) => format!("the browser of {machine} is not shown yet"),
-            (None, Conn::Off) => "off".to_string(),
-            (None, Conn::Starting) => "starting".to_string(),
-            (None, Conn::Idle) => "not running".to_string(),
-            (None, Conn::NoBrowser) => "no browser found".to_string(),
-            (None, Conn::Live(_)) => "live".to_string(),
-            (None, Conn::Failed(why)) => format!("failed: {}", controls::reason_line(why)),
+        let state = match &browser.conn {
+            Conn::Off => "off".to_string(),
+            Conn::Starting => "starting".to_string(),
+            Conn::Idle => "not running".to_string(),
+            Conn::NoBrowser => "no browser found".to_string(),
+            Conn::Live(_) => "live".to_string(),
+            Conn::Failed(why) => format!("failed: {}", controls::reason_line(why)),
         };
         out.push_str(&format!("browser: {state} (panel {})\n", self.config.browser_panel.word()));
+        if let Some(machine) = self.machine.as_deref() {
+            let ports = collect_remote_browser_ports(machine, &[], &self.config.forwards);
+            if !ports.is_empty() {
+                let items: Vec<String> = ports
+                    .iter()
+                    .map(|entry| match entry.local {
+                        Some(local) => format!("{}:{local}->{}", machine, entry.remote),
+                        None => format!("{}:{}", machine, entry.remote),
+                    })
+                    .collect();
+                out.push_str(&format!("browser forwards: {}\n", items.join(", ")));
+            }
+        }
         let (left, top, width, height) = browser.area.get();
         out.push_str(&format!("browser area: {left:.1},{top:.1} {width:.1}x{height:.1}\n"));
         if let Some(picture) = &browser.picture {
@@ -1431,5 +1682,76 @@ mod tests {
         ]);
         assert_eq!(drain_queued_images(&mut queue), vec![101, 102]);
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn remote_browser_ports_and_urls_route_through_ssh_local_port_forwards() {
+        use crate::config::{ForwardConfig, MachineConfig};
+        let forwards = vec![
+            ForwardConfig {
+                name: "devbox:18080".into(),
+                machine: "devbox".into(),
+                local: 18080,
+                remote: 8080,
+                label: Some("api".into()),
+                on: true,
+            },
+            ForwardConfig {
+                name: "other:9000".into(),
+                machine: "other".into(),
+                local: 9000,
+                remote: 9000,
+                label: None,
+                on: true,
+            },
+        ];
+        let ports = collect_remote_browser_ports("devbox", &[3000, 8080, 3000], &forwards);
+        assert_eq!(ports.len(), 2);
+        assert_eq!((ports[0].remote, ports[0].local, ports[0].label.as_deref()), (3000, None, None));
+        assert_eq!((ports[1].remote, ports[1].local, ports[1].label.as_deref()), (8080, Some(18080), Some("api")));
+
+        // Without a remote machine, local addresses and bare ports resolve directly.
+        assert_eq!(resolve_browser_address(None, &forwards, "localhost:3000/app").unwrap(), "http://localhost:3000/app");
+        assert_eq!(resolve_browser_address(None, &forwards, ":5173/index.html").unwrap(), "http://127.0.0.1:5173/index.html");
+
+        // With a remote machine and a stand-in ssh, `localhost:PORT` starts the forward and resolves to 127.0.0.1.
+        let dir = std::env::temp_dir().join(format!("cursio-bview-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ssh = dir.join("ssh");
+        std::fs::write(&ssh, "#!/bin/sh\nexec sleep 600\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let free_local = listener.local_addr().unwrap().port();
+        drop(listener);
+        let machine = MachineConfig {
+            name: "bview-devbox".into(),
+            host: "me@devbox.example.com".into(),
+            command: None,
+            ssh_args: Vec::new(),
+            watch: false,
+        };
+        let mapped = vec![ForwardConfig {
+            name: format!("bview-devbox:{free_local}"),
+            machine: "bview-devbox".into(),
+            local: free_local,
+            remote: 5173,
+            label: None,
+            on: false,
+        }];
+        let resolved = resolve_browser_address_with(
+            &ssh.to_string_lossy(),
+            Duration::from_millis(50),
+            Some(&machine),
+            &mapped,
+            "localhost:5173/dashboard?tab=1",
+        )
+        .unwrap();
+        assert_eq!(resolved, format!("http://127.0.0.1:{free_local}/dashboard?tab=1"));
+        crate::forward::stop_machine("bview-devbox");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
