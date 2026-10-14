@@ -616,7 +616,7 @@ pub fn parse_stdout_frame(line: &str) -> Option<RpcStdoutFrame> {
     let value: Value = serde_json::from_str(line.trim()).ok()?;
     match value.get("type").and_then(Value::as_str)? {
         "response" => serde_json::from_value(value).ok().map(RpcStdoutFrame::Response),
-        "subagent_lifecycle" | "subagent_progress" | "subagent_event" => Some(RpcStdoutFrame::Subagent(value)),
+        "subagent" | "subagent_lifecycle" | "subagent_progress" | "subagent_event" => Some(RpcStdoutFrame::Subagent(value)),
         _ => serde_json::from_value(value).ok().map(RpcStdoutFrame::Event),
     }
 }
@@ -917,7 +917,16 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 json!({"sessionUpdate": "session_info_update", "title": title}),
             )],
             _ if req.is_dialog() => extension_ui_to_elicitation(session_id, Value::from(elicit_id), req).into_iter().collect(),
-            _ => Vec::new(),
+            _ => translate_event_to_chat(event, elicit_id)
+                .into_iter()
+                .filter_map(|ev| match ev {
+                    chat::Event::Note { text, .. } => Some(session_update_notice(
+                        session_id,
+                        json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": format!("\n[{text}]\n")}}),
+                    )),
+                    _ => None,
+                })
+                .collect(),
         },
         RpcEvent::Ready { .. }
         | RpcEvent::AgentStart
@@ -1153,20 +1162,42 @@ pub fn stats_to_usage_update(stats: &Value, context_window: u64) -> Option<Value
 
 /// Converts a `get_session_stats` data payload into a `chat::Event::Usage`.
 pub fn stats_to_chat_usage(stats: &Value, context_window: u64) -> Option<chat::Event> {
-    let used = stats
-        .get("tokens")
-        .and_then(|t| t.get("total"))
-        .or_else(|| stats.get("totalTokens"))
-        .and_then(Value::as_u64)?;
+    let as_num = |v: &Value| -> Option<u64> {
+        v.as_u64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64))
+    };
+    let tokens = stats.get("tokens");
+    let used = tokens
+        .and_then(|t| t.get("total").and_then(as_num).filter(|&n| n > 0))
+        .or_else(|| stats.get("totalTokens").and_then(as_num).filter(|&n| n > 0))
+        .or_else(|| {
+            let t = tokens?;
+            let input = t.get("input").or_else(|| t.get("inputTokens")).and_then(as_num);
+            let output = t.get("output").or_else(|| t.get("outputTokens")).and_then(as_num);
+            let cache_read = t.get("cacheRead").or_else(|| t.get("cacheReadTokens")).and_then(as_num);
+            let cache_write = t.get("cacheWrite").or_else(|| t.get("cacheWriteTokens")).and_then(as_num);
+            if input.is_none() && output.is_none() && cache_read.is_none() && cache_write.is_none() {
+                return t.get("total").and_then(as_num);
+            }
+            Some(
+                input
+                    .unwrap_or(0)
+                    .saturating_add(output.unwrap_or(0))
+                    .saturating_add(cache_read.unwrap_or(0))
+                    .saturating_add(cache_write.unwrap_or(0)),
+            )
+        })
+        .or_else(|| stats.get("totalTokens").and_then(as_num))?;
     let size = stats
         .get("contextWindow")
-        .and_then(Value::as_u64)
+        .and_then(as_num)
         .filter(|&w| w > 0)
         .unwrap_or(if context_window > 0 { context_window } else { 200_000 });
     let cost = stats
         .get("cost")
-        .and_then(Value::as_f64)
-        .filter(|c| c.is_finite() && *c > 0.0)
+        .and_then(|c| c.as_f64().or_else(|| c.get("total").and_then(Value::as_f64)))
+        .or_else(|| stats.get("totalCost").and_then(Value::as_f64))
+        .or_else(|| stats.get("costUsd").and_then(Value::as_f64))
+        .filter(|c| c.is_finite() && *c >= 0.0)
         .map(|amount| chat::Cost { amount, currency: "USD".to_string() });
     Some(chat::Event::Usage { used, size, cost })
 }
@@ -1371,19 +1402,28 @@ pub fn translate_chat_input_to_rpc(input: &chat::Input, streaming: bool) -> Vec<
 /// Determines whether `command` should be driven via `omp --mode rpc` and returns the normalized
 /// command vector (e.g. expanding `omp` or `omp acp` with `--omp-rpc` to `omp --mode rpc`).
 pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option<Vec<String>> {
-    let first = command.first()?;
-    let prog = Path::new(first).file_name().and_then(|n| n.to_str()).unwrap_or(first.as_str());
-    let has_mode_rpc = command.windows(2).any(|w| w[0] == "--mode" && w[1] == "rpc");
+    if command.is_empty() {
+        return None;
+    }
+    let has_mode_rpc = command.windows(2).any(|w| w[0] == "--mode" && w[1] == "rpc")
+        || command.iter().any(|arg| arg == "--mode=rpc");
     if !flag_omp_rpc && !has_mode_rpc {
         return None;
     }
-    let mut out = command.to_vec();
-    if !has_mode_rpc {
-        if prog == "omp" && out.get(1).map(String::as_str) == Some("acp") {
-            out.splice(1..2, ["--mode".to_string(), "rpc".to_string()]);
-        } else if prog == "omp" && out.len() == 1 {
+    let mut out = Vec::with_capacity(command.len() + 2);
+    for arg in command {
+        if arg == "--mode=rpc" {
             out.push("--mode".to_string());
             out.push("rpc".to_string());
+        } else {
+            out.push(arg.clone());
+        }
+    }
+    if !has_mode_rpc {
+        if out.get(1).map(String::as_str) == Some("acp") {
+            out.splice(1..2, ["--mode".to_string(), "rpc".to_string()]);
+        } else {
+            out.splice(1..1, ["--mode".to_string(), "rpc".to_string()]);
         }
     }
     Some(out)
@@ -1406,6 +1446,8 @@ pub struct OmpRpcBridge {
     pending_bash_call: Option<(Value, String, String)>,
     pending_compact_acp_id: Option<Value>,
     pending_config_acp_id: Option<Value>,
+    pending_thinking: Option<ThinkingLevel>,
+    pending_model: Option<String>,
     pending_fork_acp_id: Option<Value>,
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
     req_commands: HashMap<String, String>,
@@ -1436,6 +1478,8 @@ impl OmpRpcBridge {
             pending_bash_call: None,
             pending_compact_acp_id: None,
             pending_config_acp_id: None,
+            pending_thinking: None,
+            pending_model: None,
             pending_fork_acp_id: None,
             pending_elicit: HashMap::new(),
             req_commands: HashMap::new(),
@@ -1487,6 +1531,12 @@ impl OmpRpcBridge {
             }
             return (to_rpc, to_engine);
         }
+        if serde_json::from_str::<ExtensionUiResponse>(line.trim())
+            .is_ok_and(|ext| ext.kind == "extension_ui_response")
+        {
+            to_rpc.push(line.to_string());
+            return (to_rpc, to_engine);
+        }
         let Some(msg) = parse(line) else {
             return (to_rpc, to_engine);
         };
@@ -1521,6 +1571,9 @@ impl OmpRpcBridge {
                         self.session_id = target.clone();
                         self.send_cmd(RpcCommand::SwitchSession { session_path: target }, &mut to_rpc);
                     }
+                    if method == "session/load" {
+                        self.send_cmd(RpcCommand::GetMessages, &mut to_rpc);
+                    }
                     self.pending_session_open = Some((id, method));
                     self.send_cmd(RpcCommand::GetState, &mut to_rpc);
                 }
@@ -1545,11 +1598,24 @@ impl OmpRpcBridge {
                             result: Ok(json!({"configOptions": self.config_options()})),
                         });
                     } else {
-                        for cmd in cmds {
+                        for mut cmd in cmds {
                             if let RpcCommand::SetThinkingLevel { level } = &cmd {
-                                self.thinking = *level;
-                            } else if let RpcCommand::SetModel { provider, model_id } = &cmd {
-                                self.model = if provider.is_empty() { model_id.clone() } else { format!("{provider}/{model_id}") };
+                                self.pending_thinking = Some(*level);
+                            } else if let RpcCommand::SetModel { provider, model_id } = &mut cmd {
+                                if provider.is_empty()
+                                    && let Some(found_prov) = self.models.iter().find_map(|m| {
+                                        let mid = m.get("id").or_else(|| m.get("modelId")).and_then(Value::as_str)?;
+                                        (mid == model_id).then(|| m.get("provider").and_then(Value::as_str).unwrap_or_default().to_string())
+                                    })
+                                    && !found_prov.is_empty()
+                                {
+                                    *provider = found_prov;
+                                }
+                                self.pending_model = Some(if provider.is_empty() {
+                                    model_id.clone()
+                                } else {
+                                    format!("{provider}/{model_id}")
+                                });
                             }
                             self.send_cmd(cmd, &mut to_rpc);
                         }
@@ -1636,20 +1702,50 @@ impl OmpRpcBridge {
             RpcStdoutFrame::Event(event) => {
                 match &event {
                     RpcEvent::AgentStart => self.streaming = true,
-                    RpcEvent::AgentEnd { .. } => {
+                    RpcEvent::AgentEnd { messages } => {
                         self.streaming = false;
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
+                        if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                            let last_assistant = messages.iter().rev().find(|m| {
+                                m.get("role").and_then(Value::as_str) == Some("assistant")
+                                    || m.get("message").and_then(|inner| inner.get("role")).and_then(Value::as_str) == Some("assistant")
+                            });
+                            let msg_obj = last_assistant.and_then(|m| m.get("message").or(Some(m)));
+                            let stop_reason = msg_obj.and_then(|m| m.get("stopReason")).and_then(Value::as_str).unwrap_or_default();
+                            let err_msg = msg_obj
+                                .and_then(|m| m.get("errorMessage").or_else(|| m.get("error")))
+                                .and_then(Value::as_str)
+                                .filter(|s| !s.is_empty());
+                            if stop_reason == "error"
+                                && let Some(err) = err_msg
+                            {
+                                to_engine.push(Message::Response {
+                                    id: acp_id,
+                                    result: Err(Failure { code: -32603, message: err.to_string(), data: None }),
+                                });
+                            } else {
+                                let acp_stop = if stop_reason == "aborted" { "cancelled" } else { "end_turn" };
+                                to_engine.push(Message::Response {
+                                    id: acp_id,
+                                    result: Ok(json!({"stopReason": acp_stop})),
+                                });
+                            }
+                        }
                     }
                     RpcEvent::ExtensionUiRequest(req) if req.is_dialog() => {
                         let elicit_id = self.next_elicit_id;
-                        self.next_elicit_id = self.next_elicit_id.wrapping_add(1);
-                        if self.pending_elicit.len() >= MAX_PENDING_RPC
-                            && let Some(&oldest_id) = self.pending_elicit.keys().min()
-                        {
-                            self.pending_elicit.remove(&oldest_id);
+                        if let Some(msg) = extension_ui_to_elicitation(&self.session_id, Value::from(elicit_id), req) {
+                            self.next_elicit_id = self.next_elicit_id.wrapping_add(1);
+                            if self.pending_elicit.len() >= MAX_PENDING_RPC
+                                && let Some(&oldest_id) = self.pending_elicit.keys().min()
+                            {
+                                self.pending_elicit.remove(&oldest_id);
+                            }
+                            self.pending_elicit.insert(elicit_id, req.clone());
+                            to_engine.push(msg);
+                        } else {
+                            to_rpc.push(ExtensionUiResponse::cancelled(req.id()).to_json_line());
                         }
-                        self.pending_elicit.insert(elicit_id, req.clone());
-                        to_engine.extend(translate_event_to_acp(&self.session_id, &event, elicit_id));
                         return (to_rpc, to_engine);
                     }
                     RpcEvent::PromptResult { status, error, .. } => {
@@ -1681,7 +1777,25 @@ impl OmpRpcBridge {
                 to_engine.extend(translate_event_to_acp(&self.session_id, &event, self.next_elicit_id));
             }
             RpcStdoutFrame::Subagent(val) => {
-                let _ = self.roster.frame(&val);
+                if self.roster.frame(&val) {
+                    let parent_call = val
+                        .get("payload")
+                        .and_then(|p| p.get("parentToolCallId"))
+                        .and_then(Value::as_str)
+                        .or_else(|| self.roster.agents().iter().find_map(|a| a.parent_call.as_deref()))
+                        .unwrap_or("subagent_rpc");
+                    let mut update = json!({
+                        "sessionUpdate": "subagent_progress",
+                        "toolCallId": parent_call,
+                        "progress": self.roster.agents(),
+                    });
+                    if let Some(payload) = val.get("payload")
+                        && let Some(parent) = payload.get("parentToolCallId").and_then(Value::as_str)
+                    {
+                        update["parentToolCallId"] = json!(parent);
+                    }
+                    to_engine.push(session_update_notice(&self.session_id, update));
+                }
             }
         }
         (to_rpc, to_engine)
@@ -1751,13 +1865,83 @@ impl OmpRpcBridge {
                     ));
                 }
             }
+            "switch_session" | "new_session" => {
+                if !resp.success
+                    || resp
+                        .data
+                        .as_ref()
+                        .and_then(|d| d.get("cancelled"))
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                {
+                    if let Some((acp_id, _)) = self.pending_session_open.take() {
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Err(Failure {
+                                code: -32603,
+                                message: resp.error.unwrap_or_else(|| format!("{} failed", resp.command)),
+                                data: None,
+                            }),
+                        });
+                    }
+                }
+            }
+            "get_messages" => {
+                if resp.success
+                    && let Some(messages) = resp.data.as_ref().and_then(|d| d.get("messages")).and_then(Value::as_array)
+                {
+                    for msg in messages {
+                        let inner = msg.get("message").unwrap_or(msg);
+                        let role = inner.get("role").and_then(Value::as_str).unwrap_or_default();
+                        let update_kind = match role {
+                            "user" => "user_message_chunk",
+                            "assistant" => "agent_message_chunk",
+                            _ => continue,
+                        };
+                        if let Some(text) = inner.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                            to_engine.push(session_update_notice(
+                                &self.session_id,
+                                json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}),
+                            ));
+                        } else if let Some(blocks) = inner.get("content").and_then(Value::as_array) {
+                            for block in blocks {
+                                if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                    to_engine.push(session_update_notice(
+                                        &self.session_id,
+                                        json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             "get_state" => {
+                if !resp.success {
+                    if let Some((acp_id, _)) = self.pending_session_open.take() {
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Err(Failure {
+                                code: -32603,
+                                message: resp.error.unwrap_or_else(|| "get_state failed".to_string()),
+                                data: None,
+                            }),
+                        });
+                    }
+                    return;
+                }
                 if let Some(data) = &resp.data {
                     self.apply_state(data);
                     if let Some(name) = data.get("sessionName").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                         to_engine.push(session_update_notice(
                             &self.session_id,
                             json!({"sessionUpdate": "session_info_update", "title": name}),
+                        ));
+                    }
+                    if let Some(phases) = plan::phases_of_state(data).filter(|p| !p.is_empty()) {
+                        to_engine.push(session_update_notice(
+                            &self.session_id,
+                            json!({"sessionUpdate": "todo_state", "phases": phases}),
                         ));
                     }
                 }
@@ -1771,15 +1955,32 @@ impl OmpRpcBridge {
                     });
                 }
             }
-            "set_thinking_level" | "cycle_thinking_level" | "set_model" | "cycle_model" => {
-                if let Some(data) = &resp.data {
-                    self.apply_state(data);
-                    if let Some(tl) = data.get("level").and_then(Value::as_str).and_then(ThinkingLevel::parse) {
+            "set_thinking_level"
+            | "cycle_thinking_level"
+            | "set_model"
+            | "cycle_model"
+            | "set_steering_mode"
+            | "set_follow_up_mode"
+            | "set_auto_compact"
+            | "set_auto_retry" => {
+                let req_thinking = self.pending_thinking.take();
+                let req_model = self.pending_model.take();
+                if resp.success {
+                    if let Some(tl) = req_thinking {
                         self.thinking = tl;
                     }
-                    if let Some(id) = data.get("id").or_else(|| data.get("modelId")).and_then(Value::as_str) {
-                        let provider = data.get("provider").and_then(Value::as_str).unwrap_or_default();
-                        self.model = if provider.is_empty() || id.contains('/') { id.to_string() } else { format!("{provider}/{id}") };
+                    if let Some(m) = req_model {
+                        self.model = m;
+                    }
+                    if let Some(data) = &resp.data {
+                        self.apply_state(data);
+                        if let Some(tl) = data.get("level").and_then(Value::as_str).and_then(ThinkingLevel::parse) {
+                            self.thinking = tl;
+                        }
+                        if let Some(id) = data.get("id").or_else(|| data.get("modelId")).and_then(Value::as_str) {
+                            let provider = data.get("provider").and_then(Value::as_str).unwrap_or_default();
+                            self.model = if provider.is_empty() || id.contains('/') { id.to_string() } else { format!("{provider}/{id}") };
+                        }
                     }
                 }
                 let opts = self.config_options();
@@ -1817,12 +2018,34 @@ impl OmpRpcBridge {
                             json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": output}}),
                         ));
                     }
-                    to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": "end_turn"})) });
+                    if resp.success {
+                        to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": "end_turn"})) });
+                    } else {
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Err(Failure {
+                                code: -32603,
+                                message: resp.error.unwrap_or_else(|| "bash failed".to_string()),
+                                data: None,
+                            }),
+                        });
+                    }
                 }
             }
             "compact" => {
                 self.send_cmd(RpcCommand::GetSessionStats, to_rpc);
                 if let Some(acp_id) = self.pending_compact_acp_id.take() {
+                    if !resp.success {
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Err(Failure {
+                                code: -32603,
+                                message: resp.error.unwrap_or_else(|| "compact failed".to_string()),
+                                data: None,
+                            }),
+                        });
+                        return;
+                    }
                     let summary = resp
                         .data
                         .as_ref()
@@ -1845,7 +2068,22 @@ impl OmpRpcBridge {
             }
             "fork" | "branch" => {
                 if let Some(acp_id) = self.pending_fork_acp_id.take().or_else(|| self.pending_prompt_acp_id.take()) {
-                    if resp.success {
+                    let cancelled = resp
+                        .data
+                        .as_ref()
+                        .and_then(|d| d.get("cancelled"))
+                        .and_then(Value::as_bool)
+                        == Some(true);
+                    if resp.success && !cancelled {
+                        if let Some(new_sid) = resp
+                            .data
+                            .as_ref()
+                            .and_then(|d| d.get("sessionId").or_else(|| d.get("sessionFile")))
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            self.session_id = new_sid.to_string();
+                        }
                         to_engine.push(Message::Response {
                             id: acp_id,
                             result: Ok(json!({
@@ -1855,16 +2093,32 @@ impl OmpRpcBridge {
                             })),
                         });
                     } else {
+                        let msg = if cancelled {
+                            "fork cancelled".to_string()
+                        } else {
+                            resp.error.unwrap_or_else(|| "fork failed".to_string())
+                        };
                         to_engine.push(Message::Response {
                             id: acp_id,
-                            result: Err(Failure { code: -32603, message: resp.error.unwrap_or_else(|| "fork failed".to_string()), data: None }),
+                            result: Err(Failure { code: -32603, message: msg, data: None }),
                         });
                     }
                 }
             }
             "set_session_name" => {
                 if let Some(acp_id) = self.pending_prompt_acp_id.take() {
-                    to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": "end_turn"})) });
+                    if resp.success {
+                        to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": "end_turn"})) });
+                    } else {
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Err(Failure {
+                                code: -32603,
+                                message: resp.error.unwrap_or_else(|| "set_session_name failed".to_string()),
+                                data: None,
+                            }),
+                        });
+                    }
                 }
             }
             "prompt" if !resp.success => {
@@ -2308,5 +2562,100 @@ mod tests {
             let _ = bridge.from_rpc(&line);
         }
         assert_eq!(bridge.pending_elicit_count(), MAX_PENDING_RPC);
+    }
+
+    #[test]
+    fn bridge_resolves_bare_model_provider_defers_mutation_until_success_and_completes_agent_end() {
+        let mut bridge = OmpRpcBridge::new();
+        bridge.models = vec![json!({"provider": "anthropic", "id": "claude-sonnet-4-6", "name": "Sonnet 4.6"})];
+        bridge.model = "openai/gpt-5".into();
+        bridge.thinking = ThinkingLevel::Low;
+
+        // Bare model ID resolves provider from bridge.models, and failed set_model does not mutate bridge.model.
+        let (to_rpc, _) = bridge.from_engine(&request(
+            10,
+            "session/set_config_option",
+            json!({"sessionId": "omp-rpc-1", "configId": "model", "value": "claude-sonnet-4-6"}),
+        ));
+        assert!(to_rpc[0].contains(r#""provider":"anthropic""#) && to_rpc[0].contains(r#""modelId":"claude-sonnet-4-6""#));
+        assert_eq!(bridge.model, "openai/gpt-5");
+        let (_, to_eng) = bridge.from_rpc(r#"{"id":"rpc_1","type":"response","command":"set_model","success":false,"error":"model unavailable"}"#);
+        assert!(matches!(&to_eng[0], Message::Response { result: Err(f), .. } if f.message == "model unavailable"));
+        assert_eq!(bridge.model, "openai/gpt-5");
+
+        // Successful set_model applies the pending model.
+        let _ = bridge.from_engine(&request(
+            11,
+            "session/set_config_option",
+            json!({"sessionId": "omp-rpc-1", "configId": "model", "value": "claude-sonnet-4-6"}),
+        ));
+        let (_, to_eng) = bridge.from_rpc(r#"{"id":"rpc_2","type":"response","command":"set_model","success":true,"data":{}}"#);
+        assert!(matches!(&to_eng[0], Message::Response { result: Ok(_), .. }));
+        assert_eq!(bridge.model, "anthropic/claude-sonnet-4-6");
+
+        // Steering mode config option replies on response.
+        let _ = bridge.from_engine(&request(
+            12,
+            "session/set_config_option",
+            json!({"sessionId": "omp-rpc-1", "configId": "steering_mode", "value": "all"}),
+        ));
+        let (_, to_eng) = bridge.from_rpc(r#"{"id":"rpc_3","type":"response","command":"set_steering_mode","success":true}"#);
+        assert_eq!(to_eng.len(), 1);
+
+        // AgentEnd completes pending prompt turn when PromptResult is not emitted.
+        let _ = bridge.from_engine(&request(
+            13,
+            "session/prompt",
+            json!({"sessionId": "omp-rpc-1", "prompt": [{"type": "text", "text": "hello"}]}),
+        ));
+        let (to_rpc, to_eng) = bridge.from_rpc(r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]}"#);
+        assert!(to_rpc.iter().any(|l| l.contains("get_session_stats")));
+        assert!(matches!(&to_eng[0], Message::Response { result: Ok(v), .. } if v["stopReason"] == "end_turn"));
+
+        // Subagent stdout frame emits subagent_progress update to Engine.
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"subagent_lifecycle","payload":{"index":0,"id":"sub-1","agent":"task","status":"running","description":"Check tests","parentToolCallId":"call_9"}}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "subagent_progress");
+            assert_eq!(params["update"]["toolCallId"], "call_9");
+        } else {
+            panic!("expected subagent_progress notice");
+        }
+
+        // Empty select options auto-cancel instead of hanging pending_elicit.
+        let (to_rpc, to_eng) = bridge.from_rpc(
+            r#"{"type":"extension_ui_request","id":"u_empty","method":"select","title":"Empty","options":[]}"#,
+        );
+        assert!(to_eng.is_empty());
+        assert_eq!(bridge.pending_elicit_count(), 0);
+        assert!(to_rpc[0].contains(r#""id":"u_empty""#) && to_rpc[0].contains(r#""cancelled":true"#));
+
+        // Non-dialog extension_ui_request (notify) emits session update via translate_event_to_acp.
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"extension_ui_request","id":"u_note","method":"notify","message":"Build finished","notifyType":"warning"}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+
+        // Float and zero-cost stats parse in stats_to_chat_usage.
+        assert_eq!(
+            stats_to_chat_usage(&json!({"tokens": {"input": 100.0, "output": 50.0, "cacheRead": 25.0}, "cost": 0.0}), 200_000),
+            Some(chat::Event::Usage {
+                used: 175,
+                size: 200_000,
+                cost: Some(chat::Cost { amount: 0.0, currency: "USD".into() }),
+            })
+        );
+
+        // resolve_omp_rpc_command preserves extra flags and handles --mode=rpc.
+        assert_eq!(
+            resolve_omp_rpc_command(&["omp".into(), "--model".into(), "sonnet".into()], true),
+            Some(vec!["omp".into(), "--mode".into(), "rpc".into(), "--model".into(), "sonnet".into()])
+        );
+        assert_eq!(
+            resolve_omp_rpc_command(&["omp".into(), "--mode=rpc".into()], false),
+            Some(vec!["omp".into(), "--mode".into(), "rpc".into()])
+        );
     }
 }

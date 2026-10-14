@@ -2,7 +2,7 @@
 //!
 //! Each profile has its own config and credential directory under `~/.config/cursio/accounts/<product>/<profile>/`,
 //! mapped to the agent's environment variable override (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`,
-//! `OPENCODE_CONFIG_DIR`, `OMP_CODING_AGENT_DIR`). Per-profile rate-limit and quota state (`ok`, `warning`,
+//! `OPENCODE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`). Per-profile rate-limit and quota state (`ok`, `warning`,
 //! `exhausted { reset_at }`) is tracked from `limits` windows and agent error messages so Cursio and scripts can
 //! switch to the next available profile when one hits a quota wall.
 
@@ -191,6 +191,16 @@ fn has_status_429(lower: &str) -> bool {
             || lower.contains("gemini"))
 }
 
+fn normalize_reset_timestamp(n: i64, now: i64) -> i64 {
+    if n > 100_000_000_000 {
+        n / 1000
+    } else if n > 1_000_000_000 {
+        n
+    } else {
+        now.saturating_add(n)
+    }
+}
+
 /// Extracts a reset unix timestamp from JSON fields (`reset_at`, `resets_at`, `retry_after`) or relative text (`in 2h`, `in 30m`).
 fn parse_reset_at(message: &str, now: i64) -> Option<i64> {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(message)
@@ -203,7 +213,7 @@ fn parse_reset_at(message: &str, now: i64) -> Option<i64> {
         if let Some(pos) = lower.find(key) {
             let tail = &lower[pos + key.len()..];
             if let Some(num) = first_number(tail) {
-                return Some(if num > 1_000_000_000 { num } else { now.saturating_add(num) });
+                return Some(normalize_reset_timestamp(num, now));
             }
         }
     }
@@ -224,8 +234,11 @@ fn parse_reset_at(message: &str, now: i64) -> Option<i64> {
 fn reset_from_json(value: &serde_json::Value, now: i64) -> Option<i64> {
     let obj = value.as_object()?;
     for key in ["reset_at", "resets_at", "resetsAt"] {
-        if let Some(n) = obj.get(key).and_then(|v| v.as_i64()) {
-            return Some(if n > 1_000_000_000 { n } else { now.saturating_add(n) });
+        if let Some(n) = obj.get(key).and_then(|v| {
+            v.as_i64()
+                .or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as i64))
+        }) {
+            return Some(normalize_reset_timestamp(n, now));
         }
     }
     for key in ["retry_after", "retryAfter"] {
@@ -250,30 +263,44 @@ fn first_number(text: &str) -> Option<i64> {
 }
 
 fn parse_relative_in(lower: &str) -> Option<i64> {
-    let tokens: Vec<&str> = lower
-        .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '.' | ';' | ')' | '('))
-        .filter(|s| !s.is_empty())
-        .collect();
-    for (ix, &word) in tokens.iter().enumerate() {
-        if word != "in" {
-            continue;
-        }
-        let next = *tokens.get(ix + 1)?;
-        if let Some(secs) = compact_duration(next) {
-            return Some(secs);
-        }
-        if let Ok(amount) = next.parse::<i64>()
-            && let Some(&unit) = tokens.get(ix + 2)
-        {
-            let mult = match unit {
-                "s" | "sec" | "secs" | "second" | "seconds" => Some(1),
-                "m" | "min" | "mins" | "minute" | "minutes" => Some(60),
-                "h" | "hr" | "hrs" | "hour" | "hours" => Some(3600),
-                "d" | "day" | "days" => Some(86_400),
-                _ => None,
+    for marker in ["try again in ", "resets in ", "reset in ", "retry in ", "available in "] {
+        let mut rest = lower;
+        while let Some(pos) = rest.find(marker) {
+            let valid_start = pos == 0 || !rest.as_bytes()[pos - 1].is_ascii_alphanumeric();
+            let after_marker = &rest[pos + marker.len()..];
+            rest = after_marker;
+            if !valid_start {
+                continue;
+            }
+            let tokens: Vec<&str> = after_marker
+                .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '.' | ';' | ')' | '('))
+                .filter(|s| !s.is_empty())
+                .collect();
+            let Some(&first) = tokens.first() else {
+                continue;
             };
-            if let Some(mult) = mult {
-                return Some(amount.saturating_mul(mult));
+            if let Some(secs) = compact_duration(first) {
+                if tokens.get(1).is_some_and(|&w| matches!(w, "window" | "windows" | "ago")) {
+                    continue;
+                }
+                return Some(secs);
+            }
+            if let Ok(amount) = first.parse::<i64>()
+                && let Some(&unit) = tokens.get(1)
+            {
+                if tokens.get(2).is_some_and(|&w| matches!(w, "window" | "windows" | "ago")) {
+                    continue;
+                }
+                let mult = match unit {
+                    "s" | "sec" | "secs" | "second" | "seconds" => Some(1),
+                    "m" | "min" | "mins" | "minute" | "minutes" => Some(60),
+                    "h" | "hr" | "hrs" | "hour" | "hours" => Some(3600),
+                    "d" | "day" | "days" => Some(86_400),
+                    _ => None,
+                };
+                if let Some(mult) = mult {
+                    return Some(amount.saturating_mul(mult));
+                }
             }
         }
     }
@@ -344,7 +371,7 @@ pub fn env_var(product: Product) -> Option<&'static str> {
         Product::Codex => Some("CODEX_HOME"),
         Product::Cursor => Some("CURSOR_CONFIG_DIR"),
         Product::OpenCode => Some("OPENCODE_CONFIG_DIR"),
-        Product::Omp => Some("OMP_CODING_AGENT_DIR"),
+        Product::Omp => Some("PI_CODING_AGENT_DIR"),
         Product::Pi => None,
     }
 }
@@ -464,6 +491,53 @@ fn save_store(base: &Path, store: &Store) -> Result<(), String> {
     ensure_private_dir(base)?;
     let text = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
     limits::write_private(&state_file(base), &format!("{text}\n")).map_err(|e| e.to_string())
+}
+
+struct StoreLock {
+    #[cfg(unix)]
+    file: std::fs::File,
+}
+
+#[cfg(unix)]
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd;
+        unsafe {
+            libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
+}
+
+fn lock_store(base: &Path) -> Result<StoreLock, String> {
+    ensure_private_dir(base)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::OpenOptionsExt;
+        let lock_path = base.join("accounts.lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(&lock_path)
+            .map_err(|e| format!("{}: {e}", lock_path.display()))?;
+        loop {
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+            if rc == 0 {
+                break;
+            }
+            let err = std::io::Error::last_os_error();
+            if err.kind() != std::io::ErrorKind::Interrupted {
+                return Err(format!("{}: {err}", lock_path.display()));
+            }
+        }
+        Ok(StoreLock { file })
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(StoreLock {})
+    }
 }
 
 fn ensure_private_dir(dir: &Path) -> Result<(), String> {
@@ -625,6 +699,7 @@ pub fn add_in(base: &Path, product: Product, profile: &str, now: i64) -> Result<
     let dir = profile_dir_in(base, product, profile);
     ensure_private_dir(&dir)?;
 
+    let _lock = lock_store(base)?;
     let mut store = load_store(base);
     let ps = store.products.entry(product_slug(product).to_string()).or_default();
     ps.profiles.entry(profile.to_string()).or_default();
@@ -643,15 +718,36 @@ pub fn add(product: Product, profile: &str) -> Result<ProfileInfo, String> {
     add_in(&accounts_dir(), product, profile, limits::now())
 }
 
-/// Switches the active profile for `product` to `profile`.
-/// The profile must already exist (via `add` or as a directory under `<base>/<product>/<profile>`),
-/// except `"default"` which is created on demand.
-pub fn use_profile_in(base: &Path, product: Product, profile: &str, now: i64) -> Result<ProfileInfo, String> {
+/// Removes a registered account profile from `accounts.json` in `base`.
+#[allow(dead_code)]
+pub fn remove_in(base: &Path, product: Product, profile: &str) -> Result<bool, String> {
+    let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
+    let profile = valid_profile_name(profile)?;
+    let _lock = lock_store(base)?;
+    let mut store = load_store(base);
+    let slug = product_slug(product);
+    let Some(ps) = store.products.get_mut(slug) else {
+        return Ok(false);
+    };
+    let removed = ps.profiles.remove(profile).is_some();
+    if ps.active.as_deref() == Some(profile) {
+        ps.active = ps.profiles.keys().next().cloned();
+    }
+    save_store(base, &store)?;
+    Ok(removed)
+}
+
+fn use_profile_locked(
+    base: &Path,
+    store: &mut Store,
+    product: Product,
+    profile: &str,
+    now: i64,
+) -> Result<ProfileInfo, String> {
     let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
     let slug = product_slug(product);
     let dir = profile_dir_in(base, product, profile);
-    let mut store = load_store(base);
     let known = store
         .products
         .get(slug)
@@ -666,8 +762,19 @@ pub fn use_profile_in(base: &Path, product: Product, profile: &str, now: i64) ->
     let ps = store.products.entry(slug.to_string()).or_default();
     ps.profiles.entry(profile.to_string()).or_default();
     ps.active = Some(profile.to_string());
-    save_store(base, &store)?;
-    Ok(build_profile_info(base, &store, product, profile, now))
+    save_store(base, store)?;
+    Ok(build_profile_info(base, store, product, profile, now))
+}
+
+/// Switches the active profile for `product` to `profile`.
+/// The profile must already exist (via `add` or as a directory under `<base>/<product>/<profile>`),
+/// except `"default"` which is created on demand.
+pub fn use_profile_in(base: &Path, product: Product, profile: &str, now: i64) -> Result<ProfileInfo, String> {
+    let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
+    let profile = valid_profile_name(profile)?;
+    let _lock = lock_store(base)?;
+    let mut store = load_store(base);
+    use_profile_locked(base, &mut store, product, profile, now)
 }
 
 /// Switches the active profile for `product` in `accounts_dir()`.
@@ -751,6 +858,7 @@ pub fn record_limits_in(
     let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
     let status = QuotaStatus::from_limits(limits, now);
+    let _lock = lock_store(base)?;
     let mut store = load_store(base);
     let ps = store.products.entry(product_slug(product).to_string()).or_default();
     let entry = ps.profiles.entry(profile.to_string()).or_default();
@@ -792,6 +900,7 @@ pub fn set_status_in(
 ) -> Result<(), String> {
     let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
+    let _lock = lock_store(base)?;
     let mut store = load_store(base);
     let ps = store.products.entry(product_slug(product).to_string()).or_default();
     let entry = ps.profiles.entry(profile.to_string()).or_default();
@@ -820,7 +929,7 @@ pub fn auto_rotate(product: Product) -> bool {
 /// Enables or disables automatic profile rotation on rate-limit errors in `base` (globally when `product` is `None`,
 /// or for a specific product when `Some(product)`).
 pub fn set_auto_rotate_in(base: &Path, product: Option<Product>, enabled: bool) -> Result<(), String> {
-    ensure_private_dir(base)?;
+    let _lock = lock_store(base)?;
     let mut store = load_store(base);
     match product {
         Some(prod) => {
@@ -850,6 +959,7 @@ pub fn rotate_on_limit_with_error_in(
     now: i64,
 ) -> Option<AccountProfile> {
     env_var(product)?;
+    let _lock = lock_store(base).ok()?;
     let slug = product_slug(product);
     let mut store = load_store(base);
     let names = profile_names_in(base, &store, product);
@@ -1000,13 +1110,7 @@ pub fn on_rate_limit(product: Product, error_message: &str) -> Option<RateLimitO
     on_rate_limit_in(&accounts_dir(), product, error_message, limits::now())
 }
 
-/// Selects the next non-exhausted profile for `product` in `base`.
-///
-/// Candidates are ordered starting immediately after the currently active profile (wrapping around to the
-/// active profile last). Profiles with `QuotaStatus::Ok` are preferred over `QuotaStatus::Warning`;
-/// profiles that are `QuotaStatus::Exhausted` at `now` are skipped.
-pub fn next_available_profile_in(base: &Path, product: Product, now: i64) -> Option<String> {
-    let profiles = list_in(base, Some(product), now);
+fn next_available_for_profiles(profiles: &[ProfileInfo], now: i64) -> Option<String> {
     if profiles.is_empty() {
         return None;
     }
@@ -1031,6 +1135,16 @@ pub fn next_available_profile_in(base: &Path, product: Product, now: i64) -> Opt
     None
 }
 
+/// Selects the next non-exhausted profile for `product` in `base`.
+///
+/// Candidates are ordered starting immediately after the currently active profile (wrapping around to the
+/// active profile last). Profiles with `QuotaStatus::Ok` are preferred over `QuotaStatus::Warning`;
+/// profiles that are `QuotaStatus::Exhausted` at `now` are skipped.
+pub fn next_available_profile_in(base: &Path, product: Product, now: i64) -> Option<String> {
+    let profiles = list_in(base, Some(product), now);
+    next_available_for_profiles(&profiles, now)
+}
+
 /// Selects the next non-exhausted profile for `product` in `accounts_dir()`.
 pub fn next_available_profile(product: Product) -> Option<String> {
     next_available_profile_in(&accounts_dir(), product, limits::now())
@@ -1039,16 +1153,22 @@ pub fn next_available_profile(product: Product) -> Option<String> {
 /// Cycles to the next available profile for `product` (or the next profile in rotation if all are exhausted)
 /// and marks it active. If no profiles exist yet, creates and activates `"default"`.
 pub fn cycle_profile_in(base: &Path, product: Product, now: i64) -> Result<ProfileInfo, String> {
-    let profiles = list_in(base, Some(product), now);
+    let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
+    let _lock = lock_store(base)?;
+    let mut store = load_store(base);
+    let profiles: Vec<ProfileInfo> = profile_names_in(base, &store, product)
+        .into_iter()
+        .map(|name| build_profile_info(base, &store, product, &name, now))
+        .collect();
     if profiles.is_empty() {
-        return use_profile_in(base, product, "default", now);
+        return use_profile_locked(base, &mut store, product, "default", now);
     }
-    if let Some(next) = next_available_profile_in(base, product, now) {
-        return use_profile_in(base, product, &next, now);
+    if let Some(next) = next_available_for_profiles(&profiles, now) {
+        return use_profile_locked(base, &mut store, product, &next, now);
     }
     let len = profiles.len();
     let next_ix = profiles.iter().position(|p| p.active).map_or(0, |ix| (ix + 1) % len);
-    use_profile_in(base, product, &profiles[next_ix].profile, now)
+    use_profile_locked(base, &mut store, product, &profiles[next_ix].profile, now)
 }
 
 /// Cycles to the next available profile for `product` in `accounts_dir()`.
@@ -1290,7 +1410,7 @@ mod tests {
         assert_eq!(env_var(Product::Codex), Some("CODEX_HOME"));
         assert_eq!(env_var(Product::Cursor), Some("CURSOR_CONFIG_DIR"));
         assert_eq!(env_var(Product::OpenCode), Some("OPENCODE_CONFIG_DIR"));
-        assert_eq!(env_var(Product::Omp), Some("OMP_CODING_AGENT_DIR"));
+        assert_eq!(env_var(Product::Omp), Some("PI_CODING_AGENT_DIR"));
     }
 
     #[test]
@@ -1605,5 +1725,69 @@ mod tests {
         let mode = std::fs::metadata(&base).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn millisecond_reset_timestamps_are_normalized_to_seconds() {
+        let now = 1_760_000_000;
+        let json_msg = r#"{"error":{"message":"rate limit exceeded","reset_at":1760000900000}}"#;
+        let status = QuotaStatus::from_error_message(json_msg, now).unwrap();
+        assert_eq!(status, QuotaStatus::Exhausted { reset_at: Some(1_760_000_900) });
+        assert_eq!(status.effective(1_760_000_900), QuotaStatus::Ok);
+
+        let text_msg = "HTTP 429: rate limit exceeded, reset_at=1760001800000";
+        let status2 = QuotaStatus::from_error_message(text_msg, now).unwrap();
+        assert_eq!(status2, QuotaStatus::Exhausted { reset_at: Some(1_760_001_800) });
+    }
+
+    #[test]
+    fn relative_reset_parser_matches_explicit_markers_and_ignores_unrelated_in_clauses() {
+        let now = 1_760_000_000;
+        for msg in [
+            "Rate limit reached in 5h window; try again later",
+            "Quota exceeded (logged in 2 hours ago)",
+            "Rate limit error: reset in 5h window",
+        ] {
+            let status = QuotaStatus::from_error_message(msg, now).unwrap();
+            assert_eq!(status, QuotaStatus::Exhausted { reset_at: None }, "unexpected reset_at for: {msg}");
+        }
+        assert_eq!(
+            QuotaStatus::from_error_message("Rate limit exceeded, available in 15m", now),
+            Some(QuotaStatus::Exhausted { reset_at: Some(now + 900) })
+        );
+        assert_eq!(
+            QuotaStatus::from_error_message("Rate limit reached, retry in 45 seconds", now),
+            Some(QuotaStatus::Exhausted { reset_at: Some(now + 45) })
+        );
+    }
+
+    #[test]
+    fn concurrent_store_mutations_preserve_all_updates_under_flock() {
+        let base = temp_dir("concurrent-lock");
+        let now = 1_760_000_000;
+        for i in 0..8 {
+            add_in(&base, Product::Claude, &format!("p{i}"), now).unwrap();
+        }
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let base = &base;
+                s.spawn(move || {
+                    let limits = Limits {
+                        five_hour: Some(Window { used: (10 + i * 5) as f32, resets_at: now + 3600 }),
+                        week: None,
+                        seen_at: now + i,
+                        plan: None,
+                    };
+                    record_limits_in(base, Product::Claude, &format!("p{i}"), &limits, now + i).unwrap();
+                });
+            }
+        });
+        let items = list_in(&base, Some(Product::Claude), now);
+        assert_eq!(items.len(), 8);
+        for i in 0..8 {
+            let item = items.iter().find(|p| p.profile == format!("p{i}")).unwrap();
+            assert_eq!(item.five_hour_pct, Some((10 + i * 5) as u8));
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

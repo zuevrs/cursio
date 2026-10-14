@@ -628,6 +628,8 @@ pub struct Engine {
     fork_method: Option<&'static str>,
     /// The session that `session/fork` or `unstable_forkSession` made, from the time it was told until the chat is up in it (see `fork_made`).
     forked: Option<String>,
+    /// A note about a fork fallback or load failure to emit once `Hello { ready: true }` has been sent.
+    fork_fallback_note: Option<String>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -699,6 +701,7 @@ impl Engine {
             can_fork: false,
             fork_method: None,
             forked: None,
+            fork_fallback_note: None,
         }
     }
 

@@ -244,24 +244,83 @@ impl Preset {
     }
 }
 
+/// Maximum time `<binary> --version` may run before being terminated.
+pub const VERSION_WITHIN: Duration = Duration::from_secs(3);
+
 /// Runs `program` with `args` (typically `["--version"]`) and returns the first non-empty output line.
 pub fn version_of_binary(program: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new(program)
+    version_of_binary_within(program, args, VERSION_WITHIN)
+}
+
+/// Runs `program` with `args` in its own process group (`setsid`), bounded by `within` and 4 KiB of output,
+/// killing `-pid` with `SIGKILL` on timeout or before reaping.
+pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration) -> Option<String> {
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("TERM", "dumb")
-        .env("NO_COLOR", "1")
-        .output()
-        .ok()?;
-    if !output.status.success() {
+        .env("NO_COLOR", "1");
+    // SAFETY: only `setsid` and async-signal-safe signal mask restoration run between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            crate::pty::unblock_signals();
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().ok()?;
+    let pid = child.id() as libc::pid_t;
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let (out_tx, out_rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.take(4096).read_to_string(&mut text);
+        let _ = out_tx.send(text);
+    });
+    let (err_tx, err_rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.take(4096).read_to_string(&mut text);
+        let _ = err_tx.send(text);
+    });
+    let deadline = Instant::now() + within;
+    let exited = loop {
+        if has_exited_unreaped(pid) {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // SAFETY: `child` has not been waited on yet, so `-pid` is still its process group.
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
+    }
+    if !exited {
+        let _ = child.kill();
+        let _ = child.wait();
         return None;
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let line = first_line_of(&stdout);
-    let chosen = if line.is_empty() { first_line_of(&stderr) } else { line };
+    let status = child.wait().ok()?;
+    if !status.success() {
+        return None;
+    }
+    let drain_wait = deadline.saturating_duration_since(Instant::now()).max(Duration::from_secs(2));
+    let stdout_text = out_rx.recv_timeout(drain_wait).unwrap_or_default();
+    let stderr_text = err_rx.recv_timeout(drain_wait).unwrap_or_default();
+    let line = first_line_of(&stdout_text);
+    let chosen = if line.is_empty() { first_line_of(&stderr_text) } else { line };
     (!chosen.is_empty()).then_some(chosen)
 }
 
@@ -469,7 +528,10 @@ pub fn check_name(name: &str) -> Result<String, String> {
     if name.chars().count() > MOST_NAME {
         return Err(format!("A name is at most {MOST_NAME} characters"));
     }
-    if !name.chars().all(|ch| ch.is_alphanumeric() || " -_.()+".contains(ch)) || name.contains("--") {
+    if !name.chars().any(char::is_alphanumeric)
+        || !name.chars().all(|ch| ch.is_alphanumeric() || " -_.()+".contains(ch))
+        || name.contains("--")
+    {
         return Err("A name has letters, digits, spaces and - _ . ( ) + only".to_string());
     }
     Ok(name)
@@ -1148,7 +1210,7 @@ pub fn check(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>, signed
         Reply::Initialized { who, ways, .. } => (who.clone(), ways.clone()),
         _ => (None, Vec::new()),
     };
-    if who.is_none()
+    if matches!(reply, Reply::Initialized { who: None, .. })
         && !entry.own
         && let Some(preset) = preset_for(&entry.id)
     {
@@ -1223,7 +1285,10 @@ pub fn signed_in_evidence(entry: &Entry, home: Option<&Path>) -> bool {
 /// Whether the config names this entry as the default chat agent: by its name, however it is cased, or by its id.
 pub fn is_default(entry: &Entry, config: &Config) -> bool {
     let named = config.default_chat_agent.as_deref().map(str::trim).unwrap_or_default();
-    !named.is_empty() && (slug(named) == entry.id || entry.name.eq_ignore_ascii_case(named))
+    let named_slug = slug(named);
+    !named.is_empty()
+        && !entry.id.is_empty()
+        && ((!named_slug.is_empty() && named_slug == entry.id) || entry.name.eq_ignore_ascii_case(named))
 }
 
 /// The agent that New Chat starts: the one the config names (by name or id), when it is in the catalogue and speaks ACP; else
@@ -1908,6 +1973,45 @@ mod tests {
             assert_eq!(probe(entry, &search_dirs, &HashSet::new()), State::Found);
             assert_eq!(preset.check_version(&search_dirs).as_deref(), Some(&*format!("{binary} 1.2.3")));
         }
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn punctuation_only_names_are_rejected_and_version_check_times_out_and_skips_failed_handshake() {
+        for bad in [".", "...", "()", "+++", "_._", " - . + "] {
+            assert!(check_name(bad).is_err(), "punctuation-only name {bad:?} must be rejected");
+        }
+        let mut empty_id_entry = from_config(&own("Mine", "mine", &[], &[])).unwrap();
+        empty_id_entry.id = String::new();
+        let bad_default = Config { default_chat_agent: Some("...".into()), ..Config::default() };
+        assert!(!is_default(&empty_id_entry, &bad_default));
+
+        let dir = temp("version-timeout");
+        let pid_file = dir.join("hang.pid");
+        let hanging = stand_in(
+            &dir,
+            "gemini",
+            &format!("sleep 30 & echo $! > '{}'; sleep 30", pid_file.display()),
+        );
+        let started = Instant::now();
+        assert_eq!(version_of_binary_within(&hanging, &["--version"], Duration::from_millis(80)), None);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        if let Ok(pid_str) = std::fs::read_to_string(&pid_file)
+            && let Ok(pid) = pid_str.trim().parse::<libc::pid_t>()
+        {
+            let until = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < until && unsafe { libc::kill(pid, 0) } == 0 {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "grandchild {pid} should be killed on timeout");
+        }
+
+        // When talk returns Reply::Silent or Reply::Ended, check() does not invoke preset.check_version().
+        let gemini_entry = builtin().into_iter().find(|e| e.id == "gemini-cli").unwrap();
+        let search_dirs = vec![dir.clone()];
+        let checked_silent = check(&gemini_entry, &search_dirs, &HashSet::new(), false, &|_| Reply::Silent);
+        assert_eq!(checked_silent.who, None);
 
         let _ = std::fs::remove_dir_all(dir);
     }

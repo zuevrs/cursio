@@ -67,7 +67,16 @@ pub const VERBS: &[Verb] = &[
         More::Words(HOOK_AGENTS),
     ),
     verb("statusline", "what Claude Code's status line runs", &[], &[], More::Nothing),
-    verb("acp", "talk with an agent that speaks the Agent Client Protocol", &[], &["--approve", "--prompt", "--once", "--help"], More::Paths),
+    verb(
+        "acp",
+        "talk with an agent that speaks the Agent Client Protocol",
+        &[],
+        &[
+            "--approve", "--prompt", "--once", "--cwd", "--auth", "--name", "--thoughts", "--resume", "--fork",
+            "--tools", "--list", "--omp-rpc", "--no-color", "--help",
+        ],
+        More::Paths,
+    ),
     verb("doctor", "what is set up for Cursio and what is not", &[], &["--machines", "--machine"], More::Nothing),
     verb("report", "a file of what is needed to look into a problem, with the secrets out", &[], &["--out", "--help"], More::Paths),
     verb(
@@ -154,8 +163,15 @@ pub const VERBS: &[Verb] = &[
     verb(
         "account",
         "named account profiles and quota status for coding agents",
-        &["list", "add", "use", "status"],
+        &["list", "add", "use", "status", "rotate", "auto-rotate"],
         &["--json", "--help"],
+        More::Nothing,
+    ),
+    verb(
+        "manager",
+        "multi-agent worker roster, shared ask queue and team rig presets",
+        &["roster", "asks", "presets", "plan"],
+        &["--name", "--agent", "--cwd", "--json", "--help"],
         More::Nothing,
     ),
     verb("rail", "what the rail's windows are as the system has them", &["status"], &["--json"], More::Nothing),

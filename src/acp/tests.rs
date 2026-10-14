@@ -4231,5 +4231,137 @@ fn omp_unstable_fork_session_is_invoked_when_advertised_and_falls_back_to_handof
         ["initialize", "unstable_forkSession", "session/new", "session/prompt"]
     );
     assert_eq!(fallback.sent[3]["params"]["sessionId"], "omp-sess-new");
+    let mut log = chat::ChatLog::default();
+    for event in fallback.heard() {
+        log.apply(event);
+    }
+    assert!(
+        log.items.iter().any(|item| matches!(item, chat::Item::Note { text, bad: false } if text.contains("falling back to transcript-replay handoff"))),
+        "fork fallback note must survive Hello(ready=true) in ChatLog: {:?}",
+        log.items
+    );
 }
+
+#[test]
+fn fork_retries_without_mcp_servers_or_after_session_lock_before_falling_back() {
+    let omp_caps = json!({
+        "loadSession": true,
+        "sessionCapabilities": {"unstable_forkSession": {}, "list": {}, "resume": {}}
+    });
+    // 1. Agent rejects `mcpServers` on `unstable_forkSession`: Engine retries `unstable_forkSession` without `mcpServers` instead of abandoning the fork.
+    let mut talk = Talk::new(Options {
+        fork: Some("omp-sess-1".into()),
+        prompt: Some("Handoff brief".into()),
+        mcp_servers: vec![cursio_server(&["mcp", "--read-only"])],
+        ..chatty()
+    });
+    up_with(&mut talk, omp_caps.clone());
+    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession"]);
+    let first_id = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": first_id, "error": {"code": -32602, "message": "mcpServers is not supported"}}));
+    assert_eq!(
+        talk.sent_methods(),
+        ["initialize", "unstable_forkSession", "unstable_forkSession"],
+        "must retry native fork without mcpServers before falling back to session/new"
+    );
+    assert_eq!(talk.sent[2]["params"]["mcpServers"], json!([]));
+
+    // 2. Source session is briefly held by another process: Engine schedules a lock retry instead of abandoning the fork.
+    let mut held = Talk::new(Options {
+        fork: Some("omp-sess-1".into()),
+        prompt: Some("Handoff brief".into()),
+        ..chatty()
+    });
+    up_with(&mut held, omp_caps);
+    let fork_id = held.sent[1]["id"].clone();
+    held.hears(json!({"jsonrpc": "2.0", "id": fork_id, "error": {"code": -32000, "message": "session is locked by another process"}}));
+    assert_eq!(
+        held.sent_methods(),
+        ["initialize", "unstable_forkSession"],
+        "must wait for held session instead of immediately falling back to session/new"
+    );
+    held.later(HELD_RETRY_AFTER);
+    held.ev(Ev::Tick);
+    assert_eq!(
+        held.sent_methods(),
+        ["initialize", "unstable_forkSession", "unstable_forkSession"]
+    );
+}
+
+#[test]
+fn clearing_plan_clears_chat_log_plan_and_arbitrary_tool_calls_do_not_hijack_todos() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "plan".into(), files: vec![] });
+    talk.heard();
+
+    talk.update(omp_flat_plan());
+    let mut log = chat::ChatLog::default();
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    let plan_steps = |log: &chat::ChatLog| -> Vec<Step> {
+        log.items
+            .iter()
+            .rev()
+            .find_map(|item| match item {
+                chat::Item::Plan(steps) => Some(steps.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(plan_steps(&log).len(), 4);
+
+    // Clearing the plan via `plan` with `entries: []` emits `Event::Plan { steps: [] }` and clears the plan item.
+    talk.update(json!({"sessionUpdate": "plan", "entries": []}));
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    assert!(plan_steps(&log).is_empty(), "plan must be cleared when plan entries become empty: {:?}", plan_steps(&log));
+
+    // Re-emitting the exact same plan after clearing must not be suppressed by Transcript.
+    talk.update(omp_flat_plan());
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    assert_eq!(plan_steps(&log).len(), 4);
+
+    // Populate via `todo_state` and clear via `todo_auto_clear`.
+    talk.update(json!({
+        "sessionUpdate": "todo_state",
+        "todos": [{"content": "Step one", "status": "in_progress"}]
+    }));
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    assert_eq!(plan_steps(&log).len(), 1);
+    assert_eq!(log.todos.len(), 1);
+
+    talk.update(json!({"sessionUpdate": "todo_auto_clear"}));
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    assert!(plan_steps(&log).is_empty(), "plan must be cleared by todo_auto_clear");
+    assert!(log.todos.is_empty(), "log.todos must be cleared by todo_auto_clear");
+
+    // An unrelated tool call whose output contains a `steps` or `entries` array must not hijack `log.todos` or `log.plan`.
+    talk.update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "search-1",
+        "title": "Search workflow",
+        "kind": "search",
+        "status": "completed",
+        "rawOutput": {
+            "steps": [{"title": "Build", "status": "completed"}],
+            "entries": [{"content": "Deploy", "status": "pending"}]
+        }
+    }));
+    let told = talk.heard();
+    assert!(
+        !told.iter().any(|ev| matches!(ev, chat::Event::Todos { .. } | chat::Event::Plan { .. })),
+        "arbitrary tool output must not emit Todos or Plan: {told:?}"
+    );
+}
+
 

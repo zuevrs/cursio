@@ -10,7 +10,10 @@
 use super::*;
 use crate::catalogue::{self, Entry, State};
 use gpui_kit::{App, ClipboardItem};
+use std::collections::VecDeque;
 use std::sync::Mutex;
+
+const MOST_CONCURRENT_CHECKS: usize = 4;
 
 /// The agents that Sign in was pressed for. The sign-in is gone through in a tab, away from the settings, so the next time the
 /// page is opened each of them is asked again, which is how the chip learns that it is done.
@@ -28,6 +31,7 @@ pub(super) struct CataloguePage {
     /// What Check learned, by id; and the ids that are being asked now.
     checked: HashMap<String, catalogue::Checked>,
     checking: HashSet<String>,
+    queued: VecDeque<String>,
     tasks: HashMap<String, Task<()>>,
     /// The row that shows more of itself, and the one that shows how to get it.
     open: Option<String>,
@@ -83,6 +87,7 @@ impl CataloguePage {
             _shell: None,
             checked: HashMap::new(),
             checking: HashSet::new(),
+            queued: VecDeque::new(),
             tasks: HashMap::new(),
             open: None,
             install: None,
@@ -200,16 +205,29 @@ impl SettingsView {
     // ---- what the buttons do ---------------------------------------------------------------------
 
     /// Check: the agent is run for a handshake, in the background, and ended. Only when this is pressed (and for an agent that
-    /// was signed in to through Cursio, when the page is next opened).
+    /// was signed in to through Cursio, when the page is next opened). Concurrent background checks are capped at
+    /// `MOST_CONCURRENT_CHECKS`.
     pub(super) fn catalogue_check(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(entry) = self.catalogue.entry(id).cloned() else { return };
         if entry.kind != catalogue::Kind::Acp || self.catalogue.checking.contains(id) || self.catalogue.seen.get(id) == Some(&State::NotFound) {
             return;
         }
         self.catalogue.checking.insert(id.to_string());
+        if self.catalogue.tasks.len() >= MOST_CONCURRENT_CHECKS {
+            if !self.catalogue.queued.iter().any(|q| q == id) {
+                self.catalogue.queued.push_back(id.to_string());
+            }
+            cx.notify();
+            return;
+        }
+        self.catalogue_spawn_check(entry, cx);
+    }
+
+    fn catalogue_spawn_check(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        let id = entry.id.clone();
         let (dirs, by_shell) = (agents::search_dirs(), self.catalogue.by_shell.clone());
         let signed_here = catalogue::signed_in_evidence(&entry, crate::procinfo::home().as_deref());
-        let own = id.to_string();
+        let own = id.clone();
         let task = cx.spawn(async move |this, cx| {
             let checked = cx
                 .background_executor()
@@ -225,10 +243,18 @@ impl SettingsView {
                     this.catalogue.checked.insert(own.clone(), checked);
                 }
                 this.catalogue.tasks.remove(&own);
+                while this.catalogue.tasks.len() < MOST_CONCURRENT_CHECKS {
+                    let Some(next_id) = this.catalogue.queued.pop_front() else { break };
+                    if let Some(next_entry) = this.catalogue.entry(&next_id).cloned() {
+                        this.catalogue_spawn_check(next_entry, cx);
+                    } else {
+                        this.catalogue.checking.remove(&next_id);
+                    }
+                }
                 cx.notify();
             });
         });
-        self.catalogue.tasks.insert(id.to_string(), task);
+        self.catalogue.tasks.insert(id, task);
         cx.notify();
     }
 
@@ -294,6 +320,10 @@ impl SettingsView {
         if self.catalogue.sure.as_deref() == Some(id) {
             self.catalogue.sure = None;
             if let Some(name) = self.catalogue.entry(id).map(|entry| entry.name.clone()) {
+                self.config
+                    .own_acp
+                    .retain(|one| !one.name.eq_ignore_ascii_case(&name) && catalogue::slug(&one.name) != id);
+                self.catalogue.refresh(&self.config);
                 self.pick(Pick::ForgetAcpAgent(name), cx);
             }
         } else {
@@ -344,6 +374,8 @@ impl SettingsView {
             }
             Ok(own) => {
                 self.catalogue_close_form(window, cx);
+                self.config.own_acp.push(own.clone());
+                self.catalogue.refresh(&self.config);
                 self.pick(Pick::AddAcpAgent { name: own.name, command: own.command, args: own.args, env: own.env }, cx);
             }
         }

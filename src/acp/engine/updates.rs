@@ -151,12 +151,15 @@ impl Engine {
         if !self.chat.on || text(update, "status") == Some("failed") {
             return;
         }
-        let title = text(update, "title").or_else(|| text(update, "name")).unwrap_or_default();
-        if let Some(phases) = dialect::todo_phases_of(update, title).or_else(|| dialect::phases_of(update)) {
+        let title = text(update, "title")
+            .or_else(|| text(update, "name"))
+            .or_else(|| text(update, "toolCallId").and_then(|id| self.transcript.tool_title(id)))
+            .unwrap_or_default()
+            .to_string();
+        if let Some(phases) = dialect::todo_phases_of(update, &title) {
             self.tell_todos(phases, out);
         }
-        let task_agents = dialect::task_agents_of(update, None)
-            .or_else(|| Some((text(update, "toolCallId")?.to_string(), dialect::subagents_of(update)?)));
+        let task_agents = dialect::task_agents_of(update, None);
         if let Some((call, agents)) = task_agents
             && self.chat.roster.told_by_task(&call, agents)
         {
@@ -258,6 +261,9 @@ impl Engine {
             // began is for the window, as the screen has said the call.
             Draw::Output { .. } | Draw::Info { .. } => {}
             Draw::Plan(steps) => {
+                if steps.is_empty() {
+                    return;
+                }
                 self.begin(out, Block::Plan, true);
                 // How far it has come, then each step: done, at it, and to do.
                 let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();

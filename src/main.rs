@@ -273,7 +273,9 @@ usage: cursio                 open the window
                               run yours inside it (uninstall puts yours back as it was)
        cursio statusline      what that status line runs: reads what Claude Code says
                               on standard input, keeps the limits, prints a short line
-       cursio acp [--approve ask|read|all] [--prompt TEXT [--once]] -- AGENT...
+       cursio acp [--approve ask|read|all] [--prompt TEXT [--once]] [--cwd DIR] [--auth ID]
+                  [--name NAME] [--thoughts] [--resume ID | --fork ID] [--tools none|read|panes|all]
+                  [--list] [--omp-rpc] [--no-color] -- AGENT...
                               talk with an agent that speaks the Agent Client
                               Protocol (Gemini CLI, ...) in this pane; it is on
                               the rail like the others (cursio acp --help)
@@ -328,9 +330,12 @@ usage: cursio                 open the window
        cursio sessions [--all] [--product NAME] [--json] [--machine NAME]
                               the sessions that agents had before, a project's or all
                               of Codex's, newest first (cursio sessions --help)
-       cursio account [list|add|use|status] [AGENT] [PROFILE] [--json]
+       cursio account [list|add|use|status|rotate|auto-rotate] [AGENT] [PROFILE] [--json]
                               named account profiles and quota status for coding
                               agents (cursio account --help)
+       cursio manager [roster|asks|presets|plan] [--name NAME] [--agent AGENT] [--cwd DIR] [--json]
+                              multi-agent worker roster, shared ask queue and
+                              team rig presets (cursio manager --help)
        cursio rail status [--json]
                               what the rail's windows are as the system has them
                               (Spaces, level, Dock icon), asked of the window that runs
