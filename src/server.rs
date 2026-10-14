@@ -2180,11 +2180,14 @@ fn stops_on(screen: &str) -> usize {
         .count()
 }
 
-/// What is typed into a new pane to start a program. Codex, once Cursio's hooks
-/// are in it, is told to run in the pane's own process and not in its shared
-/// server, where the hooks could not know which pane they are in (see
-/// `agents::with_no_daemon`).
+/// What is typed into a new pane to start a program. A chat (`cursio acp`) replaces the pane's shell (`exec`) so that
+/// when the chat ends, no shell with the pane's `CURSIO_CHAT` key stays behind. Codex, once Cursio's hooks are in it,
+/// is told to run in the pane's own process and not in its shared server, where the hooks could not know which pane
+/// they are in (see `agents::with_no_daemon`).
 fn typed_to_start(text: String) -> String {
+    if crate::agents::form_of(&text) == crate::agents::Form::Chat && !text.trim_start().starts_with("exec ") {
+        return format!("exec {text}");
+    }
     match crate::agents::with_no_daemon(&text) {
         Some(changed)
             if crate::install::hooked("codex").0 == crate::install::Hooked::Yes
@@ -3521,5 +3524,11 @@ sleep 6
     fn bracketed_say_strips_escape_and_interrupt_bytes() {
         assert_eq!(say_bytes("a\x1bb\x03c\nd", true), b"\x1b[200~abc\rd\x1b[201~");
         assert_eq!(say_bytes("a\nb", false), b"a\rb");
+    }
+
+    #[test]
+    fn a_chat_pane_starts_with_exec_so_its_shell_does_not_outlive_cursio_acp() {
+        assert_eq!(typed_to_start("'/opt/cursio' acp -- agent\r".into()), "exec '/opt/cursio' acp -- agent\r");
+        assert_eq!(typed_to_start("claude\r".into()), "claude\r");
     }
 }

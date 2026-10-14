@@ -1074,3 +1074,13 @@ fn how_long_ago_and_how_big_are_said_as_a_person_would() {
     assert_eq!(size_words(2 << 30), "2.0 GiB");
     assert!(Error::TooBig { what: "more than 5 files".into(), files: 8, bytes: 16 }.to_string().contains("8 files, 16 B"));
 }
+
+#[test]
+fn git_started_by_a_checkpoint_does_not_receive_the_chat_key() {
+    let git = Git::new(Path::new("."), Duration::from_secs(5));
+    let cmd = git.command(Path::new("git"), &["status"], false);
+    let removed = cmd
+        .get_envs()
+        .any(|(name, value)| name == OsStr::new(crate::chat::PANE_VARIABLE) && value.is_none());
+    assert!(removed, "the chat key of the pane must not reach git or its filter/fsmonitor children");
+}
