@@ -100,6 +100,7 @@ impl Tool {
 #[derive(Default)]
 pub struct Transcript {
     pub(super) tools: HashMap<String, Tool>,
+    pub(super) left_out_tools: usize,
     plan: Vec<Step>,
     message: Option<String>,
     /// What it said since its last step: the answer, if this is the last.
@@ -126,6 +127,8 @@ const MOST_SAID: usize = 64 * 1024;
 /// is not better understood, and a window is told all of them at each change.
 pub(super) const MOST_STEPS: usize = 1000;
 pub(super) const MOST_STEP: usize = 2000;
+/// How many tool calls one turn may hold in memory; a runaway agent that starts more is noted once and the rest are left out.
+pub(super) const MOST_TOOLS: usize = 2000;
 /// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
 pub(super) const MOST_PLAN: usize = 40;
 pub(super) const MOST_LINE: usize = 160;
@@ -507,6 +510,16 @@ impl Transcript {
         };
         let mut draws = Vec::new();
         let new = !self.tools.contains_key(id);
+        if new && self.tools.len() >= MOST_TOOLS {
+            self.left_out_tools += 1;
+            if self.left_out_tools == 1 {
+                draws.push(Draw::Said {
+                    text: format!("\u{2026} tool calls beyond {MOST_TOOLS} in this turn are left out\n"),
+                    fresh: true,
+                });
+            }
+            return draws;
+        }
         let tool = self.tools.entry(id.to_string()).or_default();
         if let Some(title) = text(update, "title").or_else(|| text(update, "name")) {
             tool.title = title.to_string();
@@ -602,6 +615,7 @@ impl Transcript {
     pub(super) fn began_turn(&mut self) {
         self.stepped();
         self.tools.clear();
+        self.left_out_tools = 0;
     }
 
     /// Every call that is not ended is, now: a turn was cancelled. Which they

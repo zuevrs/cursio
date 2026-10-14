@@ -215,13 +215,18 @@ fn what_is_deep_or_long_or_no_text_is_let_go_of_or_read_and_does_not_end_the_pro
 }
 
 #[test]
-#[ignore = "a finding (findings.md): Transcript.tools has no cap, 200,000 begun calls are all held"]
 fn an_agent_that_starts_tools_and_never_ends_them_is_not_held_for_ever() {
     let mut transcript = Transcript::default();
+    let mut notes = 0;
     for n in 0..200_000 {
         let started = update(json!({"sessionUpdate": "tool_call", "toolCallId": format!("t{n}"), "title": "x", "kind": "execute", "status": "in_progress"}));
         let Some(Message::Notice { params, .. }) = wire::parse(&started) else { panic!("{started}") };
-        transcript.update(&params["update"]);
+        for draw in transcript.update(&params["update"]) {
+            if matches!(draw, Draw::Said { .. }) {
+                notes += 1;
+            }
+        }
     }
     assert!(transcript.tools.len() <= 100_000, "{} tools held that were begun and never ended", transcript.tools.len());
+    assert_eq!(notes, 1, "told once in the transcript when the cap is reached");
 }
