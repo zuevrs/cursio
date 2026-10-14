@@ -7893,5 +7893,59 @@ mod tests {
         let next_sigs = signatures(&log, &next_slots);
         assert_ne!(active_sigs[1], next_sigs[1], "the thought row is remeasured when it auto-collapses");
     }
+
+    #[test]
+    fn composer_mode_outline_and_derived_context_suggestions_reflect_mode_and_recent_tools() {
+        assert_eq!(mode_outline_of("default", "Default"), ModeOutline::Standard);
+        assert_eq!(mode_outline_of("acceptEdits", "Accept Edits"), ModeOutline::Standard);
+        assert_eq!(mode_outline_of("plan", "Plan Mode"), ModeOutline::Plan);
+        assert_eq!(mode_outline_of("auto", "Auto"), ModeOutline::Free);
+        assert_eq!(mode_outline_of("bypassPermissions", "Bypass Permissions"), ModeOutline::Free);
+
+        let theme = Theme::new(Appearance::Dark);
+        let (std_idle, std_focus) = composer_border_colors(ModeOutline::Standard, theme);
+        let (plan_idle, plan_focus) = composer_border_colors(ModeOutline::Plan, theme);
+        let (free_idle, free_focus) = composer_border_colors(ModeOutline::Free, theme);
+        assert_eq!((std_idle, std_focus), (theme.card_border, theme.accent));
+        assert_ne!(plan_idle, std_idle, "Plan mode tints the idle composer border");
+        assert_ne!(plan_focus, std_focus, "Plan mode tints the focused composer border");
+        assert_ne!(free_idle, std_idle, "Free/Auto mode tints the idle composer border");
+        assert_ne!(free_focus, plan_focus, "Free/Auto mode has its own coral tint distinct from Plan");
+
+        let mut log = chat::ChatLog::default();
+        log.apply(chat::Event::ToolBegan {
+            id: "r1".into(),
+            title: "Read src/chat_ui.rs".into(),
+            kind: "read".into(),
+            parent: None,
+            agent: None,
+            args: None,
+        });
+        log.apply(chat::Event::ToolEnded {
+            id: "r1".into(),
+            title: "Read src/chat_ui.rs".into(),
+            ok: true,
+            details: vec![Detail::File("src/chat_ui.rs".into())],
+            stopped: false,
+        });
+        log.apply(chat::Event::ToolBegan {
+            id: "e1".into(),
+            title: "cargo test --locked".into(),
+            kind: "execute".into(),
+            parent: None,
+            agent: None,
+            args: None,
+        });
+        log.apply(chat::Event::ToolEnded {
+            id: "e1".into(),
+            title: "cargo test --locked".into(),
+            ok: false,
+            details: vec![Detail::Exit(101)],
+            stopped: false,
+        });
+        let (files, err) = derive_suggestions(&log);
+        assert_eq!(files, vec!["src/chat_ui.rs".to_string()]);
+        assert_eq!(err, Some(("cargo test --locked".to_string(), 101)));
+    }
 }
 

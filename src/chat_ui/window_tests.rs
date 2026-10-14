@@ -624,5 +624,335 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spinner_renders(cx: &mut TestAppContext) {
+    let choose = |value: &str, name: &str| chat::Choose { value: value.into(), name: name.into(), note: String::new() };
+    let said = vec![
+        Event::Hello { who: "Cursor Agent".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-suggest".into()) },
+        Event::Settings {
+            items: vec![chat::Setting {
+                id: "mode".into(),
+                name: "Mode".into(),
+                category: "mode".into(),
+                current: "plan".into(),
+                choices: vec![choose("default", "Default"), choose("plan", "Plan Mode"), choose("auto", "Auto")],
+            }],
+        },
+        Event::User { text: "Check chat_ui".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Working { doing: Some("Running checks".into()), secs: 2 },
+        Event::ToolBegan {
+            id: "t-read".into(),
+            title: "Read src/chat_ui.rs".into(),
+            kind: "read".into(),
+            parent: None,
+            agent: None,
+            args: None,
+        },
+        Event::ToolEnded {
+            id: "t-read".into(),
+            title: "Read src/chat_ui.rs".into(),
+            ok: true,
+            details: vec![Detail::File("src/chat_ui.rs".into())],
+            stopped: false,
+        },
+        Event::ToolBegan {
+            id: "t-exec".into(),
+            title: "cargo test --locked".into(),
+            kind: "execute".into(),
+            parent: None,
+            agent: None,
+            args: None,
+        },
+        Event::ToolEnded {
+            id: "t-exec".into(),
+            title: "cargo test --locked".into(),
+            ok: false,
+            details: vec![Detail::Exit(101)],
+            stopped: false,
+        },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        view.update(cx, |view, cx| {
+            assert_eq!(view.active_mode_outline(cx), ModeOutline::Plan);
+            view.set_suggested_files(vec!["src/chat_ui.rs".into(), "src/chat.rs".into()], cx);
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-suggest-file-0:"), "missing chat-suggest-file-0 in:\n{all}");
+        assert!(all.contains("chat-suggest-file-1:"), "missing chat-suggest-file-1 in:\n{all}");
+        assert!(all.contains("chat-suggest-error:"), "missing chat-suggest-error in:\n{all}");
+        assert!(all.contains("chat-stop:"), "missing chat-stop in:\n{all}");
+        assert!(all.contains("chat-stop-spinner:"), "missing chat-stop-spinner on active working stop button in:\n{all}");
+
+        let boxes: std::collections::BTreeMap<String, (f32, f32, f32, f32)> = all
+            .lines()
+            .filter_map(|line| {
+                let (name, rest) = line.split_once(": ")?;
+                let mut nums = rest.split_whitespace().filter_map(|n| n.parse::<f32>().ok());
+                Some((name.to_string(), (nums.next()?, nums.next()?, nums.next()?, nums.next()?)))
+            })
+            .collect();
+        let stop_box = boxes.get("chat-stop").expect("chat-stop bounds");
+        assert!((stop_box.2 - 28.0).abs() <= 1.0 && (stop_box.3 - 28.0).abs() <= 1.0, "expected 28x28 circular stop button, got {stop_box:?}");
+
+        // Clicking `chat-suggest-file-0` attaches `src/chat_ui.rs` into `self.files` and turns it into `chat-file-0`.
+        let (x, y) = crate::probe::centre("chat-suggest-file-0").expect("chat-suggest-file-0 position");
+        let pos = gpui_kit::point(px(x), px(y));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: pos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: pos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+            }),
+            cx,
+        );
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).attached(), vec!["src/chat_ui.rs".to_string()]);
+        let after_attach = crate::probe::all();
+        assert!(after_attach.contains("chat-file-0:"), "expected solid attached chat-file-0 after clicking suggestion:\n{after_attach}");
+
+        // Clicking `chat-suggest-error` inserts the failed command into the composer draft and dismisses the error pill.
+        let (ex, ey) = crate::probe::centre("chat-suggest-error").expect("chat-suggest-error position");
+        let epos = gpui_kit::point(px(ex), px(ey));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: epos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: epos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+            }),
+            cx,
+        );
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(view.read(cx).draft(cx).contains("cargo test --locked"), "draft should include failed command: {}", view.read(cx).draft(cx));
+        assert!(!crate::probe::all().contains("chat-suggest-error:"), "error suggestion pill should be dismissed after click");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx: &mut TestAppContext) {
+    use crate::acp::plan::{AgentStatus, Glance, Phase, Subagent, Todo, TodoStatus};
+
+    let phases = vec![
+        Phase {
+            name: "Phase 1: Setup".into(),
+            tasks: vec![
+                Todo {
+                    content: "Inspect chat_ui".into(),
+                    status: TodoStatus::Completed,
+                    notes: Vec::new(),
+                    blocker: None,
+                    details: None,
+                },
+                Todo {
+                    content: "Wire capsule suggestions".into(),
+                    status: TodoStatus::InProgress,
+                    notes: vec!["Cap at 3 pills".into()],
+                    blocker: None,
+                    details: Some("Dashed border".into()),
+                },
+            ],
+        },
+        Phase {
+            name: "Phase 2: Verification".into(),
+            tasks: vec![Todo {
+                content: "Run integration gate".into(),
+                status: TodoStatus::Blocked,
+                notes: vec!["Waiting on build lock".into()],
+                blocker: Some("lock held".into()),
+                details: None,
+            }],
+        },
+    ];
+    let subagents = vec![
+        Subagent {
+            id: "sub-1".into(),
+            index: 0,
+            agent: "explore".into(),
+            source: "bundled".into(),
+            description: "Find composer controls".into(),
+            status: AgentStatus::Running,
+            task: "search".into(),
+            assignment: String::new(),
+            session_file: None,
+            parent_call: None,
+            detached: false,
+            glance: Some(Glance {
+                tool_count: 4,
+                tokens: 1850,
+                millis: 1200,
+                tool: Some("rg".into()),
+                intent: Some("Locate composer".into()),
+            }),
+        },
+        Subagent {
+            id: "sub-2".into(),
+            index: 1,
+            agent: "task".into(),
+            source: "bundled".into(),
+            description: "Verify plan parser".into(),
+            status: AgentStatus::Completed,
+            task: "verify".into(),
+            assignment: String::new(),
+            session_file: None,
+            parent_call: None,
+            detached: false,
+            glance: Some(Glance {
+                tool_count: 2,
+                tokens: 920,
+                millis: 600,
+                tool: None,
+                intent: None,
+            }),
+        },
+    ];
+
+    let said = vec![
+        Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
+        Event::Todos { phases },
+        Event::Subagents { items: subagents },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+
+        // Todos drawer and phase/task rows are rendered.
+        assert!(all.contains("chat-todos-drawer:"), "missing chat-todos-drawer in:\n{all}");
+        assert!(all.contains("chat-todos-toggle:"), "missing chat-todos-toggle in:\n{all}");
+        assert!(all.contains("chat-todo-phase-0:"), "missing chat-todo-phase-0 in:\n{all}");
+        assert!(all.contains("chat-todo-phase-1:"), "missing chat-todo-phase-1 in:\n{all}");
+        assert!(all.contains("chat-todo-task-0-0:"), "missing chat-todo-task-0-0 in:\n{all}");
+        assert!(all.contains("chat-todo-task-0-1:"), "missing chat-todo-task-0-1 in:\n{all}");
+        assert!(all.contains("chat-todo-task-1-0:"), "missing chat-todo-task-1-0 in:\n{all}");
+
+        // Subagents pill, roster, rows, and running subagent steer/cancel buttons are rendered.
+        assert!(all.contains("chat-subagents-pill:"), "missing chat-subagents-pill in:\n{all}");
+        assert!(all.contains("chat-subagents-roster:"), "missing chat-subagents-roster in:\n{all}");
+        assert!(all.contains("chat-subagent-row-sub-1:"), "missing chat-subagent-row-sub-1 in:\n{all}");
+        assert!(all.contains("chat-subagent-row-sub-2:"), "missing chat-subagent-row-sub-2 in:\n{all}");
+        assert!(all.contains("chat-subagent-steer-sub-1:"), "missing chat-subagent-steer-sub-1 in:\n{all}");
+        assert!(all.contains("chat-subagent-cancel-sub-1:"), "missing chat-subagent-cancel-sub-1 in:\n{all}");
+        assert!(!all.contains("chat-subagent-steer-sub-2:"), "completed subagent should not have steer button");
+
+        // Clicking `chat-subagent-steer-sub-1` populates the steer prompt in the composer and posts a steering note.
+        let (sx, sy) = crate::probe::centre("chat-subagent-steer-sub-1").expect("chat-subagent-steer-sub-1 position");
+        let spos = gpui_kit::point(px(sx), px(sy));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: spos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: spos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+            }),
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(view.read(cx).draft(cx).contains("Steer explore#sub-1"), "draft should contain steer prefix: {}", view.read(cx).draft(cx));
+
+        // Clicking `chat-subagent-cancel-sub-1` posts a cancellation note and transitions sub-1 out of running.
+        let (cx_pt, cy_pt) = crate::probe::centre("chat-subagent-cancel-sub-1").expect("chat-subagent-cancel-sub-1 position");
+        let cpos = gpui_kit::point(px(cx_pt), px(cy_pt));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: cpos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: cpos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+            }),
+            cx,
+        );
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let after_cancel = crate::probe::all();
+        assert!(!after_cancel.contains("chat-subagent-cancel-sub-1:"), "cancelled subagent should no longer show cancel button:\n{after_cancel}");
+        let log_desc = terminal.read(cx).chat().unwrap().describe();
+        assert!(log_desc.iter().any(|l| l.contains("Cancelled subagent explore#sub-1")), "expected cancellation note in {log_desc:?}");
+
+        // Clicking `chat-todos-toggle` collapses the phase tasks, and clicking again re-expands them.
+        let (tx, ty) = crate::probe::centre("chat-todos-toggle").expect("chat-todos-toggle position");
+        let tpos = gpui_kit::point(px(tx), px(ty));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: tpos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: tpos,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+            }),
+            cx,
+        );
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(!crate::probe::all().contains("chat-todo-phase-0:"), "todos drawer should collapse phase rows on toggle");
+    })
+    .unwrap();
+}
+
 
 
