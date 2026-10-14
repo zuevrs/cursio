@@ -16,8 +16,9 @@ use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
-const QUALITY: u8 = 70;
+const QUALITY: u8 = 82;
 const NAV_HEIGHT: f32 = 34.0;
+const WINDOW_BAR_HEIGHT: f32 = 36.0;
 const TABS_HEIGHT: f32 = 26.0;
 const STATUS_HEIGHT: f32 = 24.0;
 /// How often a pointer that moves over the page, with no button down, is told to it.
@@ -158,6 +159,14 @@ pub(super) struct Browser {
     seen_open: Option<SystemTime>,
     /// Whether the browser has been used or shown in this window (until then its tab in the switch stays out of the way).
     pub(super) used: bool,
+    /// Whether the browser is opened as a full terminal-sized pane card over the workspace pane area.
+    pub(super) window_open: bool,
+    /// Whether the next click on `browser-page` inspects the DOM element under the cursor for the active agent.
+    pub(super) inspect_mode: bool,
+    /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
+    pub(super) errors: Vec<String>,
+    deliver_tx: Option<futures::channel::mpsc::UnboundedSender<(String, String)>>,
+    _deliver_task: Option<Task<()>>,
     watch: Option<Task<()>>,
     /// Redraws for what changes with time alone: the fade of what the agent did, the end of its driving.
     clock: Option<Task<()>>,
@@ -189,6 +198,11 @@ impl Browser {
             pending: None,
             seen_open: None,
             used: false,
+            window_open: false,
+            inspect_mode: false,
+            errors: Vec::new(),
+            deliver_tx: None,
+            _deliver_task: None,
             watch: None,
             clock: None,
             said_clock: None,
@@ -337,13 +351,165 @@ fn reach(start: bool, viewport: (u32, u32)) -> Reached {
     }
 }
 
+/// Formats the page's recent console errors and JS exceptions into a message suitable for an agent.
+pub(super) fn format_console_errors_for_agent(url: &str, title: &str, errors: &[String]) -> Option<String> {
+    if errors.is_empty() {
+        return None;
+    }
+    let start = errors.len().saturating_sub(browser::viewer::MAX_ERRORS);
+    let kept = &errors[start..];
+    let count = kept.len();
+    let noun = if count == 1 { "1 error" } else { &format!("{count} errors") };
+    let place = match (title.trim().is_empty(), url.trim().is_empty()) {
+        (false, false) => format!(" on \"{}\" ({})", title.trim(), url.trim()),
+        (true, false) => format!(" on {}", url.trim()),
+        (false, true) => format!(" on \"{}\"", title.trim()),
+        (true, true) => String::new(),
+    };
+    let mut out = format!("Browser console errors{place} ({noun}):\n");
+    for (idx, err) in kept.iter().enumerate() {
+        out.push_str(&format!("{}. {}\n", idx + 1, err.trim()));
+    }
+    Some(out.trim_end().to_string())
+}
+
+/// Whether the browser view stream is wanted given `window_open` and the right dock state.
+pub(super) fn browser_wanted_when(window_open: bool, files_open: bool, view: card::View) -> bool {
+    window_open || (files_open && view == card::View::Browser)
+}
+
 impl Workspace {
     // ---- keeping the view -------------------------------------------------
 
-    /// Whether the panel is where the browser is shown now: it is open and on this view. On a remote computer, the
+    /// Whether the panel or full-pane browser card is where the browser is shown now. On a remote computer, the
     /// panel shows this Mac's `cursio browser` viewing forwarded ports (`http://127.0.0.1:local_port`).
-    fn browser_wanted(&self) -> bool {
-        self.files.open && self.files.card.view == card::View::Browser
+    pub(super) fn browser_wanted(&self) -> bool {
+        browser_wanted_when(self.browser.window_open, self.files.open, self.files.card.view)
+    }
+
+    /// Toggles the full terminal-sized browser card over the workspace pane area.
+    pub(super) fn toggle_browser_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.browser.window_open {
+            self.close_browser_window(window, cx);
+        } else {
+            self.open_browser_window(window, cx);
+        }
+    }
+
+    /// Opens the browser as a full terminal-sized card over the workspace pane area.
+    pub(super) fn open_browser_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.used = true;
+        self.browser.window_open = true;
+        if self.files.open && self.files.card.view == card::View::Browser {
+            self.files.open = false;
+        }
+        self.browser_follow(cx);
+        let focus = self.browser.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// Closes the full terminal-sized browser card.
+    pub(super) fn close_browser_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.browser.window_open {
+            return;
+        }
+        let had_focus = self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx);
+        self.browser.window_open = false;
+        self.browser.inspect_mode = false;
+        self.browser_follow(cx);
+        if had_focus {
+            self.focus_current(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Moves the browser from the full pane card into the right dock panel.
+    pub(super) fn dock_browser_to_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.window_open = false;
+        self.card_open(card::View::Browser, window, cx);
+    }
+
+    /// Toggles DOM element inspect mode (`"browser-inspect"`).
+    pub(super) fn toggle_browser_inspect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.inspect_mode = !self.browser.inspect_mode;
+        if self.browser.inspect_mode {
+            let focus = self.browser.focus.clone();
+            window.focus(&focus, cx);
+            self.browser_say("Click any element on the page to inspect it for the agent".to_string(), cx);
+        } else {
+            self.browser.said = None;
+            cx.notify();
+        }
+    }
+
+    /// Sends the collected console errors and JS exceptions to the active agent in the current tab.
+    pub(super) fn browser_send_errors_to_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(formatted) = format_console_errors_for_agent(&self.browser.at.url, &self.browser.at.title, &self.browser.errors) else {
+            return;
+        };
+        let count = self.browser.errors.len();
+        let notice = if count == 1 {
+            "Sent 1 console error to the agent".to_string()
+        } else {
+            format!("Sent {count} console errors to the agent")
+        };
+        self.browser_deliver_to_agent(formatted, &notice, Some(window), cx);
+    }
+
+    /// Delivers `text` (an inspected DOM element or console errors) to the active Chat or Terminal agent in the current tab,
+    /// and copies it to the clipboard with a status notice in `browser.said`.
+    pub(super) fn browser_deliver_to_agent(
+        &mut self,
+        text: String,
+        notice: &str,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        if text.trim().is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        let Some(tab) = self.tabs.get(self.active) else {
+            self.browser_say(format!("{notice} (copied to clipboard)"), cx);
+            return;
+        };
+        let mut order = vec![tab.focused];
+        for leaf in tab.root.leaves() {
+            if leaf != tab.focused {
+                order.push(leaf);
+            }
+        }
+        if let Some(window) = window {
+            for id in &order {
+                if let Some(held) = self.panes.get(id)
+                    && held.shows_chat()
+                    && let Some(chat) = held.chat.clone()
+                {
+                    chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+                    self.browser_say(notice.to_string(), cx);
+                    return;
+                }
+            }
+        } else if let Some(tx) = &self.browser.deliver_tx {
+            let has_chat = order
+                .iter()
+                .any(|id| self.panes.get(id).is_some_and(|held| held.shows_chat() && held.chat.is_some()));
+            if has_chat && tx.unbounded_send((text.clone(), notice.to_string())).is_ok() {
+                return;
+            }
+        }
+        for id in &order {
+            if self.keeps_pastes(*id, cx)
+                && let Some(held) = self.panes.get(id)
+            {
+                let pasted = format!("{text}\n");
+                held.terminal.update(cx, |terminal, _| terminal.paste(&pasted));
+                self.browser_say(notice.to_string(), cx);
+                return;
+            }
+        }
+        self.browser_say(format!("{notice} (copied to clipboard)"), cx);
     }
 
     /// Whether the Browser choice in the right panel's switch is shown: once the browser has been opened or used, when it is
@@ -423,6 +589,8 @@ impl Workspace {
         browser.at = At::default();
         browser.agent = AgentSeen::default();
         browser.said = None;
+        browser.inspect_mode = false;
+        browser.errors.clear();
         browser.held = 0;
         browser.resizing = None;
         browser.pending = None;
@@ -557,6 +725,16 @@ impl Workspace {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                     }
                 }
+                Header::Inspected { summary } => {
+                    self.browser_deliver_to_agent(summary, "Inspected element sent to the agent", None, cx);
+                }
+                Header::Errors { mut errors } => {
+                    if errors.len() > browser::viewer::MAX_ERRORS {
+                        let drop_count = errors.len() - browser::viewer::MAX_ERRORS;
+                        errors.drain(0..drop_count);
+                    }
+                    self.browser.errors = errors;
+                }
                 Header::Bye { .. } | Header::Frame { .. } => {}
             },
             Event::Gone(why) => {
@@ -568,6 +746,8 @@ impl Workspace {
                     cx.drop_image(old.image, None);
                 }
                 self.browser.tabs.clear();
+                self.browser.inspect_mode = false;
+                self.browser.errors.clear();
                 self.browser.held = 0;
             }
         }
@@ -658,6 +838,20 @@ impl Workspace {
     pub(super) fn browser_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A page that was opened before the window was is not news.
         self.browser.seen_open = browser::opened_at(browser::DEFAULT_PROFILE);
+        let (deliver_tx, mut deliver_rx) = futures::channel::mpsc::unbounded::<(String, String)>();
+        self.browser.deliver_tx = Some(deliver_tx);
+        self.browser._deliver_task = Some(cx.spawn_in(window, async move |this, cx| {
+            while let Some((text, notice)) = deliver_rx.next().await {
+                if this
+                    .update_in(cx, |this, window, cx| {
+                        this.browser_deliver_to_agent(text, &notice, Some(window), cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
         self.browser.watch = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOK_EVERY).await;
@@ -825,6 +1019,14 @@ impl Workspace {
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
         cx.stop_propagation();
+        if self.browser.inspect_mode {
+            let Some((x, y)) = self.browser_point(event.position, false) else { return };
+            self.browser.inspect_mode = false;
+            self.browser_send(Cmd::InspectAt { x, y });
+            self.browser_say("Inspecting element\u{2026}".to_string(), cx);
+            cx.notify();
+            return;
+        }
         let Some((bit, name)) = button_of(event.button) else { return };
         let Some((x, y)) = self.browser_point(event.position, false) else { return };
         self.browser.held |= bit;
@@ -946,6 +1148,13 @@ impl Workspace {
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
         let modifiers = keystroke.modifiers;
+        if self.browser.inspect_mode && key == "escape" {
+            self.browser.inspect_mode = false;
+            self.browser.said = None;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if modifiers.platform {
             match key {
                 "." => self.focus_current(window, cx),
@@ -1102,6 +1311,190 @@ impl Workspace {
             Conn::Live(_) => self.browser_live_body(width, window, cx).into_any_element(),
         };
         div().flex_1().min_h_0().flex().flex_col().child(body)
+    }
+
+    /// Renders the browser as a full terminal-sized pane card over the workspace pane area `area` (`self.browser.window_open`).
+    pub(super) fn render_browser_window(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
+        self.browser.keys.set(self.browser.focus.is_focused(window));
+        let live = matches!(self.browser.conn, Conn::Live(_));
+        let driving = self.browser.agent.busy
+            || self.browser.agent.lines.last().is_some_and(|(_, at)| at.elapsed() < DRIVING_FOR);
+        let header = div()
+            .flex_none()
+            .h(px(WINDOW_BAR_HEIGHT))
+            .px(px(12.0))
+            .border_b_1()
+            .border_color(theme.card_border)
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(glyph(assets::GLOBE, controls::ICON, theme.text_dim))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child("Browser"),
+                    ),
+            )
+            .child(div().flex_1().min_w_0().child(self.browser_address(live, window, cx)))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(probe::named(
+                        div()
+                            .id("browser-dock-side")
+                            .h(px(24.0))
+                            .px(px(8.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .rounded(px(widgets::RADIUS))
+                            .cursor_pointer()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_dim)
+                            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
+                            .tooltip(widgets::tip(
+                                "Dock to side",
+                                Some("Move the browser into the right panel beside the panes"),
+                                None,
+                                theme,
+                            ))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.dock_browser_to_side(window, cx);
+                            }))
+                            .child(glyph(assets::PANEL_RIGHT, 13.0, theme.text_dim))
+                            .child("Dock to side"),
+                        || "browser-dock-side".to_string(),
+                    ))
+                    .child(probe::named(
+                        round_button("browser-window-close", assets::CLOSE, theme, 24.0)
+                            .tooltip(widgets::tip("Close browser window", None, Some("Esc".to_string()), theme))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.close_browser_window(window, cx);
+                            })),
+                        || "browser-window-close".to_string(),
+                    )),
+            );
+        let body = match &self.browser.conn {
+            Conn::NoBrowser => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div().flex_1().min_h_0().child(
+                        block(Phase::Failed, "No browser to show".to_string())
+                            .hint("Install Google Chrome, Chromium, Brave or Edge, or name one with CURSIO_BROWSER=/path/to/it.")
+                            .reason("no Chromium-based browser was found on this computer", mono)
+                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx)))
+                            .into_any_element(),
+                    ),
+                )
+                .child(self.browser_status(area.w, window, cx))
+                .into_any_element(),
+            Conn::Failed(why) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.browser_remote_ports_bar(cx))
+                .child(
+                    div().flex_1().min_h_0().child(
+                        block(Phase::Failed, "The browser could not be shown".to_string())
+                            .hint("Try again, or open a page from here to start it afresh.")
+                            .reason(why, mono)
+                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx)))
+                            .into_any_element(),
+                    ),
+                )
+                .child(self.browser_status(area.w, window, cx))
+                .into_any_element(),
+            Conn::Off | Conn::Starting => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(div().flex_1().min_h_0().child(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
+                .child(self.browser_status(area.w, window, cx))
+                .into_any_element(),
+            Conn::Idle => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.browser_remote_ports_bar(cx))
+                .child(
+                    div().flex_1().min_h_0().child(
+                        block(Phase::Empty, "Open a page".to_string())
+                            .icon(assets::GLOBE)
+                            .hint(if self.machine.is_some() {
+                                "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
+                            } else {
+                                "Type an address above, or let an agent open one: cursio browser open example.com"
+                            })
+                            .into_any_element(),
+                    ),
+                )
+                .child(self.browser_status(area.w, window, cx))
+                .into_any_element(),
+            Conn::Live(_) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.browser_remote_ports_bar(cx))
+                .child(self.browser_tabs(cx))
+                .child(self.browser_page(driving, window, cx))
+                .children(self.browser_agent(driving))
+                .child(self.browser_status(area.w, window, cx))
+                .into_any_element(),
+        };
+        let mut card = div()
+            .id("browser-window")
+            .absolute()
+            .left(px(area.x))
+            .top(px(area.y))
+            .w(px(area.w))
+            .h(px(area.h))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(CARD_RADIUS))
+            .bg(theme.card)
+            .border_1()
+            .border_color(theme.card_border)
+            .text_color(theme.text)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key.as_str() == "escape" && !this.browser_address_has_keyboard(window, cx) {
+                    if this.browser.inspect_mode {
+                        this.browser.inspect_mode = false;
+                        this.browser.said = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    } else if !matches!(this.browser.conn, Conn::Live(_)) || !this.browser_has_keyboard(window) {
+                        this.close_browser_window(window, cx);
+                        cx.stop_propagation();
+                    }
+                }
+            }));
+        if !live {
+            card = card.track_focus(&self.browser.focus);
+        }
+        probe::named(card.child(header).child(body), || "browser-window".to_string()).into_any_element()
     }
 
     /// 1-click `Open in Browser Panel` strip for remote dev server ports and configured forwards.
@@ -1293,6 +1686,47 @@ impl Workspace {
                     }),
                 || "browser-url".to_string(),
             ))
+            .child(div().w(px(4.0)))
+            .child(probe::named(
+                div()
+                    .id("browser-inspect")
+                    .flex_none()
+                    .h(px(26.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .rounded(px(widgets::RADIUS))
+                    .cursor_pointer()
+                    .bg(if self.browser.inspect_mode { theme.accent.opacity(0.18) } else { theme.chip })
+                    .border_1()
+                    .border_color(if self.browser.inspect_mode { theme.accent } else { gpui_kit::transparent_black() })
+                    .text_size(px(11.5))
+                    .text_color(if self.browser.inspect_mode { theme.accent } else { theme.text_dim })
+                    .hover(|style| {
+                        if self.browser.inspect_mode {
+                            style.bg(theme.accent.opacity(0.24))
+                        } else {
+                            style.bg(theme.pill_hover).text_color(theme.text)
+                        }
+                    })
+                    .tooltip(widgets::tip(
+                        "Inspect element for agent",
+                        Some("Click any element on the page to send its DOM selector, bounds, styles and HTML to the active agent"),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.toggle_browser_inspect(window, cx);
+                    }))
+                    .child(glyph(
+                        assets::SCAN,
+                        13.0,
+                        if self.browser.inspect_mode { theme.accent } else { theme.text_dim },
+                    ))
+                    .child("Inspect"),
+                || "browser-inspect".to_string(),
+            ))
     }
 
     /// The tabs of the browser as small chips: one is shown, a click on another shows it, its cross closes it, and the plus opens a
@@ -1386,7 +1820,7 @@ impl Workspace {
                 disc.opacity(1.0 - widgets::settle(done))
             }))
         });
-        let line = if focused {
+        let line = if self.browser.inspect_mode || focused {
             Some(theme.accent)
         } else if driving {
             Some(theme.accent.opacity(0.5))
@@ -1498,6 +1932,12 @@ impl Workspace {
             (None, false) => title.to_string(),
         };
         let kept = self.browser.focus.is_focused(window);
+        let error_count = self.browser.errors.len();
+        let error_label = if error_count == 1 {
+            "1 error".to_string()
+        } else {
+            format!("{error_count} errors")
+        };
         div()
             .flex_none()
             .h(px(STATUS_HEIGHT))
@@ -1518,6 +1958,35 @@ impl Workspace {
                     .child(SharedString::from(standing)),
                 || "browser-status".to_string(),
             ))
+            .when(error_count > 0, |row| {
+                row.child(probe::named(
+                    div()
+                        .id("browser-errors")
+                        .flex_none()
+                        .h(px(18.0))
+                        .px(px(6.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .rounded(px(widgets::RADIUS))
+                        .cursor_pointer()
+                        .bg(theme.danger.opacity(0.14))
+                        .text_color(theme.danger)
+                        .hover(|style| style.bg(theme.danger.opacity(0.24)))
+                        .tooltip(widgets::tip(
+                            "Send console errors to the agent",
+                            Some("Sends the page's recent JS exceptions and console errors to the active agent"),
+                            None,
+                            theme,
+                        ))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.browser_send_errors_to_agent(window, cx);
+                        }))
+                        .child(widgets::dot(theme.danger, 5.0))
+                        .child(SharedString::from(error_label)),
+                    || "browser-errors".to_string(),
+                ))
+            })
             .child(probe::named(
                 div()
                     .id("browser-terminal")
@@ -1610,6 +2079,15 @@ impl Workspace {
             && at.elapsed() < SAID_FOR
         {
             out.push_str(&format!("browser said: {text}\n"));
+        }
+        if browser.window_open {
+            out.push_str("browser window: open\n");
+        }
+        if browser.inspect_mode {
+            out.push_str("browser inspect: active\n");
+        }
+        if !browser.errors.is_empty() {
+            out.push_str(&format!("browser errors: {}\n", browser.errors.len()));
         }
     }
 }
@@ -1753,5 +2231,40 @@ mod tests {
         assert_eq!(resolved, format!("http://127.0.0.1:{free_local}/dashboard?tab=1"));
         crate::forward::stop_machine("bview-devbox");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quality_is_82_and_console_errors_are_formatted_for_agent() {
+        assert_eq!(QUALITY, 82);
+        assert_eq!(stream::FRAME_GAP, Duration::from_millis(33));
+
+        assert_eq!(format_console_errors_for_agent("https://example.com", "Demo", &[]), None);
+        let one = format_console_errors_for_agent(
+            "https://example.com/app",
+            "Demo App",
+            &["Uncaught TypeError: bad (https://example.com/app.js:12:4)".to_string()],
+        )
+        .expect("formatted");
+        assert!(one.contains("Browser console errors on \"Demo App\" (https://example.com/app) (1 error):"));
+        assert!(one.contains("1. Uncaught TypeError: bad (https://example.com/app.js:12:4)"));
+
+        let many: Vec<String> = (1..=25).map(|n| format!("Error {n}")).collect();
+        let bounded = format_console_errors_for_agent("https://example.com", "", &many).expect("formatted");
+        assert!(bounded.contains("(20 errors):"));
+        assert!(!bounded.contains("1. Error 1\n"));
+        assert!(bounded.contains("1. Error 6\n"));
+        assert!(bounded.contains("20. Error 25"));
+
+        let cmd = Cmd::InspectAt { x: 128.5, y: 256.0 };
+        let json = serde_json::to_string(&cmd).expect("serialize");
+        let back: Cmd = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, cmd);
+
+        assert!(!browser_wanted_when(false, false, card::View::Files));
+        assert!(!browser_wanted_when(false, true, card::View::Files));
+        assert!(!browser_wanted_when(false, false, card::View::Browser));
+        assert!(browser_wanted_when(false, true, card::View::Browser));
+        assert!(browser_wanted_when(true, false, card::View::Files));
+        assert!(browser_wanted_when(true, true, card::View::Changes));
     }
 }

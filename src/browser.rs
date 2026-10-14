@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 use crate::config;
 
 pub mod stream;
-mod viewer;
+pub mod viewer;
 
 // ---- the DevTools protocol on a pair of pipes ----------------------------------------
 
@@ -884,6 +884,8 @@ pub enum Cmd {
     Navigate { url: String },
     /// The person stopped a page that is loading.
     InputStop,
+    /// Inspects the DOM element at `(x, y)` CSS pixels and returns a summary for an agent.
+    InspectAt { x: f64, y: f64 },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1123,6 +1125,8 @@ impl Host {
             ("Page.setLifecycleEventsEnabled", json!({"enabled": true})),
             ("DOM.enable", json!({})),
             ("Accessibility.enable", json!({})),
+            ("Runtime.enable", json!({})),
+            ("Log.enable", json!({})),
         ] {
             self.cdp.call(Some(&session), method, params)?;
         }
@@ -1271,6 +1275,7 @@ impl Host {
                 | Cmd::InputCopy { .. }
                 | Cmd::InputStop
                 | Cmd::Navigate { .. }
+                | Cmd::InspectAt { .. }
         ) {
             let _ = self.tab();
             self.follow_new_tabs();
@@ -1306,7 +1311,8 @@ impl Host {
             | Cmd::InputText { .. }
             | Cmd::InputCopy { .. }
             | Cmd::InputStop
-            | Cmd::Navigate { .. }) => self.input(input),
+            | Cmd::Navigate { .. }
+            | Cmd::InspectAt { .. }) => self.input(input),
         };
         let notes: Vec<String> = std::mem::take(&mut lock(&self.state).notes);
         match answer {
@@ -1840,6 +1846,12 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     let watcher = host.clone();
     std::thread::spawn(move || {
         for event in news {
+            if watcher.watching.load(Ordering::SeqCst) == 0
+                && let Some(err) = viewer::parse_console_error(&event)
+            {
+                lock(&watcher.log).record_error(err);
+                continue;
+            }
             if event.method != "Page.javascriptDialogOpening" {
                 continue;
             }

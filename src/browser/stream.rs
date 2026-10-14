@@ -23,7 +23,7 @@ pub const MAX_FRAME: usize = 8 << 20;
 /// The largest header.
 pub const MAX_HEADER: usize = 64 << 10;
 /// At most this many frames a second are sent (the least time between two).
-pub const FRAME_GAP: Duration = Duration::from_millis(50);
+pub const FRAME_GAP: Duration = Duration::from_millis(33);
 /// A frame that was not acknowledged in this time is taken to have been, so that one lost word does not stop the page.
 pub const ACK_WITHIN: Duration = Duration::from_secs(3);
 /// The page is laid out no narrower than this many (CSS) pixels, however narrow the panel is: a page made for a phone is not what
@@ -75,6 +75,10 @@ pub enum Header {
     Said { ok: bool, text: String },
     /// The text the page had selected, when it was asked for (to go on the clipboard).
     Copied { text: String },
+    /// What `Cmd::InspectAt` found at a point of the page, formatted for an agent.
+    Inspected { summary: String },
+    /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
+    Errors { errors: Vec<String> },
     /// The browser is going away.
     Bye { text: String },
 }
@@ -733,10 +737,10 @@ mod tests {
         assert_eq!(gate.take_given_up(), vec![2], "the one that was replaced is handed back, to be let go of");
         assert!(gate.take_given_up().is_empty());
         // The window has it, but it is too soon for another.
-        assert_eq!(gate.ack(at(30)), None);
-        assert_eq!(gate.wait(at(30)), Some(Duration::from_millis(20)));
-        assert_eq!(gate.tick(at(49)), None);
-        assert_eq!(gate.tick(at(50)), Some(3));
+        assert_eq!(gate.ack(at(20)), None);
+        assert_eq!(gate.wait(at(20)), Some(Duration::from_millis(13)));
+        assert_eq!(gate.tick(at(32)), None);
+        assert_eq!(gate.tick(at(33)), Some(3));
         // And what comes when nothing is in the way goes at once, which is a rate of its own.
         assert_eq!(gate.ack(at(60)), None);
         assert_eq!(gate.offer(4, at(120)), Some(4));
@@ -759,7 +763,7 @@ mod tests {
                 sent += 1;
             }
         }
-        assert!((38..=41).contains(&sent), "{sent} frames in 2 seconds");
+        assert!((54..=62).contains(&sent), "{sent} frames in 2 seconds");
     }
 
     // ---- points
@@ -917,5 +921,23 @@ mod tests {
         assert!(typed_address("data:text/html,<b>hi</b>").is_err());
         assert!(typed_address("javascript:alert(1)").is_err());
         assert!(typed_address("ftp://example.com").is_err());
+    }
+
+    #[test]
+    fn inspected_and_errors_headers_round_trip_on_the_wire() {
+        assert_eq!(FRAME_GAP, Duration::from_millis(33));
+        let inspected = Header::Inspected {
+            summary: "Inspected element at (120, 80):\nElement: <button id=\"save\">\nSelector: button#save".into(),
+        };
+        let errors = Header::Errors {
+            errors: vec!["Uncaught TypeError: x is null (https://example.com/app.js:10:5)".into()],
+        };
+        let mut wire = encode(&inspected, &[]);
+        wire.extend(encode(&errors, &[]));
+        let mut parser = Parser::default();
+        let parsed = parser.feed(&wire).expect("parse");
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].header, inspected);
+        assert_eq!(parsed[1].header, errors);
     }
 }

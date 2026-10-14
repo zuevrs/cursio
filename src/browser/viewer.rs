@@ -13,6 +13,10 @@ use super::*;
 
 /// How many of the agent's last actions are told.
 const NOTES: usize = 3;
+/// How many of the page's last console errors and runtime exceptions are kept.
+pub const MAX_ERRORS: usize = 20;
+/// Maximum number of characters kept from an inspected element's `outerHTML`.
+pub const MAX_INSPECT_HTML: usize = 1200;
 /// How long the pump waits for news at most: what it is waiting for besides is a frame, an acknowledgement or the window going.
 const POLL: Duration = Duration::from_millis(40);
 /// How often the list of tabs (and the title and the address) is looked at.
@@ -33,6 +37,9 @@ pub struct AgentLog {
     clicks: u64,
     /// Counts every change, so that a watcher knows whether there is something new.
     pub seq: u64,
+    errors: VecDeque<String>,
+    /// Counts every new console error or runtime exception.
+    pub errors_seq: u64,
 }
 
 impl AgentLog {
@@ -61,6 +68,27 @@ impl AgentLog {
         self.seq += 1;
     }
 
+    /// Records a console error or runtime exception from the page, keeping the last `MAX_ERRORS`.
+    pub fn record_error(&mut self, error: String) {
+        let error = error.trim().to_string();
+        if error.is_empty() {
+            return;
+        }
+        self.errors.push_back(error);
+        while self.errors.len() > MAX_ERRORS {
+            self.errors.pop_front();
+        }
+        self.errors_seq += 1;
+    }
+
+    pub fn errors(&self) -> Vec<String> {
+        self.errors.iter().cloned().collect()
+    }
+
+    pub fn errors_header(&self) -> Header {
+        Header::Errors { errors: self.errors() }
+    }
+
     pub fn header(&self, now: Instant) -> Header {
         Header::Agent {
             busy: self.busy > 0,
@@ -71,6 +99,269 @@ impl AgentLog {
                 .collect(),
             ring: self.ring,
         }
+    }
+}
+
+/// Builds the JS expression that inspects the DOM element at `(x, y)` CSS pixels.
+pub fn inspect_js(x: f64, y: f64) -> String {
+    let x = if x.is_finite() { x } else { 0.0 };
+    let y = if y.is_finite() { y } else { 0.0 };
+    format!(
+        r#"(() => {{
+  const el = document.elementFromPoint({x}, {y});
+  if (!el) return {{ found: false }};
+  const tag = (el.tagName || '').toLowerCase();
+  const id = el.id || '';
+  const classes = typeof el.className === 'string'
+    ? el.className.trim().split(/\s+/).filter(Boolean)
+    : [];
+  const cssPath = (node) => {{
+    const parts = [];
+    let cur = node;
+    while (cur && cur.nodeType === 1 && parts.length < 5) {{
+      let part = cur.tagName.toLowerCase();
+      if (cur.id) {{
+        part += '#' + cur.id;
+        parts.unshift(part);
+        break;
+      }}
+      if (typeof cur.className === 'string' && cur.className.trim()) {{
+        const cls = cur.className.trim().split(/\s+/).slice(0, 2).join('.');
+        if (cls) part += '.' + cls;
+      }}
+      const parent = cur.parentElement;
+      if (parent) {{
+        const same = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
+        if (same.length > 1) {{
+          part += ':nth-of-type(' + (same.indexOf(cur) + 1) + ')';
+        }}
+      }}
+      parts.unshift(part);
+      cur = parent;
+    }}
+    return parts.join(' > ');
+  }};
+  const r = el.getBoundingClientRect();
+  const cs = window.getComputedStyle(el);
+  const styles = {{}};
+  for (const k of ['display', 'position', 'color', 'backgroundColor', 'fontSize', 'fontWeight', 'padding', 'margin', 'border', 'zIndex', 'opacity', 'visibility']) {{
+    const v = cs ? cs[k] : '';
+    if (v && v !== 'none' && v !== 'normal' && v !== 'auto' && v !== '0px' && v !== 'rgba(0, 0, 0, 0)' && v !== 'visible' && v !== '1') {{
+      styles[k] = v;
+    }} else if (k === 'display' || k === 'color' || k === 'fontSize') {{
+      if (v) styles[k] = v;
+    }}
+  }}
+  const html = (el.outerHTML || '').slice(0, {MAX_INSPECT_HTML});
+  return {{
+    found: true,
+    tag,
+    id,
+    classes,
+    selector: cssPath(el),
+    rect: {{
+      x: Math.round(r.left),
+      y: Math.round(r.top),
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+    }},
+    styles,
+    html,
+  }};
+}})()"#
+    )
+}
+
+fn bound_html(raw: &str) -> String {
+    let scrubbed = scrub_terminal_text(raw.trim());
+    if scrubbed.chars().count() <= MAX_INSPECT_HTML {
+        return scrubbed;
+    }
+    let kept: String = scrubbed.chars().take(MAX_INSPECT_HTML.saturating_sub(1)).collect();
+    format!("{kept}\u{2026}")
+}
+
+/// Formats the result of `inspect_js` into a concise, terminal-safe DOM summary for an agent.
+pub fn format_inspected_element(value: &Value, x: f64, y: f64, page_url: &str) -> Result<String, String> {
+    if let Some(s) = value.as_str() {
+        if let Ok(parsed) = serde_json::from_str::<Value>(s)
+            && parsed.is_object()
+        {
+            return format_inspected_element(&parsed, x, y, page_url);
+        }
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            return Err(format!("nothing on the page at ({x:.0}, {y:.0})"));
+        }
+        return Ok(bound_html(trimmed));
+    }
+    let obj = value
+        .as_object()
+        .ok_or_else(|| format!("nothing on the page at ({x:.0}, {y:.0})"))?;
+    if obj.get("found").and_then(Value::as_bool) == Some(false) {
+        return Err(format!("nothing on the page at ({x:.0}, {y:.0})"));
+    }
+    let tag = squash(obj.get("tag").and_then(Value::as_str).unwrap_or("div"));
+    let tag = if tag.is_empty() { "div".to_string() } else { tag };
+    let id = squash(obj.get("id").and_then(Value::as_str).unwrap_or(""));
+    let classes: Vec<String> = match obj.get("classes") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(squash)
+            .filter(|c| !c.is_empty())
+            .collect(),
+        Some(Value::String(s)) => s.split_whitespace().map(squash).filter(|c| !c.is_empty()).collect(),
+        _ => Vec::new(),
+    };
+    let mut head = format!("<{tag}");
+    if !id.is_empty() {
+        head.push_str(&format!(" id=\"{id}\""));
+    }
+    if !classes.is_empty() {
+        head.push_str(&format!(" class=\"{}\"", classes.join(" ")));
+    }
+    head.push('>');
+
+    let fallback_selector = {
+        let mut sel = tag.clone();
+        if !id.is_empty() {
+            sel.push('#');
+            sel.push_str(&id);
+        } else if !classes.is_empty() {
+            sel.push('.');
+            sel.push_str(&classes.join("."));
+        }
+        sel
+    };
+    let selector = squash(obj.get("selector").and_then(Value::as_str).unwrap_or(""));
+    let selector = if selector.is_empty() { fallback_selector } else { selector };
+
+    let rect = obj.get("rect").and_then(Value::as_object);
+    let rx = rect.and_then(|r| r.get("x")).and_then(Value::as_f64).unwrap_or(x).round() as i64;
+    let ry = rect.and_then(|r| r.get("y")).and_then(Value::as_f64).unwrap_or(y).round() as i64;
+    let rw = rect.and_then(|r| r.get("width")).and_then(Value::as_f64).unwrap_or(0.0).round() as i64;
+    let rh = rect.and_then(|r| r.get("height")).and_then(Value::as_f64).unwrap_or(0.0).round() as i64;
+
+    let mut style_pairs: Vec<String> = Vec::new();
+    if let Some(styles) = obj.get("styles").and_then(Value::as_object) {
+        for (k, v) in styles {
+            if let Some(val) = v.as_str() {
+                let val = squash(val);
+                if !val.is_empty() {
+                    style_pairs.push(format!("{}: {val}", squash(k)));
+                }
+            }
+        }
+    }
+
+    let html = obj
+        .get("html")
+        .or_else(|| obj.get("outerHTML"))
+        .and_then(Value::as_str)
+        .map(bound_html)
+        .unwrap_or_default();
+
+    let url = squash(page_url);
+    let mut out = if url.is_empty() {
+        format!("Inspected element at ({x:.0}, {y:.0}):\n")
+    } else {
+        format!("Inspected element at ({x:.0}, {y:.0}) on {url}:\n")
+    };
+    out.push_str(&format!("Element: {head}\n"));
+    out.push_str(&format!("Selector: {selector}\n"));
+    out.push_str(&format!("Bounds: ({rx}, {ry}) {rw}x{rh}px\n"));
+    if !style_pairs.is_empty() {
+        out.push_str(&format!("Styles: {}\n", style_pairs.join("; ")));
+    }
+    if !html.is_empty() {
+        out.push_str(&format!("HTML:\n{html}"));
+    }
+    Ok(out.trim_end().to_string())
+}
+
+/// Extracts a concise error line from a CDP `Runtime.exceptionThrown`, `Log.entryAdded`, or `Runtime.consoleAPICalled` event.
+pub fn parse_console_error(event: &Event) -> Option<String> {
+    match event.method.as_str() {
+        "Runtime.exceptionThrown" => {
+            let details = event.params.get("exceptionDetails")?;
+            let desc = details
+                .get("exception")
+                .and_then(|e| e.get("description"))
+                .and_then(Value::as_str)
+                .map(|d| squash(d.lines().next().unwrap_or(d)))
+                .filter(|d| !d.is_empty());
+            let text = details
+                .get("text")
+                .and_then(Value::as_str)
+                .map(squash)
+                .filter(|t| !t.is_empty());
+            let message = match (desc, text) {
+                (Some(d), Some(t)) if !d.starts_with(&t) && t != "Uncaught" => format!("{t}: {d}"),
+                (Some(d), _) => d,
+                (None, Some(t)) => t,
+                (None, None) => "Uncaught exception".to_string(),
+            };
+            let url = details
+                .get("url")
+                .and_then(Value::as_str)
+                .map(squash)
+                .filter(|u| !u.is_empty());
+            let line = details.get("lineNumber").and_then(Value::as_i64);
+            let col = details.get("columnNumber").and_then(Value::as_i64);
+            let formatted = match (url, line, col) {
+                (Some(u), Some(l), Some(c)) => format!("{message} ({u}:{}:{})", l + 1, c + 1),
+                (Some(u), Some(l), None) => format!("{message} ({u}:{})", l + 1),
+                (Some(u), None, _) => format!("{message} ({u})"),
+                (None, _, _) => message,
+            };
+            Some(cut(&formatted, 300))
+        }
+        "Log.entryAdded" => {
+            let entry = event.params.get("entry")?;
+            let level = entry.get("level").and_then(Value::as_str)?;
+            if level != "error" {
+                return None;
+            }
+            let text = squash(entry.get("text").and_then(Value::as_str).unwrap_or(""));
+            if text.is_empty() {
+                return None;
+            }
+            let url = entry
+                .get("url")
+                .and_then(Value::as_str)
+                .map(squash)
+                .filter(|u| !u.is_empty());
+            let line = entry.get("lineNumber").and_then(Value::as_i64);
+            let formatted = match (url, line) {
+                (Some(u), Some(l)) if !text.contains(&u) => format!("{text} ({u}:{l})"),
+                (Some(u), None) if !text.contains(&u) => format!("{text} ({u})"),
+                _ => text,
+            };
+            Some(cut(&formatted, 300))
+        }
+        "Runtime.consoleAPICalled" => {
+            let kind = event.params.get("type").and_then(Value::as_str)?;
+            if kind != "error" {
+                return None;
+            }
+            let args = event.params.get("args").and_then(Value::as_array)?;
+            let parts: Vec<String> = args
+                .iter()
+                .filter_map(|arg| {
+                    arg.get("value")
+                        .and_then(Value::as_str)
+                        .or_else(|| arg.get("description").and_then(Value::as_str))
+                        .map(squash)
+                        .filter(|s| !s.is_empty())
+                })
+                .collect();
+            if parts.is_empty() {
+                return None;
+            }
+            Some(cut(&parts.join(" "), 300))
+        }
+        _ => None,
     }
 }
 
@@ -294,6 +585,21 @@ impl Host {
             Cmd::InputStop => {
                 self.cdp.call(Some(&session), "Page.stopLoading", json!({}))?;
             }
+            Cmd::InspectAt { x, y } => {
+                let page_url = self
+                    .pages()
+                    .ok()
+                    .and_then(|pages| {
+                        let current = lock(&self.state).tab.as_ref().map(|t| t.target.clone());
+                        pages
+                            .into_iter()
+                            .find(|p| p.get("targetId").and_then(Value::as_str) == current.as_deref())
+                            .and_then(|p| p.get("url").and_then(Value::as_str).map(str::to_string))
+                    })
+                    .unwrap_or_default();
+                let said = self.evaluate(&session, &inspect_js(x, y))?;
+                return format_inspected_element(&said, x, y, &page_url);
+            }
             other => return Err(format!("not an input: {other:?}")),
         }
         Ok(String::new())
@@ -418,6 +724,7 @@ impl Host {
                 | Cmd::Navigate { .. }
                 | Cmd::InputStop
                 | Cmd::InputCopy { .. }
+                | Cmd::InspectAt { .. }
                 | Cmd::Back
                 | Cmd::Forward
                 | Cmd::Reload
@@ -457,6 +764,17 @@ impl Host {
                 match self.input(cmd) {
                     Ok(text) => {
                         let _ = tell(out, &Header::Copied { text });
+                    }
+                    Err(error) => {
+                        let _ = tell(out, &Header::Said { ok: false, text: error });
+                    }
+                }
+                self.touch();
+            }
+            Cmd::InspectAt { .. } => {
+                match self.input(cmd) {
+                    Ok(summary) => {
+                        let _ = tell(out, &Header::Inspected { summary });
                     }
                     Err(error) => {
                         let _ = tell(out, &Header::Said { ok: false, text: error });
@@ -508,6 +826,7 @@ impl Host {
         let mut told_state: Option<(usize, String, String, bool)> = None;
         let mut told_tabs: Option<Vec<TabInfo>> = None;
         let mut told_agent = u64::MAX;
+        let mut told_errors = 0_u64;
         let mut looked_at = Instant::now() - LOOK_EVERY;
         let mut look_now = true;
         let mut ended: Option<String> = None;
@@ -591,7 +910,12 @@ impl Host {
                             look_now = true;
                             Ok(())
                         }
-                        _ => Ok(()),
+                        _ => {
+                            if let Some(err) = parse_console_error(&event) {
+                                lock(&self.log).record_error(err);
+                            }
+                            Ok(())
+                        }
                     },
                     Wake::Event(_) => Ok(()),
                     Wake::Ack => match gate.ack(Instant::now()) {
@@ -681,6 +1005,16 @@ impl Host {
             };
             if seen != told_agent {
                 told_agent = seen;
+                if tell(out, &header).is_err() {
+                    ended = Some("the window went away".to_string());
+                }
+            }
+            let (seen_errors, errors_header) = {
+                let log = lock(&self.log);
+                (log.errors_seq, (log.errors_seq != told_errors).then(|| log.errors_header()))
+            };
+            if let Some(header) = errors_header {
+                told_errors = seen_errors;
                 if tell(out, &header).is_err() {
                     ended = Some("the window went away".to_string());
                 }
@@ -986,7 +1320,7 @@ mod tests {
             window.link.send(&Cmd::ViewFrameAck { seq: want - 1 }).expect("sent");
             assert_eq!(next_frame(&window).0, want);
         }
-        assert!(began.elapsed() >= Duration::from_millis(3 * 45), "{:?}", began.elapsed());
+        assert!(began.elapsed() >= Duration::from_millis(3 * 30), "{:?}", began.elapsed());
         // The window goes: the screencast stops, the page has its size back, and the view is over.
         window.link.close();
         served.join().expect("the view ended with the window");
@@ -1226,5 +1560,161 @@ mod tests {
         let mouse = asked.iter().find(|call| call["method"] == "Input.dispatchMouseEvent").expect("mouse call");
         assert_eq!(nav["sessionId"], "S2", "navigation after Tab(2) must go to tab 2's session");
         assert_eq!(mouse["sessionId"], "S2", "click after Tab(2) must go to tab 2's session");
+    }
+
+    #[test]
+    fn inspected_element_summary_formats_selector_bounds_styles_and_bounds_html_to_1200_chars() {
+        let long_html = format!("<div id=\"hero\" class=\"card primary\">{}</div>", "x".repeat(1500));
+        let raw = json!({
+            "found": true,
+            "tag": "div",
+            "id": "hero",
+            "classes": ["card", "primary"],
+            "selector": "main > section.top > div#hero",
+            "rect": { "x": 24, "y": 96, "width": 480, "height": 120 },
+            "styles": { "display": "flex", "color": "rgb(255, 255, 255)", "fontSize": "16px" },
+            "html": long_html,
+        });
+        let summary = format_inspected_element(&raw, 100.0, 140.0, "https://example.com/app").expect("formatted");
+        assert!(summary.contains("Inspected element at (100, 140) on https://example.com/app:"));
+        assert!(summary.contains("Element: <div id=\"hero\" class=\"card primary\">"));
+        assert!(summary.contains("Selector: main > section.top > div#hero"));
+        assert!(summary.contains("Bounds: (24, 96) 480x120px"));
+        assert!(summary.contains("display: flex"));
+        let html_part = summary.split("HTML:\n").nth(1).expect("html section");
+        assert!(html_part.chars().count() <= MAX_INSPECT_HTML, "html length was {}", html_part.chars().count());
+        assert!(html_part.ends_with('\u{2026}'));
+
+        let missing = json!({ "found": false });
+        assert!(format_inspected_element(&missing, 10.0, 20.0, "https://example.com").is_err());
+    }
+
+    #[test]
+    fn console_errors_and_exceptions_are_parsed_and_bounded_to_twenty() {
+        let exc = Event {
+            method: "Runtime.exceptionThrown".into(),
+            session: Some("S1".into()),
+            params: json!({
+                "exceptionDetails": {
+                    "text": "Uncaught",
+                    "url": "https://example.com/main.js",
+                    "lineNumber": 41,
+                    "columnNumber": 12,
+                    "exception": {
+                        "description": "TypeError: Cannot read properties of null (reading 'click')\n    at HTMLButtonElement.<anonymous> (https://example.com/main.js:42:13)"
+                    }
+                }
+            }),
+        };
+        let parsed_exc = parse_console_error(&exc).expect("exception parsed");
+        assert_eq!(
+            parsed_exc,
+            "TypeError: Cannot read properties of null (reading 'click') (https://example.com/main.js:42:13)"
+        );
+
+        let log_err = Event {
+            method: "Log.entryAdded".into(),
+            session: Some("S1".into()),
+            params: json!({
+                "entry": {
+                    "level": "error",
+                    "text": "Failed to load resource: the server responded with a status of 500",
+                    "url": "https://example.com/api/items",
+                    "lineNumber": 1
+                }
+            }),
+        };
+        let parsed_log = parse_console_error(&log_err).expect("log error parsed");
+        assert!(parsed_log.contains("Failed to load resource"));
+        assert!(parsed_log.contains("https://example.com/api/items:1"));
+
+        let log_warn = Event {
+            method: "Log.entryAdded".into(),
+            session: Some("S1".into()),
+            params: json!({
+                "entry": {
+                    "level": "warning",
+                    "text": "Deprecated feature"
+                }
+            }),
+        };
+        assert_eq!(parse_console_error(&log_warn), None);
+
+        let mut log = AgentLog::default();
+        for idx in 1..=25 {
+            log.record_error(format!("Error #{idx}"));
+        }
+        let kept = log.errors();
+        assert_eq!(kept.len(), MAX_ERRORS);
+        assert_eq!(kept.first().map(String::as_str), Some("Error #6"));
+        assert_eq!(kept.last().map(String::as_str), Some("Error #25"));
+    }
+
+    #[test]
+    fn inspect_at_and_console_errors_flow_over_the_view_stream() {
+        let calls: Calls = Arc::default();
+        let recorded = calls.clone();
+        let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+            lock(&recorded).push(asked.clone());
+            let id = asked["id"].clone();
+            let session = asked["sessionId"].clone();
+            match asked["method"].as_str() {
+                Some("Target.getTargets") => vec![json!({"id": id, "result": {"targetInfos": [
+                    {"targetId": "T1", "type": "page", "title": "Inspect page", "url": "https://example.com/inspect"}]}})],
+                Some("Target.attachToTarget") => vec![json!({"id": id, "result": {"sessionId": "S1"}})],
+                Some("Page.startScreencast") => vec![
+                    json!({"id": id, "result": {}}),
+                    json!({"method": "Page.screencastFrame", "sessionId": session,
+                           "params": {"data": base64(&jpeg(160, 100)), "sessionId": 1, "metadata": {"deviceWidth": 640, "deviceHeight": 400}}}),
+                    json!({"method": "Log.entryAdded", "sessionId": session,
+                           "params": {"entry": {"level": "error", "text": "Boom in module", "url": "https://example.com/app.js", "lineNumber": 9}}}),
+                ],
+                Some("Runtime.evaluate") => vec![json!({
+                    "id": id,
+                    "result": {
+                        "result": {
+                            "type": "object",
+                            "value": {
+                                "found": true,
+                                "tag": "button",
+                                "id": "submit-btn",
+                                "classes": ["btn", "cta"],
+                                "selector": "form > button#submit-btn",
+                                "rect": { "x": 40, "y": 80, "width": 120, "height": 36 },
+                                "styles": { "display": "inline-flex" },
+                                "html": "<button id=\"submit-btn\" class=\"btn cta\">Submit</button>"
+                            }
+                        }
+                    }
+                })],
+                _ => vec![json!({"id": id, "result": {}})],
+            }
+        });
+        let host = host_of(cdp);
+        let (window, served) = open(&host, (640, 400));
+        let _ = next_frame(&window);
+
+        window.link.send(&Cmd::InspectAt { x: 55.0, y: 90.0 }).expect("send inspect");
+
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut got_inspected = None;
+        let mut got_errors = None;
+        while Instant::now() < until && (got_inspected.is_none() || got_errors.is_none()) {
+            match window.messages.recv_timeout(Duration::from_millis(100)).map(|m| m.header) {
+                Ok(Header::Inspected { summary }) => got_inspected = Some(summary),
+                Ok(Header::Errors { errors }) => got_errors = Some(errors),
+                _ => {}
+            }
+        }
+        let summary = got_inspected.expect("inspected summary arrived");
+        assert!(summary.contains("Element: <button id=\"submit-btn\" class=\"btn cta\">"), "{summary}");
+        assert!(summary.contains("Selector: form > button#submit-btn"), "{summary}");
+        assert!(summary.contains("Bounds: (40, 80) 120x36px"), "{summary}");
+
+        let errors = got_errors.expect("errors header arrived");
+        assert_eq!(errors, vec!["Boom in module (https://example.com/app.js:9)".to_string()]);
+
+        window.link.close();
+        served.join().expect("over");
     }
 }
