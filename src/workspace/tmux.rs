@@ -311,6 +311,16 @@ impl Workspace {
         self.tmux.asked = self.tmux.asked.saturating_sub(1);
     }
 
+    /// A reconnect found a new server: the old server's tmux links are no longer there.
+    pub(super) fn tmux_reset(&mut self, cx: &mut Context<Self>) {
+        self.tmux.groups.clear();
+        self.tmux.asked = 0;
+        self.tmux.listing = false;
+        self.tmux.sent = None;
+        self.tmux.confirm = None;
+        cx.notify();
+    }
+
     pub(super) fn tmux_problem(&mut self, message: String, cx: &mut Context<Self>) {
         if message.starts_with("tmux:") {
             self.say_here(message, true, cx);
