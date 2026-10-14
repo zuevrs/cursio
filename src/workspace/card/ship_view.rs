@@ -734,11 +734,12 @@ impl Workspace {
             ));
         }
         if ship.menu && !ship.force {
+            let can_force = can_force_push(idle, push.upstream.as_deref());
             column = column.child(probe::named(
-                foot_button("ship-force", "Force push (with lease)\u{2026}", false, idle && push.upstream.is_some(), theme)
+                foot_button("ship-force", "Force push (with lease)\u{2026}", false, can_force, theme)
                     .self_start()
                     .tooltip(widgets::tip("Replace what the remote has", Some("It asks for a yes that names the branch"), None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_force_ask(window, cx))),
+                    .when(can_force, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_force_ask(window, cx)))),
                 || "ship-force".to_string(),
             ));
         }
@@ -1163,6 +1164,10 @@ impl Workspace {
 /// The top of what lies over the body of the panel: under the head of it.
 const DOCK_HEAD_TOP: f32 = 38.0;
 
+fn can_force_push(idle: bool, upstream: Option<&str>) -> bool {
+    idle && upstream.is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use crate::config::{Density, UiScale};
@@ -1197,6 +1202,13 @@ mod tests {
             }
         }
         scale::set(UiScale(prev_pct), prev_density);
+    }
+
+    #[test]
+    fn force_push_and_changes_actions_gate_on_idle() {
+        assert!(super::can_force_push(true, Some("origin/main")));
+        assert!(!super::can_force_push(false, Some("origin/main")), "force push handler must not fire while busy");
+        assert!(!super::can_force_push(true, None), "force push handler requires an upstream");
     }
 }
 
