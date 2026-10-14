@@ -778,6 +778,9 @@ pub struct ChatLog {
     pub can_fork: bool,
     /// Where an ask was answered from when it was not here, by the ask's number (see `answered_elsewhere`): the line of its answer says so.
     pub answered_from: Vec<(u64, String)>,
+    /// Optimistic unqueue and queue-swap counts applied locally via `spent(...)` before `cursio acp` echoes the event back.
+    pub optimistic_unqueues: usize,
+    pub optimistic_swaps: usize,
 }
 
 impl ChatLog {
@@ -954,26 +957,34 @@ impl ChatLog {
             }
             Event::Beat => {}
             Event::Unqueued { at } => {
-                let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);
-                if let Some(row) = row {
-                    self.items.remove(row);
+                if self.optimistic_unqueues > 0 {
+                    self.optimistic_unqueues -= 1;
+                } else {
+                    let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);
+                    if let Some(row) = row {
+                        self.items.remove(row);
+                    }
                 }
             }
             Event::Truncated { keep } => {
                 self.items.truncate(keep.min(self.items.len()));
             }
             Event::QueueMoved { from, to } => {
-                let queued_rows: Vec<usize> = self
-                    .items
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, item)| matches!(item, Item::User { queued: true, .. }))
-                    .map(|(row, _)| row)
-                    .collect();
-                if let (Some(&r1), Some(&r2)) = (queued_rows.get(from), queued_rows.get(to))
-                    && r1 != r2
-                {
-                    self.items.swap(r1, r2);
+                if self.optimistic_swaps > 0 {
+                    self.optimistic_swaps -= 1;
+                } else {
+                    let queued_rows: Vec<usize> = self
+                        .items
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, item)| matches!(item, Item::User { queued: true, .. }))
+                        .map(|(row, _)| row)
+                        .collect();
+                    if let (Some(&r1), Some(&r2)) = (queued_rows.get(from), queued_rows.get(to))
+                        && r1 != r2
+                    {
+                        self.items.swap(r1, r2);
+                    }
                 }
             }
         }
@@ -1050,12 +1061,30 @@ impl ChatLog {
             let packed = at - Self::QUEUE_SWAP_TAG;
             let from = packed >> 12;
             let to = packed & 0xfff;
-            self.apply(Event::QueueMoved { from, to });
+            let queued_rows: Vec<usize> = self
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| matches!(item, Item::User { queued: true, .. }))
+                .map(|(row, _)| row)
+                .collect();
+            if let (Some(&r1), Some(&r2)) = (queued_rows.get(from), queued_rows.get(to))
+                && r1 != r2
+            {
+                self.items.swap(r1, r2);
+            }
+            self.optimistic_swaps += 1;
+            self.told += 1;
             return;
         }
         if at >= Self::UNQUEUE_TAG {
             let place = at - Self::UNQUEUE_TAG;
-            self.apply(Event::Unqueued { at: place });
+            let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(place);
+            if let Some(row) = row {
+                self.items.remove(row);
+            }
+            self.optimistic_unqueues += 1;
+            self.told += 1;
             return;
         }
         if let Some(Item::Undone { around, .. }) = self.items.get_mut(at) {

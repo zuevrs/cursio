@@ -1132,7 +1132,7 @@ impl Workspace {
                         .bg(theme.chip)
                         .text_size(px(9.5))
                         .text_color(theme.text_faint)
-                        .child(glyph(assets::GIT_BRANCH, 9.0, theme.text_faint))
+                        .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint))
                         .child(div().truncate().child(SharedString::from(branch))),
                 )
             });
