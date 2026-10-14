@@ -224,7 +224,7 @@ pub fn page(title: &str, lines: &[String]) -> Option<Page> {
     let mut status = None;
     for line in lines.iter().take(40) {
         let line = line.trim();
-        let lower = line.to_lowercase();
+        let lower = line.to_ascii_lowercase();
         if status.is_none() {
             let code = lower
                 .strip_prefix("http/")
@@ -638,6 +638,8 @@ mod tests {
         assert_eq!(page("Fetch example.com", &[]), None);
         assert_eq!(page("Fetch https://", &[]), None);
         assert_eq!(page("Fetch https://example.com/", &lines(&["HTTP/2 99999", "Status: 700"])).map(|got| got.status), Some(None));
+        let unicode = page("Fetch https://example.com/", &lines(&["\u{0130} <title>The Guide</title>"])).unwrap();
+        assert_eq!(unicode.title.as_deref(), Some("The Guide"));
     }
 
     #[test]
