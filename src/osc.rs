@@ -603,7 +603,7 @@ impl Scanner {
                 None => rxvt(rest).map(Heard::Notice),
             },
             "99" => self.kitty(rest).map(Heard::Notice),
-            "cursio" => crate::tsp::parse_osc(command.as_bytes()).map(|_| Heard::Report(rest.trim().to_string())),
+            "cursio" => crate::tsp::parse_apc_cursio(command.as_bytes()).map(|_| Heard::Report(rest.trim().to_string())),
             crate::chat::EVENT_CODE => Some(Heard::Chat(rest.to_string())),
             _ => None,
         }

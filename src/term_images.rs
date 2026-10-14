@@ -825,7 +825,7 @@ impl ApcParser {
                 if let Some(rest) = payload.strip_prefix(b"G") {
                     images.handle_kitty(rest, grid_line, col, history_size).map(ApcEvent::KittyImage)
                 } else if payload.starts_with(b"cursio;") {
-                    crate::tsp::parse_osc(payload).map(ApcEvent::AgentEvent)
+                    crate::tsp::parse_apc_cursio(payload).map(ApcEvent::AgentEvent)
                 } else {
                     None
                 }

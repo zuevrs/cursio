@@ -287,7 +287,7 @@ pub(super) fn usage_of(update: &Value) -> Option<chat::Event> {
     if let (Some(used), Some(size)) = (count("used"), size) {
         return Some(chat::Event::Usage { used, size, cost: cost_of(update) });
     }
-    if let Ok(ev) = serde_json::from_value::<crate::tsp::Event>(update.clone())
+    if let Ok(ev) = serde_json::from_value::<crate::tsp::SessionEvent>(update.clone())
         && let Some(usage @ chat::Event::Usage { .. }) = ev.to_chat_event()
     {
         return Some(usage);
