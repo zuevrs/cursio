@@ -11,7 +11,8 @@ use crate::config::BrowserPanel;
 use crate::controls::{Phase, Room, state_block};
 use futures::StreamExt as _;
 use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, ScrollWheelEvent, StyledImage as _, img};
-use std::sync::mpsc;
+use std::collections::VecDeque;
+use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -58,6 +59,8 @@ struct Live {
     link: Arc<Link>,
     /// What is to be sent, in order, by a thread of its own: the window never waits on a socket.
     out: mpsc::Sender<Cmd>,
+    /// What the reader thread has decoded and not yet handed to the window, so queued frames can be dropped on close.
+    queued: Arc<Mutex<VecDeque<Event>>>,
     _reading: Task<()>,
 }
 
@@ -76,8 +79,8 @@ impl Drop for Live {
 }
 
 /// A picture of the page, decoded, and what it is a picture of.
-struct Picture {
-    image: Arc<RenderImage>,
+struct Picture<I = Arc<RenderImage>> {
+    image: I,
     seq: u64,
     /// Its size in pixels.
     w: u32,
@@ -88,10 +91,21 @@ struct Picture {
 }
 
 /// What comes from the thread that reads the browser.
-enum Event {
-    Frame { picture: Picture, tab: usize, url: String, title: String, loading: bool },
+enum Event<I = Arc<RenderImage>> {
+    Frame { picture: Picture<I>, tab: usize, url: String, title: String, loading: bool },
     Header(Header),
     Gone(String),
+}
+
+/// Empties `queue`, returning the decoded images of any queued `Event::Frame` so the window can release them with `cx.drop_image`.
+fn drain_queued_images<I>(queue: &mut VecDeque<Event<I>>) -> Vec<I> {
+    queue
+        .drain(..)
+        .filter_map(|event| match event {
+            Event::Frame { picture, .. } => Some(picture.image),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Where the page is and what it is called.
@@ -260,8 +274,24 @@ impl Workspace {
         }
     }
 
+    /// Releases any decoded frame images waiting in the open view's queue.
+    fn browser_drop_queued(&mut self, cx: &mut Context<Self>) {
+        let images = match &self.browser.conn {
+            Conn::Live(live) => live
+                .queued
+                .lock()
+                .map(|mut queue| drain_queued_images(&mut queue))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        for image in images {
+            cx.drop_image(image, None);
+        }
+    }
+
     /// Lets go of the browser and of what was seen of it.
     fn browser_end(&mut self, cx: &mut Context<Self>) {
+        self.browser_drop_queued(cx);
         let browser = &mut self.browser;
         browser.conn = Conn::Off;
         browser.starting = None;
@@ -307,32 +337,42 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A view is open: a thread reads what the browser sends (and hands each picture over decoded and acknowledged), another
-    /// writes what the person does, and a task of the window takes the news.
+    /// A view is open: a thread reads what the browser sends (and hands each picture over decoded), another writes what the
+    /// person does, and a task of the window takes the news and acknowledges each frame as it is taken.
     fn browser_live(&mut self, link: Link, stream: std::os::unix::net::UnixStream, cx: &mut Context<Self>) {
         let link = Arc::new(link);
-        let (news, mut heard) = futures::channel::mpsc::unbounded::<Event>();
+        let queued: Arc<Mutex<VecDeque<Event>>> = Arc::default();
+        let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
         let (out, queue) = mpsc::channel::<Cmd>();
         let svg = cx.svg_renderer();
         {
-            let (link, news) = (link.clone(), news.clone());
+            let (link, queued, wake_tx) = (link.clone(), queued.clone(), wake_tx.clone());
             std::thread::spawn(move || {
+                let push = |event: Event| -> bool {
+                    let Ok(mut events) = queued.lock() else { return false };
+                    events.push_back(event);
+                    drop(events);
+                    wake_tx.unbounded_send(()).is_ok()
+                };
                 let ended = stream::read_messages(stream, |message| match message.header {
                     Header::Frame { tab, seq, w, h, vw, vh, url, title, loading } => {
+                        if wake_tx.is_closed() {
+                            return false;
+                        }
                         let decoded = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Jpeg, message.body).to_image_data(svg.clone());
-                        // The browser sends the next one when this one is acknowledged: after it is decoded, not before.
-                        let _ = link.send(&Cmd::ViewFrameAck { seq });
                         match decoded {
-                            Ok(image) => news
-                                .unbounded_send(Event::Frame { picture: Picture { image, seq, w, h, vw, vh }, tab, url, title, loading })
-                                .is_ok(),
-                            // A picture that does not decode is skipped; the next one may.
-                            Err(_) => true,
+                            Ok(image) => push(Event::Frame { picture: Picture { image, seq, w, h, vw, vh }, tab, url, title, loading }),
+                            // A picture that does not decode is acknowledged here so the stream does not stall; a good one is
+                            // acknowledged when the window takes it.
+                            Err(_) => {
+                                let _ = link.send(&Cmd::ViewFrameAck { seq });
+                                true
+                            }
                         }
                     }
-                    header => news.unbounded_send(Event::Header(header)).is_ok(),
+                    header => push(Event::Header(header)),
                 });
-                let _ = news.unbounded_send(Event::Gone(ended.unwrap_or_default()));
+                let _ = push(Event::Gone(ended.unwrap_or_default()));
             });
         }
         {
@@ -345,14 +385,19 @@ impl Workspace {
                 }
             });
         }
+        let queued_for_task = queued.clone();
         let reading = cx.spawn(async move |this, cx| {
-            while let Some(event) = heard.next().await {
-                if this.update(cx, |this, cx| this.browser_event(event, cx)).is_err() {
-                    break;
+            while wake_rx.next().await.is_some() {
+                loop {
+                    let next = queued_for_task.lock().ok().and_then(|mut events| events.pop_front());
+                    let Some(event) = next else { break };
+                    if this.update(cx, |this, cx| this.browser_event(event, cx)).is_err() {
+                        return;
+                    }
                 }
             }
         });
-        let live = Live { link, out, _reading: reading };
+        let live = Live { link, out, queued, _reading: reading };
         if let Some(url) = self.browser.pending.take() {
             live.send(Cmd::Navigate { url });
         }
@@ -362,14 +407,19 @@ impl Workspace {
     /// Something came from the browser.
     fn browser_event(&mut self, event: Event, cx: &mut Context<Self>) {
         if !matches!(self.browser.conn, Conn::Live(_)) {
+            if let Event::Frame { picture, .. } = event {
+                cx.drop_image(picture.image, None);
+            }
             return;
         }
         match event {
             Event::Frame { picture, tab, url, title, loading } => {
+                let seq = picture.seq;
                 if let Some(old) = self.browser.picture.replace(picture) {
                     cx.drop_image(old.image, None);
                 }
                 self.browser.at = At { tab, url, title, loading };
+                self.browser_send(Cmd::ViewFrameAck { seq });
             }
             Event::Header(header) => match header {
                 Header::Tabs { tabs } => self.browser.tabs = tabs,
@@ -388,6 +438,7 @@ impl Workspace {
                 Header::Bye { .. } | Header::Frame { .. } => {}
             },
             Event::Gone(why) => {
+                self.browser_drop_queued(cx);
                 // The browser went away (stopped, or ended by itself when it had been idle): a page can be opened to start
                 // it again. What is not that is a trouble, and is said.
                 self.browser.conn = if why.is_empty() || why == "the browser ended" { Conn::Idle } else { Conn::Failed(why) };
@@ -1343,5 +1394,24 @@ mod tests {
         assert_eq!(button_of(MouseButton::Left), Some((1, "left")));
         assert_eq!(button_of(MouseButton::Right), Some((2, "right")));
         assert_eq!(button_of(MouseButton::Middle), Some((4, "middle")));
+    }
+
+    #[test]
+    fn queued_frames_are_drained_so_their_images_can_be_dropped_when_the_panel_closes() {
+        let frame = |image: u64, seq: u64| Event::Frame {
+            picture: Picture { image, seq, w: 640, h: 400, vw: 640, vh: 400 },
+            tab: 1,
+            url: "https://example.com".into(),
+            title: "Example".into(),
+            loading: false,
+        };
+        let mut queue = VecDeque::from([
+            frame(101, 1),
+            Event::Header(Header::Tabs { tabs: Vec::new() }),
+            frame(102, 2),
+            Event::Gone("stopped".into()),
+        ]);
+        assert_eq!(drain_queued_images(&mut queue), vec![101, 102]);
+        assert!(queue.is_empty());
     }
 }
