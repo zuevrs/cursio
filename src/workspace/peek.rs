@@ -1296,21 +1296,21 @@ impl Workspace {
         Some(
             div()
                 .flex_none()
-                .mx(px(4.0))
-                .my(px(4.0))
-                .px(px(10.0))
-                .py(px(8.0))
+                .mx(px(2.0))
+                .my(px(2.0))
+                .px(px(6.0))
+                .py(px(4.0))
                 .rounded(px(8.0))
                 .bg(theme.accent.opacity(0.08))
                 .flex()
                 .flex_col()
-                .gap(px(6.0))
+                .gap(px(4.0))
                 .child(div().text_size(px(12.0)).text_color(theme.text).child(said))
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
-                        .gap(px(6.0))
+                        .gap(px(4.0))
                         .child(probe::named(
                             self.review_send_button("review-send", target, &label, cx),
                             || "review-send".to_string(),
