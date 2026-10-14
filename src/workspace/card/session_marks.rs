@@ -186,7 +186,7 @@ fn read(path: &Path) -> Found {
         Err(_) => return Found::Unread,
     };
     let mut text = String::new();
-    if file.take(MOST_BYTES).read_to_string(&mut text).is_err() {
+    if file.take(MOST_BYTES + 1).read_to_string(&mut text).is_err() || text.len() as u64 > MOST_BYTES {
         return Found::Unread;
     }
     if text.trim().is_empty() {
@@ -216,13 +216,14 @@ fn private_file() -> std::fs::OpenOptions {
 
 /// Puts a copy of a file that was not read beside it before a change is written over it, for the names and pins that are in it
 /// are the person's: `session-marks.json.bad`, and for another file that is not read after that `.bad.1`, `.bad.2` and on, up
-/// to `COPIES`. A copy is never written over another. The path of the copy.
+/// to `COPIES`. A copy is never written over another, and at most `MOST_BYTES` are copied. The path of the copy.
 fn keep_unread(path: &Path) -> std::io::Result<PathBuf> {
+    use std::io::Read;
     for n in 0..COPIES {
         let copy = path.with_extension(if n == 0 { "json.bad".to_string() } else { format!("json.bad.{n}") });
-        let made = std::fs::File::open(path).and_then(|mut from| {
+        let made = std::fs::File::open(path).and_then(|from| {
             let mut to = private_file().create_new(true).open(&copy)?;
-            std::io::copy(&mut from, &mut to).inspect_err(|_| {
+            std::io::copy(&mut from.take(MOST_BYTES), &mut to).inspect_err(|_| {
                 let _ = std::fs::remove_file(&copy);
             })
         });
@@ -266,15 +267,17 @@ fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
 }
 
 /// Makes one change to what the file says now, and writes it: the marks as they are after it. A file that was not read is
-/// copied first (see `keep_unread`). When the file cannot be written the change is still in what is returned, for this window
-/// to go on with.
-pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Marks, std::io::Result<()>) {
+/// copied first (see `keep_unread`); when it cannot be kept, nothing is written and `None` is returned so the caller keeps
+/// the marks it already has in memory.
+pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Option<Marks>, std::io::Result<()>) {
     let found = read(path);
-    let kept = keep_before_writing(path, matches!(found, Found::Unread));
+    if let Err(why) = keep_before_writing(path, matches!(found, Found::Unread)) {
+        return (None, Err(why));
+    }
     let mut marks = found.marks();
     marks.apply(key, edit, now);
-    let saved = kept.and_then(|()| save(path, &marks));
-    (marks, saved)
+    let saved = save(path, &marks);
+    (Some(marks), saved)
 }
 
 /// Takes in what an older layout kept (see `Marks::import_names`), and writes the file when anything came of it. The marks
@@ -374,6 +377,7 @@ mod tests {
         assert_eq!(load(&file), Marks::default(), "no file is no marks");
         let (marks, saved) = edit(&file, "claude:a", &Edit::Name(Some("Parser".into())), 7);
         saved.unwrap();
+        let marks = marks.unwrap();
         assert_eq!(load(&file), marks);
         #[cfg(unix)]
         {
@@ -411,6 +415,7 @@ mod tests {
         assert_eq!(load(&file), Marks::default(), "what cannot be read shows no marks");
         let (marks, saved) = edit(&file, "codex:c", &Edit::Pin(true), 9);
         saved.unwrap();
+        let marks = marks.unwrap();
         assert!(marks.pinned("codex:c"));
         assert_eq!(std::fs::read_to_string(bad(&file, 0)).unwrap(), CUT_OFF, "the names and pins that were in it are in the copy");
         assert_eq!(load(&file), marks, "the file itself is the new one");
@@ -452,7 +457,7 @@ mod tests {
         }
         let (marks, saved) = edit(&file, "codex:c", &Edit::Pin(true), 9);
         assert!(saved.is_err(), "the change is not written");
-        assert!(marks.pinned("codex:c"), "but it is in the marks that the window goes on with");
+        assert!(marks.is_none(), "and no defaulted marks are handed back when the file could not be kept");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), CUT_OFF, "what was there is still there");
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -510,6 +515,46 @@ mod tests {
         std::fs::write(&nowhere, "x").unwrap();
         let (marks, safe) = import(&nowhere.join(FILE), &names);
         assert!(!safe && marks.name("claude:a") == Some("Old"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unreadable_and_oversized_files_leave_existing_marks_and_bound_backup_size() {
+        let dir = folder("mode000-and-oversized");
+        let file = dir.join(FILE);
+        let (caller_marks, saved) = edit(&file, "claude:kept", &Edit::Pin(true), 1);
+        saved.unwrap();
+        let mut caller_marks = caller_marks.unwrap();
+        assert!(caller_marks.pinned("claude:kept"));
+
+        #[cfg(unix)]
+        if unsafe { libc::geteuid() } != 0 {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let (edited, saved) = edit(&file, "codex:new", &Edit::Pin(true), 2);
+            assert!(saved.is_err(), "an unreadable mode-000 file cannot be backed up or overwritten");
+            assert!(edited.is_none(), "edit returns None when the unreadable file could not be kept");
+            if let Some(edited) = edited {
+                caller_marks = edited;
+            }
+            assert!(
+                caller_marks.pinned("claude:kept") && !caller_marks.pinned("codex:new"),
+                "a failed read/backup must not replace the caller's in-memory marks with a single-item map"
+            );
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(load(&file).pinned("claude:kept"), "the file on disk was left untouched");
+        }
+
+        let big = vec![b'x'; (MOST_BYTES as usize) + 8192];
+        std::fs::write(&file, &big).unwrap();
+        let (edited, saved) = edit(&file, "codex:after", &Edit::Pin(true), 3);
+        saved.unwrap();
+        assert!(edited.is_some_and(|marks| marks.pinned("codex:after")));
+        assert_eq!(
+            std::fs::metadata(bad(&file, 0)).unwrap().len(),
+            MOST_BYTES,
+            "the backup copy of an oversized file must be bounded to MOST_BYTES"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }
