@@ -36,6 +36,23 @@ impl Setting {
     }
 }
 
+/// What the form of a schedule writes: the keys it knows. A key it does not know (`tz`, `rig`, `machine`, `max_minutes`,
+/// `enabled`) is never written or changed by it, so a schedule that is changed in the window keeps whatever else its entry
+/// says. A key that is `None` (or only spaces) is not in the entry: it is left out of a new one and taken out of an old one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScheduleFields {
+    pub name: String,
+    pub when: String,
+    /// Where a command or an agent starts.
+    pub project: Option<String>,
+    pub agent: Option<String>,
+    /// What the agent (or the first seat of a rig) is asked once it has come up.
+    pub prompt: Option<String>,
+    pub command: Option<String>,
+    /// A run that is due while the one before it goes on waits for it (`on_overlap = "queue"`), and is skipped otherwise.
+    pub queue: bool,
+}
+
 /// One change to the file.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
@@ -72,6 +89,14 @@ pub enum Change {
     /// Adds an `[[acp_agent]]`, an agent of the user's own that Cursio chats with: its program, its words, and the NAMES of the
     /// variables it reads (never their values). One of that name that is there already is a refusal, and the file is left as it is.
     AddAcpAgent { name: String, command: String, args: Vec<String>, env: Vec<String>, cwd: Option<String> },
+    /// Adds a `[[schedule]]`, as the last of them. One that the config's reader would not keep (a name that is taken or too long,
+    /// a `when` that is not a schedule, nothing to start) is a refusal that says why, and the file is left as it is.
+    AddSchedule(ScheduleFields),
+    /// Changes the `[[schedule]]` that is called `name` to say these keys: its comments, and what it says besides (its time zone,
+    /// computer, limit, rig, and whether it is on) stay as they are. A refusal as for `AddSchedule`.
+    UpdateSchedule { name: String, fields: ScheduleFields },
+    /// Takes the `[[schedule]]` that is called `name` out, with the comment that stands over it; the last one takes the list with it.
+    RemoveSchedule(String),
 }
 
 /// The shortcuts that work from anywhere.
@@ -199,6 +224,14 @@ pub enum Pick {
     DefaultChatAgent(String),
     /// Whether the Dock icon carries the number of agents that ask for the user (`dock_badge`, which is on unless it says `false`).
     DockBadge(bool),
+    /// Whether the browser panel shows by itself when an agent opens a page (`browser_panel`).
+    BrowserPanel(config::BrowserPanel),
+    /// A schedule made in the window: a `[[schedule]]` is added.
+    AddSchedule(ScheduleFields),
+    /// The schedule of that name changed in the window.
+    UpdateSchedule { name: String, fields: ScheduleFields },
+    /// The schedule of that name taken out of the file.
+    ForgetSchedule(String),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -388,6 +421,10 @@ impl Pick {
             Pick::ForgetAcpAgent(name) => vec![Change::RemoveEntry { array: "acp_agent", key: "name", value: name.clone() }],
             Pick::DefaultChatAgent(name) => one("", "default_chat_agent", Setting::Text(name.clone())),
             Pick::DockBadge(on) => one("", "dock_badge", Setting::Bool(*on)),
+            Pick::BrowserPanel(panel) => one("", "browser_panel", Setting::Text(panel.word().to_string())),
+            Pick::AddSchedule(fields) => vec![Change::AddSchedule(fields.clone())],
+            Pick::UpdateSchedule { name, fields } => vec![Change::UpdateSchedule { name: name.clone(), fields: fields.clone() }],
+            Pick::ForgetSchedule(name) => vec![Change::RemoveSchedule(name.clone())],
         }
     }
 }
@@ -551,8 +588,13 @@ fn set_in_entry(doc: &mut DocumentMut, array: &str, name: &str, key: &str, value
     let Some(table) = table else {
         return Err(format!("no [[{array}]] in the config is called {name}"));
     };
+    put_value(table, key, value);
+    Ok(())
+}
+
+/// Puts `key` in `table` as `value`. What is said after an old value on its line (a comment) stays.
+fn put_value(table: &mut Table, key: &str, value: Value) {
     match table.get_mut(key) {
-        // What is said after the old value on its line (a comment) stays.
         Some(old) => {
             let mut value = value;
             if let Some(before) = old.as_value() {
@@ -565,6 +607,148 @@ fn set_in_entry(doc: &mut DocumentMut, array: &str, name: &str, key: &str, value
             value.decor_mut().set_prefix(" ");
             table.insert(key, Item::Value(value));
         }
+    }
+}
+
+/// Puts `key` in `table` as this text, or takes it out when there is nothing to say.
+fn put_text(table: &mut Table, key: &str, text: Option<&str>) {
+    match text.map(str::trim).filter(|text| !text.is_empty()) {
+        Some(text) => put_value(table, key, Value::from(text)),
+        None => {
+            table.remove(key);
+        }
+    }
+}
+
+// ---- schedules -------------------------------------------------------------------------
+
+const SCHEDULES_NOT_TABLES: &str = "`schedule` is not written as [[schedule]] tables, so a schedule cannot be changed from here: change it in the file";
+
+/// A schedule's name as the reader of the config compares them: one word, in lower case.
+fn schedule_word(name: &str) -> String {
+    config::rig_word(name).to_lowercase()
+}
+
+/// The keys of a schedule that its form knows, in the order a person writes them. What is not among them is not touched.
+fn put_schedule(table: &mut Table, fields: &ScheduleFields) {
+    put_value(table, "name", Value::from(config::rig_word(&fields.name)));
+    put_value(table, "when", Value::from(fields.when.trim()));
+    put_text(table, "agent", fields.agent.as_deref());
+    put_text(table, "command", fields.command.as_deref());
+    put_text(table, "project", fields.project.as_deref());
+    put_text(table, "prompt", fields.prompt.as_deref());
+    // Skipping is what a schedule does without the word: it is written only where the file has the key already.
+    if fields.queue {
+        put_value(table, "on_overlap", Value::from("queue"));
+    } else if table.contains_key("on_overlap") {
+        put_value(table, "on_overlap", Value::from("skip"));
+    }
+}
+
+/// The `[[schedule]]` tables of the file (none when there are none), or why they cannot be changed.
+fn schedule_tables(doc: &mut DocumentMut) -> Result<Option<&mut ArrayOfTables>, String> {
+    match doc.as_table_mut().get_mut("schedule") {
+        None => Ok(None),
+        Some(Item::ArrayOfTables(tables)) => Ok(Some(tables)),
+        Some(_) => Err(SCHEDULES_NOT_TABLES.to_string()),
+    }
+}
+
+/// Where the schedule of that name is among the tables.
+fn schedule_at(tables: &ArrayOfTables, name: &str) -> Option<usize> {
+    let wanted = schedule_word(name);
+    tables.iter().position(|one| one.get("name").and_then(Item::as_str).is_some_and(|there| schedule_word(there) == wanted))
+}
+
+/// A name that says something: the reader leaves a schedule without one out, and says so by its place in the file.
+fn named_schedule(fields: &ScheduleFields) -> Result<(), String> {
+    if config::rig_word(&fields.name).is_empty() {
+        return Err("a schedule needs a name".to_string());
+    }
+    Ok(())
+}
+
+/// Adds a `[[schedule]]` with the keys of `fields`, as the last of them, standing apart from what is before it.
+fn add_schedule(doc: &mut DocumentMut, fields: &ScheduleFields) -> Result<(), String> {
+    named_schedule(fields)?;
+    let had_content = doc.iter().next().is_some();
+    let mut table = Table::new();
+    put_schedule(&mut table, fields);
+    let root = doc.as_table_mut();
+    match root.get_mut("schedule") {
+        None => {
+            table.decor_mut().set_prefix(if had_content { "\n" } else { "" });
+            let mut tables = ArrayOfTables::new();
+            tables.push(table);
+            root.insert("schedule", Item::ArrayOfTables(tables));
+        }
+        Some(Item::ArrayOfTables(tables)) => {
+            if schedule_at(tables, &fields.name).is_some() {
+                return Err(format!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
+            }
+            table.decor_mut().set_prefix("\n");
+            tables.push(table);
+        }
+        Some(_) => return Err(SCHEDULES_NOT_TABLES.to_string()),
+    }
+    Ok(())
+}
+
+/// Changes the `[[schedule]]` called `name` to say the keys of `fields`.
+fn update_schedule(doc: &mut DocumentMut, name: &str, fields: &ScheduleFields) -> Result<(), String> {
+    named_schedule(fields)?;
+    let missing = || format!("no [[schedule]] in the config is called {name}");
+    let tables = schedule_tables(doc)?.ok_or_else(missing)?;
+    let at = schedule_at(tables, name).ok_or_else(missing)?;
+    // A new name is not the name of another schedule.
+    if schedule_word(&fields.name) != schedule_word(name) && schedule_at(tables, &fields.name).is_some() {
+        return Err(format!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
+    }
+    if let Some(table) = tables.get_mut(at) {
+        put_schedule(table, fields);
+    }
+    Ok(())
+}
+
+/// What a table's comment says that is not about the table: the words before the last blank line of what stands over it
+/// (a header of the file, a word over a section). The lines that touch the table are its own.
+fn detached_head(prefix: &str) -> &str {
+    let (mut at, mut cut) = (0, 0);
+    for line in prefix.split_inclusive('\n') {
+        at += line.len();
+        if line.trim().is_empty() {
+            cut = at;
+        }
+    }
+    let head = &prefix[..cut];
+    if head.trim().is_empty() { "" } else { head }
+}
+
+/// Takes the `[[schedule]]` called `name` out, with the comment that touches it. A comment that stands apart over it is not
+/// about it, and stays: with the next schedule, or at the end of the file where there is none. The last schedule takes the
+/// list with it, as if none had ever been.
+fn remove_schedule(doc: &mut DocumentMut, name: &str) -> Result<(), String> {
+    let missing = || format!("no [[schedule]] in the config is called {name}");
+    let tables = schedule_tables(doc)?.ok_or_else(missing)?;
+    let at = schedule_at(tables, name).ok_or_else(missing)?;
+    let prefix = tables.get(at).and_then(|table| table.decor().prefix()).and_then(|prefix| prefix.as_str()).unwrap_or("");
+    let head = detached_head(prefix).to_string();
+    tables.remove(at);
+    let mut kept_head = head.is_empty();
+    if !head.is_empty()
+        && let Some(next) = tables.get_mut(at)
+    {
+        let after = next.decor().prefix().and_then(|prefix| prefix.as_str()).unwrap_or("").to_string();
+        // The head ends in a blank line already: the one that stood between the two is not asked for twice.
+        next.decor_mut().set_prefix(format!("{head}{}", after.trim_start_matches('\n')));
+        kept_head = true;
+    }
+    if tables.is_empty() {
+        doc.as_table_mut().remove("schedule");
+    }
+    if !kept_head {
+        let trailing = doc.trailing().as_str().unwrap_or_default().to_string();
+        doc.set_trailing(format!("{trailing}{}\n", head.trim_end_matches('\n')));
     }
     Ok(())
 }
@@ -688,6 +872,8 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
     if comments_only {
         doc.set_trailing("");
     }
+    // The names of the schedules that are written, which the reader of the config must keep.
+    let mut written: Vec<String> = Vec::new();
     for change in changes {
         match change {
             Change::Set { table, key, value } => set(&mut doc, table, key, value.value())?,
@@ -729,9 +915,22 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::SetInEntry { array, name, key, value } => set_in_entry(&mut doc, array, name, key, value.value())?,
             Change::AddForward { machine, local, remote, label } => add_forward(&mut doc, machine, *local, *remote, label.as_deref())?,
             Change::AddAcpAgent { name, command, args, env, cwd } => add_acp_agent(&mut doc, name, command, args, env, cwd.as_deref())?,
+            Change::AddSchedule(fields) => {
+                add_schedule(&mut doc, fields)?;
+                written.push(config::rig_word(&fields.name));
+            }
+            Change::UpdateSchedule { name, fields } => {
+                update_schedule(&mut doc, name, fields)?;
+                written.push(config::rig_word(&fields.name));
+            }
+            Change::RemoveSchedule(name) => remove_schedule(&mut doc, name)?,
         }
     }
     let mut after = doc.to_string();
+    // The first table of the file, taken out, leaves the blank line that stood between it and the next one at the top.
+    if after.starts_with('\n') && !text.starts_with('\n') {
+        after = after.trim_start_matches('\n').to_string();
+    }
     if comments_only {
         let mut first = notes;
         if !first.is_empty() && !first.ends_with('\n') {
@@ -747,7 +946,14 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
     }
     // What is written must be a config that is read: a change that leaves
     // none is not made.
-    Config::parse(&after).map_err(|error| format!("would not be a config that Cursio can read after the change ({error})"))?;
+    let read = Config::parse(&after).map_err(|error| format!("would not be a config that Cursio can read after the change ({error})"))?;
+    // A schedule the reader would leave out (it keeps the others) is not written: it would be a schedule that never runs.
+    for name in &written {
+        if !read.schedules.list.iter().any(|one| schedule_word(&one.name) == schedule_word(name)) {
+            let said = read.schedules.problems.iter().find(|problem| problem.starts_with(&format!("schedule \"{name}\": ")));
+            return Err(said.cloned().unwrap_or_else(|| format!("schedule \"{name}\" would not be kept by the reader of the config")));
+        }
+    }
     Ok(after)
 }
 
@@ -1494,5 +1700,173 @@ mod tests {
         assert!(!none.contains("acp_agent") && none.starts_with("# mine\n"), "{none}");
         // What is not a list of tables is not written over.
         assert!(apply("acp_agent = 3\n", &add("x", "y", &[], &[])).is_err());
+    }
+
+    fn schedule(name: &str, when: &str, command: &str) -> ScheduleFields {
+        ScheduleFields { name: name.into(), when: when.into(), command: Some(command.into()), ..Default::default() }
+    }
+
+    /// The names and times of the schedules that the reader of the config keeps.
+    fn kept(text: &str) -> Vec<(String, String)> {
+        Config::parse(text).unwrap().schedules.list.iter().map(|one| (one.name.clone(), one.when.clone())).collect()
+    }
+
+    const SCHEDULES: &str = "# mine\n\n# the night one\n[[schedule]]\nname = \"nightly\"   # the one\nwhen = \"daily 03:00\" # at night\ncommand = \"make\"\ntz = \"Europe/Moscow\"\nmax_minutes = 90\nenabled = false\n\n[[schedule]]\nname = \"tests\"\nwhen = \"every 30m\"\ncommand = \"cargo test\"\n\n[[schedule]]\nname = \"docs\"\nwhen = \"weekdays 18:30\"\ncommand = \"make docs\"\n";
+
+    #[test]
+    fn a_schedule_is_added_as_a_table_after_what_is_there_and_is_read_back() {
+        let mine = "# mine\ntheme = \"light\"  # so\n";
+        let mut fields = schedule("nightly", "daily 03:00", "make");
+        fields.project = Some(" ~/app ".into());
+        let first = apply(mine, &[Change::AddSchedule(fields)]).unwrap();
+        assert_eq!(first, format!("{mine}\n[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\nproject = \"~/app\"\n"));
+        let read = Config::parse(&first).unwrap().schedules;
+        assert!(read.problems.is_empty(), "{:?}", read.problems);
+        assert!(read.list[0].enabled && read.list[0].on_overlap == config::Overlap::Skip, "what is not said is the default");
+        // The second stands apart from the first, which is as it was; waiting for the run before is written, skipping is not.
+        let mut second = schedule("Weekly Docs", "weekly mon 10:00", "make docs");
+        second.queue = true;
+        let both = apply(&first, &[Change::AddSchedule(second)]).unwrap();
+        assert!(both.starts_with(&first), "{both}");
+        assert!(both.ends_with("\n\n[[schedule]]\nname = \"Weekly-Docs\"\nwhen = \"weekly mon 10:00\"\ncommand = \"make docs\"\non_overlap = \"queue\"\n"), "{both}");
+        assert_eq!(Config::parse(&both).unwrap().schedules.list[1].on_overlap, config::Overlap::Queue);
+        // A file that is made from the template keeps its words, and has the schedule after them.
+        let template = apply(config::TEMPLATE, &[Change::AddSchedule(schedule("a", "every 5m", "true"))]).unwrap();
+        assert!(template.contains("# Schedules: a rig that starts by itself"), "the template's words stay");
+        assert!(template.ends_with("name = \"a\"\nwhen = \"every 5m\"\ncommand = \"true\"\n"), "{template}");
+        assert_eq!(kept(&template).len(), 1);
+    }
+
+    #[test]
+    fn what_a_when_says_in_quotes_is_written_so_that_it_is_read_back_the_same() {
+        let when = "on file_changed \"src/**/*.rs\" debounce 30s";
+        let after = apply("", &[Change::AddSchedule(schedule("watch", when, "cargo check"))]).unwrap();
+        assert_eq!(kept(&after), [("watch".to_string(), when.to_string())], "{after}");
+        let agent = ScheduleFields { name: "review".into(), when: "daily 09:00".into(), agent: Some("claude".into()), prompt: Some("Say \"hi\"\nand stop".into()), ..Default::default() };
+        let after = apply(&after, &[Change::AddSchedule(agent)]).unwrap();
+        let read = Config::parse(&after).unwrap().schedules;
+        assert_eq!(read.list[1].agent_name(), Some("claude"));
+        assert_eq!(read.list[1].prompt_text(), Some("Say \"hi\"\nand stop"), "{after}");
+    }
+
+    #[test]
+    fn a_schedule_the_reader_would_not_keep_is_not_written_and_says_why() {
+        let had = "# mine\n[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\n";
+        let refused = |fields: ScheduleFields| apply(had, &[Change::AddSchedule(fields)]).unwrap_err();
+        let said = refused(schedule("tidy", "sometimes", "make"));
+        assert!(said.contains("schedule \"tidy\": when = \"sometimes\": column 1:"), "{said}");
+        let said = refused(ScheduleFields { name: "tidy".into(), when: "every 1h".into(), ..Default::default() });
+        assert!(said.contains("starts nothing"), "{said}");
+        let said = refused(schedule("a-name-of-more-than-twenty-characters", "every 1h", "make"));
+        assert!(said.contains("more than 20 characters"), "{said}");
+        let said = refused(ScheduleFields { agent: Some("claude".into()), ..schedule("both", "every 1h", "make") });
+        assert!(said.contains("a command and an agent"), "{said}");
+        let said = refused(schedule("   ", "every 1h", "make"));
+        assert!(said.contains("a schedule needs a name"), "{said}");
+        // A name that is taken, however it is spaced or cased, is not given twice.
+        for taken in ["nightly", "Nightly", " nightly "] {
+            let said = refused(schedule(taken, "every 1h", "make"));
+            assert!(said.contains(&format!("a [[schedule]] called {} is in the config already", taken.trim())), "{said}");
+        }
+        // What is not written as tables is not written over.
+        let said = apply("schedule = 3\n", &[Change::AddSchedule(schedule("x", "every 1h", "make"))]).unwrap_err();
+        assert!(said.contains("not written as [[schedule]] tables"), "{said}");
+    }
+
+    #[test]
+    fn a_schedule_is_changed_where_it_is_written_and_what_the_form_does_not_know_stays() {
+        let fields = ScheduleFields {
+            name: "nightly".into(),
+            when: "daily 04:30".into(),
+            command: Some("make all".into()),
+            project: Some("~/app".into()),
+            queue: true,
+            ..Default::default()
+        };
+        let after = apply(SCHEDULES, &[Change::UpdateSchedule { name: "Nightly".into(), fields }]).unwrap();
+        let want = SCHEDULES
+            .replace("when = \"daily 03:00\" # at night", "when = \"daily 04:30\" # at night")
+            .replace("command = \"make\"\ntz", "command = \"make all\"\ntz")
+            .replace("enabled = false\n", "enabled = false\nproject = \"~/app\"\non_overlap = \"queue\"\n");
+        assert_eq!(after, want, "the comments, the time zone, the limit and the switch stay, and the others are not touched");
+        let read = &Config::parse(&after).unwrap().schedules.list[0];
+        assert!(!read.enabled && read.tz.as_deref() == Some("Europe/Moscow") && read.max_minutes == 90);
+        // Skipping again says so where the file said queue, and a key that is no more is taken out with its line.
+        let back = ScheduleFields { name: "nightly".into(), when: "daily 04:30".into(), command: Some("make all".into()), ..Default::default() };
+        let again = apply(&after, &[Change::UpdateSchedule { name: "nightly".into(), fields: back }]).unwrap();
+        assert_eq!(again, want.replace("project = \"~/app\"\n", "").replace("on_overlap = \"queue\"", "on_overlap = \"skip\""));
+    }
+
+    #[test]
+    fn a_schedule_that_starts_another_thing_loses_the_keys_of_the_old_one_and_a_rig_stays() {
+        let text = "[[rig]]\nname = \"duo\"\n[[rig.seat]]\nname = \"a\"\nrun = \"x\"\n\n[[schedule]]\nname = \"review\"\nwhen = \"daily 09:00\"\nagent = \"claude\"\nprompt = \"Review it.\"\nproject = \"~/app\"\n\n[[schedule]]\nname = \"pair\"\nwhen = \"every 2h\"\nrig = \"duo\"\nprompt = \"Go.\"\nmachine = \"\"\n";
+        let command = ScheduleFields { name: "review".into(), when: "daily 09:00".into(), command: Some("make review".into()), ..Default::default() };
+        let after = apply(text, &[Change::UpdateSchedule { name: "review".into(), fields: command }]).unwrap();
+        let review = &Config::parse(&after).unwrap().schedules.list[0];
+        assert_eq!((review.command_text(), review.agent_name(), review.prompt_text(), review.project_dir()), (Some("make review"), None, None, None), "{after}");
+        // The rig's schedule is changed in its time and its prompt only: the rig is not a key of the form.
+        let pair = ScheduleFields { name: "pair".into(), when: "every 3h".into(), prompt: Some("Go on.".into()), ..Default::default() };
+        let after = apply(text, &[Change::UpdateSchedule { name: "pair".into(), fields: pair }]).unwrap();
+        let read = Config::parse(&after).unwrap().schedules;
+        assert!(read.problems.is_empty(), "{:?}", read.problems);
+        assert_eq!((read.list[1].rig_name(), read.list[1].when.as_str(), read.list[1].prompt_text()), (Some("duo"), "every 3h", Some("Go on.")));
+    }
+
+    #[test]
+    fn a_schedule_is_renamed_unless_the_name_is_another_ones_and_one_that_is_not_there_is_said() {
+        let renamed = schedule("nights", "daily 03:00", "make");
+        let after = apply(SCHEDULES, &[Change::UpdateSchedule { name: "nightly".into(), fields: renamed }]).unwrap();
+        assert_eq!(kept(&after).iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["nights", "tests", "docs"]);
+        assert!(after.contains("name = \"nights\"   # the one"), "the comment on its line stays: {after}");
+        let said = apply(SCHEDULES, &[Change::UpdateSchedule { name: "nightly".into(), fields: schedule("Tests", "daily 03:00", "make") }]).unwrap_err();
+        assert!(said.contains("a [[schedule]] called Tests is in the config already"), "{said}");
+        let said = apply(SCHEDULES, &[Change::UpdateSchedule { name: "nope".into(), fields: schedule("nope", "every 1h", "make") }]).unwrap_err();
+        assert!(said.contains("no [[schedule]] in the config is called nope"), "{said}");
+        // A time that is no schedule leaves the file as it was.
+        let said = apply(SCHEDULES, &[Change::UpdateSchedule { name: "tests".into(), fields: schedule("tests", "every", "make") }]).unwrap_err();
+        assert!(said.contains("schedule \"tests\": when = \"every\""), "{said}");
+    }
+
+    #[test]
+    fn a_schedule_is_taken_out_with_its_own_lines_and_the_comment_over_it_and_nothing_else_moves() {
+        let middle = apply(SCHEDULES, &[Change::RemoveSchedule("tests".into())]).unwrap();
+        assert_eq!(middle, SCHEDULES.replace("[[schedule]]\nname = \"tests\"\nwhen = \"every 30m\"\ncommand = \"cargo test\"\n\n", ""));
+        // The first goes with the comment that touches it; the header of the file, which stands apart, stays.
+        let first = apply(SCHEDULES, &[Change::RemoveSchedule(" Nightly ".into())]).unwrap();
+        assert!(first.starts_with("# mine\n\n[[schedule]]\nname = \"tests\"\n"), "{first}");
+        assert!(!first.contains("the night one") && !first.contains("nightly"), "{first}");
+        // The same where it is the only one: the header is not lost with it.
+        let lone = "# my schedules\n\n# the one\n[[schedule]]\nname = \"only\"\nwhen = \"every 5m\"\ncommand = \"true\"\n";
+        assert_eq!(apply(lone, &[Change::RemoveSchedule("only".into())]).unwrap(), "# my schedules\n");
+        let no_comment = "[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\n\n[[schedule]]\nname = \"tests\"\nwhen = \"every 30m\"\ncommand = \"cargo test\"\n";
+        let first = apply(no_comment, &[Change::RemoveSchedule("nightly".into())]).unwrap();
+        assert_eq!(first, "[[schedule]]\nname = \"tests\"\nwhen = \"every 30m\"\ncommand = \"cargo test\"\n");
+        // The last one takes the list with it: the file is what it was before the first was added.
+        let mine = "# mine\ntheme = \"light\"  # so\n";
+        let added = apply(mine, &[Change::AddSchedule(schedule("only", "every 5m", "true"))]).unwrap();
+        assert_eq!(apply(&added, &[Change::RemoveSchedule("only".into())]).unwrap(), mine);
+        let said = apply(SCHEDULES, &[Change::RemoveSchedule("nope".into())]).unwrap_err();
+        assert!(said.contains("no [[schedule]] in the config is called nope"), "{said}");
+        assert!(apply("theme = \"light\"\n", &[Change::RemoveSchedule("x".into())]).is_err(), "nothing to take out");
+        assert!(apply("schedule = 3\n", &[Change::RemoveSchedule("x".into())]).is_err(), "what is not tables is left alone");
+    }
+
+    #[test]
+    fn the_picks_of_a_schedule_and_of_the_browser_panel_are_the_changes_of_the_file() {
+        let fields = schedule("nightly", "daily 03:00", "make");
+        assert_eq!(Pick::AddSchedule(fields.clone()).changes(), [Change::AddSchedule(fields.clone())]);
+        assert_eq!(
+            Pick::UpdateSchedule { name: "a".into(), fields: fields.clone() }.changes(),
+            [Change::UpdateSchedule { name: "a".into(), fields }]
+        );
+        assert_eq!(Pick::ForgetSchedule("a".into()).changes(), [Change::RemoveSchedule("a".into())]);
+        // The panel is one key at the top, and nothing else moves.
+        let manual = apply(SAMPLE, &Pick::BrowserPanel(config::BrowserPanel::Manual).changes()).unwrap();
+        assert_eq!(Config::parse(&manual).unwrap().browser_panel, config::BrowserPanel::Manual);
+        assert!(lines(&manual).contains(&"browser_panel = \"manual\""), "{manual}");
+        assert!(manual.contains("# the font\n[font]\nsize = 14 # points\nfamily = \"Menlo\"\n\n[terminal]\n# history\nscrollback = 5000\n"), "{manual}");
+        let auto = apply(&manual, &Pick::BrowserPanel(config::BrowserPanel::Auto).changes()).unwrap();
+        assert_eq!(Config::parse(&auto).unwrap().browser_panel, config::BrowserPanel::Auto);
+        assert_eq!(auto.replace("\"auto\"", "\"manual\""), manual, "one word changed");
     }
 }
