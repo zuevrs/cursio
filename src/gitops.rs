@@ -889,7 +889,7 @@ pub fn base_merge_oid(root: &Path) -> Result<(String, Oid), Error> {
     if let Some(task) = crate::worktree::made_in(root)
         && let Ok(entries) = crate::worktree::list(root)
         && let Some(entry) = entries.into_iter().find(|e| e.name == task.name)
-        && let Some(base) = entry.base
+        && let Some(base) = entry.base.filter(|b| !b.is_empty() && !b.starts_with('-') && plain_name(b))
     {
         candidates.push(base);
     }
@@ -929,15 +929,22 @@ pub fn branch_changes(root: &Path) -> Result<BranchChanges, Error> {
             _ => Some(Kind::Modified),
         };
         files.push(File { path, index: None, worktree: kind, from: None, conflict: None, untracked: false });
+        if files.len() >= MOST_FILES {
+            break;
+        }
     }
     if let Ok(st) = status(root) {
         for file in st.files {
+            if files.len() >= MOST_FILES {
+                break;
+            }
             if file.untracked && !files.iter().any(|existing| existing.path == file.path) {
                 files.push(file);
             }
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.truncate(MOST_FILES);
     Ok(BranchChanges { base, merge_base, files })
 }
 
@@ -2663,5 +2670,14 @@ mod tests {
         assert_eq!(paths, ["branch_only.txt", "file.txt"]);
         let base_diff = diff_text(&repo, "branch_only.txt", Scope::BranchBase).unwrap();
         assert!(base_diff.contains("+on feature branch"), "{base_diff}");
+
+        // A worktree marker whose `base` starts with `-` is ignored rather than passed as a flag to `git merge-base`.
+        let wt_path = place.dir.join("wt-flag-base");
+        place.git(&repo, &["worktree", "add", "-q", "-b", "wt-branch", wt_path.to_str().unwrap(), "HEAD"]);
+        let git_dir = place.git(&wt_path, &["rev-parse", "--git-dir"]);
+        let admin = if Path::new(&git_dir).is_absolute() { PathBuf::from(&git_dir) } else { wt_path.join(&git_dir) };
+        fs::write(admin.join("cursio-task"), r#"{"name":"wt-flag-base","base":"--is-ancestor","created":1,"copied":[]}"#).unwrap();
+        let (resolved_base, _) = base_merge_oid(&wt_path).unwrap();
+        assert_eq!(resolved_base, "main");
     }
 }
