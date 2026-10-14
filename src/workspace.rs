@@ -38,6 +38,7 @@ mod zoom;
 mod confirm;
 mod turn_undo;
 mod tmux;
+pub mod prompt_bar;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

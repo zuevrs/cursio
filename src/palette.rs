@@ -204,6 +204,8 @@ pub enum Command {
     NewChatWith,
     /// The settings, at the Agents page, with the form of an agent of your own open.
     AddChatAgent,
+    /// Toggle the hybrid bottom prompt bar on the terminal pane in front.
+    TogglePromptBar,
 }
 
 impl Command {
@@ -298,6 +300,7 @@ impl Command {
         Command::NewChat,
         Command::NewChatWith,
         Command::AddChatAgent,
+        Command::TogglePromptBar,
     ];
 
     pub fn title(self) -> &'static str {
@@ -392,6 +395,7 @@ impl Command {
             Command::NewChat => "New Chat",
             Command::NewChatWith => "New Chat with...",
             Command::AddChatAgent => "Add a Chat Agent...",
+            Command::TogglePromptBar => "Toggle Prompt Bar",
         }
     }
 
@@ -485,6 +489,7 @@ impl Command {
             | Command::NewChat
             | Command::NewChatWith
             | Command::AddChatAgent
+            | Command::TogglePromptBar
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -616,6 +621,7 @@ impl Command {
             Command::NewChat => "chat new agent conversation acp default start talk",
             Command::NewChatWith => "chat new agent conversation acp choose pick start talk catalogue ready",
             Command::AddChatAgent => "chat agent acp add own custom catalogue program command register new",
+            Command::TogglePromptBar => "prompt bar input editor bottom shell agent mode mention file history warp",
         }
     }
 }

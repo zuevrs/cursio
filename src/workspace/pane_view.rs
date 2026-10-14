@@ -857,6 +857,7 @@ impl Workspace {
                     })
                     .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner)),
             )
+            .children(pane.view.read(cx).prompt_bar.clone().filter(|_| !shows_chat))
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
             .children(self.drop_zones(id, rect, cx))
     }

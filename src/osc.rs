@@ -544,10 +544,9 @@ impl Scanner {
             (State::Apc, CAN | SUB) => State::Ground,
             (State::Apc, _) => {
                 const PREFIX: &[u8] = b"cursio;";
-                if self.command.len() < PREFIX.len() && byte != PREFIX[self.command.len()] {
-                    self.command.clear();
-                    State::Skip
-                } else if self.command.len() >= self.limit {
+                if (self.command.len() < PREFIX.len() && byte != PREFIX[self.command.len()])
+                    || self.command.len() >= self.limit
+                {
                     self.command.clear();
                     State::Skip
                 } else {
