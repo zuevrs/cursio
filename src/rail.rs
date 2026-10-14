@@ -762,8 +762,8 @@ pub const DOT: f64 = 36.0;
 pub const DOT_GAP: f64 = 8.0;
 /// Round the circles, inside the pill.
 pub const PILL_PAD: f64 = 8.0;
-/// The part of the pill with the two small buttons under the agents.
-pub const TOOLS: f64 = 62.0;
+/// The part of the pill under the agents (none: the pill is only its circles).
+pub const TOOLS: f64 = 0.0;
 /// The most circles in the pill.
 pub const SEATS: usize = 7;
 
@@ -777,12 +777,12 @@ pub fn seats(agents: usize) -> (usize, usize) {
     }
 }
 
-/// How tall the pill is: the agents, and the tools under them.
+/// How tall the pill is: the agents, and the padding around them.
 pub fn pill_height(agents: usize) -> f64 {
     let (shown, more) = seats(agents);
     let mut height = PILL_PAD * 2.0 + TOOLS;
     if shown > 0 {
-        height += shown as f64 * DOT + (shown - 1) as f64 * DOT_GAP + DOT_GAP;
+        height += shown as f64 * DOT + (shown - 1) as f64 * DOT_GAP;
     }
     if more > 0 {
         // The chip that says how many more is the size of a circle.
@@ -1391,7 +1391,10 @@ mod tests {
         // And it is much smaller than the pill, whatever the agents.
         for agents in [1, 3, 8] {
             let (w, h) = notch_size(agents);
-            assert!(w < rail_size(1).0 / 2.0 && h < rail_size(agents).1 / 2.0, "{agents}");
+            assert!(
+                w < rail_size(1).0 / 2.0 && h < rail_size(agents).1 && notch_height(agents) < pill_height(agents),
+                "{agents}"
+            );
         }
     }
 
@@ -1668,15 +1671,15 @@ mod tests {
 
     #[test]
     fn the_pill_is_as_tall_as_its_circles_and_its_tools_say() {
-        // The tools and the padding alone; one circle and the gap that follows it; five; and more than there are seats for.
-        assert_eq!(pill_height(0), 78.0);
+        // The padding alone; one circle; five; and more than there are seats for.
+        assert_eq!(pill_height(0), 16.0);
         assert_eq!(pill_height(0), PILL_PAD * 2.0 + TOOLS);
-        assert_eq!(pill_height(1), 122.0);
-        assert_eq!(pill_height(5), 298.0);
-        assert_eq!(pill_height(SEATS), 386.0);
+        assert_eq!(pill_height(1), 52.0);
+        assert_eq!(pill_height(5), 228.0);
+        assert_eq!(pill_height(SEATS), 316.0);
         // A chip that says how many more takes the place of the last circle and a gap.
-        assert_eq!(pill_height(SEATS + 1), 386.0);
-        assert_eq!(pill_height(100), 386.0);
+        assert_eq!(pill_height(SEATS + 1), 316.0);
+        assert_eq!(pill_height(100), 316.0);
     }
 
     #[test]
@@ -1689,14 +1692,14 @@ mod tests {
             let top = rail.y + rail.h - PAD;
             let bottom = rail.y + PAD;
             assert_eq!(top - bottom, pill_height(agents), "{agents}");
-            // The circles are between the pill's top and its tools, whatever there are of them.
+            // The circles sit symmetrically between the pill's top and bottom padding.
             let (shown, _) = seats(agents);
             if shown > 0 {
                 let highest = dot_level(rail, 0) + DOT / 2.0;
                 let lowest = dot_level(rail, shown - 1) - DOT / 2.0;
                 assert_eq!(top - highest, PILL_PAD, "{agents}");
-                // What is under the last circle: the gap, the rule, the tools and the padding.
-                assert_eq!(lowest - bottom, DOT_GAP + TOOLS + PILL_PAD + if agents > SEATS { DOT + DOT_GAP } else { 0.0 }, "{agents}");
+                // What is under the last circle: the padding (and the "+N" chip when there are more than SEATS).
+                assert_eq!(lowest - bottom, TOOLS + PILL_PAD + if agents > SEATS { DOT + DOT_GAP } else { 0.0 }, "{agents}");
             }
         }
     }

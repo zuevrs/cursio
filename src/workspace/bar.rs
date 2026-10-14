@@ -40,18 +40,18 @@ impl Workspace {
         })
     }
 
-    /// One chip for the tabs of a project that is folded: its name and colour, how many tabs it stands
+    /// One chip for the tabs of a project that is folded: its name, how many tabs it stands
     /// for, and how many of their panes ask something of the user. A click puts the tabs back.
     fn folded_chip(
         &self,
         root: &Path,
         members: &[usize],
-        tint: Option<usize>,
+        _tint: Option<usize>,
         cell: Option<f32>,
         cx: &Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let colour: Hsla = tint.map_or(theme.text_dim, |ix| gpui_kit::rgb(mark::TINTS[ix].1).into());
+        let colour = theme.text_dim;
         let named = projects::name_of(root);
         let (label, _) = tabs::label_of(&named);
         let first = members.first().copied().unwrap_or(0);
@@ -90,10 +90,10 @@ impl Workspace {
             .rounded(px(controls::RADIUS))
             .cursor_pointer()
             .border_1()
-            .border_color(colour.opacity(if asking > 0 { 0.7 } else { 0.32 }))
-            .bg(colour.opacity(0.14))
-            .hover(|style| style.bg(colour.opacity(0.26)))
-            .active(|style| style.bg(colour.opacity(0.36)))
+            .border_color(if asking > 0 { theme.waiting.opacity(0.6) } else { theme.card_border })
+            .bg(theme.chip)
+            .hover(|style| style.bg(theme.pill_hover))
+            .active(|style| style.bg(theme.pill_active))
             .when_some(cell, |this, cell| this.w(px(cell)).min_w(px(cell)).max_w(px(cell)))
             .flex_none()
             .tooltip(widgets::tip_with(format!("Unfold {named}"), tip, theme))
@@ -102,12 +102,12 @@ impl Workspace {
                 this.unfold_project(&root, cx);
             }))
             // A tab carried here joins the project, pinned to it.
-            .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(colour.opacity(0.34)).border_color(colour))
+            .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(theme.pill_hover).border_color(theme.accent))
             .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
                 cx.stop_propagation();
                 this.drop_tab_on_project(carried.id, &join, cx);
             }))
-            .child(div().size(px(6.0)).flex_none().rounded_full().bg(colour))
+            .child(glyph(assets::FOLDER, controls::ICON_SMALL, colour))
             .child(
                 div()
                     .min_w_0()
@@ -116,8 +116,8 @@ impl Workspace {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .text_size(px(12.0))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(colour)
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
                     .child(SharedString::from(label)),
             )
             .child(
@@ -130,7 +130,7 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(colour.opacity(0.18))
+                    .bg(theme.pill_hover)
                     .text_size(px(10.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(colour)
@@ -425,8 +425,8 @@ impl Workspace {
                         }),
                     )
                 })
-                .when_some(labels[ix].clone().zip(tints.get(ix).copied().flatten()), |this, ((label, _), tint)| {
-                    let colour: Hsla = gpui_kit::rgb(mark::TINTS[tint].1).into();
+                .when_some(labels[ix].clone().zip(tints.get(ix).copied().flatten()), |this, ((label, _), _)| {
+                    let colour = theme.text_dim;
                     let root = self.tab_root_at(ix);
                     let named = projects::name_of(root.as_deref().unwrap_or(Path::new("")));
                     // The name of the project, which is also what folds its tabs into one chip.
@@ -435,16 +435,16 @@ impl Workspace {
                             ("tab-fold", tab.id),
                             16.0,
                             widgets::Colours {
-                                fill: colour.opacity(0.16),
+                                fill: theme.chip,
                                 text: colour,
-                                hover: colour.opacity(0.3),
-                                press: colour.opacity(0.42),
+                                hover: theme.pill_hover,
+                                press: theme.pill_active,
                             },
                         )
                             .pl(px(7.0))
                             .pr(px(5.0))
                             .text_size(px(11.0))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .tooltip(widgets::tip_of(format!("Fold {named}"), Some("Its tabs become one chip: click that to unfold"), theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
@@ -452,7 +452,6 @@ impl Workspace {
                                     this.fold_project(root, window, cx);
                                 }
                             }))
-                            .child(div().size(px(5.0)).flex_none().rounded_full().bg(colour))
                             .child(SharedString::from(label))
                             .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, colour.opacity(0.75))),
                         move || format!("tab-fold-{ix}"),
@@ -461,11 +460,7 @@ impl Workspace {
                 .when_some(stack, |this, stack| this.child(stack))
                 // A tab that was kept with a project says so, and a click on it lets it go.
                 .when_some(tab.kept_with.as_deref().map(projects::name_of).filter(|_| !compact), |this, kept_with| {
-                    let colour: Hsla = tints
-                        .get(ix)
-                        .copied()
-                        .flatten()
-                        .map_or(theme.text_dim, |tint| gpui_kit::rgb(mark::TINTS[tint].1).into());
+                    let colour = theme.text_dim;
                     let id = tab.id;
                     this.child(probe::named(
                         widgets::pill(
@@ -474,8 +469,8 @@ impl Workspace {
                             widgets::Colours {
                                 fill: gpui_kit::transparent_black(),
                                 text: colour,
-                                hover: colour.opacity(0.24),
-                                press: colour.opacity(0.34),
+                                hover: theme.pill_hover,
+                                press: theme.pill_active,
                             },
                         )
                             .size(px(16.0))
@@ -579,21 +574,7 @@ impl Workspace {
                             cx.stop_propagation();
                             this.request_close_tab(ix, window, cx);
                         })),
-                ))
-                // The colour of its project, as a line under the tab.
-                .when_some(tints.get(ix).copied().flatten(), |this, tint| {
-                    let colour: Hsla = gpui_kit::rgb(mark::TINTS[tint].1).into();
-                    this.child(
-                        div()
-                            .absolute()
-                            .left(px(10.0))
-                            .right(px(10.0))
-                            .bottom(px(2.0))
-                            .h(px(2.0))
-                            .rounded_full()
-                            .bg(colour.opacity(if active { 0.95 } else { 0.6 })),
-                    )
-                });
+                ));
             let chip = probe::named(chip, move || format!("tab-{ix}"));
             let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
             if widgets::moves() && self.arrived == Some(tab.id) {
@@ -981,13 +962,6 @@ impl Workspace {
         let theme = self.theme;
         let found = self.bar_project();
         let known = found.is_some();
-        // The colour the project has among the tabs, when they show colours.
-        let tint: Option<Hsla> = self
-            .tab_tints()
-            .get(self.active)
-            .copied()
-            .flatten()
-            .map(|ix| gpui_kit::rgb(mark::TINTS[ix].1).into());
         let (name, branch) = match found {
             Some(found) => (projects::name_of(&found.root), found.branch),
             None => ("Projects".to_string(), None),
@@ -997,7 +971,6 @@ impl Workspace {
                 .icon(assets::FOLDER)
                 .bright(known)
                 .max_w(px(240.0))
-                .when_some(tint, |chip, tint| chip.tint(tint))
                 .when_some(branch, |chip, branch| {
                     chip.child(
                         div()

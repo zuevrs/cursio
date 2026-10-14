@@ -564,6 +564,17 @@ impl Workspace {
         true
     }
 
+    /// Puts text into the focused pane: into the chat composer when the pane shows a chat, and into the terminal
+    /// otherwise.
+    pub(super) fn paste_into_focused_or_chat(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) {
+            let text = if text.ends_with('\n') { text.to_string() } else { format!("{text} ") };
+            chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+            return true;
+        }
+        self.paste_into_focused(text, cx)
+    }
+
     pub(super) fn focused_pane(&self) -> Option<&Pane> {
         let tab = self.tabs.get(self.active)?;
         self.panes.get(&tab.focused)

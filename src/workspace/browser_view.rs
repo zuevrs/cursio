@@ -156,6 +156,8 @@ pub(super) struct Browser {
     pending: Option<String>,
     /// When an agent last opened a page, as the last look saw it.
     seen_open: Option<SystemTime>,
+    /// Whether the browser has been used or shown in this window (until then its tab in the switch stays out of the way).
+    pub(super) used: bool,
     watch: Option<Task<()>>,
     /// Redraws for what changes with time alone: the fade of what the agent did, the end of its driving.
     clock: Option<Task<()>>,
@@ -186,6 +188,7 @@ impl Browser {
             resizing: None,
             pending: None,
             seen_open: None,
+            used: false,
             watch: None,
             clock: None,
             said_clock: None,
@@ -265,9 +268,18 @@ impl Workspace {
         self.files.open && self.files.card.view == card::View::Browser && self.machine.is_none()
     }
 
+    /// Whether the Browser choice in the right panel's switch is shown: once the browser has been opened or used, or when it is
+    /// the current view.
+    pub(super) fn browser_shown_in_switch(&self) -> bool {
+        self.browser.used || self.files.card.view == card::View::Browser
+    }
+
     /// Opens a view of the browser while the panel shows it, and lets go of it when it does not: a browser nobody watches is
     /// not sent a picture. Called with every frame; it does something only when something is different.
     pub(super) fn browser_follow(&mut self, cx: &mut Context<Self>) {
+        if self.files.card.view == card::View::Browser {
+            self.browser.used = true;
+        }
         if self.browser_wanted() {
             if matches!(self.browser.conn, Conn::Off) {
                 self.browser_begin(false, cx);
@@ -560,6 +572,7 @@ impl Workspace {
         if !fresh || self.machine.is_some() {
             return;
         }
+        self.browser.used = true;
         if self.browser_wanted() {
             // The panel is there, and waited for a page.
             if matches!(self.browser.conn, Conn::Idle | Conn::Failed(_)) {

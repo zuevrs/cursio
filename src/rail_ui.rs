@@ -13,7 +13,7 @@ use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::{
     self, ACTIVITY, Agent, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, HEADER,
     HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY,
-    SECTION, Show, Side, Silence, TAIL_LINE, TAIL_PAD, TOOLS, Tally,
+    SECTION, Show, Side, Silence, TAIL_LINE, TAIL_PAD, Tally,
 };
 use crate::shell::Shell;
 use crate::summon::Frame;
@@ -524,10 +524,6 @@ fn circle(
     circle
 }
 
-fn tool(id: &'static str, icon: &'static str, theme: Theme) -> crate::widgets::RoundButton {
-    round_button(id, icon, theme, 24.0)
-}
-
 /// The mark of an agent in the notch: a ring that turns for work, a dot that
 /// breathes for a question, a still one for what is done (green) or failed
 /// (red), and a ring left empty for one that has said nothing.
@@ -682,27 +678,6 @@ impl Render for Pill {
             .text_color(theme.text_dim)
             .child(SharedString::from(format!("+{more}")));
 
-        let tools = div()
-            .h(px(TOOLS as f32))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_end()
-            .gap(px(4.0))
-            .child(
-                tool("rail-flip", assets::SWAP, theme).on_click({
-                    let pill = pill.clone();
-                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Flip, cx)
-                }),
-            )
-            .child(
-                tool("rail-dismiss", assets::CLOSE, theme).on_click({
-                    let pill = pill.clone();
-                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Dismiss, cx)
-                }),
-            );
-
         // The edge facing the screen has a crisp docked spine, while the inner side rounds out toward the card.
         let spine = div()
             .absolute()
@@ -737,14 +712,10 @@ impl Render for Pill {
                         .flex_col()
                         .items_center()
                         .gap(px(DOT_GAP as f32))
-                        .mb(px(DOT_GAP as f32))
                         .children(circles)
                         .when(more > 0, |this| this.child(rest)),
                 )
-                .child(div().flex_1())
-                .child(div().w(px(18.0)).h(px(1.0)).mb(px(5.0)).bg(theme.card_border))
-            })
-            .child(tools);
+            });
 
         root.p(px(PAD as f32)).child(div().size_full().flex().flex_col().items_center().child(capsule))
     }

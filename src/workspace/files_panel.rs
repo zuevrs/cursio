@@ -227,7 +227,10 @@ impl Workspace {
         let terminal = pane.terminal.read(cx);
         terminal.exited.is_none()
             && !terminal.lost
-            && (terminal.status.is_some() || terminal.process.as_deref().is_some_and(|process| self.is_agent(process)))
+            && (pane.shows_chat()
+                || terminal.chat().is_some()
+                || terminal.status.is_some()
+                || terminal.process.as_deref().is_some_and(|process| self.is_agent(process)))
     }
 
     /// Keeps the files on the project of the pane the keyboard is in, as that
