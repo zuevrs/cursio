@@ -1841,24 +1841,17 @@ impl Render for ChatView {
                 field.border_color(mix(from, to, widgets::settle(time)))
             })
         };
-        let composer = div()
-            .flex_none()
-            .w_full()
-            .flex()
-            .justify_center()
-            .px(px(S4))
-            .pb(px(S3))
-            // The pills come after the field, so that they are drawn over its border.
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(COLUMN))
-                    .flex()
-                    .flex_col()
-                    // The plan is over the field, and the pills that sit on the field's edge reach up into the room under it.
-                    .children(strip)
-                    .child(div().w_full().relative().children(offers).child(field).children(edge)),
-            );
+        let composer = in_column(
+            div()
+                .flex()
+                .flex_col()
+                // The plan is over the field, and the pills that sit on the field's edge reach up into the room under it.
+                .children(strip)
+                .child(div().w_full().relative().children(offers).child(field).children(edge)),
+        )
+        .flex_none()
+        .px(px(S4))
+        .pb(px(S3));
 
         named(
             div()
@@ -2587,10 +2580,10 @@ fn legible(ink: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
 /// The colour of the quiet words (what is said under and beside the rows): the dim text of the theme where it can be read, and its
 /// plain text where it cannot. The faint text of the theme is for marks and rules, never for words.
 fn dim(theme: Theme) -> gpui_kit::Hsla {
-    // They are also set on the chips and pills (the pane with a little of the text over it), which is the harder ground in some schemes
-    // (Solarized Dark reads 4.2 to 1 there): the dim text moves towards the plain text by as little as makes it readable on both.
-    let (pane, chip) = (pane(theme), over(mix(theme.chip, theme.text, 0.07), pane(theme)));
-    let reads = |ink: gpui_kit::Hsla| contrast(ink, pane).min(contrast(ink, chip)) >= READABLE;
+    // They are also set on the chips, pills and user cards (the pane with a little of the text over it), which is the harder ground in some schemes
+    // (Solarized Dark reads 4.2 to 1 there): the dim text moves towards the plain text by as little as makes it readable on all of them.
+    let (pane, chip, pill) = (pane(theme), over(mix(theme.chip, theme.text, 0.07), pane(theme)), over(theme.pill_active, pane(theme)));
+    let reads = |ink: gpui_kit::Hsla| contrast(ink, pane).min(contrast(ink, chip)).min(contrast(ink, pill)) >= READABLE;
     (0..=10).map(|step| mix(theme.text_dim, theme.text, step as f32 / 10.0)).find(|ink| reads(*ink)).unwrap_or(theme.text)
 }
 
@@ -2897,6 +2890,11 @@ fn copy_menu(ix: usize, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut 
     }
 }
 
+/// Centres `inner` in the conversation column (`max_w(px(COLUMN))`), so that the rows of the list and the composer below them share one width.
+fn in_column(inner: Div) -> Div {
+    div().w_full().flex().justify_center().child(inner.w_full().max_w(px(COLUMN)))
+}
+
 /// The first row of a long conversation while its earlier rows are not built: how many there are, the way to the next of them and,
 /// when they are not too many to be all drawn at once, the way to all of them.
 fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
@@ -2925,17 +2923,18 @@ fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, view: &WeakEnt
             move || id.to_string(),
         )
     };
-    div()
-        .w_full()
-        .flex()
-        .flex_wrap()
-        .justify_center()
-        .gap(px(S2))
-        .pb(px(S3))
-        // Also known by how many rows are left out, which is what a script reads to see that the window moved.
-        .child(named(pill("chat-earlier", earlier.words(), false), move || format!("chat-earlier-of-{}", earlier.hidden)))
-        .when(earlier.all, |this| this.child(pill("chat-earlier-all", "Show all".to_string(), true)))
-        .into_any_element()
+    in_column(
+        div()
+            .flex()
+            .flex_wrap()
+            .justify_center()
+            .gap(px(S2))
+            .pb(px(S3))
+            // Also known by how many rows are left out, which is what a script reads to see that the window moved.
+            .child(named(pill("chat-earlier", earlier.words(), false), move || format!("chat-earlier-of-{}", earlier.hidden)))
+            .when(earlier.all, |this| this.child(pill("chat-earlier-all", "Show all".to_string(), true))),
+    )
+    .into_any_element()
 }
 
 /// The list of pins: the first line of each message, newest first, which takes the list to the message, and a way to let go of it.
@@ -3088,24 +3087,18 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     // column is the group) or the keyboard is among the buttons.
     let group: SharedString = format!("msg-{ix}").into();
     let strip = if matches!(item, Item::User { .. } | Item::Said(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
-    let outer = div()
-        .w_full()
-        .flex()
-        .justify_center()
-        .child(
-            div()
-                .w_full()
-                .max_w(px(COLUMN))
-                .pt(px(slot.gap))
-                .group(group)
-                .flex()
-                .flex_col()
-                .gap(px(S2))
-                .when(inside, |this| this.pl(px(S4)))
-                .children(head)
-                .child(body)
-                .children(strip),
-        );
+    let outer = in_column(
+        div()
+            .pt(px(slot.gap))
+            .group(group)
+            .flex()
+            .flex_col()
+            .gap(px(S2))
+            .when(inside, |this| this.pl(px(S4)))
+            .children(head)
+            .child(body)
+            .children(strip),
+    );
     fade_in(outer, whole, "chat-row-in")
 }
 
@@ -4093,16 +4086,18 @@ fn bytes_shown(bytes: u64) -> String {
     }
 }
 
-/// What the user said, in a bubble of a calm fill that is no wider than three quarters of the column, at its right edge. `queued` is the
+/// What the user said, in a quiet card of its own that is no wider than three quarters of the column, at its right edge. `queued` is the
 /// place of a message that waits for its turn among those that wait: it says that it will steer the conversation when the agent is
-/// free, over a bubble that is muted, and has a way to be taken back.
+/// free, over a card that is muted, and has a way to be taken back.
 fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let bubble = div()
         .max_w(relative(BUBBLE))
         .px(px(S3))
         .py(px(S2))
-        .rounded(px(ROUND))
-        .bg(theme.chip)
+        .rounded(px(CARD))
+        .bg(theme.pill_active)
+        .border_1()
+        .border_color(theme.card_border)
         .text_size(px(PROSE))
         .line_height(relative(PROSE_LINE))
         .text_color(if queued.is_some() { dim(theme) } else { theme.text })
@@ -6394,6 +6389,8 @@ mod tests {
             check("the arrow on the send button", theme.on_fill, theme.accent, 3.0);
             // The buttons under a message are dim on the pane; the one that is lit has the fill of a pressed pill under it.
             check("a lit button under a message", dim(theme), over(theme.pill_active, ground), 3.0);
+            check("text on a user card", theme.text, over(theme.pill_active, ground), READABLE);
+            check("quiet words on a user card", dim(theme), over(theme.pill_active, ground), READABLE);
         }
         assert!(wrong.is_empty(), "{} things are not read:\n{}", wrong.len(), wrong.join("\n"));
     }
