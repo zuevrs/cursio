@@ -1686,6 +1686,15 @@ impl Palette {
             .collect()
     }
 
+    /// The pointer is over a row: it is the chosen one, as if the keys had moved to it (and a list of schemes is previewed on it).
+    fn point_at(&mut self, row: usize, cx: &mut Context<Self>) {
+        if self.selected != row {
+            self.selected = row;
+            self.moved(cx);
+            cx.notify();
+        }
+    }
+
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
         let count = self.rows.len() as isize;
         if count == 0 {
@@ -2558,15 +2567,7 @@ impl ListDelegate for Rows {
                 .cursor_pointer()
                 // Pointing at a row chooses it, as the keys do.
                 .on_mouse_enter(move |_, _, cx| {
-                    palette
-                        .update(cx, |palette, cx| {
-                            if palette.selected != row {
-                                palette.selected = row;
-                                palette.moved(cx);
-                                cx.notify();
-                            }
-                        })
-                        .ok();
+                    palette.update(cx, |palette, cx| palette.point_at(row, cx)).ok();
                 })
                 .child(content),
         )
@@ -3534,5 +3535,156 @@ mod tests {
         assert_eq!(list_height(9, 0), list_height(100, 0));
         // Headings add to a short list.
         assert!(list_height(3, 2) > list_height(3, 0));
+    }
+
+    // ---- the picker of schemes in GPUI's test context: what using it tells the window ---------------------------------------
+
+    /// What a window that listens to the picker of schemes hears, in order.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Heard {
+        Preview(&'static str),
+        Run(&'static str),
+        Dismiss,
+    }
+
+    /// A picker of schemes that opens on the first scheme of the catalog (the one in use), and what it says while it is used.
+    fn themes_window(
+        cx: &mut gpui_kit::TestAppContext,
+    ) -> (gpui_kit::AnyWindowHandle, Entity<Palette>, std::rc::Rc<std::cell::RefCell<Vec<Heard>>>) {
+        let current = schemes::all()[0].id;
+        let (handle, palette) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                let entries = schemes::all().iter().map(Entry::scheme).collect();
+                cx.new(|cx| Palette::themes(entries, current, Theme::new(Appearance::Dark), window, cx))
+            })
+            .expect("a window")
+        });
+        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = heard.clone();
+        cx.update(|cx| {
+            cx.subscribe(&palette, move |_, event: &PaletteEvent, _| {
+                log.borrow_mut().push(match event {
+                    PaletteEvent::Preview(id) => Heard::Preview(id),
+                    PaletteEvent::Run { choice: Choice::Scheme(id), .. } => Heard::Run(id),
+                    PaletteEvent::Dismiss => Heard::Dismiss,
+                    _ => panic!("a picker of schemes said something that is not of schemes"),
+                });
+            })
+            .detach();
+        });
+        (handle, palette, heard)
+    }
+
+    /// A key pressed in the palette, as the window gives it to it.
+    fn press(cx: &mut gpui_kit::TestAppContext, handle: gpui_kit::AnyWindowHandle, palette: &Entity<Palette>, key: &str) {
+        let event = KeyDownEvent {
+            keystroke: gpui_kit::Keystroke::parse(key).expect("a key"),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.key_down(&event, window, cx))).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_picker_opens_on_the_scheme_in_use_and_says_nothing_until_a_row_is_moved_to(cx: &mut gpui_kit::TestAppContext) {
+        let (_handle, palette, heard) = themes_window(cx);
+        assert!(heard.borrow().is_empty(), "nothing is tried on yet: the first row is what the window wears");
+        let told = cx.update(|cx| palette.read(cx).describe(cx));
+        assert!(told.starts_with("palette: themes,"), "{told}");
+        assert!(told.contains(&format!("> {}", schemes::all()[0].name)), "the row of the scheme in use is the chosen one: {told}");
+    }
+
+    #[gpui_kit::test]
+    fn each_move_of_the_keys_over_the_schemes_tells_the_window_the_scheme_to_wear_and_the_ends_join_up(cx: &mut gpui_kit::TestAppContext) {
+        let (handle, palette, heard) = themes_window(cx);
+        let ids: Vec<&'static str> = schemes::all().iter().map(|scheme| scheme.id).collect();
+        for key in ["down", "down", "up", "ctrl-n", "ctrl-p"] {
+            press(cx, handle, &palette, key);
+        }
+        assert_eq!(
+            *heard.borrow(),
+            [ids[1], ids[2], ids[1], ids[2], ids[1]].map(Heard::Preview),
+            "↓ and ⌃N go on, ↑ and ⌃P go back"
+        );
+        heard.borrow_mut().clear();
+        // Up from the first row goes round to the last, and down from the last goes round to the first.
+        press(cx, handle, &palette, "up");
+        press(cx, handle, &palette, "up");
+        let last = *ids.last().unwrap();
+        assert_eq!(*heard.borrow(), [Heard::Preview(ids[0]), Heard::Preview(last)]);
+        press(cx, handle, &palette, "down");
+        assert_eq!(heard.borrow().last(), Some(&Heard::Preview(ids[0])));
+    }
+
+    #[gpui_kit::test]
+    fn pointing_at_a_scheme_tries_it_on_once_and_pointing_at_the_same_row_again_says_nothing(cx: &mut gpui_kit::TestAppContext) {
+        let (handle, palette, heard) = themes_window(cx);
+        let ids: Vec<&'static str> = schemes::all().iter().map(|scheme| scheme.id).collect();
+        cx.update_window(handle, |_, _, cx| {
+            palette.update(cx, |palette, cx| {
+                palette.point_at(3, cx);
+                palette.point_at(3, cx);
+                palette.point_at(0, cx);
+            })
+        })
+        .unwrap();
+        assert_eq!(*heard.borrow(), [Heard::Preview(ids[3]), Heard::Preview(ids[0])]);
+    }
+
+    #[gpui_kit::test]
+    fn typing_tries_on_the_best_match_and_the_keys_then_go_on_from_it(cx: &mut gpui_kit::TestAppContext) {
+        let (handle, palette, heard) = themes_window(cx);
+        let entries: Vec<Entry> = schemes::all().iter().map(Entry::scheme).collect();
+        let hits = rank(&entries, "nord");
+        let (best, next) = (&entries[hits[0].entry].choice, hits.get(1).map(|hit| &entries[hit.entry].choice));
+        cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.type_text("nord", window, cx))).unwrap();
+        let Choice::Scheme(best) = best else { panic!("a row of schemes") };
+        assert_eq!(heard.borrow().last(), Some(&Heard::Preview(*best)), "{:?}", heard.borrow());
+        if let Some(Choice::Scheme(next)) = next {
+            press(cx, handle, &palette, "down");
+            assert_eq!(heard.borrow().last(), Some(&Heard::Preview(*next)));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn enter_chooses_the_scheme_on_the_row_and_escape_leaves_the_picker_without_one(cx: &mut gpui_kit::TestAppContext) {
+        let ids: Vec<&'static str> = schemes::all().iter().map(|scheme| scheme.id).collect();
+        let (handle, palette, heard) = themes_window(cx);
+        press(cx, handle, &palette, "down");
+        press(cx, handle, &palette, "enter");
+        assert_eq!(*heard.borrow(), [Heard::Preview(ids[1]), Heard::Run(ids[1])], "the row that was tried on is the one that is kept");
+        let (handle, palette, heard) = themes_window(cx);
+        press(cx, handle, &palette, "down");
+        press(cx, handle, &palette, "down");
+        press(cx, handle, &palette, "escape");
+        assert_eq!(*heard.borrow(), [Heard::Preview(ids[1]), Heard::Preview(ids[2]), Heard::Dismiss], "Escape chooses nothing");
+    }
+
+    #[gpui_kit::test]
+    fn a_palette_that_is_not_of_schemes_never_asks_the_window_to_change_its_look(cx: &mut gpui_kit::TestAppContext) {
+        let (handle, palette) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                let entries = Command::ALL.iter().copied().map(Entry::command).collect();
+                cx.new(|cx| Palette::tabs(entries, Theme::new(Appearance::Dark), window, cx))
+            })
+            .expect("a window")
+        });
+        let previews = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = previews.clone();
+        cx.update(|cx| {
+            cx.subscribe(&palette, move |_, event: &PaletteEvent, _| {
+                if matches!(event, PaletteEvent::Preview(_)) {
+                    count.set(count.get() + 1);
+                }
+            })
+            .detach();
+        });
+        for key in ["down", "down", "up"] {
+            press(cx, handle, &palette, key);
+        }
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.point_at(2, cx))).unwrap();
+        assert_eq!(previews.get(), 0);
     }
 }
