@@ -1233,12 +1233,11 @@ impl ChatView {
     /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
     /// those that wait; the words go with it, for the one that was meant to be taken if the queue has moved since.
     pub(crate) fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) {
-        if !self.terminal.read(cx).send_chat(&chat::Input::Unqueue { at, text }) {
-            self.terminal.update(cx, |terminal, cx| {
-                terminal.chat_spent(chat::ChatLog::UNQUEUE_TAG + at, cx);
-            });
-            self.sync(cx);
-        }
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::Unqueue { at, text });
+        self.terminal.update(cx, |terminal, cx| {
+            terminal.chat_spent(chat::ChatLog::UNQUEUE_TAG + at, cx);
+        });
+        self.sync(cx);
         cx.notify();
     }
 
@@ -1247,13 +1246,12 @@ impl ChatView {
         if from == to {
             return;
         }
-        if !self.terminal.read(cx).send_chat(&chat::Input::QueueMove { from, to }) {
-            let packed = chat::ChatLog::QUEUE_SWAP_TAG + ((from & 0xfff) << 12) + (to & 0xfff);
-            self.terminal.update(cx, |terminal, cx| {
-                terminal.chat_spent(packed, cx);
-            });
-            self.sync(cx);
-        }
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::QueueMove { from, to });
+        let packed = chat::ChatLog::QUEUE_SWAP_TAG + ((from & 0xfff) << 12) + (to & 0xfff);
+        self.terminal.update(cx, |terminal, cx| {
+            terminal.chat_spent(packed, cx);
+        });
+        self.sync(cx);
         cx.notify();
     }
 
