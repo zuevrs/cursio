@@ -1861,11 +1861,32 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn end_group(child: &mut std::process::Child, group: libc::pid_t) {
+    unsafe {
+        libc::kill(-group, libc::SIGHUP);
+        libc::kill(-group, libc::SIGCONT);
+    }
+    let until = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < until {
+        let _ = child.try_wait();
+        if unsafe { libc::kill(-group, 0) } != 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    unsafe {
+        libc::kill(-group, libc::SIGKILL);
+    }
+    let _ = child.wait();
+}
+
 impl Runner for Spawner {
     fn run(&self, call: &Call, cancel: &Cancel) -> Outcome {
+        use std::os::unix::process::CommandExt as _;
         let mut command = Command::new(&self.exe);
         command
             .args(&call.argv)
+            .process_group(0)
             .stdin(if call.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -1880,6 +1901,7 @@ impl Runner for Spawner {
                 };
             }
         };
+        let group = child.id() as libc::pid_t;
         if let (Some(mut stdin), Some(text)) = (child.stdin.take(), call.stdin.clone()) {
             std::thread::spawn(move || {
                 let _ = stdin.write_all(text.as_bytes());
@@ -1896,13 +1918,11 @@ impl Runner for Spawner {
                 Err(_) => break (-1, End::Done),
             }
             if cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                let _ = child.wait();
+                end_group(&mut child, group);
                 break (-1, End::Cancelled);
             }
             if started.elapsed() >= call.limit {
-                let _ = child.kill();
-                let _ = child.wait();
+                end_group(&mut child, group);
                 break (-1, End::TimedOut);
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -3544,5 +3564,34 @@ mod tests {
         let said = spawner.run(&shell("sleep 4 & echo up"), &Cancel::default());
         assert_eq!((said.code, said.out.as_str()), (0, "up\n"));
         assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_timed_out_or_cancelled_helper_ends_what_it_started() {
+        let dir = std::env::temp_dir().join(format!("cursio-mcp-group-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pid_file = dir.join("sleep.pid");
+        let spawner = Spawner::of(Path::new("/bin/sh"));
+        let mut slow = shell(&format!("sleep 30 & echo $! > '{}'; wait", pid_file.display()));
+        slow.limit = Duration::from_millis(250);
+        let said = spawner.run(&slow, &Cancel::default());
+        assert_eq!(said.end, End::TimedOut);
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        let until = Instant::now() + Duration::from_secs(1);
+        let gone = loop {
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                break true;
+            }
+            if Instant::now() >= until {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gone, "the sleep started by the helper was left running (pid {pid})");
     }
 }
