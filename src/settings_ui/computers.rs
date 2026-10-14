@@ -637,6 +637,13 @@ impl SettingsView {
         let ports_label = if forwards == 0 { "Ports".to_string() } else { format!("Ports ({forwards})") };
         let busy = matches!(self.computers.updates.get(name), Some(Updating::Busy(_)));
         let (reconnect_name, back_name, ports_name, files_name) = (name.to_string(), name.to_string(), name.to_string(), name.to_string());
+        // What is done with a computer that answers, and is not what is done first: watching it, its agents, and an update.
+        let reached = matches!(self.standing.get(name), Some(Standing::Reached(_)));
+        let behind = reached && self.builds.get(name).is_some_and(remote::Build::is_behind);
+        let asking = self.asking(name);
+        let agents_open = reached && self.agents_there.as_deref() == Some(name);
+        let watching = self.machine_named(name).is_some_and(|machine| machine.watch);
+        let (agents_name, update_name, watch_name) = (name.to_string(), name.to_string(), name.to_string());
         // A computer whose entry names the program to run is not run from what an update puts down, so it has no way back.
         let runs_own_program = self.machine_named(name).is_some_and(|machine| machine.command.as_deref().is_some_and(|command| !command.trim().is_empty()));
         let lines: Vec<String> = words.iter().flat_map(|words| words.lines().map(str::to_string)).collect();
@@ -645,6 +652,36 @@ impl SettingsView {
             .flex_wrap()
             .items_center()
             .gap(px(controls::SM))
+            // Watched: its agents are on the rail whether or not it is open, asked after every few seconds.
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .pr(px(controls::XS))
+                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Watch"))
+                    .child(self.switch_for(
+                        ("watch-machine", ix),
+                        format!("watch-machine-{ix}"),
+                        watching,
+                        move |on| Pick::WatchMachine(watch_name.clone(), on),
+                        cx,
+                    )),
+            )
+            .when(reached, |row| {
+                row.child(named(
+                    widgets::chip(("agents-machine", ix), "Agents", agents_open, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_agents_there(&agents_name, cx))),
+                    move || format!("agents-machine-{ix}"),
+                ))
+                .child(named(
+                    widgets::chip(("update-machine", ix), "Update there", behind, theme)
+                        .when(asking, |button| button.opacity(0.5))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&update_name, false, cx))),
+                    move || format!("update-machine-{ix}"),
+                ))
+            })
             .when(reconnect, |row| {
                 row.child(named(
                     widgets::chip(("reconnect-machine", ix), "Reconnect now", true, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
@@ -1016,6 +1053,22 @@ impl SettingsView {
         }
     }
 
+    /// How a computer stands, as a word on a pill of its colour.
+    fn status_badge(word: &'static str, color: Hsla) -> Div {
+        div()
+            .flex_none()
+            .h(px(20.0))
+            .px(px(controls::SM))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .bg(color.opacity(0.14))
+            .text_size(px(11.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(color)
+            .child(word)
+    }
+
     /// The other computers, which Cursio reaches over ssh: the ones that are added.
     fn machine_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
@@ -1037,7 +1090,7 @@ impl SettingsView {
                 let told: Vec<String> = match standing {
                     _ if self.connecting.as_deref() == Some(name.as_str()) => Vec::new(),
                     Some(Standing::Failed(why)) => why.lines().map(str::to_string).collect(),
-                    Some(Standing::Reached(Some(put))) => vec![format!("Cursio was put at {put}, and answers there")],
+                    Some(Standing::Reached(Some(put))) => vec![format!("Cursio is installed at {put} and answers")],
                     _ => Vec::new(),
                 };
                 let failed = matches!(standing, Some(Standing::Failed(_)));
@@ -1046,15 +1099,14 @@ impl SettingsView {
                 let behind = build.is_some_and(remote::Build::is_behind);
                 let (try_name, install_name, forget_name, open_name) =
                     (name.clone(), name.clone(), machine.name.clone(), machine.name.clone());
-                let (agents_name, update_name, watch_name) = (name.clone(), name.clone(), name.clone());
                 let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
                 div()
                     .flex_none()
-                    .px(px(14.0))
-                    .py(px(10.0))
+                    .px(px(controls::CARD_PAD))
+                    .py(px(controls::MD))
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
+                    .gap(px(controls::SM))
                     .child(
                         div()
                             .flex()
@@ -1092,30 +1144,7 @@ impl SettingsView {
                                             .child(SharedString::from(machine.host.clone())),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_size(px(12.5))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(color)
-                                    .child(word),
-                            )
-                            // Watched: its agents are on the rail whether or not it is open, asked after every few seconds.
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Watch"))
-                                    .child(self.switch_for(
-                                        ("watch-machine", ix),
-                                        format!("watch-machine-{ix}"),
-                                        machine.watch,
-                                        move |on| Pick::WatchMachine(watch_name.clone(), on),
-                                        cx,
-                                    )),
-                            )
+                            .child(Self::status_badge(word, color))
                             .when(reached, |row| {
                                 row.child(named(
                                     widgets::button(("open-machine", ix), "Open", Kind::Primary, theme).on_click(
@@ -1124,31 +1153,6 @@ impl SettingsView {
                                         }),
                                     ),
                                     move || format!("open-machine-{ix}"),
-                                ))
-                                .child(named(
-                                    widgets::button(
-                                        ("agents-machine", ix),
-                                        "Agents",
-                                        if agents_open { Kind::Primary } else { Kind::Secondary },
-                                        theme,
-                                    )
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                        this.toggle_agents_there(&agents_name, cx)
-                                    })),
-                                    move || format!("agents-machine-{ix}"),
-                                ))
-                                .child(named(
-                                    widgets::button(
-                                        ("update-machine", ix),
-                                        "Update there",
-                                        if behind { Kind::Primary } else { Kind::Secondary },
-                                        theme,
-                                    )
-                                        .when(asking, |button| button.opacity(0.5))
-                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                            this.update_machine(&update_name, false, cx)
-                                        })),
-                                    move || format!("update-machine-{ix}"),
                                 ))
                             })
                             .when(missing, |row| {
@@ -1172,9 +1176,9 @@ impl SettingsView {
                                 move || format!("try-machine-{ix}"),
                             ))
                             .child(named(
-                                controls::icon_button(("forget-machine", ix), assets::CLOSE, theme).on_click(cx.listener(
-                                    move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx),
-                                )),
+                                controls::icon_button(("forget-machine", ix), assets::CLOSE, theme)
+                                    .tooltip(widgets::tip("Remove this computer", Some("Takes it off the list; nothing on that computer is touched"), None, theme))
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx))),
                                 move || format!("forget-machine-{ix}"),
                             )),
                     )
@@ -1199,14 +1203,11 @@ impl SettingsView {
                                 .line_height(px(17.0))
                                 .text_color(if behind { theme.warn } else { theme.text_dim })
                                 .child(SharedString::from(match build {
-                                    remote::Build::Same => format!("The Cursio there is this one (build {})", crate::BUILD),
-                                    remote::Build::Other(id) => format!(
-                                        "Another build of Cursio is there ({id}; this one is {}): Update there puts this one there",
-                                        crate::BUILD
-                                    ),
-                                    remote::Build::Older => {
-                                        "An older Cursio is there, which cannot say which build it is: Update there puts this one there".to_string()
+                                    remote::Build::Same => format!("Same build as this Cursio ({})", crate::BUILD),
+                                    remote::Build::Other(id) => {
+                                        format!("A different build is there ({id}; this is {}). Update there installs this one", crate::BUILD)
                                     }
+                                    remote::Build::Older => "An older Cursio is there. Update there installs this one".to_string(),
                                 })),
                         )
                     })
