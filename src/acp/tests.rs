@@ -3631,6 +3631,31 @@ fn omps_todo_list_is_told_whole_with_its_phases_and_cleared_when_omp_clears_it()
     // An agent that has no list and says a plan with nothing in it says nothing new.
     talk.update(json!({"sessionUpdate": "plan", "entries": []}));
     assert!(todos_told(&talk.heard()).is_empty());
+
+    // A `todo_write` call with phases in `rawInput` or a `todo_reminder` update emits `Event::Plan` even without a separate `plan` update.
+    talk.update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "t4",
+        "title": "todo_write",
+        "kind": "other",
+        "status": "in_progress",
+        "rawInput": {"phases": [{"id": "p1", "name": " Verify ", "tasks": [
+            {"id": "task-1", "content": "Check plan steps", "status": "in_progress"},
+            {"id": "task-2", "content": "Ship commit", "status": "pending"},
+        ]}]}
+    }));
+    let told = talk.heard();
+    assert!(
+        told.iter().any(|event| matches!(
+            event,
+            chat::Event::Plan { steps }
+                if steps == &[
+                    chat::Step { what: "Check plan steps".into(), status: chat::StepStatus::Doing },
+                    chat::Step { what: "Ship commit".into(), status: chat::StepStatus::Pending },
+                ]
+        )),
+        "{told:?}"
+    );
 }
 
 #[test]

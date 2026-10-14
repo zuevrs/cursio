@@ -15,7 +15,7 @@ use super::*;
 
 /// The most phases, tasks (all phases together), notes of one task and subagents that are kept, and the longest text.
 const MOST_PHASES: usize = 100;
-const MOST_TASKS: usize = 1000;
+pub(crate) const MOST_TASKS: usize = 1000;
 const MOST_NOTES: usize = 20;
 const MOST_AGENTS: usize = 200;
 const MOST_WORDS: usize = 2000;
@@ -141,6 +141,16 @@ fn todo_of(value: &Value) -> Option<Todo> {
             .unwrap_or_default(),
         details: words(value, "details", MOST_WORDS),
     })
+}
+
+/// A flat list of tasks (`TodoItem[]`, as in `todo_reminder` or `todo_write` inputs).
+pub fn todos_of(value: &Value) -> Option<Vec<Todo>> {
+    let items = value.as_array()?;
+    let tasks: Vec<Todo> = items.iter().filter_map(todo_of).take(MOST_TASKS).collect();
+    if !items.is_empty() && tasks.is_empty() {
+        return None;
+    }
+    Some(tasks)
 }
 
 /// The phases that a list says (`TodoPhase[]` of omp's wire): none when it is no list; an entry that has no list of tasks is no phase.
