@@ -17,10 +17,17 @@ fn a_file(name: &str) -> PathBuf {
     path
 }
 
+static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A chat window over the pane of an agent that is ready and has said `said` (the conversation is told from its beginning). The
 /// session is one of this process; when `up` is false it is let go of at once, so that it is down as a far computer's is when its link
 /// drops, and what is said to it goes nowhere.
-fn chat_window(cx: &mut TestAppContext, up: bool, said: Vec<Event>) -> (AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+fn chat_window(
+    cx: &mut TestAppContext,
+    up: bool,
+    said: Vec<Event>,
+) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let session = Session::connect(false).expect("a server inside the test");
     if !up {
         session.close();
@@ -50,7 +57,7 @@ fn chat_window(cx: &mut TestAppContext, up: bool, said: Vec<Event>) -> (AnyWindo
             cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx))
         })
         .expect("a window");
-        (handle, terminal, view)
+        (guard, handle, terminal, view)
     })
 }
 
@@ -68,7 +75,7 @@ fn notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
 
 #[gpui_kit::test]
 fn what_is_written_stays_in_the_field_with_its_files_while_the_link_to_the_session_server_is_down(cx: &mut TestAppContext) {
-    let (handle, terminal, view) = chat_window(cx, false, Vec::new());
+    let (_guard, handle, terminal, view) = chat_window(cx, false, Vec::new());
     let file = a_file("down.txt");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -91,7 +98,7 @@ fn what_is_written_stays_in_the_field_with_its_files_while_the_link_to_the_sessi
 
 #[gpui_kit::test]
 fn what_is_sent_leaves_the_field_with_its_files(cx: &mut TestAppContext) {
-    let (handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     let file = a_file("up.txt");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -109,7 +116,7 @@ fn what_is_sent_leaves_the_field_with_its_files(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_stop_a_pick_and_a_message_said_again_that_did_not_go_say_so_and_the_picks_are_kept(cx: &mut TestAppContext) {
-    let (handle, terminal, view) = chat_window(cx, false, vec![Event::Working { doing: Some("thinking".into()), secs: 0 }]);
+    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![Event::Working { doing: Some("thinking".into()), secs: 0 }]);
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             view.picks.insert(7, vec![0, 2]);
@@ -128,7 +135,7 @@ fn a_stop_a_pick_and_a_message_said_again_that_did_not_go_say_so_and_the_picks_a
 fn the_pencil_of_a_message_keeps_what_is_attached_to_the_draft_and_adds_the_files_of_the_message(cx: &mut TestAppContext) {
     let old = a_file("old.txt");
     let said = vec![Event::User { text: "an older question".into(), queued: false, files: vec![old.to_str().unwrap().into()] }];
-    let (handle, _terminal, view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     let draft = a_file("draft.txt");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -145,7 +152,7 @@ fn the_pencil_of_a_message_keeps_what_is_attached_to_the_draft_and_adds_the_file
 #[gpui_kit::test]
 fn what_the_pencil_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) {
     let said = vec![Event::User { text: "an older question".into(), queued: false, files: Vec::new() }];
-    let (handle, _terminal, view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.composer.update(cx, |input, cx| input.set_value("my draft", window, cx));
@@ -166,7 +173,7 @@ fn what_a_conversation_that_begins_again_leaves_behind_in_the_window_is_let_go_o
         Event::Said { text: "two".into(), fresh: true },
         Event::User { text: "three".into(), queued: false, files: Vec::new() },
     ];
-    let (handle, terminal, view) = chat_window(cx, true, said);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             for ix in 0..3 {
@@ -192,7 +199,7 @@ fn what_a_conversation_that_begins_again_leaves_behind_in_the_window_is_let_go_o
 
 #[gpui_kit::test]
 fn a_message_too_long_for_the_program_to_take_stays_in_the_field_and_the_chat_says_so(cx: &mut TestAppContext) {
-    let (handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     // More than half of what the program takes as one command, as words.
     let long = "word ".repeat(40_000);
     cx.update_window(handle, |_, window, cx| {
@@ -213,3 +220,179 @@ fn a_message_too_long_for_the_program_to_take_stays_in_the_field_and_the_chat_sa
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &mut TestAppContext) {
+    let items = vec![
+        chat::Setting {
+            id: "mode".into(),
+            name: "Mode".into(),
+            category: "mode".into(),
+            current: "auto".into(),
+            choices: vec![chat::Choose { value: "auto".into(), name: "Auto (balanced)".into(), note: String::new() }],
+        },
+        chat::Setting {
+            id: "model".into(),
+            name: "Model".into(),
+            category: "model".into(),
+            current: "opus".into(),
+            choices: vec![chat::Choose { value: "opus".into(), name: "Claude 4.5 Opus (extended)".into(), note: String::new() }],
+        },
+        chat::Setting {
+            id: "effort".into(),
+            name: "Effort".into(),
+            category: "thought_level".into(),
+            current: "high".into(),
+            choices: vec![chat::Choose { value: "high".into(), name: "High effort".into(), note: String::new() }],
+        },
+        chat::Setting {
+            id: "sandbox".into(),
+            name: "Sandbox".into(),
+            category: "other".into(),
+            current: "ws".into(),
+            choices: vec![chat::Choose { value: "ws".into(), name: "workspace-write".into(), note: String::new() }],
+        },
+        chat::Setting {
+            id: "approval".into(),
+            name: "Approval".into(),
+            category: "other".into(),
+            current: "ask".into(),
+            choices: vec![chat::Choose { value: "ask".into(), name: "on-request".into(), note: String::new() }],
+        },
+    ];
+    let said = vec![
+        Event::Settings { items },
+        Event::Usage { used: 42_000, size: 100_000, cost: None },
+        Event::User { text: "check the build and update the parser".into(), queued: false, files: Vec::new() },
+        Event::Thought { text: "First I should inspect `src/main.rs` and run tests.".into() },
+        Event::ToolBegan {
+            id: "t1".into(),
+            title: "Read src/main.rs".into(),
+            kind: "read".into(),
+            parent: None,
+            agent: None,
+            args: None,
+        },
+        Event::ToolEnded {
+            id: "t1".into(),
+            title: "Read src/main.rs".into(),
+            ok: true,
+            details: vec![Detail::File("src/main.rs".into()), Detail::Output("1\tfn main() {}\n".into())],
+            stopped: false,
+        },
+        Event::ToolBegan {
+            id: "t2".into(),
+            title: "Run cargo check --locked".into(),
+            kind: "execute".into(),
+            parent: None,
+            agent: None,
+            args: None,
+        },
+        Event::ToolEnded {
+            id: "t2".into(),
+            title: "Run cargo check --locked".into(),
+            ok: true,
+            details: vec![Detail::Output("Finished release\n".into())],
+            stopped: false,
+        },
+        Event::Plan {
+            steps: vec![
+                Step { what: "Read src/main.rs".into(), status: StepStatus::Done },
+                Step { what: "Verify parser output".into(), status: StepStatus::Doing },
+            ],
+        },
+        Event::Said { text: "Everything compiled cleanly.".into(), fresh: true },
+        Event::Working { doing: Some("verifying".into()), secs: 3 },
+        Event::User { text: "and then run the unit tests".into(), queued: true, files: Vec::new() },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        for width in [360.0f32, 520.0, 860.0] {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(width), px(760.0)));
+                view.update(cx, |view, cx| {
+                    view.set_theme(Theme::new(appearance), cx);
+                    // Open the run of work at index 1 so the timeline items inside it are laid out.
+                    view.folds.insert(1, true);
+                    cx.notify();
+                });
+                window.render_frame(cx);
+                crate::probe::forget();
+                window.render_frame(cx);
+                let boxes: std::collections::BTreeMap<String, (f32, f32, f32, f32)> = crate::probe::all()
+                    .lines()
+                    .filter_map(|line| {
+                        let (name, rest) = line.split_once(": ")?;
+                        let mut nums = rest.split_whitespace().filter_map(|n| n.parse::<f32>().ok());
+                        Some((name.to_string(), (nums.next()?, nums.next()?, nums.next()?, nums.next()?)))
+                    })
+                    .collect();
+                let chat_box = boxes.get("chat").expect("chat pane bounds");
+                let field_box = boxes.get("chat-field").expect("chat-field bounds");
+                let strip_box = boxes.get("plan-strip").expect("docked plan-strip bounds");
+                let (field_left, _, field_w, _) = *field_box;
+                let field_right = field_left + field_w;
+                assert!(field_w <= COLUMN + 1.0, "composer width {field_w} exceeds COLUMN at {width}px");
+                if width >= 860.0 {
+                    assert!((field_w - COLUMN).abs() <= 2.0, "composer width {field_w} should equal COLUMN at {width}px");
+                }
+                // `plan-strip` docks directly onto `chat-field` with matching horizontal edges.
+                assert!(
+                    (strip_box.0 - field_left).abs() <= 1.0,
+                    "plan-strip left {} aligns with chat-field {field_left} at {width}px",
+                    strip_box.0
+                );
+                assert!(
+                    (strip_box.2 - field_w).abs() <= 1.0,
+                    "plan-strip width {} matches chat-field {field_w} at {width}px",
+                    strip_box.2
+                );
+                // Composer controls stay horizontally inside `chat-field` and do not overlap each other.
+                let composer_names: Vec<_> = boxes
+                    .keys()
+                    .filter(|name| {
+                        name.as_str() == "chat-attach"
+                            || name.as_str() == "chat-send"
+                            || name.as_str() == "chat-stop"
+                            || name.as_str() == "chat-usage"
+                            || name.starts_with("chat-setting-")
+                    })
+                    .cloned()
+                    .collect();
+                assert!(composer_names.len() >= 7, "expected attach, stop/send, usage, and 5 settings: {composer_names:?}");
+                for (i, name) in composer_names.iter().enumerate() {
+                    let b = boxes[name];
+                    let (left, right) = (b.0, b.0 + b.2);
+                    assert!(
+                        left >= field_left - 1.0 && right <= field_right + 1.0,
+                        "{name} [{left}..{right}] sticks out of chat-field [{field_left}..{field_right}] at {width}px"
+                    );
+                    for other in &composer_names[i + 1..] {
+                        let o = boxes[other];
+                        let dx = (b.0 + b.2).min(o.0 + o.2) - b.0.max(o.0);
+                        let dy = (b.1 + b.3).min(o.1 + o.3) - b.1.max(o.1);
+                        assert!(dx <= 1.0 || dy <= 1.0, "{name} and {other} overlap by {dx}x{dy} at {width}px");
+                    }
+                }
+                // Timeline items inside the open run preserve the 16pt indent from the fold row and stay inside `chat`.
+                let fold_box = boxes.get("chat-fold-1").expect("chat-fold-1 bounds");
+                let thought_box = boxes.get("chat-thought-1").expect("chat-thought-1 bounds");
+                let tool_box = boxes.get("chat-tool-2").expect("chat-tool-2 bounds");
+                assert!(
+                    (thought_box.0 - fold_box.0 - 16.0).abs() <= 1.0,
+                    "thought inside run is indented by 16pt from fold row"
+                );
+                assert!(
+                    (tool_box.0 - fold_box.0 - 16.0).abs() <= 1.0,
+                    "tool inside run is indented by 16pt from fold row"
+                );
+                assert!(
+                    tool_box.0 + tool_box.2 <= chat_box.0 + chat_box.2 + 1.0,
+                    "tool row stays inside chat pane at {width}px"
+                );
+            })
+            .unwrap();
+        }
+    }
+}
+
