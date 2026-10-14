@@ -4,10 +4,13 @@
 
 use crate::chat::Item;
 use crate::checkpoint::{self, Checkpoint, Report, Why};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// How many paths a list names before it says how many more there are.
 pub const MOST_PATHS: usize = 8;
+
+/// What is said of a turn whose checkpoints are not there any more.
+const GONE: &str = "The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.";
 
 /// A turn that was kept: where its files are, and by what name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,7 +70,7 @@ pub fn read(turn: &Turn) -> Result<Reading, String> {
     let turns = checkpoint::turns(&turn.root, &turn.scope).map_err(|error| error.to_string())?;
     let found = turns.into_iter().find(|one| one.n == turn.n);
     let (Some(start), Some(end)) = (found.as_ref().and_then(|one| one.start.clone()), found.and_then(|one| one.end)) else {
-        return Err("The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.".to_string());
+        return Err(GONE.to_string());
     };
     let plan = checkpoint::undo_plan(&turn.root, &start, &end, &[]).map_err(|error| error.to_string())?;
     Ok(Reading::of(start, end, &plan))
@@ -118,6 +121,82 @@ pub fn read_many(turns: &[Turn]) -> Vec<(Turn, Reading)> {
         out.push((turn.clone(), reading));
     }
     out
+}
+
+// ---- what taking the conversation back to a message would do to the files --------------------------------------------
+
+/// Where, among the items, the files begin to be put back when the conversation is taken back to `keep` (the items from `keep` on are cut):
+/// at `keep`; or, when nothing is cut off its end (the last turn is taken back at its own end), at the message that began that turn.
+pub fn undo_from(items: &[Item], keep: usize) -> usize {
+    if keep < items.len() {
+        return keep;
+    }
+    items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).unwrap_or(0)
+}
+
+/// The turns that were kept and changed files, from where taking the conversation back to `keep` begins (see `undo_from`), oldest
+/// first: the ones whose files are put back. Both the revert and what is shown before it ask this, so that they speak of the same turns.
+pub fn turns_to_undo(items: &[Item], keep: usize) -> Vec<Turn> {
+    items
+        .iter()
+        .skip(undo_from(items, keep))
+        .filter_map(|item| match item {
+            Item::Checkpoint { turn, scope, root, files } if *files > 0 => Some(Turn { root: PathBuf::from(root), scope: scope.clone(), n: *turn }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The checkpoint at the start of a turn: how the files were before it began, which is what taking it back puts them to.
+fn start_of(turn: &Turn) -> Result<Checkpoint, String> {
+    let turns = checkpoint::turns(&turn.root, &turn.scope).map_err(|error| error.to_string())?;
+    turns.into_iter().find(|one| one.n == turn.n).and_then(|one| one.start).ok_or_else(|| GONE.to_string())
+}
+
+/// An object name as git writes one, so that it cannot be taken for an option.
+fn is_object_name(text: &str) -> bool {
+    (4..=64).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// What putting the files of the project `repo` back to the checkpoint `oid` (the commit or tree that keeps it) would change: each file that
+/// is not as the checkpoint has it, by its path, with how many lines the change would put in and how many it would take out. A file git
+/// takes for binary is a change of no lines. The files are compared as they are now, the ones git does not know of included (what the agent
+/// made is taken away). This asks git, and is not for the thread of a window.
+pub fn preview_revert(repo: &Path, oid: &str) -> Result<Vec<(String, usize, usize)>, String> {
+    if !is_object_name(oid) {
+        return Err(format!("`{oid}` is not the name of a checkpoint"));
+    }
+    let now = checkpoint::tree_now(repo).map_err(|error| error.to_string())?;
+    // From what the files are to what they would be: the lines that are "added" are those that the revert puts in.
+    let said = crate::disk::ask_git(repo, &["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", now.as_str(), oid, "--"])?;
+    let mut files: Vec<(String, usize, usize)> =
+        crate::diff::parse_numstat(&said).into_iter().map(|(path, count)| (path, count.added, count.removed)).collect();
+    files.sort();
+    Ok(files)
+}
+
+/// What taking back `turns` (oldest first, as `turns_to_undo` has them) would change: the files go back to how they were at the start of
+/// the oldest turn, which is all the turns after it undone as well. Where the turns are of more than one project, each is told in its own.
+pub fn preview_turns(turns: &[Turn]) -> Result<Vec<(String, usize, usize)>, String> {
+    let mut seen: Vec<&Path> = Vec::new();
+    let mut changed = Vec::new();
+    for turn in turns {
+        if seen.contains(&turn.root.as_path()) {
+            continue;
+        }
+        seen.push(&turn.root);
+        changed.extend(preview_revert(&turn.root, &start_of(turn)?.commit)?);
+    }
+    Ok(changed)
+}
+
+/// What is asked before a revert, from what the preview says: "Revert 3 files (+12 -5)", or that there is nothing to put back.
+pub fn preview_words(changed: &[(String, usize, usize)]) -> String {
+    if changed.is_empty() {
+        return "Files already match this checkpoint".to_string();
+    }
+    let (added, removed) = changed.iter().fold((0, 0), |(added, removed), (_, put, taken)| (added + put, removed + taken));
+    format!("Revert {} {} (+{added} -{removed})", changed.len(), files(changed.len()))
 }
 
 /// Takes the turn back; the files that are `overwrite` are put back even though they were changed since. This asks git and writes the
@@ -290,6 +369,81 @@ mod tests {
         assert_eq!(row_words(3), "Checkpoint kept \u{b7} 3 files changed");
         assert_eq!(row_words(1), "Checkpoint kept \u{b7} 1 file changed");
         assert_eq!(row_words(0), "Checkpoint kept \u{b7} no files changed");
+    }
+
+    #[test]
+    fn taking_the_conversation_back_puts_back_the_turns_from_there_on_and_the_last_turn_at_its_own_end() {
+        let said = |text: &str| Item::Said(text.into());
+        let user = |text: &str| Item::User { text: text.into(), queued: false, files: vec![] };
+        // 0 user, 1 said, 2 footer, 3 kept turn 1, 4 user, 5 said, 6 footer, 7 kept turn 2 (no files), 8 user, 9 footer, 10 kept turn 3
+        let items = vec![user("a"), said("x"), footer(), kept(1, 2), user("b"), said("y"), footer(), kept(2, 0), user("c"), footer(), kept(3, 4)];
+        let numbers = |keep: usize| turns_to_undo(&items, keep).iter().map(|turn| turn.n).collect::<Vec<u32>>();
+        assert_eq!(numbers(0), [1, 3], "the whole conversation: the turn that changed nothing has nothing to put back");
+        assert_eq!(numbers(4), [3], "from the second message on");
+        assert_eq!(numbers(8), [3]);
+        // Nothing is cut off the end: the turn that the last message began is the one taken back.
+        assert_eq!(undo_from(&items, items.len()), 8);
+        assert_eq!(numbers(items.len()), [3]);
+        assert_eq!(undo_from(&[said("only the agent")], 1), 0, "without a message of the user it is all of it");
+        assert!(turns_to_undo(&[], 0).is_empty());
+    }
+
+    #[test]
+    fn what_is_asked_before_a_revert_says_how_many_files_and_lines_or_that_there_is_nothing_to_put_back() {
+        assert_eq!(preview_words(&[]), "Files already match this checkpoint");
+        let two = [("a.rs".to_string(), 3, 1), ("b.rs".to_string(), 9, 4)];
+        assert_eq!(preview_words(&two), "Revert 2 files (+12 -5)");
+        assert_eq!(preview_words(&two[..1]), "Revert 1 file (+3 -1)");
+        assert_eq!(preview_words(&[("logo.png".to_string(), 0, 0)]), "Revert 1 file (+0 -0)", "a binary file is a change of no lines");
+    }
+
+    #[test]
+    fn a_name_that_is_no_checkpoint_is_refused_before_git_is_asked() {
+        let nowhere = std::env::temp_dir();
+        for bad in ["", "abc", "--output=x", "HEAD", "zzzz1234", "abcd 1234"] {
+            let said = preview_revert(&nowhere, bad).expect_err(bad);
+            assert!(said.contains("is not the name of a checkpoint"), "{bad}: {said}");
+        }
+    }
+
+    #[test]
+    fn a_preview_lists_the_files_that_putting_back_a_checkpoint_changes_with_the_lines_it_puts_in_and_takes_out() {
+        let dir = std::env::temp_dir().join(format!("cursio-preview-revert-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success());
+        std::fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+        std::fs::write(dir.join("same.txt"), "same\n").unwrap();
+        std::fs::write(dir.join("gone.txt"), "old\n").unwrap();
+        let scope = "chat-preview";
+
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        // The turn: one line of a.txt becomes two, a file is made and a file is taken away.
+        std::fs::write(dir.join("a.txt"), "one\nTWO\nTWO-B\nthree\n").unwrap();
+        std::fs::write(dir.join("new.txt"), "x\ny\n").unwrap();
+        std::fs::remove_file(dir.join("gone.txt")).unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+
+        let turn = Turn { root: dir.clone(), scope: scope.into(), n: 1 };
+        let start = start_of(&turn).expect("the turn has its start");
+        // From what the files are to the checkpoint: a.txt gets one line and loses two, the file that was taken away comes back (one line),
+        // what the agent made goes (two lines), and what the turn did not touch is not in the list.
+        let changed = preview_revert(&dir, &start.commit).unwrap();
+        assert_eq!(changed, [("a.txt".to_string(), 1, 2), ("gone.txt".to_string(), 1, 0), ("new.txt".to_string(), 0, 2)]);
+        assert_eq!(preview_words(&changed), "Revert 3 files (+2 -4)");
+        // The same through the turn, which is how the window asks.
+        assert_eq!(preview_turns(std::slice::from_ref(&turn)).unwrap(), changed);
+
+        // Once the files are as the checkpoint has them there is nothing to put back.
+        let end = checkpoint::turns(&dir, scope).unwrap().remove(0).end.expect("the turn has its end");
+        undo(&dir, &start, &end, &[]).unwrap();
+        assert!(preview_revert(&dir, &start.commit).unwrap().is_empty());
+        assert_eq!(preview_words(&preview_turns(&[turn]).unwrap()), "Files already match this checkpoint");
+
+        // A turn that is not there says so, in the words of `read`.
+        let missing = Turn { root: dir.clone(), scope: scope.into(), n: 9 };
+        assert_eq!(preview_turns(&[missing]), Err(GONE.to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
