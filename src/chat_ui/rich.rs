@@ -778,7 +778,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     }
     if let Some(args) = tool.args.as_deref().filter(|args| !args.is_empty()) {
         for part in args.split(" \u{b7} ").filter(|part| !part.is_empty() && *part != "aborted") {
-            chips.push(chip(part, dim, Some(&look.mono)));
+            chips.push(chip(part, dim, Some(look.mono)));
         }
     }
     let object = div()

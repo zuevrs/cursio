@@ -3800,22 +3800,24 @@ fn omps_task_tool_and_subagent_progress_link_spawned_subagents_into_the_parent_t
     for event in talk.heard() {
         log.apply(event);
     }
-    let tree = crate::chat_tools::Tree::of(&log.items);
-    let steps = tree.steps(0);
-    assert_eq!(steps.len(), 2, "{:?}", log.items);
+    #[cfg(feature = "gui")]
+    {
+        let tree = crate::chat_tools::Tree::of(&log.items);
+        assert_eq!(tree.steps(0), &[1, 2], "{:?}", log.items);
+    }
     let chat::Item::Tool(parent) = &log.items[0] else { panic!("{:?}", log.items) };
     assert_eq!(parent.kind, "subagent");
     assert_eq!(parent.agent.as_deref(), Some("explore"));
     assert_eq!(parent.title, "Find the loader (+1 more)");
 
-    let chat::Item::Tool(first) = &log.items[steps[0]] else { panic!("{:?}", log.items) };
+    let chat::Item::Tool(first) = &log.items[1] else { panic!("{:?}", log.items) };
     assert_eq!(first.id, "task-1:FindLoader");
     assert_eq!(first.parent.as_deref(), Some("task-1"));
     assert_eq!(first.agent.as_deref(), Some("explore"));
     assert_eq!(first.state, chat::ToolState::Done);
     assert_eq!(first.args.as_deref(), Some("4 tools \u{b7} 2.5s"));
 
-    let chat::Item::Tool(second) = &log.items[steps[1]] else { panic!("{:?}", log.items) };
+    let chat::Item::Tool(second) = &log.items[2] else { panic!("{:?}", log.items) };
     assert_eq!(second.id, "task-1:FindWriter");
     assert_eq!(second.parent.as_deref(), Some("task-1"));
     assert_eq!(second.agent.as_deref(), Some("code-review"));
@@ -4147,3 +4149,86 @@ fn a_line_the_window_wants_kept_is_kept_with_the_conversation_and_told_again_to_
     talk.says(chat::Input::Note { text: "   ".into() });
     assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Note { .. })));
 }
+
+#[test]
+fn omp_usage_reports_and_task_done_updates_populate_session_tokens_and_cost() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.update(json!({
+        "sessionUpdate": "usage_update",
+        "inputTokens": 14_000,
+        "outputTokens": 2_000,
+        "cacheReadTokens": 4_000,
+        "contextWindow": 200_000,
+        "cost": {"total": 0.085, "input": 0.06, "output": 0.025}
+    }));
+    assert_eq!(
+        talk.heard(),
+        [chat::Event::Usage {
+            used: 20_000,
+            size: 200_000,
+            cost: Some(chat::Cost { amount: 0.085, currency: "USD".into() }),
+        }]
+    );
+
+    talk.update(json!({
+        "sessionUpdate": "task_done",
+        "usage": {
+            "total_tokens": 35_000,
+            "context_window": 200_000,
+            "cost_usd": 0.14
+        }
+    }));
+    assert_eq!(
+        talk.heard(),
+        [chat::Event::Usage {
+            used: 35_000,
+            size: 200_000,
+            cost: Some(chat::Cost { amount: 0.14, currency: "USD".into() }),
+        }]
+    );
+}
+
+#[test]
+fn omp_unstable_fork_session_is_invoked_when_advertised_and_falls_back_to_handoff_replay_on_failure() {
+    let omp_caps = json!({
+        "loadSession": true,
+        "sessionCapabilities": {"unstable_forkSession": {}, "list": {}, "resume": {}}
+    });
+    let mut talk = Talk::new(Options { fork: Some("omp-sess-1".into()), ..chatty() });
+    up_with(&mut talk, omp_caps.clone());
+    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession"]);
+    assert_eq!(
+        (&talk.sent[1]["params"]["sessionId"], &talk.sent[1]["params"]["cwd"]),
+        (&json!("omp-sess-1"), &json!("/work/project"))
+    );
+    let fork_id = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": fork_id, "result": {"sessionId": "omp-sess-2"}}));
+    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession", "session/load"]);
+    let load_id = talk.sent[2]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": load_id, "result": {}}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Forkable { can: true })));
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session: Some(id), .. } if id == "omp-sess-2")));
+
+    // When `unstable_forkSession` fails, Engine falls back to `session/new` and replays the handoff prompt.
+    let mut fallback = Talk::new(Options {
+        fork: Some("omp-sess-1".into()),
+        prompt: Some("Handoff brief from omp-sess-1".into()),
+        ..chatty()
+    });
+    up_with(&mut fallback, omp_caps);
+    assert_eq!(fallback.sent_methods(), ["initialize", "unstable_forkSession"]);
+    let fork_id = fallback.sent[1]["id"].clone();
+    fallback.hears(json!({"jsonrpc": "2.0", "id": fork_id, "error": {"code": -32601, "message": "Method not found"}}));
+    assert_eq!(fallback.sent_methods(), ["initialize", "unstable_forkSession", "session/new"]);
+    let new_id = fallback.sent[2]["id"].clone();
+    fallback.hears(json!({"jsonrpc": "2.0", "id": new_id, "result": {"sessionId": "omp-sess-new"}}));
+    assert_eq!(
+        fallback.sent_methods(),
+        ["initialize", "unstable_forkSession", "session/new", "session/prompt"]
+    );
+    assert_eq!(fallback.sent[3]["params"]["sessionId"], "omp-sess-new");
+}
+

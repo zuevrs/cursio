@@ -118,12 +118,15 @@ impl Engine {
                 self.learn_commands(update, out);
                 return;
             }
-            Some("usage_update") => {
+            Some("usage_update" | "task_done") => {
                 self.learn_usage(update, out);
                 return;
             }
             Some("session_info_update") => {
                 self.learn_title(update, out);
+                if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {
+                    self.learn_usage(update, out);
+                }
                 return;
             }
             // omp's `todo` tool says its list whole with its result, where the `plan` update has only the tasks, and its `task` tool says
@@ -133,6 +136,9 @@ impl Engine {
             Some("todo_auto_clear") => self.tell_todos(Vec::new(), out),
             Some("plan") if update.get("entries").and_then(Value::as_array).is_some_and(Vec::is_empty) => self.tell_todos(Vec::new(), out),
             _ => {}
+        }
+        if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {
+            self.learn_usage(update, out);
         }
         for draw in self.transcript.update(update) {
             self.show(draw, out);

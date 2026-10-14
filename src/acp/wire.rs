@@ -253,19 +253,77 @@ pub(super) fn commands_of(update: &Value) -> Vec<chat::Command> {
     items
 }
 
-/// What a `usage_update` says: how many tokens the context holds and can hold, and what the session cost so far. An update
-/// that does not say both counts is not taken, and a cost that has no amount or no currency is left out of it.
+/// What a `usage_update` or `omp` usage report says: how many tokens the context holds and can hold, and what the session
+/// cost so far. A standard `usage_update` requires both `used` and `size`, while an `omp` / TSP `UsageReport` (`totalTokens`,
+/// `inputTokens`, `cost.total`, `costUsd`, `task_done`) also populates the session's token/cost counter.
 pub(super) fn usage_of(update: &Value) -> Option<chat::Event> {
     let count = |key: &str| {
         let said = update.get(key)?;
         said.as_u64().or_else(|| said.as_f64().filter(|count| count.is_finite() && *count >= 0.0).map(|count| count as u64))
     };
-    let cost = update.get("cost").and_then(|cost| {
-        let amount = cost.get("amount")?.as_f64().filter(|amount| amount.is_finite())?;
-        let currency = text(cost, "currency")?.trim();
-        (!currency.is_empty()).then(|| chat::Cost { amount, currency: currency.chars().take(8).collect() })
-    });
-    Some(chat::Event::Usage { used: count("used")?, size: count("size")?, cost })
+    let cost_of = |container: &Value| -> Option<chat::Cost> {
+        if let Some(cost) = container.get("cost") {
+            if let Some(amount_val) = cost.get("amount") {
+                let amount = amount_val.as_f64().filter(|amount| amount.is_finite())?;
+                let currency = text(cost, "currency")?.trim();
+                return (!currency.is_empty()).then(|| chat::Cost { amount, currency: currency.chars().take(8).collect() });
+            }
+            if let Some(total) = cost.get("total").and_then(Value::as_f64).filter(|total| total.is_finite()) {
+                let currency = text(cost, "currency").map(str::trim).filter(|c| !c.is_empty()).unwrap_or("USD");
+                return Some(chat::Cost { amount: total, currency: currency.chars().take(8).collect() });
+            }
+            if let Some(amount) = cost.as_f64().filter(|amount| amount.is_finite()) {
+                return Some(chat::Cost { amount, currency: "USD".to_string() });
+            }
+        }
+        for key in ["cost_usd", "costUsd", "totalCost"] {
+            if let Some(amount) = container.get(key).and_then(Value::as_f64).filter(|amount| amount.is_finite()) {
+                return Some(chat::Cost { amount, currency: "USD".to_string() });
+            }
+        }
+        None
+    };
+    let size = count("size").or_else(|| count("contextWindow")).or_else(|| count("context_window"));
+    if let (Some(used), Some(size)) = (count("used"), size) {
+        return Some(chat::Event::Usage { used, size, cost: cost_of(update) });
+    }
+    if let Ok(ev) = serde_json::from_value::<crate::tsp::Event>(update.clone())
+        && let Some(usage @ chat::Event::Usage { .. }) = ev.to_chat_event()
+    {
+        return Some(usage);
+    }
+    let mut report = crate::tsp::UsageReport::of_value(update)?;
+    if let Some(used) = count("used") {
+        report.total_tokens = used;
+    }
+    if let Some(size) = size {
+        report.context_window = size;
+    }
+    if report.cost_usd.is_none()
+        && let Some(cost) = cost_of(update)
+    {
+        report.cost_usd = Some(cost.amount);
+    }
+    report.to_chat_usage()
+}
+
+/// Which JSON-RPC method the agent advertises for forking a session: `"unstable_forkSession"` when `omp`'s
+/// `unstable_forkSession` (or `forkSession`) capability is present, or `"session/fork"` when `sessionCapabilities.fork` is present.
+pub(super) fn fork_method_of(capabilities: &Value) -> Option<&'static str> {
+    let enabled = |v: &Value| !v.is_null() && v.as_bool() != Some(false);
+    let sessions = capabilities.get("sessionCapabilities");
+    for place in [sessions, Some(capabilities)].into_iter().flatten() {
+        if place.get("unstable_forkSession").is_some_and(enabled) || place.get("forkSession").is_some_and(enabled) {
+            return Some("unstable_forkSession");
+        }
+    }
+    if let Some(fork) = sessions.and_then(|s| s.get("fork")).or_else(|| capabilities.get("fork")).filter(|v| enabled(v)) {
+        if fork.get("unstable_forkSession").is_some_and(enabled) || text(fork, "method") == Some("unstable_forkSession") {
+            return Some("unstable_forkSession");
+        }
+        return Some("session/fork");
+    }
+    None
 }
 
 pub(super) fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
