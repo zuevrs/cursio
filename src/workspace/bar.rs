@@ -1022,16 +1022,21 @@ impl Workspace {
         )
     }
 
+    /// Height of the top bar (`38pt` when compact or in vertical sidebar mode, `116pt` when the horizontal thumbnail strip is expanded).
+    pub(super) fn bar_height(&self) -> f32 {
+        bar::strip_bar_height(!self.vertical() && self.strip_expanded)
+    }
+
     /// Whether the Rex-style horizontal thumbnail gallery strip is currently expanded.
     pub fn strip_expanded(&self) -> bool {
-        strip_expanded_for(std::ptr::from_ref(self) as usize)
+        self.strip_expanded
     }
 
     /// Toggles the Rex-style horizontal thumbnail gallery strip and returns the new state.
     pub fn toggle_strip_expanded(&mut self, cx: &mut Context<Self>) -> bool {
-        let next = toggle_strip_expanded_for(std::ptr::from_ref(self) as usize);
+        self.strip_expanded = !self.strip_expanded;
         cx.notify();
-        next
+        self.strip_expanded
     }
 
     /// Computes live 16:10 thumbnail cards for the horizontal tab strip ONLY while `strip_expanded` is true.
@@ -1175,37 +1180,16 @@ pub const STRIP_PREVIEW_WIDTH: f32 = 160.0;
 /// Height of the 16:10 miniature preview inside a `168x96pt` strip card (`160x66pt` fits above the 20pt label row).
 pub const STRIP_PREVIEW_HEIGHT: f32 = 66.0;
 
+/// Maximum number of live thumbnail cards computed in the expanded horizontal tab strip per frame.
+pub const MAX_STRIP_THUMB_CARDS: usize = 16;
+
 /// Returns the height of the horizontal top bar (`38pt` when compact, `116pt` when expanded).
 pub fn strip_bar_height(expanded: bool) -> f32 {
     if expanded { STRIP_EXPANDED_HEIGHT } else { BAR_HEIGHT }
 }
 
-/// Whether the horizontal thumbnail strip for workspace key `key` is expanded.
-pub fn strip_expanded_for(key: usize) -> bool {
-    STRIP_EXPANDED.with(|set| set.borrow().contains(&key))
-}
-
-/// Sets whether the horizontal thumbnail strip for workspace key `key` is expanded.
-pub fn set_strip_expanded_for(key: usize, expanded: bool) {
-    STRIP_EXPANDED.with(|set| {
-        let mut set = set.borrow_mut();
-        if expanded {
-            set.insert(key);
-        } else {
-            set.remove(&key);
-        }
-    });
-}
-
-/// Toggles the horizontal thumbnail strip for workspace key `key` and returns the new state.
-pub fn toggle_strip_expanded_for(key: usize) -> bool {
-    let next = !strip_expanded_for(key);
-    set_strip_expanded_for(key, next);
-    next
-}
-
-/// Builds `168x96pt` live thumbnail cards for the horizontal tab strip ONLY while `expanded` is true.
-/// When `expanded` is false, `build_one` is never invoked (`AGENTS.md`: when closed, nothing runs).
+/// Builds up to `MAX_STRIP_THUMB_CARDS` (`168x96pt`) live thumbnail cards around `active` for the horizontal tab strip
+/// ONLY while `expanded` is true. When `expanded` is false, `build_one` is never invoked (`AGENTS.md`: when closed, nothing runs).
 pub(super) fn build_strip_thumbnail_cards<F>(
     expanded: bool,
     count: usize,
@@ -1215,10 +1199,14 @@ pub(super) fn build_strip_thumbnail_cards<F>(
 where
     F: FnMut(usize) -> (String, Option<String>, rail::Look, Vec<overview::Art>),
 {
-    if !expanded {
+    if !expanded || count == 0 {
         return Vec::new();
     }
-    (0..count)
+    let window = count.min(MAX_STRIP_THUMB_CARDS);
+    let half = window / 2;
+    let start = active.saturating_sub(half).min(count - window);
+    let end = start + window;
+    (start..end)
         .map(|ix| {
             let (title, branch, look, arts) = build_one(ix);
             StripThumbCard {
@@ -1247,11 +1235,6 @@ pub(super) struct StripThumbCard {
     pub arts: Vec<overview::Art>,
 }
 
-thread_local! {
-    static STRIP_EXPANDED: std::cell::RefCell<std::collections::HashSet<usize>> =
-        std::cell::RefCell::new(std::collections::HashSet::new());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1264,13 +1247,10 @@ mod tests {
     }
 
     #[test]
-    fn strip_thumbnails_toggle_computes_live_thumbnails_only_when_expanded() {
-        let key = 0xCAFE_u64 as usize;
-        set_strip_expanded_for(key, false);
-        assert!(!strip_expanded_for(key));
-
+    fn strip_thumbnails_toggle_computes_live_thumbnails_only_when_expanded_and_bounds_window() {
+        let mut expanded = false;
         let mut computed = 0usize;
-        let collapsed_cards = build_strip_thumbnail_cards(strip_expanded_for(key), 3, 1, |ix| {
+        let collapsed_cards = build_strip_thumbnail_cards(expanded, 3, 1, |ix| {
             computed += 1;
             (format!("tab-{ix}"), Some("main".to_string()), rail::Look::Idle, Vec::new())
         });
@@ -1278,11 +1258,10 @@ mod tests {
         assert_eq!(computed, 0, "when strip is collapsed, zero thumbnails may be computed");
 
         // Toggle strip-thumbnails-toggle state to expanded.
-        assert!(toggle_strip_expanded_for(key));
-        assert!(strip_expanded_for(key));
-        assert_eq!(strip_bar_height(strip_expanded_for(key)), 116.0);
+        expanded = true;
+        assert_eq!(strip_bar_height(expanded), 116.0);
 
-        let expanded_cards = build_strip_thumbnail_cards(strip_expanded_for(key), 3, 1, |ix| {
+        let expanded_cards = build_strip_thumbnail_cards(expanded, 3, 1, |ix| {
             computed += 1;
             let look = if ix == 1 { rail::Look::Working } else { rail::Look::Idle };
             (
@@ -1300,11 +1279,20 @@ mod tests {
         assert_eq!(expanded_cards[1].branch.as_deref(), Some("par/r8b_rex_tabs_rail"));
         assert_eq!((expanded_cards[1].width, expanded_cards[1].height), (168.0, 96.0));
 
-        // Collapsing again stops thumbnail computation immediately.
-        assert!(!toggle_strip_expanded_for(key));
-        assert!(!strip_expanded_for(key));
+        // With 40 tabs, at most MAX_STRIP_THUMB_CARDS around active are computed.
         computed = 0;
-        let after_collapse = build_strip_thumbnail_cards(strip_expanded_for(key), 3, 1, |_| {
+        let bounded = build_strip_thumbnail_cards(expanded, 40, 20, |ix| {
+            computed += 1;
+            (format!("tab-{ix}"), None, rail::Look::Idle, Vec::new())
+        });
+        assert_eq!(computed, MAX_STRIP_THUMB_CARDS);
+        assert_eq!(bounded.len(), MAX_STRIP_THUMB_CARDS);
+        assert!(bounded.iter().any(|card| card.index == 20 && card.active));
+
+        // Collapsing again stops thumbnail computation immediately.
+        expanded = false;
+        computed = 0;
+        let after_collapse = build_strip_thumbnail_cards(expanded, 3, 1, |_| {
             computed += 1;
             (String::new(), None, rail::Look::Idle, Vec::new())
         });

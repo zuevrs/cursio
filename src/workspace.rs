@@ -714,6 +714,8 @@ pub struct Workspace {
     strip_seen: (f32, usize, bool),
     /// The strip was changed and has not been put on a whole tab yet.
     strip_settling: bool,
+    /// Whether the Rex-style horizontal thumbnail gallery strip is expanded.
+    pub(super) strip_expanded: bool,
     /// The tab that was opened last: it arrives (fades in) rather than appears.
     arrived: Option<u64>,
     /// The tabs that were closed lately, the latest first (see `tabs::remember`): "Reopen Closed Tab" brings one back.
@@ -1154,11 +1156,12 @@ impl Render for Workspace {
             if sessions_width > 0.0 { sessions_width + GAP } else { 0.0 },
             if files_width > 0.0 { files_width + GAP } else { 0.0 },
         );
+        let bar_h = self.bar_height();
         let area = Rect::new(
             left + INSET + beside_left,
-            BAR_HEIGHT,
+            bar_h,
             (f32::from(viewport.width) - left - 2.0 * INSET - beside_left - beside_right).max(0.0),
-            (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
+            (f32::from(viewport.height) - bar_h - INSET).max(0.0),
         );
         if self.sync_focus(window, cx) {
             self.touch(cx);
@@ -1253,19 +1256,19 @@ impl Render for Workspace {
             )
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'.
             .when(self.theme.glass, |root| {
-                root.child(div().absolute().top_0().left(px(left)).right_0().h(px(BAR_HEIGHT)).bg(self.theme.bar))
+                root.child(div().absolute().top_0().left(px(left)).right_0().h(px(bar_h)).bg(self.theme.bar))
             });
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(left, cx);
         let mut layer: Vec<gpui_kit::AnyElement> = vec![self.render_bar(left, window, cx).into_any_element()];
-        let tall = (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0);
+        let tall = (f32::from(viewport.height) - bar_h - INSET).max(0.0);
         if sessions_width > 0.0 {
-            let rect = Rect::new(left + INSET, BAR_HEIGHT, sessions_width, tall);
+            let rect = Rect::new(left + INSET, bar_h, sessions_width, tall);
             layer.push(self.render_sessions(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Left, rect, cx).into_any_element());
         }
         if files_width > 0.0 {
-            let rect = Rect::new(f32::from(viewport.width) - INSET - files_width, BAR_HEIGHT, files_width, tall);
+            let rect = Rect::new(f32::from(viewport.width) - INSET - files_width, bar_h, files_width, tall);
             layer.push(self.render_files(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element());
         }

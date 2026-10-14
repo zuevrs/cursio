@@ -417,6 +417,7 @@ impl Workspace {
 
     /// Looked at before each frame: whether it is to go on, and how the cards lie in the room there is.
     pub(super) fn overview_settle(&mut self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
+        let bar_h = self.bar_height();
         let Some(overview) = self.overview.as_mut() else {
             return;
         };
@@ -440,7 +441,7 @@ impl Workspace {
             return;
         }
         let (cols, card_w) = columns_for((viewport.0 - 2.0 * PANEL_PAD).max(1.0));
-        let room = (viewport.1 - BAR_HEIGHT).max(0.0);
+        let room = (viewport.1 - bar_h).max(0.0);
         let moved = (overview.cols, overview.card_w, overview.room) != (cols, card_w, room);
         (overview.cols, overview.card_w, overview.room) = (cols, card_w, room);
         if is_moving(widgets::moves(), overview.opened.elapsed(), None) {
@@ -593,7 +594,8 @@ impl Workspace {
         let row_h = card_h + CARD_GAP;
         let count = self.tabs.len() + 1;
         let rows = count.div_ceil(cols);
-        let room = (viewport.1 - BAR_HEIGHT).max(0.0);
+        let bar_h = self.bar_height();
+        let room = (viewport.1 - bar_h).max(0.0);
         // The rows start under the panel's padding.
         let top = -f32::from(overview.scroll.offset().y) - PANEL_PAD;
         let (first, last) = visible_rows(top, room, row_h, rows);
@@ -737,7 +739,7 @@ impl Workspace {
         div()
             .id("overview")
             .absolute()
-            .top(px(BAR_HEIGHT))
+            .top(px(bar_h))
             .left_0()
             .w(px(viewport.0))
             .h(px(room))
