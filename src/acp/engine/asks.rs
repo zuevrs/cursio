@@ -91,7 +91,7 @@ impl Engine {
             out.push(Out::Agent(reply(&id, elicit::declined())));
             return;
         };
-        if !self.opts.interactive && !(self.opts.chat && self.opts.omp_rpc) {
+        if !(self.opts.interactive || self.opts.chat && self.opts.omp_rpc) {
             out.push(Out::Agent(reply(&id, elicit::declined())));
             let what = first_line(&elicit::title_of(&form)).unwrap_or_default();
             let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&what, self.room()))));
