@@ -927,3 +927,430 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .when(open, |this| this.child(list).child(to_plan));
     named(card, || "plan-strip".to_string()).into_any_element()
 }
+
+/// Collapsible Phases & Todos drawer above the composer (`chat-todos-drawer`) for `ChatLog.todos`.
+pub(super) fn todos_drawer(
+    phases: &[crate::acp::plan::Phase],
+    open: bool,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+) -> AnyElement {
+    use crate::acp::plan::{TodoStatus, current, tally};
+
+    let dim = dim(theme);
+    let counts = tally(phases);
+    let finished = counts.total > 0 && counts.done == counts.total;
+    let percent = if counts.total == 0 { 0 } else { ((counts.done * 100) / counts.total).min(100) as u32 };
+    let ring_color = if counts.blocked > 0 {
+        theme.warn
+    } else if finished {
+        theme.ok
+    } else {
+        theme.accent
+    };
+    let toggle = view.clone();
+    let blocked_badge = (counts.blocked > 0).then(|| {
+        let warn_fg = legible(theme.warn, theme);
+        div()
+            .flex_none()
+            .px(px(S1 + 2.0))
+            .py(px(1.0))
+            .rounded(px(4.0))
+            .bg(mix(field_ground(theme), theme.danger, 0.14))
+            .border_1()
+            .border_color(theme.warn.opacity(0.5))
+            .text_size(px(META))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(warn_fg)
+            .child(SharedString::from(format!("[!] {} blocked", counts.blocked)))
+    });
+    let active_task = current(phases).map(|todo| todo.content.clone());
+    let head = div()
+        .id("chat-todos-toggle")
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .px(px(S3))
+        .py(px(S1 + 2.0))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .tooltip(widgets::tip("Phases & Todos", Some("Show or hide phase tasks"), None, theme))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            toggle.update(cx, |this, cx| this.toggle_todos(cx)).ok();
+        })
+        .child(widgets::ring(percent, 14.0, ring_color))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(META))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(SharedString::from(format!("Todos {}/{}", counts.done, counts.total))),
+        )
+        .children(blocked_badge)
+        .when_some(active_task, |this, doing| {
+            this.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .child(SharedString::from(format!("\u{b7} {doing}"))),
+            )
+        })
+        .child(div().flex_1())
+        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint));
+    let head = named(head, || "chat-todos-toggle".to_string());
+    let line = div()
+        .w_full()
+        .h(px(2.0))
+        .bg(theme.card_border)
+        .child(div().h_full().w(relative(counts.done as f32 / counts.total.max(1) as f32)).bg(ring_color));
+
+    let body = open.then(|| {
+        let mono_font = mono.clone();
+        div()
+            .id("chat-todos-body")
+            .w_full()
+            .max_h(px(220.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(S2))
+            .px(px(S3))
+            .py(px(S2))
+            .children(phases.iter().enumerate().map(|(p_ix, phase)| {
+                let p_done = phase
+                    .tasks
+                    .iter()
+                    .filter(|t| matches!(t.status, TodoStatus::Completed | TodoStatus::Abandoned))
+                    .count();
+                let p_total = phase.tasks.len();
+                let mono_phase = mono_font.clone();
+                let mono_tasks = mono_font.clone();
+                let phase_head = named(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(S2))
+                        .text_size(px(META))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(div().min_w_0().truncate().child(SharedString::from(format!("{} {p_done}/{p_total}", phase.name))))
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_family(mono_phase)
+                                .text_color(dim)
+                                .child(SharedString::from(format!("{p_done}/{p_total}"))),
+                        ),
+                    move || format!("chat-todo-phase-{p_ix}"),
+                );
+                let tasks = phase.tasks.iter().enumerate().map(move |(t_ix, task)| {
+                    let (glyph_str, glyph_color, text_color) = match task.status {
+                        TodoStatus::Completed => ("[x]", legible(theme.ok, theme), dim),
+                        TodoStatus::InProgress => ("[>]", legible(theme.accent, theme), theme.text),
+                        TodoStatus::Blocked => ("[!]", legible(theme.warn, theme), theme.text),
+                        TodoStatus::Abandoned => ("[-]", theme.text_faint, theme.text_faint),
+                        TodoStatus::Pending => ("[ ]", dim, dim),
+                    };
+                    let is_blocked = task.status == TodoStatus::Blocked || task.blocker.is_some();
+                    let blocker_badge = is_blocked.then(|| {
+                        let warn_fg = legible(theme.warn, theme);
+                        let label = match task.blocker.as_deref().filter(|s| !s.trim().is_empty()) {
+                            Some(b) => format!("blocked: {b}"),
+                            None => "blocked".to_string(),
+                        };
+                        div()
+                            .flex_none()
+                            .px(px(S1 + 2.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .bg(mix(field_ground(theme), theme.danger, 0.16))
+                            .border_1()
+                            .border_color(theme.warn.opacity(0.55))
+                            .text_size(px(META))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(warn_fg)
+                            .child(SharedString::from(label))
+                    });
+                    let notes = task.notes.iter().map(|note| {
+                        div()
+                            .pl(px(26.0))
+                            .text_size(px(META))
+                            .text_color(dim)
+                            .child(SharedString::from(format!("note: {note}")))
+                    });
+                    let detail = task.details.as_ref().filter(|d| !d.trim().is_empty()).map(|d| {
+                        div()
+                            .pl(px(26.0))
+                            .text_size(px(META))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(d.clone()))
+                    });
+                    let row = div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap(px(S2))
+                                .text_size(px(ROW))
+                                .text_color(text_color)
+                                .when(matches!(task.status, TodoStatus::InProgress | TodoStatus::Blocked), |s| s.font_weight(FontWeight::MEDIUM))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .font_family(mono_tasks.clone())
+                                        .text_size(px(META))
+                                        .text_color(glyph_color)
+                                        .child(glyph_str),
+                                )
+                                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(task.content.clone())))
+                                .children(blocker_badge),
+                        )
+                        .children(notes)
+                        .children(detail);
+                    named(row, move || format!("chat-todo-task-{p_ix}-{t_ix}"))
+                });
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S1))
+                    .child(phase_head)
+                    .children(tasks)
+            }))
+    });
+
+    let card = div()
+        .w_full()
+        .min_w_0()
+        .mb(px(S1))
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded(px(ROUND))
+        .bg(field_ground(theme))
+        .border_1()
+        .border_color(if counts.blocked > 0 { theme.warn.opacity(0.45) } else { theme.card_border })
+        .child(head)
+        .child(line)
+        .children(body);
+    named(card, || "chat-todos-drawer".to_string()).into_any_element()
+}
+
+/// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) for `ChatLog.subagents`.
+pub(super) fn subagents_roster(
+    agents: &[crate::acp::plan::Subagent],
+    open: bool,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+) -> AnyElement {
+    use crate::acp::plan::AgentStatus;
+
+    let dim = dim(theme);
+    let accent = legible(theme.accent, theme);
+    let running_count = agents.iter().filter(|a| !a.status.is_over()).count();
+    let total = agents.len();
+    let toggle = view.clone();
+    let first_running = agents.iter().find(|a| !a.status.is_over());
+    let lead_mark: AnyElement = if running_count > 0 {
+        widgets::spinner(12.0, theme.accent, "chat-subagents-roster-spin")
+    } else {
+        widgets::dot(theme.ok, 6.0).into_any_element()
+    };
+    let head = div()
+        .id("chat-subagents-pill")
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .px(px(S3))
+        .py(px(S1 + 2.0))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .tooltip(widgets::tip("Subagents", Some("Show or hide running and completed subagents"), None, theme))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            toggle.update(cx, |this, cx| this.toggle_subagents(cx)).ok();
+        })
+        .child(lead_mark)
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(META))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(SharedString::from(format!("Subagents {running_count}/{total} running"))),
+        )
+        .when_some(first_running, |this, sub| {
+            this.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .child(SharedString::from(format!("\u{b7} {}#{}: {}", sub.agent, sub.id, sub.description))),
+            )
+        })
+        .child(div().flex_1())
+        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint));
+    let head = named(head, || "chat-subagents-pill".to_string());
+
+    let roster_body = open.then(|| {
+        let mono_font = mono.clone();
+        let view = view.clone();
+        let list = div()
+            .id("chat-subagents-roster")
+            .w_full()
+            .max_h(px(190.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(S1))
+            .px(px(S3))
+            .py(px(S2))
+            .border_t_1()
+            .border_color(theme.card_border)
+            .children(agents.iter().enumerate().map(|(ix, sub)| {
+                let is_running = !sub.status.is_over();
+                let status_dot: AnyElement = match sub.status {
+                    AgentStatus::Pending | AgentStatus::Running => widgets::dot(theme.accent, 6.0).into_any_element(),
+                    AgentStatus::Completed => glyph(assets::CHECK, 11.0, theme.ok).into_any_element(),
+                    AgentStatus::Failed => widgets::dot(theme.danger, 6.0).into_any_element(),
+                    AgentStatus::Aborted => widgets::dot(theme.text_faint, 6.0).into_any_element(),
+                };
+                let id_for_row = sub.id.clone();
+                let handle = format!("{}#{}", sub.agent, sub.id);
+                let (tools_count, tokens_count, current_tool) = match &sub.glance {
+                    Some(g) => (g.tool_count, g.tokens, g.tool.clone()),
+                    None => (0, 0, None),
+                };
+                let summary_text = if !sub.description.is_empty() {
+                    sub.description.clone()
+                } else if !sub.task.is_empty() {
+                    sub.task.clone()
+                } else {
+                    sub.assignment.clone()
+                };
+                let metrics = format!("{tools_count} tools \u{b7} {tokens_count} tokens");
+                let now_badge = current_tool.as_ref().filter(|s| !s.trim().is_empty()).map(|now| {
+                    div()
+                        .flex_none()
+                        .px(px(S1 + 1.0))
+                        .py(px(1.0))
+                        .rounded(px(4.0))
+                        .bg(mix(field_ground(theme), theme.accent, 0.12))
+                        .font_family(mono_font.clone())
+                        .text_size(px(META))
+                        .text_color(accent)
+                        .child(SharedString::from(format!("at {now}")))
+                });
+                let actions = is_running.then(|| {
+                    let v_steer = view.clone();
+                    let v_cancel = view.clone();
+                    let id_steer = sub.id.clone();
+                    let id_steer_probe = sub.id.clone();
+                    let agent_steer = sub.agent.clone();
+                    let id_cancel = sub.id.clone();
+                    let id_cancel_probe = sub.id.clone();
+                    let agent_cancel = sub.agent.clone();
+                    let steer_btn = named(
+                        div()
+                            .id(("chat-subagent-steer", ix))
+                            .flex_none()
+                            .px(px(S1 + 2.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(theme.card_border)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(theme.pill_hover).border_color(theme.accent.opacity(0.6)))
+                            .text_size(px(META))
+                            .text_color(accent)
+                            .child("Steer")
+                            .on_click(move |_: &ClickEvent, window, cx| {
+                                v_steer
+                                    .update(cx, |this, cx| this.steer_subagent(id_steer.clone(), agent_steer.clone(), window, cx))
+                                    .ok();
+                            }),
+                        move || format!("chat-subagent-steer-{id_steer_probe}"),
+                    );
+                    let cancel_btn = named(
+                        div()
+                            .id(("chat-subagent-cancel", ix))
+                            .flex_none()
+                            .px(px(S1 + 2.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(theme.card_border)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(theme.pill_hover).border_color(theme.danger.opacity(0.6)))
+                            .text_size(px(META))
+                            .text_color(legible(theme.danger, theme))
+                            .child("Cancel")
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                v_cancel
+                                    .update(cx, |this, cx| this.cancel_subagent(id_cancel.clone(), agent_cancel.clone(), cx))
+                                    .ok();
+                            }),
+                        move || format!("chat-subagent-cancel-{id_cancel_probe}"),
+                    );
+                    div().flex_none().flex().items_center().gap(px(S1)).child(steer_btn).child(cancel_btn)
+                });
+                let row = div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .text_size(px(META))
+                    .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(status_dot))
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_family(mono_font.clone())
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if is_running { theme.text } else { dim })
+                            .child(SharedString::from(handle)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(if is_running { theme.text } else { dim })
+                            .child(SharedString::from(summary_text)),
+                    )
+                    .child(div().flex_none().font_family(mono_font.clone()).text_color(dim).child(SharedString::from(metrics)))
+                    .children(now_badge)
+                    .children(actions);
+                named(row, move || format!("chat-subagent-row-{id_for_row}"))
+            }));
+        named(list, || "chat-subagents-roster".to_string())
+    });
+
+    div()
+        .w_full()
+        .min_w_0()
+        .mb(px(S1))
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded(px(ROUND))
+        .bg(field_ground(theme))
+        .border_1()
+        .border_color(theme.card_border)
+        .child(head)
+        .children(roster_body)
+        .into_any_element()
+}
