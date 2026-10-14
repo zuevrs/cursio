@@ -15,13 +15,14 @@
 //! Markdown (`TextView`), the buttons, the field to write in (`Textarea`).
 
 use crate::acp::{Detail, Step, StepStatus};
-use crate::actions::{OfferAccept, OfferClose, OfferDown, OfferUp};
+use crate::actions::{FindNext, FindPrevious, OfferAccept, OfferClose, OfferDown, OfferUp, OpenFind};
 use crate::assets;
 use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
 use crate::chat_msgs::{self, Action};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
 use crate::chat_states::{self, States, Way};
 use crate::chat_tools;
+use crate::field::{Field, FieldEvent};
 use crate::highlight;
 use crate::probe::{forget_named, named};
 use crate::terminal::Terminal;
@@ -51,6 +52,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod find;
 mod rich;
 mod undo;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -82,6 +84,8 @@ const CARD: f32 = 10.0;
 const PILL: f32 = 24.0;
 /// The height of a chip in the row under the field.
 const CHIP: f32 = 26.0;
+/// The height of the bar of the find (Command-F) that is set over the conversation.
+const FIND_BAR: f32 = 34.0;
 /// The shield that says how freely the agent acts (one of the pictures a mark can have).
 const SHIELD: &str = "cursio/mark-shield.svg";
 /// How many lines of a change are shown before the way to all of them.
@@ -118,6 +122,30 @@ struct Offering {
 struct Attached {
     path: String,
     size: u64,
+    /// How many lines it has, when it is a text that is small enough to have been counted when it was attached: the weight that it adds
+    /// to the message, said on its card.
+    lines: Option<usize>,
+}
+
+/// The most of a file that is read to count its lines when it is attached: a file that is longer is said by its size alone.
+const COUNT_LINES_UP_TO: u64 = 1 << 20;
+
+/// How many lines a text has, as an editor counts them (a last line that has no end still counts), or none when what is given is not a
+/// text: a NUL among its first bytes is how a file is told from a picture or a program.
+fn lines_in(bytes: &[u8]) -> Option<usize> {
+    if bytes[..bytes.len().min(8192)].contains(&0) {
+        return None;
+    }
+    let ends = bytes.iter().filter(|&&byte| byte == b'\n').count();
+    Some(ends + usize::from(bytes.last().is_some_and(|&last| last != b'\n')))
+}
+
+/// The lines of the file at `path`, which is `size` bytes long, when it is worth counting them (a text that is not too long).
+fn count_lines(path: &Path, size: u64) -> Option<usize> {
+    if size == 0 || size > COUNT_LINES_UP_TO {
+        return None;
+    }
+    lines_in(&std::fs::read(path).ok()?)
 }
 
 /// How many of the messages that were sent the arrow up can bring back.
@@ -402,6 +430,10 @@ pub struct ChatView {
     kept_turns: HashMap<usize, chat_tools::HunkState>,
     /// Pending confirmation pill when `Revert to here` encounters dirty files that would conflict (`(ix, keep, conflicts)`).
     revert_confirm: Option<(usize, usize, Vec<String>)>,
+    /// The question under a message whose revert was asked for, while what putting the files back would change is read and until the person
+    /// answers (see `begin_revert`); and how many were asked, to tell a reading that comes for a question that was let go of since.
+    revert_ask: Option<RevertAsk>,
+    revert_asks: u64,
     /// Context file paths suggested as dashed pills above the composer before they are attached.
     pub suggested_files: Vec<String>,
     /// Recent failed command `(command, exit_code)` suggested as a dashed pill above the composer.
@@ -418,7 +450,30 @@ pub struct ChatView {
     cached_branch: Option<(String, Option<String>)>,
     /// Cached `(items_len, mcp_servers)` for `header_bar` so rendering only scans new items.
     cached_mcp_servers: (usize, Vec<String>),
+    /// Command-F in the chat: what is looked for and which rows say it (see `find`), the field that it is typed in, and how much of the
+    /// conversation was told when the rows were last looked at.
+    find: find::Find,
+    find_field: Entity<Field>,
+    find_told: u64,
     _subscriptions: Vec<Subscription>,
+}
+
+/// What putting the files back would change, as far as git has said, for the question under a message (see `ChatView::begin_revert`).
+#[derive(Clone, Debug, PartialEq)]
+enum Preview {
+    /// Git is being asked.
+    Reading,
+    /// The files that would change, each with the lines that would be put in and taken out.
+    Ready(Vec<(String, usize, usize)>),
+    /// Git could not say, and why.
+    Failed(String),
+}
+
+/// The question that is asked under the message at `ix` before the conversation is taken back to it (`id` tells it from the ones before).
+struct RevertAsk {
+    ix: usize,
+    id: u64,
+    preview: Preview,
 }
 
 fn sync_stamps(stamps: &mut HashMap<usize, SystemTime>, items: &[Item], now: SystemTime) {
@@ -457,6 +512,8 @@ impl ChatView {
         let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
         let states = cx.new(|cx| States::new(terminal.clone(), look_of(theme), mono.clone(), local, cx));
+        let find_field = cx.new(|cx| Field::new("Find in this chat", theme, 13.0, window, cx));
+        let told_at_first = terminal.read(cx).chat().map_or(0, |log| log.told);
         let subscriptions = vec![
             cx.subscribe(&states, |_, _, way: &Way, cx| {
                 cx.emit(match way {
@@ -464,6 +521,8 @@ impl ChatView {
                     Way::NewChat => ChatEvent::NewChat,
                 })
             }),
+            // What is typed in the bar of Command-F is looked for as it is typed.
+            cx.subscribe(&find_field, |this, _, _: &FieldEvent, cx| this.find_changed(cx)),
             cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
                 // Return sends; Shift and Return begin another line.
                 InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
@@ -481,6 +540,7 @@ impl ChatView {
             // What the program tells, and what the pane does, change what is shown.
             cx.observe_in(&terminal, window, |this, _, window, cx| {
                 this.sync(cx);
+                this.find_refresh(cx);
                 this.pins_read(cx);
                 this.address(window, cx);
                 cx.notify();
@@ -552,6 +612,8 @@ impl ChatView {
             hunk_states: HashMap::new(),
             kept_turns: HashMap::new(),
             revert_confirm: None,
+            revert_ask: None,
+            revert_asks: 0,
             suggested_files: Vec::new(),
             suggested_error: None,
             dismissed_suggestions: HashSet::new(),
@@ -560,6 +622,9 @@ impl ChatView {
             cancelled_subagents: HashSet::new(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
+            find: find::Find::default(),
+            find_field,
+            find_told: told_at_first,
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -725,6 +790,7 @@ impl ChatView {
                 self.hunk_states.clear();
                 self.kept_turns.clear();
                 self.revert_confirm = None;
+                self.revert_ask = None;
                 self.cancelled_subagents.clear();
             }
             self.arrived.clear();
@@ -992,37 +1058,20 @@ impl ChatView {
                 Some(Item::User { text, files, queued: false }) => Some((text.clone(), files.clone())),
                 _ => None,
             };
-            // Collect checkpoints in the reverted range `keep..` (or at the turn of `ix` if `keep == log.items.len()`).
-            let check_start = if keep < log.items.len() {
-                keep
-            } else {
-                log.items[..keep]
-                    .iter()
-                    .rposition(|item| matches!(item, Item::User { queued: false, .. }))
-                    .unwrap_or(0)
-            };
-            let mut checkpoints = Vec::new();
+            // The checkpoints in the reverted range `keep..` (or at the turn of `ix` if `keep == log.items.len()`): the preview of the
+            // revert (`begin_revert`) asks for the same ones.
+            let checkpoints = crate::chat_checkpoint::turns_to_undo(&log.items, keep);
             let mut patch_hunks = Vec::new();
-            for (at, item) in log.items.iter().enumerate().skip(check_start) {
-                match item {
-                    Item::Checkpoint { turn, scope, root, files } if *files > 0 => {
-                        checkpoints.push(crate::chat_checkpoint::Turn {
-                            root: PathBuf::from(root),
-                            scope: scope.clone(),
-                            n: *turn,
-                        });
-                    }
-                    Item::Tool(tool) => {
-                        let id = if tool.id.is_empty() { at.to_string() } else { tool.id.clone() };
-                        let (_, said) = chat_tools::words(tool, tool.state);
-                        let fallback = (!said.is_empty()).then_some(said);
-                        for hunk in chat_tools::hunks_of(tool) {
-                            if self.hunk_state(&id, hunk.index) != chat_tools::HunkState::Rejected {
-                                patch_hunks.push((fallback.clone(), hunk));
-                            }
+            for (at, item) in log.items.iter().enumerate().skip(crate::chat_checkpoint::undo_from(&log.items, keep)) {
+                if let Item::Tool(tool) = item {
+                    let id = if tool.id.is_empty() { at.to_string() } else { tool.id.clone() };
+                    let (_, said) = chat_tools::words(tool, tool.state);
+                    let fallback = (!said.is_empty()).then_some(said);
+                    for hunk in chat_tools::hunks_of(tool) {
+                        if self.hunk_state(&id, hunk.index) != chat_tools::HunkState::Rejected {
+                            patch_hunks.push((fallback.clone(), hunk));
                         }
                     }
-                    _ => {}
                 }
             }
             (cwd, keep, user_restore, checkpoints, patch_hunks)
@@ -1074,6 +1123,7 @@ impl ChatView {
         }
 
         self.revert_confirm = None;
+        self.revert_ask = None;
         if let Some((text, files)) = user_restore {
             self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
             self.composer.update(cx, |input, cx| {
@@ -1091,6 +1141,72 @@ impl ChatView {
         });
         self.sync(cx);
         cx.notify();
+    }
+
+    /// "Revert" under the message at `ix` was clicked. Where the files of the turns that taking the conversation back to it would undo were
+    /// kept (they have a checkpoint), git is asked what putting them back would change, and the answer is a question under the message
+    /// (`revert_bar`): nothing is taken back until it is confirmed. Where nothing was kept, there is nothing to tell, and the conversation is
+    /// taken back at once, as it always was.
+    pub(crate) fn begin_revert(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let turns = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| crate::chat_checkpoint::turns_to_undo(&log.items, Self::turn_keep_for_revert(&log.items, ix)))
+            .unwrap_or_default();
+        if !self.local || turns.is_empty() {
+            self.revert_to_here(ix, false, window, cx);
+            return;
+        }
+        self.revert_asks += 1;
+        let id = self.revert_asks;
+        self.revert_confirm = None;
+        self.revert_ask = Some(RevertAsk { ix, id, preview: Preview::Reading });
+        cx.spawn(async move |this, cx| {
+            let said = cx.background_executor().spawn(async move { crate::chat_checkpoint::preview_turns(&turns) }).await;
+            this.update(cx, |this, cx| this.revert_read(id, said, cx)).ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Git has said what a revert would change, for the question that was asked as `id`; a question that was let go of since is not told.
+    fn revert_read(&mut self, id: u64, said: Result<Vec<(String, usize, usize)>, String>, cx: &mut Context<Self>) {
+        let Some(ask) = self.revert_ask.as_mut().filter(|ask| ask.id == id) else { return };
+        ask.preview = match said {
+            Ok(files) => Preview::Ready(files),
+            Err(why) => Preview::Failed(why),
+        };
+        cx.notify();
+    }
+
+    /// "Confirm revert": the conversation goes back to the message that was asked about, and its files with it (`revert_to_here` asks once
+    /// more about the files that were changed since the turns ended). There is nothing to confirm until git has said what would change.
+    fn confirm_revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.revert_ask.as_ref().is_some_and(|ask| ask.preview != Preview::Reading) {
+            return;
+        }
+        if let Some(ask) = self.revert_ask.take() {
+            self.revert_to_here(ask.ix, false, window, cx);
+        }
+    }
+
+    /// "Cancel": the question is let go of, and nothing is taken back.
+    fn cancel_revert(&mut self, cx: &mut Context<Self>) {
+        if self.revert_ask.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// What a script can see of the question under a message: nothing, `reading`, or what git said (the words that the bar says).
+    #[allow(dead_code)]
+    pub fn revert_line(&self) -> String {
+        match self.revert_ask.as_ref() {
+            None => "revert not asked".to_string(),
+            Some(RevertAsk { ix, preview: Preview::Reading, .. }) => format!("revert asked at {ix}: reading"),
+            Some(RevertAsk { ix, preview: Preview::Ready(files), .. }) => format!("revert asked at {ix}: {}", crate::chat_checkpoint::preview_words(files)),
+            Some(RevertAsk { ix, preview: Preview::Failed(why), .. }) => format!("revert asked at {ix}: failed: {why}"),
+        }
     }
 
     /// The list goes to the message pinned as `key`, and builds the rows before it when they were left out.
@@ -1139,6 +1255,212 @@ impl ChatView {
             list.scroll_to_item(anchor, cx);
         });
         cx.notify();
+    }
+
+    // ---- Command-F: finding words in the conversation (see `find`) ----
+
+    /// Opens the bar of the find over the conversation (Command-F, or the button in the head of the chat), with the keyboard in it and what
+    /// was looked for last selected, so that typing replaces it. Where it is open already, the keyboard comes back to it.
+    pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.find.is_open() {
+            self.find_update(false, cx, |find, items| find.open(items));
+        }
+        let focus = self.find_field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.find_field.update(cx, |field, cx| field.select_all(window, cx));
+        cx.notify();
+    }
+
+    /// Shuts the bar: the rows that it lit are as they were, and the keyboard goes back to the field to write in.
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.find.is_open() {
+            return;
+        }
+        self.find_update(false, cx, |find, _| find.close());
+        window.focus(&self.focus, cx);
+    }
+
+    /// What is typed in the bar is another: the rows that say it are looked for, and the list goes to the one that is looked at.
+    fn find_changed(&mut self, cx: &mut Context<Self>) {
+        let query = self.find_field.read(cx).text().to_string();
+        if self.find.is_open() && query != self.find.query() {
+            self.find_update(true, cx, |find, items| find.ask(items, &query));
+        }
+    }
+
+    /// Enter, the arrows and Command-G: the next match, or the one before it. The list goes to it.
+    fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.find_update(true, cx, |find, _| {
+            find.step(forward);
+        });
+    }
+
+    /// The conversation changed under an open bar: the rows that say the words are looked for again, and the list stays where it is (it is
+    /// the reader's, and the agent may be writing).
+    fn find_refresh(&mut self, cx: &mut Context<Self>) {
+        let Some(told) = self.terminal.read(cx).chat().map(|log| log.told) else { return };
+        if self.find.is_open() && told != self.find_told {
+            self.find_update(false, cx, |find, items| find.refresh(items));
+        }
+    }
+
+    /// Changes what the find holds, and shows what that comes to: the rows that were opened for the match that is left are shut, those for
+    /// the match that comes are opened and the list goes to it, when `scroll` says that the person asked for it.
+    fn find_update(&mut self, scroll: bool, cx: &mut Context<Self>, change: impl FnOnce(&mut find::Find, &[Item])) {
+        let was = self.find.item();
+        if let Some(log) = self.terminal.read(cx).chat() {
+            change(&mut self.find, &log.items);
+            self.find_told = log.told;
+        }
+        let now = self.find.item();
+        self.find_rows(was, now, cx);
+        if let Some(ix) = now.filter(|_| scroll) {
+            self.reveal(ix, cx);
+        }
+        cx.notify();
+    }
+
+    /// The row of a match is shown whole while it is the one looked at (`found_open`, `found_in_run`): when the match moves from `was` to
+    /// `now`, the rows that this changes are measured again, which are those of the line of work that each is in.
+    fn find_rows(&mut self, was: Option<usize>, now: Option<usize>, cx: &mut Context<Self>) {
+        if was == now {
+            return;
+        }
+        for ix in [was, now].into_iter().flatten() {
+            let (first, count) = match self.slots.get(ix).map(|slot| slot.shown) {
+                Some(Shown::Inside(first)) => (first, if let Some(Shown::Run(count)) = self.slots.get(first).map(|slot| slot.shown) { count } else { 1 }),
+                _ => (ix, 1),
+            };
+            if let Some(row) = chat_msgs::row_of(first, self.from) {
+                self.list.update(cx, |list, cx| {
+                    list.remeasure_items(row..row + count, cx);
+                });
+            }
+        }
+    }
+
+    /// Whether the disclosure with this key is that of a thought, a tool or a plan that the find looks at: it is open for as long as it is
+    /// the match, so that what was found can be seen. A click on it still counts for after the find has gone on.
+    fn found_open(&self, key: &str) -> bool {
+        let number = ["tool-", "thought-", "plan-"].iter().find_map(|prefix| key.strip_prefix(prefix)).and_then(|number| number.parse::<usize>().ok());
+        number.is_some() && number == self.find.item()
+    }
+
+    /// Whether the rows of the run of work that begins at `first` have the match that the find looks at in them.
+    fn found_in_run(&self, first: usize) -> bool {
+        self.find.item().is_some_and(|ix| ix == first || matches!(self.slots.get(ix).map(|slot| slot.shown), Some(Shown::Inside(at)) if at == first))
+    }
+
+    /// What the find says, in a line (for the scripts): whether the bar is open, what is looked for and where it is among the matches.
+    #[allow(dead_code)]
+    pub fn find_line(&self) -> String {
+        if !self.find.is_open() {
+            return "find shut".to_string();
+        }
+        format!("find {:?} {} at item {:?}", self.find.query(), self.find.label(), self.find.item())
+    }
+
+    /// Types in the bar of the find, as the input method would.
+    #[allow(dead_code)]
+    pub fn find_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_field.update(cx, |field, cx| field.type_text(text, window, cx));
+    }
+
+    /// The bar of the find over the list: a search icon, the field, how many rows say the words and which of them is shown, the arrows that go
+    /// through them and the way to shut it. Enter and Down go on, Shift and Enter and Up go back, Escape shuts it. It is a row above the list and
+    /// not a card over it, as the Pinned chip is, so that it covers no message.
+    fn find_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.find.is_open() {
+            return None;
+        }
+        let theme = self.theme;
+        let count = div()
+            .flex_none()
+            .px(px(S1))
+            .text_size(px(META))
+            .text_color(if self.find.nothing_found() { theme.warn } else { dim(theme) })
+            .child(SharedString::from(self.find.label()));
+        let button = |id: &'static str, icon: &'static str, label: &'static str, key: &'static str, click: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>| {
+            named(
+                round_button(id, icon, theme, STRIP)
+                    .tooltip(widgets::tip(label, None, Some(key.to_string()), theme))
+                    .on_click(click),
+                move || id.to_string(),
+            )
+        };
+        let bar = div()
+            .id("chat-find-bar")
+            .w_full()
+            .max_w(px(COLUMN))
+            .h(px(FIND_BAR))
+            .px(px(S3))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .rounded(px(CARD))
+            .bg(field_ground(theme))
+            .border_1()
+            .border_color(theme.card_border)
+            // Enter and the arrows go through the matches and Escape shuts the bar, as they do in the find of a terminal; the field leaves
+            // them to whoever holds it (see `app::field_keys`), and none of them gets on to the chat's own keys while the bar has the keyboard.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let keys = &event.keystroke;
+                match keys.key.as_str() {
+                    "escape" => this.close_find(window, cx),
+                    "enter" => this.find_step(!keys.modifiers.shift, cx),
+                    "down" => this.find_step(true, cx),
+                    "up" => this.find_step(false, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(glyph(assets::SEARCH, 14.0, theme.text_faint))
+            .child(named(div().flex_1().min_w_0().child(self.find_field.clone()), || "chat-find-input".to_string()))
+            .child(named(count, || "chat-find-count".to_string()))
+            .child(button(
+                "chat-find-prev",
+                assets::CHEVRON_UP,
+                "Previous match",
+                "Shift Enter",
+                Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(false, cx))),
+            ))
+            .child(button(
+                "chat-find-next",
+                assets::CHEVRON_DOWN,
+                "Next match",
+                "Enter",
+                Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(true, cx))),
+            ))
+            .child(button(
+                "chat-find-close",
+                assets::CLOSE,
+                "Close",
+                "Esc",
+                Box::new(cx.listener(|this, _: &ClickEvent, window, cx| this.close_find(window, cx))),
+            ));
+        // Above the list, a row of its own like that of the Env chip: it covers no message.
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .justify_center()
+                .px(px(S4))
+                .pt(px(S2))
+                .child(named(bar, || "chat-find-bar".to_string()))
+                .into_any_element(),
+        )
+    }
+
+    /// The button in the head of the chat that opens the bar of the find (Command-F does it too).
+    fn find_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let button = round_button("chat-find-open", assets::SEARCH, theme, CHIP)
+            .border_1()
+            .border_color(if self.find.is_open() { theme.accent } else { theme.card_border })
+            .tooltip(widgets::tip("Find in this chat", None, Some("\u{2318}F".to_string()), theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_find(window, cx)));
+        named(div().flex_none().child(button), || "chat-find-open".to_string()).into_any_element()
     }
 
     /// `Env` status pill and optional `Pinned (N)` chip on the top header bar above the conversation.
@@ -1285,6 +1607,7 @@ impl ChatView {
                         .items_center()
                         .justify_end()
                         .gap(px(S2))
+                        .child(self.find_button(cx))
                         .children(pins_chip)
                         .child(env_chip),
                 )
@@ -1581,7 +1904,7 @@ impl ChatView {
                 continue;
             };
             if meta.is_file() && self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == text) {
-                self.files.push(Attached { path: text.to_string(), size: meta.len() });
+                self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()) });
             }
         }
         cx.notify();
@@ -1677,7 +2000,8 @@ impl ChatView {
             (path, len)
         };
         if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == resolved) {
-            self.files.push(Attached { path: resolved, size });
+            let lines = count_lines(Path::new(&resolved), size);
+            self.files.push(Attached { path: resolved, size, lines });
         }
         cx.notify();
     }
@@ -1724,7 +2048,7 @@ impl ChatView {
         let view = cx.entity().downgrade();
         let cards = self.files.iter().enumerate().map(|(at, file)| {
             let view = view.clone();
-            let card = file_card(&file.path, Some(file.size), ("chat-file", at), theme).on_remove(move |_, _, cx| {
+            let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme).on_remove(move |_, _, cx| {
                 view.update(cx, |this, cx| this.detach(at, cx)).ok();
             });
             named(div().flex_none().child(card), move || format!("chat-file-{at}")).into_any_element()
@@ -2276,7 +2600,7 @@ impl ChatView {
 
     /// Whether what a row shows is shown: what is usual for it (`usual`), turned over if the user did.
     fn is_open(&self, key: &str, usual: bool) -> bool {
-        usual != self.flipped.contains(key)
+        usual != self.flipped.contains(key) || self.found_open(key)
     }
 
     /// Takes note that the disclosure with this key was just opened or shut, for its chevron to turn (see `turning`).
@@ -2295,6 +2619,12 @@ impl ChatView {
     /// Whether the rows of the run of work that begins at `first` are shown: what the user chose, and, where they did not choose,
     /// what the turn makes of it (`shut`: see `Slot::shut`).
     fn run_open(&self, first: usize, shut: bool) -> bool {
+        self.fold_open(first, shut) || self.found_in_run(first)
+    }
+
+    /// Whether the run that begins at `first` is open as its line was left by a click (or by what it is when it is not clicked), whatever the
+    /// find opens for the match that it looks at.
+    fn fold_open(&self, first: usize, shut: bool) -> bool {
         self.folds.get(&first).copied().unwrap_or(!shut)
     }
 
@@ -2316,7 +2646,7 @@ impl ChatView {
     /// while it was shut: they are measured as they are now.
     fn toggle_fold(&mut self, first: usize, count: usize, cx: &mut Context<Self>) {
         let shut = self.slots.get(first).is_some_and(|slot| slot.shut);
-        let open = self.run_open(first, shut);
+        let open = self.fold_open(first, shut);
         self.folds.insert(first, !open);
         self.note_toggled(format!("fold-{first}"));
         if !open {
@@ -2761,6 +3091,7 @@ impl Render for ChatView {
         forget_named("queue-send-now-");
         forget_named("queue-remove-");
         forget_named("chat-env-pill");
+        forget_named("chat-find-");
         forget_named("chat-retry");
         forget_named("msg-");
         forget_named("chat-code-");
@@ -3007,6 +3338,7 @@ impl Render for ChatView {
             .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
         // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card.
         let pins = self.header_bar(cx);
+        let finding = self.find_bar(cx);
         let todos = self.todos_drawer(cx);
         let subagents = self.subagents_roster(cx);
         let status = self.edge(cx);
@@ -3098,6 +3430,24 @@ impl Render for ChatView {
                 .flex()
                 .flex_col()
                 .key_context("Chat")
+                // Command-F, Command-G and Shift-Command-G are the window's find of a terminal; with the keyboard in the chat they are the
+                // chat's own (asked before the window is: the one that stops it takes it).
+                .capture_action(cx.listener(|this, _: &OpenFind, window, cx| {
+                    this.open_find(window, cx);
+                    cx.stop_propagation();
+                }))
+                .capture_action(cx.listener(|this, _: &FindNext, _, cx| {
+                    if this.find.is_open() {
+                        this.find_step(true, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .capture_action(cx.listener(|this, _: &FindPrevious, _, cx| {
+                    if this.find.is_open() {
+                        this.find_step(false, cx);
+                        cx.stop_propagation();
+                    }
+                }))
                 // Ctrl-C stops the agent, as it does on the screen of the program; the field has no use for it.
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                     let keys = &event.keystroke;
@@ -3148,7 +3498,7 @@ impl Render for ChatView {
                         .when(!hides, |this| {
                             // The foot of the list dissolves into the card under it, where a row that runs on would be cut hard.
                             let soft = list_fade(theme).map(|ground| widgets::soft_edge(ground, widgets::SOFT_EDGE));
-                            this.children(pins).child(div().flex_1().min_h_0().relative().child(rows).children(soft))
+                            this.children(pins).children(finding).child(div().flex_1().min_h_0().relative().child(rows).children(soft))
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
@@ -4276,7 +4626,7 @@ fn closes_last_turn(items: &[Item], ix: usize) -> bool {
 /// the message (`group` is its column) or the keyboard is among them, and are there for good under the last answer of a turn that is
 /// over. A script knows each as `msg-NAME-N`, N being the place of the message among the items.
 fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
-    let (actions, pinned, copied, last, focus, confirm_conflicts, stamp) = view
+    let (actions, pinned, copied, last, focus, confirm_conflicts, stamp, asking) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
@@ -4291,7 +4641,8 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                 .as_ref()
                 .and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
             let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
-            Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus, confirm, stamp))
+            let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
+            Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus, confirm, stamp, asking))
         })
         .ok()
         .flatten()?;
@@ -4325,7 +4676,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                         Action::Pin => this.toggle_pin(ix, cx),
                         Action::Edit => this.edit_message(ix, window, cx),
                         Action::Again => this.repeat_message(ix, cx),
-                        Action::Revert => this.revert_to_here(ix, false, window, cx),
+                        Action::Revert => this.begin_revert(ix, window, cx),
                         Action::Fork => this.fork_message(ix, cx),
                     })
                     .ok();
@@ -4377,7 +4728,9 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
     } else {
         buttons
     };
-    let has_confirm = confirm_conflicts.is_some();
+    // While a question is under the message, its buttons stay in sight.
+    let has_confirm = confirm_conflicts.is_some() || asking.is_some();
+    let bar = asking.map(|preview| revert_bar(ix, &preview, theme, view));
     let line = div()
         .id(("msg-strip", ix))
         .track_focus(&focus)
@@ -4456,10 +4809,104 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                         move || format!("revert-cancel-{ix}"),
                     )),
             );
-        return Some(div().w_full().flex().flex_col().child(line).child(pill).into_any_element());
+        return Some(div().w_full().flex().flex_col().child(line).children(bar).child(pill).into_any_element());
+    }
+    if bar.is_some() {
+        return Some(div().w_full().flex().flex_col().child(line).children(bar).into_any_element());
     }
     Some(line.into_any_element())
 }
+
+/// The question under a message whose revert was asked for (`msg-revert-confirm-N`): what putting the files back would change as git said it
+/// ("Revert 3 files (+12 -5)", or "Files already match this checkpoint"), the first of the files with the lines each would take and give,
+/// the way to go on (`msg-revert-yes-N`, once git has said) and the way to let it be (`msg-revert-cancel-N`).
+fn revert_bar(ix: usize, preview: &Preview, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (words, tone, files, ready) = match preview {
+        Preview::Reading => ("Checking what would change\u{2026}".to_string(), dim(theme), &[][..], false),
+        Preview::Ready(files) if files.is_empty() => (crate::chat_checkpoint::preview_words(files), dim(theme), &[][..], true),
+        Preview::Ready(files) => (crate::chat_checkpoint::preview_words(files), theme.warn, &files[..], true),
+        Preview::Failed(why) => (format!("Could not tell which files would change: {why}"), theme.warn, &[][..], true),
+    };
+    let button = |id: &'static str, label: &'static str, fill: gpui_kit::Hsla, hover: gpui_kit::Hsla, ink: gpui_kit::Hsla, live: bool| {
+        let on = view.clone();
+        let button = div()
+            .id((id, ix))
+            .px(px(S2))
+            .py(px(2.0))
+            .rounded(px(4.0))
+            .bg(fill)
+            .text_color(ink)
+            .when(!live, |this| this.opacity(0.45))
+            .when(live, |this| {
+                this.cursor_pointer().hover(move |style| style.bg(hover)).on_click(move |_: &ClickEvent, window, cx| {
+                    on.update(cx, |this, cx| match id {
+                        "msg-revert-yes" => this.confirm_revert(window, cx),
+                        _ => this.cancel_revert(cx),
+                    })
+                    .ok();
+                })
+            })
+            .child(label);
+        named(button, move || format!("{id}-{ix}"))
+    };
+    let shown = files.iter().take(REVERT_FILES_SHOWN);
+    let more = files.len().saturating_sub(REVERT_FILES_SHOWN);
+    let list = (!files.is_empty()).then(|| {
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .text_size(px(META))
+            .text_color(dim(theme))
+            .children(shown.map(|(path, added, removed)| {
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .child(div().min_w_0().flex_1().truncate().child(SharedString::from(path.clone())))
+                    .child(div().flex_none().text_color(green(theme)).child(SharedString::from(format!("+{added}"))))
+                    .child(div().flex_none().text_color(red(theme)).child(SharedString::from(format!("\u{2212}{removed}"))))
+            }))
+            .when(more > 0, |this| this.child(div().child(SharedString::from(format!("and {more} more")))))
+    });
+    let bar = div()
+        .mt(px(S1))
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(CARD))
+        .bg(theme.warn.opacity(0.12))
+        .border_1()
+        .border_color(theme.warn.opacity(0.32))
+        .flex()
+        .flex_col()
+        .gap(px(S1))
+        .text_size(px(META))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(S2))
+                .child(div().min_w_0().truncate().text_color(tone).child(SharedString::from(words)))
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(S1))
+                        .child(button("msg-revert-yes", "Confirm revert", theme.warn.opacity(0.22), theme.warn.opacity(0.34), theme.text, ready))
+                        .child(button("msg-revert-cancel", "Cancel", theme.pill_hover, theme.pill_active, theme.text_dim, true)),
+                ),
+        )
+        .children(list);
+    named(bar, move || format!("msg-revert-confirm-{ix}")).into_any_element()
+}
+
+/// How many of the files that a revert would change are named in its question before the rest are counted.
+const REVERT_FILES_SHOWN: usize = 5;
 
 /// What the menu beside the copy of a message offers: the words, or the Markdown.
 fn copy_menu(ix: usize, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
@@ -4754,6 +5201,8 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     // column is the group) or the keyboard is among the buttons.
     let group: SharedString = format!("msg-{ix}").into();
     let strip = if matches!(item, Item::User { .. } | Item::Said(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
+    // A row that says what Command-F looks for is lit (see `find_light`).
+    let lit = view.read_with(cx, |this, _| this.find.hit(ix)).ok().flatten().map(|hit| find_light(hit, slot.gap, ix, theme));
     let outer = in_column(
         div()
             .relative()
@@ -4765,9 +5214,30 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .when(inside, |this| this.pl(px(S4)).child(timeline_rule(slot.gap)))
             .children(head)
             .child(body)
-            .children(strip),
+            .children(strip)
+            .children(lit),
     );
     fade_in(outer, whole, "chat-row-in", drift)
+}
+
+/// What lights the row of an item that says the words that Command-F looks for: a faint wash of the accent on each, and on the one that is
+/// looked at a ring of it a pixel wide. It lies over the row and takes no room, so that no row changes its height for it (the list has
+/// measured them), and it takes no click. `top` is the room above the row, which is not part of it.
+fn find_light(hit: find::Hit, top: f32, ix: usize, theme: Theme) -> AnyElement {
+    let current = hit == find::Hit::Current;
+    let light = div()
+        .absolute()
+        .top(px(top))
+        .bottom_0()
+        .left(px(-S2))
+        .right(px(-S2))
+        .rounded(px(CARD))
+        .bg(theme.accent.opacity(if current { 0.10 } else { 0.05 }));
+    if current {
+        named(light.border_1().border_color(theme.accent.opacity(0.8)), move || format!("chat-find-hit-{ix}")).into_any_element()
+    } else {
+        light.into_any_element()
+    }
 }
 
 /// How long a row that came, or rows that were opened, are told to fade in: twice what the fade takes, so that it is over when the
@@ -5767,8 +6237,9 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
     named(card, move || format!("chat-code-{id}")).into_any_element()
 }
 
-/// A file, as a card: a picture of it when it is one, else what kind it is.
-fn file_card(path: &str, size: Option<u64>, id: (&'static str, usize), theme: Theme) -> Attachment {
+/// A file, as a card: a picture of it when it is one, else what kind it is. What it weighs in the message that it goes along with is a
+/// badge beside its name (see `weight_words`), so that the weight is seen before the message is sent.
+fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     let name = Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned());
     let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let image = matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
@@ -5778,10 +6249,22 @@ fn file_card(path: &str, size: Option<u64>, id: (&'static str, usize), theme: Th
         AttachmentMedia::new().child(glyph(assets::FILE, 14.0, theme.text_dim))
     };
     let kind = if extension.is_empty() { "File".to_string() } else { extension.to_ascii_uppercase() };
-    let about = match size {
-        Some(bytes) => format!("{kind} \u{b7} {}", bytes_shown(bytes)),
-        None => kind,
-    };
+    // Known to a script by its card's name and `-weight-` and its place.
+    let badge = weight_words(size, lines).map(|words| {
+        named(
+            div()
+                .flex_none()
+                .px(px(S1 + 1.0))
+                .rounded(px(S1))
+                .bg(theme.pill_active)
+                .text_size(px(10.0))
+                .line_height(relative(1.5))
+                .text_color(dim(theme))
+                .child(SharedString::from(words)),
+            move || format!("{}-weight-{}", id.0, id.1),
+        )
+    });
+    let title = div().max_w_full().min_w_0().flex().items_center().gap(px(S1)).child(AttachmentTitle::new(SharedString::from(name))).children(badge);
     Attachment::new()
         .id(id)
         .with_size(Size::XSmall)
@@ -5789,9 +6272,28 @@ fn file_card(path: &str, size: Option<u64>, id: (&'static str, usize), theme: Th
         .media(media)
         .content(
             AttachmentContent::new()
-                .title(AttachmentTitle::new(SharedString::from(name)))
-                .description(AttachmentDescription::new(SharedString::from(about))),
+                .child(title)
+                .description(AttachmentDescription::new(SharedString::from(about_words(&kind, size, lines)))),
         )
+}
+
+/// What a file weighs in the message that it goes along with, as the badge beside its name says it: its lines, when they were counted
+/// (`140 lines`), else its size (`12 KB`); nothing when neither is known (a file that was sent a while ago is not looked at again).
+fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<String> {
+    match (lines, size) {
+        (Some(1), _) => Some("1 line".to_string()),
+        (Some(lines), _) => Some(format!("{lines} lines")),
+        (None, Some(bytes)) => Some(bytes_shown(bytes)),
+        (None, None) => None,
+    }
+}
+
+/// The small print under the name of a file: what kind it is, and its size where the badge says its lines instead.
+fn about_words(kind: &str, size: Option<u64>, lines: Option<usize>) -> String {
+    match (size, lines) {
+        (Some(bytes), Some(_)) => format!("{kind} \u{b7} {}", bytes_shown(bytes)),
+        _ => kind.to_string(),
+    }
 }
 
 /// How big a file is, in the words of the one who looks at it.
@@ -5821,7 +6323,7 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .whitespace_normal()
         .child(SharedString::from(text.to_string()));
     // What went along is above the words, at the same edge.
-    let cards = files.iter().enumerate().map(|(at, path)| div().flex_none().child(file_card(path, None, ("user-file", ix * 100 + at), theme)));
+    let cards = files.iter().enumerate().map(|(at, path)| div().flex_none().child(file_card(path, None, None, ("user-file", ix * 100 + at), theme)));
     div()
         .w_full()
         .flex()
