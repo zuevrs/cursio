@@ -87,6 +87,8 @@ pub enum Incoming {
     SyncUntil(Instant),
     /// The shell said a command is over (see `osc::Finished`).
     CommandDone(osc::Finished),
+    /// An `OSC 7770` Tern Surface Protocol event arrived at grid row `line`.
+    TspEvent { line: i32, event: crate::tsp::Event },
 }
 
 /// What the window is told that is about no pane it shows.
@@ -250,6 +252,9 @@ impl Sink {
         }
         for done in std::mem::take(&mut lock(&self.taps).finished) {
             self.proxy.send(Incoming::CommandDone(done));
+        }
+        for (line, event) in std::mem::take(&mut lock(&self.taps).tsp_events) {
+            self.proxy.send(Incoming::TspEvent { line, event });
         }
         let held = parser.sync_bytes_count();
         if let Some(until) = parser.sync_timeout().sync_timeout() { self.proxy.send(Incoming::SyncUntil(until)) }

@@ -10,7 +10,7 @@ use crate::farwatch;
 use crate::hotkey::{self, Hotkey};
 use crate::import_ui::{ImportEvent, ImportView};
 use crate::machines::{self, Chip, Known, Machines, MachinesEvent, Status};
-use crate::menu::{self, Press};
+use crate::menu;
 use crate::rail::{self, Look, Show};
 use crate::rail_ui::{Host, RailEvent};
 use crate::region::{self, Rect};
@@ -2653,6 +2653,10 @@ impl Shell {
                 self.reply_far(key, text, window, cx);
             }
             RailEvent::Reply(key, text) => {
+                if !self.take_reply(key, text, cx) {
+                    self.refresh_rail(window, cx);
+                    return;
+                }
                 if let Some(workspace) = self.workspace_of(&key.0) {
                     workspace.update(cx, |workspace, cx| workspace.reply_to(key.1, text, cx));
                 }
@@ -2695,7 +2699,7 @@ impl Shell {
             RailEvent::Interrupt(key) => {
                 if let Some(workspace) = self.workspace_of(&key.0) {
                     workspace.update(cx, |workspace, cx| {
-                        workspace.press_in(key.1, vec![Press::Escape], cx)
+                        workspace.interrupt_pane(key.1, cx);
                     });
                 }
             }

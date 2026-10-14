@@ -22,7 +22,8 @@ impl Workspace {
                 // said how it is just now: what it said is let go of when its
                 // user types, and its next word comes after.
                 let chatting = terminal.chat().is_some() || pane.shows_chat();
-                let known = chatting || process.is_some_and(|process| self.is_agent(process));
+                let tsp_active = terminal.is_tsp_active();
+                let known = chatting || tsp_active || process.is_some_and(|process| self.is_agent(process));
                 if terminal.status.is_none() && !known {
                     continue;
                 }
@@ -33,12 +34,14 @@ impl Workspace {
                     (Some(name), _, _) => name,
                     (None, Some(who), _) => who.to_string(),
                     (None, None, Some(process)) if !is_shell(process) => self.program_name(process),
+                    _ if tsp_active => "omp".to_string(),
                     _ => "Agent".to_string(),
                 };
                 // An agent that says nothing is read from its screen: the line
                 // that says how to stop it is work, a question is a question.
                 // One that went quiet after working is taken to want its user.
                 let (look, guessed) = match (&terminal.status, pane.seen) {
+                    _ if terminal.ask.is_some() => (rail::Look::Waiting, false),
                     // One whose hooks do not say when it asks, and is at work by
                     // them, is asking when its screen says so.
                     (Some(status), Some(Seen::Asking)) if status.state == AgentState::Working => {
@@ -49,12 +52,13 @@ impl Workspace {
                     // says nothing when there is nothing: that is not a quiet
                     // to read as wanting its user.
                     (None, _) if chatting => (rail::Look::Idle, false),
+                    (None, _) if terminal.tsp().is_running() => (rail::Look::Working, false),
                     (None, Some(Seen::Asking)) => (rail::Look::Waiting, true),
                     (None, Some(Seen::Working)) => (rail::Look::Working, true),
                     (None, None) if pane.attention => (rail::Look::Waiting, true),
                     (None, None) => (rail::Look::Idle, false),
                 };
-                let silence = self.silence_of(process, terminal.status.is_some(), pane.seen.is_some());
+                let silence = self.silence_of(process, terminal.status.is_some() || tsp_active, pane.seen.is_some());
                 let status = terminal.status.as_ref();
                 // A tab of its own that is named after a seat of a rig is
                 // that seat: it is called so, and the rig is where it is.
@@ -71,9 +75,15 @@ impl Workspace {
                         None => tab.name.clone().or_else(|| terminal.folder()),
                     },
                     look,
-                    message: status.and_then(|status| status.message.clone()),
-                    task: status.and_then(|status| status.task.clone()),
-                    activity: status.and_then(|status| status.activity.clone()),
+                    message: status.and_then(|status| status.message.clone()).or_else(|| {
+                        terminal.ask.as_ref().map(|ask| ask.question.clone()).filter(|q| !q.is_empty())
+                    }),
+                    task: status.and_then(|status| status.task.clone()).or_else(|| {
+                        terminal.tsp().current_task().map(str::to_string)
+                    }),
+                    activity: status.and_then(|status| status.activity.clone()).or_else(|| {
+                        terminal.tsp().current_activity().map(str::to_string)
+                    }),
                     for_secs: terminal
                         .status_age()
                         .or_else(|| terminal.running_for())
@@ -423,13 +433,21 @@ impl Workspace {
 
     /// Answers an agent with words. They are typed in as a paste, and sent a
     /// moment later: a program that is shown a paste and a Return together
-    /// takes the Return for a part of the paste.
+    /// takes the Return for a part of the paste. When the pane has an active
+    /// `OSC 7770` TSP ask, sends `tsp::Command::Answer { id, value }` directly.
     pub fn reply_to(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) {
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
         let text = text.trim().to_string();
         if text.is_empty() {
+            return;
+        }
+        if terminal.read(cx).ask.as_ref().is_some_and(|ask| ask.id.is_some()) {
+            terminal.update(cx, |terminal, cx| {
+                terminal.reply_tsp_ask(&text, cx);
+                terminal.acknowledge(cx);
+            });
             return;
         }
         terminal.update(cx, |terminal, cx| {
@@ -445,17 +463,50 @@ impl Workspace {
         .detach();
     }
 
+    /// Stops / cancels the active agent turn in a pane: on a TSP-active terminal pane, writes `tsp::Command::Cancel`
+    /// (`OSC 7770 ; cmd ; {"type":"cancel"} ST`) first before falling back to `SIGINT` (`\x03`).
+    pub fn interrupt_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
+            return;
+        };
+        if terminal.read(cx).is_tsp_active() {
+            terminal.update(cx, |terminal, cx| {
+                terminal.stop(cx);
+                terminal.acknowledge(cx);
+            });
+        } else {
+            self.press_in(id, vec![Press::Escape], cx);
+        }
+    }
+
     /// Presses keys in a pane one after another, as a person would: a menu
     /// that is read one key at a time would take them all at once for one.
     pub fn press_in(&mut self, id: PaneId, keys: Vec<Press>, cx: &mut Context<Self>) {
-        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.downgrade()) else {
+        let Some(entity) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
+        let mut iter = keys.into_iter();
+        let Some(first) = iter.next() else {
+            return;
+        };
+        entity.update(cx, |terminal, cx| {
+            let application = terminal.mode().contains(alacritty_terminal::term::TermMode::APP_CURSOR);
+            let bytes = first.bytes(application);
+            let is_tsp_cmd = bytes.starts_with(b"\x1b]7770;");
+            terminal.input(bytes);
+            if is_tsp_cmd {
+                terminal.clear_tsp_ask(cx);
+            }
+            terminal.acknowledge(cx);
+        });
+        let rest: Vec<Press> = iter.collect();
+        if rest.is_empty() {
+            return;
+        }
+        let terminal = entity.downgrade();
         cx.spawn(async move |_, cx| {
-            for (at, key) in keys.into_iter().enumerate() {
-                if at > 0 {
-                    cx.background_executor().timer(KEY_DELAY).await;
-                }
+            for key in rest {
+                cx.background_executor().timer(KEY_DELAY).await;
                 let sent = terminal.update(cx, |terminal, cx| {
                     let application = terminal.mode().contains(alacritty_terminal::term::TermMode::APP_CURSOR);
                     terminal.input(key.bytes(application));
@@ -522,12 +573,13 @@ impl Workspace {
                     .filter(|question| !question.is_empty())
                     .unwrap_or_else(|| "Question".to_string());
                 let mut item = Item::new(key.clone(), Source::Tsp, Kind::Question, title, Route::Tsp { pane: key.clone() });
+                item.ident = ask.id.clone().unwrap_or_default();
                 let labels: Vec<String> = match menu {
                     Some(menu) => menu.options,
                     None => ask.options.iter().map(|option| option.label.clone()).collect(),
                 };
                 item.options = waiting::choices(&labels);
-                item.free_text = ask.options.iter().any(|option| option.other);
+                item.free_text = ask.is_free_text();
                 items.push(dressed(item, &agent));
             }
             if agent.look == rail::Look::Waiting {

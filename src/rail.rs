@@ -708,8 +708,8 @@ pub fn jump_words(jump: &Jump, agent: &Agent) -> String {
 /// menu.
 pub fn choice_of(menu: &Menu, key: &str) -> Option<usize> {
     let at = match key {
-        "y" if menu.kind == crate::menu::Kind::YesNo => 0,
-        "n" if menu.kind == crate::menu::Kind::YesNo => 1,
+        "y" | "Y" if matches!(menu.kind, crate::menu::Kind::YesNo | crate::menu::Kind::Confirm) => 0,
+        "n" | "N" if matches!(menu.kind, crate::menu::Kind::YesNo | crate::menu::Kind::Confirm) => 1,
         digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
             usize::from(digit.as_bytes()[0] - b'0').checked_sub(1)?
         }
@@ -2303,5 +2303,94 @@ mod tests {
         assert_eq!(jumped.press(order.clone(), &order, 0), None);
         assert_eq!(jumped, Jumped::default());
         assert_eq!(jumped.press(Vec::new(), &[], 1), None);
+    }
+
+    #[test]
+    fn tsp_osc_7770_asks_surface_in_onequeue_and_rail_card_with_options_yes_no_and_free_text() {
+        use crate::menu::{Kind as MenuKind, Press};
+        use crate::tsp::{AskChoice, AskKind, Command, Event};
+        use crate::waiting::{self, Item, Kind as WaitKind, Pick, Place, Queue, Route, Source};
+        let now = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+        let key = (None, 11);
+
+        // 1. Select ask -> 1..9 options -> sends Command::Answer { id, value }.
+        let select_ev = Event::Ask {
+            id: "ask-sel".into(),
+            kind: AskKind::Select,
+            title: "Choose target".into(),
+            body: None,
+            options: vec![
+                AskChoice::Detailed { label: "Staging".into(), value: Some("stg".into()), description: None },
+                AskChoice::Detailed { label: "Production".into(), value: Some("prod".into()), description: None },
+            ],
+            placeholder: None,
+            other: false,
+            multi: false,
+        };
+        let select_ask = select_ev.to_ask().unwrap();
+        let select_menu = select_ask.menu().unwrap();
+        assert_eq!(select_menu.kind, MenuKind::List);
+        assert_eq!(choice_of(&select_menu, "1"), Some(0));
+        assert_eq!(choice_of(&select_menu, "2"), Some(1));
+        assert_eq!(
+            select_ask.answer(1),
+            vec![Press::Text(Command::Answer { id: "ask-sel".into(), value: "prod".into() }.to_osc())]
+        );
+
+        let mut item = Item::new(key.clone(), Source::Tsp, WaitKind::Question, "Choose target", Route::Tsp { pane: key.clone() });
+        item.ident = "ask-sel".into();
+        item.options = waiting::choices(&select_menu.options);
+        item.free_text = select_ask.is_free_text();
+        let mut queue = Queue::default();
+        queue.sync(vec![item], now);
+        assert_eq!(queue.count(), 1);
+        let id = queue.of_pane(&key).unwrap().id.clone();
+        let taken = queue.answer(&id, Place::Rail, Pick::Option(1), now).unwrap();
+        assert_eq!(taken.carry.route, Route::Tsp { pane: key.clone() });
+
+        // 2. Confirm ask -> y/n or 1/2 -> sends Command::Answer { id, value: "yes" | "no" }.
+        let confirm_ev = Event::Ask {
+            id: "ask-cfm".into(),
+            kind: AskKind::Confirm,
+            title: "Apply migration?".into(),
+            body: None,
+            options: Vec::new(),
+            placeholder: None,
+            other: false,
+            multi: false,
+        };
+        let confirm_ask = confirm_ev.to_ask().unwrap();
+        let confirm_menu = confirm_ask.menu().unwrap();
+        assert_eq!(confirm_menu.kind, MenuKind::YesNo);
+        assert_eq!(choice_of(&confirm_menu, "y"), Some(0));
+        assert_eq!(choice_of(&confirm_menu, "n"), Some(1));
+        assert_eq!(
+            confirm_ask.answer(0),
+            vec![Press::Text(Command::Answer { id: "ask-cfm".into(), value: "yes".into() }.to_osc())]
+        );
+        assert_eq!(
+            confirm_ask.answer(1),
+            vec![Press::Text(Command::Answer { id: "ask-cfm".into(), value: "no".into() }.to_osc())]
+        );
+
+        // 3. Input ask -> free-text reply -> sends Command::Answer { id, value }.
+        let input_ev = Event::Ask {
+            id: "ask-in".into(),
+            kind: AskKind::Input,
+            title: "Branch name".into(),
+            body: None,
+            options: Vec::new(),
+            placeholder: Some("feat/...".into()),
+            other: true,
+            multi: false,
+        };
+        let input_ask = input_ev.to_ask().unwrap();
+        let input_menu = input_ask.menu().unwrap();
+        assert_eq!(input_menu.kind, MenuKind::Text);
+        assert!(input_ask.is_free_text());
+        assert_eq!(
+            input_ask.reply_press("feat/omp-tsp"),
+            vec![Press::Text(Command::Answer { id: "ask-in".into(), value: "feat/omp-tsp".into() }.to_osc())]
+        );
     }
 }

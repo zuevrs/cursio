@@ -80,6 +80,8 @@ pub enum Tap {
     CommandEnd { exit: Option<i32> },
     /// `OSC 7`: the shell is in this folder.
     Cwd(String),
+    /// `OSC 7770`: an event on the Tern Surface Protocol (`task_start`, `tool_start`, `ask`, etc.).
+    Tsp(crate::tsp::Event),
 }
 
 /// How far what the shell said of the command at the last marked prompt has been written into that prompt's mark. Writing
@@ -132,13 +134,15 @@ pub struct Taps {
     pub cwd: Option<String>,
     /// The commands that were said to be done since this was last emptied, the oldest first, as many as can be of use.
     pub finished: Vec<Finished>,
+    /// The `OSC 7770` Tern Surface Protocol events heard since this was last emptied, with the grid row each occurred at.
+    pub tsp_events: Vec<(i32, crate::tsp::Event)>,
     /// What time it is, for a test.
     #[cfg(test)]
     pub now: Option<u64>,
 }
 
-/// How much of an operating system command is kept: a folder is the longest of what is of use.
-const KEPT: usize = 2048;
+/// How much of an operating system command is kept: a TSP event or folder is the longest of what is of use.
+const KEPT: usize = 16384;
 /// How many finished commands are kept for whoever asks.
 const FINISHED_KEPT: usize = 16;
 
@@ -212,6 +216,12 @@ impl Taps {
         if let Some(uri) = command.strip_prefix(b"7;") {
             if let Some(path) = file_path(uri) {
                 found.push((end, Tap::Cwd(path)));
+            }
+            return;
+        }
+        if let Some(rest) = command.strip_prefix(b"7770;") {
+            if let Some(event) = std::str::from_utf8(rest).ok().and_then(crate::tsp::parse_osc) {
+                found.push((end, Tap::Tsp(event)));
             }
             return;
         }
@@ -370,6 +380,10 @@ pub fn advance<L: EventListener>(
                 }
             }
             Tap::Cwd(path) => taps.cwd = Some(path),
+            Tap::Tsp(event) => {
+                let line = term.grid().cursor.point.line.0;
+                taps.tsp_events.push((line, event));
+            }
         }
     }
     parser.advance(term, &bytes[from..]);
