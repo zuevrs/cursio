@@ -1011,6 +1011,9 @@ impl Engine {
                     self.window(out, chat::Event::Note { text, bad: false });
                 }
             }
+            chat::Input::Truncate { keep } => {
+                self.window(out, chat::Event::Truncated { keep });
+            }
         }
     }
 

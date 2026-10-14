@@ -25,9 +25,13 @@ impl Workspace {
                 // What a conversation that could not go back to its session offers (see `chat_states`).
                 ChatEvent::OpenTerminal => this.open_in_terminal(id, window, cx),
                 ChatEvent::NewChat => this.new_chat_here(id, window, cx),
-                ChatEvent::Fork => {
+                ChatEvent::ForkFrom(ix) => {
                     this.note_focus(id, cx);
-                    this.fork_pane(id, window, cx);
+                    this.fork_pane_from(id, *ix, window, cx);
+                }
+                ChatEvent::SwitchAgent(product) => {
+                    this.note_focus(id, cx);
+                    this.switch_agent_in_pane(id, *product, window, cx);
                 }
                 // The card at the end of a turn that changed files asks for the list of changes, of the project of this pane.
                 ChatEvent::Review => {
@@ -225,7 +229,7 @@ impl Workspace {
 
     /// A new pane, with `input` typed into its shell, in the place of this one: the same tab, the same room, the
     /// same neighbours, the same mark, and the keyboard where it was. The old one is ended.
-    fn replace_pane(
+    pub(super) fn replace_pane(
         &mut self,
         id: PaneId,
         input: String,

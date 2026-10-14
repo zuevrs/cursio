@@ -150,6 +150,143 @@ impl Workspace {
         self.fork_from(source, route, window, cx);
     }
 
+    /// Branches a new chat pane seeded up to turn `ix` (`Fork from here`). When `ix` is in the last turn and the agent supports native
+    /// session forking (`pane_fork_route`), uses that route; otherwise seeds a new chat tab with the conversation up to turn `ix`.
+    pub(super) fn fork_pane_from(&mut self, id: PaneId, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(source) = self.source_of_pane(id, cx) else { return };
+        if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
+            self.say(id, working_notice(source.product), true, cx);
+            return;
+        }
+        let turn_info = self.panes.get(&id).and_then(|pane| {
+            let log = pane.terminal.read(cx).chat()?;
+            let end = crate::chat_ui::ChatView::turn_end_after(&log.items, ix);
+            let is_end = end >= log.items.len();
+            let folder = source.cwd.clone().unwrap_or_default();
+            let origin = Origin {
+                product: source.product.name().to_string(),
+                session: log.session.clone(),
+                folder: folder.to_string_lossy().into_owned(),
+                branch: None,
+            };
+            let slice = &log.items[..end.min(log.items.len())];
+            let view = handoff::View { origin, items: slice, changed: &[] };
+            let brief = Brief::from(&view);
+            let seeded: Vec<chat::Item> = slice
+                .iter()
+                . filter(|item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Footer { .. }))
+                .cloned()
+                .collect();
+            Some((is_end, brief, seeded))
+        });
+        if let Some((true, _, _)) = &turn_info
+            && let Some(route) = self.pane_fork_route(id, &source, cx)
+        {
+            self.fork_from(source, route, window, cx);
+            return;
+        }
+        let Some((_, brief, seeded)) = turn_info else {
+            self.fork_pane(id, window, cx);
+            return;
+        };
+        if !self.folder_is_there(source.cwd.as_deref(), cx) {
+            return;
+        }
+        let command = source.product.chat(None).or_else(|| {
+            self.hand_off_targets(None)
+                .into_iter()
+                .find(|t| t.product == source.product)
+                .map(|t| t.command)
+        });
+        let markdown = brief.to_markdown(handoff::DEFAULT_LIMIT);
+        let folder = source.cwd.as_deref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        let prompt = handoff::first_prompt(source.product.name(), &folder, Where::Inline(&markdown));
+        self.open_tab(source.cwd.clone(), command.map(|cmd| format!("{cmd}\r")), window, cx);
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.name = Some(handoff::forked_name(&source.name));
+        }
+        if let Some(new_pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
+            if let Some(pane) = self.panes.get(&new_pane) {
+                pane.terminal.update(cx, |terminal, cx| {
+                    for item in &seeded {
+                        terminal.chat_put(item.clone(), cx);
+                    }
+                });
+            }
+            if brief.asks > 0 || !brief.last.is_empty() {
+                self.say_when_up(new_pane, prompt, None, window, cx);
+            }
+        }
+        cx.emit(WorkspaceEvent::Tell(format!("Forked {} into a new tab from turn {}", source.product.name(), ix + 1)));
+    }
+
+    /// Switches the agent product in `id` in-place (mid-session agent switch from the composer chip), preserving the pane and handing
+    /// off the conversation in-place when turns already exist.
+    pub(super) fn switch_agent_in_pane(&mut self, id: PaneId, to: Product, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(source) = self.source_of_pane(id, cx) else { return };
+        if source.product == to {
+            return;
+        }
+        if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
+            self.say(id, working_notice(source.product), true, cx);
+            return;
+        }
+        let command = to.chat(None).or_else(|| {
+            self.hand_off_targets(Some(source.product))
+                .into_iter()
+                .find(|t| t.product == to)
+                .map(|t| t.command)
+        });
+        let Some(command) = command else {
+            self.say(id, format!("{} cannot be started here", to.name()), true, cx);
+            return;
+        };
+        let folder = source.cwd.clone().unwrap_or_default();
+        let brief_and_items = self.panes.get(&id).and_then(|pane| {
+            let log = pane.terminal.read(cx).chat()?;
+            let origin = Origin {
+                product: source.product.name().to_string(),
+                session: log.session.clone(),
+                folder: folder.to_string_lossy().into_owned(),
+                branch: None,
+            };
+            let view = handoff::View { origin, items: &log.items, changed: &[] };
+            let brief = Brief::from(&view);
+            let prior: Vec<chat::Item> = log
+                .items
+                .iter()
+                .filter(|item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Footer { .. }))
+                .cloned()
+                .collect();
+            Some((brief, prior))
+        });
+        let Some(new_pane) = self.replace_pane(id, format!("{command}\r"), source.cwd.clone(), None, window, cx) else {
+            return;
+        };
+        if let Some((brief, prior)) = brief_and_items {
+            if let Some(pane) = self.panes.get(&new_pane) {
+                pane.terminal.update(cx, |terminal, cx| {
+                    for item in &prior {
+                        terminal.chat_put(item.clone(), cx);
+                    }
+                    terminal.chat_put(
+                        chat::Item::Note {
+                            text: format!("Switched agent from {} to {}", source.product.name(), to.name()),
+                            bad: false,
+                        },
+                        cx,
+                    );
+                });
+            }
+            if brief.asks > 0 || !brief.last.is_empty() {
+                let markdown = brief.to_markdown(handoff::DEFAULT_LIMIT);
+                let folder_str = folder.to_string_lossy().into_owned();
+                let prompt = handoff::first_prompt(source.product.name(), &folder_str, Where::Inline(&markdown));
+                self.say_when_up(new_pane, prompt, None, window, cx);
+            }
+        }
+    }
+
     /// The same for a session that is over, from its row in the list.
     pub(super) fn fork_row(&mut self, past: &sessions::Past, window: &mut Window, cx: &mut Context<Self>) {
         let Some(route) = handoff::fork_route(past.product, None, &past.id) else {

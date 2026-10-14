@@ -271,9 +271,10 @@ pub enum ChatEvent {
     NewChat,
     /// The card at the end of a turn that changed files was asked to show the changes (the list of them, which the window has).
     Review,
-    /// A message's Fork button: the session goes on in a tab of its own, from the end of what was said (the protocol has no way to name
-    /// a message to fork from).
-    Fork,
+    /// A message's `Fork from here` button (`msg-fork-{ix}`): branch a new chat pane seeded up to turn `ix`.
+    ForkFrom(usize),
+    /// Switch the session to another agent product in-place from the composer chip.
+    SwitchAgent(crate::sessions::Product),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -377,6 +378,8 @@ pub struct ChatView {
     hunk_states: HashMap<(String, usize), chat_tools::HunkState>,
     /// Footer indices of turns whose changes were marked `Keep All` or reverted.
     kept_turns: HashMap<usize, chat_tools::HunkState>,
+    /// Pending confirmation pill when `Revert to here` encounters dirty files that would conflict (`(ix, keep, conflicts)`).
+    revert_confirm: Option<(usize, usize, Vec<String>)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -500,6 +503,7 @@ impl ChatView {
             undid: 0,
             hunk_states: HashMap::new(),
             kept_turns: HashMap::new(),
+            revert_confirm: None,
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -889,10 +893,146 @@ impl ChatView {
         self.say_again(text, files, cx);
     }
 
-    /// The conversation goes on in a session of its own, for the agents that say they can (`ChatLog::can_fork`), from the end of what
-    /// was said: the protocol has no way to name a message to fork from, so every message's button asks for the same (the tip says so).
-    fn fork_message(&mut self, _ix: usize, cx: &mut Context<Self>) {
-        cx.emit(ChatEvent::Fork);
+    /// The conversation goes on in a session of its own, seeded up to turn `ix`.
+    fn fork_message(&mut self, ix: usize, cx: &mut Context<Self>) {
+        cx.emit(ChatEvent::ForkFrom(ix));
+    }
+
+    /// Computes how many items to keep in the transcript when reverting or forking at item `ix`.
+    /// For a user message (`Item::User`), `Revert to here` rolls back that user turn and all subsequent turns (putting the user's
+    /// words back into the composer), whereas for an assistant message (`Item::Said`), it keeps up to the end of that assistant turn.
+    pub(crate) fn turn_keep_for_revert(items: &[Item], ix: usize) -> usize {
+        if matches!(items.get(ix), Some(Item::User { .. })) {
+            return ix;
+        }
+        Self::turn_end_after(items, ix)
+    }
+
+    /// Computes the exclusive end index of the turn containing `ix` (including its `Footer` and `Checkpoint` if present).
+    pub(crate) fn turn_end_after(items: &[Item], ix: usize) -> usize {
+        if ix >= items.len() {
+            return items.len();
+        }
+        for (at, item) in items.iter().enumerate().skip(ix + 1) {
+            if matches!(item, Item::User { .. }) {
+                return at;
+            }
+        }
+        items.len()
+    }
+
+    /// Rolls back both the conversation transcript to turn `ix` and the working tree checkpoint (or file patches) for the reverted turns.
+    /// If dirty files on disk would conflict with a checkpoint, displays a confirmation pill first (`revert-confirm-{ix}`).
+    pub(crate) fn revert_to_here(&mut self, ix: usize, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((cwd, keep, user_restore, checkpoints, patch_hunks)) = self.terminal.read(cx).chat().map(|log| {
+            let cwd = if log.cwd.is_empty() {
+                self.terminal.read(cx).cwd.clone().unwrap_or_default()
+            } else {
+                PathBuf::from(&log.cwd)
+            };
+            let keep = Self::turn_keep_for_revert(&log.items, ix);
+            let user_restore = match log.items.get(ix) {
+                Some(Item::User { text, files, queued: false }) => Some((text.clone(), files.clone())),
+                _ => None,
+            };
+            // Collect checkpoints in the reverted range `keep..` (or at the turn of `ix` if `keep == log.items.len()`).
+            let check_start = if keep < log.items.len() {
+                keep
+            } else {
+                log.items[..keep]
+                    .iter()
+                    .rposition(|item| matches!(item, Item::User { queued: false, .. }))
+                    .unwrap_or(0)
+            };
+            let mut checkpoints = Vec::new();
+            let mut patch_hunks = Vec::new();
+            for (at, item) in log.items.iter().enumerate().skip(check_start) {
+                match item {
+                    Item::Checkpoint { turn, scope, root, files } if *files > 0 => {
+                        checkpoints.push(crate::chat_checkpoint::Turn {
+                            root: PathBuf::from(root),
+                            scope: scope.clone(),
+                            n: *turn,
+                        });
+                    }
+                    Item::Tool(tool) => {
+                        let id = if tool.id.is_empty() { at.to_string() } else { tool.id.clone() };
+                        let (_, said) = chat_tools::words(tool, tool.state);
+                        let fallback = (!said.is_empty()).then_some(said);
+                        for hunk in chat_tools::hunks_of(tool) {
+                            if self.hunk_state(&id, hunk.index) != chat_tools::HunkState::Rejected {
+                                patch_hunks.push((fallback.clone(), hunk));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (cwd, keep, user_restore, checkpoints, patch_hunks)
+        }) else {
+            return;
+        };
+
+        if self.local {
+            if !checkpoints.is_empty() {
+                // Check checkpoints from newest to oldest.
+                let mut readings = Vec::new();
+                let mut all_conflicts = Vec::new();
+                for turn in checkpoints.iter().rev() {
+                    if let Ok(reading) = crate::chat_checkpoint::read(turn) {
+                        for c in &reading.conflicts {
+                            if !all_conflicts.contains(c) {
+                                all_conflicts.push(c.clone());
+                            }
+                        }
+                        readings.push((turn.clone(), reading));
+                    }
+                }
+                if !all_conflicts.is_empty() && !force_overwrite {
+                    self.revert_confirm = Some((ix, keep, all_conflicts));
+                    cx.notify();
+                    return;
+                }
+                for (turn, reading) in readings {
+                    let overwrite = if force_overwrite { reading.conflicts.clone() } else { Vec::new() };
+                    let _ = crate::chat_checkpoint::undo(&turn.root, &reading.start, &reading.end, &overwrite);
+                }
+            } else if !patch_hunks.is_empty() {
+                let any_exists = patch_hunks.iter().any(|(fallback, hunk)| {
+                    hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
+                        let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+                        let direct = Path::new(cleaned);
+                        if direct.is_absolute() { direct.exists() } else { cwd.join(direct).exists() }
+                    })
+                });
+                if any_exists {
+                    if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
+                        if !force_overwrite {
+                            self.revert_confirm = Some((ix, keep, vec![err]));
+                            cx.notify();
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        self.revert_confirm = None;
+        if let Some((text, files)) = user_restore {
+            self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+            self.composer.update(cx, |input, cx| {
+                input.replace_all(text.clone(), window, cx);
+                input.set_cursor_position(end_of(&text), window, cx);
+            });
+            self.empty = text.trim().is_empty();
+        }
+        // Truncate the conversation transcript both via Input::Truncate and locally on the terminal's ChatLog so tests and live sessions update immediately.
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
+        self.terminal.update(cx, |terminal, cx| {
+            terminal.chat_spent(chat::ChatLog::TRUNCATE_TAG + keep, cx);
+        });
+        self.sync(cx);
+        cx.notify();
     }
 
     /// The list goes to the message pinned as `key`, and builds the rows before it when they were left out.
@@ -1305,6 +1445,11 @@ impl ChatView {
         self.tell(&chat::Input::Set { id, value }, cx);
     }
 
+    /// Switches the chat session to another agent product in-place (using `handoff` in-place when messages exist).
+    pub(crate) fn switch_agent(&mut self, product: crate::sessions::Product, cx: &mut Context<Self>) {
+        cx.emit(ChatEvent::SwitchAgent(product));
+    }
+
     // ---- what can be changed
 
     /// The chips of the settings, in the two groups that the row under the field has: how freely the agent acts, and any setting that
@@ -1312,7 +1457,7 @@ impl ChatView {
     /// it, goes on the right before the ring and the send. A chip opens the menu of its setting.
     fn settings_row(&self, cx: &mut Context<Self>) -> Option<(Vec<AnyElement>, Vec<AnyElement>)> {
         let log = self.terminal.read(cx).chat()?;
-        if log.settings.is_empty() || !log.ready || log.over {
+        if !log.ready || log.over {
             return None;
         }
         let theme = self.theme;
@@ -1343,10 +1488,10 @@ impl ChatView {
                     glyph(SHIELD, 13.0, ink).into_any_element(),
                     div().text_color(ink).child(SharedString::from(short(setting.current_name(), 28))).into_any_element(),
                 ];
-                left.push(self.setting_chip(cx, at, setting, parts, true, fill, hover));
+                left.push(self.setting_chip(cx, at, setting, &who, parts, true, fill, hover));
             } else {
                 let parts = vec![div().child(SharedString::from(chip_label(setting))).into_any_element()];
-                left.push(self.setting_chip(cx, at, setting, parts, true, bare, theme.pill_hover));
+                left.push(self.setting_chip(cx, at, setting, &who, parts, true, bare, theme.pill_hover));
             }
         }
         let mut right = Vec::new();
@@ -1357,13 +1502,29 @@ impl ChatView {
                 widgets::disc(14.0, crate::mark::auto_rgb(whose), agent_face(whose), None, theme).into_any_element(),
                 div().text_color(theme.text).child(SharedString::from(short(setting.current_name(), 34))).into_any_element(),
             ];
-            right.push(self.setting_chip(cx, at, setting, parts, effort.is_none(), bare, theme.pill_hover));
+            right.push(self.setting_chip(cx, at, setting, &who, parts, effort.is_none(), bare, theme.pill_hover));
+        } else if !who.is_empty() {
+            let synth = chat::Setting {
+                id: "model".to_string(),
+                name: "Model & Agent".to_string(),
+                category: "model".to_string(),
+                current: who.clone(),
+                choices: Vec::new(),
+            };
+            let parts = vec![
+                widgets::disc(14.0, crate::mark::auto_rgb(&who), agent_face(&who), None, theme).into_any_element(),
+                div().text_color(theme.text).child(SharedString::from(short(&who, 34))).into_any_element(),
+            ];
+            right.push(self.setting_chip(cx, settings.len(), &synth, &who, parts, effort.is_none(), bare, theme.pill_hover));
         }
         if let Some(at) = effort {
             // How much it thinks is said in the muted words that follow the model, and is a menu of its own.
             let setting = &settings[at];
             let parts = vec![div().text_color(theme.text_faint).child(SharedString::from(short(setting.current_name(), 20))).into_any_element()];
-            right.push(self.setting_chip(cx, at, setting, parts, true, bare, theme.pill_hover));
+            right.push(self.setting_chip(cx, at, setting, &who, parts, true, bare, theme.pill_hover));
+        }
+        if left.is_empty() && right.is_empty() {
+            return None;
         }
         Some((left, right))
     }
@@ -1376,6 +1537,7 @@ impl ChatView {
         cx: &mut Context<Self>,
         at: usize,
         setting: &chat::Setting,
+        who: &str,
         parts: Vec<AnyElement>,
         caret: bool,
         fill: gpui_kit::Hsla,
@@ -1395,7 +1557,7 @@ impl ChatView {
             .tab_stop(false)
             .children(parts);
         let id = setting.id.clone();
-        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, &cx.entity().downgrade()));
+        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, who, &cx.entity().downgrade()));
         named(div().flex_none().child(chip), move || format!("chat-setting-{id}")).into_any_element()
     }
 
@@ -2432,40 +2594,99 @@ fn agent_face(who: &str) -> widgets::Face {
 }
 
 /// The menu of a setting: its name at the head, then its values, the one that is in use checked. A value is named
-/// `chat-setting-{id}-{value}` for a script to choose it by.
-fn setting_menu(setting: &chat::Setting, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let (id, name, current, choices) = (setting.id.clone(), setting.name.clone(), setting.current.clone(), setting.choices.clone());
+/// `chat-setting-{id}-{value}` for a script to choose it by. When the setting is the model (`category == "model"`), the menu also lists
+/// the agent products (`Claude`, `Codex`, `Omp`, `Cursor`, `OpenCode`) so the user can switch agent mid-session in-place.
+fn setting_menu(
+    setting: &chat::Setting,
+    who: &str,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let (id, name, category, current, choices) = (
+        setting.id.clone(),
+        setting.name.clone(),
+        setting.category.clone(),
+        setting.current.clone(),
+        setting.choices.clone(),
+    );
+    let current_product = crate::sessions::Product::named(who);
     let view = view.clone();
     move |mut menu, _, _| {
-        menu = menu.min_w(px(250.0)).max_h(px(340.0)).scrollable(true);
-        menu = menu.item(PopupMenuItem::label(SharedString::from(name.clone())));
-        for choice in &choices {
-            let (view, id, value) = (view.clone(), id.clone(), choice.value.clone());
-            let (title, note) = (choice.name.clone(), choice.note.clone());
-            let key = format!("chat-setting-{}-{}", id, crate::probe::slug(&choice.value, || "value".to_string()));
-            menu = menu.item(
-                PopupMenuItem::element(move |_, _| {
-                    named(
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.0))
-                            .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
-                            .when(!note.is_empty() && note != title, |this| {
-                                this.child(div().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(note.clone())))
-                            }),
-                        {
-                            let key = key.clone();
-                            move || key.clone()
-                        },
-                    )
-                })
-                .checked(choice.value == current)
-                .on_click(move |_, _, cx| {
-                    view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
-                }),
-            );
+        menu = menu.min_w(px(250.0)).max_h(px(360.0)).scrollable(true);
+        if !choices.is_empty() {
+            menu = menu.item(PopupMenuItem::label(SharedString::from(name.clone())));
+            for choice in &choices {
+                let (view, id, value) = (view.clone(), id.clone(), choice.value.clone());
+                let (title, note) = (choice.name.clone(), choice.note.clone());
+                let key = format!("chat-setting-{}-{}", id, crate::probe::slug(&choice.value, || "value".to_string()));
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        named(
+                            div()
+                                .w_full()
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.0))
+                                .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
+                                .when(!note.is_empty() && note != title, |this| {
+                                    this.child(div().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(note.clone())))
+                                }),
+                            {
+                                let key = key.clone();
+                                move || key.clone()
+                            },
+                        )
+                    })
+                    .checked(choice.value == current)
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+                    }),
+                );
+            }
+        }
+        if category == "model" || id == "model" {
+            if !choices.is_empty() {
+                menu = menu.item(PopupMenuItem::separator());
+            }
+            menu = menu.item(PopupMenuItem::label("Switch agent"));
+            for product in [
+                crate::sessions::Product::Claude,
+                crate::sessions::Product::Codex,
+                crate::sessions::Product::Omp,
+                crate::sessions::Product::Cursor,
+                crate::sessions::Product::OpenCode,
+            ] {
+                let view = view.clone();
+                let is_current = current_product == Some(product);
+                let label = product.name().to_string();
+                let slug = crate::probe::slug(product.key(), || "agent".to_string());
+                let key = format!("chat-setting-agent-{slug}");
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        named(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(S2))
+                                .child(div().text_size(px(12.5)).truncate().child(SharedString::from(label.clone())))
+                                .when(!is_current, |this| {
+                                    this.child(div().text_size(px(11.0)).opacity(0.55).child("Hand off"))
+                                }),
+                            {
+                                let key = key.clone();
+                                move || key.clone()
+                            },
+                        )
+                    })
+                    .checked(is_current)
+                    .on_click(move |_, _, cx| {
+                        if !is_current {
+                            view.update(cx, |this, cx| this.switch_agent(product, cx)).ok();
+                        }
+                    }),
+                );
+            }
         }
         menu
     }
@@ -3169,7 +3390,7 @@ fn closes_last_turn(items: &[Item], ix: usize) -> bool {
 /// the message (`group` is its column) or the keyboard is among them, and are there for good under the last answer of a turn that is
 /// over. A script knows each as `msg-NAME-N`, N being the place of the message among the items.
 fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
-    let (actions, pinned, copied, last, focus) = view
+    let (actions, pinned, copied, last, focus, confirm_conflicts) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
@@ -3179,7 +3400,11 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
             }
             let copied = this.copied.is_some_and(|(at, since)| at == ix && since.elapsed() < COPIED);
             let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
-            Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus))
+            let confirm = this
+                .revert_confirm
+                .as_ref()
+                .and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
+            Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus, confirm))
         })
         .ok()
         .flatten()?;
@@ -3199,6 +3424,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                 Action::Pin => assets::PIN,
                 Action::Edit => assets::PENCIL,
                 Action::Again => "icons/rotate-cw.svg",
+                Action::Revert => assets::UNDO,
                 Action::Fork => assets::GIT_BRANCH,
             };
             let on = view.clone();
@@ -3212,6 +3438,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                         Action::Pin => this.toggle_pin(ix, cx),
                         Action::Edit => this.edit_message(ix, window, cx),
                         Action::Again => this.repeat_message(ix, cx),
+                        Action::Revert => this.revert_to_here(ix, false, window, cx),
                         Action::Fork => this.fork_message(ix, cx),
                     })
                     .ok();
@@ -3240,6 +3467,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
             div().flex_none().flex().items_center().child(one).child(caret).into_any_element()
         })
         .collect();
+    let has_confirm = confirm_conflicts.is_some();
     let line = div()
         .id(("msg-strip", ix))
         .track_focus(&focus)
@@ -3250,9 +3478,76 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
         .items_center()
         .gap(px(2.0))
         .when(by_user, |this| this.justify_end())
-        .when(!last, |this| this.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)))
+        .when(!last && !has_confirm, |this| this.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)))
         .children(buttons)
         .when(copied, |this| this.child(div().px(px(S1)).text_size(px(META)).text_color(theme.text_faint).child("Copied")));
+    if let Some(conflicts) = confirm_conflicts {
+        let on_confirm = view.clone();
+        let on_cancel = view.clone();
+        let summary = if conflicts.len() == 1 {
+            format!("Dirty file conflicts: {}", conflicts[0])
+        } else {
+            format!("{} dirty files would be overwritten", conflicts.len())
+        };
+        let pill = div()
+            .mt(px(S1))
+            .px(px(S2))
+            .py(px(S1))
+            .rounded(px(CARD))
+            .bg(theme.warn.opacity(0.12))
+            .border_1()
+            .border_color(theme.warn.opacity(0.32))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S2))
+            .text_size(px(META))
+            .child(div().min_w_0().truncate().text_color(theme.warn).child(SharedString::from(summary)))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .child(named(
+                        div()
+                            .id(("revert-confirm", ix))
+                            .px(px(S2))
+                            .py(px(2.0))
+                            .rounded(px(4.0))
+                            .bg(theme.warn.opacity(0.22))
+                            .text_color(theme.text)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(theme.warn.opacity(0.34)))
+                            .on_click(move |_: &ClickEvent, window, cx| {
+                                on_confirm.update(cx, |this, cx| this.revert_to_here(ix, true, window, cx)).ok();
+                            })
+                            .child("Overwrite & Revert"),
+                        move || format!("revert-confirm-{ix}"),
+                    ))
+                    .child(named(
+                        div()
+                            .id(("revert-cancel", ix))
+                            .px(px(S2))
+                            .py(px(2.0))
+                            .rounded(px(4.0))
+                            .bg(theme.pill_hover)
+                            .text_color(theme.text_dim)
+                            .cursor_pointer()
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                on_cancel
+                                    .update(cx, |this, cx| {
+                                        this.revert_confirm = None;
+                                        cx.notify();
+                                    })
+                                    .ok();
+                            })
+                            .child("Cancel"),
+                        move || format!("revert-cancel-{ix}"),
+                    )),
+            );
+        return Some(div().w_full().flex().flex_col().child(line).child(pill).into_any_element());
+    }
     Some(line.into_any_element())
 }
 
