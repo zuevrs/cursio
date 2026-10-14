@@ -167,6 +167,64 @@ pub(super) fn is_mcp(title: &str, name: Option<&str>) -> bool {
     words.starts_with("mcp__") || title.starts_with("mcp__") || title.starts_with("Tool: ")
 }
 
+/// A child process placed in its own process group (`pgid == pid`) so that terminating it also cleans up any backgrounded
+/// subagent processes it spawned, even if the leader process exits before its descendants.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) struct ManagedChild {
+    child: std::process::Child,
+    group: i32,
+    reaped: Option<std::process::ExitStatus>,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl ManagedChild {
+    pub(super) fn spawn(cmd: &mut std::process::Command) -> std::io::Result<Self> {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+        let child = cmd.spawn()?;
+        let group = child.id() as i32;
+        Ok(Self { child, group, reaped: None })
+    }
+
+    /// Sends `SIGTERM` to the entire process group (`-group`), waits up to `grace` for all members of the group to exit,
+    /// escalates to `SIGKILL` on `-group` if any member remains alive, and reaps the leader process.
+    pub(super) fn kill_and_wait(&mut self, grace: Duration) -> Option<std::process::ExitStatus> {
+        if self.group > 0 {
+            // Always signal `-group`, even if the leader has already exited, so backgrounded descendants receive SIGTERM.
+            unsafe {
+                libc::kill(-self.group, libc::SIGTERM);
+            }
+            let deadline = Instant::now() + grace;
+            while Instant::now() < deadline {
+                if self.reaped.is_none()
+                    && let Ok(Some(status)) = self.child.try_wait()
+                {
+                    self.reaped = Some(status);
+                }
+                if self.reaped.is_some() && unsafe { libc::kill(-self.group, 0) } != 0 {
+                    return self.reaped;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if self.reaped.is_none() || unsafe { libc::kill(-self.group, 0) } == 0 {
+                unsafe {
+                    libc::kill(-self.group, libc::SIGKILL);
+                }
+            }
+        }
+        if self.reaped.is_none() {
+            self.reaped = self.child.wait().ok();
+        }
+        self.reaped
+    }
+}
+
+impl Drop for ManagedChild {
+    fn drop(&mut self) {
+        let _ = self.kill_and_wait(Duration::from_millis(100));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,5 +397,35 @@ mod tests {
         assert!(is_mcp("Tool: github/search_issues", None));
         assert!(!is_mcp("Read src/main.rs", Some("Read")));
         assert!(!is_mcp("mcp is a word", None));
+    }
+
+    #[test]
+    fn managed_child_kills_process_group_even_after_leader_exits() {
+        use std::io::BufRead;
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args([
+            "-c",
+            "(trap '' TERM; exec sh -c 'echo $$; exec sleep 30 >/dev/null 2>&1') & exit 0",
+        ]);
+        cmd.stdout(std::process::Stdio::piped());
+        let mut managed = ManagedChild::spawn(&mut cmd).expect("spawn managed child");
+        let mut stdout = BufReader::new(managed.child.stdout.take().expect("stdout"));
+        let mut line = String::new();
+        stdout.read_line(&mut line).expect("read descendant pid");
+        let descendant: i32 = line.trim().parse().expect("descendant pid");
+
+        // Wait briefly so the leader shell has already exited while the backgrounded descendant remains in `-group`.
+        std::thread::sleep(Duration::from_millis(50));
+        managed.kill_and_wait(Duration::from_millis(150));
+
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until && unsafe { libc::kill(descendant, 0) } == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let alive = unsafe { libc::kill(descendant, 0) } == 0;
+        unsafe {
+            libc::kill(descendant, libc::SIGKILL);
+        }
+        assert!(!alive, "backgrounded descendant in process group must be terminated");
     }
 }

@@ -365,14 +365,57 @@ impl Homes {
         let home = crate::procinfo::home()?;
         let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
         let agent_dir = || env("PI_CODING_AGENT_DIR");
+        let active_home = |product: Product| {
+            crate::accounts::active_dir(product).filter(|dir| profile_dir_has_sessions(product, dir))
+        };
         Some(Homes::of(
             &home,
-            env("CLAUDE_CONFIG_DIR").or_else(|| crate::accounts::active_dir(Product::Claude)),
-            env("CODEX_HOME").or_else(|| crate::accounts::active_dir(Product::Codex)),
-            env("OMP_CODING_AGENT_DIR").or_else(agent_dir).or_else(|| crate::accounts::active_dir(Product::Omp)),
+            env("CLAUDE_CONFIG_DIR").or_else(|| active_home(Product::Claude)),
+            env("CODEX_HOME").or_else(|| active_home(Product::Codex)),
+            env("OMP_CODING_AGENT_DIR").or_else(agent_dir).or_else(|| active_home(Product::Omp)),
             agent_dir(),
         ))
     }
+
+    /// Resolves agent homes from `home`, `accounts_base`, and environment variable overrides.
+    /// An active account profile directory overrides the default home only when it already contains session data.
+    #[cfg(test)]
+    pub fn here_in(home: &Path, accounts_base: &Path, env: impl Fn(&str) -> Option<PathBuf>, now: i64) -> Homes {
+        let agent_dir = || env("PI_CODING_AGENT_DIR");
+        let active_home = |product: Product| {
+            crate::accounts::active_env_in(accounts_base, product, now)
+                .map(|(_, dir)| dir)
+                .filter(|dir| profile_dir_has_sessions(product, dir))
+        };
+        Homes::of(
+            home,
+            env("CLAUDE_CONFIG_DIR").or_else(|| active_home(Product::Claude)),
+            env("CODEX_HOME").or_else(|| active_home(Product::Codex)),
+            env("OMP_CODING_AGENT_DIR").or_else(agent_dir).or_else(|| active_home(Product::Omp)),
+            agent_dir(),
+        )
+    }
+}
+
+/// Whether an account profile directory has session data of its own, so an empty newly added profile does not hide
+/// existing sessions in the default home folder (`~/.claude`, `~/.codex`, `~/.omp/agent`).
+pub(crate) fn profile_dir_has_sessions(product: Product, dir: &Path) -> bool {
+    let sub = match product {
+        Product::Claude => dir.join("projects"),
+        Product::Codex | Product::Omp | Product::Pi => dir.join("sessions"),
+        Product::Cursor | Product::OpenCode => dir.to_path_buf(),
+    };
+    std::fs::read_dir(sub).is_ok_and(|mut entries| entries.next().is_some())
+        || std::fs::read_dir(dir).is_ok_and(|entries| {
+            entries.flatten().any(|e| {
+                let name = e.file_name();
+                let s = name.to_string_lossy();
+                !matches!(
+                    s.as_ref(),
+                    "claude-limits.json" | "limits.json" | "last-error.txt" | "projects" | "sessions"
+                )
+            })
+        })
 }
 
 /// The name Claude Code gives the folder that keeps what it remembers of a
@@ -2728,5 +2771,38 @@ mod tests {
         assert_eq!(at(75 * 86_400), "2mo ago");
         // A time to come is now.
         assert_eq!(ago(now, now + Duration::from_secs(500)), "just now");
+    }
+
+    #[test]
+    fn empty_account_profile_does_not_hide_default_home_sessions() {
+        let root = std::env::temp_dir().join(format!("cursio-homes-acct-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home");
+        let accounts = root.join("accounts");
+        std::fs::create_dir_all(home.join(".claude").join("projects")).unwrap();
+        std::fs::create_dir_all(home.join(".omp").join("agent").join("sessions")).unwrap();
+
+        let now = 1_760_000_000;
+        let claude_prof = crate::accounts::add_in(&accounts, Product::Claude, "work", now).unwrap();
+        let omp_prof = crate::accounts::add_in(&accounts, Product::Omp, "work", now).unwrap();
+
+        // While the profile directories are empty, Homes::here_in keeps the default home directories.
+        let resolved = Homes::here_in(&home, &accounts, |_| None, now);
+        assert_eq!(resolved.claude, home.join(".claude"));
+        assert_eq!(resolved.omp, home.join(".omp/agent"));
+
+        // Once the profile directories contain session subdirectories with files, Homes::here_in uses them.
+        let proj = claude_prof.dir.join("projects").join("-tmp");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::write(proj.join("s1.jsonl"), "{}\n").unwrap();
+        let omp_sess = omp_prof.dir.join("sessions").join("--tmp--");
+        std::fs::create_dir_all(&omp_sess).unwrap();
+        std::fs::write(omp_sess.join("2026_1.jsonl"), "{}\n").unwrap();
+
+        let populated = Homes::here_in(&home, &accounts, |_| None, now);
+        assert_eq!(populated.claude, claude_prof.dir);
+        assert_eq!(populated.omp, omp_prof.dir);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

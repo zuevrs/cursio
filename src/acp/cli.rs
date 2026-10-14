@@ -246,6 +246,18 @@ fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'
     table.iter().filter(|(name, _)| !set(name)).copied().collect()
 }
 
+#[cfg(test)]
+fn account_env_in(
+    base: &Path,
+    command: &[String],
+    set: impl Fn(&str) -> bool,
+    now: i64,
+) -> Option<(&'static str, PathBuf)> {
+    let product = crate::accounts::product_for_command(command, "")?;
+    let (var, dir) = crate::accounts::active_env_in(base, product, now)?;
+    (!set(var)).then_some((var, dir))
+}
+
 /// `cursio acp`.
 pub fn command(args: &[String]) -> i32 {
     // Keeps the mark of a program that asks nothing of a terminal that is gone in the binary, for `lanes` to look for.
@@ -371,8 +383,8 @@ pub(super) fn start_agent_mode(
     backlog: &Arc<Backlog>,
     omp_rpc: bool,
 ) -> std::io::Result<Agent> {
-    let mut child = Command::new(&command[0])
-        .args(&command[1..])
+    let mut cmd = Command::new(&command[0]);
+    cmd.args(&command[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
         // The key of this pane is for this program alone: the agent, and what it runs, have no use for it.
         .env_remove(chat::PANE_VARIABLE)
@@ -380,8 +392,14 @@ pub(super) fn start_agent_mode(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()?;
+        .process_group(0);
+    if let Some(product) = crate::accounts::product_for_command(command, "")
+        && let Some((var, dir)) = crate::accounts::active_env(product)
+        && std::env::var_os(var).is_none()
+    {
+        cmd.env(var, dir);
+    }
+    let mut child = cmd.spawn()?;
     let pid = child.id() as i32;
     let stdin = child.stdin.take().expect("piped");
     let from_agent = child.stdout.take().expect("piped");
@@ -405,12 +423,6 @@ pub(super) fn start_agent_mode(
             } else {
                 (vec![line], Vec::new())
             };
-            for msg in loopbacks {
-                if write_retired.load(Ordering::Acquire) || !write_backlog.send(&write_tx, Ev::Agent(msg), &write_retired) {
-                    waiting.fetch_sub(cost, Ordering::AcqRel);
-                    return;
-                }
-            }
             let mut wrote = Ok(());
             for out_line in out_lines {
                 wrote = stdin.write_all(format!("{out_line}\n").as_bytes()).and_then(|()| stdin.flush());
@@ -418,10 +430,17 @@ pub(super) fn start_agent_mode(
                     break;
                 }
             }
-            waiting.fetch_sub(cost, Ordering::AcqRel);
             if wrote.is_err() {
+                waiting.fetch_sub(cost, Ordering::AcqRel);
                 return;
             }
+            for msg in loopbacks {
+                if write_retired.load(Ordering::Acquire) || !write_backlog.send(&write_tx, Ev::Agent(msg), &write_retired) {
+                    waiting.fetch_sub(cost, Ordering::AcqRel);
+                    return;
+                }
+            }
+            waiting.fetch_sub(cost, Ordering::AcqRel);
         }
     });
 
@@ -489,9 +508,14 @@ pub(super) fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
     }
     let until = Instant::now() + Duration::from_secs(1);
     while let Some(wait) = until.checked_duration_since(Instant::now()) {
-        match rx.recv_timeout(wait) {
-            Ok(Ev::Gone(_)) | Err(_) => break,
-            Ok(_) => {}
+        if unsafe { libc::kill(-pid, 0) } != 0 {
+            return;
+        }
+        match rx.recv_timeout(wait.min(Duration::from_millis(20))) {
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(wait.min(Duration::from_millis(20)));
+            }
         }
     }
     // SAFETY: as above; signal 0 only asks whether anyone of the group is left.
@@ -1284,5 +1308,32 @@ mod tests {
         let program = words(&["sh", "-c", &format!(r#"test "$(pwd -P)" = '{}'"#, folder.display())]);
         assert_eq!(run_login(&program, &folder, &[], &[]), Ok(()));
         assert_eq!(run_login(&program, Path::new("/"), &[], &[]), Err("it ended with exit code 1".to_string()));
+    }
+
+    #[test]
+    fn active_account_profile_env_is_injected_for_agent_unless_already_set() {
+        let base = std::env::temp_dir().join(format!("cursio-acp-acct-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let now = 1_760_000_000;
+        crate::accounts::add_in(&base, crate::sessions::Product::Claude, "work", now).unwrap();
+        crate::accounts::add_in(&base, crate::sessions::Product::Omp, "team", now).unwrap();
+
+        let claude_cmd = words(&["claude-agent-acp"]);
+        assert_eq!(
+            account_env_in(&base, &claude_cmd, |_| false, now),
+            Some(("CLAUDE_CONFIG_DIR", base.join("claude").join("work")))
+        );
+        assert_eq!(
+            account_env_in(&base, &claude_cmd, |name| name == "CLAUDE_CONFIG_DIR", now),
+            None
+        );
+
+        let omp_cmd = words(&["omp", "--mode", "rpc"]);
+        assert_eq!(
+            account_env_in(&base, &omp_cmd, |_| false, now),
+            Some(("PI_CODING_AGENT_DIR", base.join("omp").join("team")))
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -925,63 +925,124 @@ fn subagent_status_of(raw: Option<&str>) -> plan::AgentStatus {
 }
 
 fn subagent_from_entry(entry: &Value, index: usize) -> Option<plan::Subagent> {
-    let agent = ["agent", "subagent_type", "subagentType", "name", "role", "id"]
+    let agent = ["agent", "subagent_type", "subagentType", "name", "role"]
         .iter()
-        .find_map(|key| some(text(entry, key)))?
+        .find_map(|key| some(text(entry, key)))
+        .unwrap_or_default()
         .to_string();
     let id = ["id", "toolCallId", "callId", "name", "agent"]
         .iter()
         .find_map(|key| some(text(entry, key)))
-        .unwrap_or(agent.as_str())
+        .or_else(|| (!agent.is_empty()).then_some(agent.as_str()))?
         .to_string();
+    let agent = if agent.is_empty() { id.clone() } else { agent };
     let description = ["description", "task", "assignment", "prompt", "title"]
         .iter()
         .find_map(|key| some(text(entry, key)))
         .unwrap_or_default()
         .to_string();
-    let task = ["task", "title"].iter().find_map(|key| some(text(entry, key))).unwrap_or(description.as_str()).to_string();
-    let assignment = ["assignment", "prompt"].iter().find_map(|key| some(text(entry, key))).unwrap_or_default().to_string();
-    let status = subagent_status_of(text(entry, "status"));
-    let tool = ["currentTool", "tool", "activeTool"].iter().find_map(|key| some(text(entry, key))).map(str::to_string);
-    let tool_count = ["toolCount", "tool_count", "steps"].iter().find_map(|key| entry.get(key).and_then(Value::as_u64)).unwrap_or(0);
-    let tokens = ["tokens", "tokenCount", "token_count", "total_tokens"]
+    let task = ["task", "title"]
         .iter()
-        .find_map(|key| entry.get(key).and_then(Value::as_u64))
-        .unwrap_or(0);
-    let millis = ["durationMs", "duration_ms", "elapsedMs", "ms"].iter().find_map(|key| entry.get(key).and_then(Value::as_u64)).unwrap_or(0);
-    let glance = (tool_count > 0 || tokens > 0 || millis > 0 || tool.is_some()).then_some(plan::Glance {
-        tool_count,
-        tokens,
-        millis,
-        tool,
-        intent: some(text(entry, "lastIntent")).map(str::to_string),
-    });
+        .find_map(|key| some(text(entry, key)))
+        .unwrap_or(description.as_str())
+        .to_string();
+    let assignment = ["assignment", "prompt"]
+        .iter()
+        .find_map(|key| some(text(entry, key)))
+        .unwrap_or_default()
+        .to_string();
+    let status = subagent_status_of(text(entry, "status"));
+    let tool = ["currentTool", "tool", "activeTool"]
+        .iter()
+        .find_map(|key| some(text(entry, key)).map(str::to_string))
+        .or_else(|| {
+            entry
+                .get("recentTools")
+                .and_then(Value::as_array)
+                .and_then(|tools| tools.last())
+                .and_then(|item| some(text(item, "tool")).or_else(|| item.as_str()).map(str::to_string))
+        });
+    let num = |keys: &[&str]| -> u64 {
+        keys.iter()
+            .find_map(|key| {
+                let val = entry.get(*key)?;
+                val.as_u64().or_else(|| val.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64))
+            })
+            .unwrap_or(0)
+    };
+    let tool_count = num(&["toolCount", "tool_count", "steps"]);
+    let tokens = num(&["tokens", "tokenCount", "token_count", "total_tokens"]);
+    let millis = num(&["durationMs", "duration_ms", "elapsedMs", "ms"]);
+    let intent = ["lastIntent", "intent"]
+        .iter()
+        .find_map(|key| some(text(entry, key)).map(str::to_string));
+    let glance = (tool_count > 0 || tokens > 0 || millis > 0 || tool.is_some() || intent.is_some())
+        .then_some(plan::Glance {
+            tool_count,
+            tokens,
+            millis,
+            tool,
+            intent,
+        })
+        .or_else(|| {
+            entry
+                .get("progress")
+                .and_then(plan::agents_of_progress)
+                .and_then(|mut list| list.pop())
+                .and_then(|sub| sub.glance)
+        });
     Some(plan::Subagent {
         id,
-        index: entry.get("index").and_then(Value::as_u64).unwrap_or(index as u64),
+        index: entry
+            .get("index")
+            .and_then(|v| v.as_u64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64)))
+            .unwrap_or(index as u64),
         agent,
-        source: some(text(entry, "agentSource")).unwrap_or_default().to_string(),
+        source: ["agentSource", "source"]
+            .iter()
+            .find_map(|key| some(text(entry, key)))
+            .unwrap_or_default()
+            .to_string(),
         description,
         status,
         task,
         assignment,
-        session_file: some(text(entry, "sessionFile")).map(str::to_string),
-        parent_call: some(text(entry, "parentToolCallId")).map(str::to_string),
-        detached: false,
+        session_file: ["sessionFile", "session_file"]
+            .iter()
+            .find_map(|key| some(text(entry, key)).map(str::to_string)),
+        parent_call: ["parentToolCallId", "parent_call"]
+            .iter()
+            .find_map(|key| some(text(entry, key)).map(str::to_string)),
+        detached: entry.get("detached").and_then(Value::as_bool).unwrap_or(false),
         glance,
     })
 }
 
 /// Normalizes subagent roster / progress payloads from Cursor Agent, Codex, OpenCode, Pi, and omp into `Vec<plan::Subagent>`.
 pub(super) fn subagents_of(update: &Value) -> Option<Vec<plan::Subagent>> {
-    let raw = update.get("rawOutput")?;
-    if let Some(agents) = plan::agents_of_result(raw) {
+    if text(update, "status") == Some("failed") {
+        return None;
+    }
+    let raw = update.get("rawOutput");
+    if let Some(agents) = raw
+        .and_then(|out| plan::agents_of_result(out).or_else(|| out.get("progress").and_then(plan::agents_of_progress)))
+        .or_else(|| plan::agents_of_result(update))
+        .or_else(|| update.get("progress").and_then(plan::agents_of_progress))
+    {
         return Some(agents);
     }
-    for container in [Some(raw), raw.get("details"), raw.get("metadata")] {
+    for container in [
+        raw,
+        raw.and_then(|r| r.get("details")),
+        raw.and_then(|r| r.get("metadata")),
+        Some(update),
+        update.get("details"),
+        update.get("metadata"),
+    ] {
         let Some(obj) = container else { continue };
         for key in ["subagents", "agents", "progress"] {
-            if let Some(list) = obj.get(key).and_then(Value::as_array) {
+            let Some(val) = obj.get(key) else { continue };
+            if let Some(list) = val.as_array() {
                 let items: Vec<plan::Subagent> = list
                     .iter()
                     .enumerate()
@@ -990,10 +1051,18 @@ pub(super) fn subagents_of(update: &Value) -> Option<Vec<plan::Subagent>> {
                 if !items.is_empty() {
                     return Some(items);
                 }
+            } else if let Some(item) = subagent_from_entry(val, 0) {
+                return Some(vec![item]);
             }
         }
     }
     None
+}
+
+/// Parses a `usage_update`, `task_done`, or `_meta.usage` payload into `chat::Event::Usage`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn usage_of(update: &Value) -> Option<chat::Event> {
+    super::wire::usage_of(update)
 }
 
 /// The words with which omp, when nothing is signed in, begins what it says is wrong with a prompt (in `data.details` of an
@@ -1010,18 +1079,29 @@ pub(super) fn signed_out(failure: &Failure) -> bool {
             .is_some_and(|details| SIGNED_OUT.iter().any(|prefix| details.starts_with(prefix)))
 }
 
-/// Whether a tool call or update names omp's `todo` / `todo_write` tool.
+/// Whether a tool call or update names a todo / plan tool (`todo`, `todo_write`, `todowrite`, `update_todos`, `update_plan`).
 pub(super) fn is_todo_call(title: &str, update: &Value) -> bool {
+    if let Some(name) = tool_name_of(update)
+        && matches!(
+            name.trim().to_ascii_lowercase().as_str(),
+            "todo" | "todo_write" | "todowrite" | "update_todos" | "update_plan"
+        )
+    {
+        return true;
+    }
     for key in ["toolName", "name"] {
         if let Some(name) = text(update, key).or_else(|| update.get("rawInput").and_then(|input| text(input, key))) {
             let bare = name.trim();
-            if bare.eq_ignore_ascii_case("todo") || bare.eq_ignore_ascii_case("todo_write") || bare.eq_ignore_ascii_case("todowrite") {
+            if matches!(
+                bare.to_ascii_lowercase().as_str(),
+                "todo" | "todo_write" | "todowrite" | "update_todos" | "update_plan"
+            ) {
                 return true;
             }
         }
     }
     let trimmed = title.trim();
-    for prefix in ["todo_write", "todowrite", "update todos", "todos", "todo"] {
+    for prefix in ["todo_write", "todowrite", "update_plan", "update_todos", "update todos", "todos", "todo"] {
         if trimmed.eq_ignore_ascii_case(prefix) {
             return true;
         }
@@ -1044,12 +1124,23 @@ fn phases_from_container(container: &Value, allow_flat_todos: bool) -> Option<Ve
         return Some(phases);
     }
     if allow_flat_todos {
-        let flat = container
+        let arr = container
             .get("details")
-            .and_then(|details| details.get("todos").or_else(|| details.get("tasks")))
+            .and_then(|details| details.get("todos").or_else(|| details.get("tasks")).or_else(|| details.get("plan")))
+            .or_else(|| {
+                container
+                    .get("metadata")
+                    .and_then(|meta| meta.get("todos").or_else(|| meta.get("tasks")).or_else(|| meta.get("plan")))
+            })
             .or_else(|| container.get("todos"))
             .or_else(|| container.get("tasks"))
-            .and_then(plan::todos_of)?;
+            .or_else(|| container.get("plan"))?;
+        if let Some(items) = arr.as_array()
+            && items.is_empty()
+        {
+            return Some(Vec::new());
+        }
+        let flat = plan::todos_of(arr).or_else(|| arr.as_array().and_then(|items| todos_from_array(items)))?;
         return Some(if flat.is_empty() {
             Vec::new()
         } else {
@@ -1143,13 +1234,7 @@ pub(super) fn task_agents_of(update: &Value, default_call: Option<&str>) -> Opti
         .or_else(|| text(update, "parentToolCallId"))
         .or_else(|| update.get("progress").and_then(|progress| text(progress, "parentToolCallId")))
         .or(default_call);
-    let mut agents = update
-        .get("rawOutput")
-        .and_then(|out| plan::agents_of_result(out).or_else(|| out.get("progress").and_then(plan::agents_of_progress)))
-        .or_else(|| plan::agents_of_result(update))
-        .or_else(|| update.get("progress").and_then(plan::agents_of_progress))
-        .or_else(|| update.get("agents").and_then(plan::agents_of_progress))
-        .or_else(|| update.get("subagents").and_then(plan::agents_of_progress))?;
+    let mut agents = subagents_of(update)?;
     let parent_id = call_hint
         .or_else(|| agents.iter().find_map(|agent| agent.parent_call.as_deref()))?
         .to_string();
@@ -1784,5 +1869,86 @@ mod tests {
         assert_eq!(diffs[0]["path"], "schema.sql");
         assert_eq!(diffs[0]["oldText"], "SELECT 1;\n-- old comment\nSELECT 2;");
         assert_eq!(diffs[0]["newText"], "SELECT 1;\n++ new comment\nSELECT 2;");
+    }
+
+    #[test]
+    fn subagents_of_preserves_metadata_and_handles_top_level_progress_without_raw_output() {
+        let top_level = json!({
+            "sessionUpdate": "subagent_progress",
+            "toolCallId": "task-root",
+            "progress": {
+                "id": "sub-1",
+                "index": 2,
+                "agent": "explore",
+                "agentSource": "project",
+                "status": "started",
+                "description": "Audit dialect",
+                "task": "AuditTask",
+                "assignment": "Check subagents_of",
+                "sessionFile": "/tmp/sub-1.jsonl",
+                "parentToolCallId": "task-root",
+                "recentTools": [{"tool": "grep"}],
+                "lastIntent": "Search subagents_of"
+            }
+        });
+        let agents = subagents_of(&top_level).expect("top-level subagent_progress");
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].id, "sub-1");
+        assert_eq!(agents[0].index, 2);
+        assert_eq!(agents[0].agent, "explore");
+        assert_eq!(agents[0].source, "project");
+        assert_eq!(agents[0].status, plan::AgentStatus::Running);
+        assert_eq!(agents[0].task, "AuditTask");
+        assert_eq!(agents[0].assignment, "Check subagents_of");
+        assert_eq!(agents[0].session_file.as_deref(), Some("/tmp/sub-1.jsonl"));
+        assert_eq!(agents[0].parent_call.as_deref(), Some("task-root"));
+        let glance = agents[0].glance.as_ref().expect("glance");
+        assert_eq!(glance.tool.as_deref(), Some("grep"));
+        assert_eq!(glance.intent.as_deref(), Some("Search subagents_of"));
+    }
+
+    #[test]
+    fn usage_of_does_not_double_count_openai_cached_tokens_subset() {
+        let codex_usage = json!({
+            "sessionUpdate": "usage_update",
+            "usage": {
+                "input_tokens": 1000,
+                "output_tokens": 200,
+                "cached_tokens": 400,
+                "context_window": 128_000
+            }
+        });
+        assert_eq!(
+            usage_of(&codex_usage),
+            Some(chat::Event::Usage { used: 1200, size: 128_000, cost: None })
+        );
+
+        let openai_prompt_usage = json!({
+            "sessionUpdate": "usage_update",
+            "usage": {
+                "prompt_tokens": 1000,
+                "completion_tokens": 200,
+                "cachedTokens": 400,
+                "contextWindow": 128_000
+            }
+        });
+        assert_eq!(
+            usage_of(&openai_prompt_usage),
+            Some(chat::Event::Usage { used: 1200, size: 128_000, cost: None })
+        );
+
+        let anthropic_usage = json!({
+            "sessionUpdate": "usage_update",
+            "usage": {
+                "input": 1000,
+                "output": 200,
+                "cacheRead": 400,
+                "contextWindow": 200_000
+            }
+        });
+        assert_eq!(
+            usage_of(&anthropic_usage),
+            Some(chat::Event::Usage { used: 1600, size: 200_000, cost: None })
+        );
     }
 }

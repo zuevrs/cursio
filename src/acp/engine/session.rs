@@ -308,7 +308,8 @@ impl Engine {
                     if self.opts.prompt.is_some() {
                         self.opts.fork = None;
                         let words = format!("{} does not support native session fork; replaying transcript into a new session\u{2026}", self.who);
-                        self.window(out, chat::Event::Note { text: words, bad: false });
+                        out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
+                        self.fork_fallback_note = Some(words);
                         self.enter(Phase::Session(id));
                         out.push(Out::Agent(request(id, "session/new", json!({"cwd": cwd, "mcpServers": servers}))));
                         return;
@@ -316,7 +317,7 @@ impl Engine {
                     return self.fatal(format!("{} cannot fork a session", self.who), out);
                 }
                 let method = self.fork_method.unwrap_or("session/fork");
-                let params = if method == "unstable_forkSession" && (self.opts.mcp_servers.is_empty() || self.servers_refused) {
+                let params = if method == "unstable_forkSession" && self.opts.mcp_servers.is_empty() && !self.servers_refused {
                     json!({"sessionId": source, "cwd": cwd})
                 } else {
                     json!({"sessionId": source, "cwd": cwd, "mcpServers": servers})
@@ -355,7 +356,8 @@ impl Engine {
                     self.opts.prompt = Some(format!("Continue from session {source}."));
                 }
                 let words = "Native fork returned no sessionId; falling back to transcript-replay handoff in a new session\u{2026}".to_string();
-                self.window(out, chat::Event::Note { text: words, bad: false });
+                out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
+                self.fork_fallback_note = Some(words);
                 return self.new_session(out);
             }
             self.fatal("the agent made no session of the one it was asked to fork".to_string(), out);
@@ -398,6 +400,9 @@ impl Engine {
         if self.servers_refused {
             self.window(out, chat::Event::Note { text: self.no_tools_words(), bad: false });
         }
+        if let Some(words) = self.fork_fallback_note.take() {
+            self.window(out, chat::Event::Note { text: words, bad: false });
+        }
         // What was said of it while it signed in (at work, on that) is not to be said of it for good: an agent that is
         // up waits to be talked to.
         if self.told.as_ref().is_some_and(|told| told.state.is_some()) {
@@ -418,22 +423,10 @@ impl Engine {
         if let Some(made) = self.forked.clone().filter(|_| self.opts.fork.is_some()) {
             self.replaying = false;
             let words = format!("Forked, but the agent would not show what was said in the new session: {}", failure.said());
-            self.window(out, chat::Event::Note { text: words, bad: false });
+            let shown = self.look.dim(&words);
+            self.note(out, &shown);
+            self.fork_fallback_note = Some(words);
             return self.session_ready(json!({"sessionId": made}), out);
-        }
-        // If `unstable_forkSession` (or a fork with a transcript-replay handoff prompt, or a method-not-found fork) fails,
-        // fall back to starting a new session and replaying the handoff prompt.
-        if self.opts.fork.is_some()
-            && self.forked.is_none()
-            && (self.fork_method == Some("unstable_forkSession") || failure.code == -32601 || self.opts.prompt.is_some())
-        {
-            let source = self.opts.fork.take().unwrap_or_default();
-            if self.opts.prompt.is_none() && !source.is_empty() {
-                self.opts.prompt = Some(format!("Continue from session {source}."));
-            }
-            let words = format!("Native session fork failed ({}); falling back to transcript-replay handoff\u{2026}", failure.said());
-            self.window(out, chat::Event::Note { text: words, bad: false });
-            return self.new_session(out);
         }
         // An agent that has no tools to give (pi-acp says so) is asked again without them, once: the chat is the same, and it is
         // said, quietly, that it has none. What fails again is a failure like any other. A window is told when the session
@@ -447,7 +440,7 @@ impl Engine {
         // A session that another program holds is let go of in a moment when that program is on its way out: it was in
         // this pane a moment ago (the agent was switched to its other form), or it is being quit. It is asked for
         // again a few times before it is said that there is none.
-        if self.opts.resume.is_some() && held_by_another(&failure) && self.retries < HELD_RETRIES {
+        if (self.opts.resume.is_some() || self.opts.fork.is_some()) && held_by_another(&failure) && self.retries < HELD_RETRIES {
             self.retries += 1;
             self.retry_at = Some(self.now + HELD_RETRY_AFTER);
             if self.retries == 1 {
@@ -458,6 +451,22 @@ impl Engine {
                 self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
             }
             return;
+        }
+        // If `unstable_forkSession` (or a fork with a transcript-replay handoff prompt, or a method-not-found fork) fails,
+        // fall back to starting a new session and replaying the handoff prompt.
+        if self.opts.fork.is_some()
+            && self.forked.is_none()
+            && (self.fork_method == Some("unstable_forkSession") || failure.code == -32601 || self.opts.prompt.is_some())
+        {
+            let source = self.opts.fork.take().unwrap_or_default();
+            if self.opts.prompt.is_none() && !source.is_empty() {
+                self.opts.prompt = Some(format!("Continue from session {source}."));
+            }
+            let words = format!("Native session fork failed ({}); falling back to transcript-replay handoff\u{2026}", failure.said());
+            let shown = self.look.dim(&words);
+            self.note(out, &shown);
+            self.fork_fallback_note = Some(words);
+            return self.new_session(out);
         }
         let mut words = format!("no session: {}", failure.said());
         let wants_signing_in = failure.wants_signing_in();

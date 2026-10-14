@@ -1724,10 +1724,30 @@ impl UsageReport {
                 v.as_u64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64))
             })
         };
-        let input_tokens = num(&["input_tokens", "inputTokens", "input"]).unwrap_or(0);
-        let output_tokens = num(&["output_tokens", "outputTokens", "output"]).unwrap_or(0);
-        let cache_read_tokens = num(&["cache_read_tokens", "cacheReadTokens", "cacheRead", "cachedReadTokens"]).unwrap_or(0);
-        let cache_write_tokens = num(&["cache_write_tokens", "cacheWriteTokens", "cacheWrite", "cachedWriteTokens"]).unwrap_or(0);
+        let input_tokens = num(&["input_tokens", "inputTokens", "input", "prompt_tokens", "promptTokens"]).unwrap_or(0);
+        let output_tokens = num(&["output_tokens", "outputTokens", "output", "completion_tokens", "completionTokens"]).unwrap_or(0);
+        // Only add separate-cache read fields (`cacheRead`, `cache_read_tokens`, `cache_read_input_tokens`) to `input_tokens`;
+        // OpenAI / Codex `cached_tokens` / `cachedTokens` are already a subset of `input_tokens` / `prompt_tokens`.
+        let cache_read_tokens = num(&[
+            "cache_read_tokens",
+            "cacheReadTokens",
+            "cacheRead",
+            "cachedReadTokens",
+            "cache_read_input_tokens",
+            "cacheReadInputTokens",
+            "cache_read",
+        ])
+        .unwrap_or(0);
+        let cache_write_tokens = num(&[
+            "cache_write_tokens",
+            "cacheWriteTokens",
+            "cacheWrite",
+            "cachedWriteTokens",
+            "cache_creation_input_tokens",
+            "cacheCreationInputTokens",
+            "cache_write",
+        ])
+        .unwrap_or(0);
         let total_tokens = num(&["total_tokens", "totalTokens", "total", "tokens"]).unwrap_or(0);
         let context_window = num(&["context_window", "contextWindow", "size"])
             .or_else(|| {

@@ -508,7 +508,7 @@ impl Transcript {
                     return Vec::new();
                 }
                 self.plan = steps.clone();
-                if steps.is_empty() { Vec::new() } else { vec![Draw::Plan(steps)] }
+                vec![Draw::Plan(steps)]
             }
             Some("todo_reminder" | "todo_state" | "todo_auto_clear") => {
                 let Some(phases) = dialect::todo_phases_of(update, "") else {
@@ -519,7 +519,7 @@ impl Transcript {
                     return Vec::new();
                 }
                 self.plan = steps.clone();
-                if steps.is_empty() { Vec::new() } else { vec![Draw::Plan(steps)] }
+                vec![Draw::Plan(steps)]
             }
             Some("subagent_progress") => {
                 let fallback = self.last_subagent.clone();
@@ -662,16 +662,18 @@ impl Transcript {
             }
         }
         let call_title = self.tools.get(id).map(|tool| tool.title.clone()).unwrap_or_default();
-        if let Some(phases) = dialect::todo_phases_of(update, &call_title).or_else(|| dialect::phases_of(update)) {
+        if let Some(phases) = dialect::todo_phases_of(update, &call_title) {
             let steps = crate::tsp::phases_to_plan(&phases);
             if steps != self.plan {
                 self.plan = steps.clone();
-                if !steps.is_empty() {
-                    draws.push(Draw::Plan(steps));
-                }
+                draws.push(Draw::Plan(steps));
             }
         }
         draws
+    }
+
+    pub(super) fn tool_title(&self, id: &str) -> Option<&str> {
+        self.tools.get(id).map(|tool| tool.title.as_str())
     }
 
     fn sync_subagents(&mut self, parent_id: &str, agents: &[plan::Subagent], draws: &mut Vec<Draw>) {
