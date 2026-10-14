@@ -113,6 +113,8 @@ pub enum News {
     TmuxAttached,
     /// What a request that is about no pane (tmux's, for one) was refused with.
     TmuxProblem(String),
+    /// The server is a new one (`server_id` changed): any tmux links the window knew are from the old server and are gone.
+    TmuxReset,
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -948,6 +950,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         stream,
         server_id,
         chat_tokens,
+        panes,
         ..
     } = open;
     let same = shared.server_id.swap(server_id, Ordering::AcqRel) == server_id;
@@ -958,6 +961,8 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         .map(|(id, sink)| (*id, sink.clone()))
         .collect();
     *lock(&shared.stream) = Some(stream);
+    let has_tmux = panes.iter().any(|pane| crate::tmuxcc::tmux_pane(pane.id).is_some())
+        || (same && sinks.iter().any(|(id, _)| crate::tmuxcc::tmux_pane(*id).is_some()));
 
     // Under the lock that everything sent goes through, so that nothing
     // slips in between what waited and what comes after.
@@ -990,11 +995,17 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
             sink.proxy.send(Incoming::Lost);
         }
     }
+    if has_tmux {
+        let _ = writer.send(wire::control(&Request::TmuxSync));
+    }
     // Panes may have been started, from the command line, while nobody was
     // listening: this is how the window comes to hear of them.
     if same {
         shared.lists_wanted.store(1, Ordering::Release);
         let _ = writer.send(wire::control(&Request::List));
+    } else {
+        drop(link);
+        bring_news(shared, News::TmuxReset);
     }
     reader
 }
@@ -1749,6 +1760,33 @@ mod tests {
         assert_eq!(next(&mut pane), Some("reconnecting"));
         assert_eq!(next(&mut pane), Some("reconnected"));
         assert!(server.heard_within(Duration::from_millis(100)).contains(&Heard::Hello(1)));
+    }
+
+    #[test]
+    fn reconnecting_asks_for_tmux_again_and_a_fresh_server_clears_old_tmux_state() {
+        let server = fake(7);
+        let tmux_id = crate::tmuxcc::cursio_pane(1, 0);
+        lock(&server.panes).push(info(tmux_id, None));
+        let session = server.session(Duration::from_secs(1));
+        let mut news = session.news();
+        let mut pane = sink(&session, tmux_id);
+        server.heard_within(Duration::from_millis(100));
+
+        // Same server after a cut: the window asks for the tmux state again (`TmuxSync`).
+        session.sever();
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        let heard = server.heard_within(Duration::from_millis(200));
+        assert!(heard.contains(&Heard::Request(1, Request::TmuxSync)), "{heard:?}");
+
+        // A new server (`server_id` changed): the window is told that the old tmux links are gone (`News::TmuxReset`).
+        lock(&server.panes).clear();
+        server.id.store(8, Ordering::SeqCst);
+        session.sever();
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("lost"));
+        let items = news_within(&mut news, 10);
+        assert!(items.contains(&News::TmuxReset), "{items:?}");
     }
 
     // ---- who may say a conversation (see `chat::Token`) ------------------------------------------------------------

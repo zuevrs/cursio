@@ -213,6 +213,8 @@ struct Inner {
 pub struct Link {
     pub id: u32,
     host: Arc<dyn Host>,
+    all: Weak<Mutex<HashMap<u32, Arc<Link>>>>,
+    keep: Duration,
     lines: Sender<String>,
     scrollback: usize,
     pid: u32,
@@ -226,7 +228,7 @@ pub struct Link {
 /// Every link of a server.
 #[derive(Default)]
 pub struct Links {
-    all: HashMap<u32, Arc<Link>>,
+    all: Arc<Mutex<HashMap<u32, Arc<Link>>>>,
     next: u32,
 }
 
@@ -234,10 +236,11 @@ impl Links {
     /// A number for a new link: 1 up to 1023 (a pane's number has room for that many), counted round, a link that ended
     /// making way. The panes of one that ended are gone from the server before its number comes round again.
     fn free(&mut self) -> Option<u32> {
-        self.all.retain(|_, link| !link.gone.load(Ordering::Relaxed) || lock(&link.inner).ended.is_none());
+        let mut all = lock(&self.all);
+        all.retain(|_, link| !link.gone.load(Ordering::Relaxed) || lock(&link.inner).ended.is_none());
         for _ in 1..1024 {
             self.next = self.next % 1023 + 1;
-            if !self.all.contains_key(&self.next) {
+            if !all.contains_key(&self.next) {
                 return Some(self.next);
             }
         }
@@ -304,9 +307,12 @@ pub fn attach_with(host: Arc<dyn Host>, links: &Mutex<Links>, ask: &Attach, env:
 
     let (lines, written) = mpsc::channel::<String>();
     let (ready, wait) = mpsc::sync_channel(1);
+    let all = lock(links).all.clone();
     let link = Arc::new(Link {
         id,
         host,
+        all: Arc::downgrade(&all),
+        keep: KEPT_AFTER_END,
         lines,
         scrollback: ask.scrollback,
         pid: child.id(),
@@ -365,15 +371,15 @@ pub fn attach_with(host: Arc<dyn Host>, links: &Mutex<Links>, ask: &Attach, env:
         link.queue(&mut inner, Tag::Windows, cmd::list_windows());
         link.queue(&mut inner, Tag::Panes, cmd::list_panes());
     }
-    lock(links).all.insert(id, link);
+    lock(&all).insert(id, link);
     match wait.recv_timeout(READY_WITHIN) {
         Ok(Ok(())) => Ok(id),
         Ok(Err(reason)) => {
-            lock(links).all.remove(&id);
+            lock(&all).remove(&id);
             Err(reason)
         }
         Err(_) => {
-            if let Some(link) = lock(links).all.remove(&id) {
+            if let Some(link) = lock(&all).remove(&id) {
                 link.kill();
             }
             Err("tmux did not answer".into())
@@ -383,13 +389,15 @@ pub fn attach_with(host: Arc<dyn Host>, links: &Mutex<Links>, ask: &Attach, env:
 
 /// What the link of this number is told to do. A refusal says why.
 pub fn act(links: &Mutex<Links>, link: u32, op: &Op) -> Result<(), String> {
-    let link = lock(links).all.get(&link).cloned().ok_or("that tmux session is not attached")?;
+    let all = lock(links).all.clone();
+    let link = lock(&all).get(&link).cloned().ok_or("that tmux session is not attached")?;
     link.act(op)
 }
 
 /// What every attachment looks like now, for a window that has just come.
 pub fn states(links: &Mutex<Links>) -> Vec<State> {
-    let all: Vec<Arc<Link>> = lock(links).all.values().cloned().collect();
+    let all = lock(links).all.clone();
+    let all: Vec<Arc<Link>> = lock(&all).values().cloned().collect();
     let mut states: Vec<State> = all.iter().filter_map(|link| lock(&link.inner).told.clone()).collect();
     states.sort_by_key(|state| state.link);
     states
@@ -669,11 +677,17 @@ impl Link {
         }
         self.tell(inner);
         let host = self.host.clone();
+        let all = self.all.clone();
+        let link_id = self.id;
+        let keep = self.keep;
         let ids: Vec<u32> = inner.panes.keys().map(|pane| tmuxcc::cursio_pane(self.id, *pane)).collect();
         std::thread::spawn(move || {
-            std::thread::sleep(KEPT_AFTER_END);
+            std::thread::sleep(keep);
             for id in ids {
                 host.remove_pane(id);
+            }
+            if let Some(all) = all.upgrade() {
+                lock(&all).remove(&link_id);
             }
         });
     }

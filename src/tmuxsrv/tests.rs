@@ -235,3 +235,36 @@ fn the_state_of_a_session_is_told_as_a_text_that_only_a_session_is_heard_in() {
     assert_eq!(heard(pane - 1, &text), None, "the text of a pane is not a state");
     assert_eq!(heard(pane, "{not a state"), None);
 }
+
+#[test]
+fn an_ended_link_is_removed_from_links_after_its_linger_window() {
+    let host = Arc::new(Fake::default());
+    let links = Mutex::new(Links::default());
+    let all = lock(&links).all.clone();
+    let (lines, _rx) = mpsc::channel();
+    let link = Arc::new(Link {
+        id: 1,
+        host: host.clone(),
+        all: Arc::downgrade(&all),
+        keep: Duration::from_millis(20),
+        lines,
+        scrollback: 100,
+        pid: 0,
+        gone: Arc::new(AtomicBool::new(true)),
+        inner: Mutex::new(Inner {
+            model: Model::default(),
+            pending: Pending::default(),
+            panes: HashMap::new(),
+            early: HashMap::new(),
+            told: None,
+            ended: None,
+            refused: None,
+            ready: None,
+        }),
+        errors: Mutex::new(String::new()),
+    });
+    lock(&all).insert(1, link.clone());
+    link.closed();
+    assert_eq!(states(&links).len(), 1, "told while lingering");
+    wait_until("the ended link is forgotten", || states(&links).is_empty());
+}

@@ -312,6 +312,7 @@ impl Workspace {
             News::TmuxSessions(rows) => self.tmux_sessions(rows, window, cx),
             News::TmuxAttached => self.tmux_attached(),
             News::TmuxProblem(message) => self.tmux_problem(message, cx),
+            News::TmuxReset => self.tmux_reset(cx),
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
             News::Runs(runs) => self.on_runs(runs, cx),
             News::Link(link) => {
