@@ -476,7 +476,7 @@ impl Workspace {
         let text = selection_for_agent(&peek.path, shown, &lines);
         if target == Target::Agent {
             self.send_to_agent(Send::Hunk(text), window, cx);
-        } else if self.paste_into_focused(&text, cx) {
+        } else if self.paste_into_focused_or_chat(&text, window, cx) {
             self.close_peek(window, cx);
         }
     }

@@ -21,7 +21,7 @@ impl Workspace {
                 // program it is that tells it, and whether or not it has
                 // said how it is just now: what it said is let go of when its
                 // user types, and its next word comes after.
-                let chatting = terminal.chat().is_some();
+                let chatting = terminal.chat().is_some() || pane.shows_chat();
                 let known = chatting || process.is_some_and(|process| self.is_agent(process));
                 if terminal.status.is_none() && !known {
                     continue;

@@ -165,7 +165,7 @@ impl Workspace {
                 self.open_pick(send(), choices, window, cx);
                 Shown::Asking
             }
-            _ if self.paste_into_focused(typed, cx) => Shown::Pane,
+            _ if self.paste_into_focused_or_chat(typed, window, cx) => Shown::Pane,
             _ => Shown::Nowhere,
         }
     }

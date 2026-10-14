@@ -391,6 +391,7 @@ impl Chip {
     }
 
     /// A colour for the picture and the words (a project's).
+    #[allow(dead_code)]
     pub fn tint(mut self, colour: Hsla) -> Self {
         self.tint = Some(colour);
         self

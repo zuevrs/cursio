@@ -659,7 +659,7 @@ impl Workspace {
         let text = diff::review_for_agent(&comments);
         if target == Target::Agent {
             self.send_to_agent(Send::Review(text), window, cx);
-        } else if self.paste_into_focused(&text, cx) {
+        } else if self.paste_into_focused_or_chat(&text, window, cx) {
             self.review_sent(window, cx);
         }
     }
@@ -698,7 +698,7 @@ impl Workspace {
         let text = hunk.for_agent(&peek.path);
         if target == Target::Agent {
             self.send_to_agent(Send::Hunk(text), window, cx);
-        } else if self.paste_into_focused(&text, cx) {
+        } else if self.paste_into_focused_or_chat(&text, window, cx) {
             self.close_peek(window, cx);
         }
     }

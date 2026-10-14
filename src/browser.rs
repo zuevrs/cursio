@@ -296,11 +296,16 @@ fn candidates() -> Vec<PathBuf> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         for app in [
             "Google Chrome",
+            "Google Chrome Canary",
             "Chromium",
             "Google Chrome for Testing",
             "Brave Browser",
             "Microsoft Edge",
+            "Arc",
+            "Dia",
             "Vivaldi",
+            "Thorium",
+            "Helium",
         ] {
             let relative = format!("{app}.app/Contents/MacOS/{app}");
             paths.push(Path::new("/Applications").join(&relative));

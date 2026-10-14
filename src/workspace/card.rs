@@ -2119,22 +2119,25 @@ impl Workspace {
         let theme = self.theme;
         let current = self.files.card.view;
         let changed = self.files.tree.as_ref().map_or(0, |tree| tree.changed());
-        widgets::segments().bg(theme.chip).children(View::RIGHT.into_iter().map(|view| {
-            let count = (view == View::Changes && changed > 0 && counted).then_some(changed);
-            // The switch of the pane between Chat and Terminal (see `widgets::segment`), made to fit a head.
-            probe::named(
-                widgets::segment(("card-view", view as usize), view.label(), view == current, theme)
-                    .h(px(22.0))
-                    .px(px(10.0))
-                    .justify_center()
-                    .gap(px(4.0))
-                    .when_some(count, |segment, count| {
-                        segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
-                move || format!("card-{}", view.slug()),
-            )
-        }))
+        let show_browser = self.browser_shown_in_switch();
+        widgets::segments()
+            .bg(theme.chip)
+            .children(View::RIGHT.into_iter().filter(|&view| view != View::Browser || show_browser).map(|view| {
+                let count = (view == View::Changes && changed > 0 && counted).then_some(changed);
+                // The switch of the pane between Chat and Terminal (see `widgets::segment`), made to fit a head.
+                probe::named(
+                    widgets::segment(("card-view", view as usize), view.label(), view == current, theme)
+                        .h(px(22.0))
+                        .px(px(10.0))
+                        .justify_center()
+                        .gap(px(4.0))
+                        .when_some(count, |segment, count| {
+                            segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
+                        })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
+                    move || format!("card-{}", view.slug()),
+                )
+            }))
     }
 
     // ---- for the scripted runs ---------------------------------------------
