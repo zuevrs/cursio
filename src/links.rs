@@ -38,34 +38,8 @@ pub fn allowed(uri: &str) -> bool {
 /// print such links to the files they list, and mean them to be found. The host is empty, `localhost` or this Mac's own
 /// name; the path is absolute and may be written with `%` escapes.
 pub fn local_file(uri: &str) -> Option<PathBuf> {
-    let uri = uri.trim_start();
-    let rest = uri.get(7..).filter(|_| uri[..7].eq_ignore_ascii_case("file://"))?;
-    let (host, path) = rest.split_at(rest.find('/')?);
-    let host = host.to_ascii_lowercase();
-    let this = crate::machines::this_mac().to_ascii_lowercase();
-    if !(host.is_empty() || host == "localhost" || host.strip_suffix(".local").unwrap_or(&host) == this) {
-        return None;
-    }
-    let path = PathBuf::from(unescape(path)?);
+    let path = PathBuf::from(crate::osc::file_path(uri.trim_start().as_bytes())?);
     (path.is_absolute() && path.exists()).then_some(path)
-}
-
-/// A path with its `%XX` escapes undone, if what comes of it is text without a NUL.
-fn unescape(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let digits = text.get(at + 1..at + 3)?;
-            out.push(u8::from_str_radix(digits, 16).ok()?);
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).ok().filter(|path| !path.contains('\0'))
 }
 
 fn scheme_at(text: &[char], at: usize) -> Option<usize> {

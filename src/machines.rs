@@ -654,15 +654,7 @@ fn hosts_from(
 
 /// What this Mac calls itself.
 pub fn this_mac() -> String {
-    let mut buffer = [0u8; 256];
-    // SAFETY: the buffer is valid for the length given.
-    let status = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if status != 0 {
-        return "this Mac".to_string();
-    }
-    let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(buffer.len());
-    let name = String::from_utf8_lossy(&buffer[..end]).into_owned();
-    name.strip_suffix(".local").unwrap_or(&name).to_string()
+    crate::osc::this_mac()
 }
 
 fn glyph(path: &'static str, size: f32, color: Hsla) -> gpui_kit::Svg {

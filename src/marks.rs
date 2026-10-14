@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn what_the_shell_says_of_a_command_is_written_into_its_prompts_mark_and_read_back() {
         let mut shell = Shell::new(40, 20, 100);
-        shell.feed("\x1b]7;file://h/Users/me/a%20b%2Cc\x07");
+        shell.feed("\x1b]7;file://localhost/Users/me/a%20b%2Cc\x07");
         shell.taps.now = Some(1_000);
         shell.prompt("ls");
         shell.feed("\x1b]133;C\x07out\r\n");

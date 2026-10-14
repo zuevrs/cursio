@@ -264,12 +264,43 @@ impl Taps {
     }
 }
 
-/// The path in what `OSC 7` says (`file://host/path`, with the path in percent-encoding), when it says one.
-fn file_path(uri: &[u8]) -> Option<String> {
-    let rest = uri.strip_prefix(b"file://")?;
-    let path = &rest[rest.iter().position(|&byte| byte == b'/')?..];
-    let decoded = crate::marks::decode(path);
-    (!decoded.is_empty()).then_some(decoded)
+/// What this Mac calls itself.
+pub fn this_mac() -> String {
+    let mut buffer = [0u8; 256];
+    // SAFETY: the buffer is valid for the length given.
+    let status = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
+    if status != 0 {
+        return "this Mac".to_string();
+    }
+    let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(buffer.len());
+    let name = String::from_utf8_lossy(&buffer[..end]).into_owned();
+    name.strip_suffix(".local").unwrap_or(&name).to_string()
+}
+
+/// The path in what `OSC 7` or an `OSC 8` `file:` address says (`file://host/path`, with the path in percent-encoding),
+/// when the host is empty, `localhost` or this Mac's own name, and the decoded path has no control characters.
+pub fn file_path(uri: &[u8]) -> Option<String> {
+    let rest = uri.get(7..).filter(|_| uri[..7].eq_ignore_ascii_case(b"file://"))?;
+    let (host, path) = rest.split_at(rest.iter().position(|&byte| byte == b'/')?);
+    let host = std::str::from_utf8(host).ok()?.to_ascii_lowercase();
+    let this = this_mac().to_ascii_lowercase();
+    if !(host.is_empty() || host == "localhost" || host.strip_suffix(".local").unwrap_or(&host) == this) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(path.len());
+    let mut at = 0;
+    while at < path.len() {
+        if path[at] == b'%' {
+            let digits = std::str::from_utf8(path.get(at + 1..at + 3)?).ok()?;
+            out.push(u8::from_str_radix(digits, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(path[at]);
+            at += 1;
+        }
+    }
+    let decoded = String::from_utf8(out).ok()?;
+    (!decoded.is_empty() && !decoded.chars().any(char::is_control)).then_some(decoded)
 }
 
 /// Gives the emulator what a program printed, in pieces that end where something the emulator does not act on does, and
@@ -1008,10 +1039,14 @@ mod tests {
 
     #[test]
     fn the_folder_the_shell_is_in_is_found_decoded_and_only_when_it_is_a_file_address() {
-        assert_eq!(taps(b"\x1b]7;file://host/Users/me/my%20proj\x07"), vec![Tap::Cwd("/Users/me/my proj".into())]);
+        assert_eq!(taps(b"\x1b]7;file://localhost/Users/me/my%20proj\x07"), vec![Tap::Cwd("/Users/me/my proj".into())]);
         assert_eq!(taps(b"\x1b]7;file:///tmp\x1b\\"), vec![Tap::Cwd("/tmp".into())]);
-        assert_eq!(taps("\x1b]7;file://h/%D0%BF\x07".as_bytes()), vec![Tap::Cwd("/п".into())]);
-        assert!(taps(b"\x1b]7;https://x.y/z\x07\x1b]7;file://host\x07\x1b]7;\x07\x1b]70;file:///a\x07").is_empty());
+        assert_eq!(taps(format!("\x1b]7;file://{}/%D0%BF\x07", crate::machines::this_mac()).as_bytes()), vec![Tap::Cwd("/п".into())]);
+        assert!(taps(b"\x1b]7;https://x.y/z\x07\x1b]7;file://localhost\x07\x1b]7;\x07\x1b]70;file:///a\x07").is_empty());
+        // Another machine or a path with control characters is not a folder on this Mac.
+        assert!(taps(b"\x1b]7;file://other-host/x\x07").is_empty());
+        assert!(taps(b"\x1b]7;file:///a%1bb\x07").is_empty());
+        assert!(taps(b"\x1b]7;file:///a%0ab\x07").is_empty());
         // A folder is long, and a command that is much longer is not looked at, and what follows it is.
         let mut bytes = b"\x1b]7;file:///".to_vec();
         bytes.extend(std::iter::repeat_n(b'a', KEPT * 2));

@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn a_block_is_the_prompt_the_command_the_output_and_how_it_ended() {
         let mut shell = Shell::new(40, 30, 100);
-        shell.feed("\x1b]7;file://host/Users/me/my%20proj\x07");
+        shell.feed("\x1b]7;file://localhost/Users/me/my%20proj\x07");
         shell.run("ls", "a.txt\r\nb.txt\r\n", 0, 1_000, 1_250);
         shell.run("false", "", 1, 2_000, 2_000);
         shell.prompt("");
