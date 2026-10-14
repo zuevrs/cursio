@@ -218,6 +218,80 @@ pub(super) fn signed_out(failure: &Failure) -> bool {
             .is_some_and(|details| SIGNED_OUT.iter().any(|prefix| details.starts_with(prefix)))
 }
 
+/// Whether a tool call or update names omp's `todo` / `todo_write` tool.
+pub(super) fn is_todo_call(title: &str, update: &Value) -> bool {
+    for key in ["toolName", "name"] {
+        if let Some(name) = text(update, key).or_else(|| update.get("rawInput").and_then(|input| text(input, key))) {
+            let bare = name.trim();
+            if bare.eq_ignore_ascii_case("todo") || bare.eq_ignore_ascii_case("todo_write") || bare.eq_ignore_ascii_case("todowrite") {
+                return true;
+            }
+        }
+    }
+    let trimmed = title.trim();
+    for prefix in ["todo_write", "todowrite", "update todos", "todos", "todo"] {
+        if trimmed.eq_ignore_ascii_case(prefix) {
+            return true;
+        }
+        if let Some(rest) = trimmed.get(prefix.len()..)
+            && trimmed[..prefix.len()].eq_ignore_ascii_case(prefix)
+            && rest.trim_start().starts_with(':')
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn phases_from_container(container: &Value, allow_flat_todos: bool) -> Option<Vec<plan::Phase>> {
+    if let Some(phases) = plan::phases_of_result(container)
+        .or_else(|| container.get("phases").and_then(plan::phases_of))
+        .or_else(|| container.get("todoPhases").and_then(plan::phases_of))
+        .or_else(|| container.get("details").and_then(|details| details.get("todoPhases")).and_then(plan::phases_of))
+    {
+        return Some(phases);
+    }
+    if allow_flat_todos {
+        let flat = container
+            .get("details")
+            .and_then(|details| details.get("todos").or_else(|| details.get("tasks")))
+            .or_else(|| container.get("todos"))
+            .or_else(|| container.get("tasks"))
+            .and_then(plan::todos_of)?;
+        return Some(if flat.is_empty() {
+            Vec::new()
+        } else {
+            vec![plan::Phase { name: "Todos".to_string(), tasks: flat }]
+        });
+    }
+    None
+}
+
+/// Extracts `omp` todo phases from a `todo` / `todo_write` tool call (`rawInput` or `rawOutput`) or a `todo_reminder` /
+/// `todo_state` / `todo_auto_clear` session update. Returns `None` when the update is unrelated or failed.
+pub(super) fn todo_phases_of(update: &Value, title: &str) -> Option<Vec<plan::Phase>> {
+    if text(update, "status") == Some("failed") {
+        return None;
+    }
+    match text(update, "sessionUpdate").or_else(|| text(update, "type")) {
+        Some("todo_auto_clear") => return Some(Vec::new()),
+        Some("todo_reminder" | "todo_state") => return phases_from_container(update, true),
+        _ => {}
+    }
+    let todo_call = is_todo_call(title, update);
+    if let Some(output) = update.get("rawOutput")
+        && let Some(phases) = phases_from_container(output, todo_call)
+    {
+        return Some(phases);
+    }
+    if let Some(input) = update.get("rawInput")
+        && let Some(phases) = phases_from_container(input, todo_call)
+    {
+        return Some(phases);
+    }
+    phases_from_container(update, false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,5 +550,60 @@ mod tests {
         assert!(!signed_out(&failure(INTERNAL_ERROR, Some(json!({"details": "the model is overloaded"})))));
         assert!(!signed_out(&failure(INTERNAL_ERROR, Some(json!("No API key found for x")))));
         assert!(!signed_out(&failure(-32000, Some(json!({"details": "No API key found for x"})))));
+    }
+
+    #[test]
+    fn omp_todo_write_and_reminder_updates_become_plan_steps() {
+        let mut transcript = Transcript::default();
+        let input_call = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "todo-1",
+            "title": "todo_write: 2 phases",
+            "kind": "other",
+            "status": "in_progress",
+            "rawInput": {
+                "phases": [
+                    {"id": "p1", "name": "Phase 1", "tasks": [
+                        {"id": "1", "content": "Inspect dialect", "status": "completed"},
+                        {"id": "2", "content": "Wire transcript", "status": "in_progress"}
+                    ]},
+                    {"id": "p2", "name": "Phase 2", "tasks": [
+                        {"id": "3", "content": "Run unit tests", "status": "pending"}
+                    ]}
+                ]
+            }
+        });
+        let draws = transcript.update(&input_call);
+        let plans: Vec<Vec<Step>> = draws
+            .into_iter()
+            .filter_map(|draw| match draw {
+                Draw::Plan(steps) => Some(steps),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            plans,
+            vec![vec![
+                Step { what: "Inspect dialect".into(), status: StepStatus::Done },
+                Step { what: "Wire transcript".into(), status: StepStatus::Doing },
+                Step { what: "Run unit tests".into(), status: StepStatus::Pending },
+            ]]
+        );
+
+        let reminder = json!({
+            "sessionUpdate": "todo_reminder",
+            "todos": [
+                {"id": "2", "content": "Wire transcript", "status": "completed"},
+                {"id": "3", "content": "Run unit tests", "status": "in_progress"}
+            ]
+        });
+        let draws = transcript.update(&reminder);
+        assert_eq!(
+            draws,
+            vec![Draw::Plan(vec![
+                Step { what: "Wire transcript".into(), status: StepStatus::Done },
+                Step { what: "Run unit tests".into(), status: StepStatus::Doing },
+            ])]
+        );
     }
 }

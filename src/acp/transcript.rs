@@ -499,6 +499,17 @@ impl Transcript {
                 self.plan = steps.clone();
                 if steps.is_empty() { Vec::new() } else { vec![Draw::Plan(steps)] }
             }
+            Some("todo_reminder" | "todo_state" | "todo_auto_clear") => {
+                let Some(phases) = dialect::todo_phases_of(update, "") else {
+                    return Vec::new();
+                };
+                let steps = crate::tsp::phases_to_plan(&phases);
+                if steps == self.plan {
+                    return Vec::new();
+                }
+                self.plan = steps.clone();
+                if steps.is_empty() { Vec::new() } else { vec![Draw::Plan(steps)] }
+            }
             _ => Vec::new(),
         }
     }
@@ -587,6 +598,16 @@ impl Transcript {
             draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: tool.status == "completed", details });
             if let Some(lines) = whole {
                 draws.push(Draw::Output { id: id.to_string(), lines });
+            }
+        }
+        let call_title = self.tools.get(id).map(|tool| tool.title.clone()).unwrap_or_default();
+        if let Some(phases) = dialect::todo_phases_of(update, &call_title) {
+            let steps = crate::tsp::phases_to_plan(&phases);
+            if steps != self.plan {
+                self.plan = steps.clone();
+                if !steps.is_empty() {
+                    draws.push(Draw::Plan(steps));
+                }
             }
         }
         draws

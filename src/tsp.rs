@@ -15,6 +15,8 @@
 
 use crate::menu::Press;
 use crate::pty::Size;
+#[allow(unused_imports)]
+pub use crate::acp::plan::{Phase, Subagent, Todo, TodoStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -1550,6 +1552,31 @@ fn screen(surface: Option<&Surface>, cols: usize, rows: usize) -> Option<Vec<Str
     Some(top)
 }
 
+/// Flattens `omp` / TSP todo phases into the steps of a `chat::Item::Plan`, in phase and task order.
+/// `InProgress` maps to `StepStatus::Doing`, `Completed` and `Abandoned` to `StepStatus::Done`, and
+/// `Pending` and `Blocked` to `StepStatus::Pending` (matching `omp`'s `todoStatusMap`).
+pub fn phases_to_plan(phases: &[Phase]) -> Vec<crate::chat::Step> {
+    let mut steps = Vec::new();
+    for phase in phases {
+        for task in &phase.tasks {
+            let what = task.content.trim();
+            if what.is_empty() {
+                continue;
+            }
+            let status = match task.status {
+                TodoStatus::InProgress => crate::chat::StepStatus::Doing,
+                TodoStatus::Completed | TodoStatus::Abandoned => crate::chat::StepStatus::Done,
+                TodoStatus::Pending | TodoStatus::Blocked => crate::chat::StepStatus::Pending,
+            };
+            steps.push(crate::chat::Step { what: what.to_string(), status });
+            if steps.len() >= crate::acp::plan::MOST_TASKS {
+                return steps;
+            }
+        }
+    }
+    steps
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2050,5 +2077,32 @@ mod tests {
             assert_eq!(reply[0]["ev"], "error");
         }
         assert!(String::from_utf8(tsp.paint()).unwrap().contains("ok"));
+    }
+
+    #[test]
+    fn phases_to_plan_flattens_phases_and_maps_todo_statuses_to_step_statuses() {
+        let phases = crate::acp::plan::phases_of(&json!([
+            {"id": "p1", "name": "Setup", "tasks": [
+                {"id": "t1", "content": "Read the spec", "status": "completed"},
+                {"id": "t2", "content": "Write the parser", "status": "in_progress"},
+            ]},
+            {"id": "p2", "name": "Ship", "tasks": [
+                {"id": "t3", "content": "Get a review", "status": "blocked", "blocker": "CI"},
+                {"id": "t4", "content": "Old approach", "status": "abandoned"},
+                {"id": "t5", "content": "Cut a release", "status": "pending"},
+            ]},
+        ]))
+        .expect("phases");
+        let steps = phases_to_plan(&phases);
+        assert_eq!(
+            steps,
+            vec![
+                crate::chat::Step { what: "Read the spec".into(), status: crate::chat::StepStatus::Done },
+                crate::chat::Step { what: "Write the parser".into(), status: crate::chat::StepStatus::Doing },
+                crate::chat::Step { what: "Get a review".into(), status: crate::chat::StepStatus::Pending },
+                crate::chat::Step { what: "Old approach".into(), status: crate::chat::StepStatus::Done },
+                crate::chat::Step { what: "Cut a release".into(), status: crate::chat::StepStatus::Pending },
+            ]
+        );
     }
 }

@@ -15,7 +15,7 @@
 //! later (the first one was closed, the pane is on another computer) can ask
 //! for it again with `Input::Resend`.
 
-use crate::acp::{Detail, Step};
+pub use crate::acp::{Detail, Step, StepStatus};
 use crate::checkpoint::Checkpoint;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
