@@ -221,11 +221,19 @@ impl Workspace {
                 });
             }
         }
-        if new.terminal.command_blocks != old.terminal.command_blocks || new.terminal.notify_commands != old.terminal.notify_commands {
-            let (command_blocks, notify_commands) = (new.terminal.command_blocks, new.terminal.notify_commands);
+        if new.terminal.command_blocks != old.terminal.command_blocks
+            || new.terminal.transient_prompts != old.terminal.transient_prompts
+            || new.terminal.notify_commands != old.terminal.notify_commands
+        {
+            let (command_blocks, transient_prompts, notify_commands) = (
+                new.terminal.command_blocks,
+                new.terminal.transient_prompts,
+                new.terminal.notify_commands,
+            );
             for pane in self.panes.values() {
                 pane.terminal.update(cx, |terminal, cx| {
                     terminal.command_blocks = command_blocks;
+                    terminal.transient_prompts = transient_prompts;
                     terminal.notify_commands = notify_commands;
                     cx.notify();
                 });

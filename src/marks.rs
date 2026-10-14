@@ -54,6 +54,31 @@ impl Mark {
         Mark { line, up: 0, column: 0, started: None, ended: None, exit: None, cwd: None }
     }
 
+    /// Whether the prompt spanned more than one line (`OSC 133;A` was one or more line feeds above `OSC 133;B`).
+    pub fn is_multiline(&self) -> bool {
+        self.up > 0
+    }
+
+    /// Whether a command was executed at this prompt (`OSC 133;C` or `OSC 133;D` was recorded).
+    pub fn is_executed(&self) -> bool {
+        self.started.is_some() || self.ended.is_some()
+    }
+
+    /// Whether the command at this prompt has finished (`OSC 133;D` was recorded).
+    pub fn is_finished(&self) -> bool {
+        self.ended.is_some()
+    }
+
+    /// Elapsed duration of the command (`ended - started`), when both timestamps are present.
+    pub fn duration(&self) -> Option<std::time::Duration> {
+        self.ended.zip(self.started).and_then(|(e, s)| e.checked_sub(s)).map(std::time::Duration::from_millis)
+    }
+
+    /// Unreflowed prompt row span `(prompt_start_line, prompt_end_line)` based on `self.up`.
+    pub fn unreflowed_prompt_range(&self) -> (Line, Line) {
+        (Line(self.line.0 - i32::from(self.up)), self.line)
+    }
+
     /// What the cell says, as the hyperlink's id.
     fn id(&self) -> String {
         let mut id = format!("up{}", self.up);
@@ -222,6 +247,68 @@ pub fn show_at_top<T: EventListener>(term: &mut Term<T>, line: Line) -> bool {
     }
     term.scroll_display(Scroll::Delta(wanted - now));
     true
+}
+
+/// A prompt's line range and execution metadata, used by transient prompt collapsing to distinguish
+/// historical multi-line prompts from the active (unexecuted) prompt at the bottom of the terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptRange {
+    /// Unreflowed first row of the prompt (`mark.line - mark.up`).
+    pub start_line: Line,
+    /// Row where the prompt ended (`OSC 133;B`) and the command began.
+    pub end_line: Line,
+    /// Column where the prompt ended and the command began.
+    pub command_column: u16,
+    /// Number of line feeds between `OSC 133;A` and `OSC 133;B`.
+    pub up: u16,
+    /// Whether this prompt is a historical prompt (a command was started/finished at it, or a subsequent prompt exists).
+    pub historical: bool,
+    /// Whether this prompt is the active prompt waiting for user input.
+    pub active: bool,
+    /// Working directory recorded at the prompt (`OSC 7`).
+    pub cwd: Option<String>,
+    /// Exit status of the command (`OSC 133;D`), if finished.
+    pub exit: Option<i32>,
+    /// Duration of the command (`ended - started`), if finished.
+    pub duration: Option<std::time::Duration>,
+}
+
+impl PromptRange {
+    /// Whether this prompt is eligible to be collapsed into a single-line transient header:
+    /// it is a historical prompt (not the active prompt waiting for input).
+    pub fn is_collapsible(&self) -> bool {
+        self.historical && !self.active
+    }
+}
+
+/// Computes the `PromptRange`s for all marked prompts in `term`, oldest first.
+/// The last prompt is marked `active = true` when no command has started or ended at it.
+pub fn prompt_ranges<T: EventListener>(term: &Term<T>) -> Vec<PromptRange> {
+    let found = marks(term);
+    let len = found.len();
+    found
+        .into_iter()
+        .enumerate()
+        .map(|(idx, mark)| {
+            let is_last = idx + 1 == len;
+            let executed = mark.is_executed();
+            let active = is_last && !executed;
+            let historical = executed || !is_last;
+            let (start_line, end_line) = mark.unreflowed_prompt_range();
+            let duration = mark.duration();
+            PromptRange {
+                start_line,
+                end_line,
+                command_column: mark.column,
+                up: mark.up,
+                historical,
+                active,
+                cwd: mark.cwd,
+                exit: mark.exit,
+                duration,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -511,5 +598,38 @@ mod tests {
         // Both answers were given on the screen that has prompts, and only no on the one that has none.
         assert!(yes[0] > 0 && no[0] > 0, "{yes:?} {no:?}");
         assert!(yes[1] == 0 && no[1] > 0, "{yes:?} {no:?}");
+    }
+
+    #[test]
+    fn prompt_ranges_distinguish_historical_multiline_prompts_from_the_active_prompt() {
+        let mut shell = Shell::new(60, 20, 100);
+        shell.feed("\x1b]7;file://localhost/Users/me/cursio\x07");
+        shell.taps.now = Some(1_000);
+        shell.feed("\x1b]133;A\x07~/cursio on \u{e0a0} main [!] via \u{e7a8} v1.85.0\r\n\u{276f} \x1b]133;B\x07cargo test\r\n");
+        shell.feed("\x1b]133;C\x07running 4 tests\r\ntest result: ok\r\n");
+        shell.taps.now = Some(2_400);
+        shell.feed("\x1b]133;D;0\x07");
+        // Active multi-line prompt at the bottom, waiting for input.
+        shell.feed("\x1b]133;A\x07~/cursio on \u{e0a0} main [!] via \u{e7a8} v1.85.0\r\n\u{276f} \x1b]133;B\x07");
+
+        let ranges = prompt_ranges(&shell.term);
+        assert_eq!(ranges.len(), 2);
+
+        let first = &ranges[0];
+        assert!(first.historical && !first.active);
+        assert!(first.is_collapsible());
+        assert_eq!(first.up, 1);
+        assert_eq!(first.start_line, Line(0));
+        assert_eq!(first.end_line, Line(1));
+        assert_eq!(first.cwd.as_deref(), Some("/Users/me/cursio"));
+        assert_eq!(first.exit, Some(0));
+        assert_eq!(first.duration, Some(std::time::Duration::from_millis(1_400)));
+
+        let active = &ranges[1];
+        assert!(active.active && !active.historical);
+        assert!(!active.is_collapsible(), "the active prompt is never collapsed");
+        assert_eq!(active.up, 1);
+        assert_eq!(active.start_line, Line(4));
+        assert_eq!(active.end_line, Line(5));
     }
 }

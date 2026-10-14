@@ -164,6 +164,8 @@ pub struct Terminal {
     /// Whether the pane shows what a shell that says where its commands are makes of them: a strip with a tick at each
     /// block and its chips (`command_blocks` of the config). The jumps and the selections of a block work either way.
     pub command_blocks: bool,
+    /// Whether historical multi-line prompts are collapsed into a compact single-line header (`transient_prompts` of the config).
+    pub transient_prompts: bool,
     /// Whether a command that ran long and is over is news (`notify_commands` of the config).
     pub notify_commands: bool,
     /// The shell has said a command was over: what it said is then the word on how long a command took, and the foreground
@@ -363,6 +365,7 @@ impl Terminal {
             history_at_once: true,
             shell_integration: true,
             command_blocks: true,
+            transient_prompts: crate::config::Config::load().0.terminal.transient_prompts,
             notify_commands: false,
             commands_heard: false,
             tsp: false,
@@ -1190,6 +1193,25 @@ impl Terminal {
         let block = blocks.block_at(line)?;
         let output = block.output_text(&term)?;
         Some(crate::blocks::apply_lens(&output, lens))
+    }
+
+    ///Builds a collapsed single-line `TransientPrompt` header for `tick` when `transient_prompts` is enabled
+    /// and the prompt is a collapsible historical prompt.
+    pub fn transient_prompt_for_tick(&self, tick: &crate::cmdblocks::Tick) -> Option<crate::cmdblocks::TransientPrompt> {
+        if !self.transient_prompts {
+            return None;
+        }
+        let term = self.term.lock();
+        let ranges = crate::marks::prompt_ranges(&term);
+        if ranges
+            .iter()
+            .find(|r| r.end_line == tick.command_line)
+            .is_some_and(|r| !r.is_collapsible())
+        {
+            return None;
+        }
+        let fallback_cwd = self.cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
+        Some(crate::cmdblocks::transient_tick_header(&term, tick, fallback_cwd.as_deref()))
     }
 
     /// The visible screen as plain text, for tests and for "copy screen".
