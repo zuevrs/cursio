@@ -44,9 +44,33 @@ fn brief(words: &str, most: usize) -> Option<String> {
     Some(cut(line, most))
 }
 
-/// The tasks that an input hands out, where it is omp's batch (`tasks[]`, each with an `assignment`).
+/// The tasks that an input hands out, where it is omp's batch (`tasks[]`, each with an `assignment`, or with an `agent` on the call).
 fn batch(input: &Value) -> Option<&Vec<Value>> {
-    input.get("tasks").and_then(Value::as_array).filter(|tasks| !tasks.is_empty() && tasks.iter().all(|task| task.get("assignment").is_some()))
+    let has_agent = text(input, "agent").is_some_and(|agent| !agent.trim().is_empty());
+    input.get("tasks").and_then(Value::as_array).filter(|tasks| {
+        !tasks.is_empty()
+            && (tasks.iter().all(|task| task.get("assignment").is_some())
+                || (has_agent && tasks.iter().all(|task| task.get("description").is_some() || task.get("id").is_some())))
+    })
+}
+
+/// Whether `input` is an `omp` `task` call input (`agent` with `tasks`, `context`, or `assignment`).
+fn is_omp_task_input(input: &Value) -> bool {
+    batch(input).is_some()
+        || (text(input, "agent").is_some_and(|agent| !agent.trim().is_empty())
+            && (input.get("context").is_some() || input.get("assignment").is_some()))
+}
+
+/// Extracts the `<agent>` role from an omp task title like `"Task (explore)"` or `"Task (code-review): Check diff"`.
+fn title_task_agent(title: &str) -> Option<String> {
+    let rest = title.trim().strip_prefix("Task (").or_else(|| title.trim().strip_prefix("task ("))?;
+    let (agent, after) = rest.split_once(')')?;
+    let after = after.trim();
+    if !after.is_empty() && !after.starts_with(':') {
+        return None;
+    }
+    let agent = agent.trim();
+    (!agent.is_empty()).then(|| cut(agent, 40))
 }
 
 /// What kind of child agent a call starts, when it starts one: the `subagent_type` that Claude Code and OpenCode say, or the `agent` of
@@ -57,8 +81,11 @@ pub(super) fn agent_of(name: Option<&str>, title: &str, input: Option<&Value>) -
     if let Some(kind) = said("subagent_type") {
         return Some(kind);
     }
-    if input.and_then(batch).is_some() {
-        return Some(said("agent").unwrap_or_else(|| "task".to_string()));
+    if input.is_some_and(is_omp_task_input) {
+        return Some(said("agent").or_else(|| title_task_agent(title)).unwrap_or_else(|| "task".to_string()));
+    }
+    if let Some(kind) = title_task_agent(title) {
+        return Some(said("agent").unwrap_or(kind));
     }
     let named = name.is_some_and(is_child_tool) || (name.is_none() && is_child_tool(title.trim()));
     // A tool of that name that was given a task to do (a `prompt`, a `description`) starts a child; one that was given nothing yet may be
@@ -71,17 +98,27 @@ pub(super) fn agent_of(name: Option<&str>, title: &str, input: Option<&Value>) -
 pub(super) fn about_of(input: Option<&Value>) -> Option<String> {
     let input = input?;
     if let Some(tasks) = batch(input) {
-        let first = tasks.iter().find_map(|task| text(task, "description").or_else(|| text(task, "assignment")).and_then(|words| brief(words, 120)))?;
+        let first = tasks
+            .iter()
+            .find_map(|task| text(task, "description").or_else(|| text(task, "assignment")).or_else(|| text(task, "id")).and_then(|words| brief(words, 120)))?;
         return Some(if tasks.len() > 1 { format!("{first} (+{} more)", tasks.len() - 1) } else { first });
     }
-    text(input, "description").or_else(|| text(input, "prompt")).and_then(|words| brief(words, 120))
+    text(input, "description")
+        .or_else(|| text(input, "prompt"))
+        .or_else(|| text(input, "assignment"))
+        .or_else(|| text(input, "context"))
+        .and_then(|words| brief(words, 120))
 }
 
 /// Whether a title says nothing of its own: it is the name of the tool, which is what an agent calls a call that it has told nothing
 /// about yet.
 pub(super) fn is_generic(title: &str, name: Option<&str>) -> bool {
     let title = title.trim();
-    title.is_empty() || title == "tool call" || is_child_tool(title) || name.is_some_and(|name| title.eq_ignore_ascii_case(name))
+    title.is_empty()
+        || title == "tool call"
+        || is_child_tool(title)
+        || (title_task_agent(title).is_some() && !title.contains(':'))
+        || name.is_some_and(|name| title.eq_ignore_ascii_case(name))
 }
 
 /// How many keys of an input are told, and how long a value is told.

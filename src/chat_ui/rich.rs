@@ -764,15 +764,22 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     if let Some(agent) = tool.agent.as_deref().filter(|agent| !agent.is_empty()) {
         chips.push(name_pill(agent, true, theme, look.mono));
     }
+    let aborted = look.state == ToolState::Stopped
+        && tool.args.as_deref().is_some_and(|args| args == "aborted" || args.starts_with("aborted \u{b7} "));
     chips.push(match look.state {
         ToolState::Running => chip("running", legible(theme.accent, theme), None),
-        ToolState::Done => chip("done", dim, None),
+        ToolState::Done => chip(if tool.parent.is_some() && tool.args.is_some() { "completed" } else { "done" }, dim, None),
         ToolState::Failed => chip("failed", red(theme), None),
-        ToolState::Stopped => chip("stopped", dim, None),
+        ToolState::Stopped => chip(if aborted { "aborted" } else { "stopped" }, dim, None),
     });
     if family.calls > 0 {
         let words = tools::calls_words(family.calls);
         chips.push(chip(if family.running > 0 { format!("{words}, {} at work", family.running) } else { words }, dim, None));
+    }
+    if let Some(args) = tool.args.as_deref().filter(|args| !args.is_empty()) {
+        for part in args.split(" \u{b7} ").filter(|part| !part.is_empty() && *part != "aborted") {
+            chips.push(chip(part, dim, Some(&look.mono)));
+        }
     }
     let object = div()
         .min_w_0()

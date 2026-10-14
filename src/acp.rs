@@ -49,6 +49,7 @@ use crate::ttyio::{self, Choice, Decoder, Edit, Key, Line, Picked};
 use crate::wire::AgentState;
 
 pub use self::cli::command;
+pub use self::dialect::subagent_args_of;
 pub use self::list::{Listed, seconds_of, usable_id};
 pub use self::transcript::{Detail, Step, StepStatus};
 

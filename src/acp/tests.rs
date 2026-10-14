@@ -3723,6 +3723,107 @@ fn the_subagents_that_omps_task_tool_says_it_runs_are_told_to_the_window_as_a_ro
 }
 
 #[test]
+fn omps_task_tool_and_subagent_progress_link_spawned_subagents_into_the_parent_tool_tree() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "inspect repo".into(), files: vec![] });
+    talk.heard();
+    talk.update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "task-1",
+        "title": "Task (explore)",
+        "kind": "other",
+        "status": "in_progress",
+        "rawInput": {
+            "agent": "explore",
+            "context": "Inspect the ACP adapter",
+            "tasks": [
+                {"id": "FindLoader", "description": "Find the loader", "assignment": "Locate loader"},
+                {"id": "FindWriter", "description": "Find the writer", "assignment": "Locate writer"}
+            ]
+        }
+    }));
+    talk.update(json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "task-1",
+        "status": "in_progress",
+        "rawOutput": {
+            "content": [],
+            "details": {
+                "results": [],
+                "progress": [
+                    {
+                        "id": "FindLoader",
+                        "index": 0,
+                        "agent": "explore",
+                        "status": "running",
+                        "task": "FindLoader",
+                        "description": "Find the loader",
+                        "toolCount": 2,
+                        "tokens": 900,
+                        "durationMs": 1500,
+                        "currentTool": "grep"
+                    },
+                    {
+                        "id": "FindWriter",
+                        "index": 1,
+                        "agent": "code-review",
+                        "status": "aborted",
+                        "task": "FindWriter",
+                        "description": "Find the writer",
+                        "toolCount": 1,
+                        "durationMs": 800,
+                        "recentTools": [{"tool": "read"}]
+                    }
+                ]
+            }
+        }
+    }));
+    talk.update(json!({
+        "sessionUpdate": "subagent_progress",
+        "toolCallId": "task-1",
+        "progress": {
+            "id": "FindLoader",
+            "index": 0,
+            "agent": "explore",
+            "status": "completed",
+            "task": "FindLoader",
+            "description": "Find the loader",
+            "toolCount": 4,
+            "tokens": 1800,
+            "durationMs": 2500
+        }
+    }));
+
+    let mut log = chat::ChatLog::default();
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    let tree = crate::chat_tools::Tree::of(&log.items);
+    let steps = tree.steps(0);
+    assert_eq!(steps.len(), 2, "{:?}", log.items);
+    let chat::Item::Tool(parent) = &log.items[0] else { panic!("{:?}", log.items) };
+    assert_eq!(parent.kind, "subagent");
+    assert_eq!(parent.agent.as_deref(), Some("explore"));
+    assert_eq!(parent.title, "Find the loader (+1 more)");
+
+    let chat::Item::Tool(first) = &log.items[steps[0]] else { panic!("{:?}", log.items) };
+    assert_eq!(first.id, "task-1:FindLoader");
+    assert_eq!(first.parent.as_deref(), Some("task-1"));
+    assert_eq!(first.agent.as_deref(), Some("explore"));
+    assert_eq!(first.state, chat::ToolState::Done);
+    assert_eq!(first.args.as_deref(), Some("4 tools \u{b7} 2.5s"));
+
+    let chat::Item::Tool(second) = &log.items[steps[1]] else { panic!("{:?}", log.items) };
+    assert_eq!(second.id, "task-1:FindWriter");
+    assert_eq!(second.parent.as_deref(), Some("task-1"));
+    assert_eq!(second.agent.as_deref(), Some("code-review"));
+    assert_eq!(second.state, chat::ToolState::Stopped);
+    assert_eq!(second.args.as_deref(), Some("aborted \u{b7} read \u{b7} 1 tool \u{b7} 800ms"));
+}
+
+#[test]
 fn the_todo_list_that_an_omp_session_had_is_there_when_it_is_gone_back_to() {
     let id = "01a0fb89-997a-7000-8000-0123456789ab";
     let mut talk = Talk::new(Options { resume: Some(id.into()), ..chatty() });

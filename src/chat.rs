@@ -933,7 +933,25 @@ impl ChatLog {
             Event::Login { on } => self.login = on,
             Event::Resumed { loaded, told } => self.resumed = Some((loaded, told)),
             Event::Todos { phases } => self.todos = phases,
-            Event::Subagents { items } => self.subagents = items,
+            Event::Subagents { items } => {
+                for sub in &items {
+                    if let Some(parent_id) = sub.parent_call.as_deref() {
+                        let child_id = format!("{parent_id}:{}", sub.id);
+                        if let Some(tool) = self.tool_mut(&child_id) {
+                            tool.state = match sub.status {
+                                crate::acp::plan::AgentStatus::Pending | crate::acp::plan::AgentStatus::Running => ToolState::Running,
+                                crate::acp::plan::AgentStatus::Completed => ToolState::Done,
+                                crate::acp::plan::AgentStatus::Failed => ToolState::Failed,
+                                crate::acp::plan::AgentStatus::Aborted => ToolState::Stopped,
+                            };
+                            if let Some(args) = crate::acp::subagent_args_of(sub) {
+                                tool.args = Some(args);
+                            }
+                        }
+                    }
+                }
+                self.subagents = items;
+            }
             Event::Beat => {}
             Event::Unqueued { at } => {
                 let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);

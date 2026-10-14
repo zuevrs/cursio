@@ -292,6 +292,83 @@ pub(super) fn todo_phases_of(update: &Value, title: &str) -> Option<Vec<plan::Ph
     phases_from_container(update, false)
 }
 
+fn format_duration_ms(millis: u64) -> String {
+    if millis < 1_000 {
+        format!("{millis}ms")
+    } else if millis < 60_000 {
+        let tenths = (millis + 50) / 100;
+        if tenths % 10 == 0 {
+            format!("{}s", tenths / 10)
+        } else {
+            format!("{}.{}s", tenths / 10, tenths % 10)
+        }
+    } else {
+        let secs = millis / 1_000;
+        let mins = secs / 60;
+        let rem = secs % 60;
+        if rem == 0 {
+            format!("{mins}m")
+        } else {
+            format!("{mins}m {rem}s")
+        }
+    }
+}
+
+/// Formats the live progress of an omp subagent (`currentTool`, `toolCount`, `durationMs`, and `aborted`/`pending` status)
+/// into the `Tool.args` summary shown on subagent cards.
+pub fn subagent_args_of(sub: &plan::Subagent) -> Option<String> {
+    let mut parts = Vec::new();
+    match sub.status {
+        plan::AgentStatus::Aborted => parts.push("aborted".to_string()),
+        plan::AgentStatus::Pending => parts.push("pending".to_string()),
+        _ => {}
+    }
+    if let Some(glance) = &sub.glance {
+        if let Some(tool) = glance.tool.as_deref().filter(|tool| !tool.is_empty()) {
+            parts.push(tool.to_string());
+        }
+        if glance.tool_count > 0 {
+            parts.push(if glance.tool_count == 1 {
+                "1 tool".to_string()
+            } else {
+                format!("{} tools", glance.tool_count)
+            });
+        }
+        if glance.millis > 0 {
+            parts.push(format_duration_ms(glance.millis));
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+}
+
+/// Extracts `(parent_call_id, Vec<plan::Subagent>)` from an `omp` `task` tool update (`rawOutput.details.progress`) or
+/// a `subagent_progress` notification. Returns `None` when the update is failed or has no subagent progress records.
+pub(super) fn task_agents_of(update: &Value, default_call: Option<&str>) -> Option<(String, Vec<plan::Subagent>)> {
+    if text(update, "status") == Some("failed") {
+        return None;
+    }
+    let call_hint = text(update, "toolCallId")
+        .or_else(|| text(update, "parentToolCallId"))
+        .or_else(|| update.get("progress").and_then(|progress| text(progress, "parentToolCallId")))
+        .or(default_call);
+    let mut agents = update
+        .get("rawOutput")
+        .and_then(|out| plan::agents_of_result(out).or_else(|| out.get("progress").and_then(plan::agents_of_progress)))
+        .or_else(|| plan::agents_of_result(update))
+        .or_else(|| update.get("progress").and_then(plan::agents_of_progress))
+        .or_else(|| update.get("agents").and_then(plan::agents_of_progress))
+        .or_else(|| update.get("subagents").and_then(plan::agents_of_progress))?;
+    let parent_id = call_hint
+        .or_else(|| agents.iter().find_map(|agent| agent.parent_call.as_deref()))?
+        .to_string();
+    for agent in &mut agents {
+        if agent.parent_call.is_none() {
+            agent.parent_call = Some(parent_id.clone());
+        }
+    }
+    Some((parent_id, agents))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
