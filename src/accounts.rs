@@ -517,6 +517,7 @@ fn lock_store(base: &Path) -> Result<StoreLock, String> {
         let lock_path = base.join("accounts.lock");
         let file = std::fs::OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .mode(0o600)

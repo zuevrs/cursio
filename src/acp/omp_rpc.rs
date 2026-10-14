@@ -1866,24 +1866,23 @@ impl OmpRpcBridge {
                 }
             }
             "switch_session" | "new_session" => {
-                if !resp.success
-                    || resp
-                        .data
-                        .as_ref()
-                        .and_then(|d| d.get("cancelled"))
-                        .and_then(Value::as_bool)
-                        == Some(true)
+                let cancelled = resp
+                    .data
+                    .as_ref()
+                    .and_then(|d| d.get("cancelled"))
+                    .and_then(Value::as_bool)
+                    == Some(true);
+                if (!resp.success || cancelled)
+                    && let Some((acp_id, _)) = self.pending_session_open.take()
                 {
-                    if let Some((acp_id, _)) = self.pending_session_open.take() {
-                        to_engine.push(Message::Response {
-                            id: acp_id,
-                            result: Err(Failure {
-                                code: -32603,
-                                message: resp.error.unwrap_or_else(|| format!("{} failed", resp.command)),
-                                data: None,
-                            }),
-                        });
-                    }
+                    to_engine.push(Message::Response {
+                        id: acp_id,
+                        result: Err(Failure {
+                            code: -32603,
+                            message: resp.error.unwrap_or_else(|| format!("{} failed", resp.command)),
+                            data: None,
+                        }),
+                    });
                 }
             }
             "get_messages" => {

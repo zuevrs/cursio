@@ -1971,7 +1971,10 @@ mod tests {
             assert_eq!(preset.detect_binary(&search_dirs), Some(dir.join(binary)));
             assert!(preset.is_installed(&search_dirs, &HashSet::new()));
             assert_eq!(probe(entry, &search_dirs, &HashSet::new()), State::Found);
-            assert_eq!(preset.check_version(&search_dirs).as_deref(), Some(&*format!("{binary} 1.2.3")));
+            assert_eq!(
+                version_of_binary_within(&dir.join(binary), preset.version_args, Duration::from_secs(5)).as_deref(),
+                Some(&*format!("{binary} 1.2.3"))
+            );
         }
 
         let _ = std::fs::remove_dir_all(dir);

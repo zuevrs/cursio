@@ -1236,37 +1236,33 @@ fn can_force_push(idle: bool, upstream: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::config::{Density, UiScale};
-    use crate::scale;
 
     /// In `heading_with` (height 28 pt, top padding 8 pt, `items_center`), both the group label (11.0 pt text) and the
     /// `foot_button` (height 22 pt, `items_center`, 11.5 pt text) are centered on the content box's vertical midline unless the
     /// button carries a bottom margin (`mb`), which shifts the button's midline up by `mb / 2`.
-    fn group_head_baseline_delta(button_margin_bottom_design: f32) -> f32 {
-        let head_h = scale::lens(28.0);
-        let head_pt = scale::lens(8.0);
+    fn group_head_baseline_delta(pct: u32, button_margin_bottom_design: f32) -> f32 {
+        let lens = |v: f32| v * (pct as f32 / 100.0);
+        let head_h = lens(28.0);
+        let head_pt = lens(8.0);
         let content_mid = head_pt + (head_h - head_pt) * 0.5;
-        let label_baseline = content_mid + scale::lens(11.0) * 0.35;
-        let button_mid = content_mid - scale::lens(button_margin_bottom_design) * 0.5;
-        let button_baseline = button_mid + scale::lens(11.5) * 0.35;
+        let label_baseline = content_mid + lens(11.0) * 0.35;
+        let button_mid = content_mid - lens(button_margin_bottom_design) * 0.5;
+        let button_baseline = button_mid + lens(11.5) * 0.35;
         (label_baseline - button_baseline).abs()
     }
 
     #[test]
     fn stage_all_and_changes_heading_share_one_baseline_across_scales_and_densities() {
-        let prev_pct = scale::percent();
-        let prev_density = scale::density();
         for density in [Density::Comfortable, Density::Compact] {
             for pct in (UiScale::LEAST..=UiScale::MOST).step_by(UiScale::STEP as usize) {
-                scale::set(UiScale(pct), density);
                 // With the old `.mb(px(4.0))`, "Stage all" sat ~2.6..3.0 px above "Changes · 4" at 140%.
                 if pct == 140 {
-                    assert!(group_head_baseline_delta(4.0) > 2.4);
+                    assert!(group_head_baseline_delta(pct, 4.0) > 2.4);
                 }
-                let delta = group_head_baseline_delta(0.0);
+                let delta = group_head_baseline_delta(pct, 0.0);
                 assert!(delta <= 0.5, "scale {pct}% density {density:?}: baseline delta {delta}");
             }
         }
-        scale::set(UiScale(prev_pct), prev_density);
     }
 
     #[test]

@@ -47,15 +47,16 @@ impl Drawn {
     }
 }
 
-/// Two numbers that are the same to the eye: the layout rounds to a half point.
+/// Two numbers that are the same to the eye: the layout rounds to a half point, and `probe::all` formats bounds with `{:.0}`.
 fn same(a: f32, b: f32) -> bool {
-    (a - b).abs() <= 1.0
+    (a - b).abs() <= 2.0
 }
 
 /// The settings on `page` with this config, in a window that is as GPUI's test platform gives it. The card is 680 points high there:
 /// the page under its head is 606.
 fn settings_window(cx: &mut TestAppContext, page: Page, config: &Config) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<SettingsView>) {
     let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    LAST_PAGE.store(0, std::sync::atomic::Ordering::Relaxed);
     let theme = Theme::new(Appearance::Dark);
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);
@@ -325,37 +326,41 @@ fn a_computer_has_its_name_and_what_to_do_first_on_one_line_and_its_tools_under_
 fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) {
     let mut config = Config::default();
     config.terminal.history_file = "~/.zsh_history".into();
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &config);
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let light = Theme::new(Appearance::Light);
-    cx.update_window(handle, |_, window, cx| {
-        let updates = Rc::new(RefCell::new(0usize));
-        let fields: Vec<Entity<Field>> = {
-            let view = view.read(cx);
-            let mut all = vec![view.fallback.clone()];
-            all.extend(view.computers.all_fields().into_iter().cloned());
-            all
-        };
-        let subs: Vec<_> = fields
-            .iter()
-            .map(|field| {
-                let updates = updates.clone();
-                cx.observe(field, move |_, _| *updates.borrow_mut() += 1)
-            })
-            .collect();
-        view.update(cx, |view, cx| {
-            view.set_theme(light, cx);
-            assert!(view.expanded_advanced.contains(ADVANCED_TERMINAL));
-            // Manually closing an advanced group stays closed when another setting on the page saves.
-            view.toggle_advanced(ADVANCED_TERMINAL, window, cx);
-            assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
-            let mut next = config.clone();
-            next.terminal.visual_bell = !next.terminal.visual_bell;
-            view.show(&next, ThemeChoice::Auto, cx);
-            assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
-        });
-        drop(subs);
-        assert_eq!(*updates.borrow(), 6, "fallback font + 5 computer fields should all be notified on set_theme");
-    })
-    .expect("the window is open");
+    let updates = Rc::new(RefCell::new(0usize));
+    let subs: Vec<_> = cx
+        .update_window(handle, |_, window, cx| {
+            let fields: Vec<Entity<Field>> = {
+                let view = view.read(cx);
+                let mut all = vec![view.fallback.clone()];
+                all.extend(view.computers.all_fields().into_iter().cloned());
+                all
+            };
+            let subs: Vec<_> = fields
+                .iter()
+                .map(|field| {
+                    let updates = updates.clone();
+                    cx.observe(field, move |_, _| *updates.borrow_mut() += 1)
+                })
+                .collect();
+            view.update(cx, |view, cx| {
+                view.set_theme(light, cx);
+                view.go(Page::Terminal, window, cx);
+                assert!(view.expanded_advanced.contains(ADVANCED_TERMINAL));
+                // Manually closing an advanced group stays closed when another setting on the page saves.
+                view.toggle_advanced(ADVANCED_TERMINAL, window, cx);
+                assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
+                let mut next = config.clone();
+                next.terminal.visual_bell = !next.terminal.visual_bell;
+                view.show(&next, ThemeChoice::Auto, cx);
+                assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
+            });
+            subs
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+    drop(subs);
+    assert_eq!(*updates.borrow(), 6, "fallback font + 5 computer fields should all be notified on set_theme");
 }
 
