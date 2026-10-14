@@ -301,22 +301,44 @@ pub(super) fn facts_line(pieces: Vec<facts::Piece>, theme: Theme, size: f32) -> 
         }))
 }
 
-/// What shows when a tab is rested on: its name, how it is, and a row for each fact, the ports as links to the pages that
-/// listen there.
+const HOVER_THUMB_W: f32 = 296.0;
+const HOVER_THUMB_H: f32 = 148.0;
+pub(super) const HOVER_THUMB_DELAY: Duration = Duration::from_millis(350);
+
+fn build_hover_arts(
+    panes: &[(Rect, gpui_kit::WeakEntity<Terminal>, bool)],
+    theme: Theme,
+    cx: &gpui_kit::App,
+) -> Vec<super::overview::Art> {
+    panes
+        .iter()
+        .filter_map(|(rect, weak, shows_chat)| {
+            let terminal = weak.upgrade()?;
+            Some(super::overview::art_from_terminal(terminal.read(cx), *shows_chat, *rect, theme))
+        })
+        .collect()
+}
+
+/// What shows when a tab is rested on: its live miniature, its name, how it is, and a row for each fact, the ports as
+/// links to the pages that listen there.
 struct FactsCard {
     label: SharedString,
     hint: Option<SharedString>,
+    summary: Vec<facts::Piece>,
     rows: Vec<facts::Row>,
+    panes: Vec<(Rect, gpui_kit::WeakEntity<Terminal>, bool)>,
     /// A port is a link only for a tab on this Mac: on another computer, `localhost` is not where the server is.
     local: bool,
     tab: usize,
     theme: Theme,
+    _tick: Option<Task<()>>,
 }
 
 impl Render for FactsCard {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let (local, tab) = (self.local, self.tab);
+        let arts = build_hover_arts(&self.panes, theme, cx);
         let rows = self.rows.iter().cloned().map(|row| {
             let tone = match row.tone {
                 facts::Tone::Calm => theme.text,
@@ -353,6 +375,36 @@ impl Render for FactsCard {
                 .child(div().w(px(78.0)).flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(row.label))
                 .child(div().flex_1().min_w_0().child(value))
         });
+        let thumb = (!arts.is_empty()).then(|| {
+            let summary = self.summary.clone();
+            probe::named(
+                div()
+                    .relative()
+                    .w(px(HOVER_THUMB_W))
+                    .h(px(HOVER_THUMB_H))
+                    .flex_none()
+                    .rounded(px(6.0))
+                    .overflow_hidden()
+                    .bg(crate::theme::to_hsla(theme.term.bg))
+                    .border_1()
+                    .border_color(theme.card_border)
+                    .child(super::overview::hover_thumbnail(arts, theme))
+                    .when(!summary.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom_0()
+                                .px(px(8.0))
+                                .py(px(2.5))
+                                .bg(theme.overlay.opacity(0.88))
+                                .child(facts_line(summary, theme, 10.5)),
+                        )
+                    }),
+                || "tab-hover-thumb".to_string(),
+            )
+        });
         probe::named(div(), || "tab-card".to_string())
             .flex()
             .flex_col()
@@ -366,6 +418,7 @@ impl Render for FactsCard {
             .border_1()
             .border_color(theme.overlay_border)
             .shadow(soft_shadow(gpui_kit::black().opacity(0.22), 18.0))
+            .children(thumb)
             .child(
                 div()
                     .min_w_0()
@@ -379,8 +432,9 @@ impl Render for FactsCard {
             .children(self.hint.clone().map(|hint| {
                 div().min_w_0().line_clamp(2).text_ellipsis().text_size(px(11.5)).line_height(px(16.0)).text_color(widgets::tip_hint(theme)).child(hint)
             }))
-            .child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border))
-            .children(rows)
+            .when(!self.rows.is_empty(), |this| {
+                this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).children(rows)
+            })
     }
 }
 
@@ -395,15 +449,45 @@ impl Workspace {
         cx: &gpui_kit::App,
     ) -> Option<impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static> {
         let found = self.tab_facts(ix, cx);
-        if found.is_empty() {
+        let inactive = ix != self.active && !self.tabs.get(ix).is_some_and(|tab| tab.pinned);
+        if found.is_empty() && !inactive {
             return None;
         }
+        let panes: Vec<(Rect, gpui_kit::WeakEntity<Terminal>, bool)> = self
+            .tabs
+            .get(ix)
+            .map(|tab| {
+                tab.root
+                    .layout_zoomed(Rect::new(0.0, 0.0, HOVER_THUMB_W, HOVER_THUMB_H), 1.0, tab.zoomed)
+                    .panes
+                    .into_iter()
+                    .filter_map(|(id, rect)| {
+                        let pane = self.panes.get(&id)?;
+                        Some((rect, pane.terminal.downgrade(), pane.shows_chat()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let summary = facts::line(&found, self.config.tab_facts, room_for(HOVER_THUMB_W + 60.0));
         let (theme, local) = (self.theme, self.machine.is_none());
         let (label, hint) = (SharedString::from(label), hint.map(SharedString::from).filter(|hint| !hint.is_empty()));
         Some(move |_: &mut Window, cx: &mut gpui_kit::App| {
             let rows = facts::card(&found, unix_now());
-            let (label, hint) = (label.clone(), hint.clone());
-            cx.new(|_| FactsCard { label, hint, rows, local, tab: ix, theme }).into()
+            let (label, hint, summary, panes) = (label.clone(), hint.clone(), summary.clone(), panes.clone());
+            cx.new(|cx| {
+                let tick = widgets::moves().then(|| {
+                    cx.spawn(async move |this, cx| {
+                        loop {
+                            cx.background_executor().timer(HOVER_THUMB_DELAY).await;
+                            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                                break;
+                            }
+                        }
+                    })
+                });
+                FactsCard { label, hint, summary, rows, panes, local, tab: ix, theme, _tick: tick }
+            })
+            .into()
         })
     }
 

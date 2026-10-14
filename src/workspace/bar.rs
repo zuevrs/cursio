@@ -377,7 +377,7 @@ impl Workspace {
             // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
             let chip = controls::lit(chip, ElementId::from(("tab", tab.id)), active, controls::RADIUS, &theme, window, cx);
             // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked.
-            let card = (!renaming).then(|| self.facts_card(ix, self.tab_label(ix, cx).0, None, cx)).flatten();
+            let card = (!renaming).then(|| self.facts_card(ix, self.tab_label(ix, cx).0, folder.clone(), cx)).flatten();
             // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
             let says = compact.then(|| widgets::tip_with(name.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
             let chip = chip
