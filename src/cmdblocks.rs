@@ -171,6 +171,41 @@ impl Block {
         let cwd = self.cwd.as_deref().or(fallback_cwd);
         Some(package_error_for_agent(&cmd, exit, cwd, out.as_deref()))
     }
+
+    /// Whether the prompt of this block spanned more than one row (`prompt_line < command_line`).
+    #[cfg(test)]
+    pub fn is_multiline_prompt(&self) -> bool {
+        self.prompt_line < self.command_line
+    }
+
+    /// Builds a collapsed single-line `TransientPrompt` header for this executed block.
+    #[cfg(test)]
+    pub fn transient_prompt<T: EventListener>(&self, term: &Term<T>, fallback_cwd: Option<&str>) -> TransientPrompt {
+        let cmd = self.command_text(term);
+        let prefix = if self.prompt_line < self.command_line {
+            Some(term.bounds_to_string(
+                Point::new(self.prompt_line, Column(0)),
+                Point::new(Line(self.command_line.0 - 1), term.last_column()),
+            ))
+        } else {
+            None
+        };
+        let duration = self.ended.zip(self.started).and_then(|(e, s)| e.checked_sub(s)).map(Duration::from_millis);
+        let cwd = self.cwd.as_deref().or(fallback_cwd);
+        let status = if self.running {
+            Status::Running
+        } else if matches!(self.exit, Some(code) if code != 0) {
+            Status::Failed
+        } else {
+            Status::Done
+        };
+        let mut header = format_transient_prompt(&cmd, cwd, prefix.as_deref(), duration, self.exit);
+        header.prompt_line = self.prompt_line;
+        header.command_line = self.command_line;
+        header.command_end = self.command_end;
+        header.status = status;
+        header
+    }
 }
 
 /// The blocks of a terminal, oldest first, and the places a prompt began, which are more of them: a prompt answered
@@ -208,7 +243,7 @@ impl Blocks {
             }
             // It ran when the shell said so; a shell that says only where its prompts are is taken at its word that a
             // command was typed when something is written after the prompt and another prompt came.
-            let ran = mark.started.is_some() || mark.ended.is_some();
+            let ran = mark.is_executed();
             let typed = next.is_some() && !rows.blank_from(mark.line, usize::from(mark.column));
             if !ran && !typed {
                 continue;
@@ -227,7 +262,7 @@ impl Blocks {
                 exit: mark.exit,
                 started: mark.started,
                 ended: mark.ended,
-                running: next.is_none() && mark.started.is_some() && mark.ended.is_none(),
+                running: next.is_none() && mark.started.is_some() && !mark.is_finished(),
                 cwd: mark.cwd.clone(),
             });
         }
@@ -261,6 +296,14 @@ impl Blocks {
     pub fn next_prompt(&self, top: Line) -> Option<Line> {
         self.prompts.get(self.prompts.partition_point(|start| *start <= top)).copied()
     }
+
+    /// Returns collapsed `TransientPrompt` headers for all executed blocks in this `Blocks` list.
+    /// Any trailing unexecuted active prompt at the bottom of the terminal is not in `self.list` and
+    /// remains in full multi-line fidelity.
+    #[cfg(test)]
+    pub fn transient_prompts<T: EventListener>(&self, term: &Term<T>, fallback_cwd: Option<&str>) -> Vec<TransientPrompt> {
+        self.list.iter().map(|block| block.transient_prompt(term, fallback_cwd)).collect()
+    }
 }
 
 /// The part of a block that is selected or copied.
@@ -283,6 +326,11 @@ pub enum Status {
 pub struct Tick {
     /// The row the block began on.
     pub line: Line,
+    /// The row the command was typed on (`OSC 133;B`), and the column it began at.
+    pub command_line: Line,
+    pub command_column: u16,
+    /// The last row of the command.
+    pub command_end: Line,
     pub status: Status,
     pub exit: Option<i32>,
     /// When it began, which a running block's age is taken from.
@@ -324,20 +372,20 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
         if start < top || start > bottom {
             continue;
         }
-        let ran = mark.started.is_some() || mark.ended.is_some();
+        let ran = mark.is_executed();
         let later = at + 1 < found.len() || (reach < grid.bottommost_line() && marks::any(grid, Line(reach.0 + 1), grid.bottommost_line()));
         let typed = later && !grid.blank_from(mark.line, usize::from(mark.column));
         if !ran && !typed {
             continue;
         }
-        let status = if mark.started.is_some() && mark.ended.is_none() && !later {
+        let status = if mark.started.is_some() && !mark.is_finished() && !later {
             Status::Running
         } else if matches!(mark.exit, Some(code) if code != 0) {
             Status::Failed
         } else {
             Status::Done
         };
-        let duration = mark.ended.zip(mark.started).and_then(|(ended, started)| ended.checked_sub(started)).map(Duration::from_millis);
+        let duration = mark.duration();
         let limit = match starts.get(at + 1).copied() {
             Some(next) => Line(next.0 - 1),
             None => grid.bottommost_line(),
@@ -361,7 +409,18 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
         } else {
             None
         };
-        ticks.push(Tick { line: start, status, exit: mark.exit, started: mark.started, duration, output_range, lens });
+        ticks.push(Tick {
+            line: start,
+            command_line: mark.line,
+            command_column: mark.column,
+            command_end,
+            status,
+            exit: mark.exit,
+            started: mark.started,
+            duration,
+            output_range,
+            lens,
+        });
     }
     ticks
 }
@@ -627,6 +686,252 @@ pub fn fold_stacktrace_frames(output: &str) -> String {
     }
     flush_folded(&mut out, &mut folded_count);
     out.join("\n")
+}
+
+// ---- transient prompt collapsing --------------------------------------------
+
+/// Compact single-line representation of a historical command prompt (`❯ <command>` on the left,
+/// `cwd · git branch · duration · exit code` on the right).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransientPrompt {
+    /// First row of the prompt (`OSC 133;A`).
+    pub prompt_line: Line,
+    /// Row where the command began (`OSC 133;B`).
+    pub command_line: Line,
+    /// Last row of the command.
+    pub command_end: Line,
+    /// Left-hand command summary (`❯ <command>`).
+    pub left: String,
+    /// Right-hand metadata summary (`cwd · git branch · duration · exit code`).
+    pub right: String,
+    /// Extracted or fallback working directory label.
+    pub cwd: Option<String>,
+    /// Extracted or resolved git branch name, if any.
+    pub branch: Option<String>,
+    /// Formatted duration chip text, if any.
+    pub duration: Option<String>,
+    /// Exit status of the command, if finished.
+    pub exit: Option<i32>,
+    /// Execution status of the block.
+    pub status: Status,
+}
+
+impl TransientPrompt {
+    /// Number of prompt/command rows replaced by this transient header.
+    pub fn spanned_rows(&self) -> usize {
+        (self.command_end.0 - self.prompt_line.0 + 1).max(1) as usize
+    }
+}
+
+/// Builds a `TransientPrompt` for a visible `Tick` when transient prompt collapsing is enabled.
+pub fn transient_tick_header<T: EventListener>(
+    term: &Term<T>,
+    tick: &Tick,
+    fallback_cwd: Option<&str>,
+) -> TransientPrompt {
+    let last = term.last_column();
+    let column = Column(usize::from(tick.command_column).min(last.0));
+    let cmd = term
+        .bounds_to_string(Point::new(tick.command_line, column), Point::new(tick.command_end, last))
+        .trim()
+        .to_string();
+    let found_marks = marks::scan(term.grid(), tick.command_line, tick.command_line);
+    let mark = found_marks.into_iter().next();
+    let is_multiline = mark.as_ref().is_some_and(Mark::is_multiline) || tick.line < tick.command_line;
+    let prefix = if is_multiline && tick.line < tick.command_line {
+        Some(term.bounds_to_string(
+            Point::new(tick.line, Column(0)),
+            Point::new(Line(tick.command_line.0 - 1), last),
+        ))
+    } else {
+        None
+    };
+    let mark_cwd = mark.and_then(|m| m.cwd);
+    let cwd = mark_cwd.as_deref().or(fallback_cwd);
+    let mut header = format_transient_prompt(&cmd, cwd, prefix.as_deref(), tick.duration, tick.exit);
+    header.prompt_line = tick.line;
+    header.command_line = tick.command_line;
+    header.command_end = tick.command_end;
+    header.status = tick.status;
+    header
+}
+
+/// Formats a compact single-line transient prompt header (`❯ <command>` on the left and
+/// `cwd · git branch · duration · exit code` on the right).
+pub fn format_transient_prompt(
+    command: &str,
+    cwd: Option<&str>,
+    prompt_prefix_text: Option<&str>,
+    duration: Option<Duration>,
+    exit: Option<i32>,
+) -> TransientPrompt {
+    let clean_cmd: String = command.split_whitespace().collect::<Vec<_>>().join(" ");
+    let left = if clean_cmd.is_empty() {
+        "\u{276f}".to_string()
+    } else {
+        format!("\u{276f} {clean_cmd}")
+    };
+
+    let cwd_display = cwd
+        .map(shorten_cwd_for_transient)
+        .filter(|s| !s.is_empty())
+        .or_else(|| prompt_prefix_text.and_then(extract_cwd_from_prompt));
+
+    let branch = prompt_prefix_text
+        .and_then(extract_branch_from_prompt)
+        .or_else(|| cwd.and_then(read_git_head_branch));
+
+    let duration_text = duration.filter(|d| !d.is_zero()).map(lasted);
+
+    let mut right_parts: Vec<String> = Vec::new();
+    if let Some(ref c) = cwd_display {
+        right_parts.push(c.clone());
+    }
+    if let Some(ref b) = branch {
+        right_parts.push(b.clone());
+    }
+    if let Some(ref d) = duration_text {
+        right_parts.push(d.clone());
+    }
+    if let Some(code) = exit {
+        if code == 0 {
+            right_parts.push("exit 0".to_string());
+        } else {
+            right_parts.push(format!("exit {code}"));
+        }
+    }
+
+    TransientPrompt {
+        prompt_line: Line(0),
+        command_line: Line(0),
+        command_end: Line(0),
+        left,
+        right: right_parts.join(" \u{b7} "),
+        cwd: cwd_display,
+        branch,
+        duration: duration_text,
+        exit,
+        status: match exit {
+            Some(code) if code != 0 => Status::Failed,
+            _ => Status::Done,
+        },
+    }
+}
+
+fn shorten_cwd_for_transient(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Some(home) = std::env::var_os("HOME").and_then(|h| h.into_string().ok())
+        && !home.is_empty()
+        && let Some(rest) = trimmed.strip_prefix(&home)
+    {
+        if rest.is_empty() || rest == "/" {
+            return "~".to_string();
+        }
+        if rest.starts_with('/') {
+            return format!("~{rest}");
+        }
+    }
+    trimmed.to_string()
+}
+
+fn extract_cwd_from_prompt(prefix: &str) -> Option<String> {
+    for token in prefix.split_whitespace() {
+        let clean = token.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ':' | ','));
+        if clean == "~" || clean.starts_with("~/") || clean.starts_with('/') {
+            return Some(clean.to_string());
+        }
+    }
+    None
+}
+
+fn extract_branch_from_prompt(prefix: &str) -> Option<String> {
+    // Match common prompt patterns:
+    // 1. Starship: `on  <branch>` or `on <branch>`
+    // 2. Powerlevel10k / git symbol: ` <branch>`
+    // 3. Pure / oh-my-zsh: `git:(<branch>)` or `(<branch>)`
+    let tokens: Vec<&str> = prefix.split_whitespace().collect();
+    for (i, &tok) in tokens.iter().enumerate() {
+        if let Some(inner) = tok.strip_prefix("git:(").and_then(|s| s.strip_suffix(')'))
+            && is_plausible_branch_token(inner)
+        {
+            return Some(inner.to_string());
+        }
+        if (tok == "\u{e0a0}" || tok == "\u{f418}")
+            && let Some(&next) = tokens.get(i + 1)
+        {
+            let candidate = clean_branch_token(next);
+            if is_plausible_branch_token(candidate) {
+                return Some(candidate.to_string());
+            }
+        }
+        if tok == "on"
+            && let Some(&next) = tokens.get(i + 1)
+        {
+            if next == "\u{e0a0}" || next == "\u{f418}" {
+                if let Some(&after) = tokens.get(i + 2) {
+                    let candidate = clean_branch_token(after);
+                    if is_plausible_branch_token(candidate) {
+                        return Some(candidate.to_string());
+                    }
+                }
+            } else {
+                let candidate = clean_branch_token(next);
+                if is_plausible_branch_token(candidate) {
+                    return Some(candidate.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn clean_branch_token(tok: &str) -> &str {
+    tok.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | ':' | '*' | '+' | '!' | '?'))
+}
+
+fn is_plausible_branch_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 120
+        && !s.starts_with('/')
+        && !s.starts_with('~')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))
+}
+
+fn read_git_head_branch(cwd: &str) -> Option<String> {
+    let mut cur = Some(std::path::Path::new(cwd));
+    while let Some(dir) = cur {
+        let dot_git = dir.join(".git");
+        let head_path = if dot_git.is_dir() {
+            Some(dot_git.join("HEAD"))
+        } else if dot_git.is_file() {
+            std::fs::read_to_string(&dot_git)
+                .ok()
+                .and_then(|t| t.lines().next()?.strip_prefix("gitdir:").map(|s| s.trim().to_string()))
+                .map(|raw| {
+                    let p = std::path::PathBuf::from(raw);
+                    if p.is_absolute() { p.join("HEAD") } else { dir.join(p).join("HEAD") }
+                })
+        } else {
+            None
+        };
+        if let Some(head_file) = head_path
+            && let Ok(head) = std::fs::read_to_string(head_file)
+        {
+            let trimmed = head.trim();
+            if let Some(branch) = trimmed.strip_prefix("ref: refs/heads/") {
+                return Some(branch.to_string());
+            }
+            if trimmed.len() >= 7 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Some(trimmed[..7].to_string());
+            }
+            return None;
+        }
+        cur = dir.parent();
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1240,5 +1545,66 @@ mod tests {
         assert_eq!(found[0].status, Status::Failed);
         assert_eq!(found[1].lens, Some(OutputLens::Json));
         assert_eq!(found[2].lens, Some(OutputLens::Stacktrace));
+    }
+
+    #[test]
+    fn transient_prompts_collapse_historical_multiline_prompts_and_leave_active_prompt_intact() {
+        let mut shell = Shell::new(80, 40, 200);
+        // Simulate a 3-line Starship/Powerlevel10k prompt followed by two executed commands and a trailing active prompt.
+        shell.feed("\x1b]7;file://localhost/tmp/cursio-transient-proj\x07");
+        shell.taps.now = Some(10_000);
+        shell.feed("\x1b]133;A\x07\r\n~/cursio-transient-proj on \u{e0a0} feat/transient [!] via \u{e7a8} v1.85.0\r\n\u{276f} \x1b]133;B\x07cargo test --release\r\n");
+        shell.feed("\x1b]133;C\x07test result: ok. 12 passed\r\n");
+        shell.taps.now = Some(12_500);
+        shell.feed("\x1b]133;D;0\x07");
+
+        shell.taps.now = Some(20_000);
+        shell.feed("\x1b]133;A\x07\r\n~/cursio-transient-proj on \u{e0a0} feat/transient [!]\r\n\u{276f} \x1b]133;B\x07false\r\n");
+        shell.feed("\x1b]133;C\x07");
+        shell.taps.now = Some(20_300);
+        shell.feed("\x1b]133;D;1\x07");
+
+        // Active 3-line prompt waiting for user input at the bottom.
+        shell.feed("\x1b]133;A\x07\r\n~/cursio-transient-proj on \u{e0a0} feat/transient [!]\r\n\u{276f} \x1b]133;B\x07");
+
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 2, "only the two executed commands are blocks; the active prompt is untouched");
+        assert_eq!(blocks.prompts.len(), 3, "all three prompts (2 historical + 1 active) are tracked");
+
+        let transients = blocks.transient_prompts(&shell.term, None);
+        assert_eq!(transients.len(), 2);
+
+        let first = &transients[0];
+        assert!(blocks.list[0].is_multiline_prompt());
+        assert_eq!(first.spanned_rows(), 3);
+        assert_eq!(first.left, "\u{276f} cargo test --release");
+        assert_eq!(first.cwd.as_deref(), Some("/tmp/cursio-transient-proj"));
+        assert_eq!(first.branch.as_deref(), Some("feat/transient"));
+        assert_eq!(first.duration.as_deref(), Some("2.5 s"));
+        assert_eq!(first.exit, Some(0));
+        assert_eq!(
+            first.right,
+            "/tmp/cursio-transient-proj \u{b7} feat/transient \u{b7} 2.5 s \u{b7} exit 0"
+        );
+
+        let second = &transients[1];
+        assert_eq!(second.left, "\u{276f} false");
+        assert_eq!(second.exit, Some(1));
+        assert_eq!(second.status, Status::Failed);
+        assert!(second.right.contains("exit 1"), "{}", second.right);
+
+        // Verify `transient_tick_header` produces the exact same header for visible ticks.
+        let visible = ticks(&shell.term, Line(0), Line(39));
+        assert_eq!(visible.len(), 2);
+        let tick_hdr = transient_tick_header(&shell.term, &visible[0], None);
+        assert_eq!(tick_hdr, *first);
+
+        // Verify the active prompt rows at the bottom of the terminal remain completely intact in the grid.
+        let active_start = blocks.prompts[2];
+        assert_eq!(
+            shell.row(Line(active_start.0 + 1)),
+            "~/cursio-transient-proj on \u{e0a0} feat/transient [!]"
+        );
+        assert_eq!(shell.row(Line(active_start.0 + 2)), "\u{276f}");
     }
 }

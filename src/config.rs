@@ -302,6 +302,10 @@ pub struct TerminalConfig {
     /// Whether a pane whose shell says where its commands are shows them as blocks: a mark in the margin of each, what it
     /// ended with, and what can be done with it (see `cmdblocks`).
     pub command_blocks: bool,
+    /// Whether historical multi-line prompts (`OSC 133;A` .. `OSC 133;B` .. `OSC 133;C`) are collapsed into a compact
+    /// single-line header (`❯ <command>` on the left, `cwd · git branch · duration · exit code` on the right) once a
+    /// command is executed, while keeping the active prompt in full multi-line fidelity.
+    pub transient_prompts: bool,
     /// Whether a command that ran for more than ten seconds and ended while the window was not in front is told to the
     /// person, as a notification.
     pub notify_commands: bool,
@@ -323,6 +327,7 @@ impl Default for TerminalConfig {
             tab_menu: true,
             shell_integration: true,
             command_blocks: true,
+            transient_prompts: false,
             notify_commands: false,
             scrollback_saved: crate::scrollsave::DEFAULT_LINES,
         }
@@ -1597,6 +1602,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # margin that says whether it worked, and, over the first line of one, what to do with it (copy the command, copy or select
 # its output). Nothing is shown for a shell that says nothing.
 # command_blocks = true
+# Whether multi-line prompts (Starship, Powerlevel10k, Pure) of commands that have already run are collapsed into a compact
+# single-line header (`❯ <command>` on the left, `cwd · git branch · duration · exit code` on the right), while keeping the
+# active prompt in full multi-line fidelity. Needs shell_integration and command_blocks.
+# transient_prompts = false
 # Whether a command that ran for more than ten seconds, and ended while the window was not in front, is told to you as a
 # notification ("Command finished: exit 1"). Needs shell_integration. Programs that run in a pane without a command (an
 # agent has its own notifications) are not told of this way.
@@ -3206,9 +3215,10 @@ mod tests {
     #[test]
     fn a_shell_says_where_its_commands_are_and_they_are_shown_as_blocks_but_not_told_of_unless_asked() {
         let none = Config::parse("").unwrap().terminal;
-        assert!(none.shell_integration && none.command_blocks && !none.notify_commands);
-        let told = Config::parse("[terminal]\nshell_integration = false\ncommand_blocks = false\nnotify_commands = true").unwrap().terminal;
-        assert!(!told.shell_integration && !told.command_blocks && told.notify_commands);
+        assert!(none.shell_integration && none.command_blocks && !none.transient_prompts && !none.notify_commands);
+        let told = Config::parse("[terminal]\nshell_integration = false\ncommand_blocks = false\ntransient_prompts = true\nnotify_commands = true").unwrap().terminal;
+        assert!(!told.shell_integration && !told.command_blocks && told.transient_prompts && told.notify_commands);
+        assert!(TEMPLATE.contains("# transient_prompts = false"));
         assert_eq!(told.scrollback, 10_000, "the rest of the table is not lost");
     }
 

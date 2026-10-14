@@ -1658,8 +1658,10 @@ impl TerminalView {
         probe::forget_named("block-chip-");
         probe::forget_named("block-fix-");
         probe::forget_named("block-lens-");
+        probe::forget_named("block-transient-");
         let cell_h = f32::from(self.geometry.cell.height);
         self.tick_rows.clear();
+        let transient_enabled = self.terminal.read(cx).transient_prompts;
         if !self.terminal.read(cx).command_blocks || cell_h < 1.0 {
             return Vec::new();
         }
@@ -1708,6 +1710,42 @@ impl TerminalView {
                 )
                 .child(mark);
             laid.push(probe::named(hit, move || format!("block-gutter-{at}")).into_any_element());
+            if transient_enabled
+                && tick.line < tick.command_line
+                && let Some(transient) = self.terminal.read(cx).transient_prompt_for_tick(tick)
+            {
+                let span_h = (transient.spanned_rows() as f32 * cell_h).max(cell_h);
+                let right_color = if tick.status == Status::Failed { theme.danger } else { theme.text_dim };
+                let bar = div()
+                    .id(("block-transient", at))
+                    .absolute()
+                    .left(px(0.0))
+                    .right(px(8.0))
+                    .top(px(top))
+                    .h(px(span_h))
+                    .px(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .rounded(px(4.0))
+                    .bg(theme.overlay)
+                    .font_family(self.font_family.clone())
+                    .text_size(self.font_size)
+                    .child(
+                        div()
+                            .text_color(theme.text)
+                            .child(SharedString::from(transient.left)),
+                    )
+                    .when(!transient.right.is_empty(), |bar| {
+                        bar.child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(right_color)
+                                .child(SharedString::from(transient.right)),
+                        )
+                    });
+                laid.push(probe::named(bar, move || format!("block-transient-{at}")).into_any_element());
+            }
             let hovered = self.hover_row == Some(tick.line.0 + offset);
             let block_key = Self::block_key(tick);
             let lens_active = self.active_lenses.contains_key(&block_key);

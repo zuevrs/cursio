@@ -342,7 +342,11 @@ impl Workspace {
         let look = crate::termfont::Look::of(&self.config.font, crate::termfont::installed(cx));
         let option_as_meta = self.config.terminal.option_as_meta;
         let copy_on_select = self.config.terminal.copy_on_select;
-        let (command_blocks, notify_commands) = (self.config.terminal.command_blocks, self.config.terminal.notify_commands);
+        let (command_blocks, transient_prompts, notify_commands) = (
+            self.config.terminal.command_blocks,
+            self.config.terminal.transient_prompts,
+            self.config.terminal.notify_commands,
+        );
         let suggest = self.config.terminal.suggest;
         // The list of what Tab offers is the shell's, asked on this Mac: a pane
         // on another computer has its own Tab, unless that computer tells of its own.
@@ -362,6 +366,7 @@ impl Workspace {
         });
         terminal.update(cx, |terminal, _| {
             terminal.command_blocks = command_blocks;
+            terminal.transient_prompts = transient_prompts;
             terminal.notify_commands = notify_commands;
         });
         let subscriptions = vec![
