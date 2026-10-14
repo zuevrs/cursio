@@ -278,13 +278,24 @@ pub fn this_mac() -> String {
 }
 
 /// The path in what `OSC 7` or an `OSC 8` `file:` address says (`file://host/path`, with the path in percent-encoding),
-/// when the host is empty, `localhost` or this Mac's own name, and the decoded path has no control characters.
+/// when the host is this computer (see `is_this_mac`) and the decoded path has no control characters.
 pub fn file_path(uri: &[u8]) -> Option<String> {
+    file_path_for(uri, &this_mac())
+}
+
+/// Whether the host of a file address is this computer: none, `localhost`, or its name, in full or as the first word of it. A shell
+/// writes `$HOST`, often the short name, where the system says `name.local` or `name.lan`; an address of another computer (a shell
+/// in an ssh session says its own) is not a folder here.
+fn is_this_mac(host: &str, this: &str) -> bool {
+    let (host, this) = (host.to_ascii_lowercase(), this.to_ascii_lowercase());
+    let first = |name: &str| name.split('.').next().unwrap_or_default().to_string();
+    host.is_empty() || host == "localhost" || host == this || first(&host) == first(&this)
+}
+
+fn file_path_for(uri: &[u8], this: &str) -> Option<String> {
     let rest = uri.get(7..).filter(|_| uri[..7].eq_ignore_ascii_case(b"file://"))?;
     let (host, path) = rest.split_at(rest.iter().position(|&byte| byte == b'/')?);
-    let host = std::str::from_utf8(host).ok()?.to_ascii_lowercase();
-    let this = this_mac().to_ascii_lowercase();
-    if !(host.is_empty() || host == "localhost" || host.strip_suffix(".local").unwrap_or(&host) == this) {
+    if !is_this_mac(std::str::from_utf8(host).ok()?, this) {
         return None;
     }
     let mut out = Vec::with_capacity(path.len());
@@ -1041,12 +1052,18 @@ mod tests {
     fn the_folder_the_shell_is_in_is_found_decoded_and_only_when_it_is_a_file_address() {
         assert_eq!(taps(b"\x1b]7;file://localhost/Users/me/my%20proj\x07"), vec![Tap::Cwd("/Users/me/my proj".into())]);
         assert_eq!(taps(b"\x1b]7;file:///tmp\x1b\\"), vec![Tap::Cwd("/tmp".into())]);
-        assert_eq!(taps(format!("\x1b]7;file://{}/%D0%BF\x07", crate::machines::this_mac()).as_bytes()), vec![Tap::Cwd("/п".into())]);
+        assert_eq!(taps(format!("\x1b]7;file://{}/%D0%BF\x07", this_mac()).as_bytes()), vec![Tap::Cwd("/п".into())]);
         assert!(taps(b"\x1b]7;https://x.y/z\x07\x1b]7;file://localhost\x07\x1b]7;\x07\x1b]70;file:///a\x07").is_empty());
         // Another machine or a path with control characters is not a folder on this Mac.
         assert!(taps(b"\x1b]7;file://other-host/x\x07").is_empty());
         assert!(taps(b"\x1b]7;file:///a%1bb\x07").is_empty());
         assert!(taps(b"\x1b]7;file:///a%0ab\x07").is_empty());
+        // The name of this computer is taken in full or short, whichever the shell writes, in any case.
+        assert_eq!(file_path_for(b"file://Mini/x", "mini.local").as_deref(), Some("/x"));
+        assert_eq!(file_path_for(b"file://mini.lan/x", "mini").as_deref(), Some("/x"));
+        assert_eq!(file_path_for(b"file://localhost/a%20b", "mini").as_deref(), Some("/a b"));
+        assert_eq!(file_path_for(b"file:///a%1bb", "mini"), None);
+        assert_eq!(file_path_for(b"file://other/x", "mini.local"), None);
         // A folder is long, and a command that is much longer is not looked at, and what follows it is.
         let mut bytes = b"\x1b]7;file:///".to_vec();
         bytes.extend(std::iter::repeat_n(b'a', KEPT * 2));
