@@ -1,0 +1,569 @@
+//! The Appearance and Terminal pages of the settings: colour scheme, window chrome, tab facts, terminal behaviour,
+//! monospace font discovery, fallback font list, live terminal font preview, and shell history file location.
+
+use super::*;
+
+impl SettingsView {
+    pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let config = &self.config;
+        let size = config.font.size;
+        let theme_choice = self.segments(
+            "theme",
+            &[("Auto", ThemeChoice::Auto), ("Light", ThemeChoice::Light), ("Dark", ThemeChoice::Dark)],
+            self.chosen,
+            Pick::Theme,
+            cx,
+        );
+        // The scheme in use is on the button that opens the list of them, with the window showing each as it is moved to.
+        let scheme = named(
+            widgets::button("theme-picker", schemes::find(self.theme.scheme).map_or("Cursio", |scheme| scheme.name), Kind::Secondary, self.theme)
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PickTheme))),
+            || "theme-picker".to_string(),
+        );
+        let glass_here = crate::theme::glass_supported();
+        let glass = self.switch("glass", config.glass, Pick::Glass, cx);
+        let glass = if glass_here {
+            glass
+        } else {
+            // The choice is kept in the file, and it does nothing here: the tooltip says why.
+            glass.tooltip(widgets::tip(
+                "Not shown by this build",
+                Some("The blur is the macOS app's; here the choice is only kept in config.toml"),
+                None,
+                self.theme,
+            ))
+        };
+        let glass_detail = if glass_here {
+            "The panes and the bar let the desktop show through, blurred. Text keeps its contrast"
+        } else {
+            "The macOS app lets the desktop show through the panes and the bar. This build cannot show it, and keeps the choice"
+        };
+        let tabs_layout = self.segments(
+            "tabs-layout",
+            &[("Horizontal", config::TabsLayout::Horizontal), ("Vertical", config::TabsLayout::Vertical)],
+            config.tabs,
+            Pick::Tabs,
+            cx,
+        );
+        let agent_icons = self.segments(
+            "agent-icons",
+            &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
+            config.agent_icons,
+            Pick::AgentIcons,
+            cx,
+        );
+        let text_size = self.stepper(
+            "size",
+            format!("{size:.0} pt"),
+            (size - 1.0 >= TEXT_SIZES.0).then_some(Pick::FontSize(size - 1.0)),
+            (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
+            cx,
+        );
+        let ui_scale = self.stepper(
+            "ui-scale",
+            format!("{}%", config.ui_scale.0),
+            (config.ui_scale.0 > config::UiScale::LEAST).then(|| Pick::UiScale(config.ui_scale.stepped(false).0)),
+            (config.ui_scale.0 < config::UiScale::MOST).then(|| Pick::UiScale(config.ui_scale.stepped(true).0)),
+            cx,
+        );
+        let density = self.segments(
+            "density",
+            &[("Comfortable", config::Density::Comfortable), ("Compact", config::Density::Compact)],
+            config.density,
+            Pick::Density,
+            cx,
+        );
+        let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
+        let fonts = fonts_to_choose(&config.font.family, &cx.text_system().all_font_names());
+        let font = self.choices("font", fonts, config.font.family.clone(), Pick::FontFamily, cx);
+        // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
+        let shown = config.tab_facts;
+        let details = div().flex().items_center().gap(px(18.0)).children(
+            [("branch", "Branch", crate::facts::Fact::Branch), ("ports", "Ports", crate::facts::Fact::Ports), ("last", "Last message", crate::facts::Fact::Last)]
+                .into_iter()
+                .enumerate()
+                .map(|(at, (word, label, fact))| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(div().text_size(px(12.5)).text_color(self.theme.text_dim).child(label))
+                        .child(self.switch_for(("tab-facts", at), format!("tab-facts-{word}"), shown.has(fact), move |on| Pick::TabFacts(shown.with(fact, on)), cx))
+                })
+                .collect::<Vec<_>>(),
+        );
+        vec![
+            self.row("Theme", "Auto follows the system when Cursio opens", "dark light colours appearance", theme_choice),
+            self.row(
+                "Color scheme",
+                "The colours of the terminal and the window together. Moving through the list tries each one on, Enter keeps it",
+                "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu",
+                scheme,
+            ),
+            self.row_told(
+                "Translucent window",
+                Some((SharedString::from(glass_detail), self.theme.text_dim)),
+                "glass blur transparent translucent frosted vibrancy desktop see through",
+                glass,
+            ),
+            self.row(
+                "Tabs",
+                "Along the top of the window, or down its left side, where every tab says how its agent is",
+                "vertical horizontal sidebar side top strip list agents",
+                tabs_layout,
+            ),
+            self.row(
+                "Agent icons",
+                "How agents are told apart: a quiet tile with the logo in the text\u{2019}s colour, the logo in the agent\u{2019}s own colour, or a disc filled with it. A colour or picture chosen for a tab is always a disc",
+                "agent icons logo marks plain brand colour color disc tile multicolour quiet calm",
+                agent_icons,
+            ),
+            self.row(
+                "Interface size",
+                "How big the bars, lists and panels are, 85% to 140%; \u{2325}\u{2318}0 goes back to 100%. The text of the panes has its own size, below",
+                "ui scale zoom interface size bigger smaller chrome magnify percent display retina",
+                ui_scale,
+            ),
+            self.row(
+                "Density",
+                "Compact makes the rows of the lists lower: the sessions, files, changes, tabs, the palette and these settings",
+                "density compact comfortable tight rows spacing dense roomy lists",
+                density,
+            ),
+            self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
+            self.row(
+                "Font",
+                "What the panes are drawn in, at once. The line height, ligatures and more of the font are under Terminal",
+                "font family typeface monospace menlo monaco mono jetbrains fira courier",
+                font,
+            ),
+            self.row(
+                "Menu bar icon",
+                "Cursio's icon at the top of the screen. A click opens its list; with \u{2325} held it shows or hides the window",
+                "tray status bar",
+                menu_bar,
+            ),
+            self.row(
+                "Tab details",
+                "What a tab says of itself under its name and on its card: the branch with how many files changed, the ports its programs listen on, and the last thing its agent said",
+                "tab details facts branch git dirty ports localhost server last message agent said sidebar overview",
+                details,
+            ),
+            self.row(
+                "Import",
+                "Bring along the font, colours, scrollback and Option key of Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app. Nothing is read until you choose which, and the config is copied first",
+                "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal",
+                named(
+                    widgets::button("import-terminal", "Import from another terminal\u{2026}", Kind::Secondary, self.theme)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Import))),
+                    || "import-terminal".to_string(),
+                ),
+            ),
+        ]
+    }
+
+    pub(super) fn terminal_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let config = &self.config;
+        let copy = self.switch("copy-on-select", config.terminal.copy_on_select, Pick::CopyOnSelect, cx);
+        let meta = self.switch("option-as-meta", config.terminal.option_as_meta, Pick::OptionAsMeta, cx);
+        let bell = self.switch("visual-bell", config.terminal.visual_bell, Pick::VisualBell, cx);
+        let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
+        let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
+        let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
+        let notify_commands = self.switch("notify-commands", config.terminal.notify_commands, Pick::NotifyCommands, cx);
+        let kept = self.switch("scrollback-saved", config.terminal.scrollback_saved > 0, Pick::ScrollbackSaved, cx);
+        let now = config.terminal.scrollback;
+        let scrollback = self.stepper(
+            "scrollback",
+            lines_shown(now),
+            SCROLLBACK_STEPS.iter().rev().find(|steps| **steps < now).map(|steps| Pick::Scrollback(*steps)),
+            SCROLLBACK_STEPS.iter().find(|steps| **steps > now).map(|steps| Pick::Scrollback(*steps)),
+            cx,
+        );
+        vec![
+            self.row("Copy on select", "What the mouse selects is copied as soon as you let go", "clipboard mouse", copy),
+            self.row("Option as Meta", "Option sends Escape-prefixed keys, as shells expect", "alt escape keyboard", meta),
+            self.row("Visual bell", "The pane flashes when a program rings the bell", "flash beep sound", bell),
+            self.row(
+                "Scrollback",
+                "How many lines each pane keeps to scroll back through, from the next time Cursio opens. The more, the more memory a long session takes",
+                "history lines buffer scroll back memory output",
+                scrollback,
+            ),
+            Item::Heading("Commands"),
+            self.row(
+                "Show the rest of a command",
+                "Grey text after what you type, from the commands you ran before. \u{2192} takes it, \u{2325}\u{2192} one word",
+                "suggest autosuggest complete history inline grey continue warp fish",
+                suggest,
+            ),
+            self.row(
+                "Tab menu",
+                "Tab at a zsh or fish prompt lists what the line can be completed with (subcommands, flags, folders) and what each is for. \u{2191}\u{2193} choose, Enter takes, Esc closes",
+                "tab complete completion menu list flags subcommands options folders warp zsh fish",
+                tab_menu,
+            ),
+            self.row(
+                "Save each command at once",
+                "zsh writes a command to its history file when it is run, not when the shell ends. For panes started from now on",
+                "history zsh inc_append_history write save file",
+                at_once,
+            ),
+            Item::Block {
+                label: "History file",
+                words: "history file histfile path commands where zsh bash fish",
+                body: self.history_file_block(window, cx).into_any_element(),
+            },
+            self.row(
+                "Tell me when a long command ends",
+                "A command that ran for more than ten seconds and is over while Cursio is in the background says so, with the status it ended with. For shells that say where their commands are",
+                "notify notification finished done exit status long command block osc 133 background",
+                notify_commands,
+            ),
+        ]
+        .into_iter()
+        .chain(self.font_items(window, cx))
+        .chain([
+            Item::Heading("History on disk"),
+            self.row(
+                "Keep each pane\u{2019}s history on disk",
+                "The last 5,000 lines of a pane (with their colours) are saved while it is quiet and when the session server ends, in a folder only you can read, and shown in the pane that takes its place after a restart. What a program printed is in it as it was: turn this off to keep nothing, and what was kept is deleted",
+                "scrollback history save disk persist restore restart crash lines private",
+                kept,
+            ),
+        ])
+        .collect()
+    }
+
+    /// The installed families, as the system lists them (asked once).
+    pub(super) fn installed_names(&self) -> Vec<String> {
+        crate::termfont::INSTALLED.get().cloned().unwrap_or_default()
+    }
+
+    /// Measures which of the installed families are monospace, out of the way of the window, the first time the
+    /// page is shown.
+    pub(super) fn look_for_monospace(&mut self, cx: &mut Context<Self>) {
+        if self.mono.is_some() || self.mono_looking.is_some() {
+            return;
+        }
+        let text_system = cx.text_system().clone();
+        let names = crate::termfont::installed(cx).to_vec();
+        self.mono_looking = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { crate::termfont::monospace_families(&text_system, &names) }).await;
+            this.update(cx, |this, cx| {
+                this.mono = Some(found);
+                this.mono_looking = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The families the picker offers: the monospace ones the system has once they are measured (the few that
+    /// programmers use until then), and the one that is set whatever it is.
+    fn families_to_choose(&self) -> Vec<String> {
+        let set = self.config.font.family.trim();
+        let mut names: Vec<String> = match &self.mono {
+            Some(found) => found.clone(),
+            None => fonts_to_choose(set, &self.installed_names()).into_iter().map(|(_, name)| name).collect(),
+        };
+        if !set.is_empty() && !names.iter().any(|name| name.eq_ignore_ascii_case(set)) {
+            names.insert(0, set.to_string());
+        }
+        names
+    }
+
+    /// The part of the Terminal page that is about the font: what the panes are drawn in, how large and how tall,
+    /// ligatures, what fills in for a glyph the font lacks, and a preview that is drawn as the panes are.
+    fn font_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let font = &self.config.font;
+        let theme = self.theme;
+        let families = self.families_to_choose();
+        let measuring = self.mono.is_none();
+        let chips = families.iter().enumerate().map(|(ix, family)| {
+            let chosen = family.eq_ignore_ascii_case(&font.family);
+            let slug = probe::slug(family, || ix.to_string());
+            let pick = Pick::FontFamily(family.clone());
+            named(
+                widgets::chip(("font-family", ix), family.clone(), chosen, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx))),
+                move || format!("font-family-{slug}"),
+            )
+        });
+        let picker = named(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .gap(px(6.0))
+                .max_w(px(420.0))
+                .children(chips)
+                .when(measuring, |list| {
+                    list.child(div().h(px(26.0)).flex().items_center().text_size(px(12.0)).text_color(theme.text_dim).child("Looking for more..."))
+                }),
+            || "font-family".to_string(),
+        );
+
+        let size = font.size;
+        let size_stepper = named(
+            self.stepper(
+                "font-size",
+                format!("{size:.0} pt"),
+                (size - 1.0 >= TEXT_SIZES.0).then_some(Pick::FontSize(size - 1.0)),
+                (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
+                cx,
+            ),
+            || "font-size".to_string(),
+        );
+        let line = font.line_height;
+        let (lowest, highest) = config::LINE_HEIGHTS;
+        let tidy = |value: f32| (value * 100.0).round() / 100.0;
+        let line_stepper = named(
+            self.stepper(
+                "font-line-height",
+                format!("{line:.2}"),
+                (line - LINE_STEP >= lowest - 0.001).then(|| Pick::FontLineHeight(tidy((line - LINE_STEP).max(lowest)))),
+                (line + LINE_STEP <= highest + 0.001).then(|| Pick::FontLineHeight(tidy((line + LINE_STEP).min(highest)))),
+                cx,
+            ),
+            || "font-line-height".to_string(),
+        );
+        let ligatures = self.switch("font-ligatures", crate::termfont::ligatures_on(font), Pick::FontLigatures, cx);
+        let weight = self.segments(
+            "font-weight",
+            &[("Light", config::FontWeight::Light), ("Regular", config::FontWeight::Regular), ("Medium", config::FontWeight::Medium)],
+            font.weight,
+            Pick::FontWeight,
+            cx,
+        );
+        vec![
+            Item::Heading("Terminal font"),
+            self.row(
+                "Family",
+                "The monospace families this Mac has. Every pane changes as one is picked",
+                "font family typeface monospace menlo monaco mono jetbrains fira courier terminal",
+                picker,
+            ),
+            self.row("Size", "What every pane uses, and \u{2318}0 goes back to", "font size zoom bigger smaller terminal text", size_stepper),
+            self.row(
+                "Line height",
+                "The space from one line to the next. 1.00 is what Cursio has always had; box lines still join",
+                "font line height spacing leading gap rows terminal",
+                line_stepper,
+            ),
+            self.row(
+                "Ligatures",
+                "Forms -> => != === >= and the like where the family has them (JetBrains Mono, Fira Code, Cascadia Code ...). Never across a change of colour, nor at the cursor",
+                "font ligatures ligature arrows programming code calt terminal",
+                ligatures,
+            ),
+            self.row(
+                "Weight",
+                "A family that has no face of that weight is drawn regular",
+                "font weight light medium regular thin heavy terminal",
+                weight,
+            ),
+            Item::Block {
+                label: "Fallback fonts",
+                words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
+                body: self.fallback_block(window, cx).into_any_element(),
+            },
+            Item::Block { label: "Font preview", words: "font preview sample terminal", body: self.font_preview().into_any_element() },
+        ]
+    }
+
+    /// The field of the families that fill in for a glyph the font lacks, and which of them are installed.
+    fn fallback_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let installed = self.installed_names();
+        let typed = self.fallback.read(cx).text().to_string();
+        let marks = crate::termfont::checked(&typed, &installed).into_iter().enumerate().map(|(ix, (name, there))| {
+            let (mark, color) = if there { ("\u{2713}", theme.ok) } else { ("\u{2717}", theme.text_dim) };
+            let slug = probe::slug(&name, || ix.to_string());
+            named(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .text_size(px(12.0))
+                    .child(div().text_color(color).child(mark))
+                    .child(div().text_color(if there { theme.text } else { theme.text_dim }).child(SharedString::from(if there { name } else { format!("{name} (not installed)") }))),
+                move || format!("font-fallback-{}-{slug}", if there { "yes" } else { "no" }),
+            )
+        });
+        let field = self.text_box("font-fallback-field", &self.fallback, false, window, cx).flex_1();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(self.block_title(
+                "Fonts for what the font lacks",
+                "A glyph that the family does not have is drawn from the first of these that has it: the Nerd Font symbols of a prompt, say. \
+                 Names that are not installed are skipped. Emoji and CJK come from the system after these.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(field)
+                    .child(named(
+                        widgets::button("font-fallback-use", "Use", Kind::Primary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_fallback(window, cx))),
+                        || "font-fallback-use".to_string(),
+                    ))
+                    .child(named(
+                        widgets::button("font-fallback-reset", "Reset", Kind::Secondary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_fallback(window, cx))),
+                        || "font-fallback-reset".to_string(),
+                    )),
+            )
+            .child(div().flex().flex_wrap().gap_x(px(14.0)).gap_y(px(2.0)).children(marks))
+    }
+
+    /// The families that were typed are the ones that fill in.
+    pub(super) fn use_fallback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.fallback.read(cx).text().to_string();
+        window.focus(&self.focus, cx);
+        self.pick(Pick::FontFallback(crate::termfont::parse_list(&typed)), cx);
+    }
+
+    /// Back to the families that Cursio asks for when nothing is said.
+    fn reset_fallback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let names: Vec<String> = crate::termfont::DEFAULT_FALLBACKS.iter().map(|name| name.to_string()).collect();
+        self.fallback.update(cx, |field, cx| field.preset(&crate::termfont::list_text(&names), window, cx));
+        window.focus(&self.focus, cx);
+        self.pick(Pick::FontFallback(names), cx);
+    }
+
+    /// The sample strings, in what is chosen: the family, the size, the height of a line, ligatures, the weight and
+    /// the families that fill in. They are drawn by the same font system as the panes, though not on a grid.
+    fn font_preview(&self) -> Div {
+        let font = &self.config.font;
+        let theme = self.theme;
+        let installed = self.installed_names();
+        let look = crate::termfont::Look::of(font, &installed);
+        let size = font.size;
+        let line = (size * crate::termfont::BASE_LINE * font.line_height).round();
+        let features = gpui_kit::FontFeatures(std::sync::Arc::new(
+            if look.ligatures { crate::termfont::LIGATURES_ON.to_vec() } else { crate::termfont::LIGATURES_OFF.to_vec() }
+                .into_iter()
+                .map(|(tag, value)| (tag.to_string(), value))
+                .collect(),
+        ));
+        let weight = match font.weight {
+            config::FontWeight::Light => gpui_kit::FontWeight::LIGHT,
+            config::FontWeight::Regular => gpui_kit::FontWeight::NORMAL,
+            config::FontWeight::Medium => gpui_kit::FontWeight::MEDIUM,
+        };
+        // The panes' own text is not scaled (a pane is drawn at the size the person chose for it, whatever the size of the
+        // interface), so the sample of it is not either: its lengths are real ones, `scale::raw`, and not `px`.
+        let sample = |text: &'static str| div().h(crate::scale::raw(line)).flex().items_center().whitespace_nowrap().child(text);
+        let mut body = div()
+            .id("font-preview-text")
+            .flex_none()
+            .flex()
+            .flex_col()
+            .p(px(12.0))
+            .rounded(px(controls::RADIUS))
+            .bg(crate::theme::to_hsla(theme.term.bg))
+            .text_color(crate::theme::to_hsla(theme.term.fg))
+            .font_family(SharedString::from(font.family.clone()))
+            .font_features(features)
+            .font_weight(weight)
+            .text_size(crate::scale::raw(size))
+            .overflow_hidden()
+            .child(sample("The quick brown fox -> => != == === >= <= :: |> <| ... www"))
+            .child(sample("\u{e0b0} \u{e0a0} \u{f015} \u{f121}  symbols of the Nerd Fonts"))
+            .child(sample("\u{1f600} \u{1f469}\u{200d}\u{1f4bb} \u{1f1f7}\u{1f1fa} \u{2705} \u{26a1} \u{2764}\u{fe0f}"))
+            .child(sample("\u{65e5}\u{672c}\u{8a9e} \u{d55c}\u{ad6d}\u{c5b4} \u{4e2d}\u{6587} abc"))
+            .child(sample("\u{251c}\u{2500}\u{2500} \u{2514}\u{2500}\u{2500}  e\u{301} n\u{303} a\u{308}"))
+            .child(
+                div()
+                    .h(crate::scale::raw(line))
+                    .flex()
+                    .items_center()
+                    .gap(crate::scale::raw(size * 0.6))
+                    .child(div().font_weight(gpui_kit::FontWeight::BOLD).child("bold"))
+                    .child(div().italic().child("italic"))
+                    .child(div().underline().child("underline"))
+                    .child(div().line_through().child("strike")),
+            );
+        if !look.fallbacks.is_empty() {
+            body.text_style().font_fallbacks = Some(gpui_kit::FontFallbacks::from_fonts(look.fallbacks.clone()));
+        }
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.block_title("Preview", ""))
+            .child(named(body, || "font-preview".to_string()))
+    }
+
+    /// Where the commands that were run are read from, and a way to say so
+    /// when it is not where the shell keeps them.
+    fn history_file_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let env = crate::history::Env::current();
+        let kind = crate::history::Kind::of(&crate::pty::shell_name()).unwrap_or(crate::history::Kind::Zsh);
+        let reading = match crate::history::locate(kind, &env, &self.config.terminal.history_file) {
+            Some((path, crate::history::Origin::Named)) => {
+                format!("Reading {}, as you said.", crate::history::shown(&path, &env))
+            }
+            Some((path, crate::history::Origin::Startup(from))) => format!(
+                "Reading {}, which {} says.",
+                crate::history::shown(&path, &env),
+                crate::history::shown(&from, &env)
+            ),
+            Some((path, crate::history::Origin::Usual)) => {
+                format!("Reading {}, where {} keeps it.", crate::history::shown(&path, &env), kind.name())
+            }
+            None => "There is no home folder to look in.".to_string(),
+        };
+        let field = self.text_box("history-file-field", &self.history_file, false, window, cx).flex_1();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(self.block_title(
+                "Where the commands are read from",
+                "Command History (\u{2318}R) and the grey rest of a command come from the history of your shell. \
+                 Cursio finds the file by itself; if yours is somewhere it cannot tell, say where.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(field)
+                    .child(named(
+                        widgets::button("history-file-use", "Use", Kind::Primary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_history_file(window, cx))),
+                        || "history-file-use".to_string(),
+                    ))
+                    .child(named(
+                        widgets::button("history-file-clear", "Reset", Kind::Secondary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_history_file(window, cx))),
+                        || "history-file-clear".to_string(),
+                    )),
+            )
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(reading)))
+    }
+
+    /// The file that was typed is the one the commands are read from.
+    pub(super) fn use_history_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.history_file.read(cx).text().trim().to_string();
+        window.focus(&self.focus, cx);
+        self.pick(Pick::HistoryFile(typed), cx);
+    }
+
+    /// Back to where the shell keeps it.
+    fn clear_history_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.history_file.update(cx, |field, cx| field.clear(window, cx));
+        window.focus(&self.focus, cx);
+        self.pick(Pick::HistoryFile(String::new()), cx);
+    }
+}
