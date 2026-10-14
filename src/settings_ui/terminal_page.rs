@@ -89,8 +89,8 @@ impl SettingsView {
             ),
             self.row(
                 "Color scheme",
-                "Panes and window colours; the list previews each as you move",
-                "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu swatches enter keeps it",
+                "Colours of the panes and the window",
+                "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu swatches enter keeps it previews each as you move",
                 scheme,
             ),
             self.row_told(
@@ -98,6 +98,12 @@ impl SettingsView {
                 Some((SharedString::from(glass_detail), self.theme.text_dim)),
                 "glass blur transparent translucent frosted vibrancy desktop see through contrast text",
                 glass,
+            ),
+            self.row_tall(
+                "Tabs",
+                "Tabs along the top, or a list down the side",
+                "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is",
+                self.tabs_presets(cx),
             ),
             Item::Heading("Size and text"),
             self.row(
@@ -115,17 +121,11 @@ impl SettingsView {
             self.row("Text size", "The panes\u{2019} text; \u{2318}0 resets", "font zoom bigger smaller what every pane uses", text_size),
             self.row(
                 "Font",
-                "What the panes are drawn in; more under Terminal",
+                "The panes\u{2019} typeface; more under Terminal",
                 "font family typeface monospace menlo monaco mono jetbrains fira courier line height ligatures at once",
                 font,
             ),
-            Item::Heading("Window"),
-            self.row_tall(
-                "Tabs",
-                "Tabs along the top, or a list down the side",
-                "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is",
-                self.tabs_presets(cx),
-            ),
+            Item::Heading("Tabs and menu bar"),
             self.row(
                 "Agent icons",
                 "How agents are told apart: plain, brand or coloured logos",
@@ -140,14 +140,15 @@ impl SettingsView {
             ),
             self.row(
                 "Tab details",
-                "Branch, ports and last message on each tab",
+                "What each tab says of itself",
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                 details,
             ),
-            Item::Heading("Import"),
+            // An action more than a setting: a card of its own, last.
+            Item::Break,
             self.row(
                 "Import",
-                "Bring your font and colours from another terminal; nothing is read until you choose",
+                "Take your font and colours from another terminal",
                 "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
                 named(
                     widgets::button("import-terminal", "Import from another terminal\u{2026}", Kind::Secondary, self.theme)
@@ -293,6 +294,7 @@ impl SettingsView {
         });
         let picker = named(
             div()
+                .relative()
                 .flex()
                 .flex_wrap()
                 .justify_end()

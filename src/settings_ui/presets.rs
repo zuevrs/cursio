@@ -10,8 +10,9 @@ use super::*;
 use crate::theme::{Appearance, to_hsla};
 use gpui_kit::relative;
 
-/// How big a card's picture is, in design points: a window is a little wider than it is tall.
-const PICTURE: (f32, f32) = (96.0, 60.0);
+/// How big a card's picture is, in design points: a window is a little wider than it is tall. It is low, so that the page has
+/// its other settings in view under the two rows of pictures.
+const PICTURE: (f32, f32) = (96.0, 52.0);
 
 /// What a part of a miniature window is, which says what it is filled with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

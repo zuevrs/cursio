@@ -259,6 +259,8 @@ enum Item {
     About(&'static str),
     /// Settings that are seldom wanted, behind a line of their own that opens them.
     Advanced(Advanced),
+    /// The rows after this are a card of their own, with no word over it: a thing that is on its own (an action, not a setting).
+    Break,
 }
 
 struct Row {
@@ -295,7 +297,7 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
             }
             Item::Block { label, words, .. } => into.push((*label, String::new(), *words, group)),
             Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
-            Item::Heading(_) | Item::Trouble(_) | Item::About(_) => {}
+            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break => {}
         }
     }
 }
@@ -767,6 +769,7 @@ impl SettingsView {
         let header = named(
             div()
                 .id(SharedString::from(format!("settings-advanced-{id}")))
+                .relative()
                 .w_full()
                 .flex_none()
                 .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
@@ -1970,6 +1973,8 @@ impl SettingsView {
             let Some(item) = next else { break };
             match item {
                 Item::Row(_) => rows.push(item),
+                // The card that was being filled is closed already, and the next row opens one.
+                Item::Break => {}
                 Item::Heading(title) => {
                     let about = match items.peek() {
                         Some(Item::About(about)) => {
@@ -2049,6 +2054,7 @@ impl SettingsView {
         named(
             div()
                 .id(id)
+                .relative()
                 .min_w_0()
                 .h(px(controls::CONTROL))
                 .px(px(controls::SM + 2.0))
@@ -3401,7 +3407,7 @@ impl SettingsView {
                         div()
                             .w_full()
                             .flex_none()
-                            .pt(px(if ix == 0 { 0.0 } else { controls::MD }))
+                            .pt(px(if ix == 0 { 0.0 } else { controls::SM }))
                             .pb(px(controls::XS))
                             .child(controls::eyebrow(page.group(), &theme)),
                         move || format!("settings-group-{}", page.group().to_lowercase()),
