@@ -380,6 +380,18 @@ pub struct ChatView {
     kept_turns: HashMap<usize, chat_tools::HunkState>,
     /// Pending confirmation pill when `Revert to here` encounters dirty files that would conflict (`(ix, keep, conflicts)`).
     revert_confirm: Option<(usize, usize, Vec<String>)>,
+    /// Context file paths suggested as dashed pills above the composer before they are attached.
+    pub suggested_files: Vec<String>,
+    /// Recent failed command `(command, exit_code)` suggested as a dashed pill above the composer.
+    pub suggested_error: Option<(String, i32)>,
+    /// Suggestions that were already accepted or dismissed in this session.
+    dismissed_suggestions: HashSet<String>,
+    /// Whether the `ChatLog.todos` Phases & Todos drawer above the composer is expanded.
+    todos_open: bool,
+    /// Whether the `ChatLog.subagents` Roster popover/bar above the composer is expanded.
+    subagents_open: bool,
+    /// Subagent ids that the user explicitly cancelled from the roster bar.
+    cancelled_subagents: HashSet<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -504,6 +516,12 @@ impl ChatView {
             hunk_states: HashMap::new(),
             kept_turns: HashMap::new(),
             revert_confirm: None,
+            suggested_files: Vec::new(),
+            suggested_error: None,
+            dismissed_suggestions: HashSet::new(),
+            todos_open: true,
+            subagents_open: true,
+            cancelled_subagents: HashSet::new(),
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -1499,30 +1517,244 @@ impl ChatView {
         self.files.iter().map(|file| file.path.clone()).collect()
     }
 
+    /// Sets explicit context file paths to suggest as dashed pills above the composer.
+    pub fn set_suggested_files(&mut self, files: Vec<String>, cx: &mut Context<Self>) {
+        self.suggested_files = files;
+        self.dismissed_suggestions.clear();
+        cx.notify();
+    }
+
+    /// Sets an explicit failed command `(command, exit_code)` to suggest as a dashed pill above the composer.
+    pub fn set_suggested_error(&mut self, error: Option<(String, i32)>, cx: &mut Context<Self>) {
+        self.suggested_error = error;
+        cx.notify();
+    }
+
+    /// Computes up to 3 active context suggestions (files not yet attached, and optional recent failed command).
+    pub fn active_suggestions(&self, cx: &App) -> (Vec<String>, Option<(String, i32)>) {
+        let (derived_files, derived_err) = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(derive_suggestions)
+            .unwrap_or_default();
+
+        let error = self
+            .suggested_error
+            .clone()
+            .or(derived_err)
+            .filter(|(cmd, code)| !self.dismissed_suggestions.contains(&format!("err:{cmd}:{code}")));
+
+        let max_files = if error.is_some() { 2 } else { 3 };
+        let mut files = Vec::new();
+        for candidate in self.suggested_files.iter().chain(derived_files.iter()) {
+            let trimmed = candidate.trim();
+            if trimmed.is_empty() || self.dismissed_suggestions.contains(trimmed) {
+                continue;
+            }
+            let already_attached = self.files.iter().any(|f| {
+                f.path == trimmed
+                    || Path::new(&f.path).file_name() == Path::new(trimmed).file_name() && f.path.ends_with(trimmed)
+            });
+            if already_attached || files.iter().any(|existing: &String| existing == trimmed) {
+                continue;
+            }
+            files.push(trimmed.to_string());
+            if files.len() >= max_files {
+                break;
+            }
+        }
+        (files, error)
+    }
+
+    /// Accepts a dashed file suggestion pill (`chat-suggest-file-{ix}`), promoting it into an attached file pill.
+    pub(crate) fn accept_suggested_file(&mut self, path: String, cx: &mut Context<Self>) {
+        self.dismissed_suggestions.insert(path.clone());
+        self.suggested_files.retain(|item| item != &path);
+        if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == path) {
+            let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+            self.files.push(Attached { path, size });
+        }
+        cx.notify();
+    }
+
+    /// Accepts a dashed error suggestion pill (`chat-suggest-error`), inserting its context into the composer draft.
+    pub(crate) fn accept_suggested_error(&mut self, cmd: String, code: i32, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismissed_suggestions.insert(format!("err:{cmd}:{code}"));
+        self.suggested_error = None;
+        self.add_text(&format!("Fix `{cmd}` (exit {code})"), window, cx);
+    }
+
+    /// The active composer mode outline tint (`Standard`, `Plan`, or `Free`).
+    pub(crate) fn active_mode_outline(&self, cx: &App) -> ModeOutline {
+        let Some(log) = self.terminal.read(cx).chat() else {
+            return ModeOutline::Standard;
+        };
+        let Some(setting) = log.settings.iter().find(|s| s.category == "mode" || s.id == "mode") else {
+            return ModeOutline::Standard;
+        };
+        mode_outline_of(&setting.current, setting.current_name())
+    }
+
     /// The files that go along with what is being written, as cards above the field, each with a way to take it
-    /// back.
+    /// back, followed by up to 3 quiet dashed-border context suggestion pills (`chat-suggest-file-{ix}`, `chat-suggest-error`).
     fn files_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.files.is_empty() {
+        let asked_only = self
+            .terminal
+            .read(cx)
+            .chat()
+            .and_then(|log| log.asked())
+            .is_some_and(|ask| ask.shape.free.is_none());
+        let (suggested_files, suggested_error) = if asked_only {
+            (Vec::new(), None)
+        } else {
+            self.active_suggestions(cx)
+        };
+        if self.files.is_empty() && suggested_files.is_empty() && suggested_error.is_none() {
             return None;
         }
         let theme = self.theme;
+        let dim = dim(theme);
+        let accent = legible(theme.accent, theme);
+        let warn = legible(theme.warn, theme);
         let view = cx.entity().downgrade();
         let cards = self.files.iter().enumerate().map(|(at, file)| {
             let view = view.clone();
             let card = file_card(&file.path, Some(file.size), ("chat-file", at), theme).on_remove(move |_, _, cx| {
                 view.update(cx, |this, cx| this.detach(at, cx)).ok();
             });
-            named(div().flex_none().child(card), move || format!("chat-file-{at}"))
+            named(div().flex_none().child(card), move || format!("chat-file-{at}")).into_any_element()
+        });
+        let file_suggestions = suggested_files.into_iter().enumerate().map(|(ix, path)| {
+            let view = view.clone();
+            let label = Path::new(&path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| !name.is_empty())
+                .unwrap_or(&path)
+                .to_string();
+            let tip_path = path.clone();
+            let click_path = path.clone();
+            let group_name = SharedString::from(format!("suggest-file-{ix}"));
+            let pill = div()
+                .id(("chat-suggest-file", ix))
+                .group(group_name.clone())
+                .flex_none()
+                .h(px(24.0))
+                .px(px(S2))
+                .max_w(px(200.0))
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .rounded(px(6.0))
+                .border_1()
+                .border_dashed()
+                .border_color(theme.card_border)
+                .cursor_pointer()
+                .hover(move |s| s.bg(theme.pill_hover).border_color(theme.accent.opacity(0.55)))
+                .tooltip(widgets::tip_with("Attach suggested file".to_string(), tip_path, theme))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    view.update(cx, |this, cx| this.accept_suggested_file(click_path.clone(), cx)).ok();
+                })
+                .child(
+                    div()
+                        .relative()
+                        .size(px(12.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .visible()
+                                .group_hover(group_name.clone(), |s| s.invisible())
+                                .child(glyph(assets::FILE_TEXT, 12.0, dim)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .invisible()
+                                .group_hover(group_name, |s| s.visible())
+                                .child(glyph(assets::PLUS, 12.0, accent)),
+                        ),
+                )
+                .child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label)));
+            named(div().flex_none().child(pill), move || format!("chat-suggest-file-{ix}")).into_any_element()
+        });
+        let error_suggestion = suggested_error.map(|(cmd, code)| {
+            let view = view.clone();
+            let label = format!("{} (exit {code})", short(&cmd, 24));
+            let tip_cmd = format!("{cmd} exited with {code}");
+            let group_name = SharedString::from("suggest-error");
+            let pill = div()
+                .id("chat-suggest-error")
+                .group(group_name.clone())
+                .flex_none()
+                .h(px(24.0))
+                .px(px(S2))
+                .max_w(px(230.0))
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .rounded(px(6.0))
+                .border_1()
+                .border_dashed()
+                .border_color(theme.warn.opacity(0.55))
+                .cursor_pointer()
+                .hover(move |s| s.bg(theme.pill_hover).border_color(theme.warn))
+                .tooltip(widgets::tip_with("Add failed command context".to_string(), tip_cmd, theme))
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    view.update(cx, |this, cx| this.accept_suggested_error(cmd.clone(), code, window, cx)).ok();
+                })
+                .child(
+                    div()
+                        .relative()
+                        .size(px(12.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .visible()
+                                .group_hover(group_name.clone(), |s| s.invisible())
+                                .child(glyph(assets::PROMPT, 12.0, warn)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .invisible()
+                                .group_hover(group_name, |s| s.visible())
+                                .child(glyph(assets::PLUS, 12.0, warn)),
+                        ),
+                )
+                .child(div().min_w_0().truncate().text_size(px(META)).text_color(warn).child(SharedString::from(label)));
+            named(div().flex_none().child(pill), || "chat-suggest-error".to_string()).into_any_element()
         });
         Some(
             div()
                 .flex()
                 .flex_wrap()
+                .items_center()
                 .gap(px(8.0))
                 .pt(px(4.0))
                 .pb(px(8.0))
                 .pr(px(6.0))
                 .children(cards)
+                .children(file_suggestions)
+                .children(error_suggestion)
                 .into_any_element(),
         )
     }
@@ -2314,6 +2546,9 @@ impl Render for ChatView {
         forget_named("turn-keep-all-");
         forget_named("turn-revert-");
         forget_named("turn-open-changes-");
+        forget_named("chat-file-");
+        forget_named("chat-suggest-");
+        forget_named("chat-stop-spinner");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -2416,8 +2651,45 @@ impl Render for ChatView {
             };
             forget_named(other);
             // Not the library's button: its fill is mixed with what is behind it, and this one says what it does by its colour.
+            let icon_size = if stopping { 10.0 } else { 14.0 };
+            let spin_ring = working.then(|| {
+                let arc_color = colours.text.opacity(0.88);
+                let arc = if widgets::moves() {
+                    gpui_kit::AnimationExt::with_animation(
+                        gpui_kit::svg()
+                            .path(assets::ARC)
+                            .size(px(24.0))
+                            .flex_none()
+                            .text_color(arc_color),
+                        "chat-stop-arc",
+                        gpui_kit::Animation::new(widgets::Motion::PULSE).repeat(),
+                        |svg, delta| svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(delta))),
+                    )
+                    .into_any_element()
+                } else {
+                    gpui_kit::svg()
+                        .path(assets::ARC)
+                        .size(px(24.0))
+                        .flex_none()
+                        .text_color(arc_color)
+                        .into_any_element()
+                };
+                named(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(arc),
+                    || "chat-stop-spinner".to_string(),
+                )
+            });
             let button = div()
                 .id(id)
+                .relative()
                 .size(px(28.0))
                 .flex_none()
                 .flex()
@@ -2428,7 +2700,8 @@ impl Render for ChatView {
                 .cursor_pointer()
                 .hover(move |style| style.bg(colours.hover))
                 .active(move |style| style.bg(colours.press))
-                .child(glyph(icon, 14.0, colours.text));
+                .children(spin_ring)
+                .child(glyph(icon, icon_size, colours.text));
             let button = if stopping {
                 button
                     .tooltip(widgets::tip("Stop", Some("Ask the agent to stop what it is doing"), Some("Esc".to_string()), theme))
@@ -2535,7 +2808,7 @@ impl Render for ChatView {
             self.ring = (focused, self.ring.1 + 1);
         }
         let epoch = self.ring.1;
-        let (idle, ringed) = (theme.card_border, theme.accent);
+        let (idle, ringed) = composer_border_colors(self.active_mode_outline(cx), theme);
         let (from, to) = if focused { (idle, ringed) } else { (ringed, idle) };
         let top_area = div()
             .w_full()
@@ -2773,6 +3046,92 @@ fn risk_of(value: &str, name: &str) -> Risk {
     } else {
         Risk::Careful
     }
+}
+
+/// Composer card outline tint according to the active mode setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModeOutline {
+    Standard,
+    Plan,
+    Free,
+}
+
+/// Determines the composer card border outline mode from the active mode setting's value and display name.
+pub(crate) fn mode_outline_of(value: &str, name: &str) -> ModeOutline {
+    let words = format!("{value} {name}").to_lowercase().replace(['-', '_'], " ");
+    if risk_of(value, name) == Risk::Free || words.split_whitespace().any(|w| w == "auto") {
+        ModeOutline::Free
+    } else if words.split_whitespace().any(|w| w == "plan" || w == "planning") {
+        ModeOutline::Plan
+    } else {
+        ModeOutline::Standard
+    }
+}
+
+/// Returns `(idle_border, focused_border)` for the composer card given the active `ModeOutline`.
+pub(crate) fn composer_border_colors(outline: ModeOutline, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    match outline {
+        ModeOutline::Standard => (theme.card_border, theme.accent),
+        ModeOutline::Plan => {
+            let gold: gpui_kit::Hsla = gpui_kit::rgb(0xe0a030).into();
+            (mix(theme.card_border, gold, 0.55), mix(theme.warn, gold, 0.5))
+        }
+        ModeOutline::Free => {
+            let coral: gpui_kit::Hsla = gpui_kit::rgb(0xe8765a).into();
+            (mix(theme.card_border, coral, 0.55), coral)
+        }
+    }
+}
+
+/// Extracts up to 3 recent file paths and the latest failed command `(cmd, exit_code)` from the chat transcript.
+fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<(String, i32)>) {
+    let mut files = Vec::new();
+    let mut error = None;
+    for item in log.items.iter().rev() {
+        let Item::Tool(tool) = item else { continue };
+        if error.is_none()
+            && tool.state == chat::ToolState::Failed
+            && (tool.kind == "execute" || tool.details.iter().any(|d| matches!(d, chat::Detail::Exit(_))))
+        {
+            let code = tool
+                .details
+                .iter()
+                .find_map(|d| if let chat::Detail::Exit(c) = d { Some(*c) } else { None })
+                .unwrap_or(1);
+            let (_, said) = chat_tools::words(tool, tool.state);
+            let cmd = if said.trim().is_empty() { tool.title.trim() } else { said.trim() };
+            if !cmd.is_empty() {
+                error = Some((cmd.to_string(), code));
+            }
+        }
+        for detail in &tool.details {
+            if let Detail::File(path) = detail {
+                let p = path.trim();
+                if !p.is_empty() && !files.iter().any(|existing| existing == p) && files.len() < 3 {
+                    files.push(p.to_string());
+                }
+            }
+        }
+        if matches!(tool.kind.as_str(), "read" | "edit" | "write") && files.len() < 3 {
+            let (_, said) = chat_tools::words(tool, tool.state);
+            let token = said
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | ',' | ';'));
+            let clean = token.split(':').next().unwrap_or(token).trim();
+            if !clean.is_empty()
+                && (clean.contains('.') || clean.contains('/'))
+                && !files.iter().any(|existing| existing == clean)
+            {
+                files.push(clean.to_string());
+            }
+        }
+        if files.len() >= 3 && error.is_some() {
+            break;
+        }
+    }
+    (files, error)
 }
 
 /// What the field says before anything is written in it: what it is for, and what can be asked for while writing (the files of the
