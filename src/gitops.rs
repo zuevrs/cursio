@@ -870,6 +870,75 @@ pub enum Scope {
     Unstaged,
     /// What is in the index and not in the last commit: the hunks that can be unstaged.
     Staged,
+    /// What differs in the working tree since the merge-base with the default/base branch (`git merge-base <base> HEAD`).
+    BranchBase,
+}
+
+/// The files that changed between the branch's merge-base with the trunk/base branch and the working tree.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchChanges {
+    pub base: String,
+    pub merge_base: Oid,
+    pub files: Vec<File>,
+}
+
+/// Finds the base branch (`main`/`master`/`origin/main`/`origin/master` or the task's base branch) and its merge-base
+/// commit with `HEAD`.
+pub fn base_merge_oid(root: &Path) -> Result<(String, Oid), Error> {
+    let mut candidates = Vec::new();
+    if let Some(task) = crate::worktree::made_in(root)
+        && let Ok(entries) = crate::worktree::list(root)
+        && let Some(entry) = entries.into_iter().find(|e| e.name == task.name)
+        && let Some(base) = entry.base
+    {
+        candidates.push(base);
+    }
+    for default in ["main", "master", "origin/main", "origin/master", "HEAD"] {
+        if !candidates.iter().any(|c| c == default) {
+            candidates.push(default.to_string());
+        }
+    }
+    for cand in &candidates {
+        if let Ok(ran) = git_ok(root, &["merge-base", cand, "HEAD"], QUICK, true, None) {
+            let oid = ran.out().trim().to_string();
+            if !oid.is_empty() && oid.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Ok((cand.clone(), oid));
+            }
+        }
+    }
+    let head = git_ok(root, &["rev-parse", "HEAD"], QUICK, true, None)?.out().trim().to_string();
+    Ok(("HEAD".to_string(), head))
+}
+
+/// Lists the files that changed since `git merge-base <base> HEAD` (plus any untracked files in the working tree).
+pub fn branch_changes(root: &Path) -> Result<BranchChanges, Error> {
+    let (base, merge_base) = base_merge_oid(root)?;
+    let ran = git_ok(root, &["diff", "--name-status", "-z", "--no-renames", &merge_base], QUICK, true, None)?;
+    let out = ran.out();
+    let parts: Vec<&str> = out.split('\0').filter(|s| !s.is_empty()).collect();
+    let mut files = Vec::new();
+    let mut ix = 0;
+    while ix + 1 < parts.len() {
+        let code = parts[ix];
+        let path = parts[ix + 1].to_string();
+        ix += 2;
+        let kind = match code.chars().next() {
+            Some('A') => Some(Kind::Added),
+            Some('D') => Some(Kind::Deleted),
+            Some('T') => Some(Kind::TypeChanged),
+            _ => Some(Kind::Modified),
+        };
+        files.push(File { path, index: None, worktree: kind, from: None, conflict: None, untracked: false });
+    }
+    if let Ok(st) = status(root) {
+        for file in st.files {
+            if file.untracked && !files.iter().any(|existing| existing.path == file.path) {
+                files.push(file);
+            }
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(BranchChanges { base, merge_base, files })
 }
 
 /// What git writes for one file in a scope, to be read with `diff::parse`. A hunk of it is staged or unstaged by its
@@ -882,9 +951,12 @@ pub fn diff_text(root: &Path, path: &str, scope: Scope) -> Result<String, Error>
 /// A file that git does not track yet is not in a diff (`status` lists it).
 pub fn diff_all(root: &Path, path: Option<&str>, scope: Scope) -> Result<String, Error> {
     let spec = path.map(spec).transpose()?;
+    let base_oid = if scope == Scope::BranchBase { Some(base_merge_oid(root)?.1) } else { None };
     let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3"];
     if scope == Scope::Staged {
         args.push("--cached");
+    } else if let Some(oid) = &base_oid {
+        args.push(oid);
     }
     if let Some(spec) = &spec {
         args.extend(["--", spec]);
@@ -991,6 +1063,17 @@ pub fn stage_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
 /// Takes one hunk of a file out of the next commit: the one whose head is `head` in the diff of `Scope::Staged`.
 pub fn unstage_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
     hunk_apply(root, path, head, true)
+}
+
+/// Reverts one unstaged hunk of a file in the working tree: the one whose head is `head` in `Scope::Unstaged`.
+pub fn revert_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
+    let path = clean(path)?;
+    if path.ends_with('/') || !plain_name(&path) {
+        return Err(Error::BadPath { path });
+    }
+    let text = diff_text(root, &path, Scope::Unstaged)?;
+    let patch = patch_for(&path, &text, head, true).ok_or(Error::Stale)?;
+    git_ok(root, &["apply", "--whitespace=nowarn", "-"], WRITE, false, Some(patch.as_bytes())).map(|_| ())
 }
 
 /// Every hunk of a file in a scope, to choose from: what `diff` says, read.
@@ -2546,5 +2629,39 @@ mod tests {
         assert!(last[0].oid.starts_with(&last[0].short) && last[0].author == "Test Person" && last[0].time > 1_600_000_000);
         assert_eq!(log(&repo, 0).unwrap().len(), 1, "at least one");
         assert_eq!(log(&repo, 100_000).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn revert_hunk_discards_one_unstaged_hunk_and_branch_changes_diffs_against_merge_base() {
+        let Some(place) = Place::new("reverthunk") else { return };
+        let repo = place.repo("r");
+        let original: String = (1..=12).map(|n| format!("line {n}\n")).collect();
+        place.write(&repo, "file.txt", &original);
+        place.save(&repo, "base on main");
+
+        // Create a feature branch with a committed change AND two unstaged hunks.
+        place.git(&repo, &["checkout", "-q", "-b", "feature"]);
+        place.write(&repo, "branch_only.txt", "on feature branch\n");
+        place.save(&repo, "feature commit");
+
+        let edited = original.replace("line 2\n", "line 2 changed\n").replace("line 11\n", "line 11 changed\n");
+        place.write(&repo, "file.txt", &edited);
+        let found = hunks(&repo, "file.txt", Scope::Unstaged).unwrap();
+        assert_eq!(found.len(), 2, "two unstaged hunks");
+
+        // Revert only the first hunk; the second unstaged hunk stays intact.
+        revert_hunk(&repo, "file.txt", &found[0].head).unwrap();
+        let remaining = hunks(&repo, "file.txt", Scope::Unstaged).unwrap();
+        assert_eq!(remaining.len(), 1);
+        let text_now = fs::read_to_string(repo.join("file.txt")).unwrap();
+        assert!(text_now.contains("line 2\n") && text_now.contains("line 11 changed\n"), "{text_now}");
+
+        // BranchVsBase (`branch_changes` and `Scope::BranchBase`) includes both the committed `branch_only.txt` and `file.txt`.
+        let bc = branch_changes(&repo).unwrap();
+        assert_eq!(bc.base, "main");
+        let paths: Vec<&str> = bc.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["branch_only.txt", "file.txt"]);
+        let base_diff = diff_text(&repo, "branch_only.txt", Scope::BranchBase).unwrap();
+        assert!(base_diff.contains("+on feature branch"), "{base_diff}");
     }
 }

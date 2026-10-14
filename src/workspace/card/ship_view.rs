@@ -128,7 +128,12 @@ impl Workspace {
         let theme = self.theme;
         let ship = &self.files.card.ship;
         let Some(tree) = self.files.tree.as_ref() else { return div().into_any_element() };
-        let rows = ship.rows();
+        let review_scope = self.files.card.changes_scope;
+        let rows: Vec<Row> = match review_scope {
+            ReviewScope::Uncommitted => ship.rows(),
+            ReviewScope::StagedOnly => ship.rows().into_iter().filter(|row| row.group == Group::Staged).collect(),
+            ReviewScope::BranchVsBase => ship.branch_rows(),
+        };
         let changes = tree.changes();
         let counts = self.counted_now();
         let total = counts.map(|counted| {
@@ -136,8 +141,36 @@ impl Workspace {
                 (added + count.added, removed + count.removed)
             })
         });
-        let files = ship.read.as_ref().map_or(changes.len(), |read| read.status.files.len());
+        let files = match review_scope {
+            ReviewScope::Uncommitted => ship.read.as_ref().map_or(changes.len(), |read| read.status.files.len()),
+            _ => rows.len(),
+        };
         let folded = self.files.card.changes_folded;
+        let scope_choice = |id: &'static str, label: &'static str, target: ReviewScope, cx: &mut Context<Self>| {
+            probe::named(
+                controls::segment(id, label, review_scope == target, theme).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.files.card.changes_scope = target;
+                        cx.notify();
+                    },
+                )),
+                move || id.to_string(),
+            )
+        };
+        let scope_bar = div()
+            .flex_none()
+            .px(px(6.0))
+            .pt(px(4.0))
+            .pb(px(2.0))
+            .flex()
+            .items_center()
+            .child(probe::named(
+                controls::segmented(theme)
+                    .child(scope_choice("changes-scope-uncommitted", "Uncommitted", ReviewScope::Uncommitted, cx))
+                    .child(scope_choice("changes-scope-branch", "Branch vs Base", ReviewScope::BranchVsBase, cx))
+                    .child(scope_choice("changes-scope-staged", "Staged Only", ReviewScope::StagedOnly, cx)),
+                || "changes-scope".to_string(),
+            ));
         let head = div()
             .flex_none()
             .h(px(GROUP))
@@ -178,6 +211,7 @@ impl Workspace {
             .flex_col()
             // A click on the list beside what answers it is "no" to what was asked a second time.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.ship_cancel(window, cx)))
+            .child(scope_bar)
             .child(head);
         if let Some(banner) = self.review_banner(cx) {
             list = list.child(banner);
@@ -203,7 +237,11 @@ impl Workspace {
                     let change = changes.iter().find(|change| change.path == row.file.path);
                     let count = change.and_then(|change| counts.and_then(|counted| counted.count_of(change)));
                     let notes = review.map_or(0, |review| review.comments.iter().filter(|comment| comment.path == row.file.path).count());
-                    let scope = ship::scope_of(row.group);
+                    let scope = if review_scope == ReviewScope::BranchVsBase && row.group != Group::Untracked {
+                        Some(gitops::Scope::BranchBase)
+                    } else {
+                        ship::scope_of(row.group)
+                    };
                     list = list.child(self.ship_row(ix, row, change, (count, notes), (picked == Some((row.file.path.as_str(), scope)), width), cx));
                 }
             }
@@ -302,7 +340,11 @@ impl Workspace {
                 mark: if entry.group == Group::Untracked { files::Mark::Untracked } else { files::Mark::Modified },
             },
         };
-        let scope = ship::scope_of(entry.group);
+        let scope = if self.files.card.changes_scope == ReviewScope::BranchVsBase && entry.group != Group::Untracked {
+            Some(gitops::Scope::BranchBase)
+        } else {
+            ship::scope_of(entry.group)
+        };
         let tick = entry.clone();
         let discard = entry.clone();
         let line = row(("change", ix), theme)
@@ -1134,17 +1176,36 @@ impl Workspace {
 
     // ---- one piece of a change ---------------------------------------------------------------------
 
-    /// The button over a piece of a change that stages it, or unstages it when it is the staged part that is looked at.
-    pub(in crate::workspace) fn ship_hunk_button(&self, ix: usize, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// The buttons over a piece of a change: Stage/Unstage hunk, and (for unstaged hunks) Revert hunk.
+    pub(in crate::workspace) fn ship_hunk_buttons(&self, ix: usize, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
-        let peek = self.files.card.peek.as_ref()?;
-        let scope = peek.scope?;
-        if !matches!(peek.state, Looked::Shown(_)) {
-            return None;
+        let Some(peek) = self.files.card.peek.as_ref() else { return Vec::new() };
+        let Some(scope) = peek.scope else { return Vec::new() };
+        if !matches!(peek.state, Looked::Shown(_)) || scope == gitops::Scope::BranchBase {
+            return Vec::new();
         }
         let staged = scope == gitops::Scope::Staged;
         let idle = self.files.card.ship.busy.is_none();
-        Some(
+        let mut buttons = Vec::new();
+        if !staged {
+            buttons.push(
+                probe::named(
+                    foot_button(("peek-revert", ix), "Revert hunk", false, idle, theme)
+                        .tooltip(widgets::tip(
+                            "Discard this hunk in the working tree",
+                            Some("The rest of the file stays as it is"),
+                            None,
+                            theme,
+                        ))
+                        .when(idle, |button| {
+                            button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_revert_hunk(ix, window, cx)))
+                        }),
+                    move || format!("peek-revert-{ix}"),
+                )
+                .into_any_element(),
+            );
+        }
+        buttons.push(
             probe::named(
                 foot_button(("peek-stage", ix), if staged { "Unstage hunk" } else { "Stage hunk" }, false, idle, theme)
                     .tooltip(widgets::tip(
@@ -1157,7 +1218,8 @@ impl Workspace {
                 move || format!("peek-stage-{ix}"),
             )
             .into_any_element(),
-        )
+        );
+        buttons
     }
 }
 

@@ -279,20 +279,24 @@ fn look_in(far: Option<&Arc<Far>>, root: &Path, path: &str, mark: files::Mark) -
     }
 }
 
-/// Reads one part of a change, where the project is: what of a file is staged, or what is not yet. It is what `cursio git
-/// diff` says, so it is read in the same way on another computer.
+/// Reads one part of a change, where the project is: what of a file is staged, what is not yet, or what differs from the base branch.
+/// It is what `cursio git diff` says, so it is read in the same way on another computer.
 fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scope) -> Looked {
     let staged = scope == gitops::Scope::Staged;
-    let diff_of = |staged: bool| ship::ask(place, root, &ship::Do::Diff { path: path.to_string(), staged });
-    match diff_of(staged) {
+    let base = scope == gitops::Scope::BranchBase;
+    let diff_of = |staged: bool, base: bool| ship::ask(place, root, &ship::Do::Diff { path: path.to_string(), staged, base });
+    match diff_of(staged, base) {
         Ok(value) => {
             let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
             if parsed.binary {
                 Looked::Said("It is not text: git says only that it differs.".to_string())
             } else if parsed.is_empty() {
+                if base {
+                    return Looked::Said(NO_CHANGE.to_string());
+                }
                 // Nothing in this part. If the other part has the change, it is all staged (or none of it is); if that is
                 // empty too, the file was changed back or committed from outside, and does not differ at all.
-                let elsewhere = diff_of(!staged).ok().map(|other| {
+                let elsewhere = diff_of(!staged, false).ok().map(|other| {
                     let other = diff::parse(other.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
                     other.is_empty() && !other.binary
                 });
@@ -780,7 +784,7 @@ impl Workspace {
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
         let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
         let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint;
-        let toggle = kit.is_some() && room.words;
+        let toggle = matches!(peek.state, Looked::Shown(_));
         let header = self.peek_head(peek, area.w, counts, (updated, hint, toggle), &mono, cx);
         let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
@@ -790,6 +794,7 @@ impl Workspace {
             (Looked::Said(text), _) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             (Looked::Shown(shown), Some(kit)) => self.render_kit(peek, kit, shown, &here, cx),
             (Looked::Shown(shown), None) => {
+                let split = self.config.diff_view == crate::config::DiffView::Split;
                 let mut left = MOST_DRAWN;
                 let mut flat = 0;
                 let mut put = vec![false; here.len()];
@@ -800,16 +805,35 @@ impl Workspace {
                         break;
                     }
                     column = column.child(self.hunk_head(hunk_ix, hunk, &mono, (target, &words), cx));
-                    for (line_ix, line) in hunk.lines.iter().enumerate().take(left) {
-                        column = column.child(self.diff_line((hunk_ix, line_ix, flat), line, &mono, size, cx));
-                        flat += 1;
-                        if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
-                            column = column.child(self.comment_composer(cx));
+                    if split {
+                        let pairs = split_pairs(&hunk.lines);
+                        for (left_side, right_side) in pairs.into_iter().take(left) {
+                            column = column.child(self.split_diff_line(hunk_ix, flat, left_side, right_side, &mono, size, cx));
+                            flat += 1;
+                            for (_, line) in [left_side, right_side].into_iter().flatten() {
+                                if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
+                                    column = column.child(self.comment_composer(cx));
+                                }
+                                for (at, (ix, comment)) in here.iter().enumerate() {
+                                    if !put[at] && comment.is_on(&peek.path, line) {
+                                        put[at] = true;
+                                        column = column.child(self.comment_row(*ix, comment, cx));
+                                    }
+                                }
+                            }
                         }
-                        for (at, (ix, comment)) in here.iter().enumerate() {
-                            if comment.is_on(&peek.path, line) {
-                                put[at] = true;
-                                column = column.child(self.comment_row(*ix, comment, cx));
+                    } else {
+                        for (line_ix, line) in hunk.lines.iter().enumerate().take(left) {
+                            column = column.child(self.diff_line((hunk_ix, line_ix, flat), line, &mono, size, cx));
+                            flat += 1;
+                            if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
+                                column = column.child(self.comment_composer(cx));
+                            }
+                            for (at, (ix, comment)) in here.iter().enumerate() {
+                                if comment.is_on(&peek.path, line) {
+                                    put[at] = true;
+                                    column = column.child(self.comment_row(*ix, comment, cx));
+                                }
                             }
                         }
                     }
@@ -1024,8 +1048,96 @@ impl Workspace {
                     .child(SharedString::from(hunk.head.clone())),
             )
             .children(counts_text(Some(&diff::Count { added, removed, binary: false }), theme).map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))))
-            .children(self.ship_hunk_button(ix, cx))
+            .children(self.ship_hunk_buttons(ix, cx))
             .child(probe::named(button, move || format!("peek-send-{ix}")))
+            .into_any_element()
+    }
+
+    /// Side-by-side split row for a hunk when `diff_view == DiffView::Split` and `diff_kit` is off.
+    #[allow(clippy::too_many_arguments)]
+    fn split_diff_line(
+        &self,
+        hunk_ix: usize,
+        flat: usize,
+        left_side: Option<(usize, &diff::Line)>,
+        right_side: Option<(usize, &diff::Line)>,
+        mono: &SharedString,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let cell = |side: Option<(usize, &diff::Line)>, is_right: bool| {
+            let Some((line_ix, line)) = side else {
+                return div()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(size * 1.5))
+                    .when(is_right, |d| d.border_l_1().border_color(theme.overlay_border))
+                    .into_any_element();
+            };
+            let (sign, tint, ground) = match line.side {
+                diff::Side::Added => ("+", Some(theme.ok), Some(theme.ok.opacity(0.13))),
+                diff::Side::Removed => ("\u{2212}", Some(theme.danger), Some(theme.danger.opacity(0.13))),
+                diff::Side::Context | diff::Side::Note => (" ", None, None),
+            };
+            let hovered = match line.side {
+                diff::Side::Added => theme.ok.opacity(0.24),
+                diff::Side::Removed => theme.danger.opacity(0.24),
+                diff::Side::Context | diff::Side::Note => theme.pill_hover,
+            };
+            let num = if is_right { line.new } else { line.old };
+            let half = div()
+                .id((if is_right { "peek-split-r" } else { "peek-split-l" }, flat))
+                .flex_1()
+                .min_w_0()
+                .h(px(size * 1.5))
+                .flex()
+                .items_center()
+                .font_family(mono.clone())
+                .text_size(px(size))
+                .when(is_right, |d| d.border_l_1().border_color(theme.overlay_border))
+                .when_some(ground, |d, g| d.bg(g))
+                .when(line.side != diff::Side::Note, |d| {
+                    d.cursor_pointer().hover(|s| s.bg(hovered)).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx),
+                    ))
+                })
+                .child(
+                    div()
+                        .w(px(38.0))
+                        .flex_none()
+                        .pr(px(6.0))
+                        .flex()
+                        .justify_end()
+                        .text_color(theme.text_faint)
+                        .child(num.map(|n| n.to_string()).unwrap_or_default()),
+                )
+                .child(div().w(px(14.0)).flex_none().text_color(tint.unwrap_or(theme.text_faint)).child(sign))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .pr(px(8.0))
+                        .text_color(if tint.is_some() { theme.text } else { theme.text_dim })
+                        .child(SharedString::from(line.text.replace('\t', "    "))),
+                );
+            if !is_right || left_side.is_none() {
+                probe::named(half, move || format!("peek-line-{hunk_ix}-{line_ix}")).into_any_element()
+            } else {
+                half.into_any_element()
+            }
+        };
+        div()
+            .id(("peek-split-row", flat))
+            .flex_none()
+            .w_full()
+            .h(px(size * 1.5))
+            .flex()
+            .items_center()
+            .child(cell(left_side, false))
+            .child(cell(right_side, true))
             .into_any_element()
     }
 
@@ -1248,6 +1360,7 @@ impl Workspace {
             match peek.scope {
                 Some(gitops::Scope::Staged) => out.push_str("peek part: staged\n"),
                 Some(gitops::Scope::Unstaged) => out.push_str("peek part: not staged\n"),
+                Some(gitops::Scope::BranchBase) => out.push_str("peek part: branch vs base\n"),
                 None => {}
             }
             if let Some(kit) = &peek.kit
@@ -1263,6 +1376,46 @@ impl Workspace {
         }
         self.preview_describe(out);
     }
+}
+
+/// A paired row of a side-by-side split diff: the left (removed/context) and right (added/context) sides.
+pub(super) type SplitPair<'a> = (Option<(usize, &'a diff::Line)>, Option<(usize, &'a diff::Line)>);
+
+/// Pairs removed and added lines of a hunk into `(left, right)` side-by-side rows for split view.
+pub(super) fn split_pairs(lines: &[diff::Line]) -> Vec<SplitPair<'_>> {
+    let mut out = Vec::new();
+    let mut ix = 0;
+    while ix < lines.len() {
+        match lines[ix].side {
+            diff::Side::Context | diff::Side::Note => {
+                out.push((Some((ix, &lines[ix])), Some((ix, &lines[ix]))));
+                ix += 1;
+            }
+            diff::Side::Removed => {
+                let rem_start = ix;
+                while ix < lines.len() && lines[ix].side == diff::Side::Removed {
+                    ix += 1;
+                }
+                let rem_end = ix;
+                let add_start = ix;
+                while ix < lines.len() && lines[ix].side == diff::Side::Added {
+                    ix += 1;
+                }
+                let add_end = ix;
+                let count = (rem_end - rem_start).max(add_end - add_start);
+                for offset in 0..count {
+                    let left = (rem_start + offset < rem_end).then(|| (rem_start + offset, &lines[rem_start + offset]));
+                    let right = (add_start + offset < add_end).then(|| (add_start + offset, &lines[add_start + offset]));
+                    out.push((left, right));
+                }
+            }
+            diff::Side::Added => {
+                out.push((None, Some((ix, &lines[ix]))));
+                ix += 1;
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1408,6 +1561,30 @@ mod tests {
         git(&["commit", "-q", "-m", "two"]);
         assert_eq!(said(gitops::Scope::Staged), NO_CHANGE);
         assert_eq!(said(gitops::Scope::Unstaged), NO_CHANGE);
+        // Against the branch base (`main` before the second commit on a feature branch), `BranchBase` shows the committed diff.
+        git(&["checkout", "-q", "-b", "feature"]);
+        std::fs::write(root.join("a.txt"), "three\n").unwrap();
+        git(&["commit", "-q", "-a", "-m", "three"]);
+        assert_eq!(said(gitops::Scope::BranchBase), "shown");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn split_pairs_aligns_removed_and_added_runs_and_duplicates_context() {
+        let parsed = diff::parse(
+            "diff --git a/x.rs b/x.rs\n--- a/x.rs\n+++ b/x.rs\n@@ -1,4 +1,4 @@\n ctx1\n-old1\n-old2\n+new1\n ctx2\n+only_added\n",
+        );
+        let pairs = split_pairs(&parsed.hunks[0].lines);
+        assert_eq!(pairs.len(), 5);
+        assert_eq!(pairs[0].0.unwrap().1.text, "ctx1");
+        assert_eq!(pairs[0].1.unwrap().1.text, "ctx1");
+        assert_eq!(pairs[1].0.unwrap().1.text, "old1");
+        assert_eq!(pairs[1].1.unwrap().1.text, "new1");
+        assert_eq!(pairs[2].0.unwrap().1.text, "old2");
+        assert!(pairs[2].1.is_none());
+        assert_eq!(pairs[3].0.unwrap().1.text, "ctx2");
+        assert_eq!(pairs[3].1.unwrap().1.text, "ctx2");
+        assert!(pairs[4].0.is_none());
+        assert_eq!(pairs[4].1.unwrap().1.text, "only_added");
     }
 }

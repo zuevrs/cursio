@@ -278,6 +278,12 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             let status = status(root)?;
             Ok(said(status_text(&status), "status", status))
         }
+        "branch-status" => {
+            line.rest()?;
+            let changes = branch_changes(root)?;
+            let text = format!("against {} ({}): {}\n", changes.base, short(&changes.merge_base), plural(changes.files.len(), "file"));
+            Ok(said(text, "branch_changes", changes))
+        }
         verb @ ("stage" | "unstage") => {
             let (all, staging) = (line.flag("--all"), verb == "stage");
             let paths = line.rest()?;
@@ -291,11 +297,20 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             let what = if all { "everything".to_string() } else { plural(paths.len(), "path") };
             changed(root, format!("{verb}d {what}\n"))
         }
-        verb @ ("stage-hunk" | "unstage-hunk") => {
+        verb @ ("stage-hunk" | "unstage-hunk" | "revert-hunk") => {
             let head = line.value("--head")?.ok_or_else(|| Told::Usage(format!("{verb}: say which hunk, with --head")))?;
             let [path]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage(format!("{verb}: name one file")))?;
-            if verb == "stage-hunk" { stage_hunk(root, &path, &head)? } else { unstage_hunk(root, &path, &head)? }
-            changed(root, format!("{} the hunk of {path}\n", if verb == "stage-hunk" { "staged" } else { "unstaged" }))
+            match verb {
+                "stage-hunk" => stage_hunk(root, &path, &head)?,
+                "unstage-hunk" => unstage_hunk(root, &path, &head)?,
+                _ => revert_hunk(root, &path, &head)?,
+            }
+            let word = match verb {
+                "stage-hunk" => "staged",
+                "unstage-hunk" => "unstaged",
+                _ => "reverted",
+            };
+            changed(root, format!("{word} the hunk of {path}\n"))
         }
         "discard" => {
             let yes = line.flag("--yes");
@@ -412,7 +427,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(format!("{text}\n"), "message", text))
         }
         "diff" => {
-            let staged = line.flag("--staged");
+            let (staged, base) = (line.flag("--staged"), line.flag("--base"));
             let most = match line.value("--max")? {
                 Some(most) => most.parse().map_err(|_| Told::Usage(format!("diff: --max is a number of bytes, not {most}")))?,
                 None => usize::MAX,
@@ -423,7 +438,14 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                 [one] => Some(one.as_str()),
                 _ => return Err(Told::Usage("diff: name one path, or none for the whole project".to_string())),
             };
-            let (text, whole) = cut_at(diff_all(root, path, if staged { Scope::Staged } else { Scope::Unstaged })?, most);
+            let scope = if staged {
+                Scope::Staged
+            } else if base {
+                Scope::BranchBase
+            } else {
+                Scope::Unstaged
+            };
+            let (text, whole) = cut_at(diff_all(root, path, scope)?, most);
             let mut said = said(text.clone(), "diff", text);
             if whole > 0 {
                 said.json["truncated"] = Value::Bool(true);
