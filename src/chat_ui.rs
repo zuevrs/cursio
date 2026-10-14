@@ -397,7 +397,7 @@ impl ChatView {
         let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from(log, &slots, from)).unwrap_or_default();
         let mut took = HashMap::new();
-        if let Some(log) = terminal.read(cx).chat() {
+        if let Some(log) = terminal.read(cx).chat().filter(|log| log.working.is_some()) {
             note_times(&mut took, &log.items);
         }
         let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
@@ -614,6 +614,13 @@ impl ChatView {
             self.copied = None;
         }
         note_times(&mut self.took, &log.items);
+        if log.working.is_none() {
+            for seen in self.took.values_mut() {
+                if seen.took.is_none() {
+                    seen.took = Some(seen.began.elapsed());
+                }
+            }
+        }
         // What the agent wrote since the last look counts, for a reader who is away from the end of the conversation.
         let said = log.items.get(seen..).map_or(0, |new| new.iter().filter(|item| matches!(item, Item::Said(_))).count());
         self.told = told;
@@ -1782,7 +1789,12 @@ impl Render for ChatView {
                 press: if lit { mix(theme.accent, gpui_kit::black(), 0.14) } else { theme.pill_active },
             };
             let colours = colours_of(lit);
-            let (id, icon) = if stopping { ("chat-stop", assets::SQUARE) } else { ("chat-send", assets::SEND) };
+            let (id, other, icon) = if stopping {
+                ("chat-stop", "chat-send", assets::SQUARE)
+            } else {
+                ("chat-send", "chat-stop", assets::SEND)
+            };
+            forget_named(other);
             // Not the library's button: its fill is mixed with what is behind it, and this one says what it does by its colour.
             let button = div()
                 .id(id)
@@ -1819,12 +1831,11 @@ impl Render for ChatView {
             named(div().flex_none().child(faded), move || id.to_string())
         };
         // What goes along the bottom control bar of the composer: the `+` attachment button and the setting chips (mode, model, effort) on
-        // the left, and the context usage and Send/Stop button on the right. On one line where there is room; in a narrow pane a group wraps
-        // cleanly without squeezing a chip or pushing any control outside the composer card.
-        let left = div().flex().flex_wrap().items_center().gap(px(S1)).children(clip).children(chips).children(picks);
-        let right = div().flex().flex_wrap().items_center().justify_end().gap(px(S1)).ml_auto().children(usage).child(action.ml(px(S1)));
+        // the left, and the context usage and Send/Stop button on the right. On one line where there is room; in a narrow pane a chip wraps
+        // to the next line instead of squeezing its neighbours or pushing the right-hand controls out of the card.
         let bottom = div()
             .w_full()
+            .min_w_0()
             .min_h(px(30.0))
             .px(px(S2))
             .py(px(3.0))
@@ -1834,8 +1845,12 @@ impl Render for ChatView {
             .gap(px(S1))
             .border_t_1()
             .border_color(theme.card_border)
-            .child(left)
-            .child(right);
+            .children(clip)
+            .children(chips)
+            .children(picks)
+            .child(div().flex_1())
+            .children(usage)
+            .child(action.ml(px(S1)));
         let input = div()
             .min_w_0()
             .py(px(2.0))
@@ -1904,6 +1919,7 @@ impl Render for ChatView {
         let (from, to) = if focused { (idle, ringed) } else { (ringed, idle) };
         let top_area = div()
             .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .px(px(S3))
@@ -1912,6 +1928,8 @@ impl Render for ChatView {
             .children(files)
             .child(input);
         let field = div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .when(has_cap, |this| this.rounded_b(px(ROUND)))
@@ -1940,7 +1958,7 @@ impl Render for ChatView {
                 .flex()
                 .flex_col()
                 .children(status_above)
-                .child(div().w_full().relative().children(offers).children(strip).children(queued).child(field).children(edge)),
+                .child(div().w_full().min_w_0().relative().flex().flex_col().children(offers).children(strip).children(queued).child(field).children(edge)),
         )
         .flex_none()
         .px(px(S4))
@@ -2411,26 +2429,46 @@ impl Took {
     }
 }
 
-/// Takes note of the tools that are at work, and of those that stopped being at work since the last look, by their place.
+/// Takes note of the tools and thoughts that are at work, and of those that stopped being at work since the last look, by their place.
 fn note_times(took: &mut HashMap<usize, Took>, items: &[Item]) {
+    let count = items.len();
     for (at, item) in items.iter().enumerate() {
-        let Item::Tool(tool) = item else { continue };
-        let mut hasher = DefaultHasher::new();
-        tool.id.hash(&mut hasher);
-        let id = hasher.finish();
+        let (id, running) = match item {
+            Item::Tool(tool) => {
+                let mut hasher = DefaultHasher::new();
+                tool.id.hash(&mut hasher);
+                (hasher.finish(), tool.state == ToolState::Running)
+            }
+            Item::Thought(_) => {
+                let mut hasher = DefaultHasher::new();
+                ("thought", at).hash(&mut hasher);
+                (hasher.finish(), at + 1 == count)
+            }
+            _ => continue,
+        };
         match took.get_mut(&at).filter(|seen| seen.id == id) {
             Some(seen) => {
-                if tool.state != ToolState::Running && seen.took.is_none() {
+                if !running && seen.took.is_none() {
                     seen.took = Some(seen.began.elapsed());
                 }
             }
-            None if tool.state == ToolState::Running => {
+            None if running => {
                 took.insert(at, Took { id, began: Instant::now(), took: None });
             }
             None => {
                 took.remove(&at);
             }
         }
+    }
+}
+
+/// What the header of a thought row says while the agent is thinking (`Thinking 3s…`) and once the thought is over (`Thought for 3s`).
+fn thought_words(thinking: bool, secs: Option<u64>) -> String {
+    match (thinking, secs) {
+        (true, Some(secs)) if secs > 0 => format!("Thinking {secs}s\u{2026}"),
+        (true, _) => "Thinking\u{2026}".to_string(),
+        (false, Some(secs)) => format!("Thought for {}s", secs.max(1)),
+        (false, None) => "Thought".to_string(),
     }
 }
 
@@ -2811,6 +2849,10 @@ fn signatures_from(log: &chat::ChatLog, slots: &[Slot], from: usize) -> Vec<u64>
             if matches!(item, Item::Plan(_)) {
                 (last_plan == Some(at)).hash(&mut hasher);
             }
+            // A thought is open while it is the active thought at the end of a working turn, and auto-collapses once completed.
+            if matches!(item, Item::Thought(_)) {
+                (log.working.is_some() && at + 1 == log.items.len()).hash(&mut hasher);
+            }
             // A call that started a child is as tall as what it holds, and as the turn it is of: its row is measured again when they change.
             if let Item::Tool(tool) = item {
                 if chat_tools::starts_child(tool) {
@@ -2985,7 +3027,7 @@ fn copy_menu(ix: usize, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut 
 
 /// Centres `inner` in the conversation column (`max_w(px(COLUMN))`), so that the rows of the list and the composer below them share one width.
 fn in_column(inner: Div) -> Div {
-    div().w_full().flex().justify_center().child(inner.w_full().max_w(px(COLUMN)))
+    div().w_full().flex().justify_center().child(inner.w_full().max_w(px(COLUMN)).min_w_0())
 }
 
 /// The first row of a long conversation while its earlier rows are not built: how many there are, the way to the next of them and,
@@ -3159,11 +3201,27 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             (this.arrival(ix), first.and_then(|first| this.opening(first)))
         })
         .unwrap_or_default();
-    // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little.
+    // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little
+    // along a 1 px timeline rule at its left edge.
+    let timeline_rule = |top_gap: f32| {
+        div()
+            .absolute()
+            .left(px(3.0))
+            .top(px(-top_gap))
+            .bottom_0()
+            .w(px(1.0))
+            .bg(theme.card_border)
+    };
     let body: AnyElement = match slot.shown {
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, slot.worked, theme, view, cx);
-            let inner = open_run.then(|| fade_in(div().w_full().pl(px(S4)).child(own(cx)), opening, "chat-open"));
+            let inner = open_run.then(|| {
+                fade_in(
+                    div().relative().w_full().pl(px(S4)).child(timeline_rule(0.0)).child(own(cx)),
+                    opening,
+                    "chat-open",
+                )
+            });
             div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
         }
         _ => own(cx),
@@ -3182,12 +3240,13 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     let strip = if matches!(item, Item::User { .. } | Item::Said(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
     let outer = in_column(
         div()
+            .relative()
             .pt(px(slot.gap))
             .group(group)
             .flex()
             .flex_col()
             .gap(px(S2))
-            .when(inside, |this| this.pl(px(S4)))
+            .when(inside, |this| this.pl(px(S4)).child(timeline_rule(slot.gap)))
             .children(head)
             .child(body)
             .children(strip),
@@ -4230,26 +4289,28 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .into_any_element()
 }
 
-/// A line that stands for what an agent thought, which opens. While the thought is the last thing in a turn that is still at work,
-/// its word shimmers.
+/// A line that stands for what an agent thought: open with live elapsed seconds while the thought is the active last item of a turn
+/// at work (`Thinking 3s…`), and auto-collapsed into a single quiet line (`Thought for 3s`) that expands on click once done.
 fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let key = format!("thought-{ix}");
-    let (open, thinking) = view
+    let (open, thinking, secs) = view
         .read_with(cx, |this, cx| {
             let active = this
                 .terminal
                 .read(cx)
                 .chat()
                 .is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len());
-            (this.is_open(&key, false), active)
+            let secs = this.took.get(&ix).map(|took| took.how_long().as_secs());
+            (this.is_open(&key, active), active, secs)
         })
-        .unwrap_or((false, false));
+        .unwrap_or((false, false, None));
     let toggle = view.clone();
+    let words = thought_words(thinking, secs);
     let label: AnyElement = if thinking && widgets::moves() {
-        ShimmerText::new("Thinking").id(("thought-shimmer", ix)).into_any_element()
+        ShimmerText::new(words).id(("thought-shimmer", ix)).into_any_element()
     } else {
-        SharedString::from("Thinking").into_any_element()
+        SharedString::from(words).into_any_element()
     };
     // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`).
     let header = div()
@@ -4296,6 +4357,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
 }
 
 /// The first line that a tool printed that has something in it: what its row says under its title, while it is shut.
+#[cfg(test)]
 fn first_line(lines: &[Detail]) -> Option<String> {
     lines.iter().find_map(|line| match line {
         Detail::Output(text) if !text.trim().is_empty() => Some(text.trim().to_string()),
@@ -4381,14 +4443,15 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     };
     let more = !lines.is_empty();
     let lang = read_lang(tool);
-    let preview = first_line(lines).filter(|_| !open);
+    let (verb, said) = chat_tools::words(tool, tool.state);
+    let failed = tool.state == ToolState::Failed;
     let toggle = view.clone();
     let header = div()
         .id(("tool", ix))
         .w_full()
         .flex()
-        .flex_col()
-        .gap(px(1.0))
+        .items_center()
+        .gap(px(S2))
         .px(px(S2))
         .py(px(S1))
         .rounded(px(CARD))
@@ -4401,47 +4464,23 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
                 }
             })
         })
+        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark))
+        .child(div().flex_none().text_size(px(ROW)).text_color(if failed { red(theme) } else { dim }).child(SharedString::from(verb)))
         .child(
             div()
-                .w_full()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(ROW))
-                        .text_color(match tool.state {
-                            ToolState::Failed => red(theme),
-                            _ => theme.text,
-                        })
-                        .child(SharedString::from(tool.title.clone())),
-                )
-                .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
-                .when_some(exit, |this, code| this.child(exit_chip(code, ix, theme, mono)))
-                .when_some(time, |this, time| this.child(div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time))))
-                .when(more, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint)))
-                // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
-                .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(ROW))
+                .text_color(if failed { red(theme) } else { theme.text })
+                .child(SharedString::from(said)),
         )
-        .when_some(preview, |this, line| {
-            this.child(
-                div()
-                    .pl(px(16.0 + S2))
-                    .min_w_0()
-                    .truncate()
-                    .font_family(mono.clone())
-                    .text_size(px(CODE))
-                    .text_color(dim)
-                    .child(match lang {
-                        Some(lang) => Reading::new(lang, theme).line(&line),
-                        None => SharedString::from(line).into_any_element(),
-                    }),
-            )
-        });
+        .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
+        .when_some(exit, |this, code| this.child(exit_chip(code, ix, theme, mono)))
+        .when_some(time, |this, time| this.child(div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time))))
+        .when(more, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint)))
+        // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
+        .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
     let header = named(header, move || format!("chat-tool-{ix}"));
     // The header has room round its picture and words for the fill that comes when it is pointed at, and the card hangs out to the left
     // by as much (and is as wide as the room is, not wider on the right), so that the picture is at the edge of the rows and the lines
@@ -5721,6 +5760,12 @@ mod tests {
         let again = log.retry().map(|retry| retry.row);
         let tree = chat_tools::Tree::of(&log.items);
         let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
+        let active_thought = log
+            .working
+            .is_some()
+            .then(|| log.items.iter().rposition(|item| !matches!(item, Item::User { queued: true, .. })))
+            .flatten()
+            .filter(|&at| matches!(log.items.get(at), Some(Item::Thought(_))));
         log.items
             .iter()
             .enumerate()
@@ -5734,6 +5779,9 @@ mod tests {
                 (again == Some(at)).hash(&mut hasher);
                 if matches!(item, Item::Plan(_)) {
                     (last_plan == Some(at)).hash(&mut hasher);
+                }
+                if matches!(item, Item::Thought(_)) {
+                    (active_thought == Some(at)).hash(&mut hasher);
                 }
                 if let Item::Tool(tool) = item {
                     if chat_tools::starts_child(tool) {
@@ -6486,5 +6534,39 @@ mod tests {
             check("quiet words on a user card", dim(theme), over(theme.pill_active, ground), READABLE);
         }
         assert!(wrong.is_empty(), "{} things are not read:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    #[test]
+    fn what_a_thought_took_is_noted_while_it_runs_and_kept_when_it_ends_and_said_in_words() {
+        let mut took = HashMap::new();
+        let active = [user("a"), Item::Thought("hmm".to_string())];
+        note_times(&mut took, &active);
+        assert!(took.get(&1).is_some_and(|seen| seen.took.is_none()), "an active thought at the end of the items is timed");
+        let finished = [user("a"), Item::Thought("hmm".to_string()), Item::Said("done".to_string())];
+        note_times(&mut took, &finished);
+        let fixed = took[&1].took.expect("the thought stopped when the next item arrived");
+        note_times(&mut took, &finished);
+        assert_eq!(took[&1].took, Some(fixed), "a completed thought keeps its recorded duration");
+
+        assert_eq!(thought_words(true, None), "Thinking\u{2026}");
+        assert_eq!(thought_words(true, Some(0)), "Thinking\u{2026}");
+        assert_eq!(thought_words(true, Some(3)), "Thinking 3s\u{2026}");
+        assert_eq!(thought_words(false, Some(3)), "Thought for 3s");
+        assert_eq!(thought_words(false, Some(0)), "Thought for 1s");
+        assert_eq!(thought_words(false, None), "Thought");
+    }
+
+    #[test]
+    fn a_thought_row_is_measured_again_when_it_stops_being_the_active_thought_at_the_end_of_a_turn() {
+        let mut log = chat::ChatLog::default();
+        log.apply(chat::Event::User { text: "a".into(), queued: false, files: Vec::new() });
+        log.apply(chat::Event::Thought { text: "plan first".into() });
+        log.apply(chat::Event::Working { doing: Some("thinking".into()), secs: 1 });
+        let active_slots = slots(&log.items, &[]);
+        let active_sigs = signatures(&log, &active_slots);
+        log.items.push(tool("t1", "Read src/main.rs", "read", ToolState::Running));
+        let next_slots = slots(&log.items, &[]);
+        let next_sigs = signatures(&log, &next_slots);
+        assert_ne!(active_sigs[1], next_sigs[1], "the thought row is remeasured when it auto-collapses");
     }
 }

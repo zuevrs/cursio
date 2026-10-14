@@ -594,7 +594,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     }
     let (kept, left) = counted(tool, lines);
     let all = Some((!tool.whole.is_empty() || kept + left > MOST_DETAIL, all_words(kept, left)));
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), line: None, preview: first_line(lines).map(|line| div().truncate().font_family(look.mono.clone()).text_size(px(CODE)).text_color(dim(theme)).child(SharedString::from(tools::strip_ansi(&line))).into_any_element()) };
+    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), line: None, preview: None };
     let whole = tool.whole.clone();
     frame(
         look,
@@ -770,6 +770,7 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         });
     let card = div()
         .w_full()
+        .min_w_0()
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -781,5 +782,5 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .child(head)
         .child(line)
         .when(open, |this| this.child(list).child(to_plan));
-    named(div().w_full().flex().flex_col().child(card), || "plan-strip".to_string()).into_any_element()
+    named(card, || "plan-strip".to_string()).into_any_element()
 }
