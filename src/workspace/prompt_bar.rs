@@ -117,6 +117,9 @@ pub fn complete_file_mentions(query: &str, files: &[String], limit: usize) -> Ve
 
 /// Replaces the active `@<query>` mention at the end of `text` with `chosen_path`.
 pub fn apply_at_mention(text: &str, chosen_path: &str, mode: PromptMode) -> String {
+    if chosen_path.chars().any(|ch| ch.is_ascii_control()) {
+        return text.to_string();
+    }
     let Some((at_pos, _)) = extract_at_mention(text) else {
         return text.to_string();
     };
@@ -124,7 +127,9 @@ pub fn apply_at_mention(text: &str, chosen_path: &str, mode: PromptMode) -> Stri
     match mode {
         PromptMode::Agent => format!("{prefix}@{chosen_path} "),
         PromptMode::Shell => {
-            let quoted = crate::view::shell_quote(chosen_path).unwrap_or_else(|| chosen_path.to_string());
+            let Some(quoted) = crate::view::shell_quote(chosen_path) else {
+                return text.to_string();
+            };
             format!("{prefix}{quoted} ")
         }
     }
@@ -351,9 +356,14 @@ impl PromptBar {
             .update(cx, |editor, cx| editor.set_value("", window, cx));
         match self.mode {
             PromptMode::Shell => {
-                let mut bytes = value.into_bytes();
-                bytes.push(b'\r');
-                self.terminal.read(cx).input(bytes);
+                if value.contains('\n') {
+                    self.terminal.read(cx).paste(&value);
+                    self.terminal.read(cx).input(b"\r".to_vec());
+                } else {
+                    let mut bytes = value.into_bytes();
+                    bytes.push(b'\r');
+                    self.terminal.read(cx).input(bytes);
+                }
             }
             PromptMode::Agent => {
                 cx.emit(PromptBarEvent::SendToAgent(value));
@@ -606,6 +616,14 @@ mod tests {
         assert_eq!(
             apply_at_mention("cat @view", "src/view.rs", PromptMode::Shell),
             "cat src/view.rs "
+        );
+        assert_eq!(
+            apply_at_mention("cat @bad", "bad\nrm -rf /", PromptMode::Shell),
+            "cat @bad"
+        );
+        assert_eq!(
+            apply_at_mention("check @bad", "bad\x03file", PromptMode::Agent),
+            "check @bad"
         );
     }
 
