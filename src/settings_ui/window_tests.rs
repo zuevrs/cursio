@@ -328,14 +328,19 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &config);
     let light = Theme::new(Appearance::Light);
     cx.update_window(handle, |_, window, cx| {
-        let mut updates = 0usize;
-        let _sub_fallback = cx.observe(&view.read(cx).fallback, |_, _| updates += 1);
-        let subs: Vec<_> = view
-            .read(cx)
-            .computers
-            .all_fields()
-            .into_iter()
-            .map(|field| cx.observe(field, |_, _| updates += 1))
+        let updates = Rc::new(RefCell::new(0usize));
+        let fields: Vec<Entity<Field>> = {
+            let view = view.read(cx);
+            let mut all = vec![view.fallback.clone()];
+            all.extend(view.computers.all_fields().into_iter().cloned());
+            all
+        };
+        let subs: Vec<_> = fields
+            .iter()
+            .map(|field| {
+                let updates = updates.clone();
+                cx.observe(field, move |_, _| *updates.borrow_mut() += 1)
+            })
             .collect();
         view.update(cx, |view, cx| {
             view.set_theme(light, cx);
@@ -349,7 +354,7 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
             assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
         });
         drop(subs);
-        assert_eq!(updates, 6, "fallback font + 5 computer fields should all be notified on set_theme");
+        assert_eq!(*updates.borrow(), 6, "fallback font + 5 computer fields should all be notified on set_theme");
     })
     .expect("the window is open");
 }

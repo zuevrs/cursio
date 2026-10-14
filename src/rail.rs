@@ -3305,7 +3305,7 @@ The folder is /tmp \u{b7} not a banner
                 ..agent(1, Look::Idle)
             },
             menu: Some(Menu {
-                kind: MenuKind::List,
+                kind: crate::menu::Kind::List,
                 question: Some("  ".into()),
                 options: Vec::new(),
                 cursor: None,
