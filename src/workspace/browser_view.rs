@@ -157,8 +157,11 @@ pub(super) struct Browser {
     /// When an agent last opened a page, as the last look saw it.
     seen_open: Option<SystemTime>,
     watch: Option<Task<()>>,
-    /// Redraws for what changes with time alone: the fade of what the agent did, the end of its driving, what was said.
+    /// Redraws for what changes with time alone: the fade of what the agent did, the end of its driving.
     clock: Option<Task<()>>,
+    /// Redraws once what was said in the foot of the panel has outlived `SAID_FOR`, separate from `clock` so a notice does not
+    /// cancel the 40-second fade of what the agent did.
+    said_clock: Option<Task<()>>,
 }
 
 impl Browser {
@@ -185,6 +188,7 @@ impl Browser {
             seen_open: None,
             watch: None,
             clock: None,
+            said_clock: None,
         }
     }
 }
@@ -306,6 +310,7 @@ impl Workspace {
         browser.resizing = None;
         browser.pending = None;
         browser.clock = None;
+        browser.said_clock = None;
     }
 
     /// The panel looks for the browser, opens a view of it (starting it when `start` says so), and shows what it finds.
@@ -488,7 +493,7 @@ impl Workspace {
     /// Says something in the foot of the panel, for a few seconds.
     fn browser_say(&mut self, text: String, cx: &mut Context<Self>) {
         self.browser.said = Some((text, Instant::now()));
-        self.browser.clock = Some(cx.spawn(async move |this, cx| {
+        self.browser.said_clock = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAID_FOR + Duration::from_millis(100)).await;
             let _ = this.update(cx, |_, cx| cx.notify());
         }));
