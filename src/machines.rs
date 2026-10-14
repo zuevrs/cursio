@@ -165,7 +165,8 @@ impl Machines {
         if ix == 0 || ix >= self.chips.len() {
             return;
         }
-        self.chips.remove(ix);
+        let removed = self.chips.remove(ix);
+        crate::forward::stop_machine(removed.name.as_ref());
         if self.active > ix {
             self.active -= 1;
         } else if self.active == ix {

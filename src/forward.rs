@@ -126,6 +126,12 @@ pub fn link(local: u16) -> String {
     format!("http://localhost:{local}")
 }
 
+/// Where the built-in Browser dock panel opens a forwarded local port.
+#[cfg(any(feature = "gui", test))]
+pub fn browser_url(local: u16) -> String {
+    format!("http://127.0.0.1:{local}")
+}
+
 /// How a forward stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
@@ -167,6 +173,8 @@ struct Run {
     machine: String,
     local: u16,
     remote: u16,
+    /// Started on demand for the Browser panel rather than from a saved `ForwardConfig`.
+    auto: bool,
     state: Mutex<State>,
     stop: AtomicBool,
     /// Whether it was asked to try again now.
@@ -360,7 +368,9 @@ fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &
     let wanted: Vec<&ForwardConfig> = forwards.iter().filter(|forward| forward.on && same(&forward.machine, &machine.name)).collect();
     let mut runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     for run in runs.iter().filter(|run| same(&run.machine, &machine.name) && !run.stopped()) {
-        if !wanted.iter().any(|forward| forward.local == run.local && forward.remote == run.remote) {
+        let matched = wanted.iter().any(|forward| forward.local == run.local && forward.remote == run.remote);
+        let conflict = wanted.iter().any(|forward| forward.local == run.local && forward.remote != run.remote);
+        if (!run.auto && !matched) || conflict {
             run.end();
         }
     }
@@ -374,6 +384,7 @@ fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &
             machine: machine.name.trim().to_string(),
             local: forward.local,
             remote: forward.remote,
+            auto: false,
             state: Mutex::new(State::Starting),
             stop: AtomicBool::new(false),
             rung: Mutex::new(false),
@@ -386,6 +397,244 @@ fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &
             .spawn(move || supervise(&run, &program, &machine, unit))
             .ok();
     }
+}
+
+/// The local port already mapped or configured for `remote` on `machine`.
+#[cfg(any(feature = "gui", test))]
+pub fn local_port_for_remote(machine: &str, remote: u16, forwards: &[ForwardConfig]) -> Option<u16> {
+    if let Some(local) = runs()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .find(|run| same(&run.machine, machine) && run.remote == remote && !run.stopped())
+        .map(|run| run.local)
+    {
+        return Some(local);
+    }
+    forwards
+        .iter()
+        .find(|forward| forward.on && same(&forward.machine, machine) && forward.remote == remote && forward.local >= LEAST_LOCAL)
+        .or_else(|| {
+            forwards
+                .iter()
+                .find(|forward| same(&forward.machine, machine) && forward.remote == remote && forward.local >= LEAST_LOCAL)
+        })
+        .map(|forward| forward.local)
+}
+
+/// Chooses a local port on `127.0.0.1` for forwarding `remote` from `machine`: reuses an active or configured
+/// mapping when available, else uses `remote` itself when `>= 1024` and free, else binds an ephemeral port.
+#[cfg(any(feature = "gui", test))]
+pub fn choose_local_port(machine: &str, remote: u16, forwards: &[ForwardConfig]) -> Result<u16, String> {
+    if remote == 0 {
+        return Err("0 is not a port: a port is a number from 1 to 65535".to_string());
+    }
+    if let Some(active) = runs()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .find(|run| same(&run.machine, machine) && run.remote == remote && !run.stopped())
+        .map(|run| run.local)
+    {
+        return Ok(active);
+    }
+    if let Some(configured) = local_port_for_remote(machine, remote, forwards)
+        && local_free(configured).is_ok()
+    {
+        return Ok(configured);
+    }
+    if remote >= LEAST_LOCAL && local_free(remote).is_ok() {
+        return Ok(remote);
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .map_err(|error| format!("cannot choose a free local port on 127.0.0.1: {error}"))?;
+    let chosen = listener
+        .local_addr()
+        .map_err(|error| format!("cannot read local port: {error}"))?
+        .port();
+    Ok(chosen)
+}
+
+/// Ensures an SSH local port forward (`-L 127.0.0.1:local:127.0.0.1:remote`) is running for `remote` on `machine`,
+/// and returns the local port on `127.0.0.1`.
+#[cfg(any(feature = "gui", test))]
+pub fn ensure_remote_port(machine: &MachineConfig, remote: u16, forwards: &[ForwardConfig]) -> Result<u16, String> {
+    ensure_remote_port_with(&remote::program(), UNIT, machine, remote, forwards)
+}
+
+#[cfg(any(feature = "gui", test))]
+pub fn ensure_remote_port_with(
+    program: &str,
+    unit: Duration,
+    machine: &MachineConfig,
+    remote: u16,
+    forwards: &[ForwardConfig],
+) -> Result<u16, String> {
+    if remote == 0 {
+        return Err("0 is not a port: a port is a number from 1 to 65535".to_string());
+    }
+    {
+        let mut runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        runs.retain(|run| !(run.stopped() && run.state() == State::Ended));
+        if let Some(existing) = runs
+            .iter()
+            .find(|run| same(&run.machine, &machine.name) && run.remote == remote && !run.stopped())
+        {
+            if matches!(existing.state(), State::Failed(_)) {
+                existing.ring();
+            }
+            return Ok(existing.local);
+        }
+    }
+    let local = choose_local_port(&machine.name, remote, forwards)?;
+    let configured = forwards
+        .iter()
+        .any(|forward| forward.on && same(&forward.machine, &machine.name) && forward.local == local && forward.remote == remote);
+    let mut runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(existing) = runs
+        .iter()
+        .find(|run| same(&run.machine, &machine.name) && (run.remote == remote || run.local == local) && !run.stopped())
+    {
+        if matches!(existing.state(), State::Failed(_)) {
+            existing.ring();
+        }
+        return Ok(existing.local);
+    }
+    let run = Arc::new(Run {
+        machine: machine.name.trim().to_string(),
+        local,
+        remote,
+        auto: !configured,
+        state: Mutex::new(State::Starting),
+        stop: AtomicBool::new(false),
+        rung: Mutex::new(false),
+        bell: Condvar::new(),
+    });
+    runs.push(run.clone());
+    let (program, machine) = (program.to_string(), machine.clone());
+    std::thread::Builder::new()
+        .name(format!("forward {}", run.local))
+        .spawn(move || supervise(&run, &program, &machine, unit))
+        .ok();
+    Ok(local)
+}
+
+/// Ensures an SSH local port forward (`-L 127.0.0.1:local_port:127.0.0.1:remote_port`) is active for `remote` on
+/// `machine`, and returns the `http://127.0.0.1:local_port` URL for the built-in Browser dock panel.
+#[cfg(any(feature = "gui", test))]
+pub fn local_url_for_remote_port(
+    machine: &MachineConfig,
+    remote: u16,
+    forwards: &[ForwardConfig],
+) -> Result<String, String> {
+    let local = ensure_remote_port(machine, remote, forwards)?;
+    Ok(browser_url(local))
+}
+
+#[cfg(any(feature = "gui", test))]
+pub fn local_url_for_remote_port_with(
+    program: &str,
+    unit: Duration,
+    machine: &MachineConfig,
+    remote: u16,
+    forwards: &[ForwardConfig],
+) -> Result<String, String> {
+    let local = ensure_remote_port_with(program, unit, machine, remote, forwards)?;
+    Ok(browser_url(local))
+}
+
+/// All active (`!stopped`) forwards for `machine` as `(local_port, remote_port, state)`.
+#[cfg(any(feature = "gui", test))]
+pub fn active_for_machine(machine: &str) -> Vec<(u16, u16, State)> {
+    let mut list: Vec<(u16, u16, State)> = runs()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .filter(|run| same(&run.machine, machine) && !run.stopped())
+        .map(|run| (run.local, run.remote, run.state()))
+        .collect();
+    list.sort_by_key(|(local, remote, _)| (*remote, *local));
+    list
+}
+
+/// Extracts `(port, path_and_query_suffix)` when `input` names a loopback or bare port URL
+/// (`:3000`, `3000/app`, `localhost:5173/x`, `http://localhost:8080/y`, `http://127.0.0.1:3000`, `http://0.0.0.0:3000`, `http://[::1]:3000`).
+#[cfg(any(feature = "gui", test))]
+pub fn remote_port_in_url(input: &str) -> Option<(u16, String)> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_scheme = if let Some(rest) = trimmed.strip_prefix("http://") {
+        rest
+    } else if trimmed.contains("://") {
+        return None;
+    } else {
+        trimmed
+    };
+    let split_at = without_scheme.find(['/', '?', '#']).unwrap_or(without_scheme.len());
+    let (authority, suffix) = (&without_scheme[..split_at], &without_scheme[split_at..]);
+    let port_str = if let Some(port_str) = authority.strip_prefix(':') {
+        port_str
+    } else if authority.chars().all(|ch| ch.is_ascii_digit()) {
+        authority
+    } else if let Some((host, port_str)) = authority.rsplit_once(':') {
+        if matches!(host.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1" | "0.0.0.0" | "[::1]") {
+            port_str
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+    let port_num = port_str.parse::<u32>().ok().and_then(port)?;
+    Some( (port_num, suffix.to_string()) )
+}
+
+/// Routes a URL or port typed/clicked in the Browser panel. On a remote workspace (`machine.is_some()`), loopback or
+/// bare port inputs automatically ensure an SSH `-L` tunnel is active and rewrite the target to `http://127.0.0.1:local_port/...`.
+#[cfg(any(feature = "gui", test))]
+pub fn route_browser_url(
+    machine: Option<&MachineConfig>,
+    forwards: &[ForwardConfig],
+    input: &str,
+) -> Result<String, String> {
+    route_browser_url_with(&remote::program(), UNIT, machine, forwards, input)
+}
+
+#[cfg(any(feature = "gui", test))]
+pub fn route_browser_url_with(
+    program: &str,
+    unit: Duration,
+    machine: Option<&MachineConfig>,
+    forwards: &[ForwardConfig],
+    input: &str,
+) -> Result<String, String> {
+    let trimmed = input.trim();
+    if let Some((port_num, suffix)) = remote_port_in_url(trimmed) {
+        if let Some(machine) = machine {
+            let remote_port = forwards
+                .iter()
+                .find(|forward| same(&forward.machine, &machine.name) && forward.local == port_num)
+                .map(|forward| forward.remote)
+                .or_else(|| {
+                    runs()
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .iter()
+                        .find(|run| same(&run.machine, &machine.name) && run.local == port_num && !run.stopped())
+                        .map(|run| run.remote)
+                })
+                .unwrap_or(port_num);
+            let base = local_url_for_remote_port_with(program, unit, machine, remote_port, forwards)?;
+            return Ok(format!("{base}{suffix}"));
+        }
+        let authority = &trimmed[..trimmed.find(['/', '?', '#']).unwrap_or(trimmed.len())];
+        if authority.starts_with(':') || authority.chars().all(|ch| ch.is_ascii_digit()) {
+            return Ok(format!("{}{suffix}", browser_url(port_num)));
+        }
+    }
+    Ok(trimmed.to_string())
 }
 
 /// Ends the forwards of a computer: it is let go of.
@@ -667,6 +916,52 @@ mod tests {
         sync_with(&standin.program, UNIT, &devbox, &[forward(name, b, 9999, true)]);
         until("it to be made again", || standin.started() == 3);
         assert!(std::fs::read_to_string(standin.dir.join("args")).unwrap().contains(&format!("127.0.0.1:{b}:127.0.0.1:9999")));
+        stop_machine(name);
+        until("none to run", || describe(name).is_empty());
+    }
+
+    #[test]
+    fn remote_port_maps_to_a_local_browser_url_and_starts_an_ssh_forward_on_demand() {
+        let standin = Standin::new("auto-browser", "exec sleep 600");
+        let name = "fwd-auto-browser";
+        let devbox = machine(name);
+        let configured_local = free_port();
+        let forwards = vec![forward(name, configured_local, 3000, false)];
+
+        // A configured mapping (even if off) is used when its local port is free, and started on demand.
+        let url = local_url_for_remote_port_with(&standin.program, UNIT, &devbox, 3000, &forwards).unwrap();
+        assert_eq!(url, format!("http://127.0.0.1:{configured_local}"));
+        until("the on-demand forward to start", || standin.started() == 1);
+        let said = std::fs::read_to_string(standin.dir.join("args")).unwrap();
+        assert!(said.contains(&format!("-L 127.0.0.1:{configured_local}:127.0.0.1:3000 -- me@devbox.example.com")), "{said}");
+
+        // Asking again for the same remote port reuses the running tunnel without starting a second ssh.
+        let url_again = local_url_for_remote_port_with(&standin.program, UNIT, &devbox, 3000, &forwards).unwrap();
+        assert_eq!(url_again, url);
+        assert_eq!(standin.started(), 1);
+
+        // `sync_with` does not tear down an on-demand Browser panel tunnel when syncing config forwards.
+        sync_with(&standin.program, UNIT, &devbox, &forwards);
+        assert!(state(name, configured_local).is_some());
+
+        // Routing loopback and bare-port URLs for the Browser panel rewrites them to the forwarded 127.0.0.1 URL.
+        assert_eq!(
+            route_browser_url_with(&standin.program, UNIT, Some(&devbox), &forwards, "http://localhost:3000/app?x=1#top").unwrap(),
+            format!("http://127.0.0.1:{configured_local}/app?x=1#top")
+        );
+        assert_eq!(
+            route_browser_url_with(&standin.program, UNIT, Some(&devbox), &forwards, ":3000/health").unwrap(),
+            format!("http://127.0.0.1:{configured_local}/health")
+        );
+        assert_eq!(
+            route_browser_url_with(&standin.program, UNIT, Some(&devbox), &forwards, &format!("127.0.0.1:{configured_local}/ready")).unwrap(),
+            format!("http://127.0.0.1:{configured_local}/ready")
+        );
+        assert_eq!(
+            route_browser_url_with(&standin.program, UNIT, Some(&devbox), &forwards, "https://cursor.com/docs").unwrap(),
+            "https://cursor.com/docs"
+        );
+
         stop_machine(name);
         until("none to run", || describe(name).is_empty());
     }
