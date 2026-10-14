@@ -455,7 +455,7 @@ pub(super) fn line_range_of(value: &Value) -> Option<(u64, u64)> {
     match (offset, limit) {
         (Some(off), Some(lim)) => {
             let start = off.max(1);
-            Some((start, start + lim - 1))
+            Some((start, start.saturating_add(lim).saturating_sub(1)))
         }
         (Some(off), None) if off > 0 => Some((off, off)),
         (None, Some(lim)) => Some((1, lim)),
@@ -1753,5 +1753,11 @@ mod tests {
         assert_eq!(agents[0].status, plan::AgentStatus::Running);
         assert_eq!(agents[0].glance.as_ref().unwrap().tool.as_deref(), Some("read"));
         assert_eq!(agents[0].glance.as_ref().unwrap().tool_count, 3);
+    }
+
+    #[test]
+    fn line_range_of_saturates_on_large_offset_and_limit() {
+        let input = json!({"offset": u64::MAX, "limit": 100});
+        assert_eq!(line_range_of(&input), Some((u64::MAX, u64::MAX - 1)));
     }
 }
