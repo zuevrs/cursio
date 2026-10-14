@@ -463,16 +463,20 @@ fn add(library: &Library, opts: &Opts, said: &mut Said) -> Done {
 
 fn read_text(file: &str) -> Result<String, (i32, String)> {
     use std::io::Read as _;
-    let mut text = String::new();
+    let most = crate::library::MAX_PROMPT;
     if file == "-" {
+        let mut text = String::new();
         // At most as much as a prompt may be, and a little over so that too much is seen.
         std::io::stdin()
-            .take(crate::library::MAX_PROMPT as u64 + 1)
+            .take(most as u64 + 1)
             .read_to_string(&mut text)
             .map_err(|error| bad(format!("cannot read standard input: {error}")))?;
+        if text.len() > most {
+            return Err(bad(format!("standard input is too large (at most {} KB)", most / 1024)));
+        }
         return Ok(text);
     }
-    std::fs::read_to_string(file).map_err(|error| bad(format!("cannot read {file}: {error}")))
+    library_import::read_regular_capped(std::path::Path::new(file), most as u64).map_err(bad)
 }
 
 fn remove(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
@@ -791,6 +795,37 @@ mod tests {
         assert_eq!(library.servers().unwrap()[0].env["K"], "shh-secret");
         assert!(!out.contains("shh-secret"));
         assert!(Path::new(&folders.claude.join("commands/fix.md")).is_file(), "the agent's own file stays");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn prompt_file_must_be_a_regular_file_within_the_limit() {
+        use std::ffi::CString;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let (home, folders, library) = fixture("file-cap");
+        let big = home.join("big.md");
+        // Trailing newlines exceed MAX_PROMPT on disk even though trim_end_matches would shrink them if read whole.
+        std::fs::write(&big, format!("hello{}", "\n".repeat(crate::library::MAX_PROMPT + 10))).unwrap();
+        let (code, _, err) = run(&library, &folders, &format!("add prompt big --file '{}'", big.display()));
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("too large") || err.contains("64 KB"), "{err}");
+
+        let fifo = home.join("pipe.md");
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        let fifo_for_thread = fifo.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let _ = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&fifo_for_thread);
+        });
+        let started = std::time::Instant::now();
+        let (code, _, err) = run(&library, &folders, &format!("add prompt piped --file '{}'", fifo.display()));
+        assert!(started.elapsed() < std::time::Duration::from_millis(250), "add prompt --file blocked on FIFO");
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("regular file"), "{err}");
         let _ = std::fs::remove_dir_all(&home);
     }
 }

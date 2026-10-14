@@ -99,6 +99,34 @@ pub fn scan(agent: Agent, folders: &Folders, library: &Library) -> Offer {
     offer
 }
 
+/// Reads a regular file up to `most` bytes without blocking on a pipe or reading a huge file into memory.
+pub fn read_regular_capped(path: &Path, most: u64) -> Result<String, String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let io = |error: std::io::Error| format!("cannot read {}: {error}", path.display());
+    let meta = std::fs::metadata(path).map_err(io)?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", path.display()));
+    }
+    if meta.len() > most {
+        return Err(format!("{} is too large (at most {} KB)", path.display(), most / 1024));
+    }
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).map_err(io)?;
+    let opened = file.metadata().map_err(io)?;
+    if !opened.is_file() {
+        return Err(format!("{} is not a regular file", path.display()));
+    }
+    if opened.len() > most {
+        return Err(format!("{} is too large (at most {} KB)", path.display(), most / 1024));
+    }
+    let mut bytes = Vec::new();
+    file.take(most + 1).read_to_end(&mut bytes).map_err(io)?;
+    if bytes.len() as u64 > most {
+        return Err(format!("{} is too large (at most {} KB)", path.display(), most / 1024));
+    }
+    String::from_utf8(bytes).map_err(|error| format!("cannot read {}: {error}", path.display()))
+}
+
 fn scan_skills(offer: &mut Offer, folders: &Folders, library: &Library) {
     let Some(dir) = folders.skills_dir(offer.agent) else { return };
     let Ok(read) = std::fs::read_dir(&dir) else { return };
@@ -109,7 +137,18 @@ fn scan_skills(offer: &mut Offer, folders: &Folders, library: &Library) {
         if original.starts_with('.') || !path.is_dir() {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(path.join("SKILL.md")) else { continue };
+        let skill_md = path.join("SKILL.md");
+        match std::fs::metadata(&skill_md) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            _ => {}
+        }
+        let text = match read_regular_capped(&skill_md, library::MAX_SKILL_BYTES) {
+            Ok(text) => text,
+            Err(why) => {
+                offer.notes.push(format!("skill {original}: {why}"));
+                continue;
+            }
+        };
         let name = library::sanitize_name(&original);
         if name.is_empty() {
             offer.notes.push(format!("skill {original}: its name cannot be made into one the library keeps"));
@@ -135,15 +174,18 @@ fn scan_prompts(offer: &mut Offer, folders: &Folders) {
             let file = entry.file_name().to_string_lossy().into_owned();
             let ext = if toml_files { ".toml" } else { ".md" };
             let Some(stem) = file.strip_suffix(ext).filter(|stem| !stem.starts_with('.')) else { continue };
-            if !path.is_file() {
-                continue;
-            }
             let name = library::sanitize_name(stem);
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            if text.len() > library::MAX_PROMPT || name.is_empty() {
+            if name.is_empty() {
                 offer.notes.push(format!("prompt {stem}: is too big or has no name the library keeps"));
                 continue;
             }
+            let text = match read_regular_capped(&path, library::MAX_PROMPT as u64) {
+                Ok(text) => text,
+                Err(why) => {
+                    offer.notes.push(format!("prompt {stem}: {why}"));
+                    continue;
+                }
+            };
             let found = if toml_files {
                 // Gemini CLI's commands: `prompt = "..."`, `description = "..."`.
                 toml::from_str::<toml::Table>(&text).ok().and_then(|table| {
@@ -168,19 +210,16 @@ fn scan_prompts(offer: &mut Offer, folders: &Folders) {
 
 fn scan_servers(offer: &mut Offer, folders: &Folders) {
     let file = folders.mcp_file(offer.agent);
-    let text = match std::fs::metadata(&file) {
-        Ok(meta) if meta.len() > 64 * 1024 * 1024 => {
-            offer.notes.push(format!("{} is too big to read here", file.display()));
+    match std::fs::metadata(&file) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        _ => {}
+    }
+    let text = match read_regular_capped(&file, 64 * 1024 * 1024) {
+        Ok(text) => text,
+        Err(why) => {
+            offer.notes.push(why);
             return;
         }
-        Ok(_) => match std::fs::read_to_string(&file) {
-            Ok(text) => text,
-            Err(error) => {
-                offer.notes.push(format!("{}: {error}", file.display()));
-                return;
-            }
-        },
-        Err(_) => return,
     };
     if text.trim().is_empty() {
         return;
@@ -450,6 +489,41 @@ mod tests {
         assert!(lines[0].bad && lines[0].text.contains("no skill called nope"));
         // The agent's own folder is as it was.
         assert!(home.join(".claude/skills/pdf/SKILL.md").is_file());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_fifo_in_a_skill_folder_is_skipped_and_an_oversized_file_is_refused() {
+        use std::ffi::CString;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let home = home("fifo-and-caps");
+        let folders = Folders::under(&home);
+        let library = Library::at(home.join("lib"));
+        let piped = home.join(".claude/skills/piped");
+        std::fs::create_dir_all(&piped).unwrap();
+        let fifo_skill = piped.join("SKILL.md");
+        let c_fifo = CString::new(fifo_skill.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        // Unblock an unfixed blocking open after 300 ms so a failing test run does not hang.
+        let fifo_for_thread = fifo_skill.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let _ = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&fifo_for_thread);
+        });
+        put(&home.join(".claude/skills/huge/SKILL.md"), &format!("---\nname: huge\n---\n{}", "x".repeat(library::MAX_SKILL_BYTES as usize + 10)));
+        put(&home.join(".claude/commands/big-prompt.md"), &"y".repeat(library::MAX_PROMPT + 10));
+
+        let started = std::time::Instant::now();
+        let offer = scan(Agent::Claude, &folders, &library);
+        assert!(started.elapsed() < std::time::Duration::from_millis(250), "scan blocked on FIFO: {:?}", started.elapsed());
+        assert!(offer.skills.is_empty(), "{:?}", offer.skills);
+        assert!(offer.prompts.is_empty(), "{:?}", offer.prompts);
+        assert!(offer.notes.iter().any(|note| note.contains("piped") && note.contains("regular file")), "{:?}", offer.notes);
+        assert!(offer.notes.iter().any(|note| note.contains("huge")), "{:?}", offer.notes);
+        assert!(offer.notes.iter().any(|note| note.contains("big-prompt")), "{:?}", offer.notes);
         let _ = std::fs::remove_dir_all(&home);
     }
 }
