@@ -363,9 +363,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     if open && let Some(body) = body(all_open) {
         let content = div().w_full().px(px(S2)).py(px(S1)).child(body);
         // What opens comes in clear, and from a little above its place (an offset of the drawing, so nothing under it moves).
-        card = card.child(widgets::eased(widgets::moves(), content, ("tool-body-open", ix), widgets::FADE, |el, time| {
-            el.opacity(widgets::settle(time)).relative().top(px(widgets::drift(time)))
-        }));
+        card = card.child(super::fade_in(content, turning, "tool-body-open", true));
     }
     let (can, words) = all.unwrap_or((false, String::new()));
     let words = if all_open { "Show less".to_string() } else { words };

@@ -4737,7 +4737,11 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
         _ => own(cx),
     };
     // The line of a run is as it is when the run opens: it is the rows under it that come.
-    let whole = if matches!(slot.shown, Shown::Run(_)) { arrival } else { arrival.or(opening) };
+    let (whole, drift) = if matches!(slot.shown, Shown::Run(_)) {
+        (arrival, false)
+    } else {
+        (arrival.or(opening), arrival.is_none() && opening.is_some())
+    };
     let head = slot.head.then(|| {
         let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.who.clone())).ok().flatten().unwrap_or_default();
         head_row(&who, theme)
@@ -4761,7 +4765,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .child(body)
             .children(strip),
     );
-    fade_in(outer, whole, "chat-row-in", false)
+    fade_in(outer, whole, "chat-row-in", drift)
 }
 
 /// How long a row that came, or rows that were opened, are told to fade in: twice what the fade takes, so that it is over when the
@@ -5901,17 +5905,16 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .gap(px(S1))
         .child(div().flex().child(header))
         .when(open, |this| {
-            this.child(
-                div()
-                    .pl(px(16.0 + S2))
-                    .text_size(px(CODE))
-                    .text_color(dim)
-                    .line_height(relative(PROSE_LINE))
-                    // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
-                    .child(in_pieces(("thinking", ix), &capped_lines(text), |id, words| {
-                        TextView::markdown(id, words).style(prose_style(theme)).text_color(dim)
-                    })),
-            )
+            let content = div()
+                .pl(px(16.0 + S2))
+                .text_size(px(CODE))
+                .text_color(dim)
+                .line_height(relative(PROSE_LINE))
+                // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
+                .child(in_pieces(("thinking", ix), &capped_lines(text), |id, words| {
+                    TextView::markdown(id, words).style(prose_style(theme)).text_color(dim)
+                }));
+            this.child(fade_in(content, turning, "thought-body-open", true))
         })
         .into_any_element()
 }
@@ -6058,7 +6061,12 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open {
         let whole: &[Detail] = if tool.whole.is_empty() { lines } else { &tool.whole };
-        card = card.child(div().w_full().px(px(S2)).py(px(S1)).child(if all { details_lit(whole, usize::MAX, theme, mono, lang) } else { details_lit(lines, cut, theme, mono, lang) }));
+        let content = div()
+            .w_full()
+            .px(px(S2))
+            .py(px(S1))
+            .child(if all { details_lit(whole, usize::MAX, theme, mono, lang) } else { details_lit(lines, cut, theme, mono, lang) });
+        card = card.child(fade_in(content, turning, "tool-body-open", true));
     }
     let words = if all { "Show less".to_string() } else { all_words(kept, left) };
     card = card.children(all_control(ix, root, open && can_open, all, words, theme, view));
