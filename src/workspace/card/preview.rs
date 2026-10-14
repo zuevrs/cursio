@@ -6,18 +6,30 @@
 //! What is read is bounded (`disk::glance`): the first 2 MB, and of them the first 20,000 lines, with a line that says so. A
 //! picture is shown as one, on this computer. What is not text is a card with what is known of it. On another computer the
 //! file is read there, and the text comes over the connection.
+//!
+//! The text is coloured as the language of the file says (`crate::highlight`), and the numbers of its lines can be clicked: a click
+//! picks the line, a click with Shift the lines up to it, and "Send to agent" puts the name of the file with those lines, and the
+//! lines, on the line of an agent. A Markdown file can also be set as a page (`Page`). What is known of the lines, with no window,
+//! is in `lines`.
 
 use super::*;
 use crate::disk::{self, Glance};
+use crate::highlight::{self, Lang};
+use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::{ObjectFit, ScrollStrategy, StyledImage as _, UniformListScrollHandle, img, uniform_list};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+mod lines;
+use lines::{LineRange, Page, Picked, Row};
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
     Reading,
     /// It could not be read, and why.
     Said(String),
-    /// The text, a line to a string, and how many lines the file has when it is shown to its end.
-    Text { lines: Arc<Vec<SharedString>>, count: usize, cut: bool },
+    /// The text, a line to a row (coloured by `lang`, when it is), how many lines the file has when it is shown to its end, and the
+    /// page that a Markdown file makes, when it can be set as one.
+    Text { rows: Arc<Vec<Row>>, count: usize, cut: bool, lang: Option<Lang>, page: Option<SharedString> },
     /// A picture, on this computer.
     Image,
     /// Not text.
@@ -33,6 +45,10 @@ pub(super) struct Preview {
     scroll: UniformListScrollHandle,
     /// The file is on another computer.
     far: bool,
+    /// The lines that were picked by clicking their numbers: none is the whole file.
+    picked: Option<Picked>,
+    /// A Markdown file as the text it is written in, or as the page it makes.
+    page: Page,
     _reading: Option<Task<()>>,
 }
 
@@ -58,16 +74,17 @@ pub(super) fn is_image(path: &Path) -> bool {
         .is_some_and(|ext| ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"].iter().any(|known| ext.eq_ignore_ascii_case(known)))
 }
 
-/// The text of a file as lines to show: tabs are four spaces, and a line break of the Windows kind is not a character.
-fn lines_of(text: &str) -> Vec<SharedString> {
-    text.lines().map(|line| SharedString::from(line.replace('\t', "    "))).collect()
-}
-
-/// What is read of a file, made into what is shown of it.
-fn shown_of(glance: Glance) -> (u64, Shown) {
+/// What is read of a file, made into what is shown of it: the text as rows, tabs four spaces and a line break of the Windows kind not
+/// a character, coloured as the language of the file (by its name) says. It is made where the file is read, out of the way of the window.
+fn shown_of(glance: Glance, path: &Path) -> (u64, Shown) {
     match glance.text {
         None => (glance.size, Shown::Binary),
-        Some(text) => (glance.size, Shown::Text { lines: Arc::new(lines_of(&text)), count: glance.lines, cut: glance.cut }),
+        Some(text) => {
+            let lang = lines::lang_of(path, &text);
+            let page = lines::page_of(path, &text, glance.cut);
+            let rows = Arc::new(lines::rows_of(&text, lang));
+            (glance.size, Shown::Text { rows, count: glance.lines, cut: glance.cut, lang, page })
+        }
     }
 }
 
@@ -115,6 +132,28 @@ fn editor_line(command: &str, path: &Path) -> Option<String> {
     Some(format!("{command} {inside}\r"))
 }
 
+/// How the library sets a Markdown file as a page: a step of size for each level of heading, the code in a line as a chip, and what is
+/// in a block, a table's cell and the gaps are the library's, in sizes that suit a card.
+fn page_style(theme: Theme) -> TextViewStyle {
+    TextViewStyle::default()
+        .paragraph_gap(gpui_kit::rems(0.65))
+        .heading_font_size(|level, _| {
+            px(match level {
+                1 => 22.0,
+                2 => 18.0,
+                3 => 16.0,
+                _ => 14.0,
+            })
+        })
+        .inline_code(gpui_kit::HighlightStyle {
+            color: Some(theme.text),
+            background_color: Some(theme.chip),
+            ..Default::default()
+        })
+        .code_block(gpui_kit::StyleRefinement::default().p_3().border_0())
+        .table_cell(gpui_kit::StyleRefinement::default().px_2().py_1())
+}
+
 /// An app's name that is to be given to `files::open` for the run of the program: kept once for each name.
 fn app_name(app: &str) -> &'static str {
     static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
@@ -149,6 +188,7 @@ impl Workspace {
             (Shown::Image, size, None)
         } else {
             let (asked_root, asked_rel, kept) = (root.clone(), rel, path.clone());
+            let named = path.clone();
             let task = cx.spawn(async move |this, cx| {
                 let read = cx
                     .background_executor()
@@ -160,7 +200,7 @@ impl Workspace {
                                 .and_then(|told| told.glance.ok_or_else(|| "The other computer did not say what is in it.".to_string())),
                             None => disk::glance(&asked_root, &asked_rel, disk::GLANCE_BYTES, disk::GLANCE_LINES),
                         };
-                        glance.map(shown_of)
+                        glance.map(|glance| shown_of(glance, &named))
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
@@ -179,8 +219,17 @@ impl Workspace {
             (Shown::Reading, 0, Some(task))
         };
         self.files.card.put_away();
-        self.files.card.preview =
-            Some(Preview { root, path, size, shown, scroll: UniformListScrollHandle::new(), far: remote, _reading: reading });
+        self.files.card.preview = Some(Preview {
+            root,
+            path,
+            size,
+            shown,
+            scroll: UniformListScrollHandle::new(),
+            far: remote,
+            picked: None,
+            page: Page::default(),
+            _reading: reading,
+        });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
         cx.notify();
@@ -234,12 +283,19 @@ impl Workspace {
     pub(super) fn preview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = self.files.card.preview.as_ref() else { return };
         let count = match &preview.shown {
-            Shown::Text { lines, .. } => lines.len(),
+            Shown::Text { rows, .. } if preview.page == Page::Raw => rows.len(),
             _ => 0,
         };
         let by: isize = match event.keystroke.key.as_str() {
             "escape" => {
                 cx.stop_propagation();
+                // The lines that were picked are let go first, and the file is put away by the next Esc.
+                if let Some(preview) = self.files.card.preview.as_mut()
+                    && preview.picked.take().is_some()
+                {
+                    cx.notify();
+                    return;
+                }
                 self.preview_close(window, cx);
                 return;
             }
@@ -274,8 +330,8 @@ impl Workspace {
         let shown = match &preview.shown {
             Shown::Reading => "reading".to_string(),
             Shown::Said(why) => format!("not shown: {why}"),
-            Shown::Text { lines, count, cut } => {
-                format!("text, {count} lines, {} drawn{}", lines.len(), if *cut { ", cut" } else { "" })
+            Shown::Text { rows, count, cut, .. } => {
+                format!("text, {count} lines, {} drawn{}", rows.len(), if *cut { ", cut" } else { "" })
             }
             Shown::Image => "image".to_string(),
             Shown::Binary => "binary".to_string(),
@@ -286,6 +342,68 @@ impl Workspace {
             size_said(preview.size),
             if preview.far { ", on another computer" } else { "" },
         ));
+        if let Shown::Text { lang, .. } = &preview.shown {
+            out.push_str(&match lang {
+                Some(lang) => format!("preview colour: {lang:?}\n"),
+                None => "preview colour: none\n".to_string(),
+            });
+        }
+        if let Some(lines) = preview.picked {
+            out.push_str(&format!("preview picked: {}\n", lines.range()));
+        }
+        if matches!(&preview.shown, Shown::Text { page: Some(_), .. }) {
+            out.push_str(&format!("preview page: {}\n", if preview.page == Page::Rendered { "rendered" } else { "raw" }));
+        }
+    }
+
+    /// A click on the number of a line picks the line, and with Shift the lines from the one that was picked first.
+    fn preview_pick(&mut self, line: usize, shift: bool, cx: &mut Context<Self>) {
+        let Some(preview) = self.files.card.preview.as_mut() else { return };
+        preview.picked = Picked::click(preview.picked, line, shift);
+        cx.notify();
+    }
+
+    /// A Markdown file is set as a page, or shown as the text it is written in. The lines that were picked by their numbers are let go:
+    /// there are no numbers on a page.
+    fn preview_flip(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.files.card.preview.as_mut() else { return };
+        preview.page = preview.page.flipped();
+        preview.picked = None;
+        cx.notify();
+    }
+
+    /// What an agent is told of the file that is looked at: its name, and of the lines that are picked, their numbers and what they say.
+    /// The name goes as that of a file does from the folder the pane in front is in.
+    fn preview_message(&self, cx: &gpui_kit::App) -> Option<String> {
+        let preview = self.files.card.preview.as_ref()?;
+        let base = self.current_directory(cx).unwrap_or_default();
+        let (rows, picked) = match &preview.shown {
+            Shown::Text { rows, .. } if preview.page == Page::Raw => (rows.as_slice(), preview.picked.map(Picked::range)),
+            _ => (&[][..], None),
+        };
+        Some(lines::message(&preview.path, &base, rows, picked))
+    }
+
+    /// The picked lines (or the file, when none are picked) are put on the line of an agent, for the person to add a question to and
+    /// send: of the pane in front when that is one, else of the only agent there is, else of the one that is picked from a list. The file
+    /// is put away when the text goes, and not when it is refused (what is told is told here, over the file: what a pane says of itself is
+    /// under it).
+    fn preview_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = self.preview_message(cx) else { return };
+        let (who, choices) = self.who(cx);
+        let refusal = match (&who, choices.first()) {
+            (Who::Nobody, _) => Some(ask::NO_AGENT),
+            (Who::Here(_) | Who::One(_), Some(first)) if text.contains('\n') && !self.keeps_pastes(first.pane, cx) => Some(ask::NOT_KEPT),
+            _ => None,
+        };
+        if let Some(refusal) = refusal {
+            cx.emit(WorkspaceEvent::Tell(refusal.to_string()));
+            return;
+        }
+        // The keyboard is left to whoever takes the text: the pane, or the list of agents.
+        self.files.card.preview = None;
+        self.send_to_agent(Send::Ask(text), window, cx);
+        cx.notify();
     }
 
     /// One button of the head: a picture and a word, or the picture alone where the place is narrow.
@@ -316,6 +434,87 @@ impl Workspace {
         }
     }
 
+    /// "Send to agent" in the head. With lines picked it names them and is lit; with none it sends the file by its name.
+    fn preview_send_button(&self, picked: Option<LineRange>, name: &str, compact: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let id = "file-preview-send";
+        let (said, title, hint) = match picked {
+            Some(lines) => (
+                format!("Send {lines}"),
+                format!("Send {lines} to the agent"),
+                format!("Puts {name} with {lines}, and those lines, on the line of the agent in front, for you to add to and send"),
+            ),
+            None => (
+                "Send to agent".to_string(),
+                "Send to the agent".to_string(),
+                format!("Puts {name} on the line of the agent in front. Click the number of a line to send that one: Shift for a run of them"),
+            ),
+        };
+        let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_send(window, cx));
+        if compact {
+            probe::named(
+                round_button(id, assets::SEND, theme, 24.0).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
+                move || id.to_string(),
+            )
+            .into_any_element()
+        } else {
+            probe::named(
+                small_action(id, assets::SEND, said, theme)
+                    .when(picked.is_some(), |button| button.bg(theme.accent.opacity(0.2)).text_color(theme.text))
+                    .tooltip(widgets::tip_with(title, hint, theme))
+                    .on_click(act),
+                move || id.to_string(),
+            )
+            .into_any_element()
+        }
+    }
+
+    /// The choice between a Markdown file set as a page and the text it is written in, in the head: one control, which a click
+    /// anywhere on it flips.
+    fn preview_toggle(&self, page: Page, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            controls::segmented(theme)
+                .id("file-preview-md-toggle")
+                .cursor_pointer()
+                .tooltip(widgets::tip(
+                    "Rendered or raw",
+                    Some("Sets the Markdown as a page, or shows the text it is written in, with the numbers of its lines"),
+                    None,
+                    theme,
+                ))
+                .child(controls::segment("file-preview-md-rendered", "Rendered", page == Page::Rendered, theme))
+                .child(controls::segment("file-preview-md-raw", "Raw", page == Page::Raw, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview_flip(cx))),
+            || "file-preview-md-toggle".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// A Markdown file set as a page: the library's text view, in a place that scrolls and lets the words be selected.
+    fn preview_page(&self, text: SharedString, path: &Path) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        // The view keeps what it has made of a text by its id: another file is another view.
+        let mut hasher = DefaultHasher::new();
+        path.hash(&mut hasher);
+        let view = TextView::markdown(("file-page", hasher.finish() as usize), text).style(page_style(theme)).selectable(true);
+        probe::named(
+            div()
+                .id("file-preview-page")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(px(28.0))
+                .py(px(18.0))
+                .text_size(px(13.5))
+                .text_color(theme.text)
+                .line_height(gpui_kit::relative(1.55))
+                .child(div().w_full().max_w(px(760.0)).child(view)),
+            || "file-preview-page".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// The place a file is read in, over the panes where a change is looked at.
     pub(in crate::workspace) fn render_preview(&self, area: Rect, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -341,6 +540,13 @@ impl Workspace {
         let compact = area.w < 620.0;
         let show_esc_hint = area.w >= 420.0;
         let local = !preview.far;
+        // The lines that are picked count only where their numbers are shown.
+        let picked = match &preview.shown {
+            Shown::Text { .. } if preview.page == Page::Raw => preview.picked.map(Picked::range),
+            _ => None,
+        };
+        let flip = matches!(&preview.shown, Shown::Text { page: Some(_), .. }).then(|| self.preview_toggle(preview.page, cx));
+        let send = self.preview_send_button(picked, &name, compact, cx);
         let header = div()
             .flex_none()
             .h(px(40.0))
@@ -374,6 +580,8 @@ impl Workspace {
             .children(details.filter(|_| !compact).map(|details| {
                 div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(details))
             }))
+            .children(flip)
+            .child(send)
             .child(self.preview_button(
                 (
                     "preview-open-editor",
@@ -462,19 +670,53 @@ impl Workspace {
                 ))))
                 .into_any_element(),
             Shown::Image => card(assets::FILE_IMAGE, name.clone(), format!("A picture \u{b7} {}", size_said(preview.size))),
-            Shown::Text { lines, count, cut } => {
-                if lines.is_empty() {
+            Shown::Text { rows, count, cut, page, .. } => {
+                if rows.is_empty() {
                     div().p(px(8.0)).child(said("The file is empty.", theme)).into_any_element()
+                } else if let (Page::Rendered, Some(text)) = (preview.page, page) {
+                    self.preview_page(text.clone(), &preview.path)
                 } else {
-                    let row = (size * 1.5).round();
-                    let digits = lines.len().to_string().len().max(2) as f32;
+                    let height = (size * 1.5).round();
+                    let digits = rows.len().to_string().len().max(2) as f32;
                     let gutter = digits * size * 0.62 + 6.0;
-                    let shown = lines.clone();
+                    let shown = rows.clone();
+                    // The colours are fitted to what the card is filled with, as the chat's are to its blocks.
+                    let palette = highlight::palette_on(&theme, theme.overlay);
+                    let this = cx.entity();
                     let list = uniform_list("preview-lines", shown.len(), move |range, _, _| {
                         range
                             .map(|ix| {
+                                let line = ix + 1;
+                                let row = &shown[ix];
+                                let on = picked.is_some_and(|picked| picked.contains(line));
+                                let text = gpui_kit::StyledText::new(row.text.clone()).with_highlights(
+                                    row.parts.iter().filter(|(_, kind)| !palette.is_text(*kind)).map(|(part, kind)| {
+                                        (part.clone(), gpui_kit::HighlightStyle { color: Some(palette.color(*kind)), ..Default::default() })
+                                    }),
+                                );
+                                // The number is what is clicked to pick the line, and with Shift the lines up to it.
+                                let number = probe::named(
+                                    div()
+                                        .id(("preview-line", ix))
+                                        .w(px(gutter))
+                                        .flex_none()
+                                        .flex()
+                                        .justify_end()
+                                        .cursor_pointer()
+                                        .text_color(if on { theme.accent } else { theme.text_faint.opacity(0.8) })
+                                        .hover(move |style| style.text_color(theme.text))
+                                        .on_click({
+                                            let this = this.clone();
+                                            move |event: &ClickEvent, _, cx| {
+                                                let shift = event.modifiers().shift;
+                                                this.update(cx, |this, cx| this.preview_pick(line, shift, cx));
+                                            }
+                                        })
+                                        .child(SharedString::from(line.to_string())),
+                                    move || format!("file-preview-line-{line}"),
+                                );
                                 div()
-                                    .h(px(row))
+                                    .h(px(height))
                                     .w_full()
                                     .px(px(14.0))
                                     .flex()
@@ -482,23 +724,17 @@ impl Workspace {
                                     .gap(px(14.0))
                                     .font_family(mono.clone())
                                     .text_size(px(size))
-                                    .child(
-                                        div()
-                                            .w(px(gutter))
-                                            .flex_none()
-                                            .flex()
-                                            .justify_end()
-                                            .text_color(theme.text_faint.opacity(0.8))
-                                            .child(SharedString::from((ix + 1).to_string())),
-                                    )
+                                    // A subtle wash of the accent over the lines that are picked.
+                                    .when(on, |row| row.bg(theme.accent.opacity(0.14)))
+                                    .child(number)
                                     .child(
                                         div()
                                             .flex_1()
                                             .min_w_0()
                                             .overflow_hidden()
                                             .whitespace_nowrap()
-                                            .text_color(theme.text)
-                                            .child(shown[ix].clone()),
+                                            .text_color(palette.text)
+                                            .child(text),
                                     )
                             })
                             .collect::<Vec<_>>()
@@ -577,10 +813,46 @@ mod tests {
     }
 
     #[test]
+    fn files_preview_draws_the_pictures_that_can_be_drawn_and_no_text_as_one() {
+        for name in ["a.png", "a.jpg", "a.jpeg", "a.webp", "a.gif", "dir/Photo.WEBP", "dir/Photo.JPG"] {
+            assert!(is_image(Path::new(name)), "{name}");
+        }
+        for name in ["a.md", "a.markdown", "a.rs", "a.svg.txt", "gif", "a.png.bak"] {
+            assert!(!is_image(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
     fn the_lines_of_a_file_have_no_tabs_and_no_carriage_returns() {
-        let lines = lines_of("fn main() {\r\n\tlet x = 1;\r\n}\n");
-        assert_eq!(lines.iter().map(|line| line.to_string()).collect::<Vec<_>>(), ["fn main() {", "    let x = 1;", "}"]);
-        assert!(lines_of("").is_empty());
+        let rows = lines::rows_of("fn main() {\r\n\tlet x = 1;\r\n}\n", None);
+        assert_eq!(rows.iter().map(|row| row.text.to_string()).collect::<Vec<_>>(), ["fn main() {", "    let x = 1;", "}"]);
+        assert!(lines::rows_of("", None).is_empty());
+    }
+
+    #[test]
+    fn files_preview_makes_what_it_read_into_coloured_rows_and_a_page_for_markdown() {
+        let read = |text: &str, cut: bool| Glance { size: text.len() as u64, text: Some(text.to_string()), lines: text.lines().count(), cut };
+        // Code is coloured as its language says, and has no page.
+        let (size, shown) = shown_of(read("fn a() {}\n", false), Path::new("/p/src/a.rs"));
+        assert_eq!(size, 10);
+        match shown {
+            Shown::Text { rows, count, cut, lang, page } => {
+                assert_eq!((rows.len(), count, cut, lang, page), (1, 1, false, Some(Lang::Rust), None));
+                assert!(rows[0].parts.iter().any(|(range, kind)| &rows[0].text[range.clone()] == "fn" && *kind == highlight::Kind::Keyword));
+            }
+            _ => panic!("code is text"),
+        }
+        // A Markdown file is coloured as Markdown and can be set as a page.
+        match shown_of(read("# Title\n\nwords\n", false), Path::new("/p/README.md")).1 {
+            Shown::Text { rows, lang, page, .. } => {
+                assert_eq!((rows.len(), lang, page.as_deref()), (3, Some(Lang::Markdown), Some("# Title\n\nwords\n")));
+            }
+            _ => panic!("Markdown is text"),
+        }
+        // One that was cut is not a page; a file of no known language is plain; what is not text is not shown as text.
+        assert!(matches!(shown_of(read("# T\n", true), Path::new("/p/README.md")).1, Shown::Text { page: None, .. }));
+        assert!(matches!(shown_of(read("hello\n", false), Path::new("/p/notes.txt")).1, Shown::Text { lang: None, page: None, .. }));
+        assert!(matches!(shown_of(Glance { size: 3, text: None, lines: 0, cut: false }, Path::new("/p/a.bin")).1, Shown::Binary));
     }
 
     #[test]
