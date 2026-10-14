@@ -941,7 +941,7 @@ pub(super) fn todos_drawer(
     let dim = dim(theme);
     let counts = tally(phases);
     let finished = counts.total > 0 && counts.done == counts.total;
-    let percent = if counts.total == 0 { 0 } else { ((counts.done * 100) / counts.total).min(100) as u32 };
+    let percent = (counts.done * 100).checked_div(counts.total).unwrap_or(0).min(100) as u32;
     let ring_color = if counts.blocked > 0 {
         theme.warn
     } else if finished {
