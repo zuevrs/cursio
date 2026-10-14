@@ -7,13 +7,6 @@ impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let size = config.font.size;
-        let theme_choice = self.segments(
-            "theme",
-            &[("Auto", ThemeChoice::Auto), ("Light", ThemeChoice::Light), ("Dark", ThemeChoice::Dark)],
-            self.chosen,
-            Pick::Theme,
-            cx,
-        );
         // The scheme in use is on the button that opens the list of them, with the window showing each as it is moved to.
         let scheme = named(
             widgets::button("theme-picker", schemes::find(self.theme.scheme).map_or("Cursio", |scheme| scheme.name), Kind::Secondary, self.theme)
@@ -34,17 +27,10 @@ impl SettingsView {
             ))
         };
         let glass_detail = if glass_here {
-            "The panes and the bar let the desktop show through, blurred. Text keeps its contrast"
+            "The desktop shows through the panes and bar, blurred"
         } else {
-            "The macOS app lets the desktop show through the panes and the bar. This build cannot show it, and keeps the choice"
+            "The macOS app blurs the desktop behind it; this build keeps the choice"
         };
-        let tabs_layout = self.segments(
-            "tabs-layout",
-            &[("Horizontal", config::TabsLayout::Horizontal), ("Vertical", config::TabsLayout::Vertical)],
-            config.tabs,
-            Pick::Tabs,
-            cx,
-        );
         let agent_icons = self.segments(
             "agent-icons",
             &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
@@ -92,67 +78,77 @@ impl SettingsView {
                 })
                 .collect::<Vec<_>>(),
         );
+        let scheme = div().flex().items_center().gap(px(controls::MD)).child(self.scheme_swatches()).child(scheme);
         vec![
-            self.row("Theme", "Auto follows the system when Cursio opens", "dark light colours appearance", theme_choice),
+            Item::Heading("Look"),
+            self.row_tall(
+                "Theme",
+                "Dark, light, or follow your Mac",
+                "dark light colours appearance auto system mode follows when Cursio opens",
+                self.theme_presets(cx),
+            ),
             self.row(
                 "Color scheme",
-                "The colours of the terminal and the window together. Moving through the list tries each one on, Enter keeps it",
-                "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu",
+                "Panes and window colours; the list previews each as you move",
+                "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu swatches enter keeps it",
                 scheme,
             ),
             self.row_told(
                 "Translucent window",
                 Some((SharedString::from(glass_detail), self.theme.text_dim)),
-                "glass blur transparent translucent frosted vibrancy desktop see through",
+                "glass blur transparent translucent frosted vibrancy desktop see through contrast text",
                 glass,
             ),
-            self.row(
-                "Tabs",
-                "Along the top of the window, or down its left side, where every tab says how its agent is",
-                "vertical horizontal sidebar side top strip list agents",
-                tabs_layout,
-            ),
-            self.row(
-                "Agent icons",
-                "How agents are told apart: a quiet tile with the logo in the text\u{2019}s colour, the logo in the agent\u{2019}s own colour, or a disc filled with it. A colour or picture chosen for a tab is always a disc",
-                "agent icons logo marks plain brand colour color disc tile multicolour quiet calm",
-                agent_icons,
-            ),
+            Item::Heading("Size and text"),
             self.row(
                 "Interface size",
-                "How big the bars, lists and panels are, 85% to 140%; \u{2325}\u{2318}0 goes back to 100%. The text of the panes has its own size, below",
-                "ui scale zoom interface size bigger smaller chrome magnify percent display retina",
+                "Bars, lists and panels, 85% to 140%; \u{2325}\u{2318}0 resets",
+                "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                 ui_scale,
             ),
             self.row(
                 "Density",
-                "Compact makes the rows of the lists lower: the sessions, files, changes, tabs, the palette and these settings",
-                "density compact comfortable tight rows spacing dense roomy lists",
+                "Compact lowers the rows of lists and these settings",
+                "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
                 density,
             ),
-            self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
+            self.row("Text size", "The panes\u{2019} text; \u{2318}0 resets", "font zoom bigger smaller what every pane uses", text_size),
             self.row(
                 "Font",
-                "What the panes are drawn in, at once. The line height, ligatures and more of the font are under Terminal",
-                "font family typeface monospace menlo monaco mono jetbrains fira courier",
+                "What the panes are drawn in; more under Terminal",
+                "font family typeface monospace menlo monaco mono jetbrains fira courier line height ligatures at once",
                 font,
+            ),
+            Item::Heading("Window"),
+            self.row_tall(
+                "Tabs",
+                "Tabs along the top, or a list down the side",
+                "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is",
+                self.tabs_presets(cx),
+            ),
+            self.row(
+                "Agent icons",
+                "How agents are told apart: plain, brand or coloured logos",
+                "agent icons logo marks plain brand colour color disc tile multicolour quiet calm a colour or picture chosen for a tab",
+                agent_icons,
             ),
             self.row(
                 "Menu bar icon",
-                "Cursio's icon at the top of the screen. A click opens its list; with \u{2325} held it shows or hides the window",
-                "tray status bar",
+                "Cursio\u{2019}s icon in the menu bar; \u{2325}-click shows or hides the window",
+                "tray status bar menu list",
                 menu_bar,
             ),
             self.row(
                 "Tab details",
-                "What a tab says of itself under its name and on its card: the branch with how many files changed, the ports its programs listen on, and the last thing its agent said",
-                "tab details facts branch git dirty ports localhost server last message agent said sidebar overview",
+                "Branch, ports and last message on each tab",
+                "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                 details,
             ),
+            Item::Heading("Import"),
             self.row(
                 "Import",
-                "Bring along the font, colours, scrollback and Option key of Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app. Nothing is read until you choose which, and the config is copied first",
-                "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal",
+                "Bring your font and colours from another terminal; nothing is read until you choose",
+                "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
                 named(
                     widgets::button("import-terminal", "Import from another terminal\u{2026}", Kind::Secondary, self.theme)
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Import))),

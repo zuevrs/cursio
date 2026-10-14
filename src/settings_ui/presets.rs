@@ -1,0 +1,325 @@
+//! The pictures on the cards of the Appearance page that choose how Cursio looks: a miniature window for each mode of the theme
+//! (dark, light, and auto, which is half of each) and one for each place the tabs can be (along the top, down the side), and
+//! the dots of the colour scheme that is in use.
+//!
+//! What a miniature window is made of is plain numbers (`Block`: a part, and where it is as a fraction of the window), so that a
+//! test can read it; the divs are drawn from those numbers, in the colours of the theme that the window is shown in. The same
+//! parts and the same colours as the real window have, so that a picture cannot say what the window does not look like.
+
+use super::*;
+use crate::theme::{Appearance, to_hsla};
+use gpui_kit::relative;
+
+/// How big a card's picture is, in design points: a window is a little wider than it is tall.
+const PICTURE: (f32, f32) = (96.0, 60.0);
+
+/// What a part of a miniature window is, which says what it is filled with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Part {
+    /// The window itself.
+    Window,
+    /// What holds the tabs: the strip along the top, or the sidebar.
+    Bar,
+    /// The tab that is in front, and one that is behind.
+    TabFront,
+    TabBack,
+    /// A terminal pane, a line of its text, and its prompt.
+    Pane,
+    Line,
+    Prompt,
+}
+
+/// A part of a miniature window, and where it is: the left and top edge, the width and the height, each as a fraction of the
+/// window's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Block {
+    pub(super) part: Part,
+    pub(super) x: f32,
+    pub(super) y: f32,
+    pub(super) w: f32,
+    pub(super) h: f32,
+}
+
+const fn at(part: Part, x: f32, y: f32, w: f32, h: f32) -> Block {
+    Block { part, x, y, w, h }
+}
+
+/// The window with its tabs where the layout puts them, as small blocks: the first of them is the window itself and the
+/// rest are drawn over it in order.
+pub(super) fn window(layout: config::TabsLayout) -> Vec<Block> {
+    use Part::*;
+    match layout {
+        config::TabsLayout::Horizontal => vec![
+            at(Window, 0.0, 0.0, 1.0, 1.0),
+            at(Bar, 0.0, 0.0, 1.0, 0.22),
+            at(TabFront, 0.05, 0.05, 0.27, 0.12),
+            at(TabBack, 0.35, 0.05, 0.22, 0.12),
+            at(TabBack, 0.60, 0.05, 0.22, 0.12),
+            at(Pane, 0.04, 0.28, 0.92, 0.68),
+            at(Prompt, 0.09, 0.38, 0.12, 0.07),
+            at(Line, 0.24, 0.38, 0.40, 0.07),
+            at(Line, 0.09, 0.52, 0.62, 0.06),
+            at(Line, 0.09, 0.64, 0.46, 0.06),
+            at(Line, 0.09, 0.76, 0.54, 0.06),
+        ],
+        config::TabsLayout::Vertical => vec![
+            at(Window, 0.0, 0.0, 1.0, 1.0),
+            at(Bar, 0.0, 0.0, 0.30, 1.0),
+            at(TabFront, 0.04, 0.10, 0.22, 0.14),
+            at(TabBack, 0.04, 0.29, 0.22, 0.14),
+            at(TabBack, 0.04, 0.48, 0.22, 0.14),
+            at(Pane, 0.34, 0.08, 0.62, 0.84),
+            at(Prompt, 0.40, 0.20, 0.09, 0.07),
+            at(Line, 0.52, 0.20, 0.30, 0.07),
+            at(Line, 0.40, 0.34, 0.46, 0.06),
+            at(Line, 0.40, 0.46, 0.34, 0.06),
+            at(Line, 0.40, 0.58, 0.40, 0.06),
+        ],
+    }
+}
+
+/// What a part is filled with, in the colours of a theme: the ones the real parts have.
+fn fill(part: Part, theme: &Theme) -> Hsla {
+    match part {
+        Part::Window => theme.overlay,
+        Part::Bar => theme.sidebar,
+        Part::TabFront => theme.pill_active,
+        Part::TabBack => theme.chip,
+        Part::Pane => to_hsla(theme.term.bg),
+        Part::Line => to_hsla(theme.term.fg).opacity(0.45),
+        Part::Prompt => theme.accent,
+    }
+}
+
+/// How round a part is, in design points: what is small is rounder than what is big.
+fn radius(part: Part) -> f32 {
+    match part {
+        Part::Window | Part::Bar => 0.0,
+        Part::Pane => 3.0,
+        Part::TabFront | Part::TabBack => 2.5,
+        Part::Line | Part::Prompt => 1.5,
+    }
+}
+
+/// A miniature window, drawn from its blocks in the colours of a theme.
+fn mock(blocks: &[Block], theme: &Theme) -> Div {
+    let (width, height) = PICTURE;
+    div().relative().flex_none().w(px(width)).h(px(height)).overflow_hidden().children(blocks.iter().map(|block| {
+        div()
+            .absolute()
+            .left(relative(block.x))
+            .top(relative(block.y))
+            .w(relative(block.w))
+            .h(relative(block.h))
+            .rounded(px(radius(block.part)))
+            .bg(fill(block.part, theme))
+    }))
+}
+
+/// The same window, the left half of it in one theme and the right half in another: what "follow the system" is.
+fn mock_halves(blocks: &[Block], left: &Theme, right: &Theme) -> Div {
+    let (width, height) = PICTURE;
+    div()
+        .relative()
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
+        .overflow_hidden()
+        .child(div().absolute().top_0().left_0().w(px(width / 2.0)).h(px(height)).overflow_hidden().child(mock(blocks, left)))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .w(px(width / 2.0))
+                .h(px(height))
+                .overflow_hidden()
+                .child(mock(blocks, right).absolute().top_0().left(px(-width / 2.0))),
+        )
+}
+
+/// Cursio's own look of a mode: the picture of "Dark" is the dark window Cursio opens with, whatever scheme is in use.
+fn mode_theme(appearance: Appearance) -> Theme {
+    Theme::from_scheme(schemes::default_for(appearance))
+}
+
+impl SettingsView {
+    /// One card: a picture over the word for it, with the accent round the picture when it is the one that is chosen. A click
+    /// makes the choice. `id` and the word make its name to the scripts, as the choices of a bar of segments have theirs
+    /// (`theme-dark`, `tabs-layout-vertical`).
+    fn preset(&self, id: &'static str, label: &'static str, chosen: bool, picture: Div, pick: Pick, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let name = format!("{id}-{}", probe::slug(label, String::new));
+        named(
+            div()
+                .id(SharedString::from(name.clone()))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(controls::XS + 2.0))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
+                .child(
+                    div()
+                        .p(px(2.0))
+                        .rounded(px(controls::RADIUS_CARD))
+                        .border_2()
+                        .border_color(if chosen { theme.accent } else { theme.card_border })
+                        .when(!chosen, |frame| frame.hover(|style| style.border_color(theme.text_faint)))
+                        .child(div().overflow_hidden().rounded(px(controls::RADIUS_CARD - 4.0)).child(picture)),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .line_height(px(16.0))
+                        .font_weight(if chosen { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
+                        .text_color(if chosen { theme.text } else { theme.text_dim })
+                        .child(label),
+                ),
+            move || name.clone(),
+        )
+        .into_any_element()
+    }
+
+    /// The modes of the theme as three small windows: dark, light, and one that is half of each, which follows the system.
+    pub(super) fn theme_presets(&self, cx: &mut Context<Self>) -> Div {
+        let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
+        let blocks = window(config::TabsLayout::Horizontal);
+        let chosen = self.chosen;
+        div().flex_none().flex().items_start().gap(px(controls::MD)).children([
+            self.preset("theme", "Dark", chosen == ThemeChoice::Dark, mock(&blocks, &dark), Pick::Theme(ThemeChoice::Dark), cx),
+            self.preset("theme", "Light", chosen == ThemeChoice::Light, mock(&blocks, &light), Pick::Theme(ThemeChoice::Light), cx),
+            self.preset("theme", "Auto", chosen == ThemeChoice::Auto, mock_halves(&blocks, &dark, &light), Pick::Theme(ThemeChoice::Auto), cx),
+        ])
+    }
+
+    /// Where the tabs are, as two small windows of the look that is in use: along the top, or down the left side.
+    pub(super) fn tabs_presets(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.config.tabs;
+        let card = |this: &Self, label: &'static str, layout: config::TabsLayout, cx: &mut Context<Self>| {
+            this.preset("tabs-layout", label, chosen == layout, mock(&window(layout), &this.theme), Pick::Tabs(layout), cx)
+        };
+        div().flex_none().flex().items_start().gap(px(controls::MD)).children([
+            card(self, "Horizontal", config::TabsLayout::Horizontal, cx),
+            card(self, "Vertical", config::TabsLayout::Vertical, cx),
+        ])
+    }
+
+    /// The colours of the scheme that is in use, as a row of dots: the pane's, its text, the accent, and three of the colours
+    /// a program draws in. They sit beside the button that opens the list of schemes.
+    pub(super) fn scheme_swatches(&self) -> Div {
+        let theme = self.theme;
+        let colours = [
+            to_hsla(theme.term.bg),
+            to_hsla(theme.term.fg),
+            theme.accent,
+            to_hsla(theme.term.ansi[1]),
+            to_hsla(theme.term.ansi[2]),
+            to_hsla(theme.term.ansi[4]),
+        ];
+        named(
+            div().flex_none().flex().items_center().gap(px(controls::XS)).children(colours.map(|colour| {
+                div().size(px(14.0)).flex_none().rounded_full().bg(colour).border_1().border_color(theme.card_border)
+            })),
+            || "settings-scheme".to_string(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(blocks: &[Block], part: Part) -> usize {
+        blocks.iter().filter(|block| block.part == part).count()
+    }
+
+    fn inside(inner: &Block, outer: &Block) -> bool {
+        let slack = 1e-4;
+        inner.x >= outer.x - slack
+            && inner.y >= outer.y - slack
+            && inner.x + inner.w <= outer.x + outer.w + slack
+            && inner.y + inner.h <= outer.y + outer.h + slack
+    }
+
+    #[test]
+    fn every_part_of_a_miniature_window_is_inside_the_window() {
+        for layout in [config::TabsLayout::Horizontal, config::TabsLayout::Vertical] {
+            let blocks = window(layout);
+            let whole = blocks[0];
+            assert_eq!((whole.part, whole.x, whole.y, whole.w, whole.h), (Part::Window, 0.0, 0.0, 1.0, 1.0));
+            for block in &blocks {
+                assert!(block.w > 0.0 && block.h > 0.0, "{block:?}");
+                assert!(inside(block, &whole), "{layout:?}: {block:?} is outside of the window");
+            }
+        }
+    }
+
+    #[test]
+    fn the_tabs_are_along_the_top_or_down_the_side_as_the_layout_says() {
+        let top = window(config::TabsLayout::Horizontal);
+        let side = window(config::TabsLayout::Vertical);
+        for blocks in [&top, &side] {
+            // One tab is in front and two are behind it, and the one in front is first.
+            assert_eq!((count(blocks, Part::TabFront), count(blocks, Part::TabBack), count(blocks, Part::Bar)), (1, 2, 1));
+            let tabs: Vec<&Block> = blocks.iter().filter(|block| matches!(block.part, Part::TabFront | Part::TabBack)).collect();
+            assert_eq!(tabs[0].part, Part::TabFront);
+        }
+        let bar = |blocks: &[Block]| *blocks.iter().find(|block| block.part == Part::Bar).unwrap();
+        // The strip spans the window and is low; the sidebar is the whole height and narrow.
+        assert_eq!((bar(&top).w, bar(&top).h < 0.3), (1.0, true));
+        assert_eq!((bar(&side).h, bar(&side).w < 0.4), (1.0, true));
+        // Tabs along the top are side by side, and tabs down the side are one under another, none over another.
+        let tabs = |blocks: &[Block]| -> Vec<Block> {
+            blocks.iter().filter(|block| matches!(block.part, Part::TabFront | Part::TabBack)).copied().collect()
+        };
+        for pair in tabs(&top).windows(2) {
+            assert!(pair[0].x + pair[0].w <= pair[1].x && pair[0].y == pair[1].y, "{pair:?}");
+        }
+        for pair in tabs(&side).windows(2) {
+            assert!(pair[0].y + pair[0].h <= pair[1].y && pair[0].x == pair[1].x, "{pair:?}");
+        }
+        // The tabs are inside what holds them.
+        for (blocks, bar) in [(&top, bar(&top)), (&side, bar(&side))] {
+            assert!(tabs(blocks).iter().all(|tab| inside(tab, &bar)));
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_pane_is_inside_the_pane_and_the_pane_is_clear_of_the_tabs() {
+        for layout in [config::TabsLayout::Horizontal, config::TabsLayout::Vertical] {
+            let blocks = window(layout);
+            let pane = *blocks.iter().find(|block| block.part == Part::Pane).unwrap();
+            let bar = *blocks.iter().find(|block| block.part == Part::Bar).unwrap();
+            assert!(blocks.iter().filter(|block| matches!(block.part, Part::Line | Part::Prompt)).all(|line| inside(line, &pane)));
+            // The pane does not run under the bar.
+            assert!(pane.y >= bar.y + bar.h - 1e-4 || pane.x >= bar.x + bar.w - 1e-4, "{layout:?}");
+            // A prompt comes before the first line of text on its row.
+            let prompt = blocks.iter().find(|block| block.part == Part::Prompt).unwrap();
+            let first = blocks.iter().find(|block| block.part == Part::Line).unwrap();
+            assert!(prompt.x + prompt.w <= first.x && prompt.y == first.y);
+        }
+    }
+
+    #[test]
+    fn a_dark_card_is_darker_than_a_light_one_and_both_are_cursios_own_looks() {
+        let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
+        assert_eq!((dark.scheme, light.scheme), (schemes::CURSIO_DARK, schemes::CURSIO_LIGHT));
+        for part in [Part::Window, Part::Bar, Part::Pane] {
+            assert!(fill(part, &dark).l < fill(part, &light).l, "{part:?}");
+        }
+        // What is written on a pane is read on it, in both.
+        for theme in [&dark, &light] {
+            assert!((fill(Part::Line, theme).l - fill(Part::Pane, theme).l).abs() > 0.2);
+        }
+    }
+
+    #[test]
+    fn the_size_of_a_picture_is_a_window_a_little_wider_than_it_is_tall() {
+        let (width, height) = PICTURE;
+        assert!(width > height && width / height < 2.0);
+        // Two halves of it are as wide as it is.
+        assert_eq!(width / 2.0 * 2.0, width);
+    }
+}

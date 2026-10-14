@@ -41,6 +41,7 @@ mod checkpoints_page;
 mod library_page;
 mod schedules;
 mod catalogue_page;
+mod presets;
 mod terminal_page;
 
 /// What the settings ask of the window.
@@ -264,6 +265,9 @@ struct Row {
     /// More words that find it, which it does not say (a row that declares none is found by its label and what it says).
     words: &'static str,
     control: AnyElement,
+    /// Whether the control is taller than a line (a picture to choose by), so that the row is as tall as it and the words are
+    /// centred on it.
+    tall: bool,
 }
 
 /// Settings that are seldom wanted: they sit behind one line of their own so that the page stays short, and the line opens
@@ -369,11 +373,9 @@ fn read_tools() -> Vec<ToolEntry> {
 /// What an agent that is given the tools can do with them, in a sentence.
 fn tools_about(set: config::ToolsSet) -> &'static str {
     match set {
-        config::ToolsSet::Panes => "Run agents in Cursio's panes, and use a browser of Cursio's own, which has nothing of yours in it",
-        config::ToolsSet::Look => "The same, to look at only: nothing is typed, nothing is clicked",
-        config::ToolsSet::Screen => {
-            "The two, and the screen: pictures of windows, the mouse, the keyboard. macOS asks you to allow it the first time"
-        }
+        config::ToolsSet::Panes => "Run agents in panes, and use Cursio\u{2019}s own browser, with none of yours in it",
+        config::ToolsSet::Look => "The same, but only to look: nothing is typed or clicked",
+        config::ToolsSet::Screen => "Both, plus the screen, mouse and keyboard; macOS asks you the first time",
     }
 }
 
@@ -1830,7 +1832,16 @@ impl SettingsView {
         words: &'static str,
         control: impl IntoElement,
     ) -> Item {
-        Item::Row(Row { title, detail, words, control: control.into_any_element() })
+        Item::Row(Row { title, detail, words, control: control.into_any_element(), tall: false })
+    }
+
+    /// A row whose control is taller than a line: cards with a picture on each. Its words are in the middle of it.
+    fn row_tall(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement) -> Item {
+        let told = Some((SharedString::from(detail), self.theme.text_dim));
+        match self.row_told(title, told, words, control) {
+            Item::Row(row) => Item::Row(Row { tall: true, ..row }),
+            other => other,
+        }
     }
 
     /// The wash that says which row a search went to: it fades where motion is wanted, and stays while the row is lit where it
@@ -1864,8 +1875,8 @@ impl SettingsView {
     fn row_line(&self, row: Row, lit: bool) -> Div {
         let theme = self.theme;
         // With words under the title the control stands on the title's line, whatever the words come to;
-        // with none it is the middle of the row.
-        let told = row.detail.is_some();
+        // with none, or when the control is a tall one, it is the middle of the row.
+        let told = row.detail.is_some() && !row.tall;
         div()
             .w_full()
             .flex_none()
@@ -1873,7 +1884,7 @@ impl SettingsView {
             .when(lit, |line| line.child(self.wash(0.0, 0.0)))
             .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
             .px(px(controls::CARD_PAD))
-            .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
+            .py(px(if row.tall { controls::MD } else { crate::scale::row_pad(crate::scale::Row::Setting) }))
             .flex()
             .when(told, |line| line.items_start())
             .when(!told, |line| line.items_center())
@@ -2323,11 +2334,8 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "How they start",
-                "These agents can be worked with in two ways: as a chat, which Cursio draws (ACP is a protocol that \
-                 many agents speak: the agent tells Cursio exactly what it does and what it asks), and in its own \
-                 screen, as in any terminal. On, Enter in the palette starts the chat, and Alt-Enter the screen; \
-                 off, the other way round. Either is one switch away in a pane. Only agents found on this \
-                 computer are listed.",
+                "These agents run as a chat that Cursio draws, or on their own screen, as in any terminal. On: Enter in the \
+                 palette starts the chat and Alt-Enter the screen; off: the other way round. Only agents found here are listed.",
             ))
             .when(none, |column| {
                 column.child(self.list_card(vec![div().child(
@@ -2830,7 +2838,7 @@ impl SettingsView {
                     Some(problem) => (SharedString::from(problem.clone()), self.theme.danger),
                     None => (
                         SharedString::from(
-                            "Wraps Claude Code's status line (yours runs inside it, as it did) to read its 5-hour and weekly limits; off puts yours back",
+                            "Shows the 5-hour and weekly limits; wraps your status line, and off restores it",
                         ),
                         self.theme.text_dim,
                     ),
@@ -2841,18 +2849,10 @@ impl SettingsView {
         ]);
         items.extend(vec![
             Item::Heading("Give agents tools"),
-            Item::Block {
-                label: "What agents can use",
-                words: "mcp tools give agents panes browser screen computer use pictures mouse keyboard",
-                body: self
-                    .lead(
-                        "An agent that has them can run other agents in Cursio's panes and read what they answer, use \
-                         a browser of Cursio's own, and, if you allow it, see the screen and work the mouse and the \
-                         keyboard. It starts them itself, when it needs them: here you give them to it, once.",
-                    )
-                    .pb(px(6.0))
-                    .into_any_element(),
-            },
+            Item::About(
+                "Lets an agent run other agents in Cursio\u{2019}s panes and use its browser; if you allow it, it can also \
+                 see the screen and use the mouse and keyboard.",
+            ),
             self.row_told(
                 "What they can do",
                 Some((SharedString::from(tools_about(config.tools.set)), self.theme.text_dim)),
@@ -2861,7 +2861,7 @@ impl SettingsView {
             ),
             self.row(
                 "In Cursio's chats",
-                "The agent of a chat that begins from now on has them too, as chosen above. A chat that is running keeps what it began with",
+                "New chats get them too, as chosen above; a running chat keeps what it began with",
                 "mcp tools chat chats acp give agents panes browser screen",
                 self.switch_for(
                     "chat-tools",
@@ -2885,10 +2885,8 @@ impl SettingsView {
                 body: self
                     .block_title(
                         "How an agent knows",
-                        "It finds them itself. When an agent starts, it asks Cursio which tools there are and what each \
-                         is for, and Cursio tells it how to use them; one that was already running has to be started \
-                         again. An agent with a browser or a screen of its own keeps it: Cursio's are named cursio, and \
-                         nothing takes the place of the others. To be sure it has them, ask it: \u{201c}What can you do \
+                        "An agent finds the tools when it starts, so one that is already running needs a restart. Its own \
+                         browser or screen stays; Cursio\u{2019}s are named cursio. To check, ask it: \u{201c}What can you do \
                          with the cursio tools?\u{201d}",
                     )
                     .into_any_element(),
@@ -3013,8 +3011,8 @@ impl SettingsView {
             self.row("Notifications", "Tell you when an agent waits for you, or a command ends", "alerts banner", notifications),
             self.row(
                 "Dock badge",
-                "The number of agents that ask for you, on the Dock icon while Cursio is not in front",
-                "badge dock icon count number red asks waiting",
+                "How many agents wait for you, on the Dock icon while Cursio is behind",
+                "badge dock icon count number red asks waiting not in front",
                 dock,
             ),
         ];
@@ -3094,15 +3092,15 @@ impl SettingsView {
             Item::Heading("The rail"),
             self.row(
                 "Rail",
-                "A notch at the edge of the screen with a mark for each agent. Point at it to open it. Smart shows it while Cursio is not in front, Always with Cursio in front too",
-                "edge pill strip notch smart auto always never off",
+                "A mark for each agent at the screen edge; Smart shows it while Cursio is behind",
+                "edge pill strip notch smart auto always never off point at it to open it in front too",
                 show,
             ),
-            self.row("Rail side", "Which edge of the screen it is at. Drag it to move it along the edge or across", "left right edge drag move", side),
+            self.row("Rail side", "Which screen edge it sits on; drag it to move it", "left right edge drag move across", side),
             self.row(
                 "Rail position",
-                "Where along the edge it is. Drag it along the edge, or to the other one; the button puts it back in the middle",
-                "middle center drag move reset",
+                "Where along the edge it sits; the button puts it in the middle",
+                "middle center drag move reset along the edge to the other one",
                 middle,
             ),
             self.row(
@@ -3113,8 +3111,8 @@ impl SettingsView {
             ),
             self.row(
                 "Show agents started outside Cursio",
-                "Claude Code and Codex in iTerm or an editor's terminal, once their hooks are set up: under the others, with the app they run in",
-                "outside elsewhere iterm cursor vscode terminal ssh",
+                "Claude Code and Codex in iTerm or an editor\u{2019}s terminal, once their hooks are set up",
+                "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                 outside,
             ),
             Item::Heading("Setting up"),
