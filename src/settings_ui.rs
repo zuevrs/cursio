@@ -43,6 +43,8 @@ mod schedules;
 mod catalogue_page;
 mod presets;
 mod terminal_page;
+#[cfg(test)]
+mod window_tests;
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -3769,5 +3771,75 @@ mod tests {
         }
         assert_eq!(walked.next(true), Page::ALL[0]);
         assert_eq!(Page::ALL[0].next(false), Page::ALL[Page::ALL.len() - 1]);
+    }
+
+    #[test]
+    fn a_card_has_room_over_it_by_what_is_over_it() {
+        // Nothing over the first thing of a page, a little under a word, a card's worth between two cards.
+        assert_eq!(room_over(Laid::Nothing, Laid::Heading), 0.0);
+        assert_eq!(room_over(Laid::Nothing, Laid::Card), 0.0);
+        assert_eq!(room_over(Laid::Heading, Laid::Card), controls::SM);
+        assert_eq!(room_over(Laid::Card, Laid::Card), controls::CARD_GAP);
+        assert_eq!(controls::CARD_GAP, 14.0);
+        // A word that starts another group has more room over it than a card has, so that it belongs to what is under it.
+        assert!(room_over(Laid::Card, Laid::Heading) > room_over(Laid::Card, Laid::Card));
+    }
+
+    #[test]
+    fn a_group_of_advanced_settings_is_opened_and_shut_by_its_line() {
+        let mut open = HashSet::new();
+        assert!(flip_advanced(&mut open, ADVANCED_TERMINAL));
+        assert!(open.contains(ADVANCED_TERMINAL));
+        // The other group does not follow the first.
+        assert!(flip_advanced(&mut open, ADVANCED_AGENTS));
+        assert!(!flip_advanced(&mut open, ADVANCED_TERMINAL));
+        assert!(!open.contains(ADVANCED_TERMINAL) && open.contains(ADVANCED_AGENTS));
+    }
+
+    #[test]
+    fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
+        let mut config = Config::default();
+        for page in Page::ALL {
+            assert!(advanced_set(page, &config).is_empty(), "{} opens a group with nothing set", page.title());
+        }
+        config.terminal.history_file = "~/.cache/zsh/history".into();
+        assert_eq!(advanced_set(Page::Terminal, &config), [ADVANCED_TERMINAL]);
+        // Only the page that has the group opens it, and a path of spaces is nothing.
+        assert!(advanced_set(Page::Agents, &config).is_empty() && advanced_set(Page::Appearance, &config).is_empty());
+        config.terminal.history_file = "  ".into();
+        assert!(advanced_set(Page::Terminal, &config).is_empty());
+        config.agent_programs = vec!["my-agent".to_string()];
+        assert_eq!(advanced_set(Page::Agents, &config), [ADVANCED_AGENTS]);
+    }
+
+    #[test]
+    fn a_search_looks_into_a_group_that_is_shut_and_says_which_it_is_in() {
+        let row = |title: &'static str, words: &'static str| {
+            Item::Row(Row { title, detail: None, words, control: div().into_any_element(), tall: false })
+        };
+        let items = vec![
+            Item::Heading("A heading is not looked for"),
+            row("On the page", "plain"),
+            Item::About("neither is a line that says what a heading is about"),
+            Item::Advanced(Advanced {
+                id: "group",
+                open: false,
+                header: div().into_any_element(),
+                items: vec![row("In the group", "hidden"), Item::Block { label: "A form", words: "form", body: div().into_any_element() }],
+            }),
+            row("After the group", ""),
+        ];
+        let mut seen = Vec::new();
+        searchable(&items, None, &mut seen);
+        let seen: Vec<_> = seen.into_iter().map(|(title, _, words, group)| (title, words, group)).collect();
+        assert_eq!(
+            seen,
+            [
+                ("On the page", "plain", None),
+                ("In the group", "hidden", Some("group")),
+                ("A form", "form", Some("group")),
+                ("After the group", "", None),
+            ]
+        );
     }
 }

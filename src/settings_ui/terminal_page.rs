@@ -341,21 +341,21 @@ impl SettingsView {
             Item::Heading("Terminal font"),
             self.row(
                 "Family",
-                "The monospace families this Mac has. Every pane changes as one is picked",
-                "font family typeface monospace menlo monaco mono jetbrains fira courier terminal",
+                "Monospace families on this Mac; every pane changes as you pick",
+                "font family typeface monospace menlo monaco mono jetbrains fira courier terminal every pane",
                 picker,
             ),
-            self.row("Size", "What every pane uses, and \u{2318}0 goes back to", "font size zoom bigger smaller terminal text", size_stepper),
+            self.row("Size", "What every pane uses; \u{2318}0 resets", "font size zoom bigger smaller terminal text", size_stepper),
             self.row(
                 "Line height",
-                "The space from one line to the next. 1.00 is what Cursio has always had; box lines still join",
-                "font line height spacing leading gap rows terminal",
+                "Space between lines; 1.00 is the default and box lines still join",
+                "font line height spacing leading gap rows terminal one line to the next",
                 line_stepper,
             ),
             self.row(
                 "Ligatures",
-                "Forms -> => != === >= and the like where the family has them (JetBrains Mono, Fira Code, Cascadia Code ...). Never across a change of colour, nor at the cursor",
-                "font ligatures ligature arrows programming code calt terminal",
+                "Joins -> => != and the like, where the font has them",
+                "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                 ligatures,
             ),
             self.row(
@@ -400,8 +400,8 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Fonts for what the font lacks",
-                "A glyph that the family does not have is drawn from the first of these that has it: the Nerd Font symbols of a prompt, say. \
-                 Names that are not installed are skipped. Emoji and CJK come from the system after these.",
+                "Drawn in place of a glyph the font lacks, such as the Nerd Font symbols of a prompt. Names that are not installed are \
+                 skipped.",
             ))
             .child(
                 div()
@@ -531,8 +531,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Where the commands are read from",
-                "Command History (\u{2318}R) and the grey rest of a command come from the history of your shell. \
-                 Cursio finds the file by itself; if yours is somewhere it cannot tell, say where.",
+                "Command History (\u{2318}R) reads your shell\u{2019}s history. Cursio finds it itself; say where it is if yours is elsewhere.",
             ))
             .child(
                 div()
