@@ -175,18 +175,133 @@ fn first(words: &str) -> (String, bool) {
     (line, lines.any(|more| !more.trim().is_empty()))
 }
 
+// ---- what a card feels like ---------------------------------------------------------------------------------------------------
+
+/// How long the bar of a tool that ended well takes to go: what goes away is looked at while it does.
+const RETRACT: Duration = widgets::Motion::SLOW;
+/// How far from the top and the bottom of its card the bar of a tool is, how wide it is, and how far further in it draws as it goes.
+const BAR_INSET: f32 = 6.0;
+const BAR_WIDTH: f32 = 2.0;
+const BAR_DRAWS_IN: f32 = 5.0;
+/// How much of the accent lies on the card of a tool at work, and how much of the line of a card its hairline is.
+const WASH: f32 = 0.04;
+const HAIRLINE: f32 = 0.6;
+/// A tool that took less than this is quiet once it is done: what its row says besides its words is dim until the row is pointed at.
+const FAST: Duration = Duration::from_secs(1);
+/// How clear that is.
+const QUIET: f32 = 0.55;
+
+/// The bar at the left edge of the card of a tool (Tern's `.sf-tool`): lit while the tool is at work or when it failed, going out when it
+/// ended well, and not there for a tool that nobody saw at work.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Stripe {
+    None,
+    Lit(gpui_kit::Hsla),
+    Going(gpui_kit::Hsla),
+}
+
+/// What lies on the card of a tool and what is dim in its row, from how things stand: a pure reading of the tool's state for the
+/// drawing below (`backdrop`, `status_bar`, `meta`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Physics {
+    pub(super) stripe: Stripe,
+    /// The wash of the accent over a card whose tool is at work.
+    pub(super) wash: bool,
+    /// The hairline frame, while the tool is at work or the card is open.
+    pub(super) frame: bool,
+    /// A tool that was quick and is done: its time and what it found are dim until it is pointed at.
+    pub(super) quiet: bool,
+}
+
+/// How a card feels: `took` is how long the tool has been at work or was, `ended` how long ago it ended when the window saw it end, `open`
+/// whether its body is shown, and `moves` whether motion is wanted (without it, a bar that is going is already gone).
+pub(super) fn physics(state: ToolState, took: Option<Duration>, ended: Option<Duration>, open: bool, moves: bool, theme: Theme) -> Physics {
+    let stripe = match state {
+        ToolState::Running => Stripe::Lit(theme.accent),
+        ToolState::Failed => Stripe::Lit(theme.danger),
+        ToolState::Done if moves && ended.is_some_and(|ended| ended < RETRACT) => Stripe::Going(theme.accent),
+        ToolState::Done | ToolState::Stopped => Stripe::None,
+    };
+    Physics {
+        stripe,
+        wash: state == ToolState::Running,
+        frame: state == ToolState::Running || open,
+        quiet: state == ToolState::Done && took.is_some_and(|took| took < FAST),
+    }
+}
+
+/// The wash and the hairline frame, as the first thing in a card (the rows are drawn over them). They are drawn inside the card and
+/// take no room of it, so that the rows do not move when they come.
+pub(super) fn backdrop(physics: Physics, theme: Theme) -> Option<Div> {
+    (physics.wash || physics.frame).then(|| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .rounded(px(CARD))
+            .when(physics.wash, |this| this.bg(theme.accent.opacity(WASH)))
+            .when(physics.frame, |this| this.border_1().border_color(theme.card_border.opacity(HAIRLINE)))
+    })
+}
+
+/// The 2 px bar at the left edge of a card, inset from its top and bottom, over the rows. A script finds it by `chat-tool-bar-` and the
+/// row. Where it is going out it draws in towards its middle as it fades (`widgets::eased`).
+pub(super) fn status_bar(ix: usize, physics: Physics) -> Option<AnyElement> {
+    let (color, going) = match physics.stripe {
+        Stripe::None => return None,
+        Stripe::Lit(color) => (color, false),
+        Stripe::Going(color) => (color, true),
+    };
+    let bar = div().absolute().left_0().top(px(BAR_INSET)).bottom(px(BAR_INSET)).w(px(BAR_WIDTH)).rounded(px(1.0)).bg(color);
+    let bar = named(bar, move || format!("chat-tool-bar-{ix}"));
+    Some(widgets::eased(going, bar, ("tool-bar-out", ix), RETRACT, |bar: Div, time| {
+        let gone = widgets::Motion::leave(time);
+        bar.opacity(1.0 - gone).top(px(BAR_INSET + BAR_DRAWS_IN * gone)).bottom(px(BAR_INSET + BAR_DRAWS_IN * gone))
+    }))
+}
+
+/// What a row says besides its words (what it found, how long it took). In a quiet row it is dim, and as clear as it is in any other
+/// while the row (its `group`) is pointed at; in the others it is as it is.
+pub(super) fn meta(items: Vec<AnyElement>, quiet: bool, group: &SharedString) -> Vec<AnyElement> {
+    if !quiet || items.is_empty() {
+        return items;
+    }
+    vec![div().flex_none().flex().items_center().gap(px(S2)).opacity(QUIET).group_hover(group.clone(), |style| style.opacity(1.0)).children(items).into_any_element()]
+}
+
+/// The chevron of what opens and shuts: right when shut, down when open. Where motion is wanted and it was just toggled (`turning`, from
+/// `ChatView::turning`), it is the one picture of the chevron that turns through the quarter between the two; else it is the picture of
+/// where it points, which is what the turning one ends as.
+pub(super) fn chevron(open: bool, turning: Option<usize>, key: (&'static str, usize), theme: Theme) -> AnyElement {
+    let arrow = |path: &'static str| glyph(path, 12.0, theme.text_faint);
+    match turning.filter(|_| widgets::moves()) {
+        Some(epoch) => {
+            let (from, to) = if open { (0.0, 0.25) } else { (0.25, 0.0) };
+            widgets::eased(true, arrow(assets::CHEVRON_RIGHT), (key.0, fade_key(key.1, epoch as u64)), widgets::FADE, move |svg, time| {
+                svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(from + (to - from) * widgets::settle(time))))
+            })
+        }
+        None => arrow(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }).into_any_element(),
+    }
+}
+
 /// The header, the card, and the way to all of it: what every row of a tool is, as `tool_row` sets them.
 fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String)>, cx: &App) -> AnyElement {
     let (theme, ix, root) = (look.theme, look.ix, look.root);
     let dim = dim(theme);
     let key = format!("tool-{ix}");
     let open = parts.usual.is_some_and(|usual| look.view.read_with(cx, |this, _| this.is_open(&key, usual)).unwrap_or(usual));
-    let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
+    let (took, turning) = look.view.read_with(cx, |this, _| (this.took.get(&ix).copied(), this.turning(&key))).unwrap_or_default();
     let time = match (look.state, took) {
         (ToolState::Stopped, _) => Some("Stopped".to_string()),
         (_, Some(took)) => Some(took_words(took.how_long())),
         _ => None,
     };
+    let physics = physics(look.state, took.map(|took| took.how_long()), took.and_then(|took| took.ended_ago()), open, widgets::moves(), theme);
+    let group: SharedString = format!("tool-row-{ix}").into();
+    let mut said = parts.chips;
+    said.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
     let more = parts.usual.is_some();
     let toggle = look.view.clone();
     let failed = look.state == ToolState::Failed;
@@ -207,6 +322,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     };
     let header = div()
         .id(("tool", ix))
+        .group(group.clone())
         .w_full()
         .flex()
         .flex_col()
@@ -232,9 +348,8 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
                 .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark(look)))
                 .child(verb_el)
                 .child(div().flex_1().min_w_0().flex().overflow_hidden().child(parts.object))
-                .children(parts.chips)
-                .when_some(time, |this, time| this.child(div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time))))
-                .when(more, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint)))
+                .children(meta(said, physics.quiet, &group))
+                .when(more, |this| this.child(chevron(open, turning, ("tool-chevron", ix), theme)))
                 // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
                 .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
         )
@@ -242,18 +357,20 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         .when_some(parts.line, |this, line| this.child(div().pl(px(16.0 + S2)).min_w_0().child(line)));
     let header = named(header, move || format!("chat-tool-{ix}"));
     // The card hangs out to the left by the room that the header has round its picture, so that what it opens to is in line with it.
-    let mut card = div().flex().flex_col().ml(px(-S2)).child(header);
+    // The wash and the frame come first, so that the rows are over them; the bar comes last, over the rows.
+    let mut card = div().relative().flex().flex_col().ml(px(-S2)).children(backdrop(physics, theme)).child(header);
     let all_open = all.as_ref().is_some_and(|(can, _)| *can) && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open && let Some(body) = body(all_open) {
         let content = div().w_full().px(px(S2)).py(px(S1)).child(body);
+        // What opens comes in clear, and from a little above its place (an offset of the drawing, so nothing under it moves).
         card = card.child(widgets::eased(widgets::moves(), content, ("tool-body-open", ix), widgets::FADE, |el, time| {
-            el.opacity(widgets::settle(time))
+            el.opacity(widgets::settle(time)).relative().top(px(widgets::drift(time)))
         }));
     }
     let (can, words) = all.unwrap_or((false, String::new()));
     let words = if all_open { "Show less".to_string() } else { words };
     card = card.children(all_control(ix, root, open && can, all_open, words, theme, look.view));
-    card.into_any_element()
+    card.children(status_bar(ix, physics)).into_any_element()
 }
 
 /// The lines of a card, as the code view sets them, bounded.
@@ -1353,4 +1470,69 @@ pub(super) fn subagents_roster(
         .child(head)
         .children(roster_body)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    fn dark() -> Theme {
+        Theme::new(Appearance::Dark)
+    }
+
+    #[test]
+    fn the_bar_is_lit_while_a_tool_is_at_work_and_when_it_failed_and_goes_out_when_it_ended_well() {
+        let theme = dark();
+        let at_work = physics(ToolState::Running, Some(MS(40)), None, false, true, theme);
+        assert_eq!(at_work.stripe, Stripe::Lit(theme.accent));
+        let failed = physics(ToolState::Failed, Some(MS(900)), Some(MS(10_000)), false, true, theme);
+        assert_eq!(failed.stripe, Stripe::Lit(theme.danger), "a failure keeps its red bar for good");
+        // It ended well a moment ago: the bar is going. Long ago, or never seen at work: there is none.
+        assert_eq!(physics(ToolState::Done, Some(MS(3_000)), Some(MS(100)), false, true, theme).stripe, Stripe::Going(theme.accent));
+        assert_eq!(physics(ToolState::Done, Some(MS(3_000)), Some(RETRACT), false, true, theme).stripe, Stripe::None);
+        assert_eq!(physics(ToolState::Done, Some(MS(3_000)), Some(MS(60_000)), false, true, theme).stripe, Stripe::None);
+        assert_eq!(physics(ToolState::Done, None, None, false, true, theme).stripe, Stripe::None);
+        // Where motion is not wanted a bar that is going is already gone, and a tool that was stopped has none.
+        assert_eq!(physics(ToolState::Done, Some(MS(3_000)), Some(MS(100)), false, false, theme).stripe, Stripe::None);
+        assert_eq!(physics(ToolState::Stopped, Some(MS(3_000)), Some(MS(100)), false, true, theme).stripe, Stripe::None);
+    }
+
+    #[test]
+    fn a_card_is_washed_while_its_tool_is_at_work_and_framed_while_it_is_at_work_or_open() {
+        let theme = dark();
+        let at_work = physics(ToolState::Running, None, None, false, true, theme);
+        assert!(at_work.wash && at_work.frame);
+        let open = physics(ToolState::Done, Some(MS(3_000)), Some(MS(60_000)), true, true, theme);
+        assert!(!open.wash && open.frame, "an open card has its hairline and no wash");
+        let shut = physics(ToolState::Done, Some(MS(3_000)), Some(MS(60_000)), false, true, theme);
+        assert!(!shut.wash && !shut.frame, "a shut card that is done is plain");
+        let failed = physics(ToolState::Failed, Some(MS(3_000)), Some(MS(60_000)), false, true, theme);
+        assert!(!failed.wash && !failed.frame);
+        assert!(backdrop(shut, theme).is_none() && backdrop(at_work, theme).is_some() && backdrop(open, theme).is_some());
+    }
+
+    #[test]
+    fn a_row_that_was_done_in_under_a_second_is_quiet_and_no_other_is() {
+        let theme = dark();
+        let quiet = |state, took| physics(state, took, Some(MS(60_000)), false, true, theme).quiet;
+        assert!(quiet(ToolState::Done, Some(MS(0))));
+        assert!(quiet(ToolState::Done, Some(MS(999))));
+        assert!(!quiet(ToolState::Done, Some(FAST)), "a second is not quick");
+        assert!(!quiet(ToolState::Done, Some(MS(4_200))));
+        assert!(!quiet(ToolState::Done, None), "a tool nobody saw at work has nothing to be quiet about");
+        assert!(!quiet(ToolState::Running, Some(MS(10))), "a tool at work is not done");
+        assert!(!quiet(ToolState::Failed, Some(MS(10))), "a failure is not quiet");
+        assert!(!quiet(ToolState::Stopped, Some(MS(10))));
+    }
+
+    #[test]
+    fn what_a_quick_row_says_is_wrapped_to_be_dim_and_the_others_are_left_as_they_are() {
+        let group: SharedString = "tool-row-1".into();
+        let item = || div().child("<1 s").into_any_element();
+        assert_eq!(meta(vec![item(), item()], false, &group).len(), 2, "a row that is not quiet keeps its items as they are");
+        assert_eq!(meta(vec![item(), item()], true, &group).len(), 1, "a quiet row has them in one dim wrapper");
+        assert!(meta(Vec::new(), true, &group).is_empty(), "a quiet row with nothing to say adds nothing (not even a gap)");
+    }
 }
