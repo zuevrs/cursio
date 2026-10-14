@@ -1008,5 +1008,55 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(
+        cx,
+        true,
+        vec![Event::Tool {
+            id: "t1".into(),
+            title: "mcp__github__search".into(),
+            kind: "other".into(),
+            status: "completed".into(),
+            locations: Vec::new(),
+            output: None,
+            diff: None,
+            input: None,
+        }],
+    );
+    handle
+        .update(cx, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).cached_branch.as_ref().map(|(cwd, _)| cwd.as_str()), Some("/w"));
+            assert_eq!(view.read(cx).cached_mcp_servers.0, 1);
+            assert_eq!(view.read(cx).cached_mcp_servers.1, vec!["cursio mcp".to_string(), "github".to_string()]);
+
+            // Appending another MCP tool scans only the newly appended slice.
+            terminal.update(cx, |term, cx| {
+                term.hears(
+                    &[Event::Tool {
+                        id: "t2".into(),
+                        title: "mcp__exa__web_search".into(),
+                        kind: "other".into(),
+                        status: "completed".into(),
+                        locations: Vec::new(),
+                        output: None,
+                        diff: None,
+                        input: None,
+                    }],
+                    cx,
+                );
+            });
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).cached_mcp_servers.0, 2);
+            assert_eq!(
+                view.read(cx).cached_mcp_servers.1,
+                vec!["cursio mcp".to_string(), "github".to_string(), "exa".to_string()]
+            );
+        })
+        .unwrap();
+}
+
+
 
 
