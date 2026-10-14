@@ -1407,6 +1407,7 @@ impl Default for OmpRpcBridge {
     }
 }
 
+#[allow(clippy::wrong_self_convention)]
 impl OmpRpcBridge {
     pub fn new() -> OmpRpcBridge {
         OmpRpcBridge {
@@ -1452,10 +1453,15 @@ impl OmpRpcBridge {
     pub fn from_engine(&mut self, line: &str) -> (Vec<String>, Vec<Message>) {
         let mut to_rpc = Vec::new();
         let mut to_engine = Vec::new();
-        let Some(msg) = parse(line) else {
-            if let Some(frame) = parse_command(line) {
+        if let Some(frame) = parse_command(line) {
+            if frame.id.is_some() {
+                to_rpc.push(line.to_string());
+            } else {
                 self.send_cmd(frame.command, &mut to_rpc);
             }
+            return (to_rpc, to_engine);
+        }
+        let Some(msg) = parse(line) else {
             return (to_rpc, to_engine);
         };
         match msg {
