@@ -361,6 +361,8 @@ pub enum Event {
     /// messages), the scope and the folder of the project that `checkpoint` is asked for them by, and how many files the turn
     /// changed. Told once, after the end of the turn, and only where the checkpoints are on.
     Checkpoint { turn: u32, scope: String, root: String, files: usize },
+    /// Roll the conversation transcript back so only the first `keep` items remain (`Revert to here`).
+    Truncated { keep: usize },
 }
 
 /// What a session cost so far, as the agent says.
@@ -499,6 +501,8 @@ pub enum Input {
     /// A line for the conversation to keep, which is no message of anyone's: "Handed off to Codex". The program keeps it with the rest
     /// and tells it again to a window that comes later, as it tells what it said itself.
     Note { text: String },
+    /// Roll the conversation transcript back so only the first `keep` items remain (`Revert to here`).
+    Truncate { keep: usize },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -933,7 +937,15 @@ impl ChatLog {
                     self.items.remove(row);
                 }
             }
+            Event::Truncated { keep } => {
+                self.items.truncate(keep.min(self.items.len()));
+            }
         }
+    }
+
+    /// Rolls the conversation transcript back so only the first `keep` items remain.
+    pub fn truncate_to(&mut self, keep: usize) {
+        self.apply(Event::Truncated { keep });
     }
 
     /// Which of the messages that wait the row at `row` is, the oldest being 0: what `Input::Unqueue` is told it by.
@@ -985,7 +997,15 @@ impl ChatLog {
     }
 
     /// The way back that the row at `at` of what an undo did had is gone: it was taken.
+    /// When `at` encodes a rollback (`at >= Self::TRUNCATE_TAG`), truncates `self.items` to `at - Self::TRUNCATE_TAG`.
+    pub const TRUNCATE_TAG: usize = 1 << 30;
+
     pub fn spent(&mut self, at: usize) {
+        if at >= Self::TRUNCATE_TAG {
+            self.truncate_to(at - Self::TRUNCATE_TAG);
+            self.told += 1;
+            return;
+        }
         if let Some(Item::Undone { around, .. }) = self.items.get_mut(at) {
             *around = None;
             self.told += 1;

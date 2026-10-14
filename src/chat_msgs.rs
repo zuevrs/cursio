@@ -28,7 +28,9 @@ pub enum Action {
     Edit,
     /// Say it to the agent again as it was, as a new turn.
     Again,
-    /// Begin another session from the end of this one, in a tab of its own: only for an agent that says it can.
+    /// Roll the conversation transcript and files back to this turn.
+    Revert,
+    /// Begin another session from this turn, in a tab of its own.
     Fork,
 }
 
@@ -41,6 +43,7 @@ impl Action {
             Action::Pin => "pin",
             Action::Edit => "edit",
             Action::Again => "again",
+            Action::Revert => "revert",
             Action::Fork => "fork",
         }
     }
@@ -54,7 +57,8 @@ impl Action {
             Action::Pin => "Pin",
             Action::Edit => "Edit and send again",
             Action::Again => "Send again",
-            Action::Fork => "Fork",
+            Action::Revert => "Revert to here",
+            Action::Fork => "Fork from here",
         }
     }
 
@@ -67,7 +71,8 @@ impl Action {
             Action::Pin => "Keep it in the Pinned list of this session",
             Action::Edit => "Put the words and files back in the field. Sending is a new turn: the agent's history is not rewritten",
             Action::Again => "The same words and files, as a new turn",
-            Action::Fork => "Opens a new tab with a session made from the whole of this one. The protocol cannot fork from a single message",
+            Action::Revert => "Roll the conversation and working tree back to this turn",
+            Action::Fork => "Branch a new chat pane seeded up to this turn",
         }
     }
 }
@@ -115,9 +120,8 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
             }
             // Said now, a message would only wait behind the turn that goes on: it is not offered then.
             if now.open && !now.busy && (words || !files.is_empty()) {
-                out.extend([Action::Edit, Action::Again]);
-            }
-            if now.open && now.can_fork {
+                out.extend([Action::Edit, Action::Again, Action::Revert, Action::Fork]);
+            } else if now.open && now.can_fork && words {
                 out.push(Action::Fork);
             }
         }
@@ -125,7 +129,9 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
             out.extend([Action::Copy, Action::Quote]);
             if !in_flight {
                 out.push(Action::Pin);
-                if now.open && now.can_fork {
+                if now.open && !now.busy {
+                    out.extend([Action::Revert, Action::Fork]);
+                } else if now.open && now.can_fork {
                     out.push(Action::Fork);
                 }
             }
@@ -670,16 +676,15 @@ mod tests {
     fn what_can_be_done_with_a_message_depends_on_who_said_it_and_on_what_the_agent_is_at() {
         use Action::*;
         // The user's message: all of it, when the agent has nothing to do; no new turn can be begun from it while the agent is busy.
-        assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Pin, Edit, Again]);
+        assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Pin, Edit, Again, Revert, Fork]);
         assert_eq!(actions(&user("hi"), false, BUSY), [Copy, Quote, Pin]);
-        // The agent's: nothing is said again from it.
-        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin]);
-        // Fork shows only for an agent that says it can, and where a session is up.
+        // The agent's: Revert and Fork are offered when idle.
+        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin, Revert, Fork]);
+        // When open and idle, Fork and Revert show on user and assistant messages; when closed, neither shows.
         let forking = Now { can_fork: true, ..IDLE };
-        assert_eq!(actions(&user("hi"), false, forking), [Copy, Quote, Pin, Edit, Again, Fork]);
-        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Pin, Fork]);
+        assert_eq!(actions(&user("hi"), false, forking), [Copy, Quote, Pin, Edit, Again, Revert, Fork]);
+        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Pin, Revert, Fork]);
         assert_eq!(actions(&said("hello"), false, Now { open: false, ..forking }), [Copy, Quote, Pin]);
-        assert!(!actions(&said("hello"), false, IDLE).contains(&Fork));
     }
 
     #[test]
@@ -703,7 +708,7 @@ mod tests {
     fn a_message_of_files_alone_can_be_said_again_and_edited_and_has_no_words_to_copy() {
         use Action::*;
         let alone = files("", &["/a/b.png"]);
-        assert_eq!(actions(&alone, false, IDLE), [Edit, Again]);
+        assert_eq!(actions(&alone, false, IDLE), [Edit, Again, Revert, Fork]);
         assert_eq!(actions(&alone, false, BUSY), Vec::<Action>::new());
         // Nothing at all to say, and nothing to send.
         assert_eq!(actions(&user("  \n"), false, IDLE), Vec::<Action>::new());
@@ -741,7 +746,7 @@ mod tests {
         let said_user = crate::chat::Event::User { text: "go".into(), queued: false, files: vec![] };
         let mut open = log(vec![hello.clone(), said_user.clone()]);
         assert_eq!(Now::of(&open), IDLE);
-        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Pin, Edit, Again]);
+        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Pin, Edit, Again, Revert, Fork]);
         open.apply(crate::chat::Event::Started);
         assert_eq!(Now::of(&open), BUSY);
         // The agent is at work on what the user said: its rows are in flight, and the user's own words are not.

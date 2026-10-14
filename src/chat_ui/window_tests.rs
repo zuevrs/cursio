@@ -493,3 +493,79 @@ fn inline_hunk_accept_reject_and_turn_changes_summary_bar_work_in_window(cx: &mu
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[gpui_kit::test]
+fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("cursio-revert-win-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file_path = dir.join("app.rs");
+    std::fs::write(&file_path, "fn main() {\n    v2();\n}\n").unwrap();
+
+    let said = vec![
+        Event::Hello { who: "Claude Code".into(), cwd: dir.to_string_lossy().into_owned(), ready: true, session: Some("s-rev".into()) },
+        Event::Forkable { can: true },
+        Event::User { text: "First turn".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "First reply.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        Event::User { text: "Second turn with edit".into(), queued: false, files: Vec::new() },
+        Event::ToolBegan { id: "t-edit".into(), title: "Editing app.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded {
+            id: "t-edit".into(),
+            title: "Edited app.rs".into(),
+            ok: true,
+            details: vec![
+                Detail::File("app.rs".into()),
+                Detail::Same("fn main() {".into()),
+                Detail::Removed("    v1();".into()),
+                Detail::Added("    v2();".into()),
+                Detail::Same("}".into()),
+            ],
+            stopped: false,
+        },
+        Event::Said { text: "Second reply.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 2 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        // Both user and assistant messages expose msg-revert-{ix} and msg-fork-{ix}.
+        assert!(all.contains("msg-revert-0:"), "missing msg-revert-0 in:\n{all}");
+        assert!(all.contains("msg-fork-0:"), "missing msg-fork-0 in:\n{all}");
+        assert!(all.contains("msg-revert-1:"), "missing msg-revert-1 in:\n{all}");
+        assert!(all.contains("msg-fork-1:"), "missing msg-fork-1 in:\n{all}");
+        assert!(all.contains("msg-revert-3:"), "missing msg-revert-3 in:\n{all}");
+        assert!(all.contains("msg-fork-3:"), "missing msg-fork-3 in:\n{all}");
+        // Synthesized model/agent switch chip is present.
+        assert!(all.contains("chat-setting-model:"), "missing chat-setting-model in:\n{all}");
+
+        // Make app.rs dirty on disk so `Revert to here` triggers the conflict confirmation pill first.
+        std::fs::write(&file_path, "fn main() {\n    dirty_edit();\n}\n").unwrap();
+        view.update(cx, |view, cx| {
+            view.revert_to_here(3, false, window, cx);
+            assert!(view.revert_confirm.is_some(), "dirty file should trigger confirmation pill");
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all_confirm = crate::probe::all();
+        assert!(all_confirm.contains("revert-confirm-3:"), "missing revert-confirm-3 in:\n{all_confirm}");
+        assert!(all_confirm.contains("revert-cancel-3:"), "missing revert-cancel-3 in:\n{all_confirm}");
+
+        // Restore clean post-turn file content and revert to turn 1 (the first assistant reply, keeping items 0..3).
+        std::fs::write(&file_path, "fn main() {\n    v2();\n}\n").unwrap();
+        view.update(cx, |view, cx| {
+            view.revert_to_here(1, false, window, cx);
+            assert!(view.revert_confirm.is_none());
+        });
+        assert_eq!(std::fs::read_to_string(&file_path).unwrap(), "fn main() {\n    v1();\n}\n");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 3, "transcript rolled back to end of turn 1");
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
