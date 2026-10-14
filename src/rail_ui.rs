@@ -746,17 +746,18 @@ impl CardView {
         if !plain || self.typing(window, cx) {
             return;
         }
-        let over = matches!(card.agent.look, Look::Done | Look::Error);
+        let can_clear = card_can_clear(&card);
         let has_text = !self.field.read(cx).text().trim().is_empty();
+        let can_reveal = card_enter_reveals(&key, has_text);
         let event = if let Some(choice) = card.menu.as_ref().and_then(|menu| rail::choice_of(menu, said)) {
             Some(RailEvent::Answer(key, choice))
         } else {
             match said {
                 "j" | "down" => Some(RailEvent::Step(1)),
                 "k" | "up" => Some(RailEvent::Step(-1)),
-                "e" if over => Some(RailEvent::Clear(key)),
-                // A reply that was written is sent by the key that sends it.
-                "enter" if !has_text => Some(RailEvent::Reveal(key)),
+                "e" if can_clear => Some(RailEvent::Clear(key)),
+                // A reply that was written is sent by the key that sends it; Schedules has no reply field.
+                "enter" if can_reveal => Some(RailEvent::Reveal(key)),
                 "r" if key.1 != crate::runs_inbox::ENTRY => {
                     cx.stop_propagation();
                     self.take_keyboard(true, window, cx);
@@ -2173,6 +2174,18 @@ impl Host {
     }
 }
 
+pub(super) fn card_can_clear(card: &Card) -> bool {
+    if card.agent.key.1 == crate::runs_inbox::ENTRY {
+        card.runs.iter().any(crate::runs_inbox::Row::can_be_read)
+    } else {
+        matches!(card.agent.look, Look::Done | Look::Error)
+    }
+}
+
+fn card_enter_reveals(key: &rail::Key, has_text: bool) -> bool {
+    key.1 == crate::runs_inbox::ENTRY || !has_text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2238,5 +2251,43 @@ mod tests {
         assert_eq!(rail::dot_level(pill.frame, 1), centre);
         // In the middle of a tall screen nothing holds the card back: its middle is on the circle's.
         assert!((card.frame.y + card.frame.h / 2.0 - centre).abs() < 1.0, "{:?} {centre}", card.frame);
+    }
+
+    #[test]
+    fn schedules_card_can_clear_and_enter_reveals_ignoring_reply_field() {
+        let mut schedules = Card {
+            agent: Agent { key: (None, crate::runs_inbox::ENTRY), look: Look::Waiting, ..agent(crate::runs_inbox::ENTRY, Look::Waiting) },
+            menu: None,
+            tail: Vec::new(),
+            pending: None,
+            runs: vec![
+                crate::runs_inbox::Row {
+                    machine: None,
+                    run: 1,
+                    title: "Nightly".into(),
+                    status: crate::runs::Status::NeedsYou,
+                    reason: "Needs approval".into(),
+                    when: "1m ago".into(),
+                    seats: Vec::new(),
+                },
+                crate::runs_inbox::Row {
+                    machine: None,
+                    run: 2,
+                    title: "Lint".into(),
+                    status: crate::runs::Status::Done,
+                    reason: "All clean".into(),
+                    when: "2m ago".into(),
+                    seats: Vec::new(),
+                },
+            ],
+            stack: Default::default(),
+        };
+        assert!(card_can_clear(&schedules), "Schedules card with a finished run alongside NeedsYou can mark all read");
+        schedules.runs.retain(|row| !row.can_be_read());
+        assert!(!card_can_clear(&schedules), "Schedules card with only NeedsYou has nothing to mark read");
+
+        assert!(card_enter_reveals(&schedules.agent.key, true), "Enter on Schedules card reveals even if reply field has text");
+        assert!(!card_enter_reveals(&(None, 1), true), "Enter on an agent card sends reply text when field is non-empty");
+        assert!(card_enter_reveals(&(None, 1), false), "Enter on an agent card reveals when field is empty");
     }
 }

@@ -195,9 +195,10 @@ impl CardView {
                 )
             });
 
-        let hint = match agent.look {
-            Look::Done | Look::Error => "enter open the newest \u{b7} e mark all read \u{b7} esc",
-            _ => "enter open the newest \u{b7} esc",
+        let hint = if super::card_can_clear(card) {
+            "enter open the newest \u{b7} e mark all read \u{b7} esc"
+        } else {
+            "enter open the newest \u{b7} esc"
         };
         let footer = div()
             .h(px(FOOTER as f32))
