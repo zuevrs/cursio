@@ -976,21 +976,47 @@ pub fn check(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>, signed
     Checked { state: state_after(&reply, signed_here), reply: Some(reply), who, ways }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct LearnedKey {
+    id: String,
+    command: Vec<String>,
+    cwd: Option<String>,
+    env: Vec<(String, Option<std::ffi::OsString>)>,
+}
+
+fn learned_key(entry: &Entry) -> LearnedKey {
+    let env = entry
+        .auth
+        .iter()
+        .filter_map(|hint| match hint {
+            AuthHint::EnvVar(name) => Some((name.clone(), std::env::var_os(name))),
+            _ => None,
+        })
+        .collect();
+    LearnedKey { id: entry.id.clone(), command: entry.command.clone(), cwd: entry.cwd.clone(), env }
+}
+
 /// What Check learned of each agent, kept while Cursio runs: the window of the settings is made new each time it is opened, and
-/// the palette lists the agents that are ready first by what was learned.
-static LEARNED: std::sync::Mutex<Vec<(String, Checked)>> = std::sync::Mutex::new(Vec::new());
+/// the palette lists the agents that are ready first by what was learned. Keyed by the launch that was checked so an agent whose
+/// command, arguments, folder or environment variables changed does not keep its old standing.
+static LEARNED: std::sync::Mutex<Vec<(LearnedKey, Checked)>> = std::sync::Mutex::new(Vec::new());
 
 /// Keeps what a check found, in the place of what was found before for that agent.
-pub fn remember(id: &str, checked: &Checked) {
+pub fn remember(entry: &Entry, checked: &Checked) {
+    let key = learned_key(entry);
     if let Ok(mut learned) = LEARNED.lock() {
-        learned.retain(|(known, _)| known != id);
-        learned.push((id.to_string(), checked.clone()));
+        learned.retain(|(known, _)| known.id != key.id);
+        learned.push((key, checked.clone()));
     }
 }
 
-/// What the checks of this run found, by id.
-pub fn remembered() -> Vec<(String, Checked)> {
-    LEARNED.lock().map(|learned| learned.clone()).unwrap_or_default()
+/// What a check of this run found for `entry`, if its launch has not changed since.
+pub fn remembered_for(entry: &Entry) -> Option<Checked> {
+    let key = learned_key(entry);
+    LEARNED
+        .lock()
+        .ok()
+        .and_then(|learned| learned.iter().find(|(known, _)| *known == key).map(|(_, checked)| checked.clone()))
 }
 
 /// How an agent stands: not found where its program is not, else what a check learned of it, else that it is found.
@@ -999,7 +1025,7 @@ pub fn standing(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> 
     if seen == State::NotFound {
         return seen;
     }
-    remembered().into_iter().find(|(id, _)| id == &entry.id).map(|(_, checked)| checked.state).unwrap_or(seen)
+    remembered_for(entry).map(|checked| checked.state).unwrap_or(seen)
 }
 
 /// A sign on this Mac that an agent is signed in: a file it keeps or a variable it reads is there, for the agents that the first
@@ -1609,5 +1635,25 @@ mod tests {
         let gone = Config { default_chat_agent: Some("Gone".into()), ..config.clone() };
         assert_eq!(ids(&gone), ids(&config));
         assert!(is_default(merged.entries.iter().find(|entry| entry.id == "mine").unwrap(), &Config { default_chat_agent: Some(" MINE ".into()), ..config.clone() }));
+    }
+
+    #[test]
+    fn an_edited_agent_does_not_keep_the_checked_state_of_its_old_launch() {
+        let dir = temp("learned-edit");
+        stand_in(&dir, "agent-one", "exit 0");
+        stand_in(&dir, "agent-two", "exit 0");
+        let dirs = vec![dir.clone()];
+        let first = from_config(&own("Custom", "agent-one", &["--acp"], &["CUSTOM_KEY_A"])).unwrap();
+        let checked = Checked { state: State::Ready, reply: None, who: Some("One 1.0".into()), ways: Vec::new() };
+        remember(&first, &checked);
+        assert_eq!(standing(&first, &dirs, &HashSet::new()), State::Ready);
+
+        let changed_command = from_config(&own("Custom", "agent-two", &["--acp"], &["CUSTOM_KEY_A"])).unwrap();
+        assert_eq!(standing(&changed_command, &dirs, &HashSet::new()), State::Found);
+        let changed_args = from_config(&own("Custom", "agent-one", &["--acp", "--v2"], &["CUSTOM_KEY_A"])).unwrap();
+        assert_eq!(standing(&changed_args, &dirs, &HashSet::new()), State::Found);
+        let changed_env = from_config(&own("Custom", "agent-one", &["--acp"], &["CUSTOM_KEY_B"])).unwrap();
+        assert_eq!(standing(&changed_env, &dirs, &HashSet::new()), State::Found);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
