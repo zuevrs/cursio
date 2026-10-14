@@ -247,7 +247,12 @@ impl ImageStore {
             return None;
         }
         let png_bytes = match format {
-            PixelFormat::Png => bytes.clone(),
+            PixelFormat::Png => {
+                if (width as usize).checked_mul(height as usize)?.checked_mul(4)? > MAX_BYTES {
+                    return None;
+                }
+                bytes.clone()
+            }
             PixelFormat::Rgb => {
                 let expected = (width as usize).checked_mul(height as usize)?.checked_mul(3)?;
                 if expected > MAX_BYTES || bytes.len() < expected {
@@ -1348,5 +1353,9 @@ mod tests {
         assert_eq!(byte_store.total_bytes(), twenty_mib);
         assert!(byte_store.get(1).is_none());
         assert!(byte_store.get(2).is_some());
+
+        // Decompression-bomb PNG whose decoded RGBA exceeds MAX_BYTES (e.g. 16384x16384 = 1 GiB) is rejected even when compressed bytes are tiny.
+        assert!(byte_store.insert_image(Some(3), PixelFormat::Png, 16_384, 16_384, vec![0u8; 64]).is_none());
+        assert!(byte_store.get(3).is_none());
     }
 }
