@@ -72,13 +72,14 @@ impl Splitter {
 }
 
 type Waiting = Arc<Mutex<HashMap<u64, mpsc::Sender<Result<Value, String>>>>>;
+type Listeners = Arc<Mutex<Vec<(u64, mpsc::Sender<Event>)>>>;
 
 /// The conversation with a browser: calls that are answered, and the news.
 pub struct Cdp {
     out: Mutex<std::fs::File>,
     next: AtomicU64,
     waiting: Waiting,
-    listeners: Arc<Mutex<Vec<mpsc::Sender<Event>>>>,
+    listeners: Listeners,
     gone: Arc<AtomicBool>,
 }
 
@@ -123,6 +124,7 @@ impl Cdp {
             for (_, waiter) in lock(&waiting).drain() {
                 let _ = waiter.send(Err("the browser ended".to_string()));
             }
+            lock(&listeners).clear();
         });
         cdp
     }
@@ -133,9 +135,25 @@ impl Cdp {
 
     /// News, from now on.
     pub fn listen(&self) -> mpsc::Receiver<Event> {
+        self.listen_id().1
+    }
+
+    /// News, from now on, with an id so the caller can stop listening without waiting for another event.
+    pub fn listen_id(&self) -> (u64, mpsc::Receiver<Event>) {
+        let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         let (tx, rx) = mpsc::channel();
-        lock(&self.listeners).push(tx);
-        rx
+        lock(&self.listeners).push((id, tx));
+        (id, rx)
+    }
+
+    /// Removes a listener added by `listen_id`, closing its channel at once.
+    pub fn unlisten(&self, id: u64) {
+        lock(&self.listeners).retain(|(entry_id, _)| *entry_id != id);
+    }
+
+    #[cfg(test)]
+    pub fn listener_count(&self) -> usize {
+        lock(&self.listeners).len()
     }
 
     pub fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value, String> {
@@ -177,7 +195,7 @@ impl Cdp {
 }
 
 /// What a message from the browser is for.
-fn route(value: Value, waiting: &Waiting, listeners: &Arc<Mutex<Vec<mpsc::Sender<Event>>>>) {
+fn route(value: Value, waiting: &Waiting, listeners: &Listeners) {
     if let Some(id) = value.get("id").and_then(Value::as_u64) {
         let answer = match value.get("error") {
             Some(error) => Err(error
@@ -201,7 +219,7 @@ fn route(value: Value, waiting: &Waiting, listeners: &Arc<Mutex<Vec<mpsc::Sender
         session: value.get("sessionId").and_then(Value::as_str).map(str::to_string),
     };
     // Those who stopped listening are forgotten.
-    lock(listeners).retain(|listener| listener.send(event.clone()).is_ok());
+    lock(listeners).retain(|(_, listener)| listener.send(event.clone()).is_ok());
 }
 
 // ---- the browser ------------------------------------------------------------------------
