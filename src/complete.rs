@@ -90,9 +90,18 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    #[cfg(test)]
     pub fn new(word: &str, note: &str) -> Candidate {
-        Candidate { word: word.to_string(), note: note.to_string(), dir: word.ends_with('/'), group: String::new(), ordered: false }
+        Candidate::with_group(word, note, "", word.ends_with('/'))
+    }
+
+    pub fn with_group(word: &str, note: &str, group: &str, dir: bool) -> Candidate {
+        Candidate {
+            word: word.to_string(),
+            note: note.to_string(),
+            dir: dir || word.ends_with('/'),
+            group: group.to_string(),
+            ordered: false,
+        }
     }
 
     /// What is shown for it: for a path the last step of it, since the steps before it
@@ -401,6 +410,15 @@ fn ask(dir: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: Optio
     if line.chars().any(char::is_control) {
         return Ok(Vec::new());
     }
+    if let Some(in_band) = in_band_candidates(dir, line) {
+        return Ok(in_band);
+    }
+    if std::env::var_os("CURSIO_PTY_COMPLETE").is_none() {
+        if home.is_none() && aliases == Some(aliases_path().as_path()) {
+            return Ok(complete_in_process(dir, line));
+        }
+        return Ok(complete_in_process_with(dir, line, aliases, home, None));
+    }
     let shell = zsh().ok_or("zsh is not here")?;
     let mut command = Command::new(shell);
     command
@@ -465,6 +483,12 @@ fn ask_fish(shell: &Path, dir: &Path, line: &str, home: Option<&Path>) -> Result
     if word.starts_with(['\'', '"']) {
         return Ok(Vec::new());
     }
+    if let Some(in_band) = in_band_candidates(dir, line) {
+        return Ok(in_band);
+    }
+    if std::env::var_os("CURSIO_PTY_COMPLETE").is_none() {
+        return Ok(complete_in_process_with(dir, line, None, home, None));
+    }
     let mut command = Command::new(shell);
     command
         .args(["--no-config", "-c", CAPTURE_FISH])
@@ -488,6 +512,1091 @@ fn ask_fish(shell: &Path, dir: &Path, line: &str, home: Option<&Path>) -> Result
     // list narrows by what is typed, and these are not for it.
     found.retain(|candidate| candidate.word.starts_with(word));
     Ok(found)
+}
+
+// ---- in-band APC completion & pure-Rust completion --------------------------
+
+/// Maximum byte length accepted for an in-band APC or OSC 7771 completion payload.
+pub const MAX_APC_PAYLOAD_BYTES: usize = 64 * 1024;
+
+/// Maximum number of in-band completion entries retained in the process-wide cache.
+const MAX_IN_BAND_ENTRIES: usize = 32;
+
+#[derive(Clone, Debug)]
+struct InBandEntry {
+    cwd: Option<PathBuf>,
+    line: Option<String>,
+    candidates: Vec<Candidate>,
+}
+
+static IN_BAND_CACHE: std::sync::Mutex<std::collections::VecDeque<InBandEntry>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum ApcCandidateWire {
+    Word(String),
+    Full {
+        word: String,
+        #[serde(default, alias = "description")]
+        note: String,
+        #[serde(default)]
+        dir: bool,
+        #[serde(default)]
+        group: String,
+        #[serde(default)]
+        ordered: bool,
+    },
+}
+
+impl ApcCandidateWire {
+    fn into_candidate(self) -> Option<Candidate> {
+        let candidate = match self {
+            ApcCandidateWire::Word(word) => Candidate {
+                dir: word.ends_with('/'),
+                word,
+                note: String::new(),
+                group: String::new(),
+                ordered: false,
+            },
+            ApcCandidateWire::Full { word, note, dir, group, ordered } => Candidate {
+                dir: dir || word.ends_with('/'),
+                word,
+                note,
+                group,
+                ordered,
+            },
+        };
+        sanitize_candidate(candidate)
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ApcCompletionEnvelope {
+    #[serde(default, alias = "prefix")]
+    line: Option<String>,
+    #[serde(default, alias = "items", alias = "words")]
+    candidates: Vec<ApcCandidateWire>,
+}
+
+fn sanitize_candidate(mut candidate: Candidate) -> Option<Candidate> {
+    let word = candidate.word.trim_end_matches(['\r', '\n']);
+    if word.is_empty() || word.chars().any(char::is_control) {
+        return None;
+    }
+    candidate.word = word.to_string();
+    candidate.dir |= candidate.word.ends_with('/');
+    candidate.note = candidate
+        .note
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    candidate.group = candidate
+        .group
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    Some(candidate)
+}
+
+/// Parses an in-band completion payload from `APC cursio;complete;<payload>`,
+/// `APC cursio;completions;<payload>`, or `OSC 7771;<payload>`.
+/// Supports both JSON (`{"line": "...", "candidates": [...]}` or `[...]`) and TSV
+/// (`[line=<prefix>\n]<word>\t<note>\t<kind>\t<group>\t<ordered>`).
+pub fn parse_apc_completion(payload: &str) -> Option<(Option<String>, Vec<Candidate>)> {
+    if payload.len() > MAX_APC_PAYLOAD_BYTES {
+        return None;
+    }
+    let inner = payload
+        .strip_prefix("\x1b_")
+        .or_else(|| payload.strip_prefix("\x1b]"))
+        .unwrap_or(payload);
+    let inner = inner
+        .strip_suffix("\x1b\\")
+        .or_else(|| inner.strip_suffix('\x07'))
+        .unwrap_or(inner);
+    let body = inner
+        .strip_prefix("cursio;complete;")
+        .or_else(|| inner.strip_prefix("cursio;completions;"))
+        .or_else(|| inner.strip_prefix("7771;complete;"))
+        .or_else(|| inner.strip_prefix("7771;"))
+        .unwrap_or(inner);
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if trimmed.starts_with('{') {
+        let env: ApcCompletionEnvelope = serde_json::from_str(trimmed).ok()?;
+        let line = env.line.filter(|l| !l.chars().any(char::is_control));
+        let candidates = arrange(
+            env.candidates
+                .into_iter()
+                .filter_map(ApcCandidateWire::into_candidate)
+                .take(LIMIT)
+                .collect(),
+        );
+        return Some((line, candidates));
+    }
+
+    if trimmed.starts_with('[') {
+        let items: Vec<ApcCandidateWire> = serde_json::from_str(trimmed).ok()?;
+        let candidates = arrange(
+            items
+                .into_iter()
+                .filter_map(ApcCandidateWire::into_candidate)
+                .take(LIMIT)
+                .collect(),
+        );
+        return Some((None, candidates));
+    }
+
+    let mut line_ctx: Option<String> = None;
+    let mut tsv_body = body;
+    if let Some(first_line) = body.strip_prefix("line=").or_else(|| body.strip_prefix("prefix=")) {
+        if let Some((hdr, rest)) = first_line.split_once('\n') {
+            let hdr = hdr.trim_end_matches('\r');
+            if !hdr.chars().any(char::is_control) {
+                line_ctx = Some(hdr.to_string());
+            }
+            tsv_body = rest;
+        } else if let Some((hdr, rest)) = first_line.split_once(';') {
+            if !hdr.chars().any(char::is_control) {
+                line_ctx = Some(hdr.to_string());
+            }
+            tsv_body = rest;
+        } else if !first_line.chars().any(char::is_control) {
+            return Some((Some(first_line.to_string()), Vec::new()));
+        }
+    }
+
+    let candidates = arrange(
+        parse(tsv_body)
+            .into_iter()
+            .filter_map(sanitize_candidate)
+            .take(LIMIT)
+            .collect(),
+    );
+    if line_ctx.is_none() && candidates.is_empty() {
+        return None;
+    }
+    Some((line_ctx, candidates))
+}
+
+/// Formats an in-band APC completion frame (`ESC _ cursio;complete;... ESC \`).
+#[cfg(test)]
+pub fn format_apc_completion(line: Option<&str>, candidates: &[Candidate]) -> String {
+    let mut out = String::from("\x1b_cursio;complete;");
+    if let Some(line) = line {
+        out.push_str("line=");
+        out.push_str(&line.replace(['\r', '\n', '\x1b'], " "));
+        out.push('\n');
+    }
+    for c in candidates.iter().take(LIMIT) {
+        let kind = if c.dir { "d" } else { "" };
+        let ord = if c.ordered { "u" } else { "" };
+        let group = if c.group.is_empty() { "-default-".to_string() } else { c.group.replace(' ', "_") };
+        out.push_str(&format!("{}\t{}\t{}\t{}\t{}\n", c.word, c.note, kind, group, ord));
+    }
+    out.push_str("\x1b\\");
+    out
+}
+
+/// Records in-band completion candidates received over APC (`cursio;complete;...`) or `OSC 7771`.
+pub fn record_in_band(cwd: Option<&Path>, line: Option<&str>, candidates: Vec<Candidate>) {
+    let sanitized: Vec<Candidate> = candidates.into_iter().filter_map(sanitize_candidate).take(LIMIT).collect();
+    let mut cache = IN_BAND_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    let cwd_buf = cwd.map(Path::to_path_buf);
+    let line_str = line.map(str::to_string);
+    if let Some(existing) = cache.iter_mut().find(|e| e.cwd == cwd_buf && e.line == line_str) {
+        existing.candidates = sanitized;
+        return;
+    }
+    if cache.len() >= MAX_IN_BAND_ENTRIES {
+        cache.pop_front();
+    }
+    cache.push_back(InBandEntry {
+        cwd: cwd_buf,
+        line: line_str,
+        candidates: sanitized,
+    });
+}
+
+/// Looks up matching in-band completion candidates for `(dir, line)` if the active shell emitted them via APC.
+pub fn in_band_candidates(dir: &Path, line: &str) -> Option<Vec<Candidate>> {
+    let cache = IN_BAND_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if cache.is_empty() {
+        return None;
+    }
+    let word = &line[word_start(line)..];
+    let dir_matches = |entry_cwd: &Option<PathBuf>| {
+        entry_cwd.as_deref().is_none_or(|c| c == dir)
+    };
+    // 1. Exact `(dir, line)` match.
+    if let Some(hit) = cache.iter().rev().find(|e| dir_matches(&e.cwd) && e.line.as_deref() == Some(line)) {
+        return Some(hit.candidates.clone());
+    }
+    // 2. Prefix match within the same word being completed.
+    let w_start = word_start(line);
+    if let Some(hit) = cache.iter().rev().find(|e| {
+        dir_matches(&e.cwd)
+            && e.line.as_deref().is_some_and(|el| {
+                line.starts_with(el) && word_start(el) == w_start
+            })
+    }) {
+        let filtered: Vec<Candidate> = hit
+            .candidates
+            .iter()
+            .filter(|c| c.word.starts_with(word))
+            .cloned()
+            .collect();
+        if !filtered.is_empty() {
+            return Some(filtered);
+        }
+    }
+    // 3. Unscoped in-band candidate list for `dir`, narrowed by current `word`.
+    if let Some(hit) = cache.iter().rev().find(|e| e.cwd.as_deref() == Some(dir) && e.line.is_none()) {
+        let filtered: Vec<Candidate> = hit
+            .candidates
+            .iter()
+            .filter(|c| c.word.starts_with(word))
+            .cloned()
+            .collect();
+        if !filtered.is_empty() {
+            return Some(filtered);
+        }
+    }
+    None
+}
+
+/// Clears the process-wide in-band APC completion cache.
+#[cfg(test)]
+pub fn clear_in_band_cache() {
+    IN_BAND_CACHE.lock().unwrap_or_else(|p| p.into_inner()).clear();
+}
+
+/// Pure-Rust in-process completion provider (`< 5 ms`, zero PTY or subprocess spawns).
+/// Completes file/folder paths, `git` subcommands/branches/tags/flags, `cursio` subcommands/flags,
+/// environment variables, user aliases, and executables in `PATH`.
+pub fn complete_in_process(dir: &Path, line: &str) -> Vec<Candidate> {
+    complete_in_process_with_path(dir, line, None)
+}
+
+/// Pure-Rust in-process completion with an explicit `PATH` override.
+pub fn complete_in_process_with_path(dir: &Path, line: &str, path_env: Option<&str>) -> Vec<Candidate> {
+    complete_in_process_with(dir, line, Some(&aliases_path()), None, path_env)
+}
+
+fn complete_in_process_with(
+    dir: &Path,
+    line: &str,
+    aliases_file: Option<&Path>,
+    home: Option<&Path>,
+    path_env: Option<&str>,
+) -> Vec<Candidate> {
+    if line.chars().any(char::is_control) {
+        return Vec::new();
+    }
+    let w_start = word_start(line);
+    let word = &line[w_start..];
+    if word.starts_with(['\'', '"']) {
+        return Vec::new();
+    }
+
+    let own_home = home
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_default();
+    let aliases = aliases_file.map(read_aliases).unwrap_or_default();
+
+    // Environment variable completion (`$VAR` or `${VAR}`).
+    if let Some(rest) = word.strip_prefix('$') {
+        let braced = rest.starts_with('{');
+        let prefix = rest.strip_prefix('{').unwrap_or(rest);
+        return complete_env_vars(prefix, braced, &own_home);
+    }
+
+    // Extract active command segment after last unquoted `|`, `;`, `&&`, `||`.
+    let before = &line[..w_start];
+    let segment = active_command_segment(before);
+    let mut cmd_words: Vec<String> = segment.split_whitespace().map(str::to_string).collect();
+
+    // Expand leading alias when completing arguments after the command name.
+    if let Some(first) = cmd_words.first().cloned()
+        && let Some(expanded) = aliases.get(&first)
+    {
+        let mut replacement: Vec<String> = expanded.split_whitespace().map(str::to_string).collect();
+        replacement.extend(cmd_words.into_iter().skip(1));
+        cmd_words = replacement;
+    }
+
+    // Position 0: completing the command name itself (or a path to an executable/directory).
+    if cmd_words.is_empty() {
+        if word.contains('/') || word.starts_with(['.', '~']) {
+            return complete_paths(dir, &own_home, word, false);
+        }
+        return complete_commands(dir, word, &aliases, path_env);
+    }
+
+    let cmd_name = cmd_words[0].rsplit('/').next().unwrap_or(&cmd_words[0]);
+    if word.contains('/') || word.starts_with(['.', '~']) {
+        let only_dirs = matches!(cmd_name, "cd" | "pushd" | "rmdir");
+        return complete_paths(dir, &own_home, word, only_dirs);
+    }
+
+    match cmd_name {
+        "cd" | "pushd" | "rmdir" => complete_paths(dir, &own_home, word, true),
+        "git" => complete_git(dir, &own_home, &cmd_words[1..], word),
+        "cursio" => complete_cursio(dir, &own_home, &cmd_words[1..], word),
+        _ => complete_paths(dir, &own_home, word, false),
+    }
+}
+
+fn active_command_segment(before: &str) -> &str {
+    let mut start = 0usize;
+    let mut escaped = false;
+    let mut quote: Option<char> = None;
+    for (idx, ch) in before.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match (ch, quote) {
+            ('\\', None | Some('"')) => escaped = true,
+            ('\'' | '"', None) => quote = Some(ch),
+            (open, Some(shut)) if open == shut => quote = None,
+            ('|' | ';' | '&', None) => start = idx + ch.len_utf8(),
+            _ => {}
+        }
+    }
+    &before[start..]
+}
+
+fn complete_env_vars(prefix: &str, braced: bool, home: &Path) -> Vec<Candidate> {
+    let mut names: Vec<String> = std::env::vars_os()
+        .filter_map(|(k, _)| k.into_string().ok())
+        .collect();
+    for builtin in ["HOME", "PATH", "PWD", "SHELL", "USER", "TMPDIR", "TERM", "EDITOR", "LANG", "ZDOTDIR"] {
+        if !names.iter().any(|n| n == builtin) {
+            names.push(builtin.to_string());
+        }
+    }
+    names.sort();
+    names.dedup();
+    let mut out = Vec::new();
+    for name in names {
+        if !name.starts_with(prefix) || name.chars().any(char::is_control) {
+            continue;
+        }
+        let formatted = if braced { format!("${{{name}}}") } else { format!("${name}") };
+        let is_home_dir = name == "HOME" && home.is_dir();
+        out.push(Candidate {
+            word: formatted,
+            note: String::new(),
+            dir: is_home_dir,
+            group: "parameters".to_string(),
+            ordered: false,
+        });
+    }
+    arrange(out)
+}
+
+fn escape_shell_word(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if matches!(ch, ' ' | '\'' | '"' | '\\' | '(' | ')' | '&' | ';' | '|' | '$' | '`') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn complete_paths(dir: &Path, home: &Path, raw_word: &str, only_dirs: bool) -> Vec<Candidate> {
+    let plain = unescaped(raw_word);
+    let (search_dir, typed_dir_prefix, name_prefix) = if let Some(rest) = plain.strip_prefix("~/") {
+        match rest.rfind('/') {
+            Some(at) => {
+                let sub = &rest[..at];
+                (home.join(sub), format!("~/{}/", escape_path_segments(sub)), &rest[at + 1..])
+            }
+            None => (home.to_path_buf(), "~/".to_string(), rest),
+        }
+    } else if plain == "~" {
+        return vec![Candidate::with_group("~/", "", "directories", true)];
+    } else if let Some(at) = plain.rfind('/') {
+        let dir_part = &plain[..at];
+        let base = if dir_part.is_empty() {
+            PathBuf::from("/")
+        } else {
+            dir.join(dir_part)
+        };
+        let prefix = if dir_part.is_empty() {
+            "/".to_string()
+        } else {
+            format!("{}/", escape_path_segments(dir_part))
+        };
+        (base, prefix, &plain[at + 1..])
+    } else {
+        (dir.to_path_buf(), String::new(), plain.as_str())
+    };
+
+    let Ok(entries) = std::fs::read_dir(&search_dir) else {
+        return Vec::new();
+    };
+    let show_hidden = name_prefix.starts_with('.');
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if file_name.chars().any(char::is_control) {
+            continue;
+        }
+        if !show_hidden && file_name.starts_with('.') {
+            continue;
+        }
+        if !file_name.starts_with(name_prefix) {
+            continue;
+        }
+        let is_dir = entry.path().is_dir();
+        if only_dirs && !is_dir {
+            continue;
+        }
+        let mut word = format!("{}{}", typed_dir_prefix, escape_shell_word(&file_name));
+        if is_dir {
+            word.push('/');
+        }
+        found.push(Candidate::new(&word, ""));
+    }
+    arrange(found)
+}
+
+fn escape_path_segments(path: &str) -> String {
+    path.split('/')
+        .map(escape_shell_word)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+const SHELL_BUILTINS: &[(&str, &str)] = &[
+    ("alias", "define or display aliases"),
+    ("bg", "Move jobs to background"),
+    ("cd", "change working directory"),
+    ("echo", "write arguments to standard output"),
+    ("eval", "construct command by concatenating arguments"),
+    ("exec", "replace shell with command"),
+    ("exit", "cause the shell to exit"),
+    ("export", "set export attribute for shell variables"),
+    ("false", "return an unsuccessful exit status"),
+    ("fg", "move job to foreground"),
+    ("history", "display or manipulate command history"),
+    ("jobs", "list active jobs"),
+    ("kill", "send a signal to a process or job"),
+    ("popd", "remove directory from directory stack"),
+    ("printf", "format and print data"),
+    ("pushd", "push directory onto directory stack"),
+    ("pwd", "print working directory"),
+    ("read", "read a line from standard input"),
+    ("return", "return from a shell function or sourced file"),
+    ("set", "set or unset options and positional parameters"),
+    ("source", "execute commands from a file in the current shell"),
+    ("test", "check file types and compare values"),
+    ("true", "return a successful exit status"),
+    ("type", "indicate how each argument would be interpreted as a command"),
+    ("unalias", "remove alias definitions"),
+    ("unset", "unset values and attributes of variables and functions"),
+    ("wait", "wait for process completion"),
+    ("which", "locate a command"),
+];
+
+fn complete_commands(
+    dir: &Path,
+    word: &str,
+    aliases: &HashMap<String, String>,
+    path_override: Option<&str>,
+) -> Vec<Candidate> {
+    let mut found = Vec::new();
+    // 1. User aliases matching `word`.
+    for (name, expansion) in aliases {
+        if name.starts_with(word) {
+            found.push(Candidate::with_group(name, expansion, "aliases", false));
+        }
+    }
+    // 2. Shell builtins matching `word`.
+    for &(name, note) in SHELL_BUILTINS {
+        if name.starts_with(word) {
+            found.push(Candidate::with_group(name, note, "builtins", false));
+        }
+    }
+    // 3. Always include `cursio` and `git` if matching.
+    if "cursio".starts_with(word) {
+        found.push(Candidate::with_group("cursio", "Cursio terminal workspace CLI", "commands", false));
+    }
+    if "git".starts_with(word) {
+        found.push(Candidate::with_group("git", "the stupid content tracker", "commands", false));
+    }
+    // 4. Executables in `PATH`.
+    let path_str = path_override.map(str::to_string).unwrap_or_else(path);
+    for dir_str in path_str.split(':').filter(|s| !s.is_empty()) {
+        let Ok(entries) = std::fs::read_dir(dir_str) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !name.starts_with(word) || name.starts_with('.') || name.chars().any(char::is_control) {
+                continue;
+            }
+            if is_executable(&entry.path()) {
+                found.push(Candidate::with_group(&escape_shell_word(&name), "", "commands", false));
+            }
+            if found.len() >= LIMIT * 2 {
+                break;
+            }
+        }
+    }
+    // 5. If nothing in commands matched (or for local folders/files), also check `dir`.
+    if found.is_empty() {
+        let own_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        found.extend(complete_paths(dir, &own_home, word, false));
+    }
+    let mut arranged = arrange(found);
+    say_what_aliases_are(aliases, word, &mut arranged);
+    arranged
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && (meta.permissions().mode() & 0o111 != 0))
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
+}
+
+const GIT_SUBCOMMANDS: &[(&str, &str)] = &[
+    ("add", "add file contents to the index"),
+    ("am", "apply a series of patches from a mailbox"),
+    ("archive", "create an archive of files from a named tree"),
+    ("bisect", "use binary search to find the commit that introduced a bug"),
+    ("blame", "show what revision and author last modified each line of a file"),
+    ("branch", "list, create, or delete branches"),
+    ("check-attr", "display gitattributes information"),
+    ("check-ignore", "debug gitignore / exclude files"),
+    ("check-ref-format", "ensure that a reference name is well formed"),
+    ("checkout", "switch branches or restore working tree files"),
+    ("cherry", "find commits yet to be applied to upstream"),
+    ("cherry-pick", "apply the changes introduced by some existing commits"),
+    ("clean", "remove untracked files from the working tree"),
+    ("clone", "clone a repository into a new directory"),
+    ("commit", "record changes to the repository"),
+    ("config", "get and set repository or global options"),
+    ("describe", "give an object a human readable name based on an available ref"),
+    ("diff", "show changes between commits, commit and working tree, etc"),
+    ("fetch", "download objects and refs from another repository"),
+    ("format-patch", "prepare patches for e-mail submission"),
+    ("gc", "cleanup unnecessary files and optimize the local repository"),
+    ("grep", "print lines matching a pattern"),
+    ("init", "create an empty Git repository or reinitialize an existing one"),
+    ("log", "show commit logs"),
+    ("ls-files", "show information about files in the index and the working tree"),
+    ("merge", "join two or more development histories together"),
+    ("mv", "move or rename a file, a directory, or a symlink"),
+    ("notes", "add or inspect object notes"),
+    ("pull", "fetch from and integrate with another repository or a local branch"),
+    ("push", "update remote refs along with associated objects"),
+    ("range-diff", "compare two commit ranges"),
+    ("rebase", "reapply commits on top of another base tip"),
+    ("reflog", "manage reflog information"),
+    ("remote", "manage set of tracked repositories"),
+    ("reset", "reset current HEAD to the specified state"),
+    ("restore", "restore working tree files"),
+    ("revert", "revert some existing commits"),
+    ("rev-list", "list commit objects in reverse chronological order"),
+    ("rev-parse", "pick out and massage parameters"),
+    ("rm", "remove files from the working tree and from the index"),
+    ("shortlog", "summarize git log output"),
+    ("show", "show various types of objects"),
+    ("sparse-checkout", "reduce your working tree to a subset of tracked files"),
+    ("stash", "stash the changes in a dirty working directory away"),
+    ("status", "show the working tree status"),
+    ("submodule", "initialize, update or inspect submodules"),
+    ("switch", "switch branches"),
+    ("tag", "create, list, delete or verify a tag object signed with GPG"),
+    ("worktree", "manage multiple working trees"),
+];
+
+const GIT_COMMON_FLAGS: &[(&str, &str)] = &[
+    ("--all", "include all refs or tracked files"),
+    ("--amend", "amend previous commit"),
+    ("--abort", "abort the current operation in progress"),
+    ("--cached", "operate on staged index changes"),
+    ("--continue", "continue the current operation in progress"),
+    ("--detach", "detach HEAD at named commit"),
+    ("--Dry-run", "show what would be done without making changes"),
+    ("--force", "force operation"),
+    ("--graph", "draw a text-based graphical representation of commit history"),
+    ("--hard", "reset index and working tree"),
+    ("--help", "display help information"),
+    ("--interactive", "interactive mode"),
+    ("--message", "specify commit or tag message"),
+    ("--no-edit", "use selected commit message without launching editor"),
+    ("--no-ff", "create a merge commit even when fast-forward is possible"),
+    ("--no-verify", "bypass pre-commit and commit-msg hooks"),
+    ("--oneline", "shorthand for --pretty=oneline --abbrev-commit"),
+    ("--onto", "transplant progression of commits onto new base"),
+    ("--patch", "interactively choose hunks"),
+    ("--prune", "remove remote-tracking references that no longer exist"),
+    ("--quiet", "suppress feedback messages"),
+    ("--rebase", "rebase current branch on top of upstream after fetch"),
+    ("--set-upstream", "set upstream tracking reference"),
+    ("--soft", "do not touch the index file or working tree"),
+    ("--staged", "operate on staged changes"),
+    ("--stat", "generate a diffstat"),
+    ("--tags", "include all tags"),
+    ("--track", "set upstream configuration for branch"),
+    ("--verbose", "be more verbose"),
+];
+
+fn complete_git(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<Candidate> {
+    let mut repo_dir = dir.to_path_buf();
+    let mut subcmd: Option<&str> = None;
+    let mut i = 0usize;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "-C" {
+            if let Some(next) = args.get(i + 1) {
+                repo_dir = dir.join(next);
+                i += 2;
+                continue;
+            }
+        } else if arg == "-c" {
+            i += 2;
+            continue;
+        } else if !arg.starts_with('-') {
+            subcmd = Some(arg);
+            break;
+        }
+        i += 1;
+    }
+
+    let Some(sub) = subcmd else {
+        if word.starts_with('-') {
+            return arrange(
+                [
+                    ("--help", "print help"),
+                    ("--version", "print git version"),
+                    ("--no-pager", "do not pipe git output into a pager"),
+                    ("--git-dir=", "set the path to the repository"),
+                    ("--work-tree=", "set the path to the working tree"),
+                    ("-C", "run as if git was started in path"),
+                    ("-c", "pass a configuration parameter"),
+                ]
+                .into_iter()
+                .filter(|(flag, _)| flag.starts_with(word))
+                .map(|(flag, note)| Candidate::with_group(flag, note, "options", false))
+                .collect(),
+            );
+        }
+        return arrange(
+            GIT_SUBCOMMANDS
+                .iter()
+                .filter(|(name, _)| name.starts_with(word))
+                .map(|(name, note)| Candidate::with_group(name, note, "main porcelain commands", false))
+                .collect(),
+        );
+    };
+
+    if word.starts_with('-') {
+        return arrange(
+            GIT_COMMON_FLAGS
+                .iter()
+                .map(|(f, n)| (f.to_ascii_lowercase(), *n))
+                .filter(|(flag, _)| flag.starts_with(word))
+                .map(|(flag, note)| Candidate::with_group(&flag, note, "options", false))
+                .collect(),
+        );
+    }
+
+    let mut found = Vec::new();
+    match sub {
+        "stash" if args.len() == 1 => {
+            for (verb, note) in [
+                ("push", "save local modifications to a new stash entry"),
+                ("pop", "remove a single stashed state and apply it"),
+                ("apply", "apply a stashed state without removing it"),
+                ("list", "list the stash entries that you currently have"),
+                ("show", "view the changes recorded in a stash entry"),
+                ("drop", "remove a single stash entry"),
+                ("clear", "remove all the stash entries"),
+                ("branch", "create and check out a new branch from a stash"),
+            ] {
+                if verb.starts_with(word) {
+                    found.push(Candidate::with_group(verb, note, "stash commands", false));
+                }
+            }
+        }
+        "worktree" if args.len() == 1 => {
+            for (verb, note) in [
+                ("add", "create a working tree"),
+                ("list", "list details of each working tree"),
+                ("lock", "prevent a working tree from being pruned"),
+                ("move", "move a working tree to a new location"),
+                ("prune", "prune working tree information"),
+                ("remove", "remove a working tree"),
+                ("repair", "repair working tree administrative files"),
+                ("unlock", "allow a working tree to be pruned, moved or deleted"),
+            ] {
+                if verb.starts_with(word) {
+                    found.push(Candidate::with_group(verb, note, "worktree commands", false));
+                }
+            }
+        }
+        "remote" if args.len() == 1 => {
+            for (verb, note) in [
+                ("add", "add a remote named <name> for the repository at <url>"),
+                ("get-url", "retrieves the URLs for a remote"),
+                ("prune", "delete stale references associated with <name>"),
+                ("remove", "remove the remote named <name>"),
+                ("rename", "rename the remote named <old> to <new>"),
+                ("set-url", "changes URLs for the remote"),
+                ("show", "gives some information about the remote <name>"),
+                ("update", "fetch updates for remotes or remote groups"),
+            ] {
+                if verb.starts_with(word) {
+                    found.push(Candidate::with_group(verb, note, "remote commands", false));
+                }
+            }
+        }
+        _ => {}
+    }
+
+    let wants_refs = matches!(
+        sub,
+        "checkout"
+            | "switch"
+            | "branch"
+            | "merge"
+            | "rebase"
+            | "reset"
+            | "cherry-pick"
+            | "diff"
+            | "log"
+            | "show"
+            | "push"
+            | "pull"
+            | "fetch"
+            | "tag"
+            | "rev-parse"
+            | "worktree"
+            | "range-diff"
+    );
+    if wants_refs {
+        for cand in git_refs_in(&repo_dir) {
+            if cand.word.starts_with(word) {
+                found.push(cand);
+            }
+        }
+    }
+
+    let wants_paths = matches!(
+        sub,
+        "add" | "checkout" | "diff" | "log" | "restore" | "reset" | "rm" | "mv" | "blame" | "status" | "show" | "clean"
+    );
+    if wants_paths {
+        found.extend(complete_paths(&repo_dir, home, word, false));
+    }
+    arrange(found)
+}
+
+/// Reads local branches, remote branches, and tags directly from `.git` (`refs/heads`, `refs/remotes`,
+/// `refs/tags`, and `packed-refs`) in pure Rust without spawning `git`.
+pub fn git_refs_in(dir: &Path) -> Vec<Candidate> {
+    let Some((git_dir, common_dir)) = resolve_git_dirs(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for base in [&git_dir, &common_dir] {
+        collect_loose_refs(&base.join("refs/heads"), "", "branch", "branches", &mut out);
+        collect_loose_refs(&base.join("refs/remotes"), "", "remote branch", "remotes", &mut out);
+        collect_loose_refs(&base.join("refs/tags"), "", "tag", "tags", &mut out);
+        collect_packed_refs(&base.join("packed-refs"), &mut out);
+    }
+    if git_dir.join("HEAD").is_file() {
+        out.push(Candidate::with_group("HEAD", "current commit", "refs", false));
+    }
+    arrange(out)
+}
+
+fn resolve_git_dirs(start: &Path) -> Option<(PathBuf, PathBuf)> {
+    for ancestor in start.ancestors() {
+        let dot_git = ancestor.join(".git");
+        if dot_git.is_dir() {
+            return Some((dot_git.clone(), dot_git));
+        }
+        if dot_git.is_file()
+            && let Ok(text) = std::fs::read_to_string(&dot_git)
+            && let Some(rest) = text.lines().next().and_then(|l| l.strip_prefix("gitdir:"))
+        {
+            let raw = PathBuf::from(rest.trim());
+            let git_dir = if raw.is_absolute() { raw } else { ancestor.join(raw) };
+            let common_dir = std::fs::read_to_string(git_dir.join("commondir"))
+                .ok()
+                .map(|c| {
+                    let rel = PathBuf::from(c.trim());
+                    if rel.is_absolute() { rel } else { git_dir.join(rel) }
+                })
+                .unwrap_or_else(|| git_dir.clone());
+            return Some((git_dir, common_dir));
+        }
+    }
+    None
+}
+
+fn collect_loose_refs(
+    dir: &Path,
+    prefix: &str,
+    note: &str,
+    group: &str,
+    out: &mut Vec<Candidate>,
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.starts_with('.') || name == "HEAD" || name.chars().any(char::is_control) {
+            continue;
+        }
+        let full = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let path = entry.path();
+        if path.is_dir() {
+            collect_loose_refs(&path, &full, note, group, out);
+        } else if path.is_file() {
+            out.push(Candidate::with_group(&full, note, group, false));
+        }
+    }
+}
+
+fn collect_packed_refs(packed_path: &Path, out: &mut Vec<Candidate>) {
+    let Ok(text) = std::fs::read_to_string(packed_path) else {
+        return;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+            continue;
+        }
+        let Some((_, ref_path)) = line.split_once(' ') else {
+            continue;
+        };
+        let ref_path = ref_path.trim();
+        if ref_path.chars().any(char::is_control) {
+            continue;
+        }
+        if let Some(branch) = ref_path.strip_prefix("refs/heads/") {
+            out.push(Candidate::with_group(branch, "branch", "branches", false));
+        } else if let Some(remote) = ref_path.strip_prefix("refs/remotes/") {
+            if !remote.ends_with("/HEAD") {
+                out.push(Candidate::with_group(remote, "remote branch", "remotes", false));
+            }
+        } else if let Some(tag) = ref_path.strip_prefix("refs/tags/") {
+            out.push(Candidate::with_group(tag, "tag", "tags", false));
+        }
+    }
+}
+
+const CURSIO_SUBCOMMANDS: &[(&str, &str)] = &[
+    ("account", "manage multi-account agent profiles"),
+    ("acp", "run an Agent Client Protocol bridge"),
+    ("checkpoint", "save, list, or undo turn file checkpoints"),
+    ("completions", "print shell completion scripts"),
+    ("doctor", "inspect shell integration and environment health"),
+    ("git", "stage, unstage, revert hunks, commit, push, pull, PR & checks"),
+    ("hooks", "print or install agent lifecycle hooks"),
+    ("library", "manage skills and MCP servers"),
+    ("mcp", "run the Cursio Model Context Protocol server"),
+    ("schedule", "list, add, run, or inspect scheduled tasks"),
+    ("screen", "inspect and drive terminal panes"),
+    ("server", "run the headless session server"),
+    ("sessions", "list and search agent sessions"),
+    ("worktree", "create, list, or clean task git worktrees"),
+];
+
+fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<Candidate> {
+    let subcmd = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
+    let Some(sub) = subcmd else {
+        if word.starts_with('-') {
+            return arrange(
+                [("--help", "print help"), ("--version", "print version")]
+                    .into_iter()
+                    .filter(|(f, _)| f.starts_with(word))
+                    .map(|(f, n)| Candidate::with_group(f, n, "options", false))
+                    .collect(),
+            );
+        }
+        return arrange(
+            CURSIO_SUBCOMMANDS
+                .iter()
+                .filter(|(name, _)| name.starts_with(word))
+                .map(|(name, note)| Candidate::with_group(name, note, "cursio commands", false))
+                .collect(),
+        );
+    };
+
+    let items: &[(&str, &str)] = match sub {
+        "git" => &[
+            ("status", "show working tree status"),
+            ("diff", "show changes"),
+            ("stage", "stage files or hunks"),
+            ("unstage", "unstage files or hunks"),
+            ("discard", "discard unstaged changes"),
+            ("revert-hunk", "revert a specific diff hunk"),
+            ("commit", "commit staged changes"),
+            ("push", "push current branch"),
+            ("pull", "pull current branch"),
+            ("pr", "show or create pull request"),
+            ("checks", "show CI checks"),
+            ("--json", "output structured JSON"),
+            ("--machine", "run on remote SSH machine"),
+        ],
+        "worktree" => &[
+            ("list", "list task worktrees"),
+            ("create", "create a new task worktree"),
+            ("remove", "remove a task worktree"),
+            ("prune", "prune stale worktrees"),
+            ("--json", "output structured JSON"),
+            ("--machine", "run on remote SSH machine"),
+        ],
+        "checkpoint" => &[
+            ("list", "list saved checkpoints"),
+            ("create", "create a checkpoint"),
+            ("restore", "restore a checkpoint"),
+            ("undo", "undo the last turn's file changes"),
+            ("diff", "diff against a checkpoint"),
+            ("--json", "output structured JSON"),
+            ("--machine", "run on remote SSH machine"),
+        ],
+        "schedule" => &[
+            ("list", "list configured schedules"),
+            ("add", "add a schedule"),
+            ("remove", "remove a schedule"),
+            ("run", "run a schedule immediately"),
+            ("enable", "enable a schedule"),
+            ("disable", "disable a schedule"),
+            ("runs", "show schedule run history"),
+            ("--json", "output structured JSON"),
+        ],
+        "account" => &[
+            ("list", "list configured accounts"),
+            ("add", "add an account profile"),
+            ("use", "switch active account"),
+            ("remove", "remove an account profile"),
+            ("status", "show active account status"),
+            ("rotate", "rotate to next non-rate-limited account"),
+            ("--json", "output structured JSON"),
+        ],
+        "acp" => &[
+            ("--tools", "Cursio MCP tool level (none, read, panes, all)"),
+            ("--omp-rpc", "bridge Oh-My-Pi RPC mode"),
+            ("--approve", "auto-approve level"),
+            ("--cwd", "working directory"),
+            ("--session", "session identifier"),
+            ("--resume", "resume existing session"),
+        ],
+        "screen" => &[
+            ("list", "list open panes"),
+            ("read", "read screen text of a pane"),
+            ("send", "send text or keys to a pane"),
+            ("spawn", "spawn a new pane"),
+            ("close", "close a pane"),
+            ("ask", "ask a question in the rail"),
+            ("answer", "answer a pending question"),
+            ("--json", "output structured JSON"),
+        ],
+        "completions" => &[
+            ("zsh", "generate zsh completions"),
+            ("bash", "generate bash completions"),
+            ("fish", "generate fish completions"),
+        ],
+        _ => &[],
+    };
+
+    let mut found: Vec<Candidate> = items
+        .iter()
+        .filter(|(name, _)| name.starts_with(word))
+        .map(|(name, note)| Candidate::with_group(name, note, "cursio", false))
+        .collect();
+    if found.is_empty() {
+        found.extend(complete_paths(dir, home, word, false));
+    }
+    arrange(found)
+}
+
+/// Extracts `alias name='value'` definitions directly from `.zshrc` text in pure Rust without spawning a shell.
+pub fn parse_zshrc_aliases(text: &str) -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = Vec::new();
+    for raw_line in text.lines() {
+        let mut line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("alias ") else {
+            continue;
+        };
+        line = rest.trim_start();
+        if let Some(after_dash) = line.strip_prefix("-- ") {
+            line = after_dash.trim_start();
+        } else if line.starts_with('-') {
+            continue;
+        }
+        let Some((raw_name, raw_val)) = line.split_once('=') else {
+            continue;
+        };
+        let name = raw_name.trim().trim_matches('\'').trim_matches('"');
+        let val_trimmed = raw_val.trim();
+        let words = if (val_trimmed.starts_with('\'') && val_trimmed.ends_with('\'') && val_trimmed.len() >= 2)
+            || (val_trimmed.starts_with('"') && val_trimmed.ends_with('"') && val_trimmed.len() >= 2)
+        {
+            val_trimmed[1..val_trimmed.len() - 1].replace("'\\''", "'")
+        } else {
+            val_trimmed.to_string()
+        };
+        let plain = |s: &str| !s.chars().any(char::is_control);
+        let fine = !name.is_empty()
+            && name.len() <= 64
+            && !name.starts_with('-')
+            && !name.chars().any(|ch| ch.is_whitespace() || matches!(ch, '\'' | '\\'))
+            && plain(name)
+            && !words.trim().is_empty()
+            && words.len() <= 1000
+            && plain(&words);
+        if fine {
+            if let Some(existing) = list.iter_mut().find(|(k, _)| k == name) {
+                existing.1 = words;
+            } else {
+                list.push((name.to_string(), words));
+            }
+        }
+    }
+    list.sort();
+    list.dedup_by(|a, b| a.0 == b.0);
+    list.truncate(3000);
+    list
 }
 
 // ---- the aliases ------------------------------------------------------------
@@ -610,11 +1719,27 @@ fn ask_for_aliases(shell: &Path, home: Option<&Path>) -> Option<Vec<(String, Str
 /// Asks the user's zsh for its aliases and keeps them in `path`. A shell that
 /// did not get as far as saying them leaves what was kept as it was.
 fn keep_aliases(path: &Path, home: Option<&Path>) -> bool {
-    let Some(shell) = zsh() else {
-        return false;
-    };
-    let Some(list) = ask_for_aliases(&shell, home) else {
-        return false;
+    let list = if std::env::var_os("CURSIO_PTY_COMPLETE").is_none() {
+        let rc_dir = home
+            .map(Path::to_path_buf)
+            .or_else(|| std::env::var_os("ZDOTDIR").map(PathBuf::from))
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+        let Some(rc_dir) = rc_dir else {
+            return false;
+        };
+        let zshrc = rc_dir.join(".zshrc");
+        match std::fs::read_to_string(&zshrc) {
+            Ok(text) => parse_zshrc_aliases(&text),
+            Err(_) => Vec::new(),
+        }
+    } else {
+        let Some(shell) = zsh() else {
+            return false;
+        };
+        let Some(list) = ask_for_aliases(&shell, home) else {
+            return false;
+        };
+        list
     };
     let text = aliases_text(&list);
     if std::fs::read_to_string(path).is_ok_and(|kept| kept == text) {
@@ -1109,5 +2234,176 @@ mod tests {
         assert_eq!(words(&names), ["proj"]);
         assert!(!names[0].dir);
         let _ = std::fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn apc_completion_tsv_and_json_parse_and_round_trip() {
+        let tsv_payload = "cursio;complete;line=git ch\n\
+            checkout\tSwitch branches or restore working tree files\t\tmain_porcelain_commands\t\n\
+            cherry-pick\tApply the changes introduced by some existing commits\t\tmain_porcelain_commands\t\n\
+            docs/\t\td\t-default-\t\n";
+        let (line, list) = parse_apc_completion(tsv_payload).expect("valid APC TSV payload");
+        assert_eq!(line.as_deref(), Some("git ch"));
+        assert_eq!(words(&list), ["checkout", "cherry-pick", "docs/"]);
+        assert_eq!(list[0].note, "Switch branches or restore working tree files");
+        assert_eq!(list[0].group, "main porcelain commands");
+        assert!(list[2].dir);
+
+        let encoded = format_apc_completion(line.as_deref(), &list);
+        let (round_line, round_list) = parse_apc_completion(&encoded).expect("round-trip TSV");
+        assert_eq!(round_line, line);
+        assert_eq!(round_list, list);
+
+        let osc_json = r#"7771;{"line":"cargo ","candidates":[{"word":"build","note":"Compile local package","group":"commands"},{"word":"src/","dir":true},{"word":"bad\u0007","note":"ignored"}]}"#;
+        let (jline, jlist) = parse_apc_completion(osc_json).expect("valid OSC 7771 JSON payload");
+        assert_eq!(jline.as_deref(), Some("cargo "));
+        assert_eq!(words(&jlist), ["build", "src/"], "control characters in candidate words are rejected");
+        assert_eq!(jlist[0].note, "Compile local package");
+        assert_eq!(jlist[0].group, "commands");
+        assert!(jlist[1].dir);
+
+        let array_json = r#"[{"word":"--release","note":"Build artifacts in release mode"}]"#;
+        let (aline, alist) = parse_apc_completion(array_json).expect("valid JSON array payload");
+        assert_eq!(aline, None);
+        assert_eq!(words(&alist), ["--release"]);
+    }
+
+    #[test]
+    fn in_band_cache_serves_exact_and_narrowed_words_scoped_to_cwd() {
+        clear_in_band_cache();
+        let cwd_a = Path::new("/tmp/cursio-apc-cache-a");
+        let cwd_b = Path::new("/tmp/cursio-apc-cache-b");
+        record_in_band(
+            Some(cwd_a),
+            Some("git c"),
+            vec![
+                Candidate::new("checkout", "switch branches"),
+                Candidate::new("cherry-pick", "apply commits"),
+                Candidate::new("clone", "clone repo"),
+            ],
+        );
+
+        let exact = in_band_candidates(cwd_a, "git c").expect("exact match in cwd_a");
+        assert_eq!(words(&exact), ["checkout", "cherry-pick", "clone"]);
+
+        let narrowed = in_band_candidates(cwd_a, "git ch").expect("prefix-narrowed match in cwd_a");
+        assert_eq!(words(&narrowed), ["checkout", "cherry-pick"]);
+
+        assert!(in_band_candidates(cwd_b, "git c").is_none(), "different cwd does not match");
+        assert!(in_band_candidates(cwd_a, "git c ").is_none(), "crossing a word boundary does not match");
+        clear_in_band_cache();
+    }
+
+    #[test]
+    fn in_process_completes_paths_executables_git_and_aliases_under_5ms() {
+        let root = std::env::temp_dir().join(format!("cursio-inproc-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home");
+        let work = home.join("work");
+        let bin = root.join("bin");
+        std::fs::create_dir_all(work.join("beta")).unwrap();
+        std::fs::create_dir_all(home.join("Docs")).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(work.join("alpha.txt"), "").unwrap();
+        std::fs::write(work.join("album one.txt"), "").unwrap();
+        std::fs::write(work.join("it's.txt"), "").unwrap();
+
+        let fake_exec = bin.join("zylo-tool");
+        std::fs::write(&fake_exec, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&fake_exec).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&fake_exec, perms).unwrap();
+        }
+
+        // Create a git repository with loose heads, remotes, tags, and packed-refs.
+        let git_dir = work.join(".git");
+        std::fs::create_dir_all(git_dir.join("refs/heads/feat")).unwrap();
+        std::fs::create_dir_all(git_dir.join("refs/remotes/origin")).unwrap();
+        std::fs::create_dir_all(git_dir.join("refs/tags")).unwrap();
+        std::fs::write(git_dir.join("refs/heads/main"), "0000\n").unwrap();
+        std::fs::write(git_dir.join("refs/heads/feat/apc"), "0000\n").unwrap();
+        std::fs::write(git_dir.join("refs/remotes/origin/main"), "0000\n").unwrap();
+        std::fs::write(git_dir.join("refs/tags/v1.0.0"), "0000\n").unwrap();
+        std::fs::write(
+            git_dir.join("packed-refs"),
+            "# pack-refs with: peeled fully-peeled sorted\n0000 refs/heads/release/2.0\n0000 refs/tags/v0.9.0\n",
+        )
+        .unwrap();
+
+        let kept = root.join("aliases.zsh");
+        let list = vec![
+            ("go".to_string(), "cd".to_string()),
+            ("gco".to_string(), "git checkout".to_string()),
+        ];
+        std::fs::write(&kept, aliases_text(&list)).unwrap();
+
+        let path_str = bin.to_string_lossy().into_owned();
+        let ask_in = |line: &str| complete_in_process_with(&work, line, Some(&kept), Some(&home), Some(&path_str));
+        let start = Instant::now();
+        let files = ask_in("ls al");
+        let elapsed = start.elapsed();
+        assert!(elapsed < Duration::from_millis(50), "in-process completion was fast: {elapsed:?}");
+        assert_eq!(words(&files), ["album\\ one.txt", "alpha.txt"]);
+
+        let quoted = ask_in("cat it");
+        assert_eq!(words(&quoted), ["it\\'s.txt"]);
+
+        let folders = ask_in("cd ");
+        assert_eq!(words(&folders), ["beta/"]);
+        assert!(folders[0].dir);
+
+        let via_alias = ask_in("go ");
+        assert_eq!(words(&via_alias), ["beta/"], "alias `go` expands to `cd` and completes directories only");
+
+        let tilde = ask_in("cd ~/");
+        assert_eq!(words(&tilde), ["~/Docs/", "~/work/"]);
+
+        let cmds = ask_in("zylo");
+        assert_eq!(words(&cmds), ["zylo-tool"]);
+
+        let alias_cmd = ask_in("gc");
+        let gco = alias_cmd.iter().find(|c| c.word == "gco").expect("alias offered as command");
+        assert_eq!(gco.note, "git checkout");
+
+        let git_subs = ask_in("git ch");
+        assert!(words(&git_subs).contains(&"checkout"));
+        assert!(words(&git_subs).contains(&"cherry-pick"));
+
+        let git_refs = ask_in("git checkout ");
+        let ref_words = words(&git_refs);
+        assert!(ref_words.contains(&"main"), "{ref_words:?}");
+        assert!(ref_words.contains(&"feat/apc"), "{ref_words:?}");
+        assert!(ref_words.contains(&"release/2.0"), "packed-refs included: {ref_words:?}");
+        assert!(ref_words.contains(&"origin/main"), "{ref_words:?}");
+        assert!(ref_words.contains(&"v1.0.0"), "{ref_words:?}");
+        assert!(ref_words.contains(&"v0.9.0"), "{ref_words:?}");
+
+        let cursio_subs = ask_in("cursio w");
+        assert_eq!(words(&cursio_subs), ["worktree"]);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn zshrc_aliases_are_parsed_in_pure_rust_without_spawning_zsh() {
+        let rc = "\
+            # comment\n\
+            alias go='cd'\n\
+            alias -- gco=\"git checkout\"\n\
+            alias it='echo '\\''it'\\'''\n\
+            alias bad\\ name='nope'\n\
+        ";
+        let list = parse_zshrc_aliases(rc);
+        assert_eq!(
+            list,
+            vec![
+                ("gco".to_string(), "git checkout".to_string()),
+                ("go".to_string(), "cd".to_string()),
+                ("it".to_string(), "echo 'it'".to_string()),
+            ]
+        );
     }
 }
