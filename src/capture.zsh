@@ -15,6 +15,121 @@
 # after it is taken; what it is for (or nothing); `d` for a directory (or
 # nothing); the group it came in (or nothing); `u` if the completion has them
 # in an order of its own that is not to be sorted (or nothing).
+#
+# In-band APC mode (Tern-style, zero PTY spawns): when sourced inside an active
+# interactive shell (`[[ -o interactive && -z ${1-} ]]`) or invoked with
+# `CURSIO_APC_COMPLETE=1`, defines `__cursio_apc_complete` (ZLE widget
+# `cursio-apc-complete`) which collects candidates in-process and emits them
+# in-band over APC (`\e_cursio;complete;line=<LBUFFER>\n<tsv>\e\\`) or OSC 7771
+# without opening `/dev/ptmx` or spawning `zpty`.
+
+if [[ -n ${CURSIO_APC_COMPLETE-} || ( -o interactive && -z ${1-} ) ]]; then
+  typeset -ga __cursio_apc_rows
+
+  __cursio_apc_compadd() {
+    setopt localoptions norcexpandparam extendedglob noshwordsplit
+    local -A given
+    local -a words=("$@")
+    local i=1 word letters letter
+    integer j
+    while (( i <= $#words )); do
+      word=$words[i]
+      [[ $word == -- ]] && break
+      [[ $word == -?* ]] || break
+      letters=${word#-}
+      for (( j = 1; j <= $#letters; j++ )); do
+        letter=$letters[j]
+        case $letter in
+          (O|A|D)
+            builtin compadd "$@"
+            return $?
+            ;;
+          (F|P|S|p|s|i|I|W|d|J|V|X|x|r|R|E|M)
+            if (( j < $#letters )); then
+              given[$letter]=${letters[j+1,-1]}
+            else
+              (( i++ ))
+              given[$letter]=$words[i]
+            fi
+            break
+            ;;
+          (*)
+            given[$letter]=1
+            ;;
+        esac
+      done
+      (( i++ ))
+    done
+
+    typeset -a __hits __dscr
+    if [[ -n ${given[d]} ]]; then
+      local name=${given[d]}
+      if [[ $name == \(* ]]; then
+        eval "__dscr=$name"
+      else
+        __dscr=( "${(@P)name}" )
+      fi
+    fi
+    builtin compadd -A __hits -D __dscr "$@"
+    [[ -n $__hits ]] || return
+
+    local dsuf dscr kind base group ordered
+    group=${given[J]:-${given[V]}}
+    if [[ -z $group || $group == -default- ]] && [[ ${given[d]} == [a-z_]##_d ]]; then
+      group=${given[d]%_d}
+    fi
+    [[ -n ${given[V]} ]] && ordered=u || ordered=
+    integer count=$#__hits
+    (( count > 400 )) && count=400
+    for i in {1..$count}; do
+      [[ ${__hits[$i]} == *[[:cntrl:]]* ]] && continue
+      dsuf= kind=
+      if [[ -n ${given[f]} ]]; then
+        base=${given[W]}
+        [[ $base == '~'* ]] && base=${~base}
+        [[ -n $base ]] && base=${base%/}/
+        if [[ -d ${base}${IPREFIX/#\~/$HOME}${__hits[$i]} || -d ${__hits[$i]} ]]; then
+          dsuf=/ kind=d
+        fi
+      fi
+      if (( $#__dscr >= $i )); then
+        dscr=${__dscr[$i]}
+        dscr=${dscr##${__hits[$i]} #}
+        dscr=${dscr#-- #}
+        dscr=${dscr#- #}
+        dscr=${dscr//[[:cntrl:]]/ }
+      else
+        dscr=
+      fi
+      __cursio_apc_rows+=( "${IPREFIX}${given[P]}${given[p]}${__hits[$i]}${dsuf}${given[s]}${given[S]}"$'\t'"${dscr}"$'\t'"${kind}"$'\t'"${group}"$'\t'"${ordered}" )
+    done
+  }
+
+  __cursio_apc_emit() {
+    local line_hdr=${1//[[:cntrl:]]/ }
+    shift
+    local body="${(F)@}"
+    if [[ -n ${CURSIO_COMPLETE_OSC-} ]]; then
+      builtin printf '\e]7771;line=%s\n%s\a' "$line_hdr" "$body"
+    else
+      builtin printf '\e_cursio;complete;line=%s\n%s\e\\' "$line_hdr" "$body"
+    fi
+  }
+
+  __cursio_apc_complete() {
+    __cursio_apc_rows=()
+    functions[compadd]=$functions[__cursio_apc_compadd]
+    {
+      zle complete-word 2>/dev/null
+    } always {
+      unfunction compadd 2>/dev/null
+    }
+    __cursio_apc_emit "${LBUFFER-}" "${__cursio_apc_rows[@]}"
+  }
+
+  zle -N cursio-apc-complete __cursio_apc_complete 2>/dev/null
+  return 0 2>/dev/null || exit 0
+fi
 
 zmodload zsh/zpty || exit 3
 

@@ -65,6 +65,10 @@ enum Ask {
     Osc,
     /// In one, after an Escape.
     OscEscape,
+    /// In an application program command (`ESC _`).
+    Apc,
+    /// In one, after an Escape.
+    ApcEscape,
 }
 
 /// What the output holds that the emulator underneath does not act on, and where it ends.
@@ -82,6 +86,11 @@ pub enum Tap {
     Cwd(String),
     /// `OSC 7770`: an event on the Tern Surface Protocol (`task_start`, `tool_start`, `ask`, etc.).
     Tsp(crate::tsp::Event),
+    /// `APC cursio;complete;<payload>` or `OSC 7771;<payload>`: in-band shell completions.
+    Completions {
+        line: Option<String>,
+        candidates: Vec<crate::complete::Candidate>,
+    },
 }
 
 /// How far what the shell said of the command at the last marked prompt has been written into that prompt's mark. Writing
@@ -136,13 +145,15 @@ pub struct Taps {
     pub finished: Vec<Finished>,
     /// The `OSC 7770` Tern Surface Protocol events heard since this was last emptied, with the grid row each occurred at.
     pub tsp_events: Vec<(i32, crate::tsp::Event)>,
+    /// In-band shell completion lists (`APC cursio;complete;` or `OSC 7771;`) heard since this was last emptied.
+    pub completions: Vec<(Option<String>, Vec<crate::complete::Candidate>)>,
     /// What time it is, for a test.
     #[cfg(test)]
     pub now: Option<u64>,
 }
 
-/// How much of an operating system command is kept: a TSP event or folder is the longest of what is of use.
-const KEPT: usize = 16384;
+/// How much of an operating system or application command is kept: a completion list, TSP event or folder is the longest of what is of use.
+const KEPT: usize = 65536;
 /// How many finished commands are kept for whoever asks.
 const FINISHED_KEPT: usize = 16;
 
@@ -188,12 +199,33 @@ impl Taps {
                 }
                 (Ask::OscEscape, ESC) => Ask::OscEscape,
                 (Ask::OscEscape, _) => Ask::Ground,
+                (Ask::Apc, BEL) | (Ask::ApcEscape, b'\\') => {
+                    self.apc_ends(at, &mut found);
+                    Ask::Ground
+                }
+                (Ask::Apc, ESC) => Ask::ApcEscape,
+                (Ask::Apc | Ask::ApcEscape, CAN | SUB) => Ask::Ground,
+                (Ask::Apc, _) => {
+                    if self.command.len() < KEPT {
+                        self.command.push(byte);
+                    } else {
+                        self.long = true;
+                    }
+                    Ask::Apc
+                }
+                (Ask::ApcEscape, ESC) => Ask::ApcEscape,
+                (Ask::ApcEscape, _) => Ask::Ground,
                 (_, ESC) => Ask::Escape,
                 (Ask::Escape, b'[') => Ask::Csi,
                 (Ask::Escape, b']') => {
                     self.command.clear();
                     self.long = false;
                     Ask::Osc
+                }
+                (Ask::Escape, b'_') => {
+                    self.command.clear();
+                    self.long = false;
+                    Ask::Apc
                 }
                 (Ask::Csi, b'>') => Ask::Marked,
                 (Ask::Marked, b'0') => Ask::Zero,
@@ -222,6 +254,12 @@ impl Taps {
         if let Some(rest) = command.strip_prefix(b"7770;") {
             if let Some(event) = std::str::from_utf8(rest).ok().and_then(crate::tsp::parse_osc) {
                 found.push((end, Tap::Tsp(event)));
+            }
+            return;
+        }
+        if let Some(rest) = command.strip_prefix(b"7771;") {
+            if let Some((line, candidates)) = std::str::from_utf8(rest).ok().and_then(crate::complete::parse_apc_completion) {
+                found.push((end, Tap::Completions { line, candidates }));
             }
             return;
         }
@@ -261,6 +299,21 @@ impl Taps {
                 found.push((end, Tap::CommandEnd { exit }));
             }
             _ => {}
+        }
+    }
+
+    /// An application program command (`ESC _ ... BEL/ST`) ended at `end`.
+    fn apc_ends(&mut self, end: usize, found: &mut Vec<(usize, Tap)>) {
+        if self.long {
+            return;
+        }
+        let command = &self.command[..];
+        if let Some(rest) = command
+            .strip_prefix(b"cursio;complete;")
+            .or_else(|| command.strip_prefix(b"cursio;completions;"))
+            && let Some((line, candidates)) = std::str::from_utf8(rest).ok().and_then(crate::complete::parse_apc_completion)
+        {
+            found.push((end, Tap::Completions { line, candidates }));
         }
     }
 
@@ -383,6 +436,17 @@ pub fn advance<L: EventListener>(
             Tap::Tsp(event) => {
                 let line = term.grid().cursor.point.line.0;
                 taps.tsp_events.push((line, event));
+            }
+            Tap::Completions { line, candidates } => {
+                crate::complete::record_in_band(
+                    taps.cwd.as_deref().map(std::path::Path::new),
+                    line.as_deref(),
+                    candidates.clone(),
+                );
+                if taps.completions.len() >= FINISHED_KEPT {
+                    taps.completions.remove(0);
+                }
+                taps.completions.push((line, candidates));
             }
         }
     }
@@ -1209,5 +1273,36 @@ mod tests {
         assert_eq!(back(&said), "\x1b]52;c;\x07");
         let (_, said) = run(Osc52::CopyPaste, b"\x1b]52;p;?\x1b\\");
         assert_eq!(back(&said), "\x1b]52;p;\x1b\\");
+    }
+
+    #[test]
+    fn in_band_completions_are_heard_via_apc_and_osc_7771_and_cached() {
+        crate::complete::clear_in_band_cache();
+        let apc = b"\x1b_cursio;complete;line=git ch\ncheckout\tswitch branches\t\tmain_porcelain_commands\t\ncherry-pick\tapply commits\t\tmain_porcelain_commands\t\n\x1b\\";
+        let found = taps(apc);
+        assert_eq!(found.len(), 1);
+        match &found[0] {
+            Tap::Completions { line, candidates } => {
+                assert_eq!(line.as_deref(), Some("git ch"));
+                assert_eq!(candidates.len(), 2);
+                assert_eq!(candidates[0].word, "checkout");
+                assert_eq!(candidates[0].note, "switch branches");
+            }
+            other => panic!("unexpected tap: {other:?}"),
+        }
+
+        let osc = b"\x1b]7771;{\"line\":\"cd \",\"candidates\":[{\"word\":\"src/\",\"dir\":true}]}\x07";
+        let events = Recorder::default();
+        let mut term = Term::new(emulator(100, Osc52::OnlyCopy), &Size, events);
+        let (mut parser, mut taps_state) = (Processor::<StdSyncHandler>::new(), Taps::default());
+        advance(&mut parser, &mut term, &mut taps_state, None, b"\x1b]7;file://localhost/tmp/cursio-osc-comp\x07");
+        advance(&mut parser, &mut term, &mut taps_state, None, osc);
+        assert_eq!(taps_state.completions.len(), 1);
+        let cached = crate::complete::in_band_candidates(std::path::Path::new("/tmp/cursio-osc-comp"), "cd ")
+            .expect("cached from OSC 7771");
+        assert_eq!(cached.len(), 1);
+        assert_eq!(cached[0].word, "src/");
+        assert!(cached[0].dir);
+        crate::complete::clear_in_band_cache();
     }
 }
