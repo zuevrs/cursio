@@ -70,12 +70,12 @@ impl AskChoice {
 
     pub fn to_ask_option(&self) -> AskOption {
         AskOption {
-            label: self.label().to_string(),
-            detail: self.description().map(str::to_string),
+            label: clean_field(self.label(), 512),
+            detail: self.description().map(|d| clean_field(d, 1024)),
             mark: None,
             checked: false,
             other: false,
-            value: Some(self.value().to_string()),
+            value: Some(clean_field(self.value(), 512)),
         }
     }
 }
@@ -138,8 +138,8 @@ where
     let Some(items) = val.as_array() else {
         return Ok(Vec::new());
     };
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
+    let mut out = Vec::with_capacity(items.len().min(128));
+    for item in items.iter().take(128) {
         let Some(obj) = item.as_object() else {
             continue;
         };
@@ -153,8 +153,8 @@ where
         if let Some(tasks_val) = obj.get("tasks").or_else(|| obj.get("items")).or_else(|| obj.get("steps"))
             && let Some(arr) = tasks_val.as_array()
         {
-            let mut tasks = Vec::with_capacity(arr.len());
-            for t in arr {
+            let mut tasks = Vec::with_capacity(arr.len().min(128));
+            for t in arr.iter().take(128) {
                 if let Some(tobj) = t.as_object() {
                     let content = tobj
                         .get("content")
@@ -326,7 +326,8 @@ impl Event {
         let Event::Ask { id, kind, title, body, options, placeholder, other, multi } = self else {
             return None;
         };
-        let ask_id = if id.is_empty() { "ask".to_string() } else { id.clone() };
+        let clean_id = clean_field(id, 256);
+        let ask_id = if clean_id.is_empty() { "ask".to_string() } else { clean_id };
         let (ask_options, actions) = match kind {
             AskKind::Confirm => {
                 let opts = if options.is_empty() {
@@ -349,7 +350,7 @@ impl Event {
                         },
                     ]
                 } else {
-                    options.iter().map(AskChoice::to_ask_option).collect()
+                    options.iter().take(32).map(AskChoice::to_ask_option).collect()
                 };
                 let acts = vec![
                     AskAction { label: "Yes".to_string(), act: "submit".to_string(), keys: Some("y".to_string()) },
@@ -358,7 +359,7 @@ impl Event {
                 (opts, acts)
             }
             AskKind::Select | AskKind::Input => {
-                let opts = options.iter().map(AskChoice::to_ask_option).collect();
+                let opts = options.iter().take(32).map(AskChoice::to_ask_option).collect();
                 (opts, Vec::new())
             }
         };
@@ -366,16 +367,16 @@ impl Event {
         Some(Ask {
             id: Some(ask_id),
             kind: Some(*kind),
-            placeholder: placeholder.clone(),
+            placeholder: placeholder.as_deref().map(|p| clean_field(p, 512)),
             other: *other || *kind == AskKind::Input,
             tabs: Vec::new(),
-            question: title.clone(),
+            question: clean_field(title, 1024),
             multi: *multi,
             options: ask_options,
             cursor,
             review: Vec::new(),
             warning: None,
-            preview: body.clone(),
+            preview: body.as_deref().map(|b| clean_field(b, MAX_NODE_TEXT)),
             actions,
             countdown: None,
         })
@@ -387,6 +388,10 @@ pub const MAX_SESSION_NODES: usize = 512;
 
 /// Most UTF-8 bytes kept in a single node's text/output/summary field.
 pub const MAX_NODE_TEXT: usize = 64 * 1024;
+
+fn clean_field(text: &str, max_bytes: usize) -> String {
+    truncate_utf8(text.chars().filter(|c| !c.is_control()).collect(), max_bytes)
+}
 
 fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
     if text.len() <= max_bytes {
@@ -1696,5 +1701,35 @@ mod blocks_tests {
         session.apply_at(Event::TaskStart { id: "task-1".into(), title: "Build".into() }, 0);
         assert_eq!(session.next_stop_bytes(), Command::Cancel.encode());
         assert_eq!(session.next_stop_bytes(), b"\x03".to_vec());
+    }
+
+    #[test]
+    fn to_ask_scrubs_control_chars_and_caps_options_and_plan_phases() {
+        let opts: Vec<AskChoice> = (0..40)
+            .map(|i| AskChoice::Detailed {
+                label: format!("opt-{i}\x1b[2J"),
+                value: Some(format!("val-{i}\r\n")),
+                description: Some("desc\x07".into()),
+            })
+            .collect();
+        let ev = Event::Ask {
+            id: "id\x1b\n1".into(),
+            kind: AskKind::Select,
+            title: "Run\x07\ncmd?".into(),
+            body: Some("body\x00text".into()),
+            options: opts,
+            placeholder: Some("type\rhere".into()),
+            other: false,
+            multi: false,
+        };
+        let ask = ev.to_ask().unwrap();
+        assert_eq!(ask.id.as_deref(), Some("id1"));
+        assert_eq!(ask.question, "Runcmd?");
+        assert_eq!(ask.preview.as_deref(), Some("bodytext"));
+        assert_eq!(ask.placeholder.as_deref(), Some("typehere"));
+        assert_eq!(ask.options.len(), 32);
+        assert_eq!(ask.options[0].label, "opt-0[2J");
+        assert_eq!(ask.options[0].value.as_deref(), Some("val-0"));
+        assert_eq!(ask.options[0].detail.as_deref(), Some("desc"));
     }
 }
