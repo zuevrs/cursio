@@ -18,6 +18,7 @@ const GONE: &str = "<removed>";
 fn is_key_shape(word: &str) -> bool {
     let alnum = |text: &str| text.chars().all(|ch| ch.is_ascii_alphanumeric());
     let urlsafe = |text: &str| text.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+    let urlsafe_dot = |text: &str| text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'));
     let after = |prefix: &str, least: usize, fits: &dyn Fn(&str) -> bool| {
         word.strip_prefix(prefix).is_some_and(|rest| rest.len() >= least && fits(rest))
     };
@@ -30,6 +31,9 @@ fn is_key_shape(word: &str) -> bool {
             && (word.starts_with("AKIA") || word.starts_with("ASIA"))
             && word.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit()))
         || after("AIza", 35, &urlsafe)
+        || after("ya29.", 16, &urlsafe_dot)
+        || after("crsr_", 16, &urlsafe)
+        || ["oat_", "oar_", "oauth_"].iter().any(|prefix| after(prefix, 16, &urlsafe))
         || after("npm_", 30, &alnum)
         || after("hf_", 30, &alnum)
         || after("xai-", 20, &urlsafe)
@@ -77,17 +81,27 @@ enum Name {
 fn name_kind(name: &str) -> Name {
     let lower = name.to_ascii_lowercase().replace(['-', '.'], "_");
     let parts: Vec<&str> = lower.split('_').filter(|part| !part.is_empty()).collect();
-    const SECRET: [&str; 15] = [
+    const SECRET: [&str; 22] = [
         "token", "secret", "password", "passwd", "pwd", "passphrase", "credential", "credentials", "apikey", "auth",
-        "authorization", "bearer", "cookie", "cookies", "pat",
+        "authorization", "bearer", "cookie", "cookies", "pat", "oauth", "jwt", "sessionkey", "authkey", "clientsecret",
+        "refreshtoken", "accesstoken",
     ];
     // The key of a chat pane (see `chat::Token`) is a secret by the name that it has in a pane's environment, though "chat" is no
     // word of a secret: a line that shows the environment of a pane's program is not to show it.
-    if lower == "cursio_chat" || parts.iter().any(|part| SECRET.contains(part)) {
+    if lower == "cursio_chat"
+        || (name.starts_with("CURSOR_") && name.len() > "CURSOR_".len())
+        || parts.iter().any(|part| SECRET.contains(part))
+    {
+        return Name::Secret;
+    }
+    if parts.first() == Some(&"cursor")
+        && parts.len() >= 2
+        && !matches!(parts.as_slice(), ["cursor", "style" | "shape" | "blink" | "color" | "colour"])
+    {
         return Name::Secret;
     }
     match parts.as_slice() {
-        [.., kind, "key"] if ["api", "access", "private", "license", "encryption", "signing", "master"].contains(kind) => Name::Secret,
+        [.., kind, "key"] if ["api", "access", "private", "license", "encryption", "signing", "master", "session", "client"].contains(kind) => Name::Secret,
         [.., "key"] => Name::Key,
         _ => Name::Plain,
     }
@@ -375,6 +389,100 @@ fn say(program: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
+/// Redacted account profile counts and provider quota health (`ok`, `warning`, `exhausted`) across supported agents.
+/// Never includes profile names, paths, emails, environment variables, tokens, or keys.
+pub fn accounts_summary_in(base: &Path, now: i64) -> String {
+    let mut total_profiles = 0usize;
+    let mut total_ok = 0usize;
+    let mut total_warning = 0usize;
+    let mut total_exhausted = 0usize;
+    let mut providers = Vec::with_capacity(crate::accounts::PRODUCTS.len());
+
+    for &product in &crate::accounts::PRODUCTS {
+        let slug = crate::accounts::product_slug(product);
+        let profiles = crate::accounts::list_in(base, Some(product), now);
+        let count = profiles.len();
+        let mut ok = 0usize;
+        let mut warning = 0usize;
+        let mut exhausted = 0usize;
+        let mut active = false;
+        for info in &profiles {
+            if info.active {
+                active = true;
+            }
+            match info.status.effective(now) {
+                crate::accounts::QuotaStatus::Ok => ok += 1,
+                crate::accounts::QuotaStatus::Warning => warning += 1,
+                crate::accounts::QuotaStatus::Exhausted { .. } => exhausted += 1,
+            }
+        }
+        total_profiles += count;
+        total_ok += ok;
+        total_warning += warning;
+        total_exhausted += exhausted;
+        providers.push(format!(
+            "{slug}:{count}(ok={ok},warning={warning},exhausted={exhausted},active={})",
+            if active { "yes" } else { "no" }
+        ));
+    }
+
+    format!(
+        "accounts total={total_profiles} ok={total_ok} warning={total_warning} exhausted={total_exhausted} providers=[{}]\n",
+        providers.join(" ")
+    )
+}
+
+/// Active memory usage and configured safety limits for OMP RPC, TSP cards, terminal image store, and frame/render budgets.
+pub fn runtime_budgets(
+    images: Option<&crate::term_images::ImageStore>,
+    cards: Option<&crate::tsp_cards::Session>,
+    omp: Option<&crate::acp::omp_rpc::OmpRpcBridge>,
+) -> String {
+    let (img_len, img_bytes, img_placements) = images
+        .map_or((0, 0, 0), |s| (s.len(), s.total_bytes(), s.placement_count()));
+    let (tsp_nodes, tsp_bytes) = cards.map_or((0, 0), |c| (c.node_count(), c.memory_bytes()));
+    let (omp_cmds, omp_elicit) = omp.map_or((0, 0), |b| (b.pending_command_count(), b.pending_elicit_count()));
+    let moves = {
+        #[cfg(feature = "gui")]
+        {
+            if crate::widgets::moves() { "on" } else { "off" }
+        }
+        #[cfg(not(feature = "gui"))]
+        {
+            "headless"
+        }
+    };
+    format!(
+        "term_images images={img_len}/{} bytes={img_bytes}/{} placements={img_placements}/{} max_dim={}\n\
+         tsp cards_nodes={tsp_nodes}/{} cards_bytes={tsp_bytes} max_node_text={} string_limit={}\n\
+         omp_rpc pending_commands={omp_cmds}/{} pending_elicit={omp_elicit}/{} max_line_bytes={}\n\
+         render_budget moves={moves} target_fps=60 frame_budget_us=16667 idle_wake_hz=0\n",
+        crate::term_images::MAX_IMAGES,
+        crate::term_images::MAX_BYTES,
+        crate::term_images::MAX_PLACEMENTS,
+        crate::term_images::MAX_IMAGE_DIM,
+        crate::tsp_cards::MAX_SESSION_NODES,
+        crate::tsp_cards::MAX_NODE_TEXT,
+        crate::tsp::STRING_LIMIT,
+        crate::acp::omp_rpc::MAX_PENDING_RPC,
+        crate::acp::omp_rpc::MAX_PENDING_RPC,
+        crate::acp::omp_rpc::MAX_RPC_LINE_BYTES,
+    )
+}
+
+/// Combined redacted Round 8 subsystem diagnostics for `about.txt` and problem report bundles.
+pub fn subsystems_in(
+    accounts_base: &Path,
+    unix: u64,
+    images: Option<&crate::term_images::ImageStore>,
+    cards: Option<&crate::tsp_cards::Session>,
+    omp: Option<&crate::acp::omp_rpc::OmpRpcBridge>,
+) -> String {
+    let mut out = accounts_summary_in(accounts_base, unix as i64);
+    out.push_str(&runtime_budgets(images, cards, omp));
+    out
+}
+
 fn about(unix: u64) -> String {
     let system = {
         let version = say("/usr/bin/sw_vers", &["-productVersion"]);
@@ -382,11 +490,12 @@ fn about(unix: u64) -> String {
         if version.is_empty() { kernel } else { format!("macOS {version} ({kernel})") }
     };
     format!(
-        "cursio {}\nbuild {}\nsystem {system}\nwindow {}\nmade {} (UTC)\n",
+        "cursio {}\nbuild {}\nsystem {system}\nwindow {}\nmade {} (UTC)\n{}",
         env!("CARGO_PKG_VERSION"),
         crate::BUILD,
         if cfg!(feature = "gui") { "yes" } else { "no (the session server only)" },
-        stamp(unix)
+        stamp(unix),
+        subsystems_in(&crate::accounts::accounts_dir(), unix, None, None, None),
     )
 }
 
@@ -797,5 +906,108 @@ mod tests {
         }
         assert!(explain(&report).contains("cursio-report-test.zip") && explain(&report).contains("Nothing was sent"));
         let _ = std::fs::remove_dir_all(out);
+    }
+
+    #[test]
+    fn cursor_env_vars_oauth_tokens_and_chat_tokens_are_scrubbed_everywhere() {
+        let env_block = "\
+CURSIO_CHAT=00112233445566778899aabbccddeeff
+ANTHROPIC_API_KEY=sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_bbbbbbbbbbbbbbbbbbbb
+OPENAI_API_KEY=sk-proj-1234567890abcdefghijklmnopqrstuvwx
+CURSOR_API_KEY=crsr_0123456789abcdefghij
+CURSOR_AUTH_TOKEN=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjdXJzb3IifQ.sig12345
+CURSOR_ACCESS_TOKEN=ya29.a0AfH6SMB_secret_google_oauth_token_12345
+CURSOR_REFRESH_TOKEN=oat_refresh_secret_value_0123456789
+CURSOR_KEY=my_custom_cursor_secret
+CURSOR_SESSION=sess_998877665544332211
+oauth_token = \"gho_0123456789abcdefghijklmnopqrstuvwxyz\"
+access_token = \"ya29.a0AfH6SMB_another_oauth_token_67890\"
+refresh_token = \"oar_0123456789abcdefghijklmnop\"
+cursor_style = \"block\"
+";
+        let scrubbed = redact(env_block);
+        for leaked in [
+            "00112233445566778899aabbccddeeff",
+            ANTHROPIC,
+            OPENAI,
+            "crsr_0123456789abcdefghij",
+            "eyJhbGciOiJIUzI1NiJ9",
+            "ya29.a0AfH6SMB_secret_google_oauth_token_12345",
+            "oat_refresh_secret_value_0123456789",
+            "my_custom_cursor_secret",
+            "sess_998877665544332211",
+            "gho_0123456789abcdefghijklmnopqrstuvwxyz",
+            "ya29.a0AfH6SMB_another_oauth_token_67890",
+            "oar_0123456789abcdefghijklmnop",
+        ] {
+            assert!(!scrubbed.contains(leaked), "leaked secret {leaked:?} in:\n{scrubbed}");
+        }
+        assert!(scrubbed.contains("CURSIO_CHAT=<removed>"));
+        assert!(scrubbed.contains("ANTHROPIC_API_KEY=<removed>"));
+        assert!(scrubbed.contains("OPENAI_API_KEY=<removed>"));
+        assert!(scrubbed.contains("CURSOR_API_KEY=<removed>"));
+        assert!(scrubbed.contains("CURSOR_KEY=<removed>"));
+        assert!(scrubbed.contains("CURSOR_SESSION=<removed>"));
+        assert!(scrubbed.contains("oauth_token = \"<removed>\""));
+        assert!(scrubbed.contains("access_token = \"<removed>\""));
+        assert!(scrubbed.contains("refresh_token = \"<removed>\""));
+        assert!(scrubbed.contains("cursor_style = \"block\""));
+    }
+
+    #[test]
+    fn round8_subsystem_diagnostics_report_counts_and_budgets_without_leaking_secrets() {
+        use crate::accounts::{self, QuotaStatus};
+        use crate::sessions::Product;
+
+        let base = temp("accounts-diag");
+        let now = 1_791_856_000i64;
+        accounts::add_in(&base, Product::Claude, "work-secret-name", now).unwrap();
+        accounts::add_in(&base, Product::Claude, "backup-profile", now).unwrap();
+        accounts::set_status_in(&base, Product::Claude, "backup-profile", QuotaStatus::Warning, now).unwrap();
+        accounts::add_in(&base, Product::Cursor, "cursor-pro", now).unwrap();
+        accounts::set_status_in(
+            &base,
+            Product::Cursor,
+            "cursor-pro",
+            QuotaStatus::Exhausted { reset_at: Some(now + 3600) },
+            now,
+        )
+        .unwrap();
+        // Even if a profile directory holds a credential file or error log with tokens, diagnostics never read or emit it.
+        let cursor_dir = accounts::profile_dir_in(&base, Product::Cursor, "cursor-pro");
+        std::fs::write(cursor_dir.join("credentials.json"), format!("{{\"access_token\":\"{ANTHROPIC}\"}}")).unwrap();
+
+        let mut images = crate::term_images::ImageStore::new();
+        let _ = images.handle_kitty(b"a=T,f=24,s=1,v=1,i=1;/wAA", 0, 0, 0);
+
+        let mut cards = crate::tsp_cards::Session::new();
+        cards.apply(crate::tsp_cards::parse_osc(r#"7770;{"type":"subtask_start","id":"s1","agent":"explorer","title":"check budget"}"#).unwrap());
+
+        let mut omp = crate::acp::omp_rpc::OmpRpcBridge::new();
+        let _ = omp.from_engine(r#"{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}"#);
+        let _ = omp.from_rpc(r#"{"type":"extension_ui_request","id":"u1","method":"confirm","title":"T"}"#);
+
+        let diag = subsystems_in(&base, now as u64, Some(&images), Some(&cards), Some(&omp));
+        assert!(diag.contains("accounts total=3 ok=1 warning=1 exhausted=1"), "{diag}");
+        assert!(diag.contains("claude:2(ok=1,warning=1,exhausted=0,active=yes)"), "{diag}");
+        assert!(diag.contains("cursor:1(ok=0,warning=0,exhausted=1,active=yes)"), "{diag}");
+        assert!(diag.contains("term_images images=1/32 bytes=3/33554432 placements=1/256 max_dim=16384"), "{diag}");
+        assert!(diag.contains("tsp cards_nodes=1/512"), "{diag}");
+        assert!(diag.contains("omp_rpc pending_commands=1/512 pending_elicit=1/512 max_line_bytes=2097152"), "{diag}");
+        assert!(diag.contains("render_budget moves="), "{diag}");
+        assert!(diag.contains("target_fps=60 frame_budget_us=16667"), "{diag}");
+
+        for forbidden in ["work-secret-name", "backup-profile", "cursor-pro", ANTHROPIC, &base.display().to_string()] {
+            assert!(!diag.contains(forbidden), "diagnostic leaked {forbidden:?} in:\n{diag}");
+        }
+
+        let about_text = about(now as u64);
+        assert!(about_text.contains("accounts total="), "{about_text}");
+        assert!(about_text.contains("term_images images="), "{about_text}");
+        assert!(about_text.contains("tsp cards_nodes="), "{about_text}");
+        assert!(about_text.contains("omp_rpc pending_commands="), "{about_text}");
+        assert!(about_text.contains("render_budget moves="), "{about_text}");
+
+        let _ = std::fs::remove_dir_all(base);
     }
 }
