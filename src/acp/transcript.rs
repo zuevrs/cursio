@@ -70,6 +70,7 @@ pub struct Tool {
     /// they were told: once known they stay.
     parent: Option<String>,
     agent: Option<String>,
+    args: Option<String>,
     /// What a window was last told of the call, so that it is told again only when it changes (see `Tool::facts`).
     told: Option<Facts>,
     pub(super) content: Vec<Value>,
@@ -90,7 +91,10 @@ impl Tool {
     fn facts(&self) -> Facts {
         let starts = self.agent.is_some();
         let kind = if starts { child::KIND.to_string() } else { self.kind.clone() };
-        let said = (!starts && child::is_mcp(&self.title, self.name.as_deref())).then(|| child::args_of(self.input.as_ref())).flatten();
+        let said = self
+            .args
+            .clone()
+            .or_else(|| (!starts && child::is_mcp(&self.title, self.name.as_deref())).then(|| child::args_of(self.input.as_ref())).flatten());
         (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
     }
 }
@@ -101,6 +105,7 @@ impl Tool {
 pub struct Transcript {
     pub(super) tools: HashMap<String, Tool>,
     pub(super) left_out_tools: usize,
+    last_subagent: Option<String>,
     plan: Vec<Step>,
     message: Option<String>,
     /// What it said since its last step: the answer, if this is the last.
@@ -510,6 +515,15 @@ impl Transcript {
                 self.plan = steps.clone();
                 if steps.is_empty() { Vec::new() } else { vec![Draw::Plan(steps)] }
             }
+            Some("subagent_progress") => {
+                let fallback = self.last_subagent.clone();
+                let Some((parent_id, agents)) = dialect::task_agents_of(update, fallback.as_deref()) else {
+                    return Vec::new();
+                };
+                let mut draws = Vec::new();
+                self.sync_subagents(&parent_id, &agents, &mut draws);
+                draws
+            }
             _ => Vec::new(),
         }
     }
@@ -564,8 +578,13 @@ impl Transcript {
         if let Some(parent) = child::parent_of(update) {
             tool.parent = Some(parent);
         }
+        let task_agents = dialect::task_agents_of(update, Some(id));
         if let Some(agent) = child::agent_of(tool.name.as_deref(), &tool.title, tool.input.as_ref()) {
             tool.agent = Some(agent);
+        } else if tool.agent.is_none()
+            && let Some((_, agents)) = &task_agents
+        {
+            tool.agent = Some(agents.first().map(|sub| sub.agent.clone()).unwrap_or_default());
         }
         if tool.agent.is_some()
             && child::is_generic(&tool.title, tool.name.as_deref())
@@ -573,6 +592,7 @@ impl Transcript {
         {
             tool.title = about;
         }
+        let is_root_subagent = tool.parent.is_none() && (tool.agent.is_some() || tool.kind == child::KIND);
         let facts = tool.facts();
         if new {
             // What it is called on its first mention is what it is shown as.
@@ -586,7 +606,9 @@ impl Transcript {
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
         }
-        if matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended {
+        let parent_ended = matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended;
+        let parent_ok = tool.status == "completed";
+        if parent_ended {
             tool.ended = true;
             let shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
             let printed = details_of(&shown.content, tool.diff_shown);
@@ -595,9 +617,35 @@ impl Transcript {
             let mut details = cap(printed);
             // How a command ended, when not with 0: after what it printed, which is cut in its middle and not at its end.
             details.extend(shown.exit.filter(|code| *code != 0).map(Detail::Exit));
-            draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: tool.status == "completed", details });
+            draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: parent_ok, details });
             if let Some(lines) = whole {
                 draws.push(Draw::Output { id: id.to_string(), lines });
+            }
+        }
+        if is_root_subagent {
+            self.last_subagent = Some(id.to_string());
+        }
+        if let Some((parent_id, agents)) = task_agents {
+            self.sync_subagents(&parent_id, &agents, &mut draws);
+        }
+        if parent_ended {
+            let prefix = format!("{id}:");
+            let open_children: Vec<String> = self
+                .tools
+                .iter()
+                .filter_map(|(key, child)| (key.starts_with(&prefix) && !child.ended).then(|| key.clone()))
+                .collect();
+            for child_id in open_children {
+                if let Some(child) = self.tools.get_mut(&child_id) {
+                    child.ended = true;
+                    child.status = if parent_ok { "completed" } else { "failed" }.to_string();
+                    draws.push(Draw::Ended {
+                        id: child_id,
+                        title: child.title.clone(),
+                        ok: parent_ok,
+                        details: Vec::new(),
+                    });
+                }
             }
         }
         let call_title = self.tools.get(id).map(|tool| tool.title.clone()).unwrap_or_default();
@@ -611,6 +659,67 @@ impl Transcript {
             }
         }
         draws
+    }
+
+    fn sync_subagents(&mut self, parent_id: &str, agents: &[plan::Subagent], draws: &mut Vec<Draw>) {
+        if let Some(parent_tool) = self.tools.get_mut(parent_id)
+            && parent_tool.agent.is_none()
+        {
+            parent_tool.agent = Some(agents.first().map(|sub| sub.agent.clone()).unwrap_or_default());
+            let facts = parent_tool.facts();
+            if !parent_tool.ended && parent_tool.told.as_ref() != Some(&facts) {
+                parent_tool.told = Some(facts.clone());
+                let (title, kind, parent, agent, args) = facts;
+                draws.push(Draw::Info { id: parent_id.to_string(), title, kind, parent, agent, args });
+            }
+        }
+        for sub in agents {
+            let child_id = format!("{parent_id}:{}", sub.id);
+            if !self.tools.contains_key(&child_id) && self.tools.len() >= MOST_TOOLS {
+                continue;
+            }
+            let child = self.tools.entry(child_id.clone()).or_default();
+            child.parent = Some(parent_id.to_string());
+            child.kind = child::KIND.to_string();
+            if !sub.agent.is_empty() {
+                child.agent = Some(sub.agent.clone());
+            } else if child.agent.is_none() {
+                child.agent = Some(String::new());
+            }
+            let desc = if !sub.description.is_empty() {
+                sub.description.as_str()
+            } else if !sub.task.is_empty() {
+                sub.task.as_str()
+            } else {
+                sub.id.as_str()
+            };
+            if !desc.is_empty() {
+                child.title = desc.to_string();
+            }
+            child.args = dialect::subagent_args_of(sub);
+            let facts = child.facts();
+            if child.told.as_ref() != Some(&facts) {
+                child.told = Some(facts.clone());
+                let (title, kind, parent, agent, args) = facts;
+                draws.push(Draw::Info { id: child_id.clone(), title, kind, parent, agent, args });
+            }
+            if sub.status.is_over() && !child.ended {
+                child.ended = true;
+                child.status = match sub.status {
+                    plan::AgentStatus::Completed => "completed",
+                    plan::AgentStatus::Failed => "failed",
+                    plan::AgentStatus::Aborted => "aborted",
+                    _ => "completed",
+                }
+                .to_string();
+                draws.push(Draw::Ended {
+                    id: child_id,
+                    title: child.title.clone(),
+                    ok: sub.status == plan::AgentStatus::Completed,
+                    details: Vec::new(),
+                });
+            }
+        }
     }
 
     /// What an agent said since it last did something: what it would say
@@ -637,6 +746,7 @@ impl Transcript {
         self.stepped();
         self.tools.clear();
         self.left_out_tools = 0;
+        self.last_subagent = None;
     }
 
     /// Every call that is not ended is, now: a turn was cancelled. Which they

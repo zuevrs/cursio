@@ -258,11 +258,18 @@ pub struct Glance {
 }
 
 fn glance_of(record: &Value) -> Option<Glance> {
+    let tool = words(record, "currentTool", 80).or_else(|| {
+        record
+            .get("recentTools")
+            .and_then(Value::as_array)
+            .and_then(|tools| tools.last())
+            .and_then(|entry| words(entry, "tool", 80).or_else(|| entry.as_str().map(|word| cut(word, 80))))
+    });
     let glance = Glance {
         tool_count: whole(record, "toolCount").unwrap_or(0),
         tokens: whole(record, "tokens").unwrap_or(0),
         millis: whole(record, "durationMs").unwrap_or(0),
-        tool: words(record, "currentTool", 80),
+        tool,
         intent: words(record, "lastIntent", 200),
     };
     (glance != Glance::default()).then_some(glance)
@@ -348,16 +355,24 @@ fn snapshot_of(value: &Value) -> Option<Subagent> {
 /// `description` from omp's RPC roster; the rest from omp's own screen) and leaves out what is not there.
 fn progress_agent_of(record: &Value) -> Option<Subagent> {
     let mut agent = snapshot_of(record)?;
-    agent.glance = glance_of(record);
+    agent.glance = glance_of(record).or(agent.glance);
     Some(agent)
+}
+
+/// Reads one or more `AgentProgress` records from a `progress` value (either a single record or an array).
+pub fn agents_of_progress(progress: &Value) -> Option<Vec<Subagent>> {
+    if let Some(list) = progress.as_array() {
+        let agents: Vec<Subagent> = list.iter().filter_map(progress_agent_of).take(MOST_AGENTS).collect();
+        return (!agents.is_empty()).then_some(agents);
+    }
+    progress_agent_of(progress).map(|agent| vec![agent])
 }
 
 /// The subagents that the updates of omp's `task` tool say it is running: the `progress` of its `details`, which is what omp's own
 /// screen draws its rows from while the call goes on. None when the result says none.
 pub fn agents_of_result(result: &Value) -> Option<Vec<Subagent>> {
-    let list = result.get("details")?.get("progress")?.as_array()?;
-    let agents: Vec<Subagent> = list.iter().filter_map(progress_agent_of).take(MOST_AGENTS).collect();
-    (!agents.is_empty()).then_some(agents)
+    let list = result.get("details")?.get("progress")?;
+    agents_of_progress(list)
 }
 
 /// Whether the frame or payload that says of a subagent is of the one that is known: omp's own roster takes the call that began it

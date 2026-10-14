@@ -403,9 +403,12 @@ impl Tree {
                 break;
             }
             if let Some(Item::Tool(tool)) = items.get(step) {
-                (&tool.title, tool.details.len(), tool.whole.len(), self.state(items, step) as u8, &tool.args).hash(&mut hasher);
+                (&tool.title, tool.details.len(), tool.whole.len(), self.state(items, step) as u8, &tool.args, &tool.agent).hash(&mut hasher);
             }
             stack.extend_from_slice(self.steps(step));
+        }
+        if let Some(Item::Tool(tool)) = items.get(at) {
+            (&tool.agent, &tool.args).hash(&mut hasher);
         }
         (self.state(items, at) as u8).hash(&mut hasher);
         hasher.finish()

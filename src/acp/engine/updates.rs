@@ -129,7 +129,7 @@ impl Engine {
             // omp's `todo` tool says its list whole with its result, where the `plan` update has only the tasks, and its `task` tool says
             // the subagents it runs with the updates of its card: a window is told that besides what is drawn of them below. A plan that
             // has nothing in it is a list that was cleared.
-            Some("tool_call" | "tool_call_update" | "todo_reminder" | "todo_state") => self.learn_plan_of(update, out),
+            Some("tool_call" | "tool_call_update" | "todo_reminder" | "todo_state" | "subagent_progress") => self.learn_plan_of(update, out),
             Some("todo_auto_clear") => self.tell_todos(Vec::new(), out),
             Some("plan") if update.get("entries").and_then(Value::as_array).is_some_and(Vec::is_empty) => self.tell_todos(Vec::new(), out),
             _ => {}
@@ -149,11 +149,8 @@ impl Engine {
         if let Some(phases) = dialect::todo_phases_of(update, title) {
             self.tell_todos(phases, out);
         }
-        let Some(result) = update.get("rawOutput") else {
-            return;
-        };
-        if let (Some(agents), Some(call)) = (plan::agents_of_result(result), text(update, "toolCallId"))
-            && self.chat.roster.told_by_task(call, agents)
+        if let Some((call, agents)) = dialect::task_agents_of(update, None)
+            && self.chat.roster.told_by_task(&call, agents)
         {
             let items = self.chat.roster.agents().to_vec();
             self.window(out, chat::Event::Subagents { items });
