@@ -795,45 +795,39 @@ pub fn session_update_notice(session_id: &str, update: Value) -> Message {
 /// Pure translator from an `RpcEvent` to ACP `Message` frames (`session/update` notifications and `elicitation/create` requests).
 pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64) -> Vec<Message> {
     match event {
-        RpcEvent::AvailableCommandsUpdate { commands } => {
-            let available: Vec<Value> = commands
-                .iter()
-                .filter_map(|cmd| {
-                    let name = cmd.get("name").and_then(Value::as_str)?;
-                    let desc = cmd.get("description").and_then(Value::as_str).unwrap_or_default();
-                    Some(json!({"name": name, "description": desc}))
-                })
-                .collect();
-            vec![session_update_notice(
-                session_id,
-                json!({"sessionUpdate": "available_commands_update", "availableCommands": available}),
-            )]
-        }
-        RpcEvent::MessageUpdate { assistant_message_event, .. } => match assistant_message_event.kind.as_str() {
-            "text_delta" => {
-                let delta = assistant_message_event.delta.as_deref().unwrap_or_default();
-                if delta.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![session_update_notice(
+        RpcEvent::AvailableCommandsUpdate { .. }
+        | RpcEvent::MessageUpdate { .. }
+        | RpcEvent::AutoCompactionStart { .. }
+        | RpcEvent::AutoCompactionEnd { .. }
+        | RpcEvent::AutoRetryStart { .. }
+        | RpcEvent::AutoRetryEnd { .. } => translate_event_to_chat(event, elicit_id)
+            .into_iter()
+            .filter_map(|ev| match ev {
+                chat::Event::Commands { items } => {
+                    let available: Vec<Value> = items
+                        .into_iter()
+                        .map(|c| json!({"name": c.name, "description": c.about}))
+                        .collect();
+                    Some(session_update_notice(
                         session_id,
-                        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": delta}}),
-                    )]
+                        json!({"sessionUpdate": "available_commands_update", "availableCommands": available}),
+                    ))
                 }
-            }
-            "thinking_delta" => {
-                let delta = assistant_message_event.delta.as_deref().unwrap_or_default();
-                if delta.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![session_update_notice(
-                        session_id,
-                        json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": delta}}),
-                    )]
-                }
-            }
-            _ => Vec::new(),
-        },
+                chat::Event::Said { text, .. } => Some(session_update_notice(
+                    session_id,
+                    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}),
+                )),
+                chat::Event::Thought { text, .. } => Some(session_update_notice(
+                    session_id,
+                    json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}}),
+                )),
+                chat::Event::Note { text, .. } => Some(session_update_notice(
+                    session_id,
+                    json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": format!("\n[{text}]\n")}}),
+                )),
+                _ => None,
+            })
+            .collect(),
         RpcEvent::ToolExecutionStart { tool_call_id, tool_name, args, intent } => {
             let title = tool_title(tool_name, args, intent.as_deref());
             let kind = tool_kind(tool_name);
@@ -913,52 +907,6 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
             _ if req.is_dialog() => extension_ui_to_elicitation(session_id, Value::from(elicit_id), req).into_iter().collect(),
             _ => Vec::new(),
         },
-        RpcEvent::AutoCompactionStart { reason, .. } => {
-            let text = if reason.is_empty() {
-                "\n[Compacting context…]\n".to_string()
-            } else {
-                format!("\n[Compacting context ({reason})…]\n")
-            };
-            vec![session_update_notice(
-                session_id,
-                json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}}),
-            )]
-        }
-        RpcEvent::AutoCompactionEnd { result, aborted, error_message, skipped, .. } => {
-            let text = if let Some(err) = error_message.as_deref().filter(|s| !s.is_empty()) {
-                format!("\n[Compaction failed: {err}]\n")
-            } else if *aborted {
-                "\n[Compaction aborted]\n".to_string()
-            } else if skipped == &Some(true) {
-                "\n[Compaction skipped]\n".to_string()
-            } else if let Some(tokens) = result.get("tokensBefore").and_then(Value::as_u64) {
-                format!("\n[Compacted context from {tokens} tokens]\n")
-            } else {
-                "\n[Compaction complete]\n".to_string()
-            };
-            vec![session_update_notice(
-                session_id,
-                json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}}),
-            )]
-        }
-        RpcEvent::AutoRetryStart { attempt, max_attempts, delay_ms, error_message } => {
-            let text = format!("\n[Retrying ({attempt}/{max_attempts}) in {delay_ms}ms: {error_message}]\n");
-            vec![session_update_notice(
-                session_id,
-                json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}}),
-            )]
-        }
-        RpcEvent::AutoRetryEnd { success, attempt, final_error } => {
-            let text = if *success {
-                format!("\n[Retry #{attempt} succeeded]\n")
-            } else {
-                format!("\n[Retry #{attempt} failed: {}]\n", final_error.as_deref().unwrap_or("unknown error"))
-            };
-            vec![session_update_notice(
-                session_id,
-                json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}}),
-            )]
-        }
         RpcEvent::Ready { .. }
         | RpcEvent::AgentStart
         | RpcEvent::AgentEnd { .. }
@@ -1177,23 +1125,16 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
 
 /// Converts a `get_session_stats` data payload into an ACP `usage_update` notification object.
 pub fn stats_to_usage_update(stats: &Value, context_window: u64) -> Option<Value> {
-    let used = stats
-        .get("tokens")
-        .and_then(|t| t.get("total"))
-        .or_else(|| stats.get("totalTokens"))
-        .and_then(Value::as_u64)?;
-    let size = stats
-        .get("contextWindow")
-        .and_then(Value::as_u64)
-        .filter(|&w| w > 0)
-        .unwrap_or(if context_window > 0 { context_window } else { 200_000 });
+    let Some(chat::Event::Usage { used, size, cost }) = stats_to_chat_usage(stats, context_window) else {
+        return None;
+    };
     let mut update = json!({
         "sessionUpdate": "usage_update",
         "used": used,
         "size": size,
     });
-    if let Some(cost) = stats.get("cost").and_then(Value::as_f64).filter(|c| c.is_finite() && *c > 0.0) {
-        update["cost"] = json!({"amount": cost, "currency": "USD"});
+    if let Some(cost) = cost {
+        update["cost"] = json!({"amount": cost.amount, "currency": cost.currency});
     }
     Some(update)
 }
@@ -1278,7 +1219,7 @@ pub fn build_config_options(current_model: &str, models: &[Value], thinking: Thi
 pub fn translate_acp_to_rpc(message: &Message, streaming: bool) -> Vec<RpcCommand> {
     match message {
         Message::Request { method, params, .. } | Message::Notice { method, params } => match method.as_str() {
-            "session/cancel" => vec![RpcCommand::Abort, RpcCommand::AbortBash, RpcCommand::AbortRetry],
+            "session/cancel" => translate_chat_input_to_rpc(&chat::Input::Cancel, streaming),
             "session/set_config_option" => {
                 let config_id = params.get("configId").and_then(Value::as_str).unwrap_or_default();
                 let value = params.get("value").and_then(Value::as_str).unwrap_or_default();
@@ -1512,6 +1453,9 @@ impl OmpRpcBridge {
         let mut to_rpc = Vec::new();
         let mut to_engine = Vec::new();
         let Some(msg) = parse(line) else {
+            if let Some(frame) = parse_command(line) {
+                self.send_cmd(frame.command, &mut to_rpc);
+            }
             return (to_rpc, to_engine);
         };
         match msg {
@@ -1541,7 +1485,7 @@ impl OmpRpcBridge {
                 }
                 "session/load" | "session/resume" => {
                     let target = params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
-                    if !target.is_empty() {
+                    if !target.is_empty() && target != self.session_id {
                         self.session_id = target.clone();
                         self.send_cmd(RpcCommand::SwitchSession { session_path: target }, &mut to_rpc);
                     }
@@ -1739,6 +1683,12 @@ impl OmpRpcBridge {
             "get_available_models" => {
                 if let Some(models) = resp.data.as_ref().and_then(|d| d.get("models")).and_then(Value::as_array) {
                     self.models = models.clone();
+                    if self.pending_session_open.is_none() {
+                        to_engine.push(session_update_notice(
+                            &self.session_id,
+                            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
+                        ));
+                    }
                 }
             }
             "get_available_thinking_levels" => {
@@ -1746,6 +1696,12 @@ impl OmpRpcBridge {
                     let parsed: Vec<ThinkingLevel> = levels.iter().filter_map(Value::as_str).filter_map(ThinkingLevel::parse).collect();
                     if !parsed.is_empty() {
                         self.thinking_levels = parsed;
+                        if self.pending_session_open.is_none() {
+                            to_engine.push(session_update_notice(
+                                &self.session_id,
+                                json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
+                            ));
+                        }
                     }
                 }
             }
@@ -2173,6 +2129,130 @@ mod tests {
             Some(vec!["omp".to_string(), "--mode".to_string(), "rpc".to_string()])
         );
         assert_eq!(resolve_omp_rpc_command(&["omp".to_string(), "acp".to_string()], false), None);
+    }
+
+    #[test]
+    fn engine_and_omp_rpc_bridge_drive_full_chat_sequence() {
+        let parsed = parse_args(&["--omp-rpc".into(), "omp".into()], false, false, 80).expect("parse_args");
+        assert!(parsed.omp_rpc);
+
+        let opts = Options {
+            command: vec!["omp".into(), "--mode".into(), "rpc".into()],
+            cwd: PathBuf::from("/work/project"),
+            approve: Approve::Ask,
+            prompt: None,
+            once: false,
+            auth: None,
+            name: None,
+            thoughts: true,
+            interactive: false,
+            color: false,
+            width: 80,
+            chat: true,
+            resume: None,
+            fork: None,
+            list: false,
+            tools: crate::config::ChatTools::None,
+            mcp_servers: Vec::new(),
+            checkpoints: None,
+            omp_rpc: true,
+        };
+        let mut engine = Engine::new(opts);
+        let mut bridge = OmpRpcBridge::new();
+        let mut rpc_out: Vec<String> = Vec::new();
+        let mut chat_events: Vec<chat::Event> = Vec::new();
+
+        let step = |outs: Vec<Out>, engine: &mut Engine, bridge: &mut OmpRpcBridge, rpc_out: &mut Vec<String>, chat_events: &mut Vec<chat::Event>| {
+            let mut queue = std::collections::VecDeque::from(outs);
+            while let Some(out) = queue.pop_front() {
+                match out {
+                    Out::Agent(line) => {
+                        let (to_rpc, loopbacks) = bridge.from_engine(&line);
+                        rpc_out.extend(to_rpc);
+                        for msg in loopbacks {
+                            for next in engine.on(Ev::Agent(msg), Duration::from_millis(10)) {
+                                queue.push_back(next);
+                            }
+                        }
+                    }
+                    Out::Chat(ev) => chat_events.push(ev),
+                    _ => {}
+                }
+            }
+        };
+
+        let feed_rpc = |line: &str, engine: &mut Engine, bridge: &mut OmpRpcBridge, rpc_out: &mut Vec<String>, chat_events: &mut Vec<chat::Event>| {
+            let (to_rpc, msgs) = bridge.from_rpc(line);
+            rpc_out.extend(to_rpc);
+            for msg in msgs {
+                let outs = engine.on(Ev::Agent(msg), Duration::from_millis(20));
+                step(outs, engine, bridge, rpc_out, chat_events);
+            }
+        };
+
+        // 1. Startup: initialize -> session/new -> get_state
+        let outs = engine.on(Ev::Start, Duration::ZERO);
+        step(outs, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        assert!(rpc_out.iter().any(|l| l.contains(r#""type":"get_state""#)));
+        feed_rpc(
+            r#"{"id":"rpc_2","type":"response","command":"get_available_models","success":true,"data":{"models":[{"provider":"anthropic","id":"claude-sonnet-4-6","name":"Claude Sonnet 4.6"}]}}"#,
+            &mut engine, &mut bridge, &mut rpc_out, &mut chat_events,
+        );
+        feed_rpc(
+            r#"{"id":"rpc_5","type":"response","command":"get_state","success":true,"data":{"sessionId":"omp-sess-1","model":{"provider":"anthropic","id":"claude-sonnet-4-6","contextWindow":200000},"thinkingLevel":"medium"}}"#,
+            &mut engine, &mut bridge, &mut rpc_out, &mut chat_events,
+        );
+        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Hello { ready: true, .. })));
+        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Settings { items } if items.len() == 2)));
+
+        // 2. Thinking level switch -> xhigh
+        rpc_out.clear();
+        let set_in = serde_json::to_string(&chat::Input::Set { id: "thinking".into(), value: "xhigh".into() }).unwrap();
+        let outs = engine.on(Ev::Key(Key::Chat(set_in)), Duration::from_millis(30));
+        step(outs, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        assert!(rpc_out.iter().any(|l| l.contains(r#""type":"set_thinking_level""#) && l.contains(r#""level":"xhigh""#)));
+        feed_rpc(
+            r#"{"id":"rpc_6","type":"response","command":"set_thinking_level","success":true,"data":{"level":"xhigh"}}"#,
+            &mut engine, &mut bridge, &mut rpc_out, &mut chat_events,
+        );
+
+        // 3. Prompt -> Tool execution -> extension_ui_request -> extension_ui_response -> PromptResult + Stats
+        rpc_out.clear();
+        let say_in = serde_json::to_string(&chat::Input::Say { text: "Deploy service".into(), files: Vec::new() }).unwrap();
+        let outs = engine.on(Ev::Key(Key::Chat(say_in)), Duration::from_millis(40));
+        step(outs, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        assert!(rpc_out.iter().any(|l| l.contains(r#""type":"prompt""#) && l.contains("Deploy service")));
+
+        feed_rpc(r#"{"type":"tool_execution_start","toolCallId":"tc-1","toolName":"bash","args":{"command":"./deploy.sh"},"intent":"Running deploy"}"#, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        feed_rpc(r#"{"type":"tool_execution_end","toolCallId":"tc-1","toolName":"bash","result":{"content":[{"type":"text","text":"ok"}]},"isError":false}"#, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::ToolBegan { id, .. } if id == "tc-1")));
+        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::ToolEnded { id, ok: true, .. } if id == "tc-1")));
+
+        feed_rpc(r#"{"type":"extension_ui_request","id":"ext-1","method":"confirm","title":"Confirm prod","message":"Proceed to prod?"}"#, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        let ask_id = chat_events.iter().find_map(|e| match e {
+            chat::Event::Ask { id, .. } => Some(*id),
+            _ => None,
+        }).expect("Ask event emitted");
+
+        rpc_out.clear();
+        let ans_in = serde_json::to_string(&chat::Input::Answer { ask: ask_id, choice: Some(0) }).unwrap();
+        let outs = engine.on(Ev::Key(Key::Chat(ans_in)), Duration::from_millis(50));
+        step(outs, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        assert!(rpc_out.iter().any(|l| l.contains(r#""type":"extension_ui_response""#) && l.contains(r#""confirmed":true"#)));
+
+        feed_rpc(r#"{"type":"message_update","message":{},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Deployed."}}"#, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        feed_rpc(r#"{"type":"prompt_result","status":"completed"}"#, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        feed_rpc(r#"{"id":"rpc_8","type":"response","command":"get_session_stats","success":true,"data":{"tokens":{"total":9200},"cost":0.025}}"#, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+
+        // 4. Compact -> get_session_stats
+        rpc_out.clear();
+        let compact_in = serde_json::to_string(&chat::Input::Say { text: "/compact".into(), files: Vec::new() }).unwrap();
+        let outs = engine.on(Ev::Key(Key::Chat(compact_in)), Duration::from_millis(60));
+        step(outs, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        assert!(rpc_out.iter().any(|l| l.contains(r#""type":"compact""#)));
+        feed_rpc(r#"{"id":"rpc_9","type":"response","command":"compact","success":true,"data":{"summary":"Compacted."}}"#, &mut engine, &mut bridge, &mut rpc_out, &mut chat_events);
+        assert!(rpc_out.iter().any(|l| l.contains(r#""type":"get_session_stats""#)));
+        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Usage { used: 9200, .. })));
     }
 }
 
