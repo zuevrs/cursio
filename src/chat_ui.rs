@@ -711,6 +711,10 @@ impl ChatView {
                 self.heads.clear();
                 self.spoke = false;
                 self.widened = false;
+                self.hunk_states.clear();
+                self.kept_turns.clear();
+                self.revert_confirm = None;
+                self.cancelled_subagents.clear();
             }
             self.arrived.clear();
             self.from = target;
@@ -1069,6 +1073,7 @@ impl ChatView {
         }
         // Truncate the conversation transcript both via Input::Truncate and locally on the terminal's ChatLog so tests and live sessions update immediately.
         let _ = self.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
+        self.kept_turns.retain(|&t, _| t < keep);
         self.terminal.update(cx, |terminal, cx| {
             terminal.chat_spent(chat::ChatLog::TRUNCATE_TAG + keep, cx);
         });
@@ -1256,21 +1261,23 @@ impl ChatView {
 
     /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
     /// those that wait; the words go with it, for the one that was meant to be taken if the queue has moved since.
-    pub(crate) fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) {
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::Unqueue { at, text });
+    pub(crate) fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) -> bool {
+        if !self.tell(&chat::Input::Unqueue { at, text }, cx) {
+            return false;
+        }
         self.terminal.update(cx, |terminal, cx| {
             terminal.chat_spent(chat::ChatLog::UNQUEUE_TAG + at, cx);
         });
         self.sync(cx);
         cx.notify();
+        true
     }
 
     /// Reorders a queued message (`from` -> `to` among waiting messages).
     pub(crate) fn queue_move(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        if from == to {
+        if from == to || !self.tell(&chat::Input::QueueMove { from, to }, cx) {
             return;
         }
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::QueueMove { from, to });
         let packed = chat::ChatLog::QUEUE_SWAP_TAG + ((from & 0xfff) << 12) + (to & 0xfff);
         self.terminal.update(cx, |terminal, cx| {
             terminal.chat_spent(packed, cx);
@@ -1281,7 +1288,9 @@ impl ChatView {
 
     /// Pulls a queued message (`place` among waiting messages) back into the composer for editing.
     pub(crate) fn queue_edit(&mut self, place: usize, text: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.unqueue(place, text.clone(), cx);
+        if !self.unqueue(place, text.clone(), cx) {
+            return;
+        }
         self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
         self.composer.update(cx, |input, cx| {
             input.replace_all(text.clone(), window, cx);
@@ -1294,9 +1303,18 @@ impl ChatView {
 
     /// Steers the running turn immediately with the queued message at `place` (`Send Now`).
     pub(crate) fn queue_send_now(&mut self, place: usize, text: String, files: Vec<String>, cx: &mut Context<Self>) {
-        self.unqueue(place, text.clone(), cx);
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::Cancel);
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
+        let say = chat::Input::Say { text: text.clone(), files };
+        if chat::too_long_to_say(&say) {
+            self.tell(&say, cx);
+            return;
+        }
+        if !self.unqueue(place, text, cx) {
+            return;
+        }
+        if self.terminal.read(cx).chat().is_some_and(can_cancel_for_send_now) {
+            self.tell(&chat::Input::Cancel, cx);
+        }
+        self.tell(&say, cx);
         cx.notify();
     }
 
@@ -2622,6 +2640,10 @@ fn doing_parts(doing: &str) -> (&str, &str) {
         Some((verb, rest)) => (verb, rest.trim_start()),
         None => (doing, ""),
     }
+}
+
+fn can_cancel_for_send_now(log: &chat::ChatLog) -> bool {
+    log.working.as_ref().is_some_and(|w| w.doing.as_deref() != Some("cancelling\u{2026}"))
 }
 
 /// What the session has used of its context, as a ring in the row under the field that is as full as the context is: its tip says how
@@ -8106,6 +8128,12 @@ mod tests {
         let (files, err) = derive_suggestions(&log);
         assert_eq!(files, vec!["src/chat_ui.rs".to_string()]);
         assert_eq!(err, Some(("cargo test --locked".to_string(), 101)));
+
+        assert!(!can_cancel_for_send_now(&log));
+        log.apply(chat::Event::Working { doing: Some("thinking".into()), secs: 1 });
+        assert!(can_cancel_for_send_now(&log));
+        log.apply(chat::Event::Working { doing: Some("cancelling\u{2026}".into()), secs: 2 });
+        assert!(!can_cancel_for_send_now(&log), "must not send a second Cancel while already cancelling");
     }
 
     #[test]
