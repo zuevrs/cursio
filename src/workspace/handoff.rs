@@ -195,7 +195,7 @@ impl Workspace {
             product: source.product.name().to_string(),
             session,
             folder: folder.to_string_lossy().into_owned(),
-            branch: handoff::branch_of(&folder),
+            branch: None,
         };
         let from_chat = self.panes.get(&id).and_then(|pane| {
             let log = pane.terminal.read(cx).chat()?;
@@ -206,7 +206,7 @@ impl Workspace {
             Some(brief) if brief.asks == 0 && brief.last.is_empty() => {
                 self.say(id, "Nothing was said in this session yet: there is nothing to hand off".to_string(), true, cx);
             }
-            Some(brief) => self.hand_off_now(source, brief, target, window, cx),
+            Some(brief) => self.hand_off_now(source, brief, true, target, window, cx),
             None => match source.session.clone().and_then(|session| self.listed_session(source.product, &session)) {
                 Some(past) => self.hand_off_file(source, past, target, window, cx),
                 None => self.say(id, "This session is not in the list of sessions yet, so there is nothing to read: say something to it first".to_string(), true, cx),
@@ -229,17 +229,24 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell("The file of that session is not on this computer: it cannot be read for a brief".to_string()));
             return;
         };
-        let origin = Origin {
+        let mut origin = Origin {
             product: past.product.name().to_string(),
             session: Some(past.id.clone()),
             folder: past.cwd.to_string_lossy().into_owned(),
-            branch: handoff::branch_of(&past.cwd),
+            branch: None,
         };
+        let cwd = past.cwd.clone();
         let product = past.product;
         cx.spawn_in(window, async move |this, cx| {
-            let brief = cx.background_executor().spawn(async move { handoff::read_file(product, &file, origin, &[]) }).await;
+            let brief = cx
+                .background_executor()
+                .spawn(async move {
+                    origin.branch = handoff::branch_of(&cwd);
+                    handoff::read_file(product, &file, origin, &[])
+                })
+                .await;
             let _ = this.update_in(cx, |this, window, cx| match brief {
-                Some(brief) => this.hand_off_now(source, brief, target, window, cx),
+                Some(brief) => this.hand_off_now(source, brief, false, target, window, cx),
                 None => cx.emit(WorkspaceEvent::Tell("That session could not be read: nothing was handed off".to_string())),
             });
         })
@@ -250,20 +257,53 @@ impl Workspace {
     /// where the brief is (or has the brief in it, where the other agent is on another computer than the brief). A chat is told when
     /// it is up; an agent's own screen takes it as the first message it starts with, so that nothing is typed into a screen that has
     /// no prompt yet. The session it came from is left as it was, with a line.
-    fn hand_off_now(&mut self, source: Source, brief: Brief, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+    fn hand_off_now(&mut self, source: Source, mut brief: Brief, need_branch: bool, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         if !self.folder_is_there(source.cwd.as_deref(), cx) {
             return;
         }
-        let markdown = brief.to_markdown(handoff::DEFAULT_LIMIT);
+        let cwd = source.cwd.clone();
+        let save_locally = self.machine.is_none();
+        let handoffs_dir = crate::config::data_dir().join("handoffs");
+        let from_name = source.product.name().to_string();
+        let target_label = target.label.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (markdown, saved) = cx
+                .background_executor()
+                .spawn(async move {
+                    if need_branch {
+                        brief.origin.branch = cwd.as_deref().and_then(handoff::branch_of);
+                    }
+                    let markdown = brief.to_markdown(handoff::DEFAULT_LIMIT);
+                    let saved = if save_locally {
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
+                        handoff::save(&handoffs_dir, &from_name, &target_label, &markdown, now).ok()
+                    } else {
+                        None
+                    };
+                    (markdown, saved)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.finish_hand_off(source, target, markdown, saved, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn finish_hand_off(
+        &mut self,
+        source: Source,
+        target: Target,
+        markdown: String,
+        saved: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.folder_is_there(source.cwd.as_deref(), cx) {
+            return;
+        }
         let from = source.product.name();
         let folder = source.cwd.as_deref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-        // The file is on this computer; where the tab is on another one, what the other agent reads is the brief itself.
-        let saved = if self.machine.is_none() {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
-            handoff::save(&crate::config::data_dir().join("handoffs"), from, &target.label, &markdown, now).ok()
-        } else {
-            None
-        };
         let prompt = match &saved {
             Some(path) => handoff::first_prompt(from, &folder, Where::File(path)),
             None => handoff::first_prompt(from, &folder, Where::Inline(&markdown)),
