@@ -116,7 +116,8 @@ impl Engine {
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
         self.can_image = can.get("promptCapabilities").and_then(|prompts| prompts.get("image")).and_then(Value::as_bool).unwrap_or(false);
-        self.can_fork = can.get("sessionCapabilities").and_then(|sessions| sessions.get("fork")).is_some_and(|fork| !fork.is_null());
+        self.fork_method = fork_method_of(can);
+        self.can_fork = self.fork_method.is_some();
         // A window that is told that it can makes a button of it; it is told once per connection, and again to a window that comes later.
         self.window(out, chat::Event::Forkable { can: self.can_fork });
         self.ways = auth_methods_of(&result);
@@ -304,10 +305,24 @@ impl Engine {
         let Some(earlier) = self.opts.resume.clone().or_else(|| self.forked.clone()) else {
             if let Some(source) = self.opts.fork.clone() {
                 if !self.can_fork {
+                    if self.opts.prompt.is_some() {
+                        self.opts.fork = None;
+                        let words = format!("{} does not support native session fork; replaying transcript into a new session\u{2026}", self.who);
+                        self.window(out, chat::Event::Note { text: words, bad: false });
+                        self.enter(Phase::Session(id));
+                        out.push(Out::Agent(request(id, "session/new", json!({"cwd": cwd, "mcpServers": servers}))));
+                        return;
+                    }
                     return self.fatal(format!("{} cannot fork a session", self.who), out);
                 }
+                let method = self.fork_method.unwrap_or("session/fork");
+                let params = if method == "unstable_forkSession" && (self.opts.mcp_servers.is_empty() || self.servers_refused) {
+                    json!({"sessionId": source, "cwd": cwd})
+                } else {
+                    json!({"sessionId": source, "cwd": cwd, "mcpServers": servers})
+                };
                 self.enter(Phase::Session(id));
-                out.push(Out::Agent(request(id, "session/fork", json!({"sessionId": source, "cwd": cwd, "mcpServers": servers}))));
+                out.push(Out::Agent(request(id, method, params)));
                 return;
             }
             self.enter(Phase::Session(id));
@@ -334,9 +349,19 @@ impl Engine {
     /// the agent can, and where it cannot (or can only resume), the chat is up in it at once with nothing above: the agent has it all.
     fn fork_made(&mut self, result: Value, out: &mut Vec<Out>) {
         let Some(made) = text(&result, "sessionId").map(str::to_string) else {
+            if self.fork_method == Some("unstable_forkSession") || self.opts.prompt.is_some() {
+                let source = self.opts.fork.take().unwrap_or_default();
+                if self.opts.prompt.is_none() && !source.is_empty() {
+                    self.opts.prompt = Some(format!("Continue from session {source}."));
+                }
+                let words = "Native fork returned no sessionId; falling back to transcript-replay handoff in a new session\u{2026}".to_string();
+                self.window(out, chat::Event::Note { text: words, bad: false });
+                return self.new_session(out);
+            }
             self.fatal("the agent made no session of the one it was asked to fork".to_string(), out);
             return;
         };
+        self.learn_settings(&result, out);
         self.forked = Some(made);
         if self.can_load {
             return self.new_session(out);
@@ -395,6 +420,20 @@ impl Engine {
             let words = format!("Forked, but the agent would not show what was said in the new session: {}", failure.said());
             self.window(out, chat::Event::Note { text: words, bad: false });
             return self.session_ready(json!({"sessionId": made}), out);
+        }
+        // If `unstable_forkSession` (or a fork with a transcript-replay handoff prompt, or a method-not-found fork) fails,
+        // fall back to starting a new session and replaying the handoff prompt.
+        if self.opts.fork.is_some()
+            && self.forked.is_none()
+            && (self.fork_method == Some("unstable_forkSession") || failure.code == -32601 || self.opts.prompt.is_some())
+        {
+            let source = self.opts.fork.take().unwrap_or_default();
+            if self.opts.prompt.is_none() && !source.is_empty() {
+                self.opts.prompt = Some(format!("Continue from session {source}."));
+            }
+            let words = format!("Native session fork failed ({}); falling back to transcript-replay handoff\u{2026}", failure.said());
+            self.window(out, chat::Event::Note { text: words, bad: false });
+            return self.new_session(out);
         }
         // An agent that has no tools to give (pi-acp says so) is asked again without them, once: the chat is the same, and it is
         // said, quietly, that it has none. What fails again is a failure like any other. A window is told when the session
@@ -509,7 +548,7 @@ impl Engine {
     /// How much of its context the session uses and what it cost so far (`usage_update`): a window shows it by the field. What
     /// is said again as it was is no news, and an agent that never says it has nothing shown.
     pub(super) fn learn_usage(&mut self, update: &Value, out: &mut Vec<Out>) {
-        let Some(usage) = usage_of(update) else {
+        let Some(usage) = Transcript::usage_of(update) else {
             return;
         };
         if self.chat.usage.as_ref() != Some(&usage) {

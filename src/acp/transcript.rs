@@ -400,6 +400,11 @@ pub(super) fn command_of(input: &Value) -> Option<String> {
 }
 
 impl Transcript {
+    /// Parses a `usage_update`, `task_done`, or `omp` usage metadata payload into `chat::Event::Usage`.
+    pub fn usage_of(update: &Value) -> Option<chat::Event> {
+        super::wire::usage_of(update)
+    }
+
     /// What a `session/update` is to show.
     pub fn update(&mut self, update: &Value) -> Vec<Draw> {
         if text(update, "sessionUpdate") == Some("user_message_chunk") {
@@ -633,7 +638,8 @@ impl Transcript {
             let open_children: Vec<String> = self
                 .tools
                 .iter()
-                .filter_map(|(key, child)| (key.starts_with(&prefix) && !child.ended).then(|| key.clone()))
+                .filter(|(key, child)| key.starts_with(&prefix) && !child.ended)
+                .map(|(key, _)| key.clone())
                 .collect();
             for child_id in open_children {
                 if let Some(child) = self.tools.get_mut(&child_id) {

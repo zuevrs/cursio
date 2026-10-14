@@ -15,7 +15,6 @@
 
 use crate::menu::Press;
 use crate::pty::Size;
-#[allow(unused_imports)]
 pub use crate::acp::plan::{Phase, Subagent, Todo, TodoStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -1577,6 +1576,152 @@ pub fn phases_to_plan(phases: &[Phase]) -> Vec<crate::chat::Step> {
     steps
 }
 
+/// Token and cost totals reported by `omp` / TSP (`UsageReport`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct UsageReport {
+    #[serde(default, alias = "inputTokens", alias = "input")]
+    pub input_tokens: u64,
+    #[serde(default, alias = "outputTokens", alias = "output")]
+    pub output_tokens: u64,
+    #[serde(default, alias = "cacheReadTokens", alias = "cacheRead", alias = "cachedReadTokens")]
+    pub cache_read_tokens: u64,
+    #[serde(default, alias = "cacheWriteTokens", alias = "cacheWrite", alias = "cachedWriteTokens")]
+    pub cache_write_tokens: u64,
+    #[serde(default, alias = "totalTokens", alias = "total", alias = "tokens")]
+    pub total_tokens: u64,
+    #[serde(default, alias = "costUsd", alias = "totalCost")]
+    pub cost_usd: Option<f64>,
+    #[serde(default, alias = "contextWindow", alias = "size")]
+    pub context_window: u64,
+}
+
+impl UsageReport {
+    /// Total tokens consumed: `total_tokens` when positive, else the sum of input, output, and cache tokens.
+    pub fn used_tokens(&self) -> u64 {
+        if self.total_tokens > 0 {
+            self.total_tokens
+        } else {
+            self.input_tokens
+                .saturating_add(self.output_tokens)
+                .saturating_add(self.cache_read_tokens)
+                .saturating_add(self.cache_write_tokens)
+        }
+    }
+
+    /// Parses a `UsageReport` from an `omp` / TSP usage JSON object (`usage`, `task_done`, or `_meta.usage`).
+    pub fn of_value(value: &Value) -> Option<UsageReport> {
+        let source = value
+            .get("usage")
+            .or_else(|| value.get("_meta").and_then(|meta| meta.get("usage")))
+            .unwrap_or(value);
+        let obj = source.as_object()?;
+        let num = |keys: &[&str]| -> Option<u64> {
+            keys.iter().find_map(|key| {
+                let v = obj.get(*key)?;
+                v.as_u64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64))
+            })
+        };
+        let input_tokens = num(&["input_tokens", "inputTokens", "input"]).unwrap_or(0);
+        let output_tokens = num(&["output_tokens", "outputTokens", "output"]).unwrap_or(0);
+        let cache_read_tokens = num(&["cache_read_tokens", "cacheReadTokens", "cacheRead", "cachedReadTokens"]).unwrap_or(0);
+        let cache_write_tokens = num(&["cache_write_tokens", "cacheWriteTokens", "cacheWrite", "cachedWriteTokens"]).unwrap_or(0);
+        let total_tokens = num(&["total_tokens", "totalTokens", "total", "tokens"]).unwrap_or(0);
+        let context_window = num(&["context_window", "contextWindow", "size"])
+            .or_else(|| {
+                value
+                    .get("contextWindow")
+                    .or_else(|| value.get("context_window"))
+                    .or_else(|| value.get("size"))
+                    .and_then(|v| v.as_u64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64)))
+            })
+            .unwrap_or(0);
+        let cost_usd = ["cost_usd", "costUsd", "totalCost"]
+            .iter()
+            .find_map(|key| obj.get(*key).or_else(|| value.get(*key)).and_then(Value::as_f64).filter(|f| f.is_finite() && *f >= 0.0))
+            .or_else(|| {
+                let cost = obj.get("cost").or_else(|| value.get("cost"))?;
+                if let Some(amount) = cost.as_f64().filter(|f| f.is_finite() && *f >= 0.0) {
+                    return Some(amount);
+                }
+                if let Some(total) = cost.get("total").and_then(Value::as_f64).filter(|f| f.is_finite() && *f >= 0.0) {
+                    return Some(total);
+                }
+                let amount = cost.get("amount")?.as_f64().filter(|f| f.is_finite() && *f >= 0.0)?;
+                let currency = cost.get("currency")?.as_str()?.trim();
+                (currency.eq_ignore_ascii_case("USD") || currency == "$").then_some(amount)
+            });
+        let has_tokens = input_tokens > 0 || output_tokens > 0 || cache_read_tokens > 0 || cache_write_tokens > 0 || total_tokens > 0;
+        if !has_tokens && cost_usd.is_none() {
+            return None;
+        }
+        Some(UsageReport {
+            input_tokens,
+            output_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
+            total_tokens,
+            cost_usd,
+            context_window,
+        })
+    }
+
+    /// Converts this report into a `chat::Event::Usage` event for the chat header.
+    pub fn to_chat_usage(&self) -> Option<crate::chat::Event> {
+        let used = self.used_tokens();
+        let cost = self
+            .cost_usd
+            .filter(|amount| amount.is_finite() && *amount >= 0.0)
+            .map(|amount| crate::chat::Cost { amount, currency: "USD".to_string() });
+        if used == 0 && self.context_window == 0 && cost.is_none() {
+            return None;
+        }
+        Some(crate::chat::Event::Usage { used, size: self.context_window, cost })
+    }
+}
+
+/// Structured session events emitted by `omp` / TSP (`todo_state`, `todo_reminder`, `todo_auto_clear`, `subagent_progress`, `task_done`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    TodoState {
+        #[serde(default)]
+        phases: Vec<Phase>,
+    },
+    TodoReminder {
+        #[serde(default)]
+        todos: Vec<Todo>,
+    },
+    TodoAutoClear,
+    SubagentProgress {
+        #[serde(default)]
+        subagents: Vec<Subagent>,
+    },
+    TaskDone {
+        #[serde(default)]
+        usage: Option<UsageReport>,
+    },
+}
+
+impl Event {
+    /// Converts a TSP session event into the corresponding `chat::Event` when applicable.
+    pub fn to_chat_event(&self) -> Option<crate::chat::Event> {
+        match self {
+            Event::TodoState { phases } => Some(crate::chat::Event::Plan { steps: phases_to_plan(phases) }),
+            Event::TodoReminder { todos } => {
+                let phases = if todos.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Phase { name: "Todos".to_string(), tasks: todos.clone() }]
+                };
+                Some(crate::chat::Event::Plan { steps: phases_to_plan(&phases) })
+            }
+            Event::TodoAutoClear => Some(crate::chat::Event::Plan { steps: Vec::new() }),
+            Event::SubagentProgress { subagents } => Some(crate::chat::Event::Subagents { items: subagents.clone() }),
+            Event::TaskDone { usage } => usage.as_ref().and_then(UsageReport::to_chat_usage),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2103,6 +2248,40 @@ mod tests {
                 crate::chat::Step { what: "Old approach".into(), status: crate::chat::StepStatus::Done },
                 crate::chat::Step { what: "Cut a release".into(), status: crate::chat::StepStatus::Pending },
             ]
+        );
+    }
+
+    #[test]
+    fn usage_report_and_task_done_event_map_tokens_and_cost_to_chat_usage() {
+        let raw = json!({
+            "type": "task_done",
+            "usage": {
+                "input_tokens": 12_000,
+                "output_tokens": 3_400,
+                "cache_read_tokens": 2_600,
+                "cost_usd": 0.042,
+                "context_window": 200_000
+            }
+        });
+        let report = UsageReport::of_value(&raw).expect("usage report");
+        assert_eq!(report.used_tokens(), 18_000);
+        assert_eq!(report.cost_usd, Some(0.042));
+        assert_eq!(
+            report.to_chat_usage(),
+            Some(crate::chat::Event::Usage {
+                used: 18_000,
+                size: 200_000,
+                cost: Some(crate::chat::Cost { amount: 0.042, currency: "USD".into() }),
+            })
+        );
+        let ev: Event = serde_json::from_value(raw).expect("task_done event");
+        assert_eq!(
+            ev.to_chat_event(),
+            Some(crate::chat::Event::Usage {
+                used: 18_000,
+                size: 200_000,
+                cost: Some(crate::chat::Cost { amount: 0.042, currency: "USD".into() }),
+            })
         );
     }
 }

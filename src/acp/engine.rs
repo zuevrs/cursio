@@ -622,9 +622,11 @@ pub struct Engine {
     not_read_said: bool,
     /// What is kept of the files of the project at the edges of the turns (see `keep`).
     keeping: keep::Keeping,
-    /// Whether the agent says it can fork a session (`sessionCapabilities.fork`).
+    /// Whether the agent says it can fork a session (`sessionCapabilities.fork` or `unstable_forkSession`).
     can_fork: bool,
-    /// The session that `session/fork` made, from the time it was told until the chat is up in it (see `fork_made`).
+    /// Which JSON-RPC method the agent uses to fork (`"session/fork"` or `"unstable_forkSession"`).
+    fork_method: Option<&'static str>,
+    /// The session that `session/fork` or `unstable_forkSession` made, from the time it was told until the chat is up in it (see `fork_made`).
     forked: Option<String>,
 }
 
@@ -695,6 +697,7 @@ impl Engine {
             not_read_said: false,
             keeping: keep::Keeping::default(),
             can_fork: false,
+            fork_method: None,
             forked: None,
         }
     }
