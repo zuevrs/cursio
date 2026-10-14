@@ -23,10 +23,15 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   push [--set-upstream] [--force-with-lease]
                               push the branch to where it follows (never forced unless asked)
   pull                        bring in what the upstream has, only if that is a fast-forward
-  branches | switch BRANCH | log [-n N]
+  branches | switch [--create] BRANCH | log [-n N]
+                              with --create, a new branch where HEAD is, gone to (what is changed goes along)
+  undo-commit                 take the last commit off the branch, what it changed staged again (not a merge, not the first)
   pr [view]                   the pull request of the branch, with its checks
   pr create --title TEXT [--body TEXT | --body-file FILE] [--base BRANCH] [--draft]
   checks                      what the checks of the pull request say
+  check-log --name CHECK [--link URL]
+                              the end of what a failed check said (the log of its GitHub Actions run when --link is one,
+                              else what `gh pr checks` says of it): at most 120 lines and 16 KB
   author                      who a commit would be by, as git knows it
   message                     the message of the last commit
   diff [--staged] [--max BYTES] [PATH]
@@ -371,9 +376,30 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(text, "branches", all))
         }
         "switch" => {
+            let create = line.flag("--create");
+            let create = line.flag("-c") || create;
             let [branch]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage("switch: name one branch".to_string()))?;
-            switch(root, &branch)?;
-            changed(root, format!("on {branch}\n"))
+            if create {
+                create_branch(root, &branch)?;
+                changed(root, format!("made {branch} and went to it\n"))
+            } else {
+                switch(root, &branch)?;
+                changed(root, format!("on {branch}\n"))
+            }
+        }
+        "undo-commit" => {
+            line.rest()?;
+            let undone = undo_last_commit(root)?;
+            let mut said = changed(root, format!("took {} off the branch: what it changed is staged again\n", short(&undone.oid)))?;
+            said.json["undone"] = serde_json::to_value(&undone).unwrap_or(Value::Null);
+            Ok(said)
+        }
+        "check-log" => {
+            let name = line.value("--name")?.ok_or_else(|| Told::Usage("check-log: say which check, with --name".to_string()))?;
+            let link = line.value("--link")?;
+            line.rest()?;
+            let log = check_failure_log(root, &name, link.as_deref())?;
+            Ok(said(format!("{log}\n"), "log", log))
         }
         "log" => {
             let count = match line.value("-n")? {

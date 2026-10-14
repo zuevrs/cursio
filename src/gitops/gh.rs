@@ -58,7 +58,7 @@ fn world() -> Vec<(&'static str, String)> {
     vec![("GH_NO_UPDATE_NOTIFIER", "1".into()), ("GH_SPINNER_DISABLED", "1".into()), ("PATH", all.join(":"))]
 }
 
-fn gh(root: &Path, args: &[&str], input: Option<&[u8]>, patience: Duration) -> Result<Ran, Error> {
+pub(super) fn gh(root: &Path, args: &[&str], input: Option<&[u8]>, patience: Duration) -> Result<Ran, Error> {
     if !root.is_dir() {
         return Err(Error::NotARepo);
     }
