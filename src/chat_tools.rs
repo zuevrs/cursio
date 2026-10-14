@@ -597,7 +597,13 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
             Detail::Same(_) => {
                 lines.push(detail.clone());
             }
-            Detail::Output(_) | Detail::More(_) | Detail::Left(_) | Detail::Exit(_) => {}
+            Detail::More(_) | Detail::Left(_) => {
+                lines.clear();
+                added = 0;
+                removed = 0;
+                skipped_before = None;
+            }
+            Detail::Output(_) | Detail::Exit(_) => {}
         }
     }
     flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
@@ -689,13 +695,7 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
     let pos = match matches.as_slice() {
         [only] => *only,
         [] => return Err(format!("Conflict in {path_display}: hunk lines no longer match file on disk")),
-        many => {
-            if let Some(skip) = hunk.skipped_before {
-                *many.iter().min_by_key(|&&p| p.abs_diff(skip)).unwrap()
-            } else {
-                return Err(format!("Conflict in {path_display}: hunk matches multiple locations ambiguously"));
-            }
-        }
+        _ => return Err(format!("Conflict in {path_display}: hunk matches multiple locations ambiguously")),
     };
     let mut updated = Vec::with_capacity(file_lines.len() - expected.len() + replacement.len());
     updated.extend_from_slice(&file_lines[..pos]);
@@ -1102,5 +1102,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&outside).unwrap(), "secret\n");
         let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(&dir);
+
+        // A hunk cut short by Detail::More is not emitted, and an ambiguous multi-match hunk with Skip is rejected.
+        assert!(hunks_from_details(Some("a.rs"), &[Detail::Added("x".into()), Detail::More(5)]).is_empty());
+        let dup = ToolHunk { index: 0, path: Some("a.rs".into()), skipped_before: Some(2), added: 1, removed: 0, lines: vec![Detail::Added("dup();".into())] };
+        assert!(patch_content_with_hunk("dup();\nother();\ndup();\n", "a.rs", &dup, true).is_err());
     }
 }
