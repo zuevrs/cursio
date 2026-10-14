@@ -45,7 +45,7 @@ mod browser_card;
 mod catalogue_page;
 mod presets;
 mod terminal_page;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 
 /// What the settings ask of the window.

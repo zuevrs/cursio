@@ -1034,6 +1034,7 @@ impl Workspace {
 
     /// A round button of the head that goes to the file before or after this one among the changed files. At the end of the list
     /// it is dim and does nothing.
+    #[allow(clippy::too_many_arguments)]
     fn step_button(
         &self,
         id: &'static str,

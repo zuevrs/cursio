@@ -20,14 +20,16 @@ fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
     Rect::new(step(from.x, to.x), step(from.y, to.y), step(from.w, to.w), step(from.h, to.h))
 }
 
+type DrawnPanes = Vec<(PaneId, Rect)>;
+
 /// What the transition of a zoom keeps between two frames. It lives in the window's keyed state, so that the workspace has
 /// no field for it.
 #[derive(Default)]
 struct ZoomMemory {
     /// The tab in front on the last frame, the pane of it that was zoomed, and where its panes were drawn.
-    seen: Option<(u64, Option<PaneId>, Vec<(PaneId, Rect)>)>,
+    seen: Option<(u64, Option<PaneId>, DrawnPanes)>,
     /// The run that is on: when it began, where the panes were drawn before it, and its number (an animation is keyed by it).
-    run: Option<(Instant, Vec<(PaneId, Rect)>, u64)>,
+    run: Option<(Instant, DrawnPanes, u64)>,
     runs: u64,
 }
 
