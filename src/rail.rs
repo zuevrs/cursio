@@ -248,6 +248,15 @@ impl Agent {
     /// What its circle is told by, as one word: the picture that was chosen for it, else its program's logo, else its
     /// letters, and the colour they are drawn in. Two circles with the same word look alike.
     pub fn face_key(&self) -> String {
+        if self.gone.is_some() {
+            return format!("gone {}", self.monogram());
+        }
+        if self.outside.is_some() {
+            return match self.logo() {
+                Some(path) => format!("outside logo {path}"),
+                None => format!("outside letters {}", self.monogram()),
+            };
+        }
         let tint = self.tint().rgb;
         match (self.mark.glyph_path(), self.logo()) {
             (Some(path), _) => format!("glyph {path} {tint:06x}"),
@@ -1379,25 +1388,29 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if let Some(task) = agent.task.as_deref().map(str::trim).filter(|task| !task.is_empty()) {
         blocks.push(Block::Task(task.to_string()));
     }
-    if let Some(said) = said_of(card) {
+    let said = said_of(card);
+    if let Some(said) = said.clone() {
         blocks.push(Block::Said(said));
     }
-    if let Some(activity) = &agent.activity {
-        blocks.push(Block::Activity(activity.clone()));
+    if let Some(activity) = agent.activity.as_deref().map(str::trim).filter(|activity| !activity.is_empty()) {
+        blocks.push(Block::Activity(activity.to_string()));
     }
     if !agent.subagents.is_empty() {
         blocks.push(Block::Helpers);
     }
-    match &card.menu {
+    let menu = card.menu.as_ref().filter(|menu| {
+        !menu.options.is_empty() || menu.question.as_deref().map(str::trim).is_some_and(|question| !question.is_empty())
+    });
+    match menu {
         Some(menu) => {
-            if let Some(question) = &menu.question {
-                blocks.push(Block::Question(question.clone()));
+            if let Some(question) = menu.question.as_deref().map(str::trim).filter(|question| !question.is_empty()) {
+                blocks.push(Block::Question(question.to_string()));
             }
             if !menu.options.is_empty() {
                 blocks.push(Block::Options);
             }
         }
-        None if !limits && agent.message.is_none() && agent.last_reply().is_none() && !card.tail.is_empty() => {
+        None if !limits && said.is_none() && !card.tail.is_empty() => {
             blocks.push(Block::Screen(card.tail.clone()));
         }
         None => {}
@@ -3279,6 +3292,51 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(slot.last_reply_lines(), vec!["Second line".to_string(), "Third line".to_string()]);
         assert_eq!(format_cost_usd(0.003).as_deref(), Some("<$0.01"));
         assert_eq!(format_cost_usd(0.0), None);
+        clear_slot_controls();
+    }
+
+    #[test]
+    fn blocks_of_ignores_blank_activity_and_question_and_falls_back_to_screen_when_nothing_is_said() {
+        clear_slot_controls();
+        let mut card = Card {
+            agent: Agent {
+                activity: Some("   ".into()),
+                message: Some("   ".into()),
+                ..agent(1, Look::Idle)
+            },
+            menu: Some(Menu {
+                kind: MenuKind::List,
+                question: Some("  ".into()),
+                options: Vec::new(),
+                cursor: None,
+                more: false,
+            }),
+            tail: vec!["$ cargo check".into()],
+            pending: None,
+            runs: Vec::new(),
+            stack: Default::default(),
+        };
+        assert_eq!(blocks_of(&card, false), vec![Block::Screen(vec!["$ cargo check".into()])]);
+
+        // While Working, `agent.message` is not shown as `Block::Said`, so `card.tail` still shows when there is no reply.
+        card.agent.look = Look::Working;
+        card.agent.message = Some("Thinking".into());
+        card.menu = None;
+        assert_eq!(blocks_of(&card, false), vec![Block::Screen(vec!["$ cargo check".into()])]);
+
+        // Live, outside, and gone agents have distinct `face_key` values because their avatars render differently.
+        let live = agent(2, Look::Idle);
+        let outside = Agent {
+            outside: Some(Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None }),
+            ..agent(3, Look::Idle)
+        };
+        let gone = Agent {
+            gone: Some(Gone { last_seen_secs: None, agents: 0, waiting: 0, why: None, stuck: false }),
+            ..agent(4, Look::Error)
+        };
+        assert_ne!(live.face_key(), outside.face_key());
+        assert_ne!(live.face_key(), gone.face_key());
+        assert_ne!(outside.face_key(), gone.face_key());
         clear_slot_controls();
     }
 }
