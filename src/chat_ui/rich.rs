@@ -773,12 +773,13 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(CARD))
+        .rounded_t(px(ROUND))
         .bg(field_ground(theme))
-        .border_1()
+        .border_x_1()
+        .border_t_1()
         .border_color(theme.card_border)
         .child(head)
         .child(line)
         .when(open, |this| this.child(list).child(to_plan));
-    named(div().w_full().flex().flex_col().mb(px(CHIP / 2.0 + S1)).child(card), || "plan-strip".to_string()).into_any_element()
+    named(div().w_full().flex().flex_col().child(card), || "plan-strip".to_string()).into_any_element()
 }
