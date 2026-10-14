@@ -423,17 +423,18 @@ impl Shell {
     /// What is picked on the card, sent now over ssh. The card says that it is on its way, and when it did not get there it
     /// says why; it is never kept to be sent later, for a "yes" that arrives after the question changed is worse than none.
     pub(super) fn send_far(&mut self, held: rail::Pending, job: FarJob, close_card: bool, window: &Window, cx: &mut Context<Self>) {
-        let Some(spec) = held.key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned()
-        else {
+        let spec = held.key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned();
+        let (key, serial) = (held.key.clone(), held.serial);
+        self.rail_pending_task = None;
+        self.rail_pending = Some(pending_for_send_far(held, spec.is_some()));
+        let Some(spec) = spec else {
             // The computer is not in the config any more: nothing is sent, and the ask that was taken for it is given back.
-            self.asks.unsent(&held.key, "that computer is not in the config", false);
+            self.asks.unsent(&key, "that computer is not in the config", false);
+            self.refresh_rail(window, cx);
             return;
         };
-        let (key, serial) = (held.key.clone(), held.serial);
         // Only a choice is an answer to an ask of the queue; words and Esc are not.
         let answers = matches!(job, FarJob::Choose { .. });
-        self.rail_pending_task = None;
-        self.rail_pending = Some(rail::Pending { stage: rail::Stage::Sending, ..held });
         cx.spawn_in(window, async move |this, cx| {
             let pane = key.1;
             let sent = cx.background_executor().spawn(async move { send(&spec, pane, &job) }).await;
@@ -585,6 +586,15 @@ impl Shell {
     }
 }
 
+fn pending_for_send_far(held: rail::Pending, configured: bool) -> rail::Pending {
+    let stage = if configured {
+        rail::Stage::Sending
+    } else {
+        rail::Stage::Failed("that computer is not in the config".to_string())
+    };
+    rail::Pending { stage, ..held }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -652,5 +662,23 @@ mod tests {
         assert_eq!(send_by(&mut record, 3, &FarJob::Text("yes, please".into())), Ok(()));
         assert_eq!(send_by(&mut record, 3, &FarJob::Stop), Ok(()));
         assert_eq!(calls, [vec!["send", "--", "3", "yes, please"], vec!["keys", "--", "3", "esc"]]);
+    }
+
+    #[test]
+    fn send_far_pending_transitions_to_failed_when_machine_is_unconfigured() {
+        let held = rail::Pending {
+            key: (Some("box".to_string()), 7),
+            title: "Claude Code".to_string(),
+            option: 0,
+            label: "Yes".to_string(),
+            hold: 2.0,
+            serial: 1,
+            stage: rail::Stage::Held,
+        };
+        assert_eq!(pending_for_send_far(held.clone(), true).stage, rail::Stage::Sending);
+        assert_eq!(
+            pending_for_send_far(held, false).stage,
+            rail::Stage::Failed("that computer is not in the config".to_string())
+        );
     }
 }
