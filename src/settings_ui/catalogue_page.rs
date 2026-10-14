@@ -284,6 +284,11 @@ impl SettingsView {
         self.pick(Pick::DefaultChatAgent(if on { name } else { String::new() }), cx);
     }
 
+    fn catalogue_switch_account(&mut self, product: crate::sessions::Product, cx: &mut Context<Self>) {
+        let _ = crate::accounts::cycle_profile(product);
+        cx.notify();
+    }
+
     /// Remove takes two presses: the first says what it will do.
     fn catalogue_remove(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.catalogue.sure.as_deref() == Some(id) {
@@ -636,7 +641,54 @@ impl SettingsView {
             )
         };
 
-        let mut column = div().flex_1().min_w_0().flex().flex_col().gap(px(4.0)).child(title).child(
+        let account_chip = crate::accounts::product_named(&entry.id)
+            .or_else(|| crate::accounts::product_named(&entry.name))
+            .map(|product| {
+                let slug = crate::accounts::product_slug(product);
+                let active = crate::accounts::active_profile(product);
+                let label = active
+                    .as_ref()
+                    .map(|info| format!("account: {}", info.profile))
+                    .unwrap_or_else(|| "account: default".to_string());
+                let chip_tone = match active.as_ref().map(|info| info.status) {
+                    Some(crate::accounts::QuotaStatus::Exhausted { .. }) => theme.danger,
+                    Some(crate::accounts::QuotaStatus::Warning) => theme.warn,
+                    Some(crate::accounts::QuotaStatus::Ok) => theme.accent,
+                    None => theme.text_dim,
+                };
+                let probe_name = format!("account-switch-{slug}");
+                named(
+                    div()
+                        .id(SharedString::from(probe_name.clone()))
+                        .flex_none()
+                        .h(px(20.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(10.0))
+                        .bg(theme.chip)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .text_size(px(11.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(chip_tone)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.catalogue_switch_account(product, cx);
+                        }))
+                        .child(SharedString::from(label)),
+                    move || probe_name,
+                )
+            });
+
+        let head_line = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(title)
+            .when_some(account_chip, |line, chip| line.child(chip));
+
+        let mut column = div().flex_1().min_w_0().flex().flex_col().gap(px(4.0)).child(head_line).child(
             div()
                 .overflow_hidden()
                 .whitespace_nowrap()

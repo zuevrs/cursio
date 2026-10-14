@@ -14,6 +14,7 @@
 extern crate gpui_kit as gpui;
 
 // The session server, and the protocol it is spoken to in.
+mod accounts;
 mod acp;
 mod agent_sense;
 mod agents;
@@ -326,6 +327,9 @@ usage: cursio                 open the window
        cursio sessions [--all] [--product NAME] [--json] [--machine NAME]
                               the sessions that agents had before, a project's or all
                               of Codex's, newest first (cursio sessions --help)
+       cursio account [list|add|use|status] [AGENT] [PROFILE] [--json]
+                              named account profiles and quota status for coding
+                              agents (cursio account --help)
        cursio rail status [--json]
                               what the rail's windows are as the system has them
                               (Spaces, level, Dock icon), asked of the window that runs
@@ -425,6 +429,9 @@ fn main() {
         Some("library") => std::process::exit(library_cmd::command(&rest())),
         Some("sessions") => {
             std::process::exit(on_machine("sessions", &rest()).unwrap_or_else(|| sessions::command(&rest())))
+        }
+        Some("account") => {
+            std::process::exit(on_machine("account", &rest()).unwrap_or_else(|| accounts::command(&rest())))
         }
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
