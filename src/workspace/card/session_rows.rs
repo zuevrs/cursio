@@ -143,6 +143,88 @@ pub(super) fn agents_of(items: &[Item]) -> Vec<(String, String, usize)> {
     by.into_iter().map(|(key, (name, count))| (key, name, count)).collect()
 }
 
+/// The agents that have a chip in the head of the list whether or not a session of theirs is in it, in the order the chips stand: a
+/// place that does not move while the list is read, and that does not depend on which agents the person has used.
+const CHIP_AGENTS: [sessions::Product; 6] = [
+    sessions::Product::Claude,
+    sessions::Product::Codex,
+    sessions::Product::Cursor,
+    sessions::Product::Omp,
+    sessions::Product::Pi,
+    sessions::Product::OpenCode,
+];
+
+/// What the chip of an agent says. A chip has little room, and the row names the agent in full ("Claude Code", "Cursor Agent").
+fn chip_word(product: sessions::Product) -> &'static str {
+    match product {
+        sessions::Product::Claude => "Claude",
+        sessions::Product::Codex => "Codex",
+        sessions::Product::Cursor => "Cursor",
+        sessions::Product::Omp => "omp",
+        sessions::Product::Pi => "pi",
+        sessions::Product::OpenCode => "OpenCode",
+    }
+}
+
+/// A chip of the head of the list: "All", or an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Chip {
+    /// What the filter knows the agent by (`agent_key`); none for the chip of all of them.
+    pub key: Option<String>,
+    /// What it says.
+    pub word: String,
+    /// How many of the sessions that were read are the agent's (for "All", all of them).
+    pub count: usize,
+    /// Whether it is chosen: "All" when no agent is, an agent when it is one of those that are.
+    pub on: bool,
+    /// What the scripted runs call it, after `sessions-filter-` (`ctl sessions-filter-claude`).
+    pub slug: String,
+}
+
+/// The chips of the head of the list: "All", then each agent Cursio can list sessions of (so that one click is enough to look at
+/// one agent's), then any other agent that has a row (one that an ACP agent said it had) or is chosen still, so that it can be let
+/// go of. `on` is the agents that are chosen: none is all of them.
+pub(super) fn chips_of(items: &[Item], on: &BTreeSet<String>) -> Vec<Chip> {
+    let present = agents_of(items);
+    let count_of = |key: &str| present.iter().find(|(have, ..)| have == key).map_or(0, |(_, _, count)| *count);
+    let slug_of = |word: &str| probe::slug(word, || "agent".to_string());
+    let mut chips = vec![Chip { key: None, word: "All".to_string(), count: items.len(), on: on.is_empty(), slug: "all".to_string() }];
+    for product in CHIP_AGENTS {
+        let (key, word) = (product.key(), chip_word(product));
+        chips.push(Chip { key: Some(key.to_string()), word: word.to_string(), count: count_of(key), on: on.contains(key), slug: slug_of(word) });
+    }
+    let others = present.iter().map(|(key, name, count)| (key.as_str(), name.as_str(), *count));
+    let gone = on.iter().map(|key| (key.as_str(), key.as_str(), 0));
+    for (key, word, count) in others.chain(gone) {
+        if chips.iter().all(|chip| chip.key.as_deref() != Some(key)) {
+            chips.push(Chip { key: Some(key.to_string()), word: word.to_string(), count, on: on.contains(key), slug: slug_of(word) });
+        }
+    }
+    chips
+}
+
+/// The agents that are chosen after a click on a chip: "All" (no key) lets go of them, an agent is chosen when it was not, and let
+/// go of when it was (so the chips add up, and letting go of the last one is "All" again).
+pub(super) fn after_click(on: &BTreeSet<String>, key: Option<&str>) -> BTreeSet<String> {
+    let mut on = on.clone();
+    match key {
+        None => on.clear(),
+        Some(key) => {
+            if !on.remove(key) {
+                on.insert(key.to_string());
+            }
+        }
+    }
+    on
+}
+
+/// What a row says of how much there was to a session, in a few letters, from what was read of its file (`sessions::digest`): the
+/// tokens it used. Nothing when the file was not read yet, when it used none, or when the agent keeps no file of its own to read.
+pub(super) fn badge_of(digest: Option<&sessions::Digest>) -> Option<String> {
+    let usage = digest?.usage.filter(|usage| usage.total() > 0)?;
+    Some(format!("{} tok", sessions::tokens_said(usage.total())))
+}
+
 /// What the menu of a session offers: the label, the name the probes know it by, and what it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SessionDo {
@@ -320,18 +402,20 @@ impl Workspace {
         cx.notify();
     }
 
-    /// An agent is shown, or not shown, in the list.
-    fn toggle_session_chip(&mut self, key: &str, cx: &mut Context<Self>) {
-        let chips = &mut self.files.card.chips;
-        if !chips.remove(key) {
-            chips.insert(key.to_string());
+    /// A chip was clicked: an agent is shown, or not shown, in the list; "All" (no key) shows every agent again. What is chosen is
+    /// kept with the other choices of the window.
+    fn choose_session_agent(&mut self, key: Option<&str>, cx: &mut Context<Self>) {
+        let chosen = after_click(&self.files.card.chips, key);
+        if chosen == self.files.card.chips {
+            return;
         }
+        self.files.card.chips = chosen;
         self.touch(cx);
         cx.notify();
     }
 
-    /// The head of the list: the place to filter, the choice between this project and all folders, and a chip for each agent
-    /// that has a row.
+    /// The head of the list: the place to filter, the choice between this project and all folders, and the chips of the agents
+    /// (`chips_of`: "All" and each agent that Cursio lists sessions of).
     pub(super) fn sessions_head(&self, items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
@@ -415,37 +499,49 @@ impl Workspace {
                 )
             })));
         }
-        let agents = agents_of(items);
-        if agents.len() > 1 || !card.chips.is_empty() {
-            head = head.child(div().flex().flex_wrap().gap(px(4.0)).children(agents.into_iter().enumerate().map(
-                |(ix, (key, name, count))| {
-                    let on = card.chips.contains(&key);
-                    let slug = probe::slug(&key, || "agent".to_string());
-                    let toggled = key.clone();
-                    probe::named(
-                        div()
-                            .id(("session-chip", ix))
-                            .h(px(20.0))
-                            .px(px(8.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
-                            .rounded_full()
-                            .cursor_pointer()
-                            .text_size(px(11.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .when(on, |chip| chip.bg(theme.accent.opacity(0.16)).text_color(theme.accent))
-                            .when(!on, |chip| {
-                                chip.bg(theme.chip).text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover))
-                            })
-                            .child(SharedString::from(name))
-                            .child(div().text_color(if on { theme.accent } else { theme.text_faint }).child(count.to_string()))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_session_chip(&toggled, cx))),
-                        move || format!("session-chip-{slug}"),
-                    )
-                },
-            )));
-        }
+        // "All" and an agent each: one click on an agent shows only its sessions, one on "All" shows every agent's. An agent that has
+        // no session in the list is quieter, and still there to be chosen (the row of chips does not change as the list is read).
+        head = head.child(div().flex().flex_wrap().gap(px(4.0)).children(chips_of(items, &card.chips).into_iter().enumerate().map(
+            |(ix, chip)| {
+                let on = chip.on;
+                let quiet = chip.count == 0 && chip.key.is_some();
+                let key = chip.key.clone();
+                let (name, old) = (
+                    format!("sessions-filter-{}", chip.slug),
+                    chip.key.as_deref().map(|key| format!("session-chip-{}", probe::slug(key, || "agent".to_string()))),
+                );
+                let element = probe::named(
+                    div()
+                        .id(("session-chip", ix))
+                        .h(px(20.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .rounded_full()
+                        .cursor_pointer()
+                        .text_size(px(11.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .when(on, |chip| chip.bg(theme.accent.opacity(0.16)).text_color(theme.accent))
+                        .when(!on, |chip| {
+                            chip.bg(theme.chip)
+                                .text_color(if quiet { theme.text_faint } else { theme.text_dim })
+                                .hover(|style| style.bg(theme.pill_hover))
+                        })
+                        .child(SharedString::from(chip.word.clone()))
+                        .when(chip.count > 0, |this| {
+                            this.child(div().text_color(if on { theme.accent } else { theme.text_faint }).child(chip.count.to_string()))
+                        })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_session_agent(key.as_deref(), cx))),
+                    move || name,
+                );
+                // The name that the scripts knew an agent's chip by (`session-chip-claude`) is kept, next to the new one.
+                match old {
+                    Some(old) => probe::named(element, move || old).into_any_element(),
+                    None => element.into_any_element(),
+                }
+            },
+        )));
         if self.machine.is_none() && crate::accounts::any_configured() {
             let account_chips: Vec<_> = crate::accounts::PRODUCTS
                 .into_iter()
@@ -631,7 +727,8 @@ impl Workspace {
     // ---- a row -------------------------------------------------------------------------------------------------------------
 
     /// A session of an agent that is over: its mark, what was asked first (or the name it was given), and under it which agent
-    /// and when (and the folder, when the list is of all of them). The whole row goes back to it; while it is pointed at, the
+    /// and when (and the folder, when the list is of all of them, and how much it used when its file has been read: `badge_of`).
+    /// The whole row goes back to it; while it is pointed at, the
     /// second line is the buttons that do that, as a terminal or as a chat, and the pencil that names it, and in the corner are the
     /// pin and the menu. What it used and how it ended is in the tooltip, with the whole of the title.
     fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -650,12 +747,19 @@ impl Workspace {
         let title = given.clone().unwrap_or_else(|| item.title.clone());
         let home = crate::procinfo::home();
         let folder = projects::name_of(&item.cwd);
+        // What was read of the session's file, when it has been: it comes a little after the list, and an agent that keeps no
+        // file of its own (Cursor Agent, OpenCode) has none.
+        let digest = match seen {
+            Seen::File(past) => card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)),
+            Seen::Said(_) => None,
+        };
         let mut below = Vec::new();
         if self.session_all() {
             below.push(folder);
         }
         below.push(name.to_string());
         below.extend(item.at.map(|at| sessions::ago(now, at)));
+        below.extend(badge_of(digest));
         let below = below.join(" \u{b7} ");
         // What a click does, and what the other buttons do: from the file, a terminal or a chat; from an agent's answer, a chat
         // (or the agent's own screen, where it has one).
@@ -671,9 +775,8 @@ impl Workspace {
         };
         let (tip, hint) = match seen {
             Seen::File(past) => {
-                let digest = card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)).cloned();
-                let used = digest.as_ref().and_then(|digest| digest.usage).filter(|usage| usage.total() > 0);
-                let recap = digest.as_ref().and_then(|digest| digest.recap.clone());
+                let used = digest.and_then(|digest| digest.usage).filter(|usage| usage.total() > 0);
+                let recap = digest.and_then(|digest| digest.recap.clone());
                 earlier_tip(&title, &past.title, given.is_some(), recap.as_deref(), used)
             }
             Seen::Said(told) => {
@@ -1030,6 +1133,13 @@ impl Workspace {
         ));
         let Some(rows) = self.earlier_all(&root, cx) else { return };
         let items: Vec<Item> = rows.iter().map(Item::of).collect();
+        // The chips as the head draws them: a star after the ones that are chosen, and how many sessions each has.
+        let chips = chips_of(&items, &card.chips)
+            .iter()
+            .map(|chip| format!("{}{} {}", chip.word, if chip.on { "*" } else { "" }, chip.count))
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("sessions chips: {chips}\n"));
         let arranged = arrange(&items, &card.marks, &filter, crate::procinfo::home().as_deref());
         out.push_str(&format!(
             "sessions listed: {} ({} pinned, {} more hidden)\n",
@@ -1168,6 +1278,126 @@ mod tests {
             ]
         );
         assert!(agents_of(&[]).is_empty());
+    }
+
+    /// The chips as (what it says, how many, whether it is chosen).
+    fn seen(chips: &[Chip]) -> Vec<(&str, usize, bool)> {
+        chips.iter().map(|chip| (chip.word.as_str(), chip.count, chip.on)).collect()
+    }
+
+    fn chosen(keys: &[&str]) -> BTreeSet<String> {
+        keys.iter().map(|key| key.to_string()).collect()
+    }
+
+    #[test]
+    fn the_chips_are_all_and_every_agent_cursio_lists_in_one_order_each_with_how_many_sessions_it_has() {
+        let chips = chips_of(&items(), &chosen(&[]));
+        assert_eq!(
+            seen(&chips),
+            [
+                ("All", 4, true),
+                ("Claude", 2, false),
+                ("Codex", 1, false),
+                ("Cursor", 0, false),
+                ("omp", 1, false),
+                ("pi", 0, false),
+                ("OpenCode", 0, false),
+            ]
+        );
+        // The scripts click them by these names, and the list is filtered by these keys.
+        let slugs: Vec<&str> = chips.iter().map(|chip| chip.slug.as_str()).collect();
+        assert_eq!(slugs, ["all", "claude", "codex", "cursor", "omp", "pi", "opencode"]);
+        let keys: Vec<Option<&str>> = chips.iter().map(|chip| chip.key.as_deref()).collect();
+        assert_eq!(keys, [None, Some("claude"), Some("codex"), Some("cursor-agent"), Some("omp"), Some("pi"), Some("opencode")]);
+        // With no session at all (the list is still being read) the row of chips is the same, with nothing counted.
+        let empty = chips_of(&[], &chosen(&[]));
+        assert_eq!(empty.len(), 7);
+        assert!(empty.iter().all(|chip| chip.count == 0));
+        assert!(empty[0].on, "no agent chosen is All");
+    }
+
+    #[test]
+    fn a_chip_is_the_one_the_filter_knows_its_agent_by() {
+        for product in CHIP_AGENTS {
+            assert_eq!(agent_key(product.name()), product.key(), "{}", product.name());
+            assert_eq!(agent_key(product.key()), product.key(), "{}", product.key());
+        }
+        let mut keys: Vec<&str> = CHIP_AGENTS.iter().map(|product| product.key()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), CHIP_AGENTS.len());
+        // A session that an agent said it had is counted under the chip of that agent, whichever way it names itself.
+        let said = vec![item("Cursor Agent", "u1", "Tidy the docs", "/work/api", 5), item("OpenCode", "u2", "Port the cli", "/work/api", 4)];
+        assert_eq!(seen(&chips_of(&said, &chosen(&[])))[3..], [("Cursor", 1, false), ("omp", 0, false), ("pi", 0, false), ("OpenCode", 1, false)]);
+    }
+
+    #[test]
+    fn the_agents_that_are_chosen_are_on_and_all_is_on_only_when_none_is() {
+        let some = chips_of(&items(), &chosen(&["codex", "omp"]));
+        assert_eq!(seen(&some)[..5], [("All", 4, false), ("Claude", 2, false), ("Codex", 1, true), ("Cursor", 0, false), ("omp", 1, true)]);
+    }
+
+    #[test]
+    fn an_agent_that_is_not_one_of_the_six_has_a_chip_after_them_while_it_has_a_row_or_is_chosen() {
+        let mut items = items();
+        items.push(item("Gemini CLI", "g1", "Plan the release", "/work/api", 500));
+        let listed = chips_of(&items, &chosen(&[]));
+        assert_eq!(seen(&listed)[7..], [("Gemini CLI", 1, false)]);
+        assert_eq!(listed[7].key.as_deref(), Some("gemini cli"));
+        assert_eq!(listed[7].slug, "gemini-cli");
+        // One that was chosen and has no row any more (the setting is kept between runs) still has its chip, to be let go of: else
+        // the list would be empty and nothing in the head would say why.
+        let stale = chips_of(&items[..4], &chosen(&["gemini cli"]));
+        assert_eq!(seen(&stale)[7..], [("gemini cli", 0, true)]);
+        assert!(!stale[0].on);
+        assert_eq!(chips_of(&items[..4], &chosen(&[])).len(), 7);
+    }
+
+    #[test]
+    fn a_click_on_a_chip_chooses_its_agent_or_lets_go_of_it_and_all_lets_go_of_every_one() {
+        let none = chosen(&[]);
+        let claude = after_click(&none, Some("claude"));
+        assert_eq!(claude, chosen(&["claude"]), "one click on an agent shows only its sessions");
+        let both = after_click(&claude, Some("omp"));
+        assert_eq!(both, chosen(&["claude", "omp"]), "the chips add up");
+        assert_eq!(after_click(&both, Some("claude")), chosen(&["omp"]));
+        assert_eq!(after_click(&claude, Some("claude")), none, "letting go of the last one is All again");
+        assert_eq!(after_click(&both, None), none, "All lets go of every agent");
+        assert_eq!(after_click(&none, None), none, "and is not a change when none is chosen");
+    }
+
+    #[test]
+    fn the_list_follows_the_chips_one_click_on_an_agent_leaves_the_others_out_and_all_brings_them_back() {
+        let items = items();
+        let list = |on: &BTreeSet<String>| {
+            let filter = Filter { agents: on.clone(), ..Filter::default() };
+            ids(&items, &arrange(&items, &Marks::default(), &filter, None).rest)
+        };
+        let mut on = chosen(&[]);
+        assert_eq!(list(&on).len(), 4);
+        on = after_click(&on, Some("codex"));
+        assert_eq!(list(&on), ["Write the changelog"]);
+        on = after_click(&on, Some("claude"));
+        assert_eq!(list(&on), ["Fix the loader", "Write the changelog", "Add the cache"]);
+        // An agent without a session is a click that shows an empty list, which the list says (`Filter::narrows`).
+        let pi = after_click(&chosen(&[]), Some("pi"));
+        assert!(list(&pi).is_empty());
+        assert!(Filter { agents: pi, ..Filter::default() }.narrows());
+        on = after_click(&on, None);
+        assert_eq!(list(&on).len(), 4);
+        assert!(!Filter { agents: on, ..Filter::default() }.narrows());
+    }
+
+    #[test]
+    fn a_row_has_a_badge_of_what_the_session_used_when_its_file_has_been_read_and_nothing_else() {
+        let digest = |fresh, out, cached| sessions::Digest { usage: Some(sessions::Usage { fresh, out, cached }), recap: None };
+        assert_eq!(badge_of(Some(&digest(9_000, 900, 5_000_000))).as_deref(), Some("9.9k tok"), "what it cost: not what the cache gave back");
+        assert_eq!(badge_of(Some(&digest(812, 0, 0))).as_deref(), Some("812 tok"));
+        assert_eq!(badge_of(Some(&digest(120_000, 3_400, 0))).as_deref(), Some("123k tok"));
+        assert_eq!(badge_of(Some(&digest(0, 0, 400))), None, "a session that only read its cache used nothing worth a badge");
+        assert_eq!(badge_of(Some(&sessions::Digest { usage: None, recap: Some("Done.".to_string()) })), None);
+        assert_eq!(badge_of(Some(&sessions::Digest::default())), None);
+        assert_eq!(badge_of(None), None, "the file has not been read yet, or the agent keeps none");
     }
 
     #[test]
