@@ -2546,4 +2546,135 @@ mod tests {
         );
         assert!(cmd.contains("stage-hunk") && cmd.contains("./-hunk.rs"), "{cmd}");
     }
+
+    fn local_branch(name: &str, current: bool) -> gitops::BranchRef {
+        gitops::BranchRef { name: name.into(), current, remote: false, ..remote_branch(name) }
+    }
+
+    #[test]
+    fn the_picker_lists_the_branches_of_the_project_that_fit_what_is_typed_the_best_fit_first() {
+        let all = [local_branch("main", true), local_branch("fix-login", false), local_branch("login", false), remote_branch("origin/login"), local_branch("Feature/Login-page", false)];
+        let names = |query: &str| branch_choices(&all, query).0.iter().map(|branch| branch.name.clone()).collect::<Vec<_>>();
+        // Nothing typed: those of the project, in the order git gave them, none of a remote's.
+        assert_eq!(names(""), ["main", "fix-login", "login", "Feature/Login-page"]);
+        // The one typed whole, then the rest that have it, whatever the case and the spaces around.
+        assert_eq!(names("login"), ["login", "fix-login", "Feature/Login-page"]);
+        assert_eq!(names("  LOGIN "), ["login", "fix-login", "Feature/Login-page"]);
+        assert_eq!(names("fix"), ["fix-login"]);
+        assert!(names("zzz").is_empty());
+        // A beginning comes before a middle.
+        let more = [local_branch("a-dev", false), local_branch("dev-b", false)];
+        assert_eq!(branch_choices(&more, "dev").0.iter().map(|branch| branch.name.as_str()).collect::<Vec<_>>(), ["dev-b", "a-dev"]);
+        // No more than fit the picker, and the rest is counted.
+        let many: Vec<_> = (0..12).map(|n| local_branch(&format!("b{n}"), false)).collect();
+        let (shown, left) = branch_choices(&many, "");
+        assert_eq!((shown.len(), left), (MOST_CHOICES, 12 - MOST_CHOICES));
+    }
+
+    #[test]
+    fn a_branch_is_made_of_what_is_typed_when_git_allows_the_name_and_no_branch_of_the_project_has_it() {
+        let all = [local_branch("main", true), remote_branch("origin/dev")];
+        assert_eq!(new_branch_of("feature", &all).as_deref(), Some("feature"));
+        assert_eq!(new_branch_of("  fix the login  ", &all).as_deref(), Some("fix-the-login"));
+        assert_eq!(new_branch_of("feat/x", &all).as_deref(), Some("feat/x"));
+        // A remote's branch is not one of the project's: its name can be made here.
+        assert_eq!(new_branch_of("dev", &all).as_deref(), Some("dev"));
+        assert_eq!(new_branch_of("main", &all), None);
+        for bad in ["", "   ", "-x", "a..b", "a~b", "x.lock", "a:b", "/a", "a/"] {
+            assert_eq!(new_branch_of(bad, &all), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn enter_goes_to_the_first_branch_that_fits_or_makes_the_one_that_is_typed() {
+        let all = [local_branch("main", true), local_branch("login", false)];
+        assert_eq!(go_on_enter("log", &all), Some(Go::Switch("login".into())));
+        assert_eq!(go_on_enter("main", &all), Some(Go::Switch("main".into())));
+        assert_eq!(go_on_enter("", &all), Some(Go::Switch("main".into())));
+        assert_eq!(go_on_enter("new-one", &all), Some(Go::Create("new-one".into())));
+        assert_eq!(go_on_enter("x", &[]), Some(Go::Create("x".into())));
+        assert_eq!(go_on_enter("bad..name", &all), None);
+    }
+
+    #[test]
+    fn the_last_commit_can_be_taken_back_when_it_is_not_pushed_and_one_comes_before_it() {
+        let on = |ahead: usize, upstream: Option<&str>, name: Option<&str>, oid: Option<&str>| gitops::Branch {
+            name: name.map(Into::into),
+            oid: oid.map(Into::into),
+            upstream: upstream.map(Into::into),
+            ahead,
+            behind: 0,
+        };
+        assert!(undo_wanted(&on(1, Some("origin/main"), Some("main"), Some("a")), 2));
+        // Pushed: it is not taken back from here.
+        assert!(!undo_wanted(&on(0, Some("origin/main"), Some("main"), Some("a")), 5));
+        // A branch that follows nothing has not pushed what it has.
+        assert!(undo_wanted(&on(0, None, Some("main"), Some("a")), 2));
+        // The first commit has none before it; a detached HEAD is on no branch; before the first commit there is nothing.
+        assert!(!undo_wanted(&on(1, Some("origin/main"), Some("main"), Some("a")), 1));
+        assert!(!undo_wanted(&on(1, Some("origin/main"), None, Some("a")), 3));
+        assert!(!undo_wanted(&on(0, None, Some("main"), None), 0));
+    }
+
+    #[test]
+    fn taking_a_commit_back_gives_its_message_to_an_empty_box_and_ends_amending() {
+        let mut ship = Ship::default();
+        let root = Path::new("/a");
+        ship.shown = Some(root.to_path_buf());
+        ship.amend = true;
+        assert!(ship.undid(root, "fix the bug", "   "));
+        assert!(!ship.amend);
+        // What was begun in the box since is not written over, and a commit that said nothing gives nothing back.
+        assert!(!ship.undid(root, "fix the bug", "something begun"));
+        assert!(!ship.undid(root, "  ", ""));
+        // The box of another project is given the message in what is put away for it.
+        let other = Path::new("/b");
+        ship.parked.entry(other.to_path_buf()).or_default().amend = true;
+        assert!(!ship.undid(other, "an old message", ""));
+        let kept = ship.parked.get(other).expect("kept");
+        assert_eq!((kept.text.as_str(), kept.amend), ("an old message", false));
+        // And leaves what was written there.
+        ship.parked.entry(other.to_path_buf()).or_default().text = "begun".to_string();
+        assert!(!ship.undid(other, "another", ""));
+        assert_eq!(ship.parked.get(other).map(|kept| kept.text.as_str()), Some("begun"));
+    }
+
+    #[test]
+    fn a_failed_check_is_told_to_an_agent_with_its_name_its_link_and_the_end_of_its_log_in_a_fence_the_log_cannot_end() {
+        let check = Check {
+            name: "build".into(),
+            state: CheckState::Failed,
+            workflow: Some("CI".into()),
+            url: Some("https://github.com/o/r/actions/runs/1/job/2".into()),
+        };
+        let said = failure_message(&check, &Ok("error: boom\n```\nnot the end\n".into()));
+        assert!(said.starts_with("The check \"CI / build\" failed"), "{said}");
+        assert!(said.contains("Link: https://github.com/o/r/actions/runs/1/job/2\n"), "{said}");
+        // The log has a run of three backticks in it: the fence is four.
+        assert!(said.contains("````text\nerror: boom\n```\nnot the end\n````\n"), "{said}");
+        // A log that could not be read says why, and has no fence.
+        let said = failure_message(&check, &Err(gitops::Error::GhNotSignedIn));
+        assert!(said.contains("could not be read here"), "{said}");
+        assert!(!said.contains("```"), "{said}");
+        // A name with a control character in it is made plain, and a link that is not a web address is left out.
+        let odd = Check { name: "x\u{1b}[31mred".into(), url: Some("javascript:alert(1)".into()), ..check.clone() };
+        let said = failure_message(&odd, &Ok(String::new()));
+        assert!(!said.contains('\u{1b}') && !said.contains("javascript"), "{said:?}");
+        assert!(said.contains("nothing that can be read"), "{said}");
+    }
+
+    #[test]
+    fn switching_the_last_commits_and_the_log_of_a_check_are_asked_as_these_words() {
+        assert_eq!(Do::Switch { branch: "dev".into(), create: false }.words(), ["switch", "--", "dev"]);
+        assert_eq!(Do::Switch { branch: "-x".into(), create: true }.words(), ["switch", "--create", "--", "-x"]);
+        assert_eq!(Do::Recent.words(), ["log", "-n", "5"]);
+        assert_eq!(Do::Undo.words(), ["undo-commit"]);
+        assert_eq!(
+            Do::CheckLog { name: "CI / build".into(), link: Some("https://x.test/y".into()) }.words(),
+            ["check-log", "--name", "CI / build", "--link", "https://x.test/y"]
+        );
+        assert_eq!(Do::CheckLog { name: "build".into(), link: None }.words(), ["check-log", "--name", "build"]);
+        assert_eq!(Do::Undo.doing(), "Taking the commit back\u{2026}");
+        assert_eq!(Do::Switch { branch: "a".into(), create: true }.doing(), "Making the branch\u{2026}");
+    }
 }
