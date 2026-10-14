@@ -1173,6 +1173,25 @@ impl Terminal {
         }
     }
 
+    /// Packages a failed command block (`exit_code != 0`) at `line` with its command, exit code, working directory,
+    /// and last 50 lines of output for sending to a Chat pane.
+    pub fn package_block_error(&self, line: Line) -> Option<String> {
+        let term = self.term.lock();
+        let blocks = Blocks::of(&term);
+        let block = blocks.block_at(line)?;
+        let fallback_cwd = self.cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
+        block.package_error(&term, fallback_cwd.as_deref())
+    }
+
+    /// Formats the output of the command block at `line` through `lens` (`OutputLens::Json` or `OutputLens::Stacktrace`).
+    pub fn block_lens_text(&self, line: Line, lens: crate::blocks::OutputLens) -> Option<String> {
+        let term = self.term.lock();
+        let blocks = Blocks::of(&term);
+        let block = blocks.block_at(line)?;
+        let output = block.output_text(&term)?;
+        Some(crate::blocks::apply_lens(&output, lens))
+    }
+
     /// The visible screen as plain text, for tests and for "copy screen".
     pub fn screen_text(&self) -> String {
         let term = self.term.lock();

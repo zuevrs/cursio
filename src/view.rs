@@ -168,6 +168,8 @@ pub enum TerminalViewEvent {
     Dropped(Vec<PathBuf>),
     /// Files were dropped and the name of one holds a control character: none of the drop is typed, and the pane says so.
     NotTyped,
+    /// A failed command block's `Fix in Chat` chip (`block-fix-{id}`) was clicked; carries the packaged error prompt.
+    FixInChat(String),
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -218,6 +220,8 @@ pub struct TerminalView {
     tick_rows: Vec<i32>,
     hover_row: Option<i32>,
     pub(crate) had_tsp_cards: bool,
+    /// Toggled smart output lenses on command blocks, keyed by stable block key.
+    active_lenses: std::collections::HashMap<i64, (crate::blocks::OutputLens, String)>,
 
     selecting: bool,
     /// Where the pointer last was while a selection was being dragged, which may be outside the pane.
@@ -288,6 +292,7 @@ impl TerminalView {
             tick_rows: Vec::new(),
             hover_row: None,
             had_tsp_cards: false,
+            active_lenses: std::collections::HashMap::new(),
             selecting: false,
             drag_to: None,
             scrolled_for_drag: None,
@@ -1588,6 +1593,8 @@ impl TerminalView {
     fn blocks_view(&mut self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         probe::forget_named("block-gutter-");
         probe::forget_named("block-chip-");
+        probe::forget_named("block-fix-");
+        probe::forget_named("block-lens-");
         let cell_h = f32::from(self.geometry.cell.height);
         self.tick_rows.clear();
         if !self.terminal.read(cx).command_blocks || cell_h < 1.0 {
@@ -1638,18 +1645,54 @@ impl TerminalView {
                 )
                 .child(mark);
             laid.push(probe::named(hit, move || format!("block-gutter-{at}")).into_any_element());
-            if !taken && self.hover_row == Some(tick.line.0 + offset) {
-                laid.push(self.chips(at, tick, top, cell_h, cx));
+            let hovered = self.hover_row == Some(tick.line.0 + offset);
+            let block_key = Self::block_key(tick);
+            let lens_active = self.active_lenses.contains_key(&block_key);
+            if !taken && (hovered || tick.status == Status::Failed || tick.lens.is_some() || lens_active) {
+                laid.push(self.chips(at, tick, top, cell_h, hovered, cx));
+            }
+            if let Some((_, formatted)) = self.active_lenses.get(&block_key)
+                && let Some((first_out, last_out)) = tick.output_range
+            {
+                let out_top = (first_out.0 + offset).max(0) as f32 * cell_h;
+                let out_rows = (last_out.0 - first_out.0 + 1).max(2) as f32;
+                let out_h = (out_rows * cell_h).max(cell_h * 2.0);
+                let mono = self.font_family.clone();
+                laid.push(
+                    div()
+                        .id(("block-lens-view", at))
+                        .absolute()
+                        .left(px(0.0))
+                        .right(px(8.0))
+                        .top(px(out_top))
+                        .min_h(px(out_h))
+                        .p(px(8.0))
+                        .rounded(px(6.0))
+                        .bg(theme.overlay)
+                        .border_1()
+                        .border_color(theme.overlay_border)
+                        .font_family(mono)
+                        .text_size(self.font_size)
+                        .text_color(theme.text)
+                        .child(SharedString::from(formatted.clone()))
+                        .into_any_element(),
+                );
             }
         }
         laid
     }
 
+    fn block_key(tick: &Tick) -> i64 {
+        tick.started.map(|s| s as i64).unwrap_or(tick.line.0 as i64 - 1_000_000)
+    }
+
     /// What the block that begins here says of itself (what it ended with, when it was not well, and how long it took,
-    /// when that was long), and the three things that can be done with it, at the right edge of its first row.
-    fn chips(&self, at: usize, tick: &Tick, top: f32, cell_h: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// when that was long), and the actions that can be done with it, at the right edge of its first row.
+    fn chips(&self, at: usize, tick: &Tick, top: f32, cell_h: f32, hovered: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let line = tick.line;
+        let block_key = Self::block_key(tick);
+        let lens_active = self.active_lenses.contains_key(&block_key);
         let plain = |text: String, color| {
             div()
                 .h(px(cell_h - 4.0))
@@ -1678,6 +1721,39 @@ impl TerminalView {
                 );
             probe::named(button, || name.to_string())
         };
+        let fix_chip = (tick.status == Status::Failed).then(|| {
+            let fix_btn = plain("Fix in Chat".to_string(), theme.danger)
+                .id(("block-fix", at))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.fix_block_in_chat(line, cx);
+                    }),
+                );
+            probe::named(fix_btn, move || format!("block-fix-{at}"))
+        });
+        let lens_chip = tick.lens.map(|lens| {
+            let label = lens.label(lens_active);
+            let prefix = lens.probe_prefix();
+            let lens_btn = plain(
+                label.to_string(),
+                if lens_active { theme.accent } else { theme.text_dim },
+            )
+            .id(("block-lens", at))
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_block_lens(block_key, line, lens, cx);
+                }),
+            );
+            probe::named(lens_btn, move || format!("{prefix}{at}"))
+        });
         let row = div()
             .absolute()
             .right(px(8.0))
@@ -1688,13 +1764,39 @@ impl TerminalView {
             .when(matches!(tick.exit, Some(code) if code != 0), |row| {
                 row.child(plain(format!("exit {}", tick.exit.unwrap_or_default()), theme.danger))
             })
-            .when_some(tick.duration.filter(|time| time.as_millis() > 1_000), |row, time| {
+            .when_some(fix_chip, |row, chip| row.child(chip))
+            .when_some(lens_chip, |row, chip| row.child(chip))
+            .when_some(tick.duration.filter(|time| hovered && time.as_millis() > 1_000), |row, time| {
                 row.child(plain(cmdblocks::lasted(time), theme.text_dim))
             })
-            .child(button(Chip::CopyCommand, "Copy command", "block-chip-copy-command", cx))
-            .child(button(Chip::CopyOutput, "Copy output", "block-chip-copy-output", cx))
-            .child(button(Chip::SelectOutput, "Select output", "block-chip-select-output", cx));
+            .when(hovered, |row| {
+                row.child(button(Chip::CopyCommand, "Copy command", "block-chip-copy-command", cx))
+                    .child(button(Chip::CopyOutput, "Copy output", "block-chip-copy-output", cx))
+                    .child(button(Chip::SelectOutput, "Select output", "block-chip-select-output", cx))
+            });
         row.into_any_element()
+    }
+
+    fn fix_block_in_chat(&mut self, line: Line, cx: &mut Context<Self>) {
+        if let Some(packaged) = self.terminal.read(cx).package_block_error(line) {
+            cx.write_to_clipboard(ClipboardItem::new_string(packaged.clone()));
+            cx.emit(TerminalViewEvent::FixInChat(packaged));
+        }
+    }
+
+    fn toggle_block_lens(
+        &mut self,
+        block_key: i64,
+        line: Line,
+        lens: crate::blocks::OutputLens,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_lenses.remove(&block_key).is_none()
+            && let Some(formatted) = self.terminal.read(cx).block_lens_text(line, lens)
+        {
+            self.active_lenses.insert(block_key, (lens, formatted));
+        }
+        cx.notify();
     }
 
     /// A click in the gutter, on the tick of the block that began on this row: its output is selected, and a second

@@ -427,6 +427,7 @@ impl Workspace {
                     TerminalViewEvent::Menu(at) => this.open_pane_menu(id, *at, window, cx),
                     TerminalViewEvent::Dropped(files) => this.upload_dropped(id, files, cx),
                     TerminalViewEvent::NotTyped => this.say(id, crate::view::NOT_TYPED.to_string(), true, cx),
+                    TerminalViewEvent::FixInChat(prompt) => this.fix_in_chat(id, prompt.clone(), window, cx),
                 }
             }),
         ];

@@ -200,11 +200,6 @@ impl ImageStore {
         self.total_bytes
     }
 
-    #[cfg(test)]
-    pub fn images(&self) -> &[StoredImage] {
-        &self.images
-    }
-
     pub fn placements(&self) -> &[Placement] {
         &self.placements
     }

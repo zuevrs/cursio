@@ -143,6 +143,37 @@ impl Workspace {
         self.send_to_agent(Send::Ask(text), window, cx);
     }
 
+    /// Sends a packaged error block or prompt to the active agent or chat pane, or opens a new chat when none is open.
+    pub(super) fn fix_in_chat(&mut self, from_pane: PaneId, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+        let (who, _) = self.who(cx);
+        if who != Who::Nobody {
+            self.send_to_agent(Send::Ask(prompt), window, cx);
+            return;
+        }
+        let chat_pane = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| tab.root.leaves().into_iter().find(|id| self.panes.get(id).is_some_and(|p| p.chat.is_some())))
+            .or_else(|| self.panes.iter().find_map(|(&id, p)| p.chat.is_some().then_some(id)));
+        if let Some(target) = chat_pane {
+            self.deliver(target, Send::Ask(prompt), window, cx);
+            return;
+        }
+        if std::env::var_os("CURSIO_SCRIPT").is_none() {
+            let merged = crate::catalogue::merged(&self.config);
+            let dirs = agents::search_dirs();
+            let state_of = |entry: &crate::catalogue::Entry| crate::catalogue::standing(entry, &dirs, &self.found);
+            if crate::catalogue::default_of(&merged.entries, &self.config, &state_of).is_some() {
+                self.new_chat(window, cx);
+                if let Some(tab) = self.tabs.get(self.active) {
+                    self.say_for(tab.focused, "Error copied to clipboard for the new chat".to_string(), false, SETTLED, cx);
+                }
+                return;
+            }
+        }
+        self.say_for(from_pane, "Error packaged for chat and copied to clipboard".to_string(), false, SETTLED, cx);
+    }
+
     /// Puts where a picture is on the line of an agent, for it to look at it:
     /// the pane the keyboard is in when that is one, the only agent there is,
     /// or, with several, the one that is picked from a list (`choose`) or else
