@@ -7,6 +7,12 @@
 
 use gpui_kit::{Bounds, Hsla, PathBuilder, Pixels, Window, fill, point, px, size};
 
+#[allow(unused_imports)]
+pub use crate::tsp_cards::{
+    Card as TspCard, Node as TspNode, NodeStatus as TspNodeStatus, Session as TspSession,
+    format_elapsed as format_tsp_elapsed, phase_counts as tsp_phase_counts, project_nodes as project_tsp_nodes,
+};
+
 pub fn handles(ch: char) -> bool {
     match ch {
         '\u{2571}'..='\u{2573}' => false,

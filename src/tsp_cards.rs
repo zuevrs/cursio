@@ -666,20 +666,30 @@ impl Node {
                     end_line: *end_line,
                 }
             }
-            Self::ToolRun { id, name, status, elapsed_ms, output, line, end_line, collapsed } => Card {
-                id: id.clone(),
-                kind: "tool",
-                title: if name.is_empty() { "tool".to_string() } else { name.clone() },
-                status: *status,
-                badge: status.badge().to_string(),
-                elapsed: elapsed_ms.map(format_elapsed),
-                detail: None,
-                output: (!output.is_empty()).then(|| output.clone()),
-                can_copy: true,
-                collapsed: *collapsed,
-                line: *line,
-                end_line: *end_line,
-            },
+            Self::ToolRun { id, name, status, elapsed_ms, output, line, end_line, collapsed } => {
+                let preview = output
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .map(|l| {
+                        let cut: String = l.chars().take(48).collect();
+                        if l.chars().count() > 48 { format!("{cut}\u{2026}") } else { cut }
+                    });
+                Card {
+                    id: id.clone(),
+                    kind: "tool",
+                    title: if name.is_empty() { "tool".to_string() } else { name.clone() },
+                    status: *status,
+                    badge: status.badge().to_string(),
+                    elapsed: elapsed_ms.map(format_elapsed),
+                    detail: preview,
+                    output: (!output.is_empty()).then(|| output.clone()),
+                    can_copy: true,
+                    collapsed: *collapsed,
+                    line: *line,
+                    end_line: *end_line,
+                }
+            }
             Self::Thinking { id, text, status, elapsed_ms, line, end_line, collapsed } => Card {
                 id: id.clone(),
                 kind: "thinking",
@@ -1111,6 +1121,7 @@ impl Session {
 mod tests {
     use super::*;
     use crate::menu::{Kind as MenuKind, Press};
+    #[cfg(feature = "gui")]
     use crate::rail;
 
     #[test]
@@ -1145,9 +1156,12 @@ mod tests {
         assert_eq!(select_menu.kind, MenuKind::List);
         assert_eq!(select_menu.question.as_deref(), Some("Pick target"));
         assert_eq!(select_menu.options, vec!["staging", "production", "Canary"]);
-        assert_eq!(rail::choice_of(&select_menu, "1"), Some(0));
-        assert_eq!(rail::choice_of(&select_menu, "2"), Some(1));
-        assert_eq!(rail::choice_of(&select_menu, "3"), Some(2));
+        #[cfg(feature = "gui")]
+        {
+            assert_eq!(rail::choice_of(&select_menu, "1"), Some(0));
+            assert_eq!(rail::choice_of(&select_menu, "2"), Some(1));
+            assert_eq!(rail::choice_of(&select_menu, "3"), Some(2));
+        }
         assert_eq!(
             select_ask.answer(0),
             vec![Press::Text(Command::Answer { id: "q-select".into(), value: "staging".into() }.to_osc())]
@@ -1165,10 +1179,13 @@ mod tests {
         let confirm_ask = confirm_ev.to_ask().expect("confirm ask");
         let confirm_menu = confirm_ask.menu().expect("confirm menu");
         assert_eq!(confirm_menu.kind, MenuKind::YesNo);
-        assert_eq!(rail::choice_of(&confirm_menu, "y"), Some(0));
-        assert_eq!(rail::choice_of(&confirm_menu, "n"), Some(1));
-        assert_eq!(rail::choice_of(&confirm_menu, "1"), Some(0));
-        assert_eq!(rail::choice_of(&confirm_menu, "2"), Some(1));
+        #[cfg(feature = "gui")]
+        {
+            assert_eq!(rail::choice_of(&confirm_menu, "y"), Some(0));
+            assert_eq!(rail::choice_of(&confirm_menu, "n"), Some(1));
+            assert_eq!(rail::choice_of(&confirm_menu, "1"), Some(0));
+            assert_eq!(rail::choice_of(&confirm_menu, "2"), Some(1));
+        }
         assert_eq!(
             confirm_ask.answer(0),
             vec![Press::Text(Command::Answer { id: "q-confirm".into(), value: "yes".into() }.to_osc())]
@@ -1286,5 +1303,332 @@ mod tests {
 
         assert_eq!(session.toggle_collapsed("tool-1"), Some(true));
         assert!(session.node("tool-1").unwrap().collapsed());
+    }
+}
+
+#[cfg(feature = "gui")]
+mod gui {
+    use super::{Card, NodeStatus};
+    use crate::probe;
+    use crate::view::{TerminalView, TerminalViewEvent};
+    use alacritty_terminal::grid::Dimensions;
+    use gpui_kit::{
+        AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+        ParentElement, SharedString, Styled, div, prelude::FluentBuilder, px,
+    };
+
+    impl TerminalView {
+        /// Toggles whether native TSP node cards are shown in this terminal view.
+        pub fn toggle_tsp_cards(&mut self, cx: &mut Context<Self>) -> bool {
+            let next = self.terminal.update(cx, |terminal, cx| {
+                terminal.tsp_cards = !terminal.tsp_cards;
+                cx.notify();
+                terminal.tsp_cards
+            });
+            cx.notify();
+            next
+        }
+
+        /// Toggles the collapsed state of a TSP node card by `id`.
+        pub fn toggle_tsp_node(&mut self, id: &str, cx: &mut Context<Self>) {
+            self.terminal.update(cx, |terminal, cx| {
+                terminal.tsp_mut().toggle_collapsed(id);
+                cx.notify();
+            });
+            cx.notify();
+        }
+
+        /// Copies the output of a TSP node (`ToolRun`, `Thinking`, `Compact`) to the clipboard.
+        pub fn copy_tsp_node_output(&mut self, id: &str, cx: &mut Context<Self>) {
+            let text = self.terminal.read(cx).tsp_node_output(id);
+            if let Some(text) = text {
+                let chars = text.chars().count();
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                cx.emit(TerminalViewEvent::Copied(chars));
+                cx.notify();
+            }
+        }
+
+        /// Projects active `tsp::Node` items (`TaskRun`, `Subtask`, `ToolRun`, `Thinking`, `Plan`, `Compact`) anchored to
+        /// their terminal rows into collapsible native header strips/cards on the terminal gutter/overlay.
+        /// Zero-cost when `terminal.tsp()` has no nodes or `terminal.tsp_cards` is disabled.
+        pub fn tsp_cards_view(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+            let (enabled, empty) = {
+                let terminal = self.terminal.read(cx);
+                (terminal.tsp_cards, terminal.tsp().is_empty())
+            };
+            if !enabled || empty {
+                if self.had_tsp_cards {
+                    probe::forget_named("tsp-card-");
+                    probe::forget_named("tsp-gutter-");
+                    self.had_tsp_cards = false;
+                }
+                return Vec::new();
+            }
+            let cell_h = f32::from(self.geometry.cell.height);
+            if cell_h < 1.0 {
+                return Vec::new();
+            }
+            probe::forget_named("tsp-card-");
+            probe::forget_named("tsp-gutter-");
+            self.had_tsp_cards = true;
+
+            let (cards, offset, rows) = {
+                let terminal = self.terminal.read(cx);
+                let term = terminal.term.lock();
+                let offset = term.grid().display_offset() as i32;
+                let rows = term.screen_lines() as i32;
+                (terminal.tsp().cards(), offset, rows)
+            };
+
+            let theme = self.theme;
+            let mut laid = Vec::new();
+
+            for (at, card) in cards.into_iter().enumerate() {
+                let row = card.line + offset;
+                if row < 0 || row >= rows {
+                    continue;
+                }
+                let top = row as f32 * cell_h;
+                let status_color = match card.status {
+                    NodeStatus::Running => theme.accent,
+                    NodeStatus::Done => theme.text_dim,
+                    NodeStatus::Error => theme.danger,
+                    NodeStatus::Canceled => theme.warn,
+                };
+
+                // Gutter tick anchored to the node's terminal row (styled like OSC 133 command blocks).
+                let gutter_id = card.id.clone();
+                let mark = div()
+                    .w(px(4.0))
+                    .h(px((cell_h - 4.0).max(2.0)))
+                    .rounded(px(2.0))
+                    .bg(status_color);
+                let gutter = div()
+                    .id(("tsp-gutter", at))
+                    .absolute()
+                    .left(px(-8.0))
+                    .top(px(top))
+                    .w(px(8.0))
+                    .h(px(cell_h))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_tsp_node(&gutter_id, cx);
+                        }),
+                    )
+                    .child(mark);
+                laid.push(probe::named(gutter, move || format!("tsp-gutter-{at}")).into_any_element());
+
+                // Header strip/card anchored to the node's terminal row.
+                laid.push(self.render_tsp_card(at, card, top, cell_h, status_color, cx));
+            }
+
+            laid
+        }
+
+        fn render_tsp_card(
+            &self,
+            at: usize,
+            card: Card,
+            top: f32,
+            cell_h: f32,
+            status_color: gpui_kit::Hsla,
+            cx: &mut Context<Self>,
+        ) -> AnyElement {
+            let theme = self.theme;
+            let h = (cell_h - 3.0).max(15.0);
+            let pill = |text: String, color: gpui_kit::Hsla, bold: bool| {
+                div()
+                    .h(px(h))
+                    .px(px(6.0))
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.0))
+                    .bg(theme.overlay)
+                    .border_1()
+                    .border_color(theme.overlay_border)
+                    .text_size(px(11.0))
+                    .text_color(color)
+                    .when(bold, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .child(SharedString::from(text))
+            };
+
+            let kind_prefix = match card.kind {
+                "tool" => "tool",
+                "subtask" => "agent",
+                "plan" => "plan",
+                "thinking" => "think",
+                "compact" => "compact",
+                _ => "task",
+            };
+
+            let head_label = if card.kind == "plan" || card.kind == "thinking" || card.kind == "compact" {
+                card.title.clone()
+            } else {
+                format!("{kind_prefix}: {}", card.title)
+            };
+
+            let copy_id = card.id.clone();
+            let collapse_id = card.id.clone();
+            let collapse_word = if card.collapsed { "Expand" } else { "Collapse" };
+            let show_stop = card.kind == "task" && card.status.is_running();
+
+            let strip = div()
+                .id(("tsp-card", at))
+                .absolute()
+                .right(px(8.0))
+                .top(px(top + 1.5))
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(pill(head_label, theme.text, true))
+                .child(pill(card.badge.clone(), status_color, false))
+                .when_some(card.elapsed.clone(), |row, elapsed| {
+                    row.child(pill(elapsed, theme.text_dim, false))
+                })
+                .when(!card.collapsed, |row| {
+                    row.when_some(card.detail.clone(), |row, detail| {
+                        row.child(pill(detail, theme.text_dim, false))
+                    })
+                })
+                .when(card.can_copy, |row| {
+                    let btn = pill("Copy Output".to_string(), theme.text_dim, false)
+                        .id(("tsp-card-copy", at))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.copy_tsp_node_output(&copy_id, cx);
+                            }),
+                        );
+                    row.child(probe::named(btn, move || format!("tsp-card-copy-{at}")))
+                })
+                .when(show_stop, |row| {
+                    let btn = pill("Stop".to_string(), theme.danger, false)
+                        .id(("tsp-card-stop", at))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.pill_hover))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.terminal.update(cx, |terminal, cx| {
+                                    terminal.stop(cx);
+                                });
+                            }),
+                        );
+                    row.child(probe::named(btn, move || format!("tsp-card-stop-{at}")))
+                })
+                .child({
+                    let btn = pill(collapse_word.to_string(), theme.text_dim, false)
+                        .id(("tsp-card-collapse", at))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_tsp_node(&collapse_id, cx);
+                            }),
+                        );
+                    probe::named(btn, move || format!("tsp-card-collapse-{at}"))
+                });
+
+            probe::named(strip, move || format!("tsp-card-{at}")).into_any_element()
+        }
+    }
+}
+
+#[cfg(test)]
+mod blocks_tests {
+    use super::*;
+
+    #[test]
+    fn tsp_node_cards_project_tool_subtask_plan_and_stay_zero_cost_when_empty() {
+        let mut session = Session::new();
+        assert!(session.is_empty());
+        assert!(project_nodes(session.nodes()).is_empty());
+
+        // ToolRun card: tool name, status badge, elapsed time, Copy Output / Collapse state
+        session.apply_at(
+            Event::ToolStart {
+                id: "t-bash".into(),
+                name: "rg".into(),
+                parent_id: None,
+                output: "src/tsp.rs:10:pub use crate::tsp_cards::*;\n".into(),
+            },
+            3,
+        );
+        let running_card = session.node("t-bash").unwrap().card();
+        assert_eq!(running_card.kind, "tool");
+        assert_eq!(running_card.title, "rg");
+        assert_eq!(running_card.badge, "running");
+        assert!(running_card.can_copy);
+        assert!(!running_card.collapsed);
+
+        session.apply_at(
+            Event::ToolEnd {
+                id: "t-bash".into(),
+                name: None,
+                status: NodeStatus::Done,
+                elapsed_ms: Some(850),
+                output: Some("1 match".into()),
+            },
+            4,
+        );
+        let done_card = session.node("t-bash").unwrap().card();
+        assert_eq!(done_card.badge, "done");
+        assert_eq!(done_card.elapsed.as_deref(), Some("850ms"));
+        assert_eq!(done_card.output.as_deref(), Some("1 match"));
+
+        // Subtask card: child agent name, status, and tool count
+        session.apply_at(
+            Event::SubtaskStart {
+                id: "sub-audit".into(),
+                agent: "reviewer".into(),
+                title: "Check rail".into(),
+                status: NodeStatus::Running,
+                tool_count: 4,
+            },
+            6,
+        );
+        let sub_card = session.node("sub-audit").unwrap().card();
+        assert_eq!(sub_card.kind, "subtask");
+        assert_eq!(sub_card.title, "reviewer");
+        assert_eq!(sub_card.badge, "running");
+        assert_eq!(sub_card.detail.as_deref(), Some("Check rail \u{b7} 4 tools"));
+
+        // Plan card: shows phase progress (2/5) badge
+        let plan = parse_osc(
+            r#"7770;{"type":"plan","id":"p-main","done":2,"total":5,"phases":["Parse","Queue","Rail","Cards","Tests"]}"#,
+        )
+        .expect("plan");
+        session.apply_at(plan, 9);
+        let plan_card = session.node("p-main").unwrap().card();
+        assert_eq!(plan_card.kind, "plan");
+        assert_eq!(plan_card.badge, "2/5");
+
+        // Collapse toggle works per node id
+        assert_eq!(session.toggle_collapsed("t-bash"), Some(true));
+        assert!(session.node("t-bash").unwrap().card().collapsed);
+        assert_eq!(session.toggle_collapsed("t-bash"), Some(false));
+        assert!(!session.node("t-bash").unwrap().card().collapsed);
+    }
+
+    #[test]
+    fn stop_bytes_sends_cancel_osc_7770_before_falling_back_to_sigint() {
+        let mut session = Session::new();
+        session.apply_at(Event::TaskStart { id: "task-1".into(), title: "Build".into() }, 0);
+        assert_eq!(session.next_stop_bytes(), Command::Cancel.encode());
+        assert_eq!(session.next_stop_bytes(), b"\x03".to_vec());
     }
 }

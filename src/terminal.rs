@@ -173,7 +173,6 @@ pub struct Terminal {
     pub tsp: bool,
     /// Whether native TSP node cards (`TaskRun`, `Subtask`, `ToolRun`, `Thinking`, `Plan`, `Compact`) are drawn on the pane's
     /// terminal view when the pane has active TSP nodes.
-    #[allow(dead_code)]
     pub tsp_cards: bool,
     /// Structured Tern Surface Protocol session state (`OSC 7770` nodes, active ask, cancel step).
     tsp_session: crate::tsp::Session,
@@ -878,9 +877,38 @@ impl Terminal {
     }
 
     /// Mutable access to the pane's Tern Surface Protocol state (for collapsing/expanding node cards).
-    #[allow(dead_code)]
     pub fn tsp_mut(&mut self) -> &mut crate::tsp::Session {
         &mut self.tsp_session
+    }
+
+    /// Returns the output text for a TSP node by `id`: prefers the structured output carried on the node, and falls back
+    /// to the terminal rows between the node's start and end lines.
+    pub fn tsp_node_output(&self, id: &str) -> Option<String> {
+        let node = self.tsp_session.node(id)?;
+        if let Some(output) = node.output().filter(|s| !s.is_empty()) {
+            return Some(output.to_string());
+        }
+        let start = node.line();
+        let end = node.end_line().unwrap_or(start).max(start);
+        let term = self.term.lock();
+        let cols = term.columns();
+        let top = -(term.history_size() as i32);
+        let bottom = term.screen_lines() as i32 - 1;
+        let mut lines = Vec::new();
+        for row in start.max(top)..=end.min(bottom) {
+            let mut text = String::new();
+            for col in 0..cols {
+                let cell = &term.grid()[Point::new(Line(row), Column(col))];
+                if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                    text.push(cell.c);
+                }
+            }
+            let trimmed = text.trim_end();
+            if !trimmed.is_empty() {
+                lines.push(trimmed.to_string());
+            }
+        }
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     /// Whether this terminal pane is TSP-active (started with TSP enabled or has received `OSC 7770` / APC TSP state).
