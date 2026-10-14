@@ -169,6 +169,9 @@ impl Engine {
             chat::How::Stopped
         };
         self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
+        if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) {
+            self.note_rate_limit(&said, out);
+        }
         // The line under the turn is told right after it, before what a turn that waited begins.
         self.keep_end(out);
         self.begin(out, Block::Footer, true);
@@ -182,6 +185,27 @@ impl Engine {
             return;
         }
         self.next(out);
+    }
+
+    /// When a turn fails with a rate-limit or quota-exhaustion error, records the exhaustion against the
+    /// active account profile, rotates the active profile when `auto_rotate` is enabled, and emits an
+    /// actionable note naming the exhausted profile and the next ready profile.
+    fn note_rate_limit(&mut self, error_text: &str, out: &mut Vec<Out>) {
+        self.note_rate_limit_in(&crate::accounts::accounts_dir(), error_text, out);
+    }
+
+    pub(super) fn note_rate_limit_in(&mut self, base: &Path, error_text: &str, out: &mut Vec<Out>) {
+        let now = crate::limits::now();
+        let note = crate::accounts::product_for_command(&self.opts.command, &self.who)
+            .and_then(|product| crate::accounts::on_rate_limit_in(base, product, error_text, now))
+            .map(|outcome| outcome.note())
+            .unwrap_or_else(|| {
+                "Rate limit reached on profile default; next ready profile: none (add one with `cursio account add`)"
+                    .to_string()
+            });
+        self.window(out, chat::Event::Note { text: note.clone(), bad: false });
+        let shown = self.look.yellow(&format!("  {note}"));
+        self.note(out, &shown);
     }
 
     /// Ctrl-C: stop what is being done. A second time, leave.
@@ -369,5 +393,53 @@ impl Engine {
         };
         let words = self.with_first_printed(words);
         self.fatal(words, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sessions::Product;
+
+    #[test]
+    fn turn_rate_limit_error_emits_actionable_note_and_rotates_when_enabled() {
+        let base = std::env::temp_dir().join(format!("cursio-turns-rl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let now = crate::limits::now();
+        crate::accounts::add_in(&base, Product::Claude, "alpha", now).unwrap();
+        crate::accounts::add_in(&base, Product::Claude, "beta", now).unwrap();
+
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+
+        let mut out = Vec::new();
+        engine.note_rate_limit_in(&base, "Error: rate_limit_error: 5-hour limit reached", &mut out);
+        assert!(out.iter().any(|item| matches!(
+            item,
+            Out::Chat(chat::Event::Note { text, bad: false })
+                if text == "Rate limit reached on profile alpha; next ready profile: beta"
+        )));
+        assert_eq!(
+            crate::accounts::active_profile_in(&base, Product::Claude, now).unwrap().profile,
+            "alpha"
+        );
+
+        // Enable auto-rotate and verify active profile switches to beta on rate-limit error.
+        crate::accounts::set_status_in(&base, Product::Claude, "alpha", crate::accounts::QuotaStatus::Ok, now).unwrap();
+        crate::accounts::set_auto_rotate_in(&base, Some(Product::Claude), true).unwrap();
+        out.clear();
+        engine.note_rate_limit_in(&base, "HTTP 429: exceeded your current quota", &mut out);
+        assert!(out.iter().any(|item| matches!(
+            item,
+            Out::Chat(chat::Event::Note { text, bad: false })
+                if text.starts_with("Rate limit reached on profile alpha; next ready profile: beta")
+        )));
+        assert_eq!(
+            crate::accounts::active_profile_in(&base, Product::Claude, now).unwrap().profile,
+            "beta"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
