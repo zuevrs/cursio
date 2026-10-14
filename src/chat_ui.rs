@@ -70,7 +70,7 @@ const S5: f32 = 24.0;
 const COLUMN: f32 = 760.0;
 /// How big what is said is, and how far apart its lines are (a multiple of its size).
 const PROSE: f32 = 14.0;
-const PROSE_LINE: f32 = 1.55;
+const PROSE_LINE: f32 = 1.60;
 /// How big code and what a tool printed are: in the mono font, a little under the prose.
 const CODE: f32 = 12.5;
 /// How big the title of a row of what the agent did is, and the small print under and beside the rows.
@@ -279,6 +279,26 @@ pub enum ChatEvent {
 
 impl EventEmitter<ChatEvent> for ChatView {}
 
+/// How the button that sends or stops got to be as it is: whether it is lit and whether it stops now, whether it was lit before the last
+/// change, and how many changes there were. Each change begins its own animation (see `widgets::eased`), which has to know where the
+/// fill came from while it lasts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Morph {
+    now: (bool, bool),
+    from_lit: bool,
+    epoch: u32,
+}
+
+impl Morph {
+    /// The button as it is drawn now: it is a change from the last look when `lit` or `stopping` is not what it was.
+    fn look(self, lit: bool, stopping: bool) -> Morph {
+        if (lit, stopping) == self.now {
+            return self;
+        }
+        Morph { now: (lit, stopping), from_lit: self.now.0, epoch: self.epoch + 1 }
+    }
+}
+
 pub struct ChatView {
     terminal: Entity<Terminal>,
     theme: Theme,
@@ -317,6 +337,8 @@ pub struct ChatView {
     told: u64,
     /// The steps whose details are shown against what is usual for them, and the thoughts that are open.
     flipped: HashSet<String>,
+    /// The disclosure that was opened or shut last: its key, how many were before it, and when. Its chevron turns for a moment, once.
+    toggled: Option<(String, u32, Instant)>,
     /// The lines of work that the user opened or shut, by the place of their first row: what they chose, which is what stays when the
     /// turn is over and the work would be shut (see `Slot::shut`).
     folds: HashMap<usize, bool>,
@@ -334,7 +356,7 @@ pub struct ChatView {
     /// Whether the field was seen with the keyboard in it, and how many times that changed: the ring round it fades from one state to
     /// the other, once for each change (see `widgets::eased`). The same for the send button, which is lit when there is something to send.
     ring: (bool, u32),
-    lit: (bool, u32),
+    morph: Morph,
     /// What the field says when nothing is written: whom it speaks to, or what it is wanted for.
     says: String,
     /// Which of the offers of a question in which any may be chosen are chosen, by the question.
@@ -487,13 +509,14 @@ impl ChatView {
             unread: 0,
             told,
             flipped: HashSet::new(),
+            toggled: None,
             folds: HashMap::new(),
             stamps: HashMap::new(),
             arrived: HashMap::new(),
             opened: None,
             empty: true,
             ring: (false, 0),
-            lit: (false, 0),
+            morph: Morph::default(),
             says: String::new(),
             picks: HashMap::new(),
             turned: None,
@@ -628,9 +651,10 @@ impl ChatView {
         if widgets::moves() {
             note_arrivals(&mut self.arrived, before.len(), &sigs, Instant::now());
         }
-        // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay.
+        // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
+        // user says (the time of day in the pill that shows over it while it is pointed at).
         for (at, item) in log.items.iter().enumerate().skip(seen) {
-            if matches!(item, Item::Footer { .. }) {
+            if matches!(item, Item::Footer { .. } | Item::User { .. }) {
                 self.stamps.insert(at, SystemTime::now());
             }
         }
@@ -1587,15 +1611,15 @@ impl ChatView {
         self.add_text(&format!("Fix `{cmd}` (exit {code})"), window, cx);
     }
 
-    /// The active composer mode outline tint (`Standard`, `Plan`, or `Free`).
-    pub(crate) fn active_mode_outline(&self, cx: &App) -> ModeOutline {
+    /// The tone of the active composer mode: what its chip and the outline of the field are tinted with.
+    pub(crate) fn active_mode_tone(&self, cx: &App) -> ModeTone {
         let Some(log) = self.terminal.read(cx).chat() else {
-            return ModeOutline::Standard;
+            return ModeTone::Quiet;
         };
         let Some(setting) = log.settings.iter().find(|s| s.category == "mode" || s.id == "mode") else {
-            return ModeOutline::Standard;
+            return ModeTone::Quiet;
         };
-        mode_outline_of(&setting.current, setting.current_name())
+        mode_tone_of(&setting.current, setting.current_name())
     }
 
     /// The files that go along with what is being written, as cards above the field, each with a way to take it
@@ -1825,7 +1849,6 @@ impl ChatView {
         }
         let theme = self.theme;
         let (who, settings) = (log.who.clone(), log.settings.clone());
-        let ground = field_ground(theme);
         let at_of = |category: &str| settings.iter().position(|setting| setting.category == category);
         let (mode, model, effort) = (at_of("mode"), at_of("model"), at_of("thought_level"));
         let bare = theme.pill_hover.opacity(0.0);
@@ -1835,18 +1858,9 @@ impl ChatView {
                 continue;
             }
             if Some(at) == mode {
-                // Careful is grey and calm; edits has a quiet tint of the accent; free is in the colour of a warning, filled, so that it is not missed.
-                let (ink, fill, hover) = match risk_of(&setting.current, setting.current_name()) {
-                    Risk::Careful => (dim(theme), bare, theme.pill_hover),
-                    Risk::Edits => {
-                        let ink = legible_on(theme.accent, over(theme.accent.opacity(0.12), ground), theme);
-                        (ink, theme.accent.opacity(0.12), theme.accent.opacity(0.20))
-                    }
-                    Risk::Free => {
-                        let ink = legible_on(theme.warn, over(theme.warn.opacity(0.14), ground), theme);
-                        (ink, theme.warn.opacity(0.14), theme.warn.opacity(0.24))
-                    }
-                };
+                // The tone of the mode says what kind it is (see `ModeTone`): a quiet mode is grey and calm, and one that leaves the agent to
+                // do what it likes is in the colour of a warning, filled, so that it is not missed.
+                let (ink, fill, hover) = mode_chip_look(mode_tone_of(&setting.current, setting.current_name()), theme);
                 let parts = vec![
                     glyph(SHIELD, 13.0, ink).into_any_element(),
                     div().text_color(ink).child(SharedString::from(short(setting.current_name(), 28))).into_any_element(),
@@ -1920,7 +1934,7 @@ impl ChatView {
             .tab_stop(false)
             .children(parts);
         let id = setting.id.clone();
-        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, who, &cx.entity().downgrade()));
+        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, who, theme, &cx.entity().downgrade()));
         named(div().flex_none().child(chip), move || format!("chat-setting-{id}")).into_any_element()
     }
 
@@ -1937,6 +1951,7 @@ impl ChatView {
         if !self.flipped.remove(key) {
             self.flipped.insert(key.to_string());
         }
+        self.note_toggled(key.to_string());
         if let Some(row) = chat_msgs::row_of(row, self.from) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(row..row + 1, cx);
@@ -2186,6 +2201,19 @@ impl ChatView {
         usual != self.flipped.contains(key)
     }
 
+    /// Takes note that the disclosure with this key was just opened or shut, for its chevron to turn (see `turning`).
+    fn note_toggled(&mut self, key: String) {
+        let before = self.toggled.as_ref().map_or(0, |(_, count, _)| count + 1);
+        self.toggled = Some((key, before, Instant::now()));
+    }
+
+    /// What tells the turn of the chevron of the disclosure with this key from the last one, while the user's toggling of it is a
+    /// moment old and motion is wanted. A chevron that was not just toggled is still, in the place it points.
+    fn turning(&self, key: &str) -> Option<usize> {
+        let (toggled, count, since) = self.toggled.as_ref()?;
+        (widgets::moves() && toggled == key && since.elapsed() < ARRIVED).then_some(*count as usize)
+    }
+
     /// Whether the rows of the run of work that begins at `first` are shown: what the user chose, and, where they did not choose,
     /// what the turn makes of it (`shut`: see `Slot::shut`).
     fn run_open(&self, first: usize, shut: bool) -> bool {
@@ -2212,6 +2240,7 @@ impl ChatView {
         let shut = self.slots.get(first).is_some_and(|slot| slot.shut);
         let open = self.run_open(first, shut);
         self.folds.insert(first, !open);
+        self.note_toggled(format!("fold-{first}"));
         if !open {
             self.opened = Some((first, self.opened.map_or(0, |(_, count, _)| count + 1), Instant::now()));
         }
@@ -2547,7 +2576,10 @@ impl ChatView {
             return None;
         };
         let secs = working.for_how_long().as_secs();
-        let label = if widgets::moves() {
+        // One thing shimmers at a time: the verb of what it is doing, when it says one (`Reading`, `Searching`, `Editing`), else the word
+        // that it is at work.
+        let verb = working.doing.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty());
+        let label = if widgets::moves() && verb.is_none() {
             ShimmerText::new("Working").id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
         } else {
             div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
@@ -2555,8 +2587,22 @@ impl ChatView {
         Some(
             pill.child(widgets::spinner(12.0, theme.accent, "chat-working-spin"))
                 .child(label)
-                .when_some(working.doing.clone(), |this, doing| {
-                    this.child(div().min_w_0().max_w(px(280.0)).truncate().child(SharedString::from(format!("\u{b7} {doing}"))))
+                .when_some(verb, |this, (verb, rest)| {
+                    let verb: AnyElement = if widgets::moves() {
+                        ShimmerText::new(verb.to_string()).id("chat-doing").into_any_element()
+                    } else {
+                        SharedString::from(verb.to_string()).into_any_element()
+                    };
+                    this.child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(280.0))
+                            .flex()
+                            .gap(px(S1))
+                            .child("\u{b7}")
+                            .child(div().flex_none().child(verb))
+                            .when(!rest.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(rest.to_string())))),
+                    )
                 })
                 .children(chat_tools::running_words(self.tree.running(&log.items)).map(|words| {
                     named(div().flex_none().text_color(legible(theme.accent, theme)).child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
@@ -2565,6 +2611,16 @@ impl ChatView {
                 .child(div().flex_none().child("\u{b7} esc to stop"))
                 .into_any_element(),
         )
+    }
+}
+
+/// What the pill over the field says that the agent is doing, in the two parts it is set in: the first word, which is the verb
+/// (`Reading`, `Searching`, `Editing`) and shimmers while motion is wanted, and the rest of it.
+fn doing_parts(doing: &str) -> (&str, &str) {
+    let doing = doing.trim();
+    match doing.split_once(char::is_whitespace) {
+        Some((verb, rest)) => (verb, rest.trim_start()),
+        None => (doing, ""),
     }
 }
 
@@ -2626,6 +2682,7 @@ impl Render for ChatView {
         forget_named("chat-retry");
         forget_named("msg-");
         forget_named("chat-code-");
+        forget_named("chat-tool-bar-");
         forget_named("chat-earlier");
         forget_named("turn-undo-");
         forget_named("undo-");
@@ -2725,11 +2782,9 @@ impl Render for ChatView {
         let action = {
             let lit = sending || stopping;
             // The button is muted when there is nothing to send and in the accent when there is: it changes from one to the other, not in a
-            // blink.
-            if lit != self.lit.0 {
-                self.lit = (lit, self.lit.1 + 1);
-            }
-            let epoch = self.lit.1;
+            // blink. Send and Stop are one button that is a little smaller at the moment it becomes the other, and grows to its size.
+            self.morph = self.morph.look(lit, stopping);
+            let epoch = self.morph.epoch;
             let colours_of = |lit: bool| widgets::Colours {
                 fill: if lit { theme.accent } else { mix(theme.chip, theme.text, 0.07) },
                 text: if lit { theme.on_fill } else { dim(theme) },
@@ -2783,7 +2838,7 @@ impl Render for ChatView {
             let button = div()
                 .id(id)
                 .relative()
-                .size(px(28.0))
+                .size(px(SEND))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -2805,16 +2860,16 @@ impl Render for ChatView {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
             };
             // Only a button that changed fades; the first one is as it is.
-            let from = colours_of(!lit);
+            let from = colours_of(self.morph.from_lit);
             let faded = if epoch == 0 {
                 button.into_any_element()
             } else {
                 widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::FADE, move |button, time| {
-                    let time = widgets::settle(time);
-                    button.bg(mix(from.fill, colours.fill, time))
+                    button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(SEND, SEND_FROM, time)))
                 })
             };
-            named(div().flex_none().child(faded), move || id.to_string())
+            // The button is as big as it is whatever size it has just now: its place in the row is that of the whole of it.
+            named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
         };
         // What goes along the bottom control bar of the composer: the `+` attachment button and the setting chips (mode, model, effort) on
         // the left, and the context usage and Send/Stop button on the right. On one line where there is room; in a narrow pane a chip wraps
@@ -2903,7 +2958,7 @@ impl Render for ChatView {
             self.ring = (focused, self.ring.1 + 1);
         }
         let epoch = self.ring.1;
-        let (idle, ringed) = composer_border_colors(self.active_mode_outline(cx), theme);
+        let (idle, ringed) = composer_border_colors(self.active_mode_tone(cx), theme);
         let (from, to) = if focused { (idle, ringed) } else { (ringed, idle) };
         let top_area = div()
             .w_full()
@@ -3008,7 +3063,11 @@ impl Render for ChatView {
                         .flex()
                         .flex_col()
                         // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
-                        .when(!hides, |this| this.children(pins).child(div().flex_1().min_h_0().relative().child(rows)))
+                        .when(!hides, |this| {
+                            // The foot of the list dissolves into the card under it, where a row that runs on would be cut hard.
+                            let soft = list_fade(theme).map(|ground| widgets::soft_edge(ground, widgets::SOFT_EDGE));
+                            this.children(pins).child(div().flex_1().min_h_0().relative().child(rows).children(soft))
+                        })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
                         .child(self.states.clone())
@@ -3147,35 +3206,93 @@ fn risk_of(value: &str, name: &str) -> Risk {
 
 /// Composer card outline tint according to the active mode setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ModeOutline {
-    Standard,
+pub(crate) enum ModeTone {
+    /// A mode that none of the others names (`Default`): no colour, the chip is quiet and the outline is the usual one.
+    Quiet,
+    /// Asking, chatting, reading: green.
+    Ask,
+    /// Planning, or an architect: yellow.
     Plan,
+    /// Writing a spec: cyan.
+    Spec,
+    /// Debugging: red.
+    Debug,
+    /// Editing, or the agent that does what it is asked: the accent.
+    Edit,
+    /// Leave to do what it likes without asking (see `Risk::Free`): the colour of a warning, filled, so that it is not missed.
     Free,
 }
 
-/// Determines the composer card border outline mode from the active mode setting's value and display name.
-pub(crate) fn mode_outline_of(value: &str, name: &str) -> ModeOutline {
-    let words = format!("{value} {name}").to_lowercase().replace(['-', '_'], " ");
-    if risk_of(value, name) == Risk::Free || words.split_whitespace().any(|w| w == "auto") {
-        ModeOutline::Free
-    } else if words.split_whitespace().any(|w| w == "plan" || w == "planning") {
-        ModeOutline::Plan
-    } else {
-        ModeOutline::Standard
+impl ModeTone {
+    /// Every tone, for a test to go through them.
+    #[cfg(test)]
+    const ALL: [ModeTone; 7] = [ModeTone::Quiet, ModeTone::Ask, ModeTone::Plan, ModeTone::Spec, ModeTone::Debug, ModeTone::Edit, ModeTone::Free];
+
+    /// The colour of the tone, which its chip is tinted with and its outline is drawn in; none for a quiet mode. Cursor tells its modes
+    /// apart by colour (Ask green, Plan yellow, Spec cyan, Debug red, Agent in the accent): the green, red and accent are the
+    /// scheme's own, and the yellow and the cyan are the yellow and the cyan of its terminal, which every scheme has.
+    fn hue(self, theme: Theme) -> Option<gpui_kit::Hsla> {
+        let ansi = |at: usize| crate::theme::to_hsla(theme.term.ansi[at]);
+        match self {
+            ModeTone::Quiet => None,
+            ModeTone::Ask => Some(theme.ok),
+            ModeTone::Plan => Some(ansi(3)),
+            ModeTone::Spec => Some(ansi(6)),
+            ModeTone::Debug => Some(theme.danger),
+            ModeTone::Edit => Some(theme.accent),
+            ModeTone::Free => Some(theme.warn),
+        }
     }
 }
 
-/// Returns `(idle_border, focused_border)` for the composer card given the active `ModeOutline`.
-pub(crate) fn composer_border_colors(outline: ModeOutline, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    match outline {
-        ModeOutline::Standard => (theme.card_border, theme.accent),
-        ModeOutline::Plan => {
-            let gold: gpui_kit::Hsla = gpui_kit::rgb(0xe0a030).into();
-            (mix(theme.card_border, gold, 0.55), mix(theme.warn, gold, 0.5))
+/// What a mode is, by the words of its value and its name (the agents word them as they like: `plan`, `Plan Mode`, `acceptEdits`,
+/// `read-only`, `bypassPermissions`). Leave to act without asking is told first, as the chip has always told it: what is dangerous
+/// is not given the colour of a calm kind because of one of its words.
+pub(crate) fn mode_tone_of(value: &str, name: &str) -> ModeTone {
+    let words = format!("{value} {name}").to_lowercase().replace(['-', '_'], " ");
+    let has = |any: &[&str]| words.split_whitespace().any(|word| any.contains(&word));
+    let risk = risk_of(value, name);
+    if risk == Risk::Free {
+        ModeTone::Free
+    } else if has(&["plan", "planning", "architect"]) {
+        ModeTone::Plan
+    } else if has(&["spec"]) {
+        ModeTone::Spec
+    } else if has(&["debug"]) {
+        ModeTone::Debug
+    } else if has(&["ask", "chat", "read", "readonly"]) {
+        ModeTone::Ask
+    } else if risk == Risk::Edits || has(&["edit", "edits", "agent", "code", "build", "auto"]) {
+        ModeTone::Edit
+    } else {
+        ModeTone::Quiet
+    }
+}
+
+/// How the chip of a mode looks: the ink of its words, its fill, and its fill when it is pointed at. The words are fitted to the fill
+/// that lies under them (`legible_on`), so that they are read in every scheme.
+fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
+    let ground = field_ground(theme);
+    match tone.hue(theme) {
+        None => (dim(theme), theme.pill_hover.opacity(0.0), theme.pill_hover),
+        Some(hue) => {
+            let (fill, hover) = if tone == ModeTone::Free { (0.14, 0.24) } else { (0.12, 0.20) };
+            (legible_on(hue, over(hue.opacity(fill), ground), theme), hue.opacity(fill), hue.opacity(hover))
         }
-        ModeOutline::Free => {
+    }
+}
+
+/// Returns `(idle_border, focused_border)` for the composer card given the tone of the active mode.
+pub(crate) fn composer_border_colors(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    match tone {
+        ModeTone::Quiet | ModeTone::Edit => (theme.card_border, theme.accent),
+        ModeTone::Free => {
             let coral: gpui_kit::Hsla = gpui_kit::rgb(0xe8765a).into();
             (mix(theme.card_border, coral, 0.55), coral)
+        }
+        _ => {
+            let hue = tone.hue(theme).unwrap_or(theme.accent);
+            (mix(theme.card_border, hue, 0.55), hue)
         }
     }
 }
@@ -3265,6 +3382,7 @@ fn agent_face(who: &str) -> widgets::Face {
 fn setting_menu(
     setting: &chat::Setting,
     who: &str,
+    theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (id, name, category, current, choices) = (
@@ -3284,23 +3402,27 @@ fn setting_menu(
                 let (view, id, value) = (view.clone(), id.clone(), choice.value.clone());
                 let (title, note) = (choice.name.clone(), choice.note.clone());
                 let key = format!("chat-setting-{}-{}", id, crate::probe::slug(&choice.value, || "value".to_string()));
+                // The values of a mode are each given the colour of their kind, as a dot before the words (see `ModeTone`).
+                let tone = (category == "mode").then(|| mode_tone_of(&choice.value, &choice.name).hue(theme)).flatten();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        named(
-                            div()
-                                .w_full()
-                                .flex()
-                                .flex_col()
-                                .gap(px(1.0))
-                                .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
-                                .when(!note.is_empty() && note != title, |this| {
-                                    this.child(div().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(note.clone())))
-                                }),
-                            {
-                                let key = key.clone();
-                                move || key.clone()
-                            },
-                        )
+                        let column = div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
+                            .when(!note.is_empty() && note != title, |this| {
+                                this.child(div().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(note.clone())))
+                            });
+                        let row = match tone {
+                            Some(hue) => div().w_full().flex().items_center().gap(px(S2)).child(widgets::dot(hue, 7.0)).child(div().flex_1().min_w_0().child(column)),
+                            None => column,
+                        };
+                        named(row, {
+                            let key = key.clone();
+                            move || key.clone()
+                        })
                     })
                     .checked(choice.value == current)
                     .on_click(move |_, _, cx| {
@@ -3562,6 +3684,11 @@ impl Took {
     fn how_long(&self) -> Duration {
         self.took.unwrap_or_else(|| self.began.elapsed())
     }
+
+    /// How long ago it ended, when the window saw it end (a tool still at work has not).
+    fn ended_ago(&self) -> Option<Duration> {
+        self.took.map(|took| self.began.elapsed().saturating_sub(took))
+    }
 }
 
 /// Takes note of the tools and thoughts that are at work, and of those that stopped being at work since the last look, by their place.
@@ -3815,6 +3942,12 @@ fn pane(theme: Theme) -> gpui_kit::Hsla {
     }
 }
 
+/// The colour that the foot of the list of messages dissolves into: the pane that it lies on. None where the window lets the desktop
+/// show through (`Theme::glass`): a fade to a colour that is not what is behind it would be a band.
+fn list_fade(theme: Theme) -> Option<gpui_kit::Hsla> {
+    (!theme.glass).then(|| pane(theme))
+}
+
 /// What a block of code is filled with: a little of the text over the pane.
 fn block_ground(theme: Theme) -> gpui_kit::Hsla {
     mix(pane(theme), theme.text, 0.05)
@@ -4033,6 +4166,9 @@ fn retry_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
 const COPIED: Duration = Duration::from_millis(1600);
 /// How big the buttons under a message are.
 const STRIP: f32 = 24.0;
+/// How big the button that sends or stops is, and how much of that it is at the moment that it becomes the other.
+const SEND: f32 = 28.0;
+const SEND_FROM: f32 = 0.92;
 
 /// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it are shown there
 /// all the time, as the copy and the time of day are at the end of that turn, where they are most wanted.
@@ -4056,7 +4192,7 @@ fn closes_last_turn(items: &[Item], ix: usize) -> bool {
 /// the message (`group` is its column) or the keyboard is among them, and are there for good under the last answer of a turn that is
 /// over. A script knows each as `msg-NAME-N`, N being the place of the message among the items.
 fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
-    let (actions, pinned, copied, last, focus, confirm_conflicts) = view
+    let (actions, pinned, copied, last, focus, confirm_conflicts, stamp) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
@@ -4070,7 +4206,8 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                 .revert_confirm
                 .as_ref()
                 .and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
-            Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus, confirm))
+            let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
+            Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus, confirm, stamp))
         })
         .ok()
         .flatten()?;
@@ -4133,6 +4270,29 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
             div().flex_none().flex().items_center().child(one).child(caret).into_any_element()
         })
         .collect();
+    // What the user said has its buttons in a floating pill, the time it was said before them. The pill is taller than the row by its
+    // hairline and no more, and the row is as tall as it was: nothing moves when it shows. Every button keeps its name and its size.
+    let buttons: Vec<AnyElement> = if by_user {
+        let ink = legible_on(dim(theme), theme.overlay, theme);
+        vec![div()
+            .flex_none()
+            .h(px(STRIP + 2.0))
+            .pl(px(if stamp.is_some() { S3 } else { 1.0 }))
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .rounded(px(999.0))
+            .bg(theme.overlay)
+            .border_1()
+            .border_color(theme.card_border)
+            .children(stamp.map(|stamp| {
+                named(div().flex_none().mr(px(S1)).text_size(px(META)).text_color(ink).child(SharedString::from(stamp)), move || format!("msg-time-{ix}"))
+            }))
+            .children(buttons)
+            .into_any_element()]
+    } else {
+        buttons
+    };
     let has_confirm = confirm_conflicts.is_some();
     let line = div()
         .id(("msg-strip", ix))
@@ -4487,6 +4647,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                     div().relative().w_full().pl(px(S4)).child(timeline_rule(0.0)).child(own(cx)),
                     opening,
                     "chat-open",
+                    true,
                 )
             });
             div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
@@ -4518,7 +4679,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .child(body)
             .children(strip),
     );
-    fade_in(outer, whole, "chat-row-in")
+    fade_in(outer, whole, "chat-row-in", false)
 }
 
 /// How long a row that came, or rows that were opened, are told to fade in: twice what the fade takes, so that it is over when the
@@ -4544,9 +4705,13 @@ fn fade_key(place: usize, was: u64) -> usize {
 }
 
 /// The element, fading in over `widgets::FADE` when it has a `key` (it just came, and motion is wanted), and as it is when it has none.
-fn fade_in(element: Div, key: Option<usize>, name: &'static str) -> AnyElement {
+/// What is opened (`drift`) also comes from a little above its place, as the body of a tool does (`widgets::drift`).
+fn fade_in(element: Div, key: Option<usize>, name: &'static str, drift: bool) -> AnyElement {
     match key {
-        Some(key) => widgets::eased(true, element, (name, key), widgets::FADE, |element: Div, time| element.opacity(widgets::settle(time))),
+        Some(key) => widgets::eased(true, element, (name, key), widgets::FADE, move |element: Div, time| {
+            let element = element.opacity(widgets::settle(time));
+            if drift { element.relative().top(px(widgets::drift(time))) } else { element }
+        }),
         None => element.into_any_element(),
     }
 }
@@ -5618,6 +5783,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         })
         .unwrap_or((false, false, None));
     let toggle = view.clone();
+    let turning = view.read_with(cx, |this, _| this.turning(&format!("thought-{ix}"))).ok().flatten();
     let words = thought_words(thinking, secs);
     let label: AnyElement = if thinking && widgets::moves() {
         ShimmerText::new(words).id(("thought-shimmer", ix)).into_any_element()
@@ -5640,7 +5806,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .hover(|style| style.bg(theme.pill_hover))
         .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, 14.0, dim)))
         .child(label)
-        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))
+        .child(rich::chevron(open, turning, ("thought-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();
             toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
@@ -5741,7 +5907,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     let exit = exit_of(&tool.details);
     let lines = lines_of(&tool.details);
     let open = !lines.is_empty() && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
-    let took = view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
+    let (took, turning) = view.read_with(cx, |this, _| (this.took.get(&ix).copied(), this.turning(&key))).unwrap_or_default();
     let mark: AnyElement = match tool.state {
         ToolState::Running => widgets::spinner(14.0, theme.accent, ("tool-spin", ix)),
         ToolState::Done => glyph(kind_icon(&tool.kind), 14.0, dim).into_any_element(),
@@ -5758,8 +5924,15 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     let (verb, said) = chat_tools::words(tool, tool.state);
     let failed = tool.state == ToolState::Failed;
     let toggle = view.clone();
+    // How the card feels (the bar at its edge, the wash and the frame, what is dim in a quick row): see `rich::physics`.
+    let physics = rich::physics(tool.state, took.map(|took| took.how_long()), took.and_then(|took| took.ended_ago()), open, widgets::moves(), theme);
+    let group: SharedString = format!("tool-row-{ix}").into();
+    let mut said_meta: Vec<AnyElement> = counts.map(|counts| counts_chip(counts, theme, mono).into_any_element()).into_iter().collect();
+    said_meta.extend(exit.map(|code| exit_chip(code, ix, theme, mono).into_any_element()));
+    said_meta.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
     let header = div()
         .id(("tool", ix))
+        .group(group.clone())
         .w_full()
         .flex()
         .items_center()
@@ -5787,17 +5960,15 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
                 .text_color(if failed { red(theme) } else { theme.text })
                 .child(SharedString::from(said)),
         )
-        .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
-        .when_some(exit, |this, code| this.child(exit_chip(code, ix, theme, mono)))
-        .when_some(time, |this, time| this.child(div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time))))
-        .when(more, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint)))
+        .children(rich::meta(said_meta, physics.quiet, &group))
+        .when(more, |this| this.child(rich::chevron(open, turning, ("tool-chevron", ix), theme)))
         // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
         .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
     let header = named(header, move || format!("chat-tool-{ix}"));
     // The header has room round its picture and words for the fill that comes when it is pointed at, and the card hangs out to the left
     // by as much (and is as wide as the room is, not wider on the right), so that the picture is at the edge of the rows and the lines
     // that it opens to are in line with it.
-    let mut card = div().flex().flex_col().ml(px(-S2)).child(header);
+    let mut card = div().relative().flex().flex_col().ml(px(-S2)).children(rich::backdrop(physics, theme)).child(header);
     // Where it has more to show than is shown (a change of many lines, or an output that was cut), it has a way to all of it, and back.
     let (kept, left) = if tool.whole.is_empty() { chat::count_lines(lines) } else { tool.whole_lines() };
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
@@ -5809,7 +5980,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     }
     let words = if all { "Show less".to_string() } else { all_words(kept, left) };
     card = card.children(all_control(ix, root, open && can_open, all, words, theme, view));
-    card.into_any_element()
+    card.children(rich::status_bar(ix, physics)).into_any_element()
 }
 
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
@@ -5840,6 +6011,7 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
         })
         .unwrap_or_default();
     let words = fold_line_words(worked, &kinds.iter().map(String::as_str).collect::<Vec<_>>());
+    let turning = view.read_with(cx, |this, _| this.turning(&format!("fold-{ix}"))).ok().flatten();
     let toggle = view.clone();
     // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
     // its words start where the words of the answer and the face over them start.
@@ -5859,7 +6031,7 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
         .text_size(px(ROW))
         .text_color(dim)
         .child(div().min_w_0().truncate().child(SharedString::from(words)))
-        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))
+        .child(rich::chevron(open, turning, ("fold-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
         });
@@ -7884,16 +8056,16 @@ mod tests {
 
     #[test]
     fn composer_mode_outline_and_derived_context_suggestions_reflect_mode_and_recent_tools() {
-        assert_eq!(mode_outline_of("default", "Default"), ModeOutline::Standard);
-        assert_eq!(mode_outline_of("acceptEdits", "Accept Edits"), ModeOutline::Standard);
-        assert_eq!(mode_outline_of("plan", "Plan Mode"), ModeOutline::Plan);
-        assert_eq!(mode_outline_of("auto", "Auto"), ModeOutline::Free);
-        assert_eq!(mode_outline_of("bypassPermissions", "Bypass Permissions"), ModeOutline::Free);
+        assert_eq!(mode_tone_of("default", "Default"), ModeTone::Quiet);
+        assert_eq!(mode_tone_of("acceptEdits", "Accept Edits"), ModeTone::Edit);
+        assert_eq!(mode_tone_of("plan", "Plan Mode"), ModeTone::Plan);
+        assert_eq!(mode_tone_of("auto", "Auto"), ModeTone::Edit);
+        assert_eq!(mode_tone_of("bypassPermissions", "Bypass Permissions"), ModeTone::Free);
 
         let theme = Theme::new(Appearance::Dark);
-        let (std_idle, std_focus) = composer_border_colors(ModeOutline::Standard, theme);
-        let (plan_idle, plan_focus) = composer_border_colors(ModeOutline::Plan, theme);
-        let (free_idle, free_focus) = composer_border_colors(ModeOutline::Free, theme);
+        let (std_idle, std_focus) = composer_border_colors(ModeTone::Quiet, theme);
+        let (plan_idle, plan_focus) = composer_border_colors(ModeTone::Plan, theme);
+        let (free_idle, free_focus) = composer_border_colors(ModeTone::Free, theme);
         assert_eq!((std_idle, std_focus), (theme.card_border, theme.accent));
         assert_ne!(plan_idle, std_idle, "Plan mode tints the idle composer border");
         assert_ne!(plan_focus, std_focus, "Plan mode tints the focused composer border");
@@ -7934,6 +8106,114 @@ mod tests {
         let (files, err) = derive_suggestions(&log);
         assert_eq!(files, vec!["src/chat_ui.rs".to_string()]);
         assert_eq!(err, Some(("cargo test --locked".to_string(), 101)));
+    }
+
+    #[test]
+    fn a_mode_is_given_the_colour_of_its_kind_by_the_words_it_goes_by() {
+        for (value, name, tone) in [
+            ("ask", "Ask", ModeTone::Ask),
+            ("chat", "Chat", ModeTone::Ask),
+            ("read-only", "Read Only", ModeTone::Ask),
+            ("plan", "Plan Mode", ModeTone::Plan),
+            ("architect", "Architect", ModeTone::Plan),
+            ("spec", "Spec", ModeTone::Spec),
+            ("debug", "Debug", ModeTone::Debug),
+            ("edit", "Edit", ModeTone::Edit),
+            ("auto", "Auto", ModeTone::Edit),
+            ("agent", "Agent", ModeTone::Edit),
+            ("code", "Code", ModeTone::Edit),
+            ("acceptEdits", "Accept Edits", ModeTone::Edit),
+            ("workspace-write", "Workspace Write", ModeTone::Edit),
+            ("build", "Build", ModeTone::Edit),
+            ("bypassPermissions", "Bypass Permissions", ModeTone::Free),
+            ("full-access", "Full Access", ModeTone::Free),
+            ("default", "Default", ModeTone::Quiet),
+            ("something-new", "Something new", ModeTone::Quiet),
+            ("", "", ModeTone::Quiet),
+        ] {
+            assert_eq!(mode_tone_of(value, name), tone, "{value} / {name}");
+        }
+    }
+
+    #[test]
+    fn the_outline_of_the_field_takes_the_colour_of_the_mode() {
+        let theme = Theme::new(Appearance::Dark);
+        let ansi = |at: usize| crate::theme::to_hsla(theme.term.ansi[at]);
+        for (tone, hue) in [(ModeTone::Ask, theme.ok), (ModeTone::Plan, ansi(3)), (ModeTone::Spec, ansi(6)), (ModeTone::Debug, theme.danger)] {
+            let (idle, focus) = composer_border_colors(tone, theme);
+            assert_eq!(focus, hue, "{tone:?} rings in its own colour when the field has the keyboard");
+            assert_ne!(idle, theme.card_border, "{tone:?} tints the line of the field at rest");
+        }
+        for tone in [ModeTone::Quiet, ModeTone::Edit] {
+            assert_eq!(composer_border_colors(tone, theme), (theme.card_border, theme.accent), "{tone:?} is the usual outline, ringed in the accent");
+        }
+    }
+
+    #[test]
+    fn the_words_of_every_mode_chip_are_read_on_its_fill_in_every_scheme() {
+        let mut wrong: Vec<String> = Vec::new();
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let field = field_ground(theme);
+            for tone in ModeTone::ALL {
+                let (ink, fill, hover) = mode_chip_look(tone, theme);
+                for (what, ground) in [("fill", over(fill, field)), ("fill when pointed at", over(hover, field))] {
+                    let got = contrast(ink, ground);
+                    if got < READABLE {
+                        wrong.push(format!("{}: the words of a {tone:?} mode on its {what} are {got:.2}", scheme.name));
+                    }
+                }
+            }
+            // The time in the pill that floats over what the user said is read on the pill.
+            let stamp = contrast(legible_on(dim(theme), theme.overlay, theme), theme.overlay);
+            if stamp < READABLE {
+                wrong.push(format!("{}: the time of a message on its pill is {stamp:.2}", scheme.name));
+            }
+        }
+        assert!(wrong.is_empty(), "{} things are not read:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    #[test]
+    fn the_pill_over_the_field_splits_what_the_agent_is_doing_into_its_verb_and_the_rest() {
+        assert_eq!(doing_parts("Reading src/main.rs"), ("Reading", "src/main.rs"));
+        assert_eq!(doing_parts("  Searching   the web "), ("Searching", "the web"));
+        assert_eq!(doing_parts("thinking"), ("thinking", ""));
+        assert_eq!(doing_parts("   "), ("", ""));
+        assert_eq!(doing_parts(""), ("", ""));
+    }
+
+    #[test]
+    fn the_button_that_sends_or_stops_begins_an_animation_for_each_change_and_remembers_where_its_fill_came_from() {
+        let first = Morph::default();
+        assert_eq!(first.look(false, false), first, "a button that is as it was is not a change");
+        let lit = first.look(true, false);
+        assert_eq!((lit.now, lit.from_lit, lit.epoch), ((true, false), false, 1), "something to send lights it: its fill fades from muted");
+        assert_eq!(lit.look(true, false), lit);
+        let stop = lit.look(true, true);
+        assert_eq!((stop.now, stop.from_lit, stop.epoch), ((true, true), true, 2), "Send becomes Stop while lit: the fill stays, the button grows");
+        let idle = stop.look(false, false);
+        assert_eq!((idle.from_lit, idle.epoch), (true, 3));
+    }
+
+    #[test]
+    fn the_list_dissolves_into_the_pane_and_not_into_a_window_that_shows_the_desktop() {
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            assert_eq!(list_fade(theme), if theme.glass { None } else { Some(pane(theme)) }, "{}", scheme.name);
+        }
+        let theme = Theme::new(Appearance::Dark);
+        assert_eq!(list_fade(Theme { glass: true, ..theme }), None);
+        assert_eq!(list_fade(Theme { glass: false, ..theme }), Some(pane(theme)));
+    }
+
+    #[test]
+    fn a_tool_that_was_seen_to_end_knows_how_long_ago_and_one_at_work_does_not() {
+        let at_work = Took { id: 1, began: Instant::now(), took: None };
+        assert_eq!(at_work.ended_ago(), None);
+        let began = Instant::now().checked_sub(Duration::from_secs(10)).expect("up for more than ten seconds");
+        let ended = Took { id: 1, began, took: Some(Duration::from_secs(4)) };
+        let ago = ended.ended_ago().expect("it ended");
+        assert!(ago >= Duration::from_secs(6) && ago < Duration::from_secs(7), "{ago:?}");
     }
 }
 

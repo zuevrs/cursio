@@ -167,6 +167,45 @@ fn what_the_pencil_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn what_the_user_said_has_a_pill_with_its_time_and_its_buttons_keep_their_names_and_their_size(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        // Said after the window was opened: the window saw it come, so it knows the time of it.
+        let said = [
+            Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Done.".into(), fresh: true },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&said, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        for name in ["msg-copy-0", "msg-quote-0", "msg-edit-0", "msg-again-0", "msg-time-0", "chat-send"] {
+            assert!(all.contains(&format!("{name}:")), "missing {name} in:\n{all}");
+        }
+        let boxes: std::collections::BTreeMap<String, (f32, f32, f32, f32)> = all
+            .lines()
+            .filter_map(|line| {
+                let (name, rest) = line.split_once(": ")?;
+                let mut nums = rest.split_whitespace().filter_map(|n| n.parse::<f32>().ok());
+                Some((name.to_string(), (nums.next()?, nums.next()?, nums.next()?, nums.next()?)))
+            })
+            .collect();
+        let again = boxes["msg-again-0"];
+        assert!((again.2 - STRIP).abs() <= 1.0 && (again.3 - STRIP).abs() <= 1.0, "a button of the pill keeps its size, got {again:?}");
+        let (time, copy) = (boxes["msg-time-0"], boxes["msg-copy-0"]);
+        assert!(time.0 + time.2 <= copy.0 + 1.0, "the time is on the left of the buttons: {time:?} {copy:?}");
+        let send = boxes["chat-send"];
+        assert!((send.2 - SEND).abs() <= 1.0 && (send.3 - SEND).abs() <= 1.0, "the box of Send does not move while the button inside it grows, got {send:?}");
+        // What was said by the agent has its time too, and no pill: its buttons are not in one.
+        assert!(!all.contains("msg-time-1:") || boxes["msg-time-1"].3 <= STRIP + 2.0, "the time of an answer is a line, not a pill");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn what_a_conversation_that_begins_again_leaves_behind_in_the_window_is_let_go_of(cx: &mut TestAppContext) {
     let said = vec![
         Event::User { text: "one".into(), queued: false, files: Vec::new() },
@@ -676,7 +715,7 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         view.update(cx, |view, cx| {
-            assert_eq!(view.active_mode_outline(cx), ModeOutline::Plan);
+            assert_eq!(view.active_mode_tone(cx), ModeTone::Plan);
             view.set_suggested_files(vec!["src/chat_ui.rs".into(), "src/chat.rs".into()], cx);
         });
         window.render_frame(cx);
