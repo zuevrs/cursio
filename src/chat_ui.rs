@@ -1021,17 +1021,14 @@ impl ChatView {
 
         if self.local {
             if !checkpoints.is_empty() {
-                // Check checkpoints from newest to oldest.
-                let mut readings = Vec::new();
+                // Check checkpoints from newest to oldest, accounting for changes undone by newer turns in the batch.
+                let readings = crate::chat_checkpoint::read_many(&checkpoints);
                 let mut all_conflicts = Vec::new();
-                for turn in checkpoints.iter().rev() {
-                    if let Ok(reading) = crate::chat_checkpoint::read(turn) {
-                        for c in &reading.conflicts {
-                            if !all_conflicts.contains(c) {
-                                all_conflicts.push(c.clone());
-                            }
+                for (_, reading) in &readings {
+                    for c in &reading.conflicts {
+                        if !all_conflicts.contains(c) {
+                            all_conflicts.push(c.clone());
                         }
-                        readings.push((turn.clone(), reading));
                     }
                 }
                 if !all_conflicts.is_empty() && !force_overwrite {
@@ -1051,13 +1048,16 @@ impl ChatView {
                         if direct.is_absolute() { direct.exists() } else { cwd.join(direct).exists() }
                     })
                 });
-                if any_exists
-                    && let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks)
-                    && !force_overwrite
-                {
-                    self.revert_confirm = Some((ix, keep, vec![err]));
-                    cx.notify();
-                    return;
+                if any_exists {
+                    if !force_overwrite {
+                        if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
+                            self.revert_confirm = Some((ix, keep, vec![format!("{err} (Revert transcript only)")]));
+                            cx.notify();
+                            return;
+                        }
+                    } else {
+                        let _ = chat_tools::revert_nonconflicting_turn_hunks(&cwd, &patch_hunks);
+                    }
                 }
             }
         }

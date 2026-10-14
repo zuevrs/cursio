@@ -73,6 +73,53 @@ pub fn read(turn: &Turn) -> Result<Reading, String> {
     Ok(Reading::of(start, end, &plan))
 }
 
+/// Reads a chronological sequence of turns (`turns`) for rollback from newest to oldest, accounting for
+/// intermediate changes made by newer turns in the sequence so that files modified by turn `k + 1` do not
+/// appear as false-positive conflicts on turn `k`.
+pub fn read_many(turns: &[Turn]) -> Vec<(Turn, Reading)> {
+    let mut out = Vec::new();
+    let mut after_newer: std::collections::HashMap<(PathBuf, String), Checkpoint> = std::collections::HashMap::new();
+    for turn in turns.iter().rev() {
+        let Ok(mut reading) = read(turn) else {
+            continue;
+        };
+        if !after_newer.is_empty()
+            && let Ok(turn_changes) = checkpoint::turn_diff(&turn.root, &reading.start.tree, &reading.end.tree)
+        {
+            for change in turn_changes {
+                let path = change.path;
+                let Some(newer_start) = after_newer.get(&(turn.root.clone(), path.clone())) else {
+                    continue;
+                };
+                let changed_between = checkpoint::turn_diff(&turn.root, &reading.end.tree, &newer_start.tree)
+                    .map(|diff| diff.iter().any(|c| c.path == path || c.from.as_deref() == Some(path.as_str())))
+                    .unwrap_or(true);
+                if changed_between {
+                    reading.put_back.retain(|p| p != &path);
+                    reading.delete.retain(|p| p != &path);
+                    if !reading.conflicts.contains(&path) {
+                        reading.conflicts.push(path);
+                    }
+                } else {
+                    reading.conflicts.retain(|p| p != &path);
+                    if change.kind == checkpoint::ChangeKind::Added {
+                        if !reading.delete.contains(&path) {
+                            reading.delete.push(path);
+                        }
+                    } else if !reading.put_back.contains(&path) {
+                        reading.put_back.push(path);
+                    }
+                }
+            }
+        }
+        for path in reading.put_back.iter().chain(reading.delete.iter()) {
+            after_newer.insert((turn.root.clone(), path.clone()), reading.start.clone());
+        }
+        out.push((turn.clone(), reading));
+    }
+    out
+}
+
 /// Takes the turn back; the files that are `overwrite` are put back even though they were changed since. This asks git and writes the
 /// files, and is not for the thread of a window.
 pub fn undo(root: &std::path::Path, start: &Checkpoint, end: &Checkpoint, overwrite: &[String]) -> Result<Report, String> {
@@ -243,5 +290,44 @@ mod tests {
         assert_eq!(row_words(3), "Checkpoint kept \u{b7} 3 files changed");
         assert_eq!(row_words(1), "Checkpoint kept \u{b7} 1 file changed");
         assert_eq!(row_words(0), "Checkpoint kept \u{b7} no files changed");
+    }
+
+    #[test]
+    fn read_many_rolls_back_multiple_turns_without_false_positive_conflict_from_newer_turn() {
+        let dir = std::env::temp_dir().join(format!("cursio-read-many-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let status = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap();
+        assert!(status.success());
+
+        let file = dir.join("app.rs");
+        std::fs::write(&file, "v0\n").unwrap();
+        let scope = "chat-multi";
+
+        // Turn 1: v0 -> v1
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        std::fs::write(&file, "v1\n").unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+
+        // Turn 2: v1 -> v2
+        checkpoint::on_turn_start(scope, &dir).unwrap();
+        std::fs::write(&file, "v2\n").unwrap();
+        checkpoint::on_turn_end(scope, &dir).unwrap();
+
+        let t1 = Turn { root: dir.clone(), scope: scope.into(), n: 1 };
+        let t2 = Turn { root: dir.clone(), scope: scope.into(), n: 2 };
+
+        // Single-turn `read(&t1)` sees v2 on disk != v1 (t1.end), whereas `read_many(&[t1, t2])` accounts for t2 undoing v2 -> v1 first.
+        let readings = read_many(&[t1.clone(), t2.clone()]);
+        assert_eq!(readings.len(), 2);
+        assert!(readings[0].1.conflicts.is_empty(), "t2 has no conflicts: {:?}", readings[0].1.conflicts);
+        assert!(readings[1].1.conflicts.is_empty(), "t1 must not false-conflict on t2's edit: {:?}", readings[1].1.conflicts);
+
+        for (turn, reading) in &readings {
+            undo(&turn.root, &reading.start, &reading.end, &[]).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "v0\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
