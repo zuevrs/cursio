@@ -1013,15 +1013,13 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
     let (_guard, handle, terminal, view) = chat_window(
         cx,
         true,
-        vec![Event::Tool {
+        vec![Event::ToolBegan {
             id: "t1".into(),
             title: "mcp__github__search".into(),
             kind: "other".into(),
-            status: "completed".into(),
-            locations: Vec::new(),
-            output: None,
-            diff: None,
-            input: None,
+            parent: None,
+            agent: None,
+            args: None,
         }],
     );
     handle
@@ -1034,15 +1032,13 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
             // Appending another MCP tool scans only the newly appended slice.
             terminal.update(cx, |term, cx| {
                 term.hears(
-                    &[Event::Tool {
+                    &[Event::ToolBegan {
                         id: "t2".into(),
                         title: "mcp__exa__web_search".into(),
                         kind: "other".into(),
-                        status: "completed".into(),
-                        locations: Vec::new(),
-                        output: None,
-                        diff: None,
-                        input: None,
+                        parent: None,
+                        agent: None,
+                        args: None,
                     }],
                     cx,
                 );
@@ -1056,6 +1052,42 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
         })
         .unwrap();
 }
+
+#[gpui_kit::test]
+fn accept_suggested_file_resolves_relative_path_against_session_cwd(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("cursio-suggest-cwd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let target = dir.join("src/widget.rs");
+    std::fs::write(&target, "pub fn widget() {}\n").unwrap();
+
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    handle
+        .update(cx, |_, window, cx| {
+            terminal.update(cx, |term, cx| {
+                term.hears(
+                    &[Event::Hello {
+                        who: "Claude".into(),
+                        cwd: dir.to_string_lossy().into_owned(),
+                        ready: true,
+                        session: Some("s1".into()),
+                    }],
+                    cx,
+                );
+            });
+            view.update(cx, |v, cx| {
+                v.suggested_files = vec!["src/widget.rs".into()];
+                v.accept_suggested_file("src/widget.rs".into(), cx);
+            });
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).files.len(), 1);
+            assert_eq!(view.read(cx).files[0].path, target.to_string_lossy().as_ref());
+            assert_eq!(view.read(cx).files[0].size, 19);
+        })
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 
 
 

@@ -1651,9 +1651,28 @@ impl ChatView {
     pub(crate) fn accept_suggested_file(&mut self, path: String, cx: &mut Context<Self>) {
         self.dismissed_suggestions.insert(path.clone());
         self.suggested_files.retain(|item| item != &path);
-        if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == path) {
-            let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
-            self.files.push(Attached { path, size });
+        let (resolved, size) = if Path::new(&path).is_relative() {
+            let base = {
+                let term = self.terminal.read(cx);
+                term.chat()
+                    .map(|c| c.cwd.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+                    .or_else(|| term.cwd.clone())
+            };
+            match base
+                .map(|b| b.join(&path))
+                .and_then(|cand| std::fs::metadata(&cand).ok().map(|meta| (cand, meta.len())))
+            {
+                Some((cand, len)) => (cand.to_string_lossy().into_owned(), len),
+                None => (path, 0),
+            }
+        } else {
+            let len = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+            (path, len)
+        };
+        if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == resolved) {
+            self.files.push(Attached { path: resolved, size });
         }
         cx.notify();
     }
