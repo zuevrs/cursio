@@ -125,6 +125,64 @@ pub(super) fn visible_rows(top: f32, room: f32, row_h: f32, rows: usize) -> (usi
     (first, last)
 }
 
+/// How the overview lays out the tabs: the grid of miniatures, or the four columns of the agent Kanban board.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum ViewMode {
+    #[default]
+    Grid,
+    Board,
+}
+
+/// Which column of the agent Kanban board a tab belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Column {
+    NeedsInput,
+    Working,
+    ReviewReady,
+    IdleDone,
+}
+
+impl Column {
+    pub(super) const ALL: [Column; 4] = [
+        Column::NeedsInput,
+        Column::Working,
+        Column::ReviewReady,
+        Column::IdleDone,
+    ];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Column::NeedsInput => "Needs Input",
+            Column::Working => "Working",
+            Column::ReviewReady => "Review Ready",
+            Column::IdleDone => "Idle / Done",
+        }
+    }
+
+    pub(super) fn probe_name(self) -> &'static str {
+        match self {
+            Column::NeedsInput => "overview-col-needs-input",
+            Column::Working => "overview-col-working",
+            Column::ReviewReady => "overview-col-review-ready",
+            Column::IdleDone => "overview-col-idle-done",
+        }
+    }
+}
+
+/// Places a tab into one of the four Kanban columns from its panes' agent looks, whether any pane asks for attention,
+/// and how many uncommitted files its project has.
+pub(super) fn classify_tab(looks: &[rail::Look], attention: bool, dirty_files: usize) -> Column {
+    if attention || looks.iter().any(|look| matches!(look, rail::Look::Waiting | rail::Look::Error)) {
+        Column::NeedsInput
+    } else if looks.contains(&rail::Look::Working) {
+        Column::Working
+    } else if dirty_files > 0 {
+        Column::ReviewReady
+    } else {
+        Column::IdleDone
+    }
+}
+
 /// What a pane of a card shows.
 enum Show {
     Screen(thumb::Picture),
@@ -132,13 +190,31 @@ enum Show {
 }
 
 /// A pane's place in the picture of a card, and what is drawn there.
-struct Art {
+pub(super) struct Art {
     rect: Rect,
     show: Show,
 }
 
+/// Builds the miniature art of one pane from its terminal.
+pub(super) fn art_from_terminal(terminal: &Terminal, shows_chat: bool, rect: Rect, theme: Theme) -> Art {
+    let show = match terminal.chat().filter(|_| shows_chat) {
+        Some(log) => Show::Chat(thumb::blocks(&thumb::messages(&log.items), rect.w, rect.h)),
+        None => {
+            // The lock is held for the copy, and no longer.
+            let screen = {
+                let term = terminal.term.lock();
+                thumb::Screen::of(&term, &theme.term)
+            };
+            Show::Screen(screen.picture(thumb::RUNS_PER_ROW))
+        }
+    };
+    Art { rect, show }
+}
+
 /// The overview, while it is open.
 pub(super) struct Overview {
+    /// Whether the overview shows the miniature grid or the four-column Kanban board.
+    mode: ViewMode,
     /// The card the keys are on: a tab's, or the one after them all, which makes a new tab.
     cursor: usize,
     /// The tab in front when it was last looked at: when another comes to the front from somewhere else, it is over.
@@ -224,6 +300,7 @@ impl Workspace {
             }
         });
         self.overview = Some(Overview {
+            mode: ViewMode::Grid,
             cursor: self.active,
             front: self.active,
             focus,
@@ -380,26 +457,137 @@ impl Workspace {
     fn art_of(&self, id: PaneId, rect: Rect, cx: &gpui_kit::App) -> Option<Art> {
         let pane = self.panes.get(&id)?;
         let terminal = pane.terminal.read(cx);
-        let show = match terminal.chat().filter(|_| pane.shows_chat()) {
-            Some(log) => Show::Chat(thumb::blocks(&thumb::messages(&log.items), rect.w, rect.h)),
-            None => {
-                // The lock is held for the copy, and no longer.
-                let screen = {
-                    let term = terminal.term.lock();
-                    thumb::Screen::of(&term, &self.theme.term)
-                };
-                Show::Screen(screen.picture(thumb::RUNS_PER_ROW))
-            }
-        };
-        Some(Art { rect, show })
+        Some(art_from_terminal(terminal, pane.shows_chat(), rect, self.theme))
     }
 
-    /// The whole overview: the panel over the panes, with the grid of cards in it.
+    /// Which Kanban column the tab at `ix` belongs to.
+    fn tab_column(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> Column {
+        let Some(tab) = self.tabs.get(ix) else {
+            return Column::IdleDone;
+        };
+        let leaves = tab.root.leaves();
+        let badges = self.badges(&leaves, agents);
+        let looks: Vec<rail::Look> = badges.iter().map(|b| b.look).collect();
+        let attention = leaves.iter().any(|id| {
+            self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
+        });
+        let found = self.tab_facts(ix, cx);
+        let mut dirty = found.branch.as_ref().map_or(0, |b| b.dirty as usize);
+        if dirty == 0
+            && let Some(root) = self.tab_root_at(ix)
+            && self.files.following.as_deref() == Some(root.as_path())
+        {
+            dirty = self.files.card.ship.read.as_ref().map_or(0, |s| s.status.files.len());
+        }
+        classify_tab(&looks, attention, dirty)
+    }
+
+    /// Renders the four-column Agent Kanban Board inside the overview scroll area.
+    fn render_board(
+        &self,
+        viewport: (f32, f32),
+        overview: &Overview,
+        agents: &[rail::Agent],
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let inner_w = (viewport.0 - 2.0 * PANEL_PAD).max(320.0);
+        let col_w = ((inner_w - 3.0 * CARD_GAP) / 4.0).clamp(180.0, CARD_MAX);
+        let card_w = (col_w - 16.0).max(160.0);
+        let mut by_col: [Vec<usize>; 4] = Default::default();
+        for ix in 0..self.tabs.len() {
+            let col = self.tab_column(ix, agents, cx);
+            let slot = match col {
+                Column::NeedsInput => 0,
+                Column::Working => 1,
+                Column::ReviewReady => 2,
+                Column::IdleDone => 3,
+            };
+            by_col[slot].push(ix);
+        }
+        overview.drawn.set(self.tabs.len());
+        let cols: Vec<gpui_kit::AnyElement> = Column::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(slot, col)| {
+                let members = &by_col[slot];
+                let dot_colour = match col {
+                    Column::NeedsInput => theme.waiting,
+                    Column::Working => theme.accent,
+                    Column::ReviewReady => theme.warn,
+                    Column::IdleDone => theme.text_dim,
+                };
+                let cards: Vec<gpui_kit::AnyElement> = members
+                    .iter()
+                    .map(|&ix| self.overview_card(ix, card_w, overview, agents, cx))
+                    .collect();
+                let column_box = div()
+                    .id(col.probe_name())
+                    .w(px(col_w))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .p(px(8.0))
+                    .rounded(px(CARD_CORNER))
+                    .bg(theme.overlay.opacity(0.65))
+                    .border_1()
+                    .border_color(theme.overlay_border)
+                    .child(
+                        div()
+                            .h(px(24.0))
+                            .px(px(4.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(div().size(px(7.0)).rounded_full().bg(dot_colour))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                            .text_color(theme.text)
+                                            .child(col.label()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .px(px(6.0))
+                                    .py(px(1.0))
+                                    .rounded_full()
+                                    .bg(theme.pill_active)
+                                    .text_size(px(10.5))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(theme.text_dim)
+                                    .child(SharedString::from(members.len().to_string())),
+                            ),
+                    )
+                    .children(cards);
+                probe::named(column_box, move || col.probe_name().to_string()).into_any_element()
+            })
+            .collect();
+        div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .pt(px(PANEL_PAD + 20.0))
+            .pb(px(FOOT_ROOM))
+            .child(div().flex().items_start().gap(px(CARD_GAP)).children(cols))
+            .into_any_element()
+    }
+
+    /// The whole overview: the panel over the panes, with the grid of cards or the four-column Kanban board in it.
     pub(super) fn render_overview(&self, viewport: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let Some(overview) = self.overview.as_ref() else {
             return div().into_any_element();
         };
         let theme = self.theme;
+        let mode = overview.mode;
         let (cols, card_w) = (overview.cols, overview.card_w);
         let card_h = card_w * PICTURE_RATIO + TITLE_HEIGHT;
         let row_h = card_h + CARD_GAP;
@@ -417,53 +605,59 @@ impl Workspace {
         overview.marks.borrow_mut().clear();
         overview.painted.set(Duration::ZERO);
         let agents = self.agents(cx);
-        let mut drawn = 0;
-        let mut lines: Vec<gpui_kit::AnyElement> = Vec::new();
-        for row in first..last {
-            let cards: Vec<gpui_kit::AnyElement> = (row * cols..((row + 1) * cols).min(count))
-                .map(|ix| {
-                    drawn += 1;
-                    // A card that is on its way is a little smaller than its place, and clearer as it comes.
-                    let way = card_way(on, entered, leaving, ix);
-                    let size = widgets::scaled(1.0, ENTER_FROM, way);
-                    let card = if ix < self.tabs.len() {
-                        self.overview_card(ix, card_w * size, overview, &agents, cx)
-                    } else {
-                        self.new_card(card_w * size, card_h * size, overview.cursor == ix, cx)
-                    };
-                    if way >= 1.0 {
-                        return card;
-                    }
-                    div()
-                        .w(px(card_w))
-                        .h(px(card_h))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .opacity(widgets::settle(way))
-                        .child(card)
-                        .into_any_element()
-                })
-                .collect();
-            lines.push(div().h(px(row_h)).flex_none().flex().gap(px(CARD_GAP)).children(cards).into_any_element());
-        }
-        overview.drawn.set(drawn);
+        let body = match mode {
+            ViewMode::Grid => {
+                let mut drawn = 0;
+                let mut lines: Vec<gpui_kit::AnyElement> = Vec::new();
+                for row in first..last {
+                    let cards: Vec<gpui_kit::AnyElement> = (row * cols..((row + 1) * cols).min(count))
+                        .map(|ix| {
+                            drawn += 1;
+                            // A card that is on its way is a little smaller than its place, and clearer as it comes.
+                            let way = card_way(on, entered, leaving, ix);
+                            let size = widgets::scaled(1.0, ENTER_FROM, way);
+                            let card = if ix < self.tabs.len() {
+                                self.overview_card(ix, card_w * size, overview, &agents, cx)
+                            } else {
+                                self.new_card(card_w * size, card_h * size, overview.cursor == ix, cx)
+                            };
+                            if way >= 1.0 {
+                                return card;
+                            }
+                            div()
+                                .w(px(card_w))
+                                .h(px(card_h))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .opacity(widgets::settle(way))
+                                .child(card)
+                                .into_any_element()
+                        })
+                        .collect();
+                    lines.push(div().h(px(row_h)).flex_none().flex().gap(px(CARD_GAP)).children(cards).into_any_element());
+                }
+                overview.drawn.set(drawn);
+                let grid = div()
+                    .w(px(cols as f32 * card_w + (cols - 1) as f32 * CARD_GAP))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .child(div().h(px(first as f32 * row_h)).flex_none())
+                    .children(lines)
+                    .child(div().h(px((rows - last) as f32 * row_h)).flex_none());
+                div().w_full().flex().justify_center().pt(px(PANEL_PAD)).pb(px(FOOT_ROOM)).child(grid).into_any_element()
+            }
+            ViewMode::Board => self.render_board(viewport, overview, &agents, cx),
+        };
         overview.built.set(began.elapsed());
-        let grid = div()
-            .w(px(cols as f32 * card_w + (cols - 1) as f32 * CARD_GAP))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .child(div().h(px(first as f32 * row_h)).flex_none())
-            .children(lines)
-            .child(div().h(px((rows - last) as f32 * row_h)).flex_none());
         let area = div()
             .id("overview-scroll")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&overview.scroll)
-            .child(div().w_full().flex().justify_center().pt(px(PANEL_PAD)).pb(px(FOOT_ROOM)).child(grid));
+            .child(body);
         // The panes stay, dimmed so far that their text does not run between the cards: what is behind is still what the
         // tabs are doing. Black does that on a dark window, but not on a light one, where dark text stays dark: there it
         // is the paper, a little greyed so that the cards stand out of it. At 92 percent the prompt of the pane behind
@@ -472,12 +666,58 @@ impl Workspace {
             Appearance::Dark => gpui_kit::black().opacity(VEIL),
             Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(VEIL),
         };
+        let mode_pill = |target: ViewMode, label: &'static str, name: &'static str, cx: &mut Context<Self>| {
+            let active = mode == target;
+            probe::named(
+                div()
+                    .id(name)
+                    .px(px(8.0))
+                    .h(px(20.0))
+                    .flex()
+                    .items_center()
+                    .rounded(px(5.0))
+                    .cursor_pointer()
+                    .text_size(px(11.0))
+                    .font_weight(if active { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::NORMAL })
+                    .text_color(if active { theme.text } else { theme.text_dim })
+                    .when(active, |d| d.bg(theme.pill_active))
+                    .when(!active, |d| d.hover(|s| s.bg(theme.pill_hover)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        if let Some(ov) = this.overview.as_mut() {
+                            ov.mode = target;
+                            let focus = ov.focus.clone();
+                            window.focus(&focus, cx);
+                            cx.notify();
+                        }
+                    }))
+                    .child(label),
+                move || name.to_string(),
+            )
+        };
+        let header = div()
+            .absolute()
+            .top(px(4.0))
+            .right(px(PANEL_PAD))
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .p(px(2.0))
+            .rounded(px(7.0))
+            .bg(theme.overlay)
+            .border_1()
+            .border_color(theme.overlay_border)
+            .opacity(veil)
+            .child(mode_pill(ViewMode::Grid, "Grid", "overview-grid", cx))
+            .child(mode_pill(ViewMode::Board, "Board", "overview-board", cx));
         let content = div()
             .size_full()
             .relative()
             .flex()
             .flex_col()
             .child(widgets::scrolling(area, &overview.scroll))
+            .child(header)
             // The line of keys is on a strip of its own, so that the cards that scroll under it do not run behind its words.
             .child(
                 div()
@@ -711,7 +951,8 @@ impl Workspace {
                     )),
             )
             .child(self.card_outline(picked, asks && !picked));
-        probe::named(card, move || format!("overview-card-{ix}")).into_any_element()
+        let card = probe::named(card, move || format!("overview-card-{ix}"));
+        probe::named(card, move || format!("overview-tab-{ix}")).into_any_element()
     }
 
     /// The card after the others: a click on it makes a new tab.
@@ -787,6 +1028,11 @@ impl Workspace {
         }
         out.push_str(&format!("  {} card +\n", if overview.cursor >= self.tabs.len() { ">" } else { " " }));
     }
+}
+
+/// Paints the miniature of a tab inside its hover card.
+pub(super) fn hover_thumbnail(arts: Vec<Art>, theme: Theme) -> impl IntoElement {
+    thumbnail(arts, theme, Rc::new(Cell::new(Duration::ZERO)))
 }
 
 /// The miniature of a tab, painted straight to the screen: the bars of text, the blocks, the cursor, over the pane's own
@@ -1049,5 +1295,29 @@ mod tests {
         assert_eq!(visible_rows(0.0, 500.0, row, 0), (0, 0));
         // Always at least the row it is at.
         assert_eq!(visible_rows(0.0, 0.0, row, 3), (0, 1));
+    }
+
+    #[test]
+    fn classify_tab_places_tabs_in_needs_input_working_review_ready_and_idle_done_columns() {
+        assert_eq!(classify_tab(&[rail::Look::Waiting], false, 0), Column::NeedsInput);
+        assert_eq!(classify_tab(&[rail::Look::Error], false, 0), Column::NeedsInput);
+        assert_eq!(classify_tab(&[rail::Look::Idle], true, 0), Column::NeedsInput);
+        assert_eq!(
+            classify_tab(&[rail::Look::Working, rail::Look::Waiting], false, 5),
+            Column::NeedsInput,
+            "Needs Input takes priority over Working and dirty files"
+        );
+        assert_eq!(classify_tab(&[rail::Look::Working], false, 0), Column::Working);
+        assert_eq!(
+            classify_tab(&[rail::Look::Working, rail::Look::Done], false, 3),
+            Column::Working,
+            "Working takes priority over dirty files"
+        );
+        assert_eq!(classify_tab(&[rail::Look::Done], false, 2), Column::ReviewReady);
+        assert_eq!(classify_tab(&[rail::Look::Idle], false, 1), Column::ReviewReady);
+        assert_eq!(classify_tab(&[], false, 4), Column::ReviewReady);
+        assert_eq!(classify_tab(&[rail::Look::Done], false, 0), Column::IdleDone);
+        assert_eq!(classify_tab(&[rail::Look::Idle], false, 0), Column::IdleDone);
+        assert_eq!(classify_tab(&[], false, 0), Column::IdleDone);
     }
 }
