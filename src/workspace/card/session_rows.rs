@@ -446,6 +446,52 @@ impl Workspace {
                 },
             )));
         }
+        if self.machine.is_none() && crate::accounts::any_configured() {
+            let account_chips: Vec<_> = crate::accounts::PRODUCTS
+                .into_iter()
+                .filter_map(|product| {
+                    let profiles = crate::accounts::list(Some(product));
+                    if profiles.is_empty() {
+                        return None;
+                    }
+                    let current = profiles.iter().find(|p| p.active).unwrap_or(&profiles[0]);
+                    let slug = crate::accounts::product_slug(product);
+                    let label = format!("{slug}: {}", current.profile);
+                    let tone = match current.status {
+                        crate::accounts::QuotaStatus::Exhausted { .. } => theme.danger,
+                        crate::accounts::QuotaStatus::Warning => theme.warn,
+                        crate::accounts::QuotaStatus::Ok => theme.text_dim,
+                    };
+                    let probe_name = format!("account-switch-{slug}");
+                    Some(probe::named(
+                        div()
+                            .id(SharedString::from(probe_name.clone()))
+                            .h(px(20.0))
+                            .px(px(8.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .rounded_full()
+                            .cursor_pointer()
+                            .bg(theme.chip)
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .text_size(px(11.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(tone)
+                            .child(SharedString::from(label))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                let _ = crate::accounts::cycle_profile(product);
+                                this.files.card.earlier = None;
+                                cx.notify();
+                            })),
+                        move || probe_name,
+                    ))
+                })
+                .collect();
+            if !account_chips.is_empty() {
+                head = head.child(div().flex().flex_wrap().gap(px(4.0)).children(account_chips));
+            }
+        }
         head.into_any_element()
     }
 

@@ -365,7 +365,13 @@ impl Homes {
         let home = crate::procinfo::home()?;
         let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
         let agent_dir = || env("PI_CODING_AGENT_DIR");
-        Some(Homes::of(&home, env("CLAUDE_CONFIG_DIR"), env("CODEX_HOME"), agent_dir(), agent_dir()))
+        Some(Homes::of(
+            &home,
+            env("CLAUDE_CONFIG_DIR").or_else(|| crate::accounts::active_dir(Product::Claude)),
+            env("CODEX_HOME").or_else(|| crate::accounts::active_dir(Product::Codex)),
+            env("OMP_CODING_AGENT_DIR").or_else(agent_dir).or_else(|| crate::accounts::active_dir(Product::Omp)),
+            agent_dir(),
+        ))
     }
 }
 

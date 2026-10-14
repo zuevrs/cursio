@@ -151,6 +151,13 @@ pub const VERBS: &[Verb] = &[
         &["--all", "--product", "--json", "--machine", "--help"],
         More::Nothing,
     ),
+    verb(
+        "account",
+        "named account profiles and quota status for coding agents",
+        &["list", "add", "use", "status"],
+        &["--json", "--help"],
+        More::Nothing,
+    ),
     verb("rail", "what the rail's windows are as the system has them", &["status"], &["--json"], More::Nothing),
     verb("ps", "the panes, and how the agents in them are", &[], &["--json"], More::Nothing),
     verb("spawn", "start a pane", &[], &["--name", "--cwd", "--run"], More::Nothing),
