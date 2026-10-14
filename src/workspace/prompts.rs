@@ -100,7 +100,7 @@ impl Workspace {
             return;
         }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
-        if text.contains('\n') && !self.keeps_pastes(id, cx) {
+        if is_multiline(text) && !self.keeps_pastes(id, cx) {
             self.say_here(
                 "This prompt has more than one line, and the program in this pane would run each line as it came. Put the keyboard in a \
                  chat, or in a program that takes a paste as one piece."
@@ -141,5 +141,23 @@ impl Workspace {
                 self.ask_line("prompt-name", &flow, hint, name, window, cx);
             }
         }
+    }
+}
+
+/// Whether `text` has a line break (`\n` or `\r`) that a terminal without bracketed paste would run as Enter.
+fn is_multiline(text: &str) -> bool {
+    text.contains('\n') || text.contains('\r')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_newline_and_carriage_return_count_as_more_than_one_line() {
+        assert!(!is_multiline("echo hello"));
+        assert!(is_multiline("echo a\necho b"));
+        assert!(is_multiline("echo a\recho b"));
+        assert!(is_multiline("echo a\r\necho b"));
     }
 }
