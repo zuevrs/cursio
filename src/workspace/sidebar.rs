@@ -12,9 +12,9 @@ const ROW_FACTS: f32 = 15.0;
 /// The heading of a project, and the heading of a machine.
 const HEADING: f32 = 28.0;
 const MACHINE: f32 = 32.0;
-/// How big the mark of a tab is, and how much of the column is left clear on each side of the rows.
+/// How big the mark of a tab is, and how much of the column is left clear on each side of the rows (Rex's, from the model).
 const FACE: f32 = 22.0;
-const SIDE: f32 = 8.0;
+const SIDE: f32 = model::INSET;
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
 /// How often the ages are painted again while the window is in front.
@@ -216,6 +216,7 @@ impl Workspace {
     pub(super) fn side_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (height, serial, row) = (ghost.height, ghost.serial, &ghost.row);
+        let lit = model::picked(&theme);
         // The row is its full height inside a box that shortens: a border would keep the box from reaching nothing.
         let inside = div()
             .mx(px(SIDE))
@@ -226,10 +227,10 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(10.0))
+            .rounded(px(model::ROW_RADIUS))
             .border_1()
-            .border_color(if row.front { theme.card_border } else { gpui_kit::transparent_black() })
-            .when(row.front, |this| this.bg(theme.pill_active))
+            .border_color(if row.front { lit.line } else { gpui_kit::transparent_black() })
+            .when(row.front, |this| this.bg(lit.fill))
             .child(self.side_face(row))
             .child(
                 div()
@@ -262,6 +263,13 @@ impl Workspace {
             let (left, clear) = tabs::closing_look(done);
             outside.h(px(height * left)).opacity(clear)
         })
+    }
+
+    /// Whether the list of the sidebar has the tab in front: it has, unless the eye is on and nothing is going on in that
+    /// tab. Only then are the rows looked at, which is what the sidebar does each frame anyway.
+    pub(super) fn front_is_listed(&self, cx: &gpui_kit::App) -> bool {
+        !self.sidebar.activity
+            || self.sidebar_rows(cx).iter().find(|row| row.front).is_none_or(|row| model::is_listed(row, true))
     }
 
     /// Whether the tabs are asked to be in the sidebar.
@@ -629,6 +637,8 @@ impl Workspace {
         // itself has a card for that instead, which has all of it.
         let card = (!renaming).then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx)).flatten();
         let tip = widgets::tip_with(row.title.clone(), row.second.clone(), theme);
+        // The one in front is a faint lift with a hairline round it (Rex's); a press shows what the row is about to be.
+        let lit = model::picked(&theme);
         let body = div()
             .id(("side-tab", id))
             .group(group)
@@ -641,13 +651,12 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(10.0))
+            .rounded(px(model::ROW_RADIUS))
             .border_1()
             .border_color(gpui_kit::transparent_black())
             .cursor_pointer()
-            // The one in front is a soft fill with a hairline, as the card of a pane is.
-            .when(picked, |this| this.bg(theme.pill_active).border_color(theme.card_border))
-            .when(!picked, |this| this.hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
+            .when(picked, |this| this.bg(lit.fill).border_color(lit.line))
+            .when(!picked, |this| this.hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(lit.fill)))
             .when(!renaming, |this| {
                 this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if event.click_count() >= 2 {
@@ -740,7 +749,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(9.0))
-                .rounded(px(10.0))
+                .rounded(px(model::ROW_RADIUS))
                 .when(!front, |this| {
                     this.cursor_pointer()
                         .hover(|style| style.bg(theme.pill_hover))
@@ -883,9 +892,12 @@ impl Workspace {
             .pr(px(12.0))
             .flex()
             .items_center()
-            .justify_end()
+            .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job.
             .child(div().absolute().top_0().left_0().size_full().on_mouse_down(MouseButton::Left, drag_window))
+            // Rex's first row: the button of the sessions at the left and the eye at the right, so that the bar over the
+            // panes has neither.
+            .child(self.sessions_toggle(cx))
             .child(eye);
         let foot = div().flex_none().h(px(46.0)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)

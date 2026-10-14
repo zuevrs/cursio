@@ -1272,9 +1272,7 @@ impl Render for Workspace {
             layer.push(self.render_files(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element());
         }
-        for (id, rect) in layout.panes {
-            layer.push(self.render_pane(id, rect, id == focused, cx).into_any_element());
-        }
+        layer.extend(self.render_panes(&layout.panes, focused, window, cx));
         for (index, divider) in layout.dividers.iter().enumerate() {
             layer.push(self.render_divider(index, divider, cx).into_any_element());
         }
