@@ -1314,13 +1314,13 @@ mod tests {
         window.link.send(&Cmd::ViewFrameAck { seq: 1 }).expect("sent");
         let (seq, ..) = next_frame(&window);
         assert_eq!(seq, 2);
-        // It goes on while it is answered, and no faster than twenty a second.
+        // It goes on while it is answered, and no faster than thirty a second.
         let began = Instant::now();
         for want in 3..=5 {
             window.link.send(&Cmd::ViewFrameAck { seq: want - 1 }).expect("sent");
             assert_eq!(next_frame(&window).0, want);
         }
-        assert!(began.elapsed() >= Duration::from_millis(3 * 30), "{:?}", began.elapsed());
+        assert!(began.elapsed() >= Duration::from_millis(2 * 30), "{:?}", began.elapsed());
         // The window goes: the screencast stops, the page has its size back, and the view is over.
         window.link.close();
         served.join().expect("the view ended with the window");

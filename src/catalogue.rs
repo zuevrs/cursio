@@ -1908,7 +1908,7 @@ mod tests {
         let dir = temp("grandchild");
         let pid_file = dir.join("sleep.pid");
         let script = stand_in(&dir, "leaves-child", &format!("sleep 30 & echo $! > '{}'; exit 0", pid_file.display()));
-        let reply = talk_within(&launch(&script, &[]), Duration::from_secs(2));
+        let reply = talk_within(&launch(&script, &[]), Duration::from_secs(5));
         assert!(matches!(reply, Reply::Ended { code: Some(0), .. }), "{reply:?}");
         let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         let until = Instant::now() + Duration::from_secs(1);

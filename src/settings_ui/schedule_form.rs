@@ -623,7 +623,7 @@ impl SettingsView {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 impl SettingsView {
     /// Sets a field of the form to what is typed: `name`, `when`, `project`, `agent`, `prompt` or `command`.
     pub(super) fn type_schedule(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {

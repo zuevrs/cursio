@@ -1380,7 +1380,8 @@ impl ChatView {
             .text_size(px(META))
             .text_color(if self.find.nothing_found() { theme.warn } else { dim(theme) })
             .child(SharedString::from(self.find.label()));
-        let button = |id: &'static str, icon: &'static str, label: &'static str, key: &'static str, click: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>| {
+        type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+        let button = |id: &'static str, icon: &'static str, label: &'static str, key: &'static str, click: ClickHandler| {
             named(
                 round_button(id, icon, theme, STRIP)
                     .tooltip(widgets::tip(label, None, Some(key.to_string()), theme))

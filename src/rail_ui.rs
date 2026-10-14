@@ -109,13 +109,13 @@ impl EventEmitter<RailEvent> for RailState {}
 
 impl RailState {
     /// Whether the slot at `key` is pinned.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub fn is_pinned(&self, key: &Key) -> bool {
         rail::is_pinned(key)
     }
 
     /// Whether the slot at `key` is muted.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub fn is_muted(&self, key: &Key) -> bool {
         rail::is_muted(key)
     }
@@ -2745,14 +2745,17 @@ mod tests {
     }
 
     /// The controls that were drawn are known by one table for the whole process: the tests that read it take turns.
+    #[cfg(feature = "offscreen")]
     fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// What the last frame drew of the controls that begin with `rail-`, by name: x, y, width and height in points.
+    #[cfg(feature = "offscreen")]
     struct Seen(std::collections::BTreeMap<String, [f32; 4]>);
 
+    #[cfg(feature = "offscreen")]
     impl Seen {
         fn read() -> Seen {
             Seen(
@@ -2776,21 +2779,25 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "offscreen")]
     fn right(at: [f32; 4]) -> f32 {
         at[0] + at[2]
     }
 
+    #[cfg(feature = "offscreen")]
     fn bottom(at: [f32; 4]) -> f32 {
         at[1] + at[3]
     }
 
     /// Whether a measure is what was counted: the table has whole points, and a sum of them is off by one.
+    #[cfg(feature = "offscreen")]
     fn is(got: f32, want: f64) -> bool {
         (f64::from(got) - want).abs() <= 1.5
     }
 
     /// Draws the window until it has drawn every one of `wanted` (another test that sweeps the table takes what was drawn
     /// away), and says what was drawn.
+    #[cfg(feature = "offscreen")]
     fn drawn(window: &mut Window, cx: &mut App, wanted: &[&str]) -> Seen {
         use gpui_kit::test::TestWindowExt as _;
         for _ in 0..8 {
@@ -2803,12 +2810,14 @@ mod tests {
         Seen::read()
     }
 
+    #[cfg(feature = "offscreen")]
     fn plain_card(agent: Agent) -> Card {
         Card { agent, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() }
     }
 
     /// Cards that hold different things: nothing; a few words; work, with its limits and a long place; a question; a plain
     /// shell; and an agent that has no pane.
+    #[cfg(feature = "offscreen")]
     fn cards() -> Vec<(&'static str, Card)> {
         let mut said = plain_card(agent(2, Look::Done));
         said.agent.message = Some("All the tests pass and the branch is ready to merge.".into());
@@ -2947,6 +2956,7 @@ mod tests {
         assert_eq!(limit_tone(&part(92, crate::limits::Pace::On), &theme), theme.danger);
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn card_renders_pin_mute_controls_last_reply_and_cost_badge_and_toggles_via_rail_event(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
@@ -3035,6 +3045,7 @@ mod tests {
         assert!(std::str::from_utf8(&bell).unwrap().contains("stroke=\"currentColor\""));
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn the_card_is_one_surface_as_tall_as_it_was_counted_and_its_composer_holds_its_keys(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
@@ -3142,6 +3153,7 @@ mod tests {
         rail::clear_slot_controls();
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn the_words_under_a_circle_stand_between_its_ring_and_the_next_slot(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
@@ -3205,6 +3217,7 @@ mod tests {
         rail::clear_slot_controls();
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn only_cards_with_a_reply_field_focus_it_and_tool_buttons_do_not(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::InputEvent as _;

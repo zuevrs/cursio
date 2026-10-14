@@ -1696,9 +1696,8 @@ pub fn check_failure_log(root: &Path, check_name: &str, link: Option<&str>) -> R
         } else {
             // A run that is still going, or whose log was cleared, is told from the pull request instead; what no waiting or
             // choosing mends (no sign-in, no network, no repository) is told as it is.
-            match gh::failure(&ran) {
-                error @ (Error::GhNotSignedIn | Error::Offline { .. } | Error::NotARepo) => return Err(error),
-                _ => {}
+            if let error @ (Error::GhNotSignedIn | Error::Offline { .. } | Error::NotARepo) = gh::failure(&ran) {
+                return Err(error);
             }
         }
     }

@@ -728,7 +728,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let program = dir.join("ssh");
-            let script = format!("#!/bin/sh\necho x >> '{d}/count'\necho \"$$\" > '{d}/pid'\necho \"$@\" > '{d}/args'\n{body}\n", d = dir.display());
+            let script = format!("#!/bin/sh\necho \"$@\" > '{d}/args'\necho \"$$\" > '{d}/pid'\necho x >> '{d}/count'\n{body}\n", d = dir.display());
             std::fs::write(&program, script).unwrap();
             std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
             Standin { program: program.to_string_lossy().into_owned(), dir }
