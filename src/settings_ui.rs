@@ -40,6 +40,8 @@ pub use computers::Computing;
 mod checkpoints_page;
 mod library_page;
 mod schedules;
+mod schedule_form;
+mod browser_card;
 mod catalogue_page;
 mod presets;
 mod terminal_page;
@@ -491,6 +493,8 @@ pub struct SettingsView {
     computers: computers::Extras,
     /// What the schedules did, and what was done to them from the page.
     schedules: schedules::Extras,
+    /// The Browser section of the Tools page.
+    browser: browser_card::Extras,
     /// Why what was typed for a computer was not taken.
     machine_note: Option<String>,
     /// How the computers that were asked stand, by name.
@@ -588,6 +592,7 @@ impl SettingsView {
             cx.notify();
         });
         let computers = computers::Extras::new(theme, window, cx);
+        let schedules = schedules::Extras::new(theme, window, cx);
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -611,7 +616,8 @@ impl SettingsView {
             machine_name,
             machine_host,
             computers,
-            schedules: schedules::Extras::new(),
+            schedules,
+            browser: browser_card::Extras::new(),
             machine_note: None,
             standing: HashMap::new(),
             builds: HashMap::new(),
@@ -857,6 +863,9 @@ impl SettingsView {
             for field in self.catalogue.fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
+            for field in self.schedules.form.fields() {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
             cx.notify();
         }
     }
@@ -973,7 +982,8 @@ impl SettingsView {
             + &self.describe_font()
             + &self.describe_computers()
             + &self.library_describe()
-            + &self.describe_schedules()
+            + &self.describe_schedules(cx)
+            + &self.describe_browser()
             + &self.catalogue_describe(cx)
     }
 
@@ -1555,9 +1565,11 @@ impl SettingsView {
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_library = self.library_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
+        let in_schedule = self.schedule_has_keyboard(window, cx);
         let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root || in_fallback
             || in_library
             || in_catalogue
+            || in_schedule
             || self.computers.is_typing(window, cx);
         if self.computers_key(event, window, cx) {
             cx.stop_propagation();
@@ -1587,6 +1599,9 @@ impl SettingsView {
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
+                } else if in_schedule {
+                    // The field of the schedule's form was emptied, or the form was put away: not the settings.
+                    self.schedule_escape(window, cx);
                 } else if in_catalogue && self.catalogue_escape(window, cx) {
                     // The field of the form of an agent of your own was emptied.
                 } else if !self.search.read(cx).text().is_empty() {
@@ -1621,6 +1636,10 @@ impl SettingsView {
             }
             "enter" if in_catalogue => {
                 self.catalogue_submit(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_schedule => {
+                self.schedule_submit(window, cx);
                 cx.stop_propagation();
             }
             // From the name to what starts it, and from there it is done.
@@ -1674,6 +1693,10 @@ impl SettingsView {
             }
             "tab" if in_catalogue => {
                 self.catalogue_tab(held.shift, window, cx);
+                cx.stop_propagation();
+            }
+            "tab" if in_schedule => {
+                self.schedule_tab(held.shift, window, cx);
                 cx.stop_propagation();
             }
             // Tab does not go on to what is behind the settings.
@@ -2566,7 +2589,7 @@ impl SettingsView {
             Page::Tools => self.tool_items(cx),
             Page::Computers => self.computers_items(window, cx),
             Page::Library => self.library_items(window, cx),
-            Page::Schedules => self.schedule_items(cx),
+            Page::Schedules => self.schedule_items(window, cx),
         }
     }
 
@@ -2851,6 +2874,7 @@ impl SettingsView {
         ));
         // (Above the rest of the page, which a script that scrolls to the end and clicks where a row is drawn counts on
         // staying where it is.)
+        items.extend(self.browser_items(cx));
         items.extend(vec![
             Item::Heading("Limits"),
             self.row_told(

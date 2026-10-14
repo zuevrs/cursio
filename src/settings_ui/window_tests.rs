@@ -3,6 +3,7 @@
 //! nothing is written: no pane, no agent, no computer is asked, and what a click chooses is only heard from the window.
 
 use super::*;
+use crate::config_edit::ScheduleFields;
 use crate::theme::Appearance;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext, WindowOptions};
@@ -364,3 +365,184 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
     assert_eq!(*updates.borrow(), 6, "fallback font + 5 computer fields should all be notified on set_theme");
 }
 
+/// What a window is told of the choices made in it.
+fn listen(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec<Pick>>>, gpui_kit::Subscription) {
+    let picked = Rc::new(RefCell::new(Vec::<Pick>::new()));
+    let heard = picked.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &SettingsEvent, _| {
+            if let SettingsEvent::Pick(pick) = event {
+                heard.borrow_mut().push(pick.clone());
+            }
+        })
+    });
+    (picked, listening)
+}
+
+/// What the window says about itself, as a script reads it.
+fn said(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
+    cx.update(|cx| view.read(cx).describe(cx))
+}
+
+fn type_schedule(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, field: &str, text: &str) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_schedule(field, text, window, cx))).expect("the window is open");
+}
+
+fn a_schedule() -> Config {
+    Config::parse("[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\nproject = \"~/app\"\n").unwrap()
+}
+
+#[gpui_kit::test]
+fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_and_not_saved(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
+    let (picked, _listening) = listen(cx, &view);
+    let shut = drawn(cx, handle);
+    assert!(shut.has("schedule-new") && shut.has("schedule-edit-nightly") && shut.has("schedule-delete-nightly"));
+    assert!(!shut.has("schedule-form"), "the form is not there until it is asked for");
+    assert!(said(cx, &view).contains("schedule form: closed"));
+
+    click(cx, handle, "schedule-new");
+    let open = drawn(cx, handle);
+    for name in [
+        "schedule-form",
+        "schedule-form-name",
+        "schedule-form-when",
+        "schedule-form-project",
+        "schedule-form-agent",
+        "schedule-form-prompt",
+        "schedule-form-overlap",
+        "schedule-form-save",
+        "schedule-form-cancel",
+    ] {
+        assert!(open.has(name), "{name} is not in the form; what is: {:?}", open.0.keys().collect::<Vec<_>>());
+    }
+    assert!(!open.has("schedule-form-command"), "a new schedule starts an agent, so no command is asked for");
+    assert!(open.at("schedule-form").y >= open.at("schedule-new").bottom(), "the form is under the button");
+    assert!(open.at("schedule-form").bottom() <= open.at("schedule-edit-nightly").y, "and over the list");
+
+    // A time that is a time lists when it comes, on the clock of this computer.
+    for (field, text) in [("name", "tidy"), ("when", "daily 09:00"), ("agent", "claude"), ("prompt", "Review it.")] {
+        type_schedule(cx, handle, &view, field, text);
+    }
+    let told = said(cx, &view);
+    assert!(told.contains("schedule form: new") && told.contains("name \"tidy\" | when \"daily 09:00\" | starts agent"), "{told}");
+    let listed = told.lines().filter(|line| line.starts_with("      ") && line.contains("(in ")).count();
+    assert!(told.contains("when comes next, 5 times:") && listed == 5, "{told}");
+    let times = drawn(cx, handle);
+    assert!(times.has("schedule-form-when-check"), "the lines are under the time");
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::AddSchedule(ScheduleFields {
+            name: "tidy".into(),
+            when: "daily 09:00".into(),
+            agent: Some("claude".into()),
+            prompt: Some("Review it.".into()),
+            ..Default::default()
+        })]
+    );
+    assert!(said(cx, &view).contains("schedule form: closed"), "saved: the form is put away");
+
+    // A time that is not one says where, and Save does not write it.
+    click(cx, handle, "schedule-new");
+    for (field, text) in [("name", "again"), ("when", "sometimes"), ("agent", "claude")] {
+        type_schedule(cx, handle, &view, field, text);
+    }
+    assert!(said(cx, &view).contains("when is wrong: column 1: `sometimes` does not start a schedule"));
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(picked.borrow().len(), 1, "nothing more was picked");
+    assert!(said(cx, &view).contains("note: The time is not a schedule: column 1:"));
+
+    // A name that is another schedule's is refused, whatever the time.
+    for (field, text) in [("name", "Nightly"), ("when", "daily 09:00")] {
+        type_schedule(cx, handle, &view, field, text);
+    }
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(picked.borrow().len(), 1);
+    assert!(said(cx, &view).contains("note: A schedule called Nightly is there already"));
+
+    // Cancel puts the form away with what was typed.
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed"));
+    assert!(!drawn(cx, handle).has("schedule-form"));
+}
+
+#[gpui_kit::test]
+fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
+    let (picked, _listening) = listen(cx, &view);
+    drawn(cx, handle);
+    click(cx, handle, "schedule-edit-nightly");
+    let told = said(cx, &view);
+    assert!(told.contains("schedule form: changing nightly"), "{told}");
+    assert!(
+        told.contains("name \"nightly\" | when \"daily 03:00\" | starts command | project \"~/app\" | agent \"\" | prompt \"\" | command \"make\" | overlap skip"),
+        "{told}"
+    );
+    let open = drawn(cx, handle);
+    assert!(open.has("schedule-form-command") && !open.has("schedule-form-agent"), "a command is what it starts");
+
+    type_schedule(cx, handle, &view, "when", "weekdays 18:30");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-overlap-queue");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::UpdateSchedule {
+            name: "nightly".into(),
+            fields: ScheduleFields {
+                name: "nightly".into(),
+                when: "weekdays 18:30".into(),
+                command: Some("make".into()),
+                project: Some("~/app".into()),
+                queue: true,
+                ..Default::default()
+            },
+        }]
+    );
+
+    // The first press of Delete says it will; the second does it.
+    drawn(cx, handle);
+    click(cx, handle, "schedule-delete-nightly");
+    assert_eq!(picked.borrow().len(), 1, "one press is not enough");
+    assert!(said(cx, &view).contains("delete asked once: nightly"));
+    drawn(cx, handle);
+    click(cx, handle, "schedule-delete-nightly");
+    assert_eq!(picked.borrow().last(), Some(&Pick::ForgetSchedule("nightly".into())));
+    assert_eq!(picked.borrow().len(), 2);
+}
+
+#[gpui_kit::test]
+fn the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_resets_the_profile(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    // The section is under the region's rows: the page is taken down to it, as a script would scroll.
+    let first = drawn(cx, handle);
+    let (body, reset) = (first.at("settings-body"), first.at("settings-browser-reset"));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(reset.y - body.y - 150.0).max(0.0))));
+            cx.notify();
+        });
+    })
+    .unwrap();
+    let boxes = drawn(cx, handle);
+    for name in ["settings-browser-panel-auto", "settings-browser-panel-manual", "settings-browser-reset"] {
+        assert!(boxes.has(name), "{name} is not on the page; what is: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    let (auto, manual) = (boxes.at("settings-browser-panel-auto"), boxes.at("settings-browser-panel-manual"));
+    assert!(same(auto.middle(), manual.middle()) && auto.right() <= manual.x, "Auto and Manual are one choice on a line");
+    assert!(boxes.at("settings-browser-reset").y >= auto.bottom(), "the reset is under the choice of the panel");
+    click(cx, handle, "settings-browser-panel-manual");
+    assert_eq!(*picked.borrow(), [Pick::BrowserPanel(config::BrowserPanel::Manual)]);
+
+    // One press only: the second would clear the real profile of this computer's agents' browser.
+    assert!(said(cx, &view).contains("reset ready"));
+    click(cx, handle, "settings-browser-reset");
+    let told = said(cx, &view);
+    assert!(told.contains("browser: panel auto") && told.contains("reset asked once"), "{told}");
+}
