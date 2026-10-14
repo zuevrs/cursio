@@ -151,6 +151,9 @@ impl Workspace {
                 controls::segment(id, label, review_scope == target, theme).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.files.card.changes_scope = target;
+                        if target == ReviewScope::BranchVsBase {
+                            this.files.card.ship.stale = true;
+                        }
                         cx.notify();
                     },
                 )),
@@ -160,15 +163,15 @@ impl Workspace {
         let scope_bar = div()
             .flex_none()
             .px(px(6.0))
-            .pt(px(4.0))
-            .pb(px(2.0))
+            .pt(px(2.0))
+            .pb(px(0.0))
             .flex()
             .items_center()
             .child(probe::named(
                 controls::segmented(theme)
                     .child(scope_choice("changes-scope-uncommitted", "Uncommitted", ReviewScope::Uncommitted, cx))
-                    .child(scope_choice("changes-scope-branch", "Branch vs Base", ReviewScope::BranchVsBase, cx))
-                    .child(scope_choice("changes-scope-staged", "Staged Only", ReviewScope::StagedOnly, cx)),
+                    .child(scope_choice("changes-scope-branch", "Branch", ReviewScope::BranchVsBase, cx))
+                    .child(scope_choice("changes-scope-staged", "Staged", ReviewScope::StagedOnly, cx)),
                 || "changes-scope".to_string(),
             ));
         let head = div()
@@ -492,10 +495,10 @@ impl Workspace {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(5.0))
             .px(px(10.0))
-            .pt(px(8.0))
-            .pb(px(10.0))
+            .pt(px(6.0))
+            .pb(px(6.0))
             .border_t_1()
             .border_color(theme.card_border)
             .child(self.ship_commit_box(cx))

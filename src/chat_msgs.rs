@@ -120,7 +120,10 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
             }
             // Said now, a message would only wait behind the turn that goes on: it is not offered then.
             if now.open && !now.busy && (words || !files.is_empty()) {
-                out.extend([Action::Edit, Action::Again, Action::Revert, Action::Fork]);
+                out.extend([Action::Edit, Action::Again, Action::Revert]);
+                if now.can_fork {
+                    out.push(Action::Fork);
+                }
             } else if now.open && now.can_fork && words {
                 out.push(Action::Fork);
             }
@@ -130,7 +133,10 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
             if !in_flight {
                 out.push(Action::Pin);
                 if now.open && !now.busy {
-                    out.extend([Action::Revert, Action::Fork]);
+                    out.push(Action::Revert);
+                    if now.can_fork {
+                        out.push(Action::Fork);
+                    }
                 } else if now.open && now.can_fork {
                     out.push(Action::Fork);
                 }
@@ -676,11 +682,10 @@ mod tests {
     fn what_can_be_done_with_a_message_depends_on_who_said_it_and_on_what_the_agent_is_at() {
         use Action::*;
         // The user's message: all of it, when the agent has nothing to do; no new turn can be begun from it while the agent is busy.
-        assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Pin, Edit, Again, Revert, Fork]);
+        assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Pin, Edit, Again, Revert]);
         assert_eq!(actions(&user("hi"), false, BUSY), [Copy, Quote, Pin]);
-        // The agent's: Revert and Fork are offered when idle.
-        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin, Revert, Fork]);
-        // When open and idle, Fork and Revert show on user and assistant messages; when closed, neither shows.
+        // The agent's: Revert is offered when idle; Fork is offered when the agent can fork.
+        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin, Revert]);
         let forking = Now { can_fork: true, ..IDLE };
         assert_eq!(actions(&user("hi"), false, forking), [Copy, Quote, Pin, Edit, Again, Revert, Fork]);
         assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Pin, Revert, Fork]);
@@ -708,7 +713,7 @@ mod tests {
     fn a_message_of_files_alone_can_be_said_again_and_edited_and_has_no_words_to_copy() {
         use Action::*;
         let alone = files("", &["/a/b.png"]);
-        assert_eq!(actions(&alone, false, IDLE), [Edit, Again, Revert, Fork]);
+        assert_eq!(actions(&alone, false, IDLE), [Edit, Again, Revert]);
         assert_eq!(actions(&alone, false, BUSY), Vec::<Action>::new());
         // Nothing at all to say, and nothing to send.
         assert_eq!(actions(&user("  \n"), false, IDLE), Vec::<Action>::new());
@@ -746,7 +751,7 @@ mod tests {
         let said_user = crate::chat::Event::User { text: "go".into(), queued: false, files: vec![] };
         let mut open = log(vec![hello.clone(), said_user.clone()]);
         assert_eq!(Now::of(&open), IDLE);
-        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Pin, Edit, Again, Revert, Fork]);
+        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Pin, Edit, Again, Revert]);
         open.apply(crate::chat::Event::Started);
         assert_eq!(Now::of(&open), BUSY);
         // The agent is at work on what the user said: its rows are in flight, and the user's own words are not.

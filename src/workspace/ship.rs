@@ -844,6 +844,11 @@ impl Workspace {
         let Ok((place, _)) = self.ship_target() else { return };
         let believed = self.safety_net(Duration::from_secs(6));
         let Some(tree) = self.files.tree.as_ref() else { return };
+        if self.files.card.ship.read.as_ref().is_some_and(|read| read.root != root) {
+            self.files.card.ship.read = None;
+            self.files.card.ship.trouble = None;
+        }
+        let need_branch = self.files.card.changes_scope == super::card::ReviewScope::BranchVsBase;
         let ship = &self.files.card.ship;
         let fresh = !ship.stale
             && ship.read.as_ref().is_some_and(|read| read.root == root && read.of == tree.changes() && read.at.elapsed() < believed);
@@ -861,9 +866,9 @@ impl Workspace {
                     .background_executor()
                     .spawn(async move {
                         let said = ask(&there, &at, &Do::Status);
-                        let branch_changes = ask(&there, &at, &Do::BranchStatus)
-                            .ok()
-                            .and_then(|val| field::<gitops::BranchChanges>(&val, "branch_changes"));
+                        let branch_changes = need_branch
+                            .then(|| ask(&there, &at, &Do::BranchStatus).ok().and_then(|val| field::<gitops::BranchChanges>(&val, "branch_changes")))
+                            .flatten();
                         let settled = match &said {
                             Ok(value) => field::<gitops::Status>(value, "status").map(|status| settled_in(&there, &at, &status)).unwrap_or_default(),
                             Err(_) => Vec::new(),

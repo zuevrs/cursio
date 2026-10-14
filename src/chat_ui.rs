@@ -1233,11 +1233,12 @@ impl ChatView {
     /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
     /// those that wait; the words go with it, for the one that was meant to be taken if the queue has moved since.
     pub(crate) fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) {
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::Unqueue { at, text });
-        self.terminal.update(cx, |terminal, cx| {
-            terminal.chat_spent(chat::ChatLog::UNQUEUE_TAG + at, cx);
-        });
-        self.sync(cx);
+        if !self.terminal.read(cx).send_chat(&chat::Input::Unqueue { at, text }) {
+            self.terminal.update(cx, |terminal, cx| {
+                terminal.chat_spent(chat::ChatLog::UNQUEUE_TAG + at, cx);
+            });
+            self.sync(cx);
+        }
         cx.notify();
     }
 
@@ -1246,12 +1247,13 @@ impl ChatView {
         if from == to {
             return;
         }
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::QueueMove { from, to });
-        let packed = chat::ChatLog::QUEUE_SWAP_TAG + ((from & 0xfff) << 12) + (to & 0xfff);
-        self.terminal.update(cx, |terminal, cx| {
-            terminal.chat_spent(packed, cx);
-        });
-        self.sync(cx);
+        if !self.terminal.read(cx).send_chat(&chat::Input::QueueMove { from, to }) {
+            let packed = chat::ChatLog::QUEUE_SWAP_TAG + ((from & 0xfff) << 12) + (to & 0xfff);
+            self.terminal.update(cx, |terminal, cx| {
+                terminal.chat_spent(packed, cx);
+            });
+            self.sync(cx);
+        }
         cx.notify();
     }
 
@@ -2353,7 +2355,7 @@ impl ChatView {
         let theme = self.theme;
         let dim = dim(theme);
         let view = cx.entity().downgrade();
-        let rows: Vec<(usize, usize, String, Vec<String>)> = self
+        let rows: Vec<(usize, String, Vec<String>)> = self
             .terminal
             .read(cx)
             .chat()
@@ -2362,7 +2364,7 @@ impl ChatView {
                     .iter()
                     .enumerate()
                     .filter_map(|(ix, item)| match item {
-                        Item::User { text, queued: true, files } => Some((ix, log.queue_place(ix), text.clone(), files.clone())),
+                        Item::User { text, queued: true, files } => Some((log.queue_place(ix), text.clone(), files.clone())),
                         _ => None,
                     })
                     .collect()
@@ -2384,15 +2386,14 @@ impl ChatView {
                 .border_x_1()
                 .border_t_1()
                 .border_color(theme.card_border)
-                .children(rows.into_iter().enumerate().map(|(n, (ix, place, text, files))| {
+                .children(rows.into_iter().enumerate().map(|(n, (place, text, files))| {
                     let file_count = files.len();
                     let summary = if !text.trim().is_empty() {
                         text.lines().next().unwrap_or_default().trim().to_string()
                     } else {
                         format!("{file_count} attached {}", if file_count == 1 { "file" } else { "files" })
                     };
-                    let (v_up, v_down, v_edit, v_send, v_rm, v_unq) = (
-                        view.clone(),
+                    let (v_up, v_down, v_edit, v_send, v_rm) = (
                         view.clone(),
                         view.clone(),
                         view.clone(),
@@ -2401,8 +2402,7 @@ impl ChatView {
                     );
                     let (t_edit, f_edit) = (text.clone(), files.clone());
                     let (t_send, f_send) = (text.clone(), files);
-                    let t_rm = text.clone();
-                    let t_unq = text;
+                    let t_rm = text;
                     let can_up = place > 0;
                     let can_down = place + 1 < total;
                     div()
@@ -2473,17 +2473,6 @@ impl ChatView {
                                             v_rm.update(cx, |this, cx| this.unqueue(place, t_rm.clone(), cx)).ok();
                                         }),
                                     move || format!("queue-remove-{n}"),
-                                ))
-                                .child(named(
-                                    div()
-                                        .id(("chat-unqueue-cap", ix))
-                                        .w(px(1.0))
-                                        .h(px(1.0))
-                                        .overflow_hidden()
-                                        .on_click(move |_: &ClickEvent, _, cx| {
-                                            v_unq.update(cx, |this, cx| this.unqueue(place, t_unq.clone(), cx)).ok();
-                                        }),
-                                    move || format!("chat-unqueue-{ix}"),
                                 )),
                         )
                 }))
@@ -2638,6 +2627,7 @@ impl Render for ChatView {
         forget_named("chat-env-pill");
         forget_named("chat-retry");
         forget_named("msg-");
+        forget_named("chat-code-");
         forget_named("chat-earlier");
         forget_named("turn-undo-");
         forget_named("undo-");

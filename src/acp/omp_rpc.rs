@@ -1374,8 +1374,7 @@ pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option
     let first = command.first()?;
     let prog = Path::new(first).file_name().and_then(|n| n.to_str()).unwrap_or(first.as_str());
     let has_mode_rpc = command.windows(2).any(|w| w[0] == "--mode" && w[1] == "rpc");
-    let is_bare_omp = prog == "omp" && command.len() == 1;
-    if !flag_omp_rpc && !has_mode_rpc && !is_bare_omp {
+    if !flag_omp_rpc && !has_mode_rpc {
         return None;
     }
     let mut out = command.to_vec();
@@ -2155,9 +2154,10 @@ mod tests {
             vec![RpcCommand::Bash { command: "pwd".into(), timeout: None }]
         );
         assert_eq!(
-            resolve_omp_rpc_command(&["omp".to_string()], false),
+            resolve_omp_rpc_command(&["omp".to_string()], true),
             Some(vec!["omp".to_string(), "--mode".to_string(), "rpc".to_string()])
         );
+        assert_eq!(resolve_omp_rpc_command(&["omp".to_string()], false), None);
         assert_eq!(
             resolve_omp_rpc_command(&["omp".to_string(), "acp".to_string()], true),
             Some(vec!["omp".to_string(), "--mode".to_string(), "rpc".to_string()])
