@@ -450,7 +450,14 @@ fn load_store(base: &Path) -> Store {
     let Ok(bytes) = std::fs::read(state_file(base)) else {
         return Store::default();
     };
-    serde_json::from_slice(&bytes).unwrap_or_default()
+    let mut store: Store = serde_json::from_slice(&bytes).unwrap_or_default();
+    for ps in store.products.values_mut() {
+        ps.profiles.retain(|name, _| valid_profile_name(name).is_ok());
+        if ps.active.as_deref().is_some_and(|name| valid_profile_name(name).is_err()) {
+            ps.active = None;
+        }
+    }
+    store
 }
 
 fn save_store(base: &Path, store: &Store) -> Result<(), String> {
@@ -1554,6 +1561,36 @@ mod tests {
         let none_left = rotate_on_limit_in(&base, Product::Claude, "team", now + 20);
         assert!(none_left.is_none());
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn invalid_profile_names_in_accounts_json_are_ignored() {
+        let base = temp_dir("invalid-store");
+        let outside = base.join("outside");
+        let now = 1_760_000_000;
+        std::fs::write(
+            base.join("accounts.json"),
+            serde_json::json!({
+                "products": {
+                    "claude": {
+                        "active": "../outside",
+                        "profiles": {
+                            "../outside": {},
+                            "/tmp/injected": {},
+                            "valid": {}
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(active_profile_in(&base, Product::Claude, now).is_none());
+        let listed = list_in(&base, Some(Product::Claude), now);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].profile, "valid");
+        assert!(!outside.exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 }
