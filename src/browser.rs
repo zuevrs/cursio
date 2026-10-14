@@ -472,9 +472,23 @@ fn flag(node: &Value, name: &str) -> bool {
     }
 }
 
-/// Words on one line, as one space apart as they were meant to be.
+/// Words on one line, as one space apart as they were meant to be, with control characters turned into spaces so page text
+/// cannot inject terminal escape sequences.
 fn squash(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    text.chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Replaces control characters except `\n` and `\t` with `\u{FFFD}` so multiline output from a page cannot send terminal
+/// control sequences when printed by the CLI.
+fn scrub_terminal_text(text: &str) -> String {
+    text.chars()
+        .map(|ch| if ch.is_control() && !matches!(ch, '\n' | '\t') { '\u{FFFD}' } else { ch })
+        .collect()
 }
 
 fn shorten(text: &str, most: usize) -> String {
@@ -716,7 +730,7 @@ impl<'a> Walk<'a> {
             "tab" | "option" | "treeitem" if flag(node, "selected") => line.push_str(" [selected]"),
             "link" => {
                 if let Some(url) = property(node, "url").and_then(Value::as_str) {
-                    line.push_str(&format!(" \u{2192} {}", shorten(url, 200)));
+                    line.push_str(&format!(" \u{2192} {}", shorten(&squash(url), 200)));
                 }
             }
             _ => {}
@@ -795,7 +809,7 @@ pub fn outline(nodes: &[Value], title: &str, url: &str, most: usize) -> Outline 
         walk.visit(root, 0);
         walk.flush(0);
     }
-    let mut text = format!("page \"{}\" {url}\n", shorten(&squash(title), 120));
+    let mut text = format!("page \"{}\" {}\n", shorten(&squash(title), 120), squash(url));
     for (kept, line) in walk.lines.iter().enumerate() {
         if text.len() + line.len() + 1 > most && kept > 0 {
             text.push_str(&format!(
@@ -1164,7 +1178,7 @@ impl Host {
                 let url = page.get("url").and_then(Value::as_str).unwrap_or("");
                 state
                     .notes
-                    .push(format!("a new tab opened, and is the one used now: \"{}\" {url}", shorten(title, 80)));
+                    .push(format!("a new tab opened, and is the one used now: \"{}\" {}", shorten(&squash(title), 80), squash(url)));
                 state.tab = Some(tab);
                 state.refs.clear();
             }
@@ -1223,7 +1237,7 @@ impl Host {
 
     fn navigated(&self, target: &str) -> String {
         let (title, url) = self.info(target);
-        format!("\"{}\" {url}", shorten(&squash(&title), 120))
+        format!("\"{}\" {}", shorten(&squash(&title), 120), squash(&url))
     }
 
     // ---- the commands
@@ -1640,10 +1654,11 @@ impl Host {
             let title = page.get("title").and_then(Value::as_str).unwrap_or("");
             let url = page.get("url").and_then(Value::as_str).unwrap_or("");
             lines.push(format!(
-                "{} {}  \"{}\" {url}",
+                "{} {}  \"{}\" {}",
                 if current.as_deref() == Some(id) { "*" } else { " " },
                 at + 1,
-                shorten(&squash(title), 80)
+                shorten(&squash(title), 80),
+                squash(url)
             ));
         }
         Ok(lines.join("\n"))
@@ -2129,11 +2144,12 @@ pub fn plan(args: &[String]) -> Result<Plan, String> {
 }
 
 fn say(answer: Answer) -> i32 {
+    let text = scrub_terminal_text(&answer.text);
     if answer.ok {
-        println!("{}", answer.text);
+        println!("{text}");
         0
     } else {
-        eprintln!("cursio: browser: {}", answer.text);
+        eprintln!("cursio: browser: {text}");
         1
     }
 }
@@ -2730,5 +2746,36 @@ mod tests {
         assert!(save_shot_to(None, &dir, uid, 44, b"no").is_err());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn control_characters_in_titles_urls_and_page_text_do_not_reach_the_terminal() {
+        assert_eq!(squash("Hello \x1b[31mred\x07\tworld\nnext"), "Hello [31mred world next");
+        let page = outline(
+            &[
+                json!({"nodeId": "1", "role": {"value": "RootWebArea"}, "childIds": ["2"]}),
+                json!({
+                    "nodeId": "2",
+                    "parentId": "1",
+                    "backendDOMNodeId": 10,
+                    "role": {"value": "link"},
+                    "name": {"value": "Click \x1b[2Jhere\x07"},
+                    "properties": [{"name": "url", "value": {"value": "https://example.com/a\nb\x1b[31m"}}]
+                }),
+            ],
+            "Title \x1b[31mRed\x07",
+            "https://example.com/path\nwith\x1bnewline",
+            12_000,
+        );
+        assert!(
+            !page.text.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "snapshot outline must not contain non-newline control characters: {:?}",
+            page.text
+        );
+        assert!(page.text.starts_with("page \"Title [31mRed\" https://example.com/path with newline\n"), "{}", page.text);
+        assert!(page.text.contains("[1] link \"Click [2Jhere\" \u{2192} https://example.com/a b [31m\n"), "{}", page.text);
+
+        let scrubbed = scrub_terminal_text("line 1\x1b[31m\x07\nline 2\tok");
+        assert_eq!(scrubbed, "line 1\u{FFFD}[31m\u{FFFD}\nline 2\tok");
     }
 }
