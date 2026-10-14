@@ -4885,12 +4885,14 @@ fn code_plan(lang: &str, code: &str, id: usize, theme: Theme, steps: usize) -> C
     let language = highlight::Lang::from_fence(lang);
     let key = {
         let mut hasher = DefaultHasher::new();
-        (id, lang, &code.as_bytes()[..code.len().min(256)]).hash(&mut hasher);
+        (id, lang).hash(&mut hasher);
         hasher.finish()
     };
     LIT.with(|lit| {
         let mut lit = lit.borrow_mut();
-        let mut one = match lit.iter().position(|one| one.key == key) {
+        let mut one = match lit.iter().position(|one| {
+            one.key == key && (code.starts_with(one.growing.text()) || one.growing.text().starts_with(code))
+        }) {
             Some(at) => lit.remove(at),
             None => Lit { key, growing: language.map_or_else(highlight::Growing::unlit, highlight::Growing::new), palette, lines: Vec::new() },
         };

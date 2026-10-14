@@ -152,7 +152,7 @@ fn shell_el(words: &str, theme: Theme, mono: &SharedString, failed: bool) -> Any
         return code_el(words, theme, mono, true);
     }
     let palette = highlight::palette_on(&theme, pane(theme));
-    let spans = highlight::spans(highlight::Lang::Shell, words);
+    let spans = highlight::cached_spans(highlight::Lang::Shell, words);
     let runs: Vec<_> = spans
         .iter()
         .filter(|span| !palette.is_text(span.kind))
