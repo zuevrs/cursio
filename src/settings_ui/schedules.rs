@@ -1,8 +1,9 @@
-//! The Schedules page of the settings: a row for each schedule of the config, with what the person can do to it (switch
-//! it, run it now, see how its runs went), the ones the config's reader refused with what is wrong with them, and, when
-//! there is none, a line about what a schedule is. There is no form: a schedule is written in the file, which is one
-//! click away.
+//! The Schedules page of the settings: "New schedule" at the top (the form is `schedule_form.rs`), a row for each schedule
+//! of the config, with what the person can do to it (switch it, run it now, see how its runs went, change it, delete it),
+//! the ones the config's reader refused with what is wrong with them, and, when there is none, a line about what a
+//! schedule is. The file is still one click away: the form writes the keys it knows, and the rest is said there.
 
+use super::schedule_form::ScheduleForm;
 use super::*;
 use crate::runs::{self, Run, Status};
 use crate::schedule_words::{history_of, history_words, last_words, next_words, unix_now, what_words, when_words};
@@ -25,11 +26,20 @@ pub(super) struct Extras {
     asking: HashSet<String>,
     /// Reads the history again now and then while the page is open.
     watching: Option<Task<()>>,
+    /// The form that makes and changes a schedule.
+    pub(super) form: ScheduleForm,
 }
 
 impl Extras {
-    pub(super) fn new() -> Extras {
-        Extras { history: runs::load(&runs::path()), open: None, said: HashMap::new(), asking: HashSet::new(), watching: None }
+    pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Extras {
+        Extras {
+            history: runs::load(&runs::path()),
+            open: None,
+            said: HashMap::new(),
+            asking: HashSet::new(),
+            watching: None,
+            form: ScheduleForm::new(theme, window, cx),
+        }
     }
 }
 
@@ -115,14 +125,16 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// What is on the page: the list, or what a schedule is.
-    pub(super) fn schedule_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let words = "schedules schedule run runs every daily weekly cron when time timer automatic repeat history job inbox";
+    /// What is on the page: the button that makes a schedule (and its form), then the list, or what a schedule is.
+    pub(super) fn schedule_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let words = "schedules schedule run runs every daily weekly cron when time timer automatic repeat history job inbox new add edit delete";
         let schedules = &self.config.schedules;
+        let top = Item::Block { label: "New schedule", words, body: self.schedule_top(window, cx).into_any_element() };
         if schedules.list.is_empty() && schedules.problems.is_empty() {
-            return vec![Item::Block { label: "No schedules yet", words, body: self.no_schedules(cx).into_any_element() }];
+            return vec![top, Item::Block { label: "No schedules yet", words, body: self.no_schedules(cx).into_any_element() }];
         }
         vec![
+            top,
             Item::Block { label: "Your schedules", words, body: self.schedule_list(cx).into_any_element() },
             Item::Block { label: "Schedules are written in the config file", words, body: self.schedule_file_line(cx).into_any_element() },
         ]
@@ -144,7 +156,7 @@ impl SettingsView {
                     .child("A schedule starts a rig, an agent or a command by itself, at a time or when something happens, and the inbox tells you how it went."),
             )
             // In a row of its own, so that it is the size of its words and not the width of the page.
-            .child(div().flex().child(self.open_file_button(true, cx)))
+            .child(div().flex().child(self.open_file_button(cx)))
     }
 
     /// Under the list: where the schedules are written, and a way to the file.
@@ -155,14 +167,15 @@ impl SettingsView {
             .items_center()
             .gap(px(12.0))
             .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(
-                "A schedule is a [[schedule]] in the config file: add one, or change what it says, there. The switch, Run now and the history are here.",
+                "A schedule is a [[schedule]] in the config file. The form writes the keys it knows; a time zone, a rig and how long a run may take are said in the file, and stay as they are when a schedule is changed here.",
             ))
-            .child(self.open_file_button(false, cx))
+            .child(self.open_file_button(cx))
     }
 
-    fn open_file_button(&self, primary: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The way to the file is a second choice now: the page's first is "New schedule".
+    fn open_file_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         named(
-            widgets::button("schedules-open-config", "Open the config file", if primary { Kind::Primary } else { Kind::Secondary }, self.theme)
+            widgets::button("schedules-open-config", "Open the config file", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
             || "schedules-open-config".to_string(),
         )
@@ -182,6 +195,7 @@ impl SettingsView {
             let open = self.schedules.open.as_deref() == Some(name.as_str());
             let said = self.schedules.said.get(&name).cloned();
             let (run_name, history_name, switch_name) = (name.clone(), name.clone(), name.clone());
+            let (edit, delete) = self.schedule_row_buttons(ix, &name, cx);
             let dot = match standing {
                 Standing::Off => div().size(px(8.0)).flex_none().rounded_full().border_1().border_color(theme.text_faint),
                 Standing::Fine => widgets::dot(theme.ok, 8.0),
@@ -249,6 +263,8 @@ impl SettingsView {
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&history_name, cx))),
                                 move || format!("schedule-history-{n}"),
                             ))
+                            .child(edit)
+                            .child(delete)
                             .child(self.switch_for(
                                 ("schedule-on", ix),
                                 format!("schedule-switch-{n}"),
@@ -316,8 +332,8 @@ impl SettingsView {
         div().flex_none().flex().flex_col().gap(px(8.0)).child(self.caption("Your schedules")).child(self.list_card(rows))
     }
 
-    /// The schedules, for tests: one line each, what is said of the ones that were refused, and what Run now answered.
-    pub(super) fn describe_schedules(&self) -> String {
+    /// The schedules, for tests: one line each, what is said of the ones that were refused, what Run now answered, and the form.
+    pub(super) fn describe_schedules(&self, cx: &gpui_kit::App) -> String {
         let now = unix_now();
         let history = &self.schedules.history;
         let mut out = format!("  schedules: {}, refused {}\n", self.config.schedules.list.len(), self.config.schedules.problems.len());
@@ -337,6 +353,10 @@ impl SettingsView {
         for problem in &self.config.schedules.problems {
             out.push_str(&format!("    refused: {problem}\n"));
         }
+        if let Some(name) = &self.schedules.form.sure {
+            out.push_str(&format!("    delete asked once: {name}\n"));
+        }
+        out.push_str(&self.schedules.form.describe(cx));
         out
     }
 }
