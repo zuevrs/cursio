@@ -2180,16 +2180,11 @@ fn stops_on(screen: &str) -> usize {
         .count()
 }
 
-/// What is typed into a new pane to start a program. A chat (`cursio acp`) replaces the pane's shell (`exec`) so that
-/// when the chat ends, no shell with the pane's `CURSIO_CHAT` key stays behind. Codex, once Cursio's hooks are in it,
-/// is told to run in the pane's own process and not in its shared server, where the hooks could not know which pane
-/// they are in (see `agents::with_no_daemon`).
+/// What is typed into a new pane to start a program. Codex, once Cursio's hooks are in it, is told to run in the pane's own
+/// process and not in its shared server, where the hooks could not know which pane they are in (see `agents::with_no_daemon`).
+/// A chat (`cursio acp`) is typed as it is and not run by `exec`: when its agent is gone the pane is a terminal again, with the
+/// shell that it began in, and what tells an agent in a pane from a shell is a program in front of that shell.
 fn typed_to_start(text: String) -> String {
-    if crate::agents::form_of(&text) == crate::agents::Form::Chat && !text.trim_start().starts_with("exec ") {
-        // A command that begins with assignments (`FOO=1 cursio acp ...`) is not one that `exec` takes; `env` takes it.
-        let assigned = text.split_whitespace().next() != crate::agents::binary_of(&text);
-        return if assigned { format!("exec env {text}") } else { format!("exec {text}") };
-    }
     match crate::agents::with_no_daemon(&text) {
         Some(changed)
             if crate::install::hooked("codex").0 == crate::install::Hooked::Yes
@@ -3529,10 +3524,8 @@ sleep 6
     }
 
     #[test]
-    fn a_chat_pane_starts_with_exec_so_its_shell_does_not_outlive_cursio_acp() {
-        assert_eq!(typed_to_start("'/opt/cursio' acp -- agent\r".into()), "exec '/opt/cursio' acp -- agent\r");
-        assert_eq!(typed_to_start("claude\r".into()), "claude\r");
-        assert_eq!(typed_to_start("FOO=1 '/opt/cursio' acp -- agent\r".into()), "exec env FOO=1 '/opt/cursio' acp -- agent\r");
-        assert_eq!(typed_to_start("exec '/opt/cursio' acp -- agent\r".into()), "exec '/opt/cursio' acp -- agent\r");
+    fn a_chat_is_typed_as_it_is_so_that_the_shell_it_began_in_stays_when_its_agent_is_gone() {
+        assert_eq!(typed_to_start("'/opt/cursio' acp -- agent\r".into()), "'/opt/cursio' acp -- agent\r");
+        assert_eq!(typed_to_start("FOO=1 '/opt/cursio' acp -- agent\r".into()), "FOO=1 '/opt/cursio' acp -- agent\r");
     }
 }
