@@ -501,9 +501,12 @@ impl Workspace {
                 move || id.to_string(),
             )
         };
-        controls::segmented(theme)
-            .child(choice("peek-unified", "Unified", DiffView::Unified, cx))
-            .child(choice("peek-split", "Split", DiffView::Split, cx))
+        probe::named(
+            controls::segmented(theme)
+                .child(choice("peek-unified", "Unified", DiffView::Unified, cx))
+                .child(choice("peek-split", "Split", DiffView::Split, cx)),
+            || "peek-mode-toggle".to_string(),
+        )
     }
 
     /// Under the head, while lines are picked out: how many, and the button that hands them to the agent in front.

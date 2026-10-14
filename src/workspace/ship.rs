@@ -33,6 +33,7 @@ pub(super) enum Place {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Do {
     Status,
+    BranchStatus,
     Stage(Vec<String>),
     Unstage(Vec<String>),
     StageAll,
@@ -40,6 +41,7 @@ pub(super) enum Do {
     Discard(Vec<String>),
     StageHunk { path: String, head: String },
     UnstageHunk { path: String, head: String },
+    RevertHunk { path: String, head: String },
     Commit { message: String, amend: bool },
     Push { first: bool },
     Force,
@@ -50,7 +52,7 @@ pub(super) enum Do {
     LastCommit,
     Author,
     LastMessage,
-    Diff { path: String, staged: bool },
+    Diff { path: String, staged: bool, base: bool },
 }
 
 impl Do {
@@ -66,13 +68,18 @@ impl Do {
         };
         match self {
             Do::Status => said(&["status"]),
+            Do::BranchStatus => said(&["branch-status"]),
             Do::Stage(paths) => with(&["stage"], paths),
             Do::Unstage(paths) => with(&["unstage"], paths),
             Do::StageAll => said(&["stage", "--all"]),
             Do::UnstageAll => said(&["unstage", "--all"]),
             Do::Discard(paths) => with(&["discard", "--yes"], paths),
-            Do::StageHunk { path, head } | Do::UnstageHunk { path, head } => {
-                let verb = if matches!(self, Do::StageHunk { .. }) { "stage-hunk" } else { "unstage-hunk" };
+            Do::StageHunk { path, head } | Do::UnstageHunk { path, head } | Do::RevertHunk { path, head } => {
+                let verb = match self {
+                    Do::StageHunk { .. } => "stage-hunk",
+                    Do::UnstageHunk { .. } => "unstage-hunk",
+                    _ => "revert-hunk",
+                };
                 let mut all = said(&[verb, "--head"]);
                 all.push(head.clone());
                 all.push("--".to_string());
@@ -110,10 +117,12 @@ impl Do {
             Do::LastCommit => said(&["log", "-n", "1"]),
             Do::Author => said(&["author"]),
             Do::LastMessage => said(&["message"]),
-            Do::Diff { path, staged } => {
+            Do::Diff { path, staged, base } => {
                 let mut all = said(&["diff"]);
                 if *staged {
                     all.push("--staged".to_string());
+                } else if *base {
+                    all.push("--base".to_string());
                 }
                 all.push("--".to_string());
                 all.push(path.clone());
@@ -521,6 +530,7 @@ pub(super) fn checked_said(since: Option<Duration>) -> String {
 pub(super) struct Read {
     pub root: PathBuf,
     pub status: gitops::Status,
+    pub branch_changes: Option<gitops::BranchChanges>,
     pub at: Instant,
     pub of: Vec<crate::disk::Change>,
     /// The files in conflict that have no marker of one left in them: they can be staged, which says they are settled.
@@ -759,6 +769,22 @@ impl Ship {
         self.read.as_ref().map(|read| rows(&read.status, &read.settled)).unwrap_or_default()
     }
 
+    pub(super) fn branch_rows(&self) -> Vec<Row> {
+        let Some(read) = self.read.as_ref() else { return Vec::new() };
+        let Some(branch_changes) = read.branch_changes.as_ref() else {
+            return rows(&read.status, &read.settled);
+        };
+        branch_changes
+            .files
+            .iter()
+            .map(|file| Row {
+                group: if file.untracked { Group::Untracked } else { Group::Changes },
+                file: file.clone(),
+                settled: false,
+            })
+            .collect()
+    }
+
     pub(super) fn staged(&self) -> usize {
         self.read.as_ref().map_or(0, |read| read.status.staged().count())
     }
@@ -824,18 +850,21 @@ impl Workspace {
             let there = place.clone();
             ship.reading = Some(cx.spawn(async move |this, cx| {
                 let (at, kept) = (asked.clone(), of);
-                let (said, settled) = cx
+                let (said, branch_changes, settled) = cx
                     .background_executor()
                     .spawn(async move {
                         let said = ask(&there, &at, &Do::Status);
+                        let branch_changes = ask(&there, &at, &Do::BranchStatus)
+                            .ok()
+                            .and_then(|val| field::<gitops::BranchChanges>(&val, "branch_changes"));
                         let settled = match &said {
                             Ok(value) => field::<gitops::Status>(value, "status").map(|status| settled_in(&there, &at, &status)).unwrap_or_default(),
                             Err(_) => Vec::new(),
                         };
-                        (said, settled)
+                        (said, branch_changes, settled)
                     })
                     .await;
-                let _ = this.update(cx, |this, cx| this.ship_read(asked, kept, said, settled, cx));
+                let _ = this.update(cx, |this, cx| this.ship_read(asked, kept, said, branch_changes, settled, cx));
             }));
         }
         // Who the commit is by: asked once for each project.
@@ -854,7 +883,15 @@ impl Workspace {
         }
     }
 
-    fn ship_read(&mut self, root: PathBuf, of: Vec<crate::disk::Change>, said: Result<Value, gitops::Error>, settled: Vec<String>, cx: &mut Context<Self>) {
+    fn ship_read(
+        &mut self,
+        root: PathBuf,
+        of: Vec<crate::disk::Change>,
+        said: Result<Value, gitops::Error>,
+        branch_changes: Option<gitops::BranchChanges>,
+        settled: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         let ship = &mut self.files.card.ship;
         ship.reading = None;
         match said {
@@ -862,8 +899,9 @@ impl Workspace {
                 ship.failed_at = None;
                 if let Some(status) = field::<gitops::Status>(&value, "status") {
                     ship.trouble = None;
-                    let news = ship.read.as_ref().map(|read| (&read.root, &read.status, &read.settled)) != Some((&root, &status, &settled));
-                    ship.read = Some(Read { root, status, at: Instant::now(), of, settled });
+                    let news = ship.read.as_ref().map(|read| (&read.root, &read.status, &read.branch_changes, &read.settled))
+                        != Some((&root, &status, &branch_changes, &settled));
+                    ship.read = Some(Read { root, status, branch_changes, at: Instant::now(), of, settled });
                     if news {
                         cx.notify();
                     }
@@ -1095,8 +1133,12 @@ impl Workspace {
             Ok(value) => {
                 if let Some(status) = field::<gitops::Status>(&value, "status") {
                     ship.trouble = None;
-                    let (of, settled) = ship.read.take().map(|read| (read.of, read.settled)).unwrap_or_default();
-                    ship.read = Some(Read { root: root.clone(), status, at: Instant::now(), of, settled });
+                    let (of, settled, branch_changes) = ship
+                        .read
+                        .take()
+                        .map(|read| (read.of, read.settled, read.branch_changes))
+                        .unwrap_or_default();
+                    ship.read = Some(Read { root: root.clone(), status, branch_changes, at: Instant::now(), of, settled });
                 }
                 ship.discarding.forget();
                 ship.force = false;
@@ -1336,9 +1378,17 @@ impl Workspace {
         let what = match scope {
             Some(gitops::Scope::Unstaged) => Do::StageHunk { path, head },
             Some(gitops::Scope::Staged) => Do::UnstageHunk { path, head },
-            None => return,
+            _ => return,
         };
         self.ship_run(what, window, cx);
+    }
+
+    /// Reverts one unstaged piece of the change that is looked at in the working tree.
+    pub(super) fn ship_revert_hunk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, head, scope)) = self.files.card.peek_hunk(ix) else { return };
+        if scope == Some(gitops::Scope::Unstaged) {
+            self.ship_run(Do::RevertHunk { path, head }, window, cx);
+        }
     }
 
     // ---- the pull request -------------------------------------------------------------------
@@ -1839,13 +1889,16 @@ mod tests {
         assert_eq!(Do::Commit { message: "one\ntwo".into(), amend: true }.words(), ["commit", "-m", "one\ntwo", "--amend"]);
         assert_eq!(Do::StageHunk { path: "a.rs".into(), head: "@@ -1,3 +1,4 @@ fn x()".into() }.words(), ["stage-hunk", "--head", "@@ -1,3 +1,4 @@ fn x()", "--", "a.rs"]);
         assert_eq!(Do::UnstageHunk { path: "a.rs".into(), head: "@@ -1 +1 @@".into() }.words()[0], "unstage-hunk");
+        assert_eq!(Do::RevertHunk { path: "a.rs".into(), head: "@@ -1 +1 @@".into() }.words()[0], "revert-hunk");
+        assert_eq!(Do::BranchStatus.words(), ["branch-status"]);
         assert_eq!(Do::Push { first: true }.words(), ["push", "--set-upstream"]);
         assert_eq!(Do::Force.words(), ["push", "--force-with-lease"]);
         assert_eq!(
             Do::PrCreate { title: "T".into(), body: String::new(), base: Some("main".into()), draft: true }.words(),
             ["pr", "create", "--title", "T", "--body", "", "--base", "main", "--draft"]
         );
-        assert_eq!(Do::Diff { path: "a.rs".into(), staged: true }.words(), ["diff", "--staged", "--", "a.rs"]);
+        assert_eq!(Do::Diff { path: "a.rs".into(), staged: true, base: false }.words(), ["diff", "--staged", "--", "a.rs"]);
+        assert_eq!(Do::Diff { path: "a.rs".into(), staged: false, base: true }.words(), ["diff", "--base", "--", "a.rs"]);
     }
 
     #[test]

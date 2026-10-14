@@ -168,8 +168,22 @@ pub(super) struct Card {
     limiting: Option<Task<()>>,
     /// The list of the changes is folded to its header line (the button there, "Collapse all").
     changes_folded: bool,
+    /// Which scope of changes is listed in the Changes panel (`Uncommitted`, `Branch vs Base`, `Staged Only`).
+    pub(super) changes_scope: ReviewScope,
     /// What the Changes view keeps beyond what git says: the commit box, what is asked a second time, the pull request.
     pub(super) ship: ship::Ship,
+}
+
+/// Which scope of changes the Changes panel displays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum ReviewScope {
+    /// Working tree + staged changes against `HEAD` (default).
+    #[default]
+    Uncommitted,
+    /// All changes on the current branch since its merge-base with `main`/`master` or the task base branch.
+    BranchVsBase,
+    /// Only staged changes (`Group::Staged`).
+    StagedOnly,
 }
 
 /// What the agents used lately, and when that was read.
