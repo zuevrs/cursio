@@ -3269,15 +3269,15 @@ pub(crate) fn mode_tone_of(value: &str, name: &str) -> ModeTone {
     }
 }
 
-/// How the chip of a mode looks: the ink of its words, its fill, and its fill when it is pointed at. The words are fitted to the fill
-/// that lies under them (`legible_on`), so that they are read in every scheme.
+/// How the chip of a mode looks: the ink of its words, its fill, and its fill when it is pointed at. The words are fitted to the
+/// stronger of the two fills that can lie under them (`legible_on`), so that they are read in every scheme, at rest and when pointed at.
 fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
     let ground = field_ground(theme);
     match tone.hue(theme) {
         None => (dim(theme), theme.pill_hover.opacity(0.0), theme.pill_hover),
         Some(hue) => {
             let (fill, hover) = if tone == ModeTone::Free { (0.14, 0.24) } else { (0.12, 0.20) };
-            (legible_on(hue, over(hue.opacity(fill), ground), theme), hue.opacity(fill), hue.opacity(hover))
+            (legible_on(hue, over(hue.opacity(hover), ground), theme), hue.opacity(fill), hue.opacity(hover))
         }
     }
 }
