@@ -224,22 +224,29 @@ pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
     let pid = child.id() as libc::pid_t;
     let reader = crate::gitops::drain(child.stdout.take(), ASKED_AT_MOST);
     let deadline = Instant::now() + within;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
-            _ => break None,
+    let exited = loop {
+        if crate::catalogue::has_exited_unreaped(pid) {
+            break true;
+        }
+        if Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        } else {
+            break false;
         }
     };
-    // Whatever the group still has is ended: a program that has gone and left one holding the pipe would keep the reader.
-    // SAFETY: a negative pid is the group that `setsid` made of the child; signalling it touches nothing else.
+    // Whatever the group still has is ended before `child` is reaped (so `pid` cannot have been reused by the OS):
+    // a program that has gone and left one holding the pipe would keep the reader.
+    // SAFETY: `child` has not been waited on yet, so `-pid` is still the group that `setsid` made of it.
     unsafe {
         libc::kill(-pid, libc::SIGKILL);
     }
-    if status.is_none() {
+    let status = if exited {
+        child.wait().ok()
+    } else {
         let _ = child.kill();
         let _ = child.wait();
-    }
+        None
+    };
     match status {
         None => Ran::TimedOut,
         Some(status) => {
@@ -758,5 +765,30 @@ mod tests {
         assert_eq!(start_line(Agent::Cursor, &config), "cursor-agent");
         // One with no screen of its own is a chat.
         assert!(start_line(Agent::Dsh, &config).contains("acp"), "{}", start_line(Agent::Dsh, &config));
+    }
+
+    #[test]
+    fn a_grandchild_that_outlives_a_firstrun_probe_is_ended_before_reap() {
+        let dir = temp("grandchild");
+        let pid_file = dir.join("sleep.pid");
+        let script = stand_in(&dir, "leaves-child", &format!("sleep 30 & echo $! > '{}'; exit 0", pid_file.display()));
+        let ran = run_within(&script, &[], Duration::from_secs(2));
+        assert!(matches!(ran, Ran::Ended { code: Some(0), .. }), "{ran:?}");
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        let until = Instant::now() + Duration::from_secs(1);
+        let gone = loop {
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                break true;
+            }
+            if Instant::now() >= until {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(gone, "grandchild {pid} outlived run_within");
     }
 }
