@@ -247,11 +247,13 @@ impl Workspace {
     pub(super) fn mark_session(&mut self, key: &str, edit: Edit, cx: &mut Context<Self>) {
         let (marks, saved) = session_marks::edit(&session_marks::path(), key, &edit, session_marks::now_ms());
         let card = &mut self.files.card;
-        card.marks = marks;
-        card.marks_at = Some(Instant::now());
-        // A name an older layout kept is not the name any more, whatever the file says.
-        if matches!(edit, Edit::Name(_)) {
-            card.names.remove(key);
+        if let Some(marks) = marks {
+            card.marks = marks;
+            card.marks_at = Some(Instant::now());
+            // A name an older layout kept is not the name any more, whatever the file says.
+            if matches!(edit, Edit::Name(_)) {
+                card.names.remove(key);
+            }
         }
         if let Err(why) = saved {
             cx.emit(WorkspaceEvent::Tell(format!("What was done to the sessions could not be saved: {why}")));
