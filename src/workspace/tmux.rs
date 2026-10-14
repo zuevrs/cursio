@@ -56,6 +56,8 @@ struct Moved {
 struct Group {
     /// The tab of each window of tmux.
     tabs: HashMap<u32, u64>,
+    /// The active pane tmux last reported for each window, so a change in tmux moves focus while an unchanged report leaves a local click alone.
+    focused_panes: HashMap<u32, Option<PaneId>>,
     active: Option<u32>,
     ended: bool,
 }
@@ -135,6 +137,7 @@ impl Workspace {
         let scrollback = self.config.terminal.scrollback;
         let mut shown: HashSet<u32> = HashSet::new();
         let mut kept: HashSet<PaneId> = HashSet::new();
+        let mut active_focus_changed = false;
         for win in &state.windows {
             // A pane that a zoom hides is still the session's: it is not let go of.
             kept.extend(win.panes.iter().map(|pane| pane_of(*pane)));
@@ -168,15 +171,19 @@ impl Workspace {
             }
             let name = tabs::clean_name(&win.name);
             let wanted_focus = win.active_pane.map(pane_of);
+            let prev_wanted = group.focused_panes.insert(win.id, wanted_focus).flatten();
             match group.tabs.get(&win.id).and_then(|tab| self.tabs.iter().position(|other| other.id == *tab)) {
                 Some(ix) => {
                     let tab = &mut self.tabs[ix];
                     if format!("{:?}", tab.root) != format!("{root:?}") {
                         tab.root = root;
                     }
-                    if !tab.root.contains(tab.focused) {
-                        tab.focused =
-                            wanted_focus.filter(|pane| tab.root.contains(*pane)).unwrap_or_else(|| tab.root.leaves()[0]);
+                    let next_focus = focused_pane_of(&tab.root, tab.focused, prev_wanted, wanted_focus);
+                    if tab.focused != next_focus {
+                        tab.focused = next_focus;
+                        if ix == self.active {
+                            active_focus_changed = true;
+                        }
                     }
                     if tab.name != name {
                         tab.name = name;
@@ -186,13 +193,14 @@ impl Workspace {
                     let id = self.next_tab;
                     self.next_tab += 1;
                     let focused = wanted_focus.filter(|pane| root.contains(*pane)).unwrap_or_else(|| root.leaves()[0]);
-                    // Beside the others of its session.
-                    let at = group
+                    // Beside the others of its session, and never before a pinned tab.
+                    let last_tmux = group
                         .tabs
                         .values()
                         .filter_map(|tab| self.tabs.iter().position(|other| other.id == *tab))
-                        .max()
-                        .map_or(self.tabs.len(), |last| last + 1);
+                        .max();
+                    let pinned_flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+                    let at = insert_tmux_tab_at(&pinned_flags, last_tmux);
                     self.tabs.insert(at, Tab { id, root, focused, name, kept_with: None, pinned: false, zoomed: None });
                     if self.active >= at && !self.tabs.is_empty() && self.tabs.len() > 1 {
                         self.active += 1;
@@ -206,6 +214,7 @@ impl Workspace {
             group.tabs.iter().filter(|(win, _)| !shown.contains(win)).map(|(win, tab)| (*win, *tab)).collect();
         for (win, tab) in gone {
             group.tabs.remove(&win);
+            group.focused_panes.remove(&win);
             self.tmux_remove_tab(tab, window, cx);
         }
         // And the panes it no longer has.
@@ -231,7 +240,7 @@ impl Workspace {
             switched = true;
         }
         self.tmux.groups.insert(link, group);
-        if (switched || fresh) && self.palette.is_none() {
+        if (switched || fresh || active_focus_changed) && self.palette.is_none() {
             self.focus_current(window, cx);
         }
         self.touch(cx);
@@ -580,6 +589,24 @@ fn cells(room: f32, size: f32, spare: i64) -> u16 {
     (((room / size.max(1.0)).floor() as i64) - spare).clamp(2, 1000) as u16
 }
 
+fn focused_pane_of(root: &Node, current_focused: PaneId, prev_wanted: Option<PaneId>, wanted_focus: Option<PaneId>) -> PaneId {
+    if prev_wanted != wanted_focus
+        && let Some(wanted) = wanted_focus.filter(|pane| root.contains(*pane))
+    {
+        return wanted;
+    }
+    if !root.contains(current_focused) {
+        wanted_focus.filter(|pane| root.contains(*pane)).unwrap_or_else(|| root.leaves()[0])
+    } else {
+        current_focused
+    }
+}
+
+fn insert_tmux_tab_at(pinned_flags: &[bool], last_tmux: Option<usize>) -> usize {
+    let after_pinned = pinned_flags.iter().take_while(|&&pinned| pinned).count();
+    last_tmux.map_or(pinned_flags.len(), |ix| (ix + 1).max(after_pinned))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,5 +663,34 @@ mod tests {
         assert_eq!(cells(800.0, 8.0, 1), 99);
         assert_eq!(cells(800.0, 8.0, 0), 100);
         assert_eq!(cells(3.0, 8.0, 1), 2, "never fewer than two");
+    }
+
+    #[test]
+    fn tmux_focus_follows_active_pane_change_and_new_tabs_insert_after_pinned() {
+        let leaf_a = pane_of(10);
+        let leaf_b = pane_of(20);
+        let root = Node::Split {
+            axis: Axis::Columns,
+            ratio: 0.5,
+            first: Box::new(Node::Leaf(leaf_a)),
+            second: Box::new(Node::Leaf(leaf_b)),
+        };
+        assert_eq!(
+            focused_pane_of(&root, leaf_a, Some(leaf_a), Some(leaf_b)),
+            leaf_b,
+            "select-pane in tmux moves the tab's focused pane"
+        );
+        assert_eq!(
+            focused_pane_of(&root, leaf_b, Some(leaf_a), Some(leaf_a)),
+            leaf_b,
+            "an unchanged tmux active_pane does not clobber a local pane click"
+        );
+        assert_eq!(
+            insert_tmux_tab_at(&[true, true, false], Some(0)),
+            2,
+            "a new unpinned tmux tab after a pinned tmux tab at 0 must still go after all leading pinned tabs"
+        );
+        assert_eq!(insert_tmux_tab_at(&[true, false, false], Some(1)), 2);
+        assert_eq!(insert_tmux_tab_at(&[true, false], None), 2);
     }
 }
