@@ -2,7 +2,9 @@
 //! headings and in what order. The window draws it (`workspace/sidebar.rs`).
 
 use crate::rail::Look;
+use crate::theme::{Appearance, Theme};
 use crate::widgets::Face;
+use gpui_kit::Hsla;
 use std::path::PathBuf;
 
 /// How wide the column is until its edge is taken, the least it is made, and the most.
@@ -29,6 +31,62 @@ pub fn clamp_width(width: f32) -> f32 {
 /// open in a window that is narrow.
 pub fn drawn(window_width: f32, panel_open: bool) -> bool {
     !(panel_open && window_width < NARROW)
+}
+
+/// How much of the column is left clear on each side of a row, and how round a row is when it is lit (the one in front,
+/// the one under the mouse, the one a tab is carried over): Rex's 8 and 10 points. A tab, a machine and the picture of a
+/// tab that was just closed are all made of the two, so that they stay one shape.
+pub const INSET: f32 = 8.0;
+pub const ROW_RADIUS: f32 = 10.0;
+
+/// How much of the text's own colour the row in front is lifted by in a dark scheme. Rex's is a lift of the surface and
+/// no colour; it is more than what is under the mouse (`Theme::pill_hover`, 8 %), so that being in front stands apart
+/// from being pointed at.
+pub const PICKED_LIFT: f32 = 0.10;
+
+/// What the row of the tab in front is drawn with: the fill that is laid on the sidebar, and the hairline round it.
+#[derive(Clone, Copy, Debug)]
+pub struct Picked {
+    pub fill: Hsla,
+    pub line: Hsla,
+}
+
+/// The look of the row in front: in a dark scheme a faint lift of the surface, in a light one a white card, both with a
+/// hairline (the one the tab chips of the bar have) so that its edge is crisp where the fill is faint. A row that is
+/// pressed is drawn with the same fill: what is pressed is what it becomes.
+pub fn picked(theme: &Theme) -> Picked {
+    let fill = match theme.appearance {
+        Appearance::Dark => theme.text.opacity(PICKED_LIFT),
+        Appearance::Light => theme.pill_active,
+    };
+    Picked { fill, line: theme.pill_active_border }
+}
+
+/// Where two things stand while the tabs are in the sidebar. With the tabs along the top neither is asked: the strip
+/// has the tabs, and the bar keeps the button that opens the sessions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Top {
+    /// The button that opens the sessions of the project is in the sidebar's first row, level with the eye, and not
+    /// in the bar over the panes, which keeps what is left (the project, the files, the search, the settings).
+    pub sessions_in_sidebar: bool,
+    /// The bar over the panes names the tab in front, because the sidebar does not: it is away (a panel took its
+    /// room), or its list leaves that tab out (the eye shows only what is going on).
+    pub front_in_bar: bool,
+}
+
+/// Where the sessions button and the name of the tab in front stand. `drawn` is whether the sidebar is on screen, and
+/// `front_listed` whether its list has the tab in front.
+pub fn top(vertical: bool, drawn: bool, front_listed: bool) -> Top {
+    match (vertical, drawn) {
+        (false, _) => Top { sessions_in_sidebar: false, front_in_bar: false },
+        (true, true) => Top { sessions_in_sidebar: true, front_in_bar: !front_listed },
+        (true, false) => Top { sessions_in_sidebar: false, front_in_bar: true },
+    }
+}
+
+/// Whether the list has the row: all rows are listed, except that with `activity` only what is going on is.
+pub fn is_listed(row: &Row, activity: bool) -> bool {
+    !activity || is_active(row)
 }
 
 /// One tab, as a row of the sidebar.
@@ -164,7 +222,7 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
     for machine in machines {
         let mut groups: Vec<Group> = Vec::new();
         for (at, row) in rows.iter().enumerate() {
-            if row.machine != machine || (activity && !is_active(row)) {
+            if row.machine != machine || !is_listed(row, activity) {
                 continue;
             }
             match groups.iter_mut().find(|group| group.pinned == row.pinned && (row.pinned || group.project == row.project)) {
@@ -484,5 +542,80 @@ mod tests {
         assert!(!drawn(NARROW - 1.0, true));
         assert!(drawn(NARROW, true));
         assert!(drawn(1400.0, true));
+    }
+
+    /// Every scheme the window can wear, with its id for the message of a failure.
+    fn every_scheme() -> Vec<(&'static str, Theme)> {
+        crate::theme::schemes::all().iter().map(|scheme| (scheme.id, Theme::from_scheme(scheme))).collect()
+    }
+
+    #[test]
+    fn rows_are_inset_by_eight_points_and_round_by_ten() {
+        assert_eq!((INSET, ROW_RADIUS), (8.0, 10.0));
+        // A corner is round, not a capsule: it is less than half of the least a row is tall (a title alone, compact).
+        assert!(ROW_RADIUS * 2.0 < crate::config::Density::Compact.row_height(crate::scale::Row::Tab));
+    }
+
+    #[test]
+    fn the_row_in_front_keeps_its_words_readable_and_its_edge_in_every_scheme() {
+        use crate::theme::{contrast, over};
+        for (id, theme) in every_scheme() {
+            let look = picked(&theme);
+            let lit = over(look.fill, theme.sidebar);
+            assert!(contrast(theme.text, lit) >= 4.5, "{id}: the title on the row in front is {}", contrast(theme.text, lit));
+            assert!(contrast(theme.text_dim, lit) >= 3.0, "{id}: the second line is {}", contrast(theme.text_dim, lit));
+            // The fill may be faint (it is Rex's); the row is told from the list by it or by the hairline round it.
+            let edge = over(look.line, lit);
+            let apart = contrast(lit, theme.sidebar).max(contrast(edge, theme.sidebar));
+            assert!(apart > 1.05, "{id}: the row in front is {apart} from the list");
+            assert!(contrast(edge, lit) > 1.02, "{id}: the hairline is {} from the fill", contrast(edge, lit));
+        }
+    }
+
+    #[test]
+    fn being_in_front_stands_apart_from_being_under_the_mouse() {
+        for (id, theme) in every_scheme().into_iter().filter(|(_, theme)| theme.appearance == Appearance::Dark) {
+            assert!(picked(&theme).fill.a > theme.pill_hover.a, "{id}: the row in front is lit less than one that is pointed at");
+        }
+    }
+
+    #[test]
+    fn the_sessions_button_moves_into_the_sidebar_while_it_is_drawn() {
+        // Tabs along the top: the bar keeps everything and the strip has the tabs.
+        assert_eq!(top(false, true, true), Top { sessions_in_sidebar: false, front_in_bar: false });
+        assert_eq!(top(false, false, false), Top { sessions_in_sidebar: false, front_in_bar: false });
+        // A sidebar on screen: the button goes into its first row; the bar names the tab in front only if the list leaves it out.
+        assert_eq!(top(true, true, true), Top { sessions_in_sidebar: true, front_in_bar: false });
+        assert_eq!(top(true, true, false), Top { sessions_in_sidebar: true, front_in_bar: true });
+        // A sidebar that a panel has taken the room of: the bar has the button and the tab in front, whatever the list holds.
+        assert_eq!(top(true, false, true), Top { sessions_in_sidebar: false, front_in_bar: true });
+        assert_eq!(top(true, false, false), Top { sessions_in_sidebar: false, front_in_bar: true });
+    }
+
+    #[test]
+    fn no_button_is_left_in_a_sidebar_that_is_not_there_and_no_front_tab_is_left_unnamed() {
+        for vertical in [false, true] {
+            for drawn in [false, true] {
+                for front_listed in [false, true] {
+                    let at = top(vertical, drawn, front_listed);
+                    if at.sessions_in_sidebar {
+                        assert!(vertical && drawn, "the button is in a sidebar that is not on screen");
+                    }
+                    if vertical {
+                        assert!((drawn && front_listed) || at.front_in_bar, "nothing names the tab in front");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_eye_lists_only_what_is_going_on() {
+        let (idle, busy) = (row(0, None, None, Look::Idle, 0), row(1, None, None, Look::Done, 1));
+        assert!(is_listed(&idle, false) && is_listed(&busy, false));
+        assert!(!is_listed(&idle, true) && is_listed(&busy, true));
+        let rows = [idle, busy];
+        assert_eq!(listed(&sections(&rows, true, &[])), vec![1]);
+        assert_eq!(listed(&sections(&rows, false, &[])), vec![0, 1]);
     }
 }

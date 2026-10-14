@@ -1,10 +1,61 @@
 //! One pane of a tab made as large as the tab, and put back. Only what is drawn changes: the tree of the tab is not touched (see
 //! `layout::Node::layout_zoomed`), and the panes that are not drawn are still there and still run: their output is read, what their
 //! agents say of themselves reaches the rail, and `cursio read` reaches their screens. What a program is told of its size follows
-//! what is drawn (a view reports its bounds), so the zoomed pane grows and the others keep the size they last had. Nothing here
-//! moves: the pane is as large as the tab on the frame after the key, and `widgets::moves()` has nothing to ask.
+//! what is drawn (a view reports its bounds), so the zoomed pane grows and the others keep the size they last had. With
+//! motion wanted (`widgets::moves()`: not in a scripted run, not with reduced motion) the pane takes `ZOOM_TIME` to get there:
+//! a box that is what the pane was grows or shrinks to what it is, and the pane inside it is already the size it will be, so
+//! that its program is told of its size once and not on every frame of the way. Without motion the pane is as large as the
+//! tab on the frame after the key.
 
 use super::*;
+
+/// How long a pane takes to grow to the size of the tab, or to go back to its place: Rex's zoom is a quarter of a second,
+/// and a pane on its way holds the eye for as long as this and no longer.
+const ZOOM_TIME: Duration = Duration::from_millis(220);
+
+/// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is: quick at first, then settling.
+fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
+    let way = widgets::settle(done.clamp(0.0, 1.0));
+    let step = |from: f32, to: f32| from + (to - from) * way;
+    Rect::new(step(from.x, to.x), step(from.y, to.y), step(from.w, to.w), step(from.h, to.h))
+}
+
+/// What the transition of a zoom keeps between two frames. It lives in the window's keyed state, so that the workspace has
+/// no field for it.
+#[derive(Default)]
+struct ZoomMemory {
+    /// The tab in front on the last frame, the pane of it that was zoomed, and where its panes were drawn.
+    seen: Option<(u64, Option<PaneId>, Vec<(PaneId, Rect)>)>,
+    /// The run that is on: when it began, where the panes were drawn before it, and its number (an animation is keyed by it).
+    run: Option<(Instant, Vec<(PaneId, Rect)>, u64)>,
+    runs: u64,
+}
+
+impl ZoomMemory {
+    /// Looks at a frame: a run begins when the pane that is zoomed in the tab in front is not the one that was on the frame
+    /// before, and a run is dropped when another tab comes to the front.
+    fn look(&mut self, tab: u64, zoomed: Option<PaneId>, drawn: &[(PaneId, Rect)], now: Instant) {
+        match self.seen.take() {
+            Some((was_tab, was_zoomed, was_drawn)) if was_tab == tab && was_zoomed != zoomed => {
+                self.runs += 1;
+                self.run = Some((now, was_drawn, self.runs));
+            }
+            Some((was_tab, ..)) if was_tab != tab => self.run = None,
+            _ => {}
+        }
+        self.seen = Some((tab, zoomed, drawn.to_vec()));
+    }
+
+    /// Where `pane` was drawn before the run that is on, and the number of that run. None when no run is on or it is over,
+    /// and for a pane that was not drawn before (it has nothing to come from).
+    fn from(&self, pane: PaneId, now: Instant) -> Option<(Rect, u64)> {
+        let (began, was, run) = self.run.as_ref()?;
+        if now.saturating_duration_since(*began) >= ZOOM_TIME {
+            return None;
+        }
+        was.iter().find(|(id, _)| *id == pane).map(|(_, rect)| (*rect, *run))
+    }
+}
 
 impl Workspace {
     /// What the zoom button of a pane shows: nothing when the pane is alone in its tab (it has all of it), else whether it
@@ -109,5 +160,135 @@ impl Workspace {
             out.push_str(&format!("tree: {}\n", rects(&tab.root.layout(area, GAP))));
         }
         out
+    }
+
+    /// The panes of the tab in front, as the layer draws them. Where a pane has just been zoomed or put back, its card is
+    /// the size it will be inside a box that grows or shrinks from what the pane was to what it is (`ZOOM_TIME`); the box
+    /// is over the other panes, which stand where they will be. Without motion every pane is its card.
+    pub(super) fn render_panes(
+        &self,
+        panes: &[(PaneId, Rect)],
+        focused: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui_kit::AnyElement> {
+        let mut moving: Vec<(PaneId, Rect, Rect, u64)> = Vec::new();
+        if widgets::moves()
+            && let Some(tab) = self.tabs.get(self.active)
+        {
+            let zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
+            let memory = window.use_keyed_state("pane-zoom-memory", cx, |_, _| ZoomMemory::default());
+            let now = Instant::now();
+            memory.update(cx, |memory, _| memory.look(tab.id, zoomed, panes, now));
+            let memory = memory.read(cx);
+            for (id, rect) in panes {
+                if let Some((from, run)) = memory.from(*id, now).filter(|(from, _)| from != rect) {
+                    moving.push((*id, from, *rect, run));
+                }
+            }
+        }
+        let theme = self.theme;
+        let mut layer = Vec::with_capacity(panes.len());
+        for (id, rect) in panes {
+            if moving.iter().all(|(moves, ..)| moves != id) {
+                layer.push(self.render_pane(*id, *rect, *id == focused, cx).into_any_element());
+            }
+        }
+        for (id, from, to, run) in moving {
+            // The card is laid out at the size it will have, at the corner of the box: a box that shrinks or grows round
+            // it shows more or less of it, and the program in it is asked to be one size.
+            let card = self.render_pane(id, Rect::new(0.0, 0.0, to.w, to.h), id == focused, cx);
+            layer.push(
+                div()
+                    .absolute()
+                    .left(px(from.x))
+                    .top(px(from.y))
+                    .w(px(from.w))
+                    .h(px(from.h))
+                    .overflow_hidden()
+                    .rounded(px(CARD_RADIUS))
+                    .bg(theme.card)
+                    .child(card)
+                    .with_animation(("pane-zooms", (run << 16) | u64::from(id)), Animation::new(ZOOM_TIME), move |boxed, done| {
+                        let at = eased_rect(from, to, done);
+                        boxed.left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h))
+                    })
+                    .into_any_element(),
+            );
+        }
+        layer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::new(x, y, w, h)
+    }
+
+    fn after(start: Instant, millis: u64) -> Instant {
+        start + Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn a_pane_goes_from_where_it_was_to_where_it_is() {
+        let (from, to) = (rect(10.0, 20.0, 300.0, 200.0), rect(0.0, 0.0, 900.0, 600.0));
+        assert_eq!(eased_rect(from, to, 0.0), from);
+        assert_eq!(eased_rect(from, to, 1.0), to);
+        // Out of range is held to the ends: an animation may overshoot by a frame.
+        assert_eq!(eased_rect(from, to, -0.5), from);
+        assert_eq!(eased_rect(from, to, 1.5), to);
+    }
+
+    #[test]
+    fn the_way_is_quick_at_first_and_settles() {
+        let (from, to) = (rect(0.0, 0.0, 100.0, 100.0), rect(0.0, 0.0, 500.0, 500.0));
+        let widths: Vec<f32> = (0..=10).map(|step| eased_rect(from, to, step as f32 / 10.0).w).collect();
+        assert!(widths.windows(2).all(|pair| pair[0] <= pair[1]), "it never goes back: {widths:?}");
+        // Halfway in time is most of the way in space, and the last tenth of the time is the least of it.
+        assert!(widths[5] > 300.0, "{widths:?}");
+        assert!(widths[10] - widths[9] < widths[1] - widths[0], "{widths:?}");
+    }
+
+    #[test]
+    fn a_zoom_begins_a_run_from_where_the_panes_were_drawn() {
+        let (start, cell, whole) = (Instant::now(), rect(8.0, 8.0, 400.0, 300.0), rect(8.0, 8.0, 900.0, 600.0));
+        let mut memory = ZoomMemory::default();
+        memory.look(7, None, &[(1, cell), (2, rect(416.0, 8.0, 400.0, 300.0))], start);
+        assert!(memory.from(1, start).is_none(), "nothing has changed on the first frame");
+        memory.look(7, None, &[(1, cell), (2, rect(416.0, 8.0, 400.0, 300.0))], after(start, 16));
+        assert!(memory.from(1, after(start, 16)).is_none(), "a frame like the last one is not a run");
+        memory.look(7, Some(1), &[(1, whole)], after(start, 32));
+        assert_eq!(memory.from(1, after(start, 40)), Some((cell, 1)), "the zoomed pane comes from its cell");
+        assert!(memory.from(3, after(start, 40)).is_none(), "a pane that was not drawn before has nothing to come from");
+    }
+
+    #[test]
+    fn a_run_is_over_after_its_time_and_the_same_frame_does_not_begin_another() {
+        let (start, cell, whole) = (Instant::now(), rect(8.0, 8.0, 400.0, 300.0), rect(8.0, 8.0, 900.0, 600.0));
+        let mut memory = ZoomMemory::default();
+        memory.look(7, Some(1), &[(1, whole)], start);
+        memory.look(7, None, &[(1, cell)], after(start, 10));
+        let time = ZOOM_TIME.as_millis() as u64;
+        assert_eq!(memory.from(1, after(start, 10 + time - 1)), Some((whole, 1)), "put back: it comes from the whole tab");
+        // Looking again at the same frame, as a second render of it does, keeps the run and its number.
+        memory.look(7, None, &[(1, cell)], after(start, 100));
+        assert_eq!(memory.from(1, after(start, 100)), Some((whole, 1)));
+        assert!(memory.from(1, after(start, 10 + time)).is_none(), "after its time a pane is its card");
+    }
+
+    #[test]
+    fn another_tab_in_front_drops_a_run_and_the_next_zoom_has_its_own_number() {
+        let (start, cell, whole) = (Instant::now(), rect(0.0, 0.0, 100.0, 100.0), rect(0.0, 0.0, 400.0, 300.0));
+        let mut memory = ZoomMemory::default();
+        memory.look(1, None, &[(5, cell)], start);
+        memory.look(1, Some(5), &[(5, whole)], after(start, 10));
+        assert!(memory.from(5, after(start, 20)).is_some());
+        memory.look(2, None, &[(6, cell)], after(start, 30));
+        assert!(memory.from(5, after(start, 40)).is_none(), "a tab that was left does not go on moving");
+        memory.look(2, Some(6), &[(6, whole)], after(start, 50));
+        assert_eq!(memory.from(6, after(start, 60)), Some((cell, 2)));
     }
 }

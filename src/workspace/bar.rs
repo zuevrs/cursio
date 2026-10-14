@@ -163,28 +163,36 @@ impl Workspace {
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
-    /// The bar over the panes, from `left` (where the sidebar ends: nothing without one) to the right edge of the window.
-    pub(super) fn render_bar(&self, left: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        // With the tabs in the sidebar the strip is not drawn: the bar says which tab is in front, and keeps its buttons.
-        let vertical = self.vertical();
-        let front = vertical.then(|| self.render_front_tab(left == 0.0, cx));
-
-        let host = machines::chips(&self.machines, theme, cx);
-        // The sessions of the project have their panel at the left of the panes, and the button for it is above it, where a
-        // window puts the one for its sidebar: both ways of laying the tabs have a left end to the bar, and only one has a sidebar.
-        let sessions_toggle = probe::named(
-            controls::icon_button("sessions", assets::PANEL_LEFT, theme)
+    /// The button that opens the sessions of the project, at the left of the panes. With the tabs along the top it is the
+    /// first thing in the bar; with the tabs in the sidebar it is in the sidebar's first row, level with the eye, where a
+    /// window puts the button for its sidebar (the bar has it only while a panel has taken the sidebar's room).
+    pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        probe::named(
+            controls::icon_button("sessions", assets::PANEL_LEFT, self.theme)
                 .selected(self.files.sessions.open)
                 .tooltip(widgets::tip(
                     "Sessions",
                     Some("The agents of the project, running and earlier, at the left of the panes"),
                     None,
-                    theme,
+                    self.theme,
                 ))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
             || "sessions".to_string(),
-        );
+        )
+    }
+
+    /// The bar over the panes, from `left` (where the sidebar ends: nothing without one) to the right edge of the window.
+    pub(super) fn render_bar(&self, left: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        // With the tabs in the sidebar the strip is not drawn. A sidebar that is on screen has the button of the sessions in
+        // its first row, and the bar names the tab in front only when its list does not (the eye lists what is going on,
+        // and a shell is not that): what the bar keeps is the project, the files, the search and the settings.
+        let vertical = self.vertical();
+        let top = crate::sidebar::top(vertical, left > 0.0, self.front_is_listed(cx));
+        let front = top.front_in_bar.then(|| self.render_front_tab(left == 0.0, cx));
+
+        let host = machines::chips(&self.machines, theme, cx);
+        let sessions_toggle = self.sessions_toggle(cx);
         let agents = self.agents(cx);
         // The tabs of one project share a colour. And when there are more of
         // them than the strip shows, they are of one width, so that it shows
@@ -692,7 +700,7 @@ impl Workspace {
                         .on_mouse_down(MouseButton::Left, drag_window),
                 )
             })
-            .child(sessions_toggle)
+            .when(!top.sessions_in_sidebar, |this| this.child(sessions_toggle))
             .when(!vertical, |this| {
                 this.child(host)
                     .child(controls::separator(&theme))
@@ -715,6 +723,10 @@ impl Workspace {
                     )
             })
             .children(front)
+            // With nothing named here the free part of the bar is a place to take the window by, as the strip's free end is.
+            .when(vertical && !top.front_in_bar, |this| {
+                this.child(div().flex_1().h_full().on_mouse_down(MouseButton::Left, drag_window))
+            })
             .when(hidden && !vertical && !strip_expanded, |this| {
                 this.child(probe::named(
                     controls::chip("tabs-all", count.to_string(), theme)

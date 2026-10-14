@@ -16,7 +16,7 @@
 //! a sheet or a menu fades in over `FADE_SHEET` and rises `RISE_SHEET` points into its place (`arrive`). Where it is not, the fill is the
 //! plain hover style of the element, and nothing here asks for a frame of its own.
 
-use crate::theme::Theme;
+use crate::theme::{Theme, luminance, over};
 use crate::widgets::{self, MenuDismiss};
 use crate::workspace::{glyph, soft_shadow};
 use gpui_kit::component::menu::PopupMenu;
@@ -678,12 +678,28 @@ pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), a
         .into_any_element()
 }
 
+/// The fill of the one thing to do (a primary button, a switch that is on) when it is pointed at and when it is pressed, from
+/// its fill at rest and the colour of what is drawn on it. The deep `Theme::pick` is the lightest fill that has 4.5 to 1
+/// against its words, so a state that lights it to show the pointer would lose them: both states go away from the ink
+/// instead (darker under white words), the pressed one twice as far.
+pub fn deep_states(rest: Hsla, ink: Hsla) -> (Hsla, Hsla) {
+    let away = if luminance(ink) > luminance(rest) { gpui_kit::black() } else { gpui_kit::white() };
+    (over(away.opacity(0.10), rest), over(away.opacity(0.20), rest))
+}
+
 /// Has the component library draw to the scale: its controls take the corners of a control and its menus and cards those of a
-/// card. Called after the library's colours are painted (`theme::apply_component_theme`), which sets its own corners.
+/// card, and its primary button keeps its words readable pointed at and pressed (`deep_states`). Called after the library's
+/// colours are painted (`theme::apply_component_theme`), which sets its own corners and lifts the primary fill.
 pub fn tune(cx: &mut App) {
     gpui_kit::component::Theme::update(cx, |theme| {
         theme.radius = px(RADIUS);
         theme.radius_lg = px(RADIUS_CARD);
+        let colors = &mut theme.colors;
+        let (hover, pressed) = deep_states(colors.primary, colors.primary_foreground);
+        colors.primary_hover = hover;
+        colors.primary_active = pressed;
+        colors.button_primary_hover = hover;
+        colors.button_primary_active = pressed;
     });
 }
 
@@ -1046,6 +1062,47 @@ impl RenderOnce for StateBlock {
             Some(name) => crate::probe::named(block, move || name.to_string()),
             None => block,
         }
+    }
+}
+
+#[cfg(test)]
+mod deep_tests {
+    use super::*;
+    use crate::theme::{contrast, schemes};
+
+    #[test]
+    fn the_one_thing_to_do_keeps_its_words_readable_at_rest_pointed_at_and_pressed_in_every_scheme() {
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let (hover, pressed) = deep_states(theme.pick, theme.on_pick);
+            for (state, fill) in [("at rest", theme.pick), ("pointed at", hover), ("pressed", pressed)] {
+                let seen = contrast(theme.on_pick, fill);
+                assert!(seen >= 4.5, "{}: the words of a primary button {state} are {seen} to 1", scheme.id);
+            }
+            // The thumb of a switch that is on is white on that same fill.
+            let thumb = contrast(gpui_kit::white(), theme.pick);
+            assert!(thumb >= 4.5, "{}: the thumb on the track of a switch that is on is {thumb} to 1", scheme.id);
+        }
+    }
+
+    #[test]
+    fn the_three_states_of_the_deep_fill_can_be_told_apart_in_every_scheme() {
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let (hover, pressed) = deep_states(theme.pick, theme.on_pick);
+            assert!(luminance(hover) < luminance(theme.pick), "{}: pointed at is not under rest", scheme.id);
+            assert!(luminance(pressed) < luminance(hover), "{}: pressed is not under pointed at", scheme.id);
+            assert!(contrast(theme.pick, hover) > 1.02, "{}: rest and pointed at look the same", scheme.id);
+            assert!(contrast(hover, pressed) > 1.02, "{}: pointed at and pressed look the same", scheme.id);
+        }
+    }
+
+    #[test]
+    fn dark_words_on_a_light_fill_are_given_states_that_go_the_other_way() {
+        let (rest, ink) = (gpui_kit::hsla(0.6, 0.5, 0.75, 1.0), gpui_kit::black());
+        let (hover, pressed) = deep_states(rest, ink);
+        assert!(luminance(pressed) > luminance(hover) && luminance(hover) > luminance(rest));
+        assert!(contrast(ink, hover) >= 4.5 && contrast(ink, pressed) >= 4.5);
     }
 }
 
