@@ -107,41 +107,88 @@ impl QuotaStatus {
 
     /// Infers a quota / rate-limit status change from an agent error or status message.
     pub fn from_error_message(message: &str, now: i64) -> Option<QuotaStatus> {
-        let lower = message.to_ascii_lowercase();
-        let is_exhausted = lower.contains("rate limit")
-            || lower.contains("rate_limit")
-            || lower.contains("ratelimit")
-            || lower.contains("too many requests")
-            || lower.contains("quota exceeded")
-            || lower.contains("insufficient_quota")
-            || lower.contains("usage limit")
-            || lower.contains("limit reached")
-            || lower.contains("hit your limit")
-            || lower.contains("out of credits")
-            || lower.contains("credit balance is too low")
-            || lower.contains("exhausted")
-            || has_status_429(&lower);
-        if is_exhausted {
+        if is_rate_limit_error(message) {
             return Some(QuotaStatus::Exhausted { reset_at: parse_reset_at(message, now) });
         }
-        let is_warning = (lower.contains("approaching") && (lower.contains("limit") || lower.contains("quota")))
-            || (lower.contains("warning") && (lower.contains("limit") || lower.contains("quota") || lower.contains("credit")))
-            || lower.contains("low credits");
-        if is_warning {
+        let lower = message.to_ascii_lowercase();
+        if is_quota_warning(&lower) {
             return Some(QuotaStatus::Warning);
         }
         None
     }
 }
 
+/// Pure classifier that detects rate-limit and quota-exhaustion error messages across coding agents:
+/// Claude (`rate_limit_error`, `exceeded your current quota`, `5-hour limit`, `429`),
+/// Codex (`insufficient_quota`, `rate limit reached`, `usage limit`),
+/// Cursor (`resource_exhausted`, `fast requests limit`), and
+/// Gemini (`RESOURCE_EXHAUSTED`, `quota_exceeded`, `rateLimitExceeded`).
+pub fn is_rate_limit_error(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if lower.trim().is_empty() || is_quota_warning(&lower) {
+        return false;
+    }
+    lower.contains("rate limit")
+        || lower.contains("rate-limit")
+        || lower.contains("rate_limit")
+        || lower.contains("ratelimit")
+        || lower.contains("too many requests")
+        || lower.contains("exceeded your current quota")
+        || lower.contains("quota exceeded")
+        || lower.contains("quota_exceeded")
+        || lower.contains("insufficient_quota")
+        || lower.contains("insufficient quota")
+        || lower.contains("resource_exhausted")
+        || lower.contains("resource exhausted")
+        || lower.contains("fast requests limit")
+        || lower.contains("fast request limit")
+        || lower.contains("5-hour limit")
+        || lower.contains("five-hour limit")
+        || lower.contains("weekly limit")
+        || lower.contains("usage limit")
+        || lower.contains("limit reached")
+        || lower.contains("hit your limit")
+        || lower.contains("out of credits")
+        || lower.contains("credit balance is too low")
+        || lower.contains("exhausted")
+        || has_status_429(&lower)
+}
+
+fn is_quota_warning(lower: &str) -> bool {
+    let hard_error = lower.contains("rate_limit_error")
+        || lower.contains("insufficient_quota")
+        || lower.contains("resource_exhausted")
+        || lower.contains("quota_exceeded")
+        || lower.contains("ratelimitexceeded")
+        || lower.contains("exceeded your current quota")
+        || lower.contains("too many requests")
+        || lower.contains("limit reached")
+        || lower.contains("hit your limit")
+        || lower.contains("out of credits")
+        || has_status_429(lower);
+    if hard_error {
+        return false;
+    }
+    (lower.contains("approaching") && (lower.contains("limit") || lower.contains("quota")))
+        || (lower.contains("warning") && (lower.contains("limit") || lower.contains("quota") || lower.contains("credit")))
+        || lower.contains("low credits")
+}
+
 fn has_status_429(lower: &str) -> bool {
     lower.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == "429")
-        && (lower.contains("http")
+        && (lower.trim() == "429"
+            || lower.contains("http")
             || lower.contains("status")
             || lower.contains("error")
+            || lower.contains("code")
             || lower.contains("limit")
             || lower.contains("quota")
-            || lower.contains("retry"))
+            || lower.contains("retry")
+            || lower.contains("too many")
+            || lower.contains("claude")
+            || lower.contains("codex")
+            || lower.contains("cursor")
+            || lower.contains("gemini"))
 }
 
 /// Extracts a reset unix timestamp from JSON fields (`reset_at`, `resets_at`, `retry_after`) or relative text (`in 2h`, `in 30m`).
@@ -252,13 +299,30 @@ fn compact_duration(word: &str) -> Option<i64> {
 /// Resolves an agent name or slug (`claude`, `claude-code`, `codex`, `cursor`, `cursor-agent`, `opencode`, `omp`) to its `Product`.
 pub fn product_named(word: &str) -> Option<Product> {
     match word.trim().to_ascii_lowercase().as_str() {
-        "claude" | "claude-code" | "claude code" => Some(Product::Claude),
+        "claude" | "claude-code" | "claude code" | "claude-agent-acp" | "claude-code-acp" => Some(Product::Claude),
         "codex" | "codex-acp" => Some(Product::Codex),
-        "cursor" | "cursor-agent" | "cursor agent" => Some(Product::Cursor),
-        "opencode" | "open-code" | "open code" => Some(Product::OpenCode),
+        "cursor" | "cursor-agent" | "cursor agent" | "cursor-acp" => Some(Product::Cursor),
+        "opencode" | "open-code" | "open code" | "opencode-acp" => Some(Product::OpenCode),
         "omp" | "oh-my-pi" => Some(Product::Omp),
+        "pi" => Some(Product::Pi),
         _ => None,
     }
+}
+
+/// Infers the `Product` from a command vector and/or display name (`who`).
+pub fn product_for_command(command: &[String], who: &str) -> Option<Product> {
+    for raw in command.iter().map(String::as_str).chain(std::iter::once(who)) {
+        let base = Path::new(raw.trim()).file_name().and_then(|s| s.to_str()).unwrap_or(raw.trim());
+        if let Some(prod) = product_named(base) {
+            return Some(prod);
+        }
+        for token in base.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-') {
+            if let Some(prod) = product_named(token) {
+                return Some(prod);
+            }
+        }
+    }
+    None
 }
 
 /// The canonical slug for `<product>` in `~/.config/cursio/accounts/<product>/<profile>/` and `account-switch-{product}`.
@@ -356,18 +420,24 @@ struct StoredProfile {
     week: Option<StoredWindow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     updated_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exhausted_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct ProductStore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     active: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_rotate: Option<bool>,
     #[serde(default)]
     profiles: BTreeMap<String, StoredProfile>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Store {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    auto_rotate: bool,
     #[serde(default)]
     products: BTreeMap<String, ProductStore>,
 }
@@ -413,6 +483,19 @@ pub struct ProfileInfo {
     pub five_hour_pct: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seven_day_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exhausted_at: Option<i64>,
+}
+
+/// Alias for an account profile entry returned by rotation and status helpers.
+pub type AccountProfile = ProfileInfo;
+
+impl ProfileInfo {
+    /// Returns the environment variable pair `(ENV_VAR, dir)` for launching or handing off a session with this profile.
+    #[allow(dead_code)]
+    pub fn handoff_env(&self) -> (&str, &Path) {
+        (&self.env_var, &self.dir)
+    }
 }
 
 /// Discovers profile names for `product`: both what `accounts.json` recorded and any subdirectories on disk.
@@ -506,6 +589,12 @@ fn build_profile_info(
         w.filter(|w| w.resets_at > now).map(|w| w.used.round().clamp(0.0, 100.0) as u8)
     };
 
+    let exhausted_at = if matches!(status, QuotaStatus::Exhausted { .. }) {
+        stored.and_then(|s| s.exhausted_at.or(s.updated_at)).or(Some(now))
+    } else {
+        None
+    };
+
     ProfileInfo {
         product: slug.to_string(),
         agent: product.name().to_string(),
@@ -516,6 +605,7 @@ fn build_profile_info(
         status,
         five_hour_pct: pct_of(five_hour),
         seven_day_pct: pct_of(week),
+        exhausted_at,
     }
 }
 
@@ -660,6 +750,7 @@ pub fn record_limits_in(
     entry.week = limits.week.map(StoredWindow::from);
     entry.status = status;
     entry.updated_at = Some(now);
+    entry.exhausted_at = matches!(status, QuotaStatus::Exhausted { .. }).then_some(now);
     save_store(base, &store)?;
     Ok(status)
 }
@@ -698,7 +789,207 @@ pub fn set_status_in(
     let entry = ps.profiles.entry(profile.to_string()).or_default();
     entry.status = status;
     entry.updated_at = Some(now);
+    entry.exhausted_at = matches!(status, QuotaStatus::Exhausted { .. }).then_some(now);
     save_store(base, &store)
+}
+
+/// Returns whether automatic profile rotation on rate-limit errors is enabled for `product` in `base`.
+pub fn auto_rotate_in(base: &Path, product: Product) -> bool {
+    let store = load_store(base);
+    store
+        .products
+        .get(product_slug(product))
+        .and_then(|ps| ps.auto_rotate)
+        .unwrap_or(store.auto_rotate)
+}
+
+/// Returns whether automatic profile rotation on rate-limit errors is enabled for `product` in `accounts_dir()`.
+#[allow(dead_code)]
+pub fn auto_rotate(product: Product) -> bool {
+    auto_rotate_in(&accounts_dir(), product)
+}
+
+/// Enables or disables automatic profile rotation on rate-limit errors in `base` (globally when `product` is `None`,
+/// or for a specific product when `Some(product)`).
+pub fn set_auto_rotate_in(base: &Path, product: Option<Product>, enabled: bool) -> Result<(), String> {
+    ensure_private_dir(base)?;
+    let mut store = load_store(base);
+    match product {
+        Some(prod) => {
+            let _ = env_var(prod).ok_or_else(|| format!("{} does not support account profiles", prod.name()))?;
+            store.products.entry(product_slug(prod).to_string()).or_default().auto_rotate = Some(enabled);
+        }
+        None => {
+            store.auto_rotate = enabled;
+        }
+    }
+    save_store(base, &store)
+}
+
+/// Enables or disables automatic profile rotation on rate-limit errors in `accounts_dir()`.
+#[allow(dead_code)]
+pub fn set_auto_rotate(product: Option<Product>, enabled: bool) -> Result<(), String> {
+    set_auto_rotate_in(&accounts_dir(), product, enabled)
+}
+
+/// Marks `current_profile` as exhausted at `now` (with an optional error message for `reset_at` extraction)
+/// and selects and activates the next non-exhausted profile for `product` in `base`.
+pub fn rotate_on_limit_with_error_in(
+    base: &Path,
+    product: Product,
+    current_profile: &str,
+    error_message: Option<&str>,
+    now: i64,
+) -> Option<AccountProfile> {
+    env_var(product)?;
+    let slug = product_slug(product);
+    let mut store = load_store(base);
+    let names = profile_names_in(base, &store, product);
+    let target = if !current_profile.trim().is_empty() {
+        valid_profile_name(current_profile).ok()?.to_string()
+    } else if let Some(active) = store.products.get(slug).and_then(|ps| ps.active.clone()) {
+        active
+    } else {
+        names.first()?.clone()
+    };
+
+    let reset_at = error_message.and_then(|msg| parse_reset_at(msg, now));
+    {
+        let ps = store.products.entry(slug.to_string()).or_default();
+        let entry = ps.profiles.entry(target.clone()).or_default();
+        entry.status = QuotaStatus::Exhausted { reset_at };
+        entry.exhausted_at = Some(now);
+        entry.updated_at = Some(now);
+    }
+
+    let all_names = profile_names_in(base, &store, product);
+    let infos: Vec<ProfileInfo> = all_names
+        .iter()
+        .map(|name| build_profile_info(base, &store, product, name, now))
+        .collect();
+    let len = infos.len();
+    let start = infos.iter().position(|p| p.profile == target).map_or(0, |ix| (ix + 1) % len.max(1));
+    let candidates: Vec<&ProfileInfo> = (0..len)
+        .map(|offset| &infos[(start + offset) % len])
+        .filter(|p| p.profile != target && !p.status.is_exhausted(now))
+        .collect();
+
+    let next_name = candidates
+        .iter()
+        .find(|p| p.status.effective(now) == QuotaStatus::Ok)
+        .or_else(|| candidates.first())
+        .map(|p| p.profile.clone());
+
+    if let Some(ref next) = next_name {
+        let dir = profile_dir_in(base, product, next);
+        let _ = ensure_private_dir(&dir);
+        let ps = store.products.entry(slug.to_string()).or_default();
+        ps.profiles.entry(next.clone()).or_default();
+        ps.active = Some(next.clone());
+    }
+    let _ = ensure_private_dir(base);
+    let _ = save_store(base, &store);
+
+    let next = next_name?;
+    Some(build_profile_info(base, &store, product, &next, now))
+}
+
+/// Marks `current_profile` as exhausted at `now` and rotates to the next non-exhausted profile for `product` in `base`.
+pub fn rotate_on_limit_in(
+    base: &Path,
+    product: Product,
+    current_profile: &str,
+    now: i64,
+) -> Option<AccountProfile> {
+    rotate_on_limit_with_error_in(base, product, current_profile, None, now)
+}
+
+/// Marks `current_profile` as exhausted and rotates to the next non-exhausted profile for `product` in `accounts_dir()`.
+#[allow(dead_code)]
+pub fn rotate_on_limit(product: Product, current_profile: &str) -> Option<AccountProfile> {
+    rotate_on_limit_in(&accounts_dir(), product, current_profile, limits::now())
+}
+
+/// Result of handling a rate-limit error against the account store: which profile hit the limit,
+/// the next ready profile (if any), whether `auto_rotate` automatically switched the active profile,
+/// and the environment override `(ENV_VAR, dir)` for handoff/retry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RateLimitOutcome {
+    pub product: String,
+    pub exhausted_profile: String,
+    pub next_profile: Option<AccountProfile>,
+    pub auto_rotated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_env: Option<(String, PathBuf)>,
+}
+
+impl RateLimitOutcome {
+    /// Human-readable actionable note emitted when a turn fails with a rate-limit error.
+    pub fn note(&self) -> String {
+        match (&self.next_profile, self.auto_rotated) {
+            (Some(next), true) => format!(
+                "Rate limit reached on profile {}; next ready profile: {} (auto-rotated active profile)",
+                self.exhausted_profile, next.profile
+            ),
+            (Some(next), false) => format!(
+                "Rate limit reached on profile {}; next ready profile: {}",
+                self.exhausted_profile, next.profile
+            ),
+            (None, _) => format!(
+                "Rate limit reached on profile {}; no other ready profile available",
+                self.exhausted_profile
+            ),
+        }
+    }
+}
+
+/// Handles a rate-limit error for `product` in `base`: marks the current profile exhausted and either
+/// automatically switches the active profile (when `auto_rotate` is enabled) or returns the next ready
+/// profile and its handoff environment without changing `active`.
+pub fn on_rate_limit_in(
+    base: &Path,
+    product: Product,
+    error_message: &str,
+    now: i64,
+) -> Option<RateLimitOutcome> {
+    env_var(product)?;
+    let profiles = list_in(base, Some(product), now);
+    if profiles.is_empty() {
+        return None;
+    }
+    let current = profiles
+        .iter()
+        .find(|p| p.active)
+        .or_else(|| profiles.first())?
+        .profile
+        .clone();
+    let should_rotate = auto_rotate_in(base, product);
+    let next_profile = if should_rotate {
+        rotate_on_limit_with_error_in(base, product, &current, Some(error_message), now)
+    } else {
+        let reset_at = parse_reset_at(error_message, now);
+        let _ = set_status_in(base, product, &current, QuotaStatus::Exhausted { reset_at }, now);
+        next_available_profile_in(base, product, now).and_then(|next_name| {
+            let store = load_store(base);
+            (next_name != current).then(|| build_profile_info(base, &store, product, &next_name, now))
+        })
+    };
+    let handoff_env = next_profile
+        .as_ref()
+        .map(|p| (p.env_var.clone(), p.dir.clone()));
+    Some(RateLimitOutcome {
+        product: product_slug(product).to_string(),
+        exhausted_profile: current,
+        next_profile,
+        auto_rotated: should_rotate && handoff_env.is_some(),
+        handoff_env,
+    })
+}
+
+/// Handles a rate-limit error for `product` in `accounts_dir()`.
+#[allow(dead_code)]
+pub fn on_rate_limit(product: Product, error_message: &str) -> Option<RateLimitOutcome> {
+    on_rate_limit_in(&accounts_dir(), product, error_message, limits::now())
 }
 
 /// Selects the next non-exhausted profile for `product` in `base`.
@@ -866,6 +1157,42 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
                 return to_json_line(&payload);
             }
             Ok(format_status(&items, base, product, now))
+        }
+        "rotate" => {
+            let Some(agent_word) = parsed.words.get(1) else {
+                return Err(format!("`cursio account rotate` needs <AGENT> [PROFILE]\n\n{USAGE}"));
+            };
+            let product = parse_product_arg(agent_word)?;
+            let current = parsed.words.get(2).map(String::as_str).unwrap_or("");
+            let next = rotate_on_limit_in(base, product, current, now)
+                .ok_or_else(|| format!("no ready non-exhausted profile available for {}", product.name()))?;
+            if json {
+                return to_json_line(&next);
+            }
+            let (var, dir) = next.handoff_env();
+            Ok(format!("rotated {} to profile `{}` ({}={})\n", next.product, next.profile, var, dir.display()))
+        }
+        "auto-rotate" => {
+            let toggle = parsed.words.get(1).map(String::as_str).unwrap_or("status");
+            let product = match parsed.words.get(2) {
+                Some(word) => Some(parse_product_arg(word)?),
+                None => None,
+            };
+            match toggle {
+                "on" | "true" | "enable" => {
+                    set_auto_rotate_in(base, product, true)?;
+                    Ok("auto-rotate: on\n".to_string())
+                }
+                "off" | "false" | "disable" => {
+                    set_auto_rotate_in(base, product, false)?;
+                    Ok("auto-rotate: off\n".to_string())
+                }
+                "status" => {
+                    let enabled = auto_rotate_in(base, product.unwrap_or(Product::Claude));
+                    Ok(format!("auto-rotate: {}\n", if enabled { "on" } else { "off" }))
+                }
+                other => Err(format!("`{other}` is not valid for `auto-rotate` (expected on, off, or status)")),
+            }
         }
         other => Err(format!("`{other}` is not an account command (expected list, add, use, or status)\n\n{USAGE}")),
     }
@@ -1119,6 +1446,113 @@ mod tests {
         assert_eq!(refreshed.status, QuotaStatus::Warning);
         assert_eq!(refreshed.five_hour_pct, Some(92));
         assert_eq!(refreshed.seven_day_pct, Some(40));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rate_limit_classifier_recognises_claude_codex_cursor_and_gemini_errors() {
+        // Claude patterns
+        for msg in [
+            "Error: rate_limit_error: This request would exceed your account's rate limit.",
+            "You have exceeded your current quota, please check your plan and billing details.",
+            "Claude 5-hour limit reached. Resets at 5pm.",
+            "HTTP 429: Too Many Requests",
+        ] {
+            assert!(is_rate_limit_error(msg), "expected rate limit for Claude message: {msg}");
+        }
+
+        // Codex patterns
+        for msg in [
+            "Error: insufficient_quota: You exceeded your current quota.",
+            "Rate limit reached for gpt-5-codex in organization org-123.",
+            "You've hit your usage limit for this billing period.",
+        ] {
+            assert!(is_rate_limit_error(msg), "expected rate limit for Codex message: {msg}");
+        }
+
+        // Cursor patterns
+        for msg in [
+            "rpc error: code = ResourceExhausted desc = resource_exhausted",
+            "You have reached your fast requests limit for the month.",
+        ] {
+            assert!(is_rate_limit_error(msg), "expected rate limit for Cursor message: {msg}");
+        }
+
+        // Gemini patterns
+        for msg in [
+            "status: RESOURCE_EXHAUSTED, message: Quota exceeded for quota metric",
+            "error: quota_exceeded on generativelanguage.googleapis.com",
+            "reason: rateLimitExceeded, domain: usageLimits",
+        ] {
+            assert!(is_rate_limit_error(msg), "expected rate limit for Gemini message: {msg}");
+        }
+
+        // Non-rate-limit errors and warnings are not classified as rate-limit exhaustion
+        for msg in [
+            "",
+            "syntax error on line 42",
+            "connection refused (os error 61)",
+            "listening on port 8080 (pid 429)",
+            "Warning: approaching your weekly quota limit (85%)",
+        ] {
+            assert!(!is_rate_limit_error(msg), "unexpected rate limit for: {msg}");
+        }
+    }
+
+    #[test]
+    fn rotate_on_limit_and_auto_rotate_switch_to_next_ready_profile() {
+        let base = temp_dir("rotate-on-limit");
+        let now = 1_760_000_000;
+        add_in(&base, Product::Claude, "work", now).unwrap();
+        add_in(&base, Product::Claude, "personal", now).unwrap();
+        add_in(&base, Product::Claude, "team", now).unwrap();
+
+        assert_eq!(active_profile_in(&base, Product::Claude, now).unwrap().profile, "work");
+        assert!(!auto_rotate_in(&base, Product::Claude));
+
+        // With auto_rotate disabled, on_rate_limit marks "work" exhausted and reports "personal" as next ready
+        // without switching the active profile.
+        let outcome = on_rate_limit_in(
+            &base,
+            Product::Claude,
+            "rate_limit_error: 5-hour limit reached, resets in 1h",
+            now,
+        )
+        .unwrap();
+        assert_eq!(outcome.exhausted_profile, "work");
+        assert_eq!(outcome.next_profile.as_ref().unwrap().profile, "personal");
+        assert!(!outcome.auto_rotated);
+        assert_eq!(outcome.note(), "Rate limit reached on profile work; next ready profile: personal");
+        assert_eq!(active_profile_in(&base, Product::Claude, now).unwrap().profile, "work");
+        let work_info = list_in(&base, Some(Product::Claude), now)
+            .into_iter()
+            .find(|p| p.profile == "work")
+            .unwrap();
+        assert_eq!(work_info.exhausted_at, Some(now));
+        assert_eq!(work_info.status, QuotaStatus::Exhausted { reset_at: Some(now + 3600) });
+
+        // Direct rotate_on_limit_in marks the given profile exhausted and activates the next non-exhausted one.
+        let rotated = rotate_on_limit_in(&base, Product::Claude, "work", now + 5).unwrap();
+        assert_eq!(rotated.profile, "personal");
+        assert!(rotated.active);
+        assert_eq!(active_profile_in(&base, Product::Claude, now + 5).unwrap().profile, "personal");
+
+        // Enable auto_rotate and trigger on_rate_limit on "personal" -> automatically switches active to "team".
+        set_auto_rotate_in(&base, Some(Product::Claude), true).unwrap();
+        assert!(auto_rotate_in(&base, Product::Claude));
+        let auto_outcome = on_rate_limit_in(&base, Product::Claude, "HTTP 429: rate_limit_error", now + 10).unwrap();
+        assert_eq!(auto_outcome.exhausted_profile, "personal");
+        assert_eq!(auto_outcome.next_profile.as_ref().unwrap().profile, "team");
+        assert!(auto_outcome.auto_rotated);
+        assert!(auto_outcome
+            .note()
+            .starts_with("Rate limit reached on profile personal; next ready profile: team"));
+        assert_eq!(active_profile_in(&base, Product::Claude, now + 10).unwrap().profile, "team");
+
+        // Exhausting the last remaining profile returns None for next_profile.
+        let none_left = rotate_on_limit_in(&base, Product::Claude, "team", now + 20);
+        assert!(none_left.is_none());
 
         let _ = std::fs::remove_dir_all(&base);
     }
