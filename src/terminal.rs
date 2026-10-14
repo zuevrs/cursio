@@ -171,6 +171,12 @@ pub struct Terminal {
     /// Whether the program is started as a terminal that speaks the Tern Surface Protocol (see `tsp`), which the server
     /// answers for it.
     pub tsp: bool,
+    /// Whether native TSP node cards (`TaskRun`, `Subtask`, `ToolRun`, `Thinking`, `Plan`, `Compact`) are drawn on the pane's
+    /// terminal view when the pane has active TSP nodes.
+    #[allow(dead_code)]
+    pub tsp_cards: bool,
+    /// Structured Tern Surface Protocol session state (`OSC 7770` nodes, active ask, cancel step).
+    tsp_session: crate::tsp::Session,
     /// The pane this one takes the place of, whose saved lines the server shows above the shell (see `scrollsave`).
     pub revive: Option<u32>,
     /// The Ask dialog the program has open over that protocol, for the view to draw.
@@ -358,6 +364,8 @@ impl Terminal {
             notify_commands: false,
             commands_heard: false,
             tsp: false,
+            tsp_cards: true,
+            tsp_session: crate::tsp::Session::default(),
             revive: None,
             ask: None,
             palette,
@@ -439,9 +447,19 @@ impl Terminal {
                     self.ask = ask;
                     cx.emit(TerminalEvent::Asked);
                 }
+                Incoming::TspEvent { line, event } => {
+                    let is_ask = matches!(event, crate::tsp::Event::Ask { .. } | crate::tsp::Event::AskClear { .. });
+                    self.tsp_session.apply_at(event, line);
+                    if is_ask {
+                        self.ask = self.tsp_session.ask().cloned();
+                        cx.emit(TerminalEvent::Asked);
+                    }
+                    cx.emit(TerminalEvent::Title);
+                }
                 Incoming::Exited(code) => {
                     self.exited = Some(code);
                     self.ask = None;
+                    self.tsp_session.clear();
                     cx.emit(TerminalEvent::Exited(code));
                 }
                 Incoming::Problem(message) => {
@@ -852,6 +870,73 @@ impl Terminal {
 
     pub fn mode(&self) -> TermMode {
         *self.term.lock().mode()
+    }
+
+    /// Structured Tern Surface Protocol state (`OSC 7770` nodes and active ask) for this pane.
+    pub fn tsp(&self) -> &crate::tsp::Session {
+        &self.tsp_session
+    }
+
+    /// Mutable access to the pane's Tern Surface Protocol state (for collapsing/expanding node cards).
+    #[allow(dead_code)]
+    pub fn tsp_mut(&mut self) -> &mut crate::tsp::Session {
+        &mut self.tsp_session
+    }
+
+    /// Whether this terminal pane is TSP-active (started with TSP enabled or has received `OSC 7770` / APC TSP state).
+    pub fn is_tsp_active(&self) -> bool {
+        self.tsp || self.tsp_session.is_active() || self.ask.is_some()
+    }
+
+    /// What bytes a Stop / cancel action should write to the terminal next: on a TSP-active pane, the first Stop sends
+    /// `tsp::Command::Cancel` (`OSC 7770 ; cmd ; {"type":"cancel"} ST`) before a subsequent Stop falls back to `SIGINT`.
+    pub fn stop_bytes(&mut self) -> Vec<u8> {
+        if self.is_tsp_active() {
+            self.tsp_session.next_stop_bytes()
+        } else {
+            b"\x03".to_vec()
+        }
+    }
+
+    /// Stops / cancels the active turn in this terminal pane, writing `tsp::Command::Cancel` first on a TSP-active pane
+    /// before falling back to `SIGINT` (`\x03`). Returns the bytes written.
+    pub fn stop(&mut self, cx: &mut Context<Self>) -> Vec<u8> {
+        let bytes = self.stop_bytes();
+        self.write(bytes.clone());
+        if self.ask.as_ref().is_some_and(|ask| ask.id.is_some()) {
+            self.tsp_session.clear_ask();
+            self.ask = None;
+            cx.emit(TerminalEvent::Asked);
+        }
+        cx.notify();
+        bytes
+    }
+
+    /// Answers an active `OSC 7770` ask with `value`, writing `tsp::Command::Answer { id, value }` to the pty and clearing
+    /// the ask. Returns `true` when an `OSC 7770` ask was answered.
+    pub fn reply_tsp_ask(&mut self, value: &str, cx: &mut Context<Self>) -> bool {
+        let Some(ask) = self.ask.as_ref().filter(|ask| ask.id.is_some()) else {
+            return false;
+        };
+        let application = self.mode().contains(TermMode::APP_CURSOR);
+        for press in ask.reply_press(value) {
+            self.write(press.bytes(application));
+        }
+        self.tsp_session.clear_ask();
+        self.ask = None;
+        cx.emit(TerminalEvent::Asked);
+        cx.notify();
+        true
+    }
+
+    /// Clears the active `OSC 7770` ask after its answer was sent via `Press::Text`.
+    pub fn clear_tsp_ask(&mut self, cx: &mut Context<Self>) {
+        if self.ask.as_ref().is_some_and(|ask| ask.id.is_some()) {
+            self.tsp_session.clear_ask();
+            self.ask = None;
+            cx.emit(TerminalEvent::Asked);
+            cx.notify();
+        }
     }
 
     /// Sends bytes to the program as if they were typed. Whether they were sent (see `Session::input`).

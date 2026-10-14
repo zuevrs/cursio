@@ -85,6 +85,7 @@ mod tmux_cmd;
 mod tmuxcc;
 mod tmuxsrv;
 mod tsp;
+mod tsp_cards;
 mod ttyio;
 mod waiting;
 mod welcome;

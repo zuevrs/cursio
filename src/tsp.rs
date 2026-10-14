@@ -344,6 +344,9 @@ impl Filter {
 
 // ---- the document ----------------------------------------------------------------------------
 
+#[allow(unused_imports)]
+pub use crate::tsp_cards::*;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Inline,
@@ -351,14 +354,14 @@ enum Mode {
     Flow,
 }
 
-struct Node {
+struct SurfaceNode {
     kind: String,
     props: Map<String, Value>,
     children: Vec<String>,
     parent: Option<String>,
 }
 
-impl Node {
+impl SurfaceNode {
     fn role(&self) -> Option<&str> {
         self.props.get("role").and_then(Value::as_str)
     }
@@ -374,12 +377,12 @@ struct Surface {
     mode: Mode,
     /// Whether the program reads what is said to it. One that does not gets no acknowledgements.
     listen: bool,
-    nodes: HashMap<String, Node>,
+    nodes: HashMap<String, SurfaceNode>,
 }
 
 impl Surface {
     fn new(id: &str, mode: Mode, listen: bool) -> Surface {
-        let root = Node { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None };
+        let root = SurfaceNode { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None };
         Surface { id: id.to_string(), mode, listen, nodes: HashMap::from([(id.to_string(), root)]) }
     }
 
@@ -502,7 +505,7 @@ impl Surface {
         self.remove(id);
         let kind = node.get("k").and_then(Value::as_str).unwrap_or("").to_string();
         let props = node.get("p").and_then(Value::as_object).cloned().unwrap_or_default();
-        self.nodes.insert(id.to_string(), Node { kind, props, children: Vec::new(), parent: Some(parent.to_string()) });
+        self.nodes.insert(id.to_string(), SurfaceNode { kind, props, children: Vec::new(), parent: Some(parent.to_string()) });
         self.link(parent, before, id);
         for child in node.get("c").and_then(Value::as_array).into_iter().flatten() {
             self.add(id, None, child, depth + 1)?;
@@ -541,7 +544,7 @@ impl Surface {
     }
 
     /// The nodes under one, parents before their children, in the order they are shown.
-    fn walk<'a>(&'a self, id: &str, each: &mut dyn FnMut(&'a str, &'a Node)) {
+    fn walk<'a>(&'a self, id: &str, each: &mut dyn FnMut(&'a str, &'a SurfaceNode)) {
         let mut stack = vec![id];
         while let Some(next) = stack.pop() {
             let Some((key, node)) = self.nodes.get_key_value(next) else { continue };
@@ -891,6 +894,9 @@ pub struct AskOption {
     pub checked: bool,
     /// The answer in words of the user's own, which Enter asks for.
     pub other: bool,
+    /// Optional wire value for `OSC 7770` `Command::Answer` when distinct from `label`.
+    #[serde(default)]
+    pub value: Option<String>,
 }
 
 /// One button of the dialog, and the key that is the same.
@@ -906,6 +912,18 @@ pub struct AskAction {
 /// and not from where it is clicked: what moves the cursor is the program's, and the dialog is its own.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
+    /// Identifier of an `OSC 7770` ask, sent back in `Command::Answer { id, value }`.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Kind of an `OSC 7770` ask (`Select`, `Confirm`, `Input`).
+    #[serde(default)]
+    pub kind: Option<AskKind>,
+    /// Placeholder for free-text input asks.
+    #[serde(default)]
+    pub placeholder: Option<String>,
+    /// Whether free-text reply is accepted alongside options.
+    #[serde(default)]
+    pub other: bool,
     pub tabs: Vec<AskTab>,
     pub question: String,
     /// Whether the answers are boxes to tick (Space) and not one to pick (Enter).
@@ -924,9 +942,39 @@ pub struct Ask {
 }
 
 impl Ask {
+    /// Whether this ask accepts a free-text reply.
+    pub fn is_free_text(&self) -> bool {
+        self.kind == Some(AskKind::Input) || self.other || self.options.iter().any(|opt| opt.other)
+    }
+
+    /// Resolves the wire value for option index `option`.
+    pub fn answer_value(&self, option: usize) -> Option<String> {
+        if self.kind == Some(AskKind::Confirm) && self.options.is_empty() {
+            return match option {
+                0 => Some("yes".to_string()),
+                1 => Some("no".to_string()),
+                _ => None,
+            };
+        }
+        self.options.get(option).map(|opt| opt.value.clone().unwrap_or_else(|| opt.label.clone()))
+    }
+
+    /// The press sequence that answers this ask with free-text `text`.
+    pub fn reply_press(&self, text: &str) -> Vec<Press> {
+        if let Some(id) = &self.id {
+            vec![Press::Text(Command::Answer { id: id.clone(), value: text.to_string() }.to_osc())]
+        } else {
+            vec![Press::Text(text.to_string()), Press::Enter]
+        }
+    }
+
     /// The keys that answer with a row: the arrows to it from where the cursor is, and then Space to tick it when the
     /// answers are boxes, and Enter to pick it otherwise (and to ask for the user's words on the row for them).
     pub fn pick(&self, option: usize) -> Vec<Press> {
+        if let Some(id) = &self.id {
+            let Some(value) = self.answer_value(option) else { return Vec::new() };
+            return vec![Press::Text(Command::Answer { id: id.clone(), value }.to_osc())];
+        }
         let Some(row) = self.options.get(option) else { return Vec::new() };
         let from = self.cursor.unwrap_or(0);
         let mut keys = if option >= from { vec![Press::Down; option - from] } else { vec![Press::Up; from - option] };
@@ -936,6 +984,19 @@ impl Ask {
 
     /// The keys of a button: Enter does what Submit does, Escape what Skip does, `n` what Note does.
     pub fn act(&self, act: &str) -> Vec<Press> {
+        if let Some(id) = &self.id {
+            return match act {
+                "submit" | "yes" => {
+                    let value = self.answer_value(0).unwrap_or_else(|| "yes".to_string());
+                    vec![Press::Text(Command::Answer { id: id.clone(), value }.to_osc())]
+                }
+                "cancel" | "no" => {
+                    let value = self.answer_value(1).unwrap_or_else(|| "no".to_string());
+                    vec![Press::Text(Command::Answer { id: id.clone(), value }.to_osc())]
+                }
+                _ => Vec::new(),
+            };
+        }
         match act {
             "submit" => vec![Press::Enter],
             "cancel" => vec![Press::Escape],
@@ -956,9 +1017,36 @@ impl Ask {
 
     /// What the rail's card shows for this dialog (`select` as a list or boxes, `confirm` and the review page as Submit / Cancel).
     pub fn menu(&self) -> Option<crate::menu::Menu> {
+        let question = (!self.question.is_empty()).then(|| self.question.clone());
+        match self.kind {
+            Some(AskKind::Input) => {
+                let options = self.options.iter().map(|row| row.label.clone()).collect();
+                return Some(crate::menu::Menu {
+                    kind: crate::menu::Kind::Text,
+                    question,
+                    options,
+                    cursor: None,
+                    more: false,
+                });
+            }
+            Some(AskKind::Confirm) => {
+                let options = if self.options.is_empty() {
+                    vec!["Yes".to_string(), "No".to_string()]
+                } else {
+                    self.options.iter().map(|row| row.label.clone()).collect()
+                };
+                return Some(crate::menu::Menu {
+                    kind: crate::menu::Kind::YesNo,
+                    question,
+                    options,
+                    cursor: Some(self.cursor.unwrap_or(0)),
+                    more: false,
+                });
+            }
+            _ => {}
+        }
         let more = self.tabs.iter().rposition(|tab| tab.active).is_some_and(|at| at + 1 < self.tabs.len());
         if !self.options.is_empty() {
-            let question = (!self.question.is_empty()).then(|| self.question.clone());
             if self.multi {
                 let mut options: Vec<String> = self
                     .options
@@ -1001,6 +1089,9 @@ impl Ask {
     /// The keys that a choice on the rail's card sends: through `pick` for a row of `select`, and through `act` for `confirm`
     /// and the button at the foot of a list of boxes, so the card and the pane's own dialog use the same path.
     pub fn answer(&self, option: usize) -> Vec<Press> {
+        if self.id.is_some() {
+            return self.pick(option);
+        }
         if !self.options.is_empty() {
             if self.multi && option == self.options.len() {
                 self.act("submit")
@@ -1083,6 +1174,7 @@ fn ask_of(surface: &Surface) -> Option<Ask> {
                     mark: some_text(plain(p.get("value"))),
                     checked: p.get("icon").and_then(Value::as_str) == Some("check"),
                     other: role == Some("omp.ask.other"),
+                    value: None,
                 });
             }
             (Some("omp.btn"), _) => {
@@ -1487,7 +1579,7 @@ impl Layout<'_> {
     }
 
     /// The text being written, with the caret drawn as the program says where it is (a UTF-16 offset).
-    fn editor(&self, node: &Node, out: &mut Vec<String>) {
+    fn editor(&self, node: &SurfaceNode, out: &mut Vec<String>) {
         let p = &node.props;
         let prompt = rich(p.get("prompt"));
         let text = p.get("text").and_then(Value::as_str).unwrap_or("");

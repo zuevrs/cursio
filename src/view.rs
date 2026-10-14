@@ -632,6 +632,21 @@ impl TerminalView {
             return;
         }
 
+        if only_control && key == "c" {
+            let tsp_busy = {
+                let terminal = self.terminal.read(cx);
+                terminal.tsp().is_running() || terminal.ask.as_ref().is_some_and(|ask| ask.id.is_some())
+            };
+            if tsp_busy {
+                self.terminal.update(cx, |terminal, cx| {
+                    terminal.stop(cx);
+                });
+                cx.emit(TerminalViewEvent::Typed);
+                cx.stop_propagation();
+                return;
+            }
+        }
+
         let kind = if event.is_held { keys::Event::Repeat } else { keys::Event::Press };
         if let Some(bytes) = keys::encode_event(keystroke, mode, self.option_as_meta, kind) {
             self.note_key(keystroke, cx);
@@ -1058,13 +1073,29 @@ impl TerminalView {
 
     /// Presses keys in the program one after another, as a person would: a dialog that reads one key at a time would
     /// take them all at once for one.
-    fn press(&mut self, keys: Vec<Press>, cx: &mut Context<Self>) {
+    pub(crate) fn press(&mut self, keys: Vec<Press>, cx: &mut Context<Self>) {
+        let mut iter = keys.into_iter();
+        let Some(first) = iter.next() else {
+            return;
+        };
+        self.terminal.update(cx, |terminal, cx| {
+            let application = terminal.mode().contains(TermMode::APP_CURSOR);
+            let bytes = first.bytes(application);
+            let is_tsp_cmd = bytes.starts_with(b"\x1b]7770;");
+            terminal.input(bytes);
+            if is_tsp_cmd {
+                terminal.clear_tsp_ask(cx);
+            }
+            terminal.acknowledge(cx);
+        });
+        let rest: Vec<Press> = iter.collect();
+        if rest.is_empty() {
+            return;
+        }
         let terminal = self.terminal.downgrade();
         cx.spawn(async move |_, cx| {
-            for (at, key) in keys.into_iter().enumerate() {
-                if at > 0 {
-                    cx.background_executor().timer(std::time::Duration::from_millis(80)).await;
-                }
+            for key in rest {
+                cx.background_executor().timer(std::time::Duration::from_millis(80)).await;
                 let sent = terminal.update(cx, |terminal, cx| {
                     let application = terminal.mode().contains(TermMode::APP_CURSOR);
                     terminal.input(key.bytes(application));

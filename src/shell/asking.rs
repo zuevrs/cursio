@@ -124,6 +124,33 @@ impl Shell {
         }
     }
 
+    /// Records a free-text reply from the rail against the unified queue when the pane has a queued ask.
+    pub(super) fn take_reply(&mut self, key: &rail::Key, text: &str, cx: &mut Context<Self>) -> bool {
+        let picked_for = self.rail_asked.take().filter(|(asked, _)| asked == key).map(|(_, id)| id);
+        let Some(id) = picked_for.or_else(|| self.ask_of(key)) else {
+            return true;
+        };
+        match self.asks.answer(&id, Place::Rail, waiting::Pick::Text(text.trim().to_string()), Instant::now()) {
+            Ok(taken) => {
+                if let Change::Removed { id, .. } = &taken.change {
+                    self.notifier.withdraw_ask(id.as_str(), cx);
+                }
+                if let Route::Acp { pane, ask } = &taken.carry.route
+                    && let Some(workspace) = self.workspace_of(&pane.0)
+                {
+                    workspace.update(cx, |workspace, cx| workspace.note_answered_from(pane.1, *ask, Place::Rail.words(), cx));
+                }
+                self.asks_answered += 1;
+                true
+            }
+            Err(refused) => {
+                self.voice.notice(refused.words(), Instant::now());
+                self.asks_refused = Some(refused);
+                false
+            }
+        }
+    }
+
     /// What the card says of an answer that is kept for this agent, when nothing reached its computer: which agent it was for, where, and why,
     /// and that it will be sent again. It is drawn from the queue, which keeps the answer, and goes with it.
     pub(super) fn kept_note(&self, agent: &rail::Agent) -> Option<rail::Pending> {
