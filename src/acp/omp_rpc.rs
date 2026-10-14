@@ -1456,8 +1456,10 @@ impl OmpRpcBridge {
     fn alloc_rpc_id(&mut self, cmd_name: &str) -> String {
         let id = format!("rpc_{}", self.next_req_seq);
         self.next_req_seq = self.next_req_seq.wrapping_add(1);
-        if self.req_commands.len() >= MAX_PENDING_RPC {
-            self.req_commands.clear();
+        if self.req_commands.len() >= MAX_PENDING_RPC
+            && let Some(drop_key) = self.req_commands.keys().next().cloned()
+        {
+            self.req_commands.remove(&drop_key);
         }
         self.req_commands.insert(id.clone(), cmd_name.to_string());
         id
@@ -1641,8 +1643,10 @@ impl OmpRpcBridge {
                     RpcEvent::ExtensionUiRequest(req) if req.is_dialog() => {
                         let elicit_id = self.next_elicit_id;
                         self.next_elicit_id = self.next_elicit_id.wrapping_add(1);
-                        if self.pending_elicit.len() >= MAX_PENDING_RPC {
-                            self.pending_elicit.clear();
+                        if self.pending_elicit.len() >= MAX_PENDING_RPC
+                            && let Some(&oldest_id) = self.pending_elicit.keys().min()
+                        {
+                            self.pending_elicit.remove(&oldest_id);
                         }
                         self.pending_elicit.insert(elicit_id, req.clone());
                         to_engine.extend(translate_event_to_acp(&self.session_id, &event, elicit_id));
@@ -2288,15 +2292,21 @@ mod tests {
         assert!(rpc_out.iter().any(|l| l.contains(r#""type":"get_session_stats""#)));
         assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Usage { used: 9200, .. })));
     }
+
+    #[test]
+    fn pending_maps_evict_single_entry_at_cap_instead_of_clearing_all() {
+        let mut bridge = OmpRpcBridge::new();
+        for _ in 0..=MAX_PENDING_RPC {
+            let _ = bridge.alloc_rpc_id("get_state");
+        }
+        assert_eq!(bridge.pending_command_count(), MAX_PENDING_RPC);
+
+        for i in 0..=MAX_PENDING_RPC {
+            let line = format!(
+                r#"{{"type":"extension_ui_request","id":"ext-{i}","method":"confirm","title":"Confirm {i}"}}"#
+            );
+            let _ = bridge.from_rpc(&line);
+        }
+        assert_eq!(bridge.pending_elicit_count(), MAX_PENDING_RPC);
+    }
 }
-
-
-
-
-
-
-
-
-
-
-
