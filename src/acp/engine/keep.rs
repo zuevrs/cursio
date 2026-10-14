@@ -51,6 +51,22 @@ fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + '
     heard.recv_timeout(wait).ok()
 }
 
+fn start_within(
+    wait: Duration,
+    root: &Path,
+    work: impl FnOnce() -> checkpoint::Result<Option<checkpoint::Checkpoint>> + Send + 'static,
+) -> Option<checkpoint::Result<Option<checkpoint::Checkpoint>>> {
+    let (done, heard) = mpsc::sync_channel(0);
+    let root = root.to_path_buf();
+    std::thread::spawn(move || {
+        let made = work();
+        if let Err(mpsc::SendError(Ok(Some(orphan)))) = done.send(made) {
+            checkpoint::discard(&root, &orphan);
+        }
+    });
+    heard.recv_timeout(wait).ok()
+}
+
 impl Engine {
     /// A turn begins: the files are kept as they are before the agent hears the prompt, for what it does with them is what the
     /// checkpoint is to tell apart. It waits as a hook of an agent in a pane does and no longer; a snapshot that is slower is lost, and
@@ -66,7 +82,7 @@ impl Engine {
         let (scope, root) = (scope_of_session(&session), self.opts.cwd.clone());
         let made = {
             let (scope, root, limits) = (scope.clone(), root.clone(), limits.clone());
-            within(checkpoint::HOOK_WAIT, move || checkpoint::on_turn_start_with(&scope, &root, &limits))
+            start_within(checkpoint::HOOK_WAIT, &self.opts.cwd, move || checkpoint::on_turn_start_with(&scope, &root, &limits))
         };
         match made {
             Some(Ok(Some(start))) => self.keeping.open = Some(Open { scope, root, limits, start }),
@@ -148,5 +164,38 @@ mod tests {
             7
         });
         assert_eq!(late, None);
+    }
+
+    #[test]
+    fn a_late_start_checkpoint_does_not_leave_an_orphan_ref_behind() {
+        let dir = std::env::temp_dir().join(format!("cursio-keep-late-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(git) = crate::disk::git() else {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        };
+        let run = |args: &[&str]| {
+            let mut cmd = std::process::Command::new(&git);
+            cmd.args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&dir);
+            assert!(crate::testkit::git::hermetic(&mut cmd).output().unwrap().status.success());
+        };
+        run(&["init", "-q"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        run(&["add", "a.txt"]);
+        run(&["commit", "-q", "-m", "init"]);
+
+        let scope = "chat-late";
+        let root = dir.clone();
+        let late = start_within(Duration::from_millis(20), &dir, move || {
+            std::thread::sleep(Duration::from_millis(120));
+            checkpoint::on_turn_start(scope, &root)
+        });
+        assert!(late.is_none());
+        std::thread::sleep(Duration::from_millis(800));
+        assert!(checkpoint::list(&dir, scope).unwrap().is_empty(), "the late start checkpoint ref was cleaned up");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
