@@ -5,7 +5,7 @@ use crate::actions::{
     ClearScreen, CopyLastOutput, CopySelection, NextPrompt, PasteClipboard, PreviousPrompt, SelectAllText, SelectBlockOutput,
     SelectLastOutput,
 };
-use crate::cmdblocks::{self, Part, Status, Tick};
+use crate::cmdblocks::{self, Action, Part, Status, Tick};
 use crate::complete::{self, Candidate, Choices};
 use crate::compose;
 use crate::element::TerminalElement;
@@ -1607,14 +1607,6 @@ impl TerminalView {
     }
 }
 
-/// What a chip on a block does.
-#[derive(Clone, Copy)]
-enum Chip {
-    CopyCommand,
-    CopyOutput,
-    SelectOutput,
-}
-
 /// How long a running block's tick breathes after the command began, and for how long since a command was run it still
 /// does: a command that goes on for hours (an agent started at the prompt) is not a reason for the window to draw
 /// frames all that time.
@@ -1656,7 +1648,8 @@ impl TerminalView {
     fn blocks_view(&mut self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         probe::forget_named("block-gutter-");
         probe::forget_named("block-chip-");
-        probe::forget_named("block-fix-");
+        probe::forget_named("block-fix");
+        probe::forget_named("block-rerun");
         probe::forget_named("block-lens-");
         probe::forget_named("block-transient-");
         let cell_h = f32::from(self.geometry.cell.height);
@@ -1808,34 +1801,42 @@ impl TerminalView {
                 .text_color(color)
                 .child(SharedString::from(text))
         };
-        let button = |chip: Chip, label: &'static str, name: &'static str, cx: &mut Context<Self>| {
-            let button = plain(label.to_string(), theme.text_dim)
-                .id(("block-chip", at * 4 + chip as usize))
+        let actions = tick.actions(hovered);
+        let laid = cmdblocks::layout_chips(&actions);
+        let _total_w = tick.actions_width(hovered);
+        let mut fix_chip = None;
+        let mut action_chips = Vec::new();
+        for item in laid {
+            let action = item.action;
+            let _chip_x = item.x;
+            let _chip_w = item.width;
+            let color = if action == Action::AskAgent { theme.danger } else { theme.text_dim };
+            let btn = plain(action.label().to_string(), color)
+                .id(("block-chip", at * 8 + action as usize))
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.block_chip(line, chip, cx);
+                        this.block_chip(line, action, cx);
                     }),
                 );
-            probe::named(button, || name.to_string())
-        };
-        let fix_chip = (tick.status == Status::Failed).then(|| {
-            let fix_btn = plain("Fix in Chat".to_string(), theme.danger)
-                .id(("block-fix", at))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.fix_block_in_chat(line, cx);
-                    }),
-                );
-            probe::named(fix_btn, move || format!("block-fix-{at}"))
-        });
+            match action {
+                Action::AskAgent => {
+                    let named_idx = probe::named(btn, move || format!("block-fix-{at}"));
+                    fix_chip = Some(probe::named(named_idx, || Action::AskAgent.probe_id().to_string()).into_any_element());
+                }
+                Action::Rerun => {
+                    let named_idx = probe::named(btn, move || format!("block-rerun-{at}"));
+                    action_chips.push(probe::named(named_idx, || Action::Rerun.probe_id().to_string()).into_any_element());
+                }
+                _ => {
+                    let name = action.probe_id();
+                    action_chips.push(probe::named(btn, move || name.to_string()).into_any_element());
+                }
+            }
+        }
         let lens_chip = tick.lens.map(|lens| {
             let label = lens.label(lens_active);
             let prefix = lens.probe_prefix();
@@ -1861,7 +1862,7 @@ impl TerminalView {
             .top(px(top + 2.0))
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(cmdblocks::CHIP_GAP))
             .when(matches!(tick.exit, Some(code) if code != 0), |row| {
                 row.child(plain(format!("exit {}", tick.exit.unwrap_or_default()), theme.danger))
             })
@@ -1870,18 +1871,49 @@ impl TerminalView {
             .when_some(tick.duration.filter(|time| hovered && time.as_millis() > 1_000), |row, time| {
                 row.child(plain(cmdblocks::lasted(time), theme.text_dim))
             })
-            .when(hovered, |row| {
-                row.child(button(Chip::CopyCommand, "Copy command", "block-chip-copy-command", cx))
-                    .child(button(Chip::CopyOutput, "Copy output", "block-chip-copy-output", cx))
-                    .child(button(Chip::SelectOutput, "Select output", "block-chip-select-output", cx))
-            });
+            .children(action_chips);
         row.into_any_element()
     }
 
     fn fix_block_in_chat(&mut self, line: Line, cx: &mut Context<Self>) {
-        if let Some(packaged) = self.terminal.read(cx).package_block_error(line) {
+        let terminal = self.terminal.read(cx);
+        let packaged = {
+            let term = terminal.term.lock();
+            let fallback_cwd = terminal.cwd.as_deref().and_then(|p| p.to_str());
+            cmdblocks::Blocks::of(&term)
+                .block_at(line)
+                .and_then(|block| block.diagnostic_for_agent(&term, fallback_cwd))
+        }
+        .or_else(|| terminal.package_block_error(line));
+        if let Some(packaged) = packaged {
             cx.write_to_clipboard(ClipboardItem::new_string(packaged.clone()));
             cx.emit(TerminalViewEvent::FixInChat(packaged));
+        }
+    }
+
+    fn rerun_block(&mut self, line: Line, cx: &mut Context<Self>) {
+        if !self.at_prompt(cx) {
+            return;
+        }
+        let payload = {
+            let terminal = self.terminal.read(cx);
+            let term = terminal.term.lock();
+            let blocks = cmdblocks::Blocks::of(&term);
+            let Some(block) = blocks.block_at(line) else {
+                return;
+            };
+            if block.running {
+                return;
+            }
+            let cmd = block.command_text(&term);
+            let bracketed = term.mode().contains(TermMode::BRACKETED_PASTE);
+            cmdblocks::rerun_payload(&cmd, bracketed).map(|bytes| (cmd, bytes))
+        };
+        if let Some((cmd, bytes)) = payload {
+            self.note_text(&cmd, cx);
+            self.terminal.read(cx).input(bytes);
+            cx.emit(TerminalViewEvent::Typed);
+            cx.notify();
         }
     }
 
@@ -1912,11 +1944,19 @@ impl TerminalView {
         }
     }
 
-    fn block_chip(&mut self, line: Line, chip: Chip, cx: &mut Context<Self>) {
-        let (part, copy) = match chip {
-            Chip::CopyCommand => (Part::Command, true),
-            Chip::CopyOutput => (Part::Output, true),
-            Chip::SelectOutput => (Part::Output, false),
+    fn block_chip(&mut self, line: Line, action: Action, cx: &mut Context<Self>) {
+        let (part, copy) = match action {
+            Action::AskAgent => {
+                self.fix_block_in_chat(line, cx);
+                return;
+            }
+            Action::Rerun => {
+                self.rerun_block(line, cx);
+                return;
+            }
+            Action::CopyCommand => (Part::Command, true),
+            Action::CopyOutput => (Part::Output, true),
+            Action::SelectOutput => (Part::Output, false),
         };
         // What is selected shows what was copied; what is copied is the text, which has no newline at its end.
         let (selected, text) = {

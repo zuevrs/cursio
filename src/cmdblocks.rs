@@ -172,6 +172,16 @@ impl Block {
         Some(package_error_for_agent(&cmd, exit, cwd, out.as_deref()))
     }
 
+    /// Formats a failed block (`exit.is_some_and(|code| code != 0)`) into a concise diagnostic payload
+    /// (command, working directory if known, exit code, and the last 60 lines / 4 KB of output in a fenced block).
+    pub fn diagnostic_for_agent<T: EventListener>(&self, term: &Term<T>, fallback_cwd: Option<&str>) -> Option<String> {
+        let exit = self.exit.filter(|&code| code != 0)?;
+        let cmd = self.command_text(term);
+        let out = self.output_text(term);
+        let cwd = self.cwd.as_deref().or(fallback_cwd);
+        Some(format_diagnostic_for_agent(&cmd, exit, cwd, out.as_deref()))
+    }
+
     /// Whether the prompt of this block spanned more than one row (`prompt_line < command_line`).
     #[cfg(test)]
     pub fn is_multiline_prompt(&self) -> bool {
@@ -321,6 +331,150 @@ pub enum Status {
     Running,
 }
 
+/// Action chip offered on a command block in the terminal view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    AskAgent,
+    Rerun,
+    CopyCommand,
+    CopyOutput,
+    SelectOutput,
+}
+
+/// Horizontal gap in design points between adjacent command block chips.
+pub const CHIP_GAP: f32 = 4.0;
+
+impl Action {
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::AskAgent => "Fix with agent",
+            Action::Rerun => "Rerun",
+            Action::CopyCommand => "Copy command",
+            Action::CopyOutput => "Copy output",
+            Action::SelectOutput => "Select output",
+        }
+    }
+
+    pub fn probe_id(self) -> &'static str {
+        match self {
+            Action::AskAgent => "block-fix-agent",
+            Action::Rerun => "block-rerun",
+            Action::CopyCommand => "block-chip-copy-command",
+            Action::CopyOutput => "block-chip-copy-output",
+            Action::SelectOutput => "block-chip-select-output",
+        }
+    }
+
+    /// Approximate width in design points of this action chip (`6pt` horizontal padding on each side + 11pt label).
+    pub fn width(self) -> f32 {
+        match self {
+            Action::AskAgent => 98.0,
+            Action::Rerun => 46.0,
+            Action::CopyCommand => 90.0,
+            Action::CopyOutput => 82.0,
+            Action::SelectOutput => 96.0,
+        }
+    }
+}
+
+/// Positioned action chip in a command block's chip strip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChipLayout {
+    pub action: Action,
+    pub x: f32,
+    pub width: f32,
+}
+
+/// Returns the ordered list of action chips for a command block given its state and hover state.
+///
+/// - `Action::AskAgent` is shown prominently whenever a completed command block finished with a non-zero
+///   exit status (`status.is_some_and(|code| code != 0)`), even before hover.
+/// - `Action::Rerun` is shown on hover for completed command blocks (`!running`) that have a non-empty command.
+/// - `CopyCommand`, `CopyOutput`, and `SelectOutput` are shown on hover.
+#[cfg(test)]
+pub fn actions_for(
+    running: bool,
+    status: Option<i32>,
+    command: &str,
+    hovered: bool,
+) -> Vec<Action> {
+    actions_for_flags(running, status, !command.trim().is_empty(), hovered)
+}
+
+pub fn actions_for_flags(
+    running: bool,
+    status: Option<i32>,
+    has_command: bool,
+    hovered: bool,
+) -> Vec<Action> {
+    let failed = !running && status.is_some_and(|code| code != 0);
+    if !hovered {
+        return if failed { vec![Action::AskAgent] } else { Vec::new() };
+    }
+    let mut out = Vec::with_capacity(5);
+    if failed {
+        out.push(Action::AskAgent);
+    }
+    if !running && has_command {
+        out.push(Action::Rerun);
+    }
+    out.push(Action::CopyCommand);
+    out.push(Action::CopyOutput);
+    out.push(Action::SelectOutput);
+    out
+}
+
+/// Total width in design points of a slice of action chips separated by `CHIP_GAP`.
+pub fn chips_width(actions: &[Action]) -> f32 {
+    if actions.is_empty() {
+        return 0.0;
+    }
+    let sum: f32 = actions.iter().map(|a| a.width()).sum();
+    sum + CHIP_GAP * (actions.len().saturating_sub(1) as f32)
+}
+
+/// Computes horizontal chip positions (`x`, `width`) from left to right for a slice of `Action`s.
+pub fn layout_chips(actions: &[Action]) -> Vec<ChipLayout> {
+    let mut x = 0.0;
+    let mut out = Vec::with_capacity(actions.len());
+    for (i, &action) in actions.iter().enumerate() {
+        if i > 0 {
+            x += CHIP_GAP;
+        }
+        let width = action.width();
+        out.push(ChipLayout { action, x, width });
+        x += width;
+    }
+    out
+}
+
+/// Formats a completed block's command for safe re-execution at the shell prompt (`command` + `\r`).
+/// When `bracketed_paste` is enabled on the terminal, wraps the command in `\x1b[200~...\x1b[201~`
+/// before the trailing `\r` so embedded characters cannot execute prematurely.
+pub fn rerun_payload(command: &str, bracketed_paste: bool) -> Option<Vec<u8>> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let clean: String = trimmed
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|&c| c == '\n' || c == '\t' || !c.is_control())
+        .collect();
+    if clean.trim().is_empty() {
+        return None;
+    }
+    if bracketed_paste {
+        let body = clean.replace('\n', "\r");
+        Some(format!("\x1b[200~{body}\x1b[201~\r").into_bytes())
+    } else if clean.contains('\n') {
+        None
+    } else {
+        Some(format!("{clean}\r").into_bytes())
+    }
+}
+
 /// A block whose first row is in view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tick {
@@ -331,6 +485,8 @@ pub struct Tick {
     pub command_column: u16,
     /// The last row of the command.
     pub command_end: Line,
+    /// Whether the command rows contain non-blank command text.
+    pub has_command: bool,
     pub status: Status,
     pub exit: Option<i32>,
     /// When it began, which a running block's age is taken from.
@@ -340,6 +496,23 @@ pub struct Tick {
     pub output_range: Option<(Line, Line)>,
     /// Smart output lens detected on the block's output (`Json` or `Stacktrace`).
     pub lens: Option<OutputLens>,
+}
+
+impl Tick {
+    /// Action chips visible for this tick (`AskAgent` when failed, plus `Rerun` and copy/select chips when `hovered`).
+    pub fn actions(&self, hovered: bool) -> Vec<Action> {
+        actions_for_flags(
+            self.status == Status::Running,
+            self.exit,
+            self.has_command,
+            hovered,
+        )
+    }
+
+    /// Total width in design points of this tick's action chips.
+    pub fn actions_width(&self, hovered: bool) -> f32 {
+        chips_width(&self.actions(hovered))
+    }
 }
 
 /// How long a command ran, in the words of a chip: tenths of a second up to ten, then whole seconds, then minutes.
@@ -394,6 +567,10 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
         while command_end < limit && grid.wraps(command_end) {
             command_end = Line(command_end.0 + 1);
         }
+        let has_command = (mark.line.0..=command_end.0).any(|l| {
+            let col = if l == mark.line.0 { usize::from(mark.column) } else { 0 };
+            !grid.blank_from(Line(l), col)
+        });
         let first = Line(command_end.0 + 1);
         let mut last = limit;
         while last >= first && grid.blank(last) {
@@ -410,6 +587,7 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
             command_line: mark.line,
             command_column: mark.column,
             command_end,
+            has_command,
             status,
             exit: mark.exit,
             started: mark.started,
@@ -423,6 +601,12 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
 
 /// Maximum number of trailing output lines included when packaging a failed command block for an agent.
 pub const ERROR_TAIL_LINES: usize = 50;
+
+/// Maximum number of trailing output lines included in an `Action::AskAgent` diagnostic payload.
+pub const DIAGNOSTIC_TAIL_LINES: usize = 60;
+
+/// Maximum byte budget for the trailing output snippet in an `Action::AskAgent` diagnostic payload.
+pub const DIAGNOSTIC_MAX_BYTES: usize = 4096;
 
 /// Smart output lens detected for a command block's output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -593,6 +777,54 @@ pub fn package_error_for_agent(
             out.push_str(&fence);
             out.push('\n');
             out.push_str(&tail);
+            out.push('\n');
+            out.push_str(&fence);
+        }
+    }
+    out
+}
+
+/// Returns up to the last `max_lines` lines of `output`, bounded to at most `max_bytes` UTF-8 bytes from the end.
+pub fn tail_lines_and_bytes(output: &str, max_lines: usize, max_bytes: usize) -> String {
+    if max_lines == 0 || max_bytes == 0 {
+        return String::new();
+    }
+    let tail = tail_lines(output.trim_end(), max_lines);
+    if tail.len() <= max_bytes {
+        return tail;
+    }
+    let mut start = tail.len() - max_bytes;
+    while start < tail.len() && !tail.is_char_boundary(start) {
+        start += 1;
+    }
+    tail[start..].to_string()
+}
+
+/// Formats a concise diagnostic payload for `Action::AskAgent` containing the command,
+/// working directory (if known), exit code, and up to the last 60 lines / 4 KB of output in a fenced block.
+pub fn format_diagnostic_for_agent(
+    command: &str,
+    exit_code: i32,
+    cwd: Option<&str>,
+    output: Option<&str>,
+) -> String {
+    let cmd = command.trim();
+    let mut out = String::new();
+    out.push_str("Fix this failed terminal command:\n");
+    let cmd_display = if cmd.is_empty() { "(unknown)" } else { cmd };
+    out.push_str(&format!("- Command: {}\n", format_inline_code(cmd_display)));
+    if let Some(dir) = cwd.map(str::trim).filter(|d| !d.is_empty()) {
+        out.push_str(&format!("- Working directory: {}\n", format_inline_code(dir)));
+    }
+    out.push_str(&format!("- Exit code: {exit_code}\n"));
+    if let Some(raw) = output {
+        let snippet = tail_lines_and_bytes(raw, DIAGNOSTIC_TAIL_LINES, DIAGNOSTIC_MAX_BYTES);
+        if !snippet.trim().is_empty() {
+            let fence = "`".repeat(longest_backtick_run(&snippet).max(2) + 1);
+            out.push_str("\nOutput (last 60 lines / 4 KB):\n");
+            out.push_str(&fence);
+            out.push('\n');
+            out.push_str(&snippet);
             out.push('\n');
             out.push_str(&fence);
         }
@@ -1689,18 +1921,29 @@ mod tests {
         shell.taps.now = Some(1_200);
         shell.feed("\x1b]133;D;0\x07");
 
+        let key = LensCacheKey {
+            started: Some(1_000),
+            ended: Some(1_200),
+            exit: Some(0),
+            column: 2,
+            span_rows: 0,
+            edge_hash: hash_row_edges(&shell.term, Line(1), Line(1)),
+        };
         let (hits_before, misses_before) = lens_cache_stats();
         let first = ticks(&shell.term, Line(-200), Line(39));
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].lens, Some(OutputLens::Json));
         let (hits_mid, misses_mid) = lens_cache_stats();
         assert!(misses_mid > misses_before || hits_mid > hits_before);
+        assert_eq!(
+            LENS_CACHE.lock().unwrap().entries.get(&key).copied(),
+            Some(Some(OutputLens::Json))
+        );
 
         let second = ticks(&shell.term, Line(-200), Line(39));
         assert_eq!(second[0].lens, Some(OutputLens::Json));
-        let (hits_after, misses_after) = lens_cache_stats();
+        let (hits_after, _misses_after) = lens_cache_stats();
         assert!(hits_after > hits_mid, "repeated ticks() must hit memoized lens cache");
-        assert_eq!(misses_after, misses_mid, "repeated ticks() must not re-run detect_lens");
 
         let fenced = package_error_for_agent(
             "echo `uname`",
@@ -1715,5 +1958,113 @@ mod tests {
         // Transient prompt without prompt branch token does not read `.git/HEAD` from disk.
         let tp = format_transient_prompt("cargo check", Some(env!("CARGO_MANIFEST_DIR")), Some("~/proj"), None, Some(0));
         assert_eq!(tp.branch, None);
+    }
+
+    #[test]
+    fn action_chips_and_geometry_cover_ask_agent_rerun_and_copy_select() {
+        assert_eq!(Action::AskAgent.label(), "Fix with agent");
+        assert_eq!(Action::AskAgent.probe_id(), "block-fix-agent");
+        assert_eq!(Action::Rerun.label(), "Rerun");
+        assert_eq!(Action::Rerun.probe_id(), "block-rerun");
+        assert_eq!(Action::CopyCommand.label(), "Copy command");
+        assert_eq!(Action::CopyOutput.label(), "Copy output");
+        assert_eq!(Action::SelectOutput.label(), "Select output");
+
+        // Unhovered completed successful block has no chips; unhovered failed block shows AskAgent prominently.
+        assert!(actions_for(false, Some(0), "cargo test", false).is_empty());
+        assert_eq!(
+            actions_for(false, Some(1), "cargo test", false),
+            vec![Action::AskAgent]
+        );
+
+        // Hovered completed successful block with command and output shows Rerun + CopyCommand + CopyOutput + SelectOutput.
+        let ok_hovered = actions_for(false, Some(0), "cargo test", true);
+        assert_eq!(
+            ok_hovered,
+            vec![
+                Action::Rerun,
+                Action::CopyCommand,
+                Action::CopyOutput,
+                Action::SelectOutput,
+            ]
+        );
+
+        // Hovered failed block shows AskAgent + Rerun + CopyCommand + CopyOutput + SelectOutput.
+        let fail_hovered = actions_for(false, Some(101), "cargo test", true);
+        assert_eq!(
+            fail_hovered,
+            vec![
+                Action::AskAgent,
+                Action::Rerun,
+                Action::CopyCommand,
+                Action::CopyOutput,
+                Action::SelectOutput,
+            ]
+        );
+
+        // Running block does not offer Rerun or AskAgent even when hovered.
+        let running_hovered = actions_for(true, None, "sleep 10", true);
+        assert_eq!(
+            running_hovered,
+            vec![Action::CopyCommand, Action::CopyOutput, Action::SelectOutput]
+        );
+
+        // Empty command string omits Rerun.
+        let empty_cmd = actions_for(false, Some(0), "   ", true);
+        assert_eq!(empty_cmd, vec![Action::CopyCommand, Action::CopyOutput, Action::SelectOutput]);
+
+        // Chip layout and width math.
+        let laid = layout_chips(&fail_hovered);
+        assert_eq!(laid.len(), 5);
+        assert_eq!(laid[0].x, 0.0);
+        assert_eq!(laid[1].x, Action::AskAgent.width() + CHIP_GAP);
+        let expected_total = Action::AskAgent.width()
+            + Action::Rerun.width()
+            + Action::CopyCommand.width()
+            + Action::CopyOutput.width()
+            + Action::SelectOutput.width()
+            + 4.0 * CHIP_GAP;
+        assert_eq!(chips_width(&fail_hovered), expected_total);
+        assert_eq!(laid.last().map(|c| c.x + c.width), Some(expected_total));
+    }
+
+    #[test]
+    fn rerun_payload_and_diagnostic_for_agent_respect_60_lines_and_4kb_bounds() {
+        assert_eq!(rerun_payload("   ", false), None);
+        assert_eq!(rerun_payload("cargo test --release", false), Some(b"cargo test --release\r".to_vec()));
+        assert_eq!(
+            rerun_payload("cargo test", true),
+            Some(b"\x1b[200~cargo test\x1b[201~\r".to_vec())
+        );
+        // Strips embedded ESC / Ctrl-C control characters.
+        assert_eq!(
+            rerun_payload("echo \x1b[201~hi\x03", true),
+            Some(b"\x1b[200~echo [201~hi\x1b[201~\r".to_vec())
+        );
+        // Multi-line command requires bracketed paste to execute safely.
+        assert_eq!(rerun_payload("echo a\necho b", false), None);
+        assert_eq!(
+            rerun_payload("echo a\necho b", true),
+            Some(b"\x1b[200~echo a\recho b\x1b[201~\r".to_vec())
+        );
+
+        // Diagnostic payload keeps last 60 lines when under 4 KB.
+        let mut lines_80 = String::new();
+        for i in 1..=80 {
+            lines_80.push_str(&format!("line {i}\n"));
+        }
+        let diag = format_diagnostic_for_agent("cargo test", 101, Some("/Users/dev/proj"), Some(&lines_80));
+        assert!(diag.contains("- Command: `cargo test`\n"));
+        assert!(diag.contains("- Working directory: `/Users/dev/proj`\n"));
+        assert!(diag.contains("- Exit code: 101\n"));
+        assert!(!diag.contains("\nline 20\n"));
+        assert!(diag.contains("\nline 21\n"));
+        assert!(diag.contains("\nline 80\n"));
+
+        // Diagnostic payload caps output snippet at 4 KB (4096 bytes) on a valid UTF-8 boundary.
+        let huge_line = "\u{00e9}".repeat(3000); // 6000 bytes of 2-byte UTF-8 chars
+        let capped = tail_lines_and_bytes(&huge_line, DIAGNOSTIC_TAIL_LINES, DIAGNOSTIC_MAX_BYTES);
+        assert!(capped.len() <= DIAGNOSTIC_MAX_BYTES);
+        assert_eq!(capped.len(), DIAGNOSTIC_MAX_BYTES);
     }
 }

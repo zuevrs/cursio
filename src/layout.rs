@@ -278,6 +278,41 @@ impl Node {
         }
     }
 
+    /// Resets the divider of the split at `path` to an even `0.5` (`50/50`) share,
+    /// leaving other splits in the tree untouched. Returns `true` if a split was found at `path`.
+    pub fn reset_ratio(&mut self, path: &[bool]) -> bool {
+        match (self, path.split_first()) {
+            (Node::Split { ratio, .. }, None) => {
+                *ratio = 0.5;
+                true
+            }
+            (Node::Split { first, second, .. }, Some((&second_child, rest))) => {
+                if second_child {
+                    second.reset_ratio(rest)
+                } else {
+                    first.reset_ratio(rest)
+                }
+            }
+            (Node::Leaf(_), _) => false,
+        }
+    }
+
+    /// Reads the current ratio of the split at `path`, if a split exists there.
+    #[cfg(test)]
+    pub fn ratio_at(&self, path: &[bool]) -> Option<f32> {
+        match (self, path.split_first()) {
+            (Node::Split { ratio, .. }, None) => Some(*ratio),
+            (Node::Split { first, second, .. }, Some((&second_child, rest))) => {
+                if second_child {
+                    second.ratio_at(rest)
+                } else {
+                    first.ratio_at(rest)
+                }
+            }
+            (Node::Leaf(_), _) => None,
+        }
+    }
+
     /// Gives every split an even share again.
     pub fn equalize(&mut self) {
         if let Node::Split {
@@ -789,5 +824,31 @@ mod tests {
         assert_eq!(at(200.0, 10.0), Some(Direction::Up));
         assert_eq!(at(200.0, 290.0), Some(Direction::Down));
         assert_eq!(at(200.0, 150.0), None);
+    }
+
+    #[test]
+    fn reset_ratio_equalizes_target_split_to_fifty_fifty_without_disturbing_nested_splits() {
+        let mut root = three();
+        root.set_ratio(&[], 0.25);
+        root.set_ratio(&[true], 0.8);
+        assert_eq!(root.ratio_at(&[]), Some(0.25));
+        assert_eq!(root.ratio_at(&[true]), Some(0.8));
+
+        // Resetting only the nested split at `[true]` sets it to 0.5 and leaves the root split at 0.25.
+        assert!(root.reset_ratio(&[true]));
+        assert_eq!(root.ratio_at(&[]), Some(0.25));
+        assert_eq!(root.ratio_at(&[true]), Some(0.5));
+
+        // Resetting the root split at `[]` sets it to 0.5 as well.
+        assert!(root.reset_ratio(&[]));
+        assert_eq!(root.ratio_at(&[]), Some(0.5));
+        let layout = root.layout(Rect::new(0.0, 0.0, 408.0, 608.0), 8.0);
+        assert_eq!(layout.rect_of(1).unwrap().w, 200.0);
+        assert_eq!(layout.rect_of(2).unwrap().w, 200.0);
+        assert_eq!(layout.rect_of(2).unwrap().h, 300.0);
+        assert_eq!(layout.rect_of(3).unwrap().h, 300.0);
+
+        // Resetting a leaf path returns false and changes nothing.
+        assert!(!root.reset_ratio(&[false]));
     }
 }

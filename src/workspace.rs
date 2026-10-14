@@ -992,13 +992,8 @@ impl Workspace {
             .when(axis == Axis::Rows, |this| this.cursor_row_resize())
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    this.drag = Some(Drag {
-                        path: path.clone(),
-                        axis,
-                        parent,
-                    });
-                    cx.notify();
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.divider_mouse_down(path.clone(), axis, parent, event.click_count, cx);
                 }),
             )
             .child(handle)
