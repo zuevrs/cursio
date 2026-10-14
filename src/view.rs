@@ -217,6 +217,7 @@ pub struct TerminalView {
     /// are laid again only when the pointer comes to a row that has one or leaves it.
     tick_rows: Vec<i32>,
     hover_row: Option<i32>,
+    pub(crate) had_tsp_cards: bool,
 
     selecting: bool,
     /// Where the pointer last was while a selection was being dragged, which may be outside the pane.
@@ -286,6 +287,7 @@ impl TerminalView {
             pointer: None,
             tick_rows: Vec::new(),
             hover_row: None,
+            had_tsp_cards: false,
             selecting: false,
             drag_to: None,
             scrolled_for_drag: None,
@@ -1765,6 +1767,7 @@ impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let blocks = self.blocks_view(cx);
+        let tsp_cards = self.tsp_cards_view(cx);
         div()
             .size_full()
             .relative()
@@ -1790,6 +1793,8 @@ impl Render for TerminalView {
             .child(TerminalElement::new(cx.entity(), self.focus.clone()))
             // The strip of ticks at the left edge, and the chips of a block, for a shell that says where its commands are.
             .children(blocks)
+            // Collapsible native header strips/cards for active TSP nodes anchored to terminal rows.
+            .children(tsp_cards)
             // The history, when there is one to scroll: it shows while it is
             // scrolled, and it is taken hold of where it is shown.
             .vertical_scrollbar(&self.bar)
