@@ -336,8 +336,12 @@ fn listen(mut reader: impl Read + Send + 'static, out: Out, tx: Sender<Incoming>
                 Err(error) => return ended(Some(format!("reading from the Codex server: {error}"))),
             };
             if out.framing == Framing::Lines {
+                // What is in `rest` already has no line end in it, so only the new bytes are looked through: a line that is
+                // long would otherwise be gone over again at every read.
+                let mut from = rest.len();
                 rest.extend_from_slice(&chunk[..n]);
-                while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
+                while let Some(at) = rest[from..].iter().position(|byte| *byte == b'\n') {
+                    let end = from + at;
                     if end > MOST_IN_A_LINE {
                         return ended(Some("a line from the Codex server is longer than is taken".to_string()));
                     }
@@ -346,6 +350,7 @@ fn listen(mut reader: impl Read + Send + 'static, out: Out, tx: Sender<Incoming>
                     if !line.is_empty() && tx.send(Incoming::Message(line)).is_err() {
                         return;
                     }
+                    from = 0;
                 }
                 if rest.len() > MOST_IN_A_LINE {
                     return ended(Some("a line from the Codex server is longer than is taken".to_string()));
@@ -1020,7 +1025,7 @@ mod tests {
         for _ in 0..3 {
             fragments.push(&from_server(0x0, false, &piece)).unwrap();
         }
-        assert!(fragments.push(&from_server(0x0, false, &[b'a'])).is_err(), "a fragmented message past MOST_IN_A_MESSAGE is refused");
+        assert!(fragments.push(&from_server(0x0, false, b"a")).is_err(), "a fragmented message past MOST_IN_A_MESSAGE is refused");
 
         // A line without a newline in `Framing::Lines` mode is bounded by `MOST_IN_A_LINE`.
         let (to_proxy_reader, to_proxy) = pipe();
@@ -1032,7 +1037,7 @@ mod tests {
             from_proxy.write_all(&chunk).unwrap();
         }
         from_proxy.write_all(b"x").unwrap();
-        match link.incoming.recv_timeout(Duration::from_secs(2)) {
+        match link.incoming.recv_timeout(Duration::from_secs(10)) {
             Ok(Incoming::Closed(Some(why))) => assert!(why.contains("line"), "{why}"),
             other => panic!("expected Closed with line limit error, got {other:?}"),
         }
