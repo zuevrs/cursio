@@ -585,7 +585,8 @@ fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill
         std::fs::write(&file_path, "fn main() {\n    dirty_edit();\n}\n").unwrap();
         view.update(cx, |view, cx| {
             view.revert_to_here(3, false, window, cx);
-            assert!(view.revert_confirm.is_some(), "dirty file should trigger confirmation pill");
+            let (_, _, conflicts) = view.revert_confirm.as_ref().expect("dirty file should trigger confirmation pill");
+            assert!(conflicts[0].contains("Revert transcript only"), "expected transcript-only note in conflict: {conflicts:?}");
         });
         window.render_frame(cx);
         crate::probe::forget();

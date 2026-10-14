@@ -760,6 +760,53 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
     Ok(count)
 }
 
+/// Reverts any non-conflicting files' hunks from a turn in reverse order on disk, skipping files whose hunks conflict.
+/// Returns the number of distinct files written.
+pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> usize {
+    let mut staged: Vec<(std::path::PathBuf, String)> = Vec::new();
+    let mut conflicted: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
+    for (fallback, hunk) in hunks.iter().rev() {
+        let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref()) else {
+            continue;
+        };
+        let Ok(target) = resolve_hunk_path(cwd, raw_path) else {
+            continue;
+        };
+        if conflicted.contains(&target) {
+            continue;
+        }
+        let current = if let Some((_, content)) = staged.iter().find(|(p, _)| *p == target) {
+            content.clone()
+        } else {
+            let Ok(disk) = std::fs::read_to_string(&target) else {
+                conflicted.insert(target);
+                continue;
+            };
+            disk
+        };
+        match patch_content_with_hunk(&current, raw_path, hunk, true) {
+            Ok(next) => {
+                if let Some(entry) = staged.iter_mut().find(|(p, _)| *p == target) {
+                    entry.1 = next;
+                } else {
+                    staged.push((target, next));
+                }
+            }
+            Err(_) => {
+                staged.retain(|(p, _)| *p != target);
+                conflicted.insert(target);
+            }
+        }
+    }
+    let mut written = 0;
+    for (target, content) in staged {
+        if std::fs::write(&target, content).is_ok() {
+            written += 1;
+        }
+    }
+    written
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
