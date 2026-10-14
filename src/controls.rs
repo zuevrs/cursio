@@ -319,6 +319,69 @@ pub fn separator(theme: &Theme) -> Div {
     div().w(px(1.0)).h(px(LG)).flex_none().bg(theme.card_border)
 }
 
+// ---- the settings card -------------------------------------------------------------------------------------------------
+
+/// The room at the sides of a row of a settings card, and between one card of a page and the next. It is 14 points, which the
+/// scale does not have: a row is the one place where words sit this close to a hairline, and 12 is tight beside the control
+/// at its right while 16 makes the card wider than what is in it.
+pub const CARD_PAD: f32 = 14.0;
+pub const CARD_GAP: f32 = 14.0;
+
+/// A group of settings that belong together: one rounded surface with a hairline round it, whose rows are kept apart by
+/// `settings_divider`s and are clipped to its corners.
+pub fn settings_card(theme: &Theme) -> Div {
+    div()
+        .w_full()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded(px(RADIUS_CARD))
+        .bg(theme.card)
+        .border_1()
+        .border_color(theme.card_border)
+}
+
+/// The line between one row of a settings card and the next.
+pub fn settings_divider(theme: &Theme) -> Div {
+    div().flex_none().w_full().h(px(1.0)).bg(theme.card_border)
+}
+
+/// What stands over a card: its name, and in a quiet line under it what the group is for (none when `about` is empty).
+pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
+    let about = about.into();
+    div()
+        .w_full()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(XS))
+        .px(px(XS))
+        .child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(18.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text)
+                .child(title.into()),
+        )
+        .when(!about.is_empty(), |header| {
+            header.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about))
+        })
+}
+
+/// The quiet word over a group of pages in the settings' list: small, in capitals, and fainter than any page.
+pub fn eyebrow(title: impl AsRef<str>, theme: &Theme) -> Div {
+    div()
+        .flex_none()
+        .px(px(MD))
+        .text_size(px(10.5))
+        .line_height(px(14.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text_faint)
+        .child(title.as_ref().to_uppercase())
+}
+
 // ---- the chip ----------------------------------------------------------------------------------------------------------
 
 /// A small control with words on it: a picture before them when it has one, a chevron after them when it opens a list, and the

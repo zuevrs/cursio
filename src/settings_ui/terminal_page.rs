@@ -181,44 +181,49 @@ impl SettingsView {
             cx,
         );
         vec![
-            self.row("Copy on select", "What the mouse selects is copied as soon as you let go", "clipboard mouse", copy),
+            self.row("Copy on select", "Selected text is copied as soon as you let go", "clipboard mouse", copy),
             self.row("Option as Meta", "Option sends Escape-prefixed keys, as shells expect", "alt escape keyboard", meta),
             self.row("Visual bell", "The pane flashes when a program rings the bell", "flash beep sound", bell),
             self.row(
                 "Scrollback",
-                "How many lines each pane keeps to scroll back through, from the next time Cursio opens. The more, the more memory a long session takes",
+                "Lines each pane keeps, from the next start. More lines use more memory",
                 "history lines buffer scroll back memory output",
                 scrollback,
             ),
             Item::Heading("Commands"),
             self.row(
                 "Show the rest of a command",
-                "Grey text after what you type, from the commands you ran before. \u{2192} takes it, \u{2325}\u{2192} one word",
+                "Grey suggestion from your history; \u{2192} takes it, \u{2325}\u{2192} one word",
                 "suggest autosuggest complete history inline grey continue warp fish",
                 suggest,
             ),
             self.row(
                 "Tab menu",
-                "Tab at a zsh or fish prompt lists what the line can be completed with (subcommands, flags, folders) and what each is for. \u{2191}\u{2193} choose, Enter takes, Esc closes",
-                "tab complete completion menu list flags subcommands options folders warp zsh fish",
+                "Tab at a prompt lists completions and what each is for (zsh, fish)",
+                "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                 tab_menu,
             ),
             self.row(
                 "Save each command at once",
-                "zsh writes a command to its history file when it is run, not when the shell ends. For panes started from now on",
+                "zsh writes history as each command runs, in new panes",
                 "history zsh inc_append_history write save file",
                 at_once,
             ),
-            Item::Block {
-                label: "History file",
-                words: "history file histfile path commands where zsh bash fish",
-                body: self.history_file_block(window, cx).into_any_element(),
-            },
             self.row(
                 "Tell me when a long command ends",
-                "A command that ran for more than ten seconds and is over while Cursio is in the background says so, with the status it ended with. For shells that say where their commands are",
-                "notify notification finished done exit status long command block osc 133 background",
+                "A notice when a command over ten seconds ends in the background",
+                "notify notification finished done exit status long command block osc 133 background shells",
                 notify_commands,
+            ),
+            self.advanced(
+                ADVANCED_TERMINAL,
+                "Where the shell keeps its history",
+                vec![Item::Block {
+                    label: "History file",
+                    words: "history file histfile path commands where zsh bash fish",
+                    body: self.history_file_block(window, cx).into_any_element(),
+                }],
+                cx,
             ),
         ]
         .into_iter()
@@ -227,8 +232,8 @@ impl SettingsView {
             Item::Heading("History on disk"),
             self.row(
                 "Keep each pane\u{2019}s history on disk",
-                "The last 5,000 lines of a pane (with their colours) are saved while it is quiet and when the session server ends, in a folder only you can read, and shown in the pane that takes its place after a restart. What a program printed is in it as it was: turn this off to keep nothing, and what was kept is deleted",
-                "scrollback history save disk persist restore restart crash lines private",
+                "Restores each pane\u{2019}s last 5,000 lines after a restart; off deletes them",
+                "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                 kept,
             ),
         ])

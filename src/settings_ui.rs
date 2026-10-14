@@ -171,19 +171,31 @@ pub enum Page {
 }
 
 impl Page {
+    /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
     const ALL: [Page; 11] = [
         Page::Appearance,
-        Page::Terminal,
-        Page::Projects,
+        Page::Notifications,
         Page::Shortcuts,
         Page::Dictation,
-        Page::Notifications,
+        Page::Projects,
+        Page::Terminal,
         Page::Agents,
+        Page::Library,
         Page::Tools,
         Page::Computers,
-        Page::Library,
         Page::Schedules,
     ];
+
+    /// The word the list puts over the page, and the pages next to it that share it.
+    fn group(self) -> &'static str {
+        match self {
+            Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
+            Page::Projects | Page::Terminal => "Workspace",
+            Page::Agents | Page::Library => "Agents",
+            Page::Tools | Page::Computers => "Integrations",
+            Page::Schedules => "Automation",
+        }
+    }
 
     fn title(self) -> &'static str {
         match self {
@@ -240,6 +252,10 @@ enum Item {
     Block { label: &'static str, words: &'static str, body: AnyElement },
     /// A line about what is wrong.
     Trouble(SharedString),
+    /// What the heading before it is about, in a quiet line under the heading. (Not looked through by a search.)
+    About(&'static str),
+    /// Settings that are seldom wanted, behind a line of their own that opens them.
+    Advanced(Advanced),
 }
 
 struct Row {
@@ -248,6 +264,80 @@ struct Row {
     /// More words that find it, which it does not say (a row that declares none is found by its label and what it says).
     words: &'static str,
     control: AnyElement,
+}
+
+/// Settings that are seldom wanted: they sit behind one line of their own so that the page stays short, and the line opens
+/// them. A search looks through them as if nothing were hidden, and going to one of what it found opens the group it is in.
+struct Advanced {
+    /// What the group is known by to the scripts (`settings-advanced-{id}`) and in `SettingsView::expanded_advanced`.
+    id: &'static str,
+    /// Whether the group is open now, which the line says with its chevron.
+    open: bool,
+    /// The line that opens and closes it.
+    header: AnyElement,
+    /// What is in it: rows and blocks.
+    items: Vec<Item>,
+}
+
+/// What the search is given of a page: the title, what it says, the words that find it, and the group of advanced settings it
+/// is hidden in (none for what is on the page itself). A group is looked into, so that nothing in it is missed.
+fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'static str, String, &'static str, Option<&'static str>)>) {
+    for item in items {
+        match item {
+            Item::Row(row) => {
+                into.push((row.title, row.detail.as_ref().map(|(detail, _)| detail.to_string()).unwrap_or_default(), row.words, group))
+            }
+            Item::Block { label, words, .. } => into.push((*label, String::new(), *words, group)),
+            Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
+            Item::Heading(_) | Item::Trouble(_) | Item::About(_) => {}
+        }
+    }
+}
+
+/// The names of the groups of advanced settings: the Terminal page's (where the shell keeps its history) and the Agents page's
+/// (the programs that are followed, and the ones the palette starts).
+const ADVANCED_TERMINAL: &str = "terminal";
+const ADVANCED_AGENTS: &str = "agents";
+
+/// The groups of a page that hold something that was set, as the config says it: they are open whenever the page is opened, so
+/// that what a person chose is never behind a line they have to find.
+fn advanced_set(page: Page, config: &Config) -> Vec<&'static str> {
+    match page {
+        Page::Terminal if !config.terminal.history_file.trim().is_empty() => vec![ADVANCED_TERMINAL],
+        Page::Agents if !config.agent_programs.is_empty() || !config.agents.is_empty() => vec![ADVANCED_AGENTS],
+        _ => Vec::new(),
+    }
+}
+
+/// Opens a group of advanced settings that is shut, and shuts one that is open; whether it is open now.
+fn flip_advanced(open: &mut HashSet<&'static str>, id: &'static str) -> bool {
+    if open.remove(id) {
+        false
+    } else {
+        open.insert(id);
+        true
+    }
+}
+
+/// What the last thing laid out on a page was, which says how much room the next one has over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Laid {
+    Nothing,
+    /// A word over a card: the card is close under it.
+    Heading,
+    /// A card of rows, or a block that stands as one.
+    Card,
+}
+
+/// The room over a thing on a page, from what is over it: none at the top, little under a heading, and a card's worth between
+/// one card and the next (more before a heading, which is then the start of another group).
+fn room_over(before: Laid, next: Laid) -> f32 {
+    match (before, next) {
+        (Laid::Nothing, _) => 0.0,
+        (Laid::Heading, _) => controls::SM,
+        (Laid::Card, Laid::Heading) => controls::CARD_GAP + controls::SM,
+        (Laid::Card, _) => controls::CARD_GAP,
+    }
 }
 
 /// The programs that the agents that can be run over ACP are run by.
@@ -334,6 +424,8 @@ struct Found {
     title: &'static str,
     detail: SharedString,
     marks: Vec<std::ops::Range<usize>>,
+    /// The group of advanced settings it is in, which is opened when it is gone to.
+    group: Option<&'static str>,
 }
 
 /// The row that a search took the person to, lit for a moment so that it is seen among the others.
@@ -444,7 +536,7 @@ pub struct SettingsView {
     acp_asked: bool,
     _acp_look: Option<Task<()>>,
     /// The rows that the search showed in the last frame, in the order they were shown, and the one the keyboard is on.
-    results_shown: Vec<(Page, &'static str)>,
+    results_shown: Vec<(Page, &'static str, Option<&'static str>)>,
     cursor: usize,
     /// How many rows each page has of what is searched for, as the list of pages tells it.
     counts: [usize; Page::ALL.len()],
@@ -452,6 +544,9 @@ pub struct SettingsView {
     flash: Option<Flash>,
     flash_at: std::cell::Cell<Option<usize>>,
     _flash_task: Option<Task<()>>,
+    /// The groups of advanced settings that are open, by their ids: the line of each opens and closes it, a page that holds
+    /// something that was set opens its group, and going to what a search found in a group opens it.
+    expanded_advanced: HashSet<&'static str>,
     /// The Library page: what the library holds, its form, and the change that is being looked at.
     library: library_page::LibraryPage,
     /// The Chat agents list of the Agents page: how each agent stands, and the form of one of your own.
@@ -541,11 +636,13 @@ impl SettingsView {
             flash: None,
             flash_at: std::cell::Cell::new(None),
             _flash_task: None,
+            expanded_advanced: HashSet::new(),
             library,
             catalogue,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
+        view.open_what_is_set(view.page);
         if view.page == Page::Schedules {
             view.look_at_schedules(cx);
         }
@@ -577,6 +674,7 @@ impl SettingsView {
     pub fn show(&mut self, config: &Config, chosen: ThemeChoice, cx: &mut Context<Self>) {
         let roots_changed = self.config.project_roots != config.project_roots;
         self.config = config.clone();
+        self.open_what_is_set(self.page);
         self.catalogue_refresh();
         self.chosen = chosen;
         self.problem = None;
@@ -636,9 +734,67 @@ impl SettingsView {
         if page == Page::Library {
             self.library_open(cx);
         }
+        self.open_what_is_set(page);
         self.search.update(cx, |field, cx| field.clear(window, cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
+    }
+
+    /// What a person set is not left behind a line they have to find: the groups of advanced settings of this page that hold
+    /// something are open when the page is.
+    fn open_what_is_set(&mut self, page: Page) {
+        self.expanded_advanced.extend(advanced_set(page, &self.config));
+    }
+
+    /// The line of a group of advanced settings was clicked. What was typed in a group that is shut is not on the screen any
+    /// more, so the keyboard goes back to the window.
+    fn toggle_advanced(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if !flip_advanced(&mut self.expanded_advanced, id) {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Settings that are seldom wanted, behind a line that opens them: it says what is in the group, and has the chevron that
+    /// shows whether it is open. `id` is its name to the scripts, as `settings-advanced-{id}`.
+    fn advanced(&self, id: &'static str, about: &'static str, items: Vec<Item>, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let open = self.expanded_advanced.contains(id);
+        let header = named(
+            div()
+                .id(SharedString::from(format!("settings-advanced-{id}")))
+                .w_full()
+                .flex_none()
+                .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
+                .px(px(controls::CARD_PAD))
+                .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
+                .flex()
+                .items_center()
+                .gap(px(controls::XL))
+                .cursor_pointer()
+                .hover(|style| style.bg(controls::hover_fill(&theme)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .line_height(px(TITLE_LINE))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child("Advanced"),
+                        )
+                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about)),
+                )
+                .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim)),
+            move || format!("settings-advanced-{id}"),
+        );
+        Item::Advanced(Advanced { id, open, header: header.into_any_element(), items })
     }
 
     /// Types into the search, as an input method would.
@@ -688,12 +844,17 @@ impl SettingsView {
 
     /// Types into the field of the programs, as an input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // A field is typed in where it is seen: its group is open.
+        self.expanded_advanced.insert(ADVANCED_AGENTS);
+        cx.notify();
         self.program.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     /// Types into the fields of the palette's programs: the name, or what
     /// starts it.
     pub fn type_agent(&mut self, command: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.expanded_advanced.insert(ADVANCED_AGENTS);
+        cx.notify();
         let field = if command { &self.agent_command } else { &self.agent_name };
         field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
@@ -706,6 +867,8 @@ impl SettingsView {
 
     /// Types into the field of the history file.
     pub fn type_history(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.expanded_advanced.insert(ADVANCED_TERMINAL);
+        cx.notify();
         self.history_file.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
@@ -828,9 +991,15 @@ impl SettingsView {
         }
         out.push_str(&format!("  scrollback: {}\n", self.config.terminal.scrollback));
         out.push_str(&format!("  interface: {}%, {}\n", self.config.ui_scale.0, self.config.density.word()));
+        out.push_str(&format!("  tabs layout: {:?}\n", self.config.tabs));
+        if !self.expanded_advanced.is_empty() {
+            let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
+            open.sort_unstable();
+            out.push_str(&format!("  advanced open: {}\n", open.join(", ")));
+        }
         if !self.results_shown.is_empty() {
             let shown: Vec<String> =
-                self.results_shown.iter().map(|(page, title)| format!("{}/{title}", page.name())).collect();
+                self.results_shown.iter().map(|(page, title, _)| format!("{}/{title}", page.name())).collect();
             out.push_str(&format!("  results: {} (the keyboard is on {})\n", shown.join("; "), self.cursor));
             let counts: Vec<String> = Page::ALL
                 .iter()
@@ -1664,122 +1833,187 @@ impl SettingsView {
         Item::Row(Row { title, detail, words, control: control.into_any_element() })
     }
 
-    fn rule(&self) -> Div {
-        div().flex_none().h(px(1.0)).bg(self.theme.card_border)
+    /// The wash that says which row a search went to: it fades where motion is wanted, and stays while the row is lit where it
+    /// is not. `bleed` is how far it goes beyond what it is behind, and `radius` how round its corners are.
+    fn wash(&self, bleed: f32, radius: f32) -> AnyElement {
+        let wash = div()
+            .absolute()
+            .top(px(-bleed))
+            .bottom(px(-bleed))
+            .left(px(-bleed))
+            .right(px(-bleed))
+            .rounded(px(radius))
+            .bg(self.theme.accent.opacity(0.16));
+        widgets::eased(widgets::moves(), wash, "settings-flash", FLASH, |wash: Div, done| {
+            wash.opacity(widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW))
+        })
+        .into_any_element()
     }
 
-    /// What is on a page, as it is laid out: a line between rows, and a word
-    /// over each group.
+    /// Whether the search went to this row or block a moment ago, so that it is lit (and the page is scrolled to what holds it,
+    /// once: `at` is where that is laid out).
+    fn lit_at(&self, title: &'static str, at: usize) -> bool {
+        let Some(flash) = self.flash.as_ref().filter(|flash| flash.page == self.page && flash.title == title) else { return false };
+        if !flash.scrolled.get() {
+            self.flash_at.set(Some(at));
+        }
+        true
+    }
+
+    /// One setting, laid out as a row of a card: its name and what it does at the left, its control at the right.
+    fn row_line(&self, row: Row, lit: bool) -> Div {
+        let theme = self.theme;
+        // With words under the title the control stands on the title's line, whatever the words come to;
+        // with none it is the middle of the row.
+        let told = row.detail.is_some();
+        div()
+            .w_full()
+            .flex_none()
+            .relative()
+            .when(lit, |line| line.child(self.wash(0.0, 0.0)))
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
+            .px(px(controls::CARD_PAD))
+            .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
+            .flex()
+            .when(told, |line| line.items_start())
+            .when(!told, |line| line.items_center())
+            .gap(px(controls::XL))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .line_height(px(TITLE_LINE))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(row.title),
+                    )
+                    .when_some(row.detail, |column, (detail, color)| {
+                        column.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(detail))
+                    }),
+            )
+            .child(div().flex_none().flex().items_center().when(told, |control| control.h(px(TITLE_LINE))).child(row.control))
+    }
+
+    /// The rows of a card, in the order they are said, a line between one and the next. `lit_in` is where the page is to be
+    /// scrolled to if the search went to one of them.
+    fn fill_card(&self, card: Div, items: Vec<Item>, lit_in: usize) -> Div {
+        let theme = self.theme;
+        let mut card = card;
+        let mut first = true;
+        for item in items {
+            let piece = match item {
+                Item::Row(row) => {
+                    let lit = self.lit_at(row.title, lit_in);
+                    self.row_line(row, lit).into_any_element()
+                }
+                // A form or a list inside a card has the room of a row round it.
+                Item::Block { label, body, .. } => {
+                    let lit = self.lit_at(label, lit_in);
+                    div()
+                        .w_full()
+                        .flex_none()
+                        .relative()
+                        .px(px(controls::CARD_PAD))
+                        .py(px(controls::MD))
+                        .when(lit, |block| block.child(self.wash(0.0, 0.0)))
+                        .child(body)
+                        .into_any_element()
+                }
+                _ => continue,
+            };
+            if !std::mem::replace(&mut first, false) {
+                card = card.child(controls::settings_divider(&theme));
+            }
+            card = card.child(piece);
+        }
+        card
+    }
+
+    /// What is on a page, as it is laid out: the rows that follow one another are one card with a line between them, a
+    /// heading is a word over the card that follows it, and a block or a group of advanced settings stands as a card of its
+    /// own. Between one thing and the next there is the room `room_over` gives.
     fn lay_out(&self, items: Vec<Item>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let mut laid = Vec::new();
-        let mut after_row = false;
-        let mut after_heading = false;
-        for (ix, item) in items.into_iter().enumerate() {
-            let under_heading = std::mem::replace(&mut after_heading, false);
+        let mut laid: Vec<AnyElement> = Vec::new();
+        let mut last = Laid::Nothing;
+        // The rows of the card that is being filled.
+        let mut rows: Vec<Item> = Vec::new();
+        let mut items = items.into_iter().peekable();
+        loop {
+            let next = items.next();
+            // A card is closed by whatever is not a row: it is laid out when it is known to be whole.
+            if !matches!(next, Some(Item::Row(_))) && !rows.is_empty() {
+                let at = laid.len();
+                let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card)));
+                laid.push(self.fill_card(card, std::mem::take(&mut rows), at).into_any_element());
+                last = Laid::Card;
+            }
+            let Some(item) = next else { break };
             match item {
-                Item::Heading(text) => {
-                    after_row = false;
-                    after_heading = true;
+                Item::Row(_) => rows.push(item),
+                Item::Heading(title) => {
+                    let about = match items.peek() {
+                        Some(Item::About(about)) => {
+                            let about = *about;
+                            items.next();
+                            about
+                        }
+                        _ => "",
+                    };
                     laid.push(
-                        self.caption(text)
-                            .pt(px(if ix == 0 { 0.0 } else { SECTION_GAP }))
-                            .pb(px(4.0))
-                            .into_any_element(),
+                        controls::settings_section_header(title, about, &theme).mt(px(room_over(last, Laid::Heading))).into_any_element(),
                     );
+                    last = Laid::Heading;
                 }
-                Item::Row(row) => {
-                    if after_row {
-                        laid.push(self.rule().into_any_element());
-                    }
-                    after_row = true;
-                    // With words under the title the control stands on the title's line, whatever the words come to;
-                    // with none it is the middle of the row.
-                    let told = row.detail.is_some();
-                    let lit = self.flash.as_ref().is_some_and(|flash| flash.page == self.page && flash.title == row.title);
-                    if lit && self.flash.as_ref().is_some_and(|flash| !flash.scrolled.get()) {
-                        self.flash_at.set(Some(laid.len()));
-                    }
+                // A line about a heading that there is none before: it is read as a block of words.
+                Item::About(about) => {
+                    laid.push(self.lead(about).mt(px(room_over(last, Laid::Card))).into_any_element());
+                    last = Laid::Card;
+                }
+                Item::Block { label, body, .. } => {
+                    // A block has a word over it of its own, so it is a section: the room of a heading, unless a heading is
+                    // what it follows.
+                    let lit = self.lit_at(label, laid.len());
                     laid.push(
                         div()
+                            .w_full()
                             .flex_none()
                             .relative()
-                            .when(lit, |line| {
-                                // A wash that fades where motion is wanted, and stays while the row is lit where it is not.
-                                let wash = div()
-                                    .absolute()
-                                    .top_0()
-                                    .bottom_0()
-                                    .left(px(-controls::SM))
-                                    .right(px(-controls::SM))
-                                    .rounded(px(controls::RADIUS_CARD))
-                                    .bg(theme.accent.opacity(0.16));
-                                line.child(widgets::eased(widgets::moves(), wash, "settings-flash", FLASH, |wash: Div, done| {
-                                    wash.opacity(widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW))
-                                }))
-                            })
-                            .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
-                            .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
-                            .flex()
-                            .when(told, |line| line.items_start())
-                            .when(!told, |line| line.items_center())
-                            .gap(px(controls::XL))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.5))
-                                            .line_height(px(TITLE_LINE))
-                                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child(row.title),
-                                    )
-                                    .when_some(row.detail, |column, (detail, color)| {
-                                        column.child(
-                                            div()
-                                                .text_size(px(12.0))
-                                                .line_height(px(17.0))
-                                                .text_color(color)
-                                                .child(detail),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .when(told, |control| control.h(px(TITLE_LINE)))
-                                    .child(row.control),
-                            )
+                            .mt(px(room_over(last, if last == Laid::Card { Laid::Heading } else { Laid::Card })))
+                            .when(lit, |block| block.child(self.wash(controls::SM, controls::RADIUS_CARD)))
+                            .child(body)
                             .into_any_element(),
                     );
-                }
-                Item::Block { body, .. } => {
-                    after_row = false;
-                    // A block has a word over it of its own, so it is a section: the room a
-                    // heading has, unless a heading is what it follows.
-                    if ix > 0 && !under_heading {
-                        laid.push(div().flex_none().h(px(SECTION_GAP)).into_any_element());
-                    }
-                    laid.push(body);
+                    last = Laid::Card;
                 }
                 Item::Trouble(line) => {
-                    after_row = false;
                     laid.push(
                         div()
                             .flex_none()
-                            .pt(px(8.0))
+                            .mt(px(controls::SM))
                             .text_size(px(12.0))
                             .text_color(theme.danger)
                             .child(line)
                             .into_any_element(),
                     );
+                    last = Laid::Card;
+                }
+                Item::Advanced(group) => {
+                    let at = laid.len();
+                    let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card))).child(group.header);
+                    let card = if group.open {
+                        card.child(controls::settings_divider(&theme)).child(self.fill_card(div().w_full().flex().flex_col(), group.items, at))
+                    } else {
+                        card
+                    };
+                    laid.push(card.into_any_element());
+                    last = Laid::Card;
                 }
             }
         }
@@ -1839,14 +2073,16 @@ impl SettingsView {
             .when_some(note, |row, note| row.child(note))
     }
 
-    /// A word in capitals over a section of a page: the same over a group of rows and over a form.
+    /// A word over a section of a page: the same over a group of rows and over a form.
     fn caption(&self, title: impl AsRef<str>) -> Div {
         div()
             .flex_none()
-            .text_size(px(11.5))
+            .px(px(controls::XS))
+            .text_size(px(13.0))
+            .line_height(px(18.0))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(self.theme.text_dim)
-            .child(title.as_ref().to_uppercase())
+            .text_color(self.theme.text)
+            .child(SharedString::from(title.as_ref().to_string()))
     }
 
     /// What a section is for, in words that are read once.
@@ -1856,30 +2092,16 @@ impl SettingsView {
 
     /// What a block says of itself, over its form: the word over it, and what it is for.
     fn block_title(&self, title: &'static str, about: &'static str) -> Div {
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(self.caption(title))
-            .when(!about.is_empty(), |column| column.child(self.lead(about)))
+        controls::settings_section_header(title, about, &self.theme)
     }
 
     /// What was added, as a list: one card, a line between one and the next. The lists of
     /// computers, of folders, of programs and of agents are all this.
     fn list_card(&self, rows: Vec<Div>) -> Div {
         let theme = self.theme;
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded(px(controls::RADIUS_CARD))
-            .border_1()
-            .border_color(theme.card_border)
-            .children(
-                rows.into_iter().enumerate().map(|(ix, row)| row.when(ix > 0, |row| row.border_t_1().border_color(theme.card_border))),
-            )
+        controls::settings_card(&theme).children(
+            rows.into_iter().enumerate().map(|(ix, row)| row.when(ix > 0, |row| row.border_t_1().border_color(theme.card_border))),
+        )
     }
 
     /// One line of such a list: room to read it, and what can be done with it at the right.
@@ -1887,7 +2109,7 @@ impl SettingsView {
         div()
             .flex_none()
             .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
-            .px(px(14.0))
+            .px(px(controls::CARD_PAD))
             .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
             .flex().items_center().gap(px(12.0))
     }
@@ -2910,7 +3132,9 @@ impl SettingsView {
         ];
         // The agents that can be chatted with, one by one, go with how the ones above start.
         items.extend(self.catalogue_items(window, cx));
-        items.extend([
+        items.extend(self.checkpoint_items(cx));
+        // What few people need, at the end: which programs are followed, and which the palette starts.
+        let lists = vec![
             Item::Block {
                 label: "Programs to follow",
                 words: "programs agents follow track names custom",
@@ -2921,8 +3145,8 @@ impl SettingsView {
                 words: "palette command start launch agents custom",
                 body: self.palette_agents(window, cx).into_any_element(),
             },
-        ]);
-        items.extend(self.checkpoint_items(cx));
+        ];
+        items.push(self.advanced(ADVANCED_AGENTS, "Programs to follow, and the ones the palette starts", lists, cx));
         items
     }
 
@@ -2934,19 +3158,16 @@ impl SettingsView {
             title: &'static str,
             detail: String,
             words: &'static str,
+            group: Option<&'static str>,
         }
         let mut known: Vec<Known> = Vec::new();
         for page in Page::ALL {
-            for item in self.items(page, window, cx) {
-                let (title, detail, words) = match &item {
-                    Item::Row(row) => {
-                        (row.title, row.detail.as_ref().map(|(detail, _)| detail.to_string()).unwrap_or_default(), row.words)
-                    }
-                    Item::Block { label, words, .. } => (*label, String::new(), *words),
-                    Item::Heading(_) | Item::Trouble(_) => continue,
-                };
+            let items = self.items(page, window, cx);
+            let mut seen = Vec::new();
+            searchable(&items, None, &mut seen);
+            for (title, detail, words, group) in seen {
                 if !known.iter().any(|other| other.title == title) {
-                    known.push(Known { page, title, detail, words });
+                    known.push(Known { page, title, detail, words, group });
                 }
             }
         }
@@ -2958,7 +3179,13 @@ impl SettingsView {
             .into_iter()
             .map(|hit| {
                 let one = &known[hit.index];
-                Found { page: one.page, title: one.title, detail: SharedString::from(one.detail.clone()), marks: hit.marks }
+                Found {
+                    page: one.page,
+                    title: one.title,
+                    detail: SharedString::from(one.detail.clone()),
+                    marks: hit.marks,
+                    group: one.group,
+                }
             })
             .collect();
         // Under the names of the pages, in their order; a stable sort keeps the best first within each.
@@ -3040,8 +3267,10 @@ impl SettingsView {
     /// Goes to the row that was picked in the list of what was found: its page opens, the search is put away, and the row is
     /// lit for a moment where it is.
     fn open_result(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(&(page, title)) = self.results_shown.get(at) else { return };
+        let Some(&(page, title, group)) = self.results_shown.get(at) else { return };
         self.go(page, window, cx);
+        // What was found in a group of advanced settings is shown there, so the group is open.
+        self.expanded_advanced.extend(group);
         window.focus(&self.focus, cx);
         self.flash = Some(Flash { page, title, scrolled: std::cell::Cell::new(false) });
         self._flash_task = Some(cx.spawn(async move |this, cx| {
@@ -3161,10 +3390,24 @@ impl SettingsView {
             .child(search)
             .child(div().h(px(8.0)).flex_none())
             // The pages are the library's menu items: it draws the one that is open and the one that is pointed at,
-            // and says which is which to what reads the screen aloud.
-            .children(Page::ALL.into_iter().enumerate().map(|(ix, page)| {
+            // and says which is which to what reads the screen aloud. They scroll when the window is too low for them
+            // and the groups, so that the file below them is never pushed out.
+            .child(div().id("settings-pages").flex_1().min_h_0().flex().flex_col().gap(px(2.0)).overflow_y_scroll().children(Page::ALL.into_iter().enumerate().flat_map(|(ix, page)| {
                 let active = page == self.page && !searching;
                 let count = self.counts[ix];
+                // The pages of a group are listed under a quiet word of its own, the first of them after some room.
+                let eyebrow = (ix == 0 || Page::ALL[ix - 1].group() != page.group()).then(|| {
+                    named(
+                        div()
+                            .w_full()
+                            .flex_none()
+                            .pt(px(if ix == 0 { 0.0 } else { controls::MD }))
+                            .pb(px(controls::XS))
+                            .child(controls::eyebrow(page.group(), &theme)),
+                        move || format!("settings-group-{}", page.group().to_lowercase()),
+                    )
+                    .into_any_element()
+                });
                 let item = SidebarMenuItem::new(page.title())
                     .active(active)
                     .text_size(px(13.0))
@@ -3173,7 +3416,7 @@ impl SettingsView {
                         window.focus(&this.focus, cx);
                     }))
                     .render(SharedString::from(format!("page-item-{}", page.name())), window, cx);
-                named(
+                let line = named(
                     div()
                         .relative()
                         .w_full()
@@ -3196,8 +3439,9 @@ impl SettingsView {
                         }),
                     move || format!("page-{}", page.name()),
                 )
-            }))
-            .child(div().flex_1())
+                .into_any_element();
+                eyebrow.into_iter().chain(std::iter::once(line))
+            })))
             .child(open_config)
             .child(
                 div()
@@ -3261,7 +3505,7 @@ impl Render for SettingsView {
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
         let found = if searching { self.found_rows(&query, window, cx) } else { Vec::new() };
-        self.results_shown = found.iter().map(|hit| (hit.page, hit.title)).collect();
+        self.results_shown = found.iter().map(|hit| (hit.page, hit.title, hit.group)).collect();
         self.cursor = self.cursor.min(found.len().saturating_sub(1));
         self.counts = Page::ALL.map(|page| found.iter().filter(|hit| hit.page == page).count());
         let items = if searching { Vec::new() } else { self.items(self.page, window, cx) };
@@ -3502,4 +3746,30 @@ mod tests {
         assert!(fonts_to_choose("", &[]).is_empty());
     }
 
+    #[test]
+    fn the_pages_are_listed_in_groups_that_stay_together_and_each_page_is_in_the_list_once() {
+        let mut titles: Vec<&str> = Page::ALL.iter().map(|page| page.title()).collect();
+        titles.sort_unstable();
+        titles.dedup();
+        assert_eq!(titles.len(), Page::ALL.len());
+        // Each group is one run of the list, and they come in the order of a person's day: theirs, the work's, the agents'.
+        let mut groups: Vec<&str> = Vec::new();
+        for page in Page::ALL {
+            if groups.last() != Some(&page.group()) {
+                assert!(!groups.contains(&page.group()), "{} comes back after another group", page.group());
+                groups.push(page.group());
+            }
+        }
+        assert_eq!(groups, ["Personal", "Workspace", "Agents", "Integrations", "Automation"]);
+        // The settings open on Appearance, and a search lists the pages in this order.
+        assert_eq!(Page::ALL[0], Page::Appearance);
+        // The arrows walk the list as it is shown, and come round again at its ends.
+        let mut walked = Page::ALL[0];
+        for next in Page::ALL.iter().skip(1) {
+            walked = walked.next(true);
+            assert_eq!(walked, *next);
+        }
+        assert_eq!(walked.next(true), Page::ALL[0]);
+        assert_eq!(Page::ALL[0].next(false), Page::ALL[Page::ALL.len() - 1]);
+    }
 }
