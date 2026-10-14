@@ -363,6 +363,8 @@ pub enum Event {
     Checkpoint { turn: u32, scope: String, root: String, files: usize },
     /// Roll the conversation transcript back so only the first `keep` items remain (`Revert to here`).
     Truncated { keep: usize },
+    /// Swap two queued messages (`from` and `to` among the waiting messages).
+    QueueMoved { from: usize, to: usize },
 }
 
 /// What a session cost so far, as the agent says.
@@ -503,6 +505,8 @@ pub enum Input {
     Note { text: String },
     /// Roll the conversation transcript back so only the first `keep` items remain (`Revert to here`).
     Truncate { keep: usize },
+    /// Move a queued message from queue index `from` to `to`.
+    QueueMove { from: usize, to: usize },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -940,6 +944,20 @@ impl ChatLog {
             Event::Truncated { keep } => {
                 self.items.truncate(keep.min(self.items.len()));
             }
+            Event::QueueMoved { from, to } => {
+                let queued_rows: Vec<usize> = self
+                    .items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| matches!(item, Item::User { queued: true, .. }))
+                    .map(|(row, _)| row)
+                    .collect();
+                if let (Some(&r1), Some(&r2)) = (queued_rows.get(from), queued_rows.get(to))
+                    && r1 != r2
+                {
+                    self.items.swap(r1, r2);
+                }
+            }
         }
     }
 
@@ -998,12 +1016,28 @@ impl ChatLog {
 
     /// The way back that the row at `at` of what an undo did had is gone: it was taken.
     /// When `at` encodes a rollback (`at >= Self::TRUNCATE_TAG`), truncates `self.items` to `at - Self::TRUNCATE_TAG`.
+    /// When `at` encodes a queue swap (`Self::QUEUE_SWAP_TAG..Self::TRUNCATE_TAG`), swaps queued items `(from, to)`.
+    /// When `at` encodes a local unqueue (`Self::UNQUEUE_TAG..Self::QUEUE_SWAP_TAG`), removes queued item `at - Self::UNQUEUE_TAG`.
+    pub const UNQUEUE_TAG: usize = 1 << 28;
+    pub const QUEUE_SWAP_TAG: usize = 1 << 29;
     pub const TRUNCATE_TAG: usize = 1 << 30;
 
     pub fn spent(&mut self, at: usize) {
         if at >= Self::TRUNCATE_TAG {
             self.truncate_to(at - Self::TRUNCATE_TAG);
             self.told += 1;
+            return;
+        }
+        if at >= Self::QUEUE_SWAP_TAG {
+            let packed = at - Self::QUEUE_SWAP_TAG;
+            let from = packed >> 12;
+            let to = packed & 0xfff;
+            self.apply(Event::QueueMoved { from, to });
+            return;
+        }
+        if at >= Self::UNQUEUE_TAG {
+            let place = at - Self::UNQUEUE_TAG;
+            self.apply(Event::Unqueued { at: place });
             return;
         }
         if let Some(Item::Undone { around, .. }) = self.items.get_mut(at) {

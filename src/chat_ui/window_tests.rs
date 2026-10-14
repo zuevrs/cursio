@@ -568,4 +568,61 @@ fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[gpui_kit::test]
+fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::Hello { who: "Claude Code".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-queue".into()) },
+        Event::User { text: "Running turn".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Working { doing: Some("Inspecting".into()), secs: 3 },
+        Event::User { text: "First queued follow-up".into(), queued: true, files: Vec::new() },
+        Event::User { text: "Second queued follow-up".into(), queued: true, files: Vec::new() },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-env-pill:"), "missing chat-env-pill in:\n{all}");
+        for i in [0, 1] {
+            assert!(all.contains(&format!("queue-up-{i}:")), "missing queue-up-{i} in:\n{all}");
+            assert!(all.contains(&format!("queue-down-{i}:")), "missing queue-down-{i} in:\n{all}");
+            assert!(all.contains(&format!("queue-edit-{i}:")), "missing queue-edit-{i} in:\n{all}");
+            assert!(all.contains(&format!("queue-send-now-{i}:")), "missing queue-send-now-{i} in:\n{all}");
+            assert!(all.contains(&format!("queue-remove-{i}:")), "missing queue-remove-{i} in:\n{all}");
+        }
+
+        // Reordering: move item 1 up to 0.
+        view.update(cx, |view, cx| {
+            view.queue_move(1, 0, cx);
+        });
+        {
+            let log = terminal.read(cx).chat().unwrap();
+            assert_eq!(log.items[1], Item::User { text: "Second queued follow-up".into(), queued: true, files: Vec::new() });
+            assert_eq!(log.items[2], Item::User { text: "First queued follow-up".into(), queued: true, files: Vec::new() });
+        }
+
+        // Editing item 0 pulls it out of the queue and into the composer.
+        view.update(cx, |view, cx| {
+            view.queue_edit(0, "Second queued follow-up".into(), Vec::new(), window, cx);
+            assert_eq!(view.composer.read(cx).value().as_ref(), "Second queued follow-up");
+        });
+        {
+            let log = terminal.read(cx).chat().unwrap();
+            assert_eq!(log.items.len(), 2);
+            assert_eq!(log.items[1], Item::User { text: "First queued follow-up".into(), queued: true, files: Vec::new() });
+        }
+
+        // Removing the remaining queued item clears the queue.
+        view.update(cx, |view, cx| {
+            view.unqueue(0, "First queued follow-up".into(), cx);
+        });
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 1);
+    })
+    .unwrap();
+}
+
+
 

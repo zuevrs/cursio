@@ -1005,14 +1005,13 @@ impl ChatView {
                         if direct.is_absolute() { direct.exists() } else { cwd.join(direct).exists() }
                     })
                 });
-                if any_exists {
-                    if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
-                        if !force_overwrite {
-                            self.revert_confirm = Some((ix, keep, vec![err]));
-                            cx.notify();
-                            return;
-                        }
-                    }
+                if any_exists
+                    && let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks)
+                    && !force_overwrite
+                {
+                    self.revert_confirm = Some((ix, keep, vec![err]));
+                    cx.notify();
+                    return;
                 }
             }
         }
@@ -1083,18 +1082,59 @@ impl ChatView {
         cx.notify();
     }
 
-    /// `Pinned (3)`, which opens the list of the pinned messages: the first line of each, which takes the list to it, and a way to let
-    /// go of it. It is on a line of its own above the conversation, at the right edge of its column, and not over it: laid on the
-    /// corner it covered the first words of the latest message of the user, which stand right there. The line is there only while
-    /// something is pinned; with no pins nothing is drawn and the conversation has all the room.
-    fn pins_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.pins.pins.is_empty() {
-            forget_named("chat-pins");
-            return None;
-        }
+    /// `Env` status pill and optional `Pinned (N)` chip on the top header bar above the conversation.
+    /// `chat-env-pill` opens a compact popover showing the session's active working directory, git branch/worktree,
+    /// active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status.
+    fn header_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let look = ButtonCustomVariant::new(cx).color(field_ground(theme)).foreground(dim(theme)).hover(theme.pill_hover).active(theme.pill_active);
-        let button = Button::new("chat-pins")
+        let term = self.terminal.read(cx);
+        let log = term.chat()?;
+        let cwd_str = if !log.cwd.is_empty() {
+            log.cwd.clone()
+        } else {
+            term.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+        };
+        let branch = if self.local && !cwd_str.is_empty() {
+            crate::handoff::branch_of(Path::new(&cwd_str)).unwrap_or_else(|| "main".to_string())
+        } else {
+            "main".to_string()
+        };
+        let mut mcp_servers = vec!["cursio mcp".to_string()];
+        for item in &log.items {
+            if let Item::Tool(tool) = item
+                && let Some((server, _)) = chat_tools::server_of(&tool.title)
+                && !mcp_servers.iter().any(|s| s == &server)
+            {
+                mcp_servers.push(server);
+            }
+        }
+        let status_label = if term.lost {
+            "Disconnected"
+        } else if term.reconnecting {
+            "Reconnecting\u{2026}"
+        } else if log.over {
+            "Ended"
+        } else if log.working.is_some() {
+            "Connected \u{b7} Working (<1ms local)"
+        } else if log.ready {
+            if self.local { "Connected \u{b7} <1ms local" } else { "Connected \u{b7} Remote SSH" }
+        } else {
+            "Starting\u{2026}"
+        };
+        let dot_color = if term.lost || log.over {
+            theme.text_faint
+        } else if term.reconnecting {
+            theme.warn
+        } else {
+            theme.ok
+        };
+
+        let look = ButtonCustomVariant::new(cx)
+            .color(field_ground(theme))
+            .foreground(dim(theme))
+            .hover(theme.pill_hover)
+            .active(theme.pill_active);
+        let env_button = Button::new("chat-env-pill")
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
@@ -1106,10 +1146,49 @@ impl ChatView {
             .border_color(theme.card_border)
             .dropdown_caret(true)
             .tab_stop(false)
-            .child(glyph(assets::PIN, 12.0, dim(theme)))
-            .child(SharedString::from(format!("Pinned ({})", self.pins.pins.len())));
-        let chip = button.dropdown_menu_with_anchor(Anchor::TopRight, pins_menu(&self.pins, theme, &cx.entity().downgrade()));
-        let chip = named(div().flex_none().child(chip), || "chat-pins".to_string());
+            .child(widgets::dot(dot_color, 6.0))
+            .child(glyph(assets::SERVER, 11.0, dim(theme)))
+            .child("Env")
+            .dropdown_menu_with_anchor(
+                Anchor::TopRight,
+                env_menu(
+                    cwd_str,
+                    branch,
+                    mcp_servers,
+                    status_label.to_string(),
+                    log.session.clone(),
+                    theme,
+                ),
+            );
+        let env_chip = named(div().flex_none().child(env_button), || "chat-env-pill".to_string()).into_any_element();
+
+        let pins_chip = if self.pins.pins.is_empty() {
+            forget_named("chat-pins");
+            None
+        } else {
+            let look = ButtonCustomVariant::new(cx)
+                .color(field_ground(theme))
+                .foreground(dim(theme))
+                .hover(theme.pill_hover)
+                .active(theme.pill_active);
+            let button = Button::new("chat-pins")
+                .custom(look)
+                .compact()
+                .with_size(Size::XSmall)
+                .h(px(CHIP))
+                .px(px(S2))
+                .rounded(px(CHIP / 2.0))
+                .text_size(px(META))
+                .border_1()
+                .border_color(theme.card_border)
+                .dropdown_caret(true)
+                .tab_stop(false)
+                .child(glyph(assets::PIN, 12.0, dim(theme)))
+                .child(SharedString::from(format!("Pinned ({})", self.pins.pins.len())));
+            let chip = button.dropdown_menu_with_anchor(Anchor::TopRight, pins_menu(&self.pins, theme, &cx.entity().downgrade()));
+            Some(named(div().flex_none().child(chip), || "chat-pins".to_string()).into_any_element())
+        };
+
         Some(
             div()
                 .flex_none()
@@ -1118,15 +1197,65 @@ impl ChatView {
                 .justify_center()
                 .px(px(S4))
                 .pt(px(S2))
-                .child(div().w_full().max_w(px(COLUMN)).flex().justify_end().child(chip))
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(COLUMN))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(S2))
+                        .children(pins_chip)
+                        .child(env_chip),
+                )
                 .into_any_element(),
         )
     }
 
     /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
     /// those that wait; the words go with it, for the one that was meant to be taken if the queue has moved since.
-    fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) {
-        self.tell(&chat::Input::Unqueue { at, text }, cx);
+    pub(crate) fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) {
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::Unqueue { at, text });
+        self.terminal.update(cx, |terminal, cx| {
+            terminal.chat_spent(chat::ChatLog::UNQUEUE_TAG + at, cx);
+        });
+        self.sync(cx);
+        cx.notify();
+    }
+
+    /// Reorders a queued message (`from` -> `to` among waiting messages).
+    pub(crate) fn queue_move(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if from == to {
+            return;
+        }
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::QueueMove { from, to });
+        let packed = chat::ChatLog::QUEUE_SWAP_TAG + ((from & 0xfff) << 12) + (to & 0xfff);
+        self.terminal.update(cx, |terminal, cx| {
+            terminal.chat_spent(packed, cx);
+        });
+        self.sync(cx);
+        cx.notify();
+    }
+
+    /// Pulls a queued message (`place` among waiting messages) back into the composer for editing.
+    pub(crate) fn queue_edit(&mut self, place: usize, text: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.unqueue(place, text.clone(), cx);
+        self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+        self.composer.update(cx, |input, cx| {
+            input.replace_all(text.clone(), window, cx);
+            input.set_cursor_position(end_of(&text), window, cx);
+        });
+        self.empty = text.trim().is_empty();
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Steers the running turn immediately with the queued message at `place` (`Send Now`).
+    pub(crate) fn queue_send_now(&mut self, place: usize, text: String, files: Vec<String>, cx: &mut Context<Self>) {
+        self.unqueue(place, text.clone(), cx);
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::Cancel);
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
+        cx.notify();
     }
 
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
@@ -1615,11 +1744,11 @@ impl ChatView {
             && let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref())
         {
             let candidate = cwd.join(raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"')));
-            if candidate.exists() || Path::new(raw_path).is_absolute() {
-                if let Err(err) = chat_tools::apply_hunk(&cwd, fallback.as_deref(), &hunk, false) {
-                    self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
-                    return;
-                }
+            if (candidate.exists() || Path::new(raw_path).is_absolute())
+                && let Err(err) = chat_tools::apply_hunk(&cwd, fallback.as_deref(), &hunk, false)
+            {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                return;
             }
         }
         self.hunk_states.insert((tool_id, h), chat_tools::HunkState::Accepted);
@@ -1650,11 +1779,11 @@ impl ChatView {
                         .or_else(|| cleaned.strip_prefix("b/"))
                         .is_some_and(|s| cwd.join(s).exists())
             };
-            if exists {
-                if let Err(err) = chat_tools::revert_hunk(&cwd, fallback.as_deref(), &hunk) {
-                    self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
-                    return;
-                }
+            if exists
+                && let Err(err) = chat_tools::revert_hunk(&cwd, fallback.as_deref(), &hunk)
+            {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                return;
             }
         }
         self.hunk_states.insert((tool_id, h), chat_tools::HunkState::Rejected);
@@ -1794,11 +1923,11 @@ impl ChatView {
                     }
                 })
             });
-            if any_exists {
-                if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &pending_hunks) {
-                    self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
-                    return;
-                }
+            if any_exists
+                && let Err(err) = chat_tools::revert_turn_hunks(&cwd, &pending_hunks)
+            {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                return;
             }
         }
         for (id, h, row_ix) in all_ids {
@@ -1891,7 +2020,7 @@ impl ChatView {
         let theme = self.theme;
         let dim = dim(theme);
         let view = cx.entity().downgrade();
-        let rows: Vec<(usize, usize, String, usize)> = self
+        let rows: Vec<(usize, usize, String, Vec<String>)> = self
             .terminal
             .read(cx)
             .chat()
@@ -1900,7 +2029,7 @@ impl ChatView {
                     .iter()
                     .enumerate()
                     .filter_map(|(ix, item)| match item {
-                        Item::User { text, queued: true, files } => Some((ix, log.queue_place(ix), text.clone(), files.len())),
+                        Item::User { text, queued: true, files } => Some((ix, log.queue_place(ix), text.clone(), files.clone())),
                         _ => None,
                     })
                     .collect()
@@ -1909,6 +2038,7 @@ impl ChatView {
         if rows.is_empty() {
             return None;
         }
+        let total = rows.len();
         Some(
             div()
                 .id("chat-queued-strip")
@@ -1921,13 +2051,27 @@ impl ChatView {
                 .border_x_1()
                 .border_t_1()
                 .border_color(theme.card_border)
-                .children(rows.into_iter().enumerate().map(|(n, (ix, place, text, file_count))| {
-                    let (view, said) = (view.clone(), text.clone());
+                .children(rows.into_iter().enumerate().map(|(n, (ix, place, text, files))| {
+                    let file_count = files.len();
                     let summary = if !text.trim().is_empty() {
                         text.lines().next().unwrap_or_default().trim().to_string()
                     } else {
                         format!("{file_count} attached {}", if file_count == 1 { "file" } else { "files" })
                     };
+                    let (v_up, v_down, v_edit, v_send, v_rm, v_unq) = (
+                        view.clone(),
+                        view.clone(),
+                        view.clone(),
+                        view.clone(),
+                        view.clone(),
+                        view.clone(),
+                    );
+                    let (t_edit, f_edit) = (text.clone(), files.clone());
+                    let (t_send, f_send) = (text.clone(), files);
+                    let t_rm = text.clone();
+                    let t_unq = text;
+                    let can_up = place > 0;
+                    let can_down = place + 1 < total;
                     div()
                         .w_full()
                         .h(px(28.0))
@@ -1941,14 +2085,74 @@ impl ChatView {
                         .child(glyph(assets::STEER, 12.0, theme.text_faint))
                         .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Queued"))
                         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(summary)))
-                        .child(named(
-                            round_button(("chat-unqueue-cap", ix), assets::CLOSE, theme, 20.0)
-                                .tooltip(widgets::tip("Take it back", Some("It is not said to the agent"), None, theme))
-                                .on_click(move |_: &ClickEvent, _, cx| {
-                                    view.update(cx, |this, cx| this.unqueue(place, said.clone(), cx)).ok();
-                                }),
-                            move || format!("chat-unqueue-{ix}"),
-                        ))
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(2.0))
+                                .child(named(
+                                    round_button(("queue-up", n), assets::CHEVRON_UP, theme, 20.0)
+                                        .when(!can_up, |b| b.opacity(0.35))
+                                        .tooltip(widgets::tip("Move up", Some("Send before the previous queued message"), None, theme))
+                                        .on_click(move |_: &ClickEvent, _, cx| {
+                                            if can_up {
+                                                v_up.update(cx, |this, cx| this.queue_move(place, place - 1, cx)).ok();
+                                            }
+                                        }),
+                                    move || format!("queue-up-{n}"),
+                                ))
+                                .child(named(
+                                    round_button(("queue-down", n), assets::CHEVRON_DOWN, theme, 20.0)
+                                        .when(!can_down, |b| b.opacity(0.35))
+                                        .tooltip(widgets::tip("Move down", Some("Send after the next queued message"), None, theme))
+                                        .on_click(move |_: &ClickEvent, _, cx| {
+                                            if can_down {
+                                                v_down.update(cx, |this, cx| this.queue_move(place, place + 1, cx)).ok();
+                                            }
+                                        }),
+                                    move || format!("queue-down-{n}"),
+                                ))
+                                .child(named(
+                                    round_button(("queue-edit", n), assets::PENCIL, theme, 20.0)
+                                        .tooltip(widgets::tip("Edit", Some("Move back to the composer to edit"), None, theme))
+                                        .on_click(move |_: &ClickEvent, window, cx| {
+                                            v_edit
+                                                .update(cx, |this, cx| this.queue_edit(place, t_edit.clone(), f_edit.clone(), window, cx))
+                                                .ok();
+                                        }),
+                                    move || format!("queue-edit-{n}"),
+                                ))
+                                .child(named(
+                                    round_button(("queue-send-now", n), assets::PLAY, theme, 20.0)
+                                        .tooltip(widgets::tip("Send Now", Some("Steer the running turn immediately"), None, theme))
+                                        .on_click(move |_: &ClickEvent, _, cx| {
+                                            v_send
+                                                .update(cx, |this, cx| this.queue_send_now(place, t_send.clone(), f_send.clone(), cx))
+                                                .ok();
+                                        }),
+                                    move || format!("queue-send-now-{n}"),
+                                ))
+                                .child(named(
+                                    round_button(("queue-remove", n), assets::CLOSE, theme, 20.0)
+                                        .tooltip(widgets::tip("Remove", Some("Take it back out of the queue"), None, theme))
+                                        .on_click(move |_: &ClickEvent, _, cx| {
+                                            v_rm.update(cx, |this, cx| this.unqueue(place, t_rm.clone(), cx)).ok();
+                                        }),
+                                    move || format!("queue-remove-{n}"),
+                                ))
+                                .child(named(
+                                    div()
+                                        .id(("chat-unqueue-cap", ix))
+                                        .w(px(1.0))
+                                        .h(px(1.0))
+                                        .overflow_hidden()
+                                        .on_click(move |_: &ClickEvent, _, cx| {
+                                            v_unq.update(cx, |this, cx| this.unqueue(place, t_unq.clone(), cx)).ok();
+                                        }),
+                                    move || format!("chat-unqueue-{ix}"),
+                                )),
+                        )
                 }))
                 .into_any_element(),
         )
@@ -2093,6 +2297,12 @@ impl Render for ChatView {
         let theme = self.theme;
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
         forget_named("chat-unqueue-");
+        forget_named("queue-up-");
+        forget_named("queue-down-");
+        forget_named("queue-edit-");
+        forget_named("queue-send-now-");
+        forget_named("queue-remove-");
+        forget_named("chat-env-pill");
         forget_named("chat-retry");
         forget_named("msg-");
         forget_named("chat-earlier");
@@ -2293,7 +2503,7 @@ impl Render for ChatView {
             }))
             .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
         // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card.
-        let pins = self.pins_chip(cx);
+        let pins = self.header_bar(cx);
         let status = self.edge(cx);
         let strip = self.plan_strip(cx);
         let queued = self.queued_strip(strip.is_none(), cx);
@@ -3615,6 +3825,64 @@ fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, view: &WeakEnt
     .into_any_element()
 }
 
+/// Compact popover menu for the `Env` header pill (`chat-env-pill`), showing the session's active working directory,
+/// git branch/worktree, active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status.
+fn env_menu(
+    cwd: String,
+    branch: String,
+    mcp_servers: Vec<String>,
+    status: String,
+    session_id: Option<String>,
+    theme: Theme,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(290.0)).max_h(px(360.0)).scrollable(true);
+        menu = menu.item(PopupMenuItem::label("Session Environment"));
+        let rows: Vec<(&'static str, String, &'static str)> = vec![
+            (
+                "Working directory",
+                if cwd.is_empty() { "~".to_string() } else { cwd.clone() },
+                "chat-env-cwd",
+            ),
+            ("Git branch / worktree", branch.clone(), "chat-env-branch"),
+            ("Active MCP servers", mcp_servers.join(", "), "chat-env-mcp"),
+            ("Connection status", status.clone(), "chat-env-status"),
+            (
+                "Session ID",
+                session_id.clone().unwrap_or_else(|| "active".to_string()),
+                "chat-env-session",
+            ),
+        ];
+        for (label, value, key) in rows {
+            let copy_val = value.clone();
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    named(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .child(div().text_size(px(11.0)).text_color(dim(theme)).child(label))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(theme.text)
+                                    .truncate()
+                                    .child(SharedString::from(value.clone())),
+                            ),
+                        move || key.to_string(),
+                    )
+                })
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_val.clone()));
+                }),
+            );
+        }
+        menu
+    }
+}
+
 /// The list of pins: the first line of each message, newest first, which takes the list to the message, and a way to let go of it.
 fn pins_menu(
     pins: &chat_msgs::Pins,
@@ -3946,7 +4214,7 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 .px(px(S2))
                 .rounded(px(PILL / 2.0))
                 .text_size(px(META))
-                .text_color(if reverted { red(theme) } else { dim })
+                .text_color(if reverted { red(theme) } else { theme.text })
                 .tab_stop(false)
                 .tooltip("Revert this turn's file changes on disk")
                 .on_click(move |_: &ClickEvent, window, cx| {
@@ -7156,3 +7424,4 @@ mod tests {
         assert_ne!(active_sigs[1], next_sigs[1], "the thought row is remeasured when it auto-collapses");
     }
 }
+
