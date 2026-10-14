@@ -246,7 +246,7 @@ fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
     use std::io::Write as _;
     use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-    let folder = std::fs::metadata(dir)?;
+    let folder = std::fs::symlink_metadata(dir)?;
     // SAFETY: geteuid takes nothing and cannot fail.
     if !folder.is_dir() || folder.uid() != unsafe { libc::geteuid() } || folder.mode() & 0o077 != 0 {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the folder for pasted pictures is not the user's alone"));
@@ -254,10 +254,11 @@ fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
     let mut hasher = DefaultHasher::new();
     picture.bytes.hash(&mut hasher);
     let path = dir.join(format!("pasted-{:012x}.{}", hasher.finish() & 0xffff_ffff_ffff, picture.extension));
-    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() == picture.bytes.len() as u64) {
+    if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() == picture.bytes.len() as u64) {
         return Ok(path);
     }
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?.write_all(&picture.bytes)?;
+    let _ = std::fs::remove_file(&path);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(&picture.bytes)?;
     Ok(path)
 }
 
@@ -5180,7 +5181,16 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing was written there");
         // The same folder, shut to others, is a place for it.
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(keep_picture(&picture, &dir).is_ok());
+        let written = keep_picture(&picture, &dir).unwrap();
+        // A symlink in place of the picture is removed and replaced with a real file rather than followed.
+        let target = std::env::temp_dir().join(format!("cursio-pasted-target-{}", std::process::id()));
+        std::fs::write(&target, b"do not clobber").unwrap();
+        std::fs::remove_file(&written).unwrap();
+        std::os::unix::fs::symlink(&target, &written).unwrap();
+        assert_eq!(keep_picture(&picture, &dir).unwrap(), written);
+        assert_eq!(std::fs::read(&target).unwrap(), b"do not clobber");
+        assert!(std::fs::symlink_metadata(&written).unwrap().is_file());
+        std::fs::remove_file(&target).ok();
         std::fs::remove_dir_all(&dir).ok();
     }
 
