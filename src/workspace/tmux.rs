@@ -326,7 +326,7 @@ impl Workspace {
         self.tmux.asked = 0;
         self.tmux.listing = false;
         self.tmux.sent = None;
-        self.tmux.confirm = None;
+        self.tmux.confirm.forget();
         cx.notify();
     }
 
