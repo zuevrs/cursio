@@ -1,10 +1,16 @@
-//! Box-drawing and block characters, drawn as shapes.
+//! Box-drawing and block characters, drawn as shapes, plus re-exports of command-block
+//! smart output lenses and error packaging (`cmdblocks`).
 //!
 //! Fonts draw these glyphs as tall as the font, not as tall as the cell, so
 //! with any extra line spacing the lines of a frame come apart between rows
 //! (lazygit, htop and every TUI border show it). Painting them as
 //! rectangles that fill the cell exactly makes them join up.
 
+pub use crate::cmdblocks::{OutputLens, apply_lens};
+#[cfg(test)]
+pub use crate::cmdblocks::{
+    ERROR_TAIL_LINES, detect_lens, fold_stacktrace_frames, format_json_lens, package_error_for_agent, tail_lines,
+};
 use gpui_kit::{Bounds, Hsla, PathBuilder, Pixels, Window, fill, point, px, size};
 
 #[allow(unused_imports)]
@@ -148,8 +154,6 @@ fn paint_lines(window: &mut Window, cell: Bounds<Pixels>, arms: [u8; 4], color: 
     let (cx, cy) = (x0 + w / 2.0, y0 + h / 2.0);
     let [up, right, down, left] = arms;
 
-    // How far an arm reaches past the centre, so that arms of different
-    // weights meet without a notch: half the thickest line crossing it.
     let reach = |a: u8, b: u8| -> f32 {
         [a, b]
             .into_iter()
@@ -160,13 +164,9 @@ fn paint_lines(window: &mut Window, cell: Bounds<Pixels>, arms: [u8; 4], color: 
             })
             .fold(0.0, f32::max)
     };
-    // The up and down arms run past the centre by this much, to cover the
-    // lines that cross them, and the left and right arms by the other.
     let vertical_reach = reach(left, right);
     let horizontal_reach = reach(up, down);
 
-    // Offsets of the individual strokes of an arm: one centred, or two for a
-    // double line.
     let strokes = |weight: u8| -> Vec<(f32, f32)> {
         match weight {
             3 => vec![(-1.0, 1.0), (1.0, 1.0)],
@@ -198,12 +198,11 @@ fn paint_rounded(window: &mut Window, cell: Bounds<Pixels>, code: u32, color: Hs
     let (cx, cy) = (x0 + w / 2.0, y0 + h / 2.0);
     let r = w.min(h) / 2.0;
 
-    // Where the vertical arm starts, which way the horizontal one goes.
     let (vertical_edge, vertical_end, curve_end, horizontal_edge) = match code {
-        0x256d => (y0 + h, cy + r, cx + r, x0 + w), // down and right
-        0x256e => (y0 + h, cy + r, cx - r, x0),     // down and left
-        0x256f => (y0, cy - r, cx - r, x0),         // up and left
-        _ => (y0, cy - r, cx + r, x0 + w),          // up and right
+        0x256d => (y0 + h, cy + r, cx + r, x0 + w),
+        0x256e => (y0 + h, cy + r, cx - r, x0),
+        0x256f => (y0, cy - r, cx - r, x0),
+        _ => (y0, cy - r, cx + r, x0 + w),
     };
 
     let mut path = PathBuilder::stroke(px(1.0));
@@ -213,5 +212,88 @@ fn paint_rounded(window: &mut Window, cell: Bounds<Pixels>, code: u32, color: Hs
     path.line_to(point(px(horizontal_edge), px(cy)));
     if let Ok(path) = path.build() {
         window.paint_path(path, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_block_packaging_includes_command_exit_code_cwd_and_last_fifty_lines() {
+        let mut lines = Vec::new();
+        for i in 1..=70 {
+            lines.push(format!("output line {i}"));
+        }
+        let full_output = lines.join("\n");
+        let packaged = package_error_for_agent(
+            "cargo test --workspace",
+            101,
+            Some("/Users/dev/project"),
+            Some(&full_output),
+        );
+
+        assert!(packaged.contains("`cargo test --workspace`"));
+        assert!(packaged.contains("Exit code: 101"));
+        assert!(packaged.contains("`/Users/dev/project`"));
+        assert!(!packaged.contains("output line 20\n"));
+        assert!(packaged.contains("output line 21\n"));
+        assert!(packaged.contains("output line 70"));
+    }
+
+    #[test]
+    fn detects_and_formats_structured_json_lens() {
+        let compact = r#"{"status":"error","code":500,"details":{"retry":true,"items":[1,2,3]}}"#;
+        assert_eq!(detect_lens(compact), Some(OutputLens::Json));
+        let formatted = apply_lens(compact, OutputLens::Json);
+        assert!(formatted.contains("  \"status\": \"error\""));
+        assert!(formatted.contains("    \"retry\": true"));
+        assert_eq!(detect_lens("hello world\nfinished in 0.2s"), None);
+    }
+
+    #[test]
+    fn detects_and_folds_rust_python_and_js_stacktraces() {
+        let rust_bt = "\
+thread 'main' panicked at src/main.rs:14:5:
+index out of bounds: the len is 2 but the index is 5
+stack backtrace:
+   0: rust_begin_unwind
+             at /rustc/12345/library/std/src/panicking.rs:652:5
+   1: core::panicking::panic_fmt
+             at /rustc/12345/library/core/src/panicking.rs:72:14
+   2: my_app::process_items
+             at ./src/main.rs:14:5
+   3: std::rt::lang_start::{{closure}}
+             at /rustc/12345/library/std/src/rt.rs:171:18";
+        assert_eq!(detect_lens(rust_bt), Some(OutputLens::Stacktrace));
+        let folded_rust = apply_lens(rust_bt, OutputLens::Stacktrace);
+        assert!(folded_rust.contains("my_app::process_items"));
+        assert!(folded_rust.contains("./src/main.rs:14:5"));
+        assert!(folded_rust.contains("runtime/library frames folded"));
+        assert!(!folded_rust.contains("rust_begin_unwind"));
+
+        let js_bt = "\
+TypeError: Cannot read properties of undefined (reading 'id')
+    at renderUser (/app/src/user.js:42:13)
+    at processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at Layer.handle (/app/node_modules/express/lib/router/layer.js:95:5)";
+        assert_eq!(detect_lens(js_bt), Some(OutputLens::Stacktrace));
+        let folded_js = apply_lens(js_bt, OutputLens::Stacktrace);
+        assert!(folded_js.contains("renderUser (/app/src/user.js:42:13)"));
+        assert!(folded_js.contains("runtime/library frames folded"));
+        assert!(!folded_js.contains("node:internal/process/task_queues"));
+
+        let py_bt = "\
+Traceback (most recent call last):
+  File \"/app/.venv/lib/python3.12/site-packages/flask/app.py\", line 1473, in wsgi_app
+    response = self.full_dispatch_request()
+  File \"/app/main.py\", line 19, in index
+    return 1 / 0
+ZeroDivisionError: division by zero";
+        assert_eq!(detect_lens(py_bt), Some(OutputLens::Stacktrace));
+        let folded_py = apply_lens(py_bt, OutputLens::Stacktrace);
+        assert!(folded_py.contains("File \"/app/main.py\", line 19, in index"));
+        assert!(folded_py.contains("ZeroDivisionError: division by zero"));
+        assert!(folded_py.contains("runtime/library frames folded"));
     }
 }

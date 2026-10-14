@@ -154,6 +154,23 @@ impl Block {
         selection.update(Point::new(self.command_end, last), Side::Right);
         selection
     }
+
+    /// Smart output lens detected on this block's output (`OutputLens::Json` or `OutputLens::Stacktrace`).
+    #[cfg(test)]
+    pub fn lens<T: EventListener>(&self, term: &Term<T>) -> Option<OutputLens> {
+        let out = self.output_text(term)?;
+        detect_lens(&out)
+    }
+
+    /// Packages a failed block (`exit != Some(0)`) with its command, exit code, working directory,
+    /// and last 50 lines of output for sending to a Chat pane.
+    pub fn package_error<T: EventListener>(&self, term: &Term<T>, fallback_cwd: Option<&str>) -> Option<String> {
+        let exit = self.exit.filter(|&code| code != 0)?;
+        let cmd = self.command_text(term);
+        let out = self.output_text(term);
+        let cwd = self.cwd.as_deref().or(fallback_cwd);
+        Some(package_error_for_agent(&cmd, exit, cwd, out.as_deref()))
+    }
 }
 
 /// The blocks of a terminal, oldest first, and the places a prompt began, which are more of them: a prompt answered
@@ -271,6 +288,10 @@ pub struct Tick {
     /// When it began, which a running block's age is taken from.
     pub started: Option<u64>,
     pub duration: Option<Duration>,
+    /// Output row range `(first, last)` when the command printed output.
+    pub output_range: Option<(Line, Line)>,
+    /// Smart output lens detected on the block's output (`Json` or `Stacktrace`).
+    pub lens: Option<OutputLens>,
 }
 
 /// How long a command ran, in the words of a chip: tenths of a second up to ten, then whole seconds, then minutes.
@@ -317,9 +338,295 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
             Status::Done
         };
         let duration = mark.ended.zip(mark.started).and_then(|(ended, started)| ended.checked_sub(started)).map(Duration::from_millis);
-        ticks.push(Tick { line: start, status, exit: mark.exit, started: mark.started, duration });
+        let limit = match starts.get(at + 1).copied() {
+            Some(next) => Line(next.0 - 1),
+            None => grid.bottommost_line(),
+        };
+        let mut command_end = mark.line;
+        while command_end < limit && grid.wraps(command_end) {
+            command_end = Line(command_end.0 + 1);
+        }
+        let first = Line(command_end.0 + 1);
+        let mut last = limit;
+        while last >= first && grid.blank(last) {
+            last = Line(last.0 - 1);
+        }
+        let output_range = (first <= last).then_some((first, last));
+        let lens = if status != Status::Running {
+            output_range.and_then(|(first_out, last_out)| {
+                let sample_end = Line(last_out.0.min(first_out.0 + 200));
+                let text = term.bounds_to_string(Point::new(first_out, Column(0)), Point::new(sample_end, term.last_column()));
+                detect_lens(&text)
+            })
+        } else {
+            None
+        };
+        ticks.push(Tick { line: start, status, exit: mark.exit, started: mark.started, duration, output_range, lens });
     }
     ticks
+}
+
+/// Maximum number of trailing output lines included when packaging a failed command block for an agent.
+pub const ERROR_TAIL_LINES: usize = 50;
+
+/// Smart output lens detected for a command block's output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputLens {
+    /// Structured JSON object, array, or newline-delimited JSON objects.
+    Json,
+    /// Rust, Python, or JavaScript/TypeScript stacktrace with foldable runtime/library frames.
+    Stacktrace,
+}
+
+impl OutputLens {
+    pub fn label(self, active: bool) -> &'static str {
+        match (self, active) {
+            (OutputLens::Json, false) => "Format JSON",
+            (OutputLens::Json, true) => "Raw JSON",
+            (OutputLens::Stacktrace, false) => "Fold Frames",
+            (OutputLens::Stacktrace, true) => "Unfold Frames",
+        }
+    }
+
+    pub fn probe_prefix(self) -> &'static str {
+        match self {
+            OutputLens::Json => "block-lens-json-",
+            OutputLens::Stacktrace => "block-lens-fold-",
+        }
+    }
+}
+
+/// Returns the last `max_lines` lines of `output` (preserving line order).
+pub fn tail_lines(output: &str, max_lines: usize) -> String {
+    if max_lines == 0 {
+        return String::new();
+    }
+    let lines: Vec<&str> = output.lines().collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].join("\n")
+}
+
+/// Packages a failed command block's command, exit code, working directory, and last 50 lines of output
+/// into a prompt ready to send to a Chat pane or coding agent.
+pub fn package_error_for_agent(
+    command: &str,
+    exit_code: i32,
+    cwd: Option<&str>,
+    output: Option<&str>,
+) -> String {
+    let cmd = command.trim();
+    let mut out = String::new();
+    out.push_str("Fix this failed terminal command:\n");
+    out.push_str(&format!("- Command: `{}`\n", if cmd.is_empty() { "(unknown)" } else { cmd }));
+    out.push_str(&format!("- Exit code: {exit_code}\n"));
+    if let Some(dir) = cwd.map(str::trim).filter(|d| !d.is_empty()) {
+        out.push_str(&format!("- Working directory: `{dir}`\n"));
+    }
+    if let Some(raw) = output {
+        let tail = tail_lines(raw.trim_end(), ERROR_TAIL_LINES);
+        if !tail.trim().is_empty() {
+            out.push_str("\nOutput (last 50 lines):\n```\n");
+            out.push_str(&tail);
+            out.push_str("\n```");
+        }
+    }
+    out
+}
+
+/// Inspects a command block's output text and returns the applicable smart lens, if any.
+pub fn detect_lens(output: &str) -> Option<OutputLens> {
+    let trimmed = output.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if is_structured_json(trimmed) {
+        return Some(OutputLens::Json);
+    }
+    if is_stacktrace(trimmed) {
+        return Some(OutputLens::Stacktrace);
+    }
+    None
+}
+
+/// Applies `lens` to `output`, returning either pretty-printed JSON or a stacktrace with folded library frames.
+pub fn apply_lens(output: &str, lens: OutputLens) -> String {
+    match lens {
+        OutputLens::Json => format_json_lens(output).unwrap_or_else(|| output.trim().to_string()),
+        OutputLens::Stacktrace => fold_stacktrace_frames(output),
+    }
+}
+
+fn is_structured_json(trimmed: &str) -> bool {
+    if ((trimmed.starts_with('{') && trimmed.ends_with('}'))
+        || (trimmed.starts_with('[') && trimmed.ends_with(']')))
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed)
+    {
+        return val.is_object() || val.is_array();
+    }
+    let non_empty: Vec<&str> = trimmed.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if non_empty.len() >= 2
+        && non_empty.iter().all(|line| {
+            ((line.starts_with('{') && line.ends_with('}')) || (line.starts_with('[') && line.ends_with(']')))
+                && serde_json::from_str::<serde_json::Value>(line).is_ok()
+        })
+    {
+        return true;
+    }
+    false
+}
+
+/// Formats structured JSON (either a single JSON document or newline-delimited JSON objects) with indentation.
+pub fn format_json_lens(output: &str) -> Option<String> {
+    let trimmed = output.trim();
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed)
+        && (val.is_object() || val.is_array())
+    {
+        return serde_json::to_string_pretty(&val).ok();
+    }
+    let non_empty: Vec<&str> = trimmed.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if non_empty.is_empty() {
+        return None;
+    }
+    let mut formatted = Vec::with_capacity(non_empty.len());
+    for line in non_empty {
+        let val: serde_json::Value = serde_json::from_str(line).ok()?;
+        if !val.is_object() && !val.is_array() {
+            return None;
+        }
+        formatted.push(serde_json::to_string_pretty(&val).ok()?);
+    }
+    Some(formatted.join("\n"))
+}
+
+fn is_stacktrace(text: &str) -> bool {
+    if text.contains("Traceback (most recent call last):") {
+        return true;
+    }
+    if (text.contains("thread '") && text.contains("' panicked at")) || text.contains("stack backtrace:") {
+        return true;
+    }
+
+    let mut rust_frames = 0usize;
+    let mut js_frames = 0usize;
+    let mut py_frames = 0usize;
+
+    for line in text.lines() {
+        let t = line.trim_start();
+        if is_js_frame_line(t) {
+            js_frames += 1;
+        } else if is_python_frame_line(t) {
+            py_frames += 1;
+        } else if is_rust_frame_line(t) {
+            rust_frames += 1;
+        }
+    }
+
+    rust_frames >= 2 || js_frames >= 2 || py_frames >= 2
+}
+
+fn is_js_frame_line(trimmed: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix("at ") else {
+        return false;
+    };
+    has_line_col_suffix(rest.trim_end_matches(')'))
+}
+
+fn is_python_frame_line(trimmed: &str) -> bool {
+    trimmed.starts_with("File \"") && trimmed.contains("\", line ")
+}
+
+fn is_rust_frame_line(trimmed: &str) -> bool {
+    if let Some(rest) = trimmed.strip_prefix("at ") {
+        return rest.contains(".rs:") && rest.chars().last().is_some_and(|c| c.is_ascii_digit());
+    }
+    let digits = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
+    digits > 0 && trimmed[digits..].starts_with(": ")
+}
+
+fn has_line_col_suffix(s: &str) -> bool {
+    let mut parts = s.rsplitn(3, ':');
+    let Some(col) = parts.next() else { return false };
+    let Some(line) = parts.next() else { return false };
+    let Some(path) = parts.next() else { return false };
+    !path.is_empty()
+        && !col.is_empty()
+        && col.bytes().all(|b| b.is_ascii_digit())
+        && !line.is_empty()
+        && line.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_internal_or_library_frame(line: &str) -> bool {
+    let t = line.trim();
+    if t.contains("std::panicking::")
+        || t.contains("core::panicking::")
+        || t.contains("std::sys::backtrace::")
+        || t.contains("std::rt::lang_start")
+        || t.contains("rust_begin_unwind")
+        || t.contains("__rust_end_short_backtrace")
+        || t.contains("__rust_try")
+        || t.contains("/rustc/")
+        || t.contains(".cargo/registry/")
+        || t.contains("tokio::runtime::")
+    {
+        return true;
+    }
+    if is_js_frame_line(t)
+        && (t.contains("node:internal/")
+            || t.contains("(internal/")
+            || t.contains("node_modules/"))
+    {
+        return true;
+    }
+    if is_python_frame_line(t)
+        && (t.contains("site-packages/")
+            || t.contains("/lib/python")
+            || t.contains("<frozen importlib"))
+    {
+        return true;
+    }
+    false
+}
+
+/// Folds consecutive runtime, standard-library, and third-party dependency frames in a Rust, Python,
+/// or JavaScript stacktrace while preserving user frames and error messages.
+pub fn fold_stacktrace_frames(output: &str) -> String {
+    let lines: Vec<&str> = output.lines().collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut folded_count = 0usize;
+    let mut skip_followup_location = false;
+
+    let flush_folded = |out: &mut Vec<String>, count: &mut usize| {
+        if *count > 0 {
+            out.push(format!("    ... ({} runtime/library frames folded)", *count));
+            *count = 0;
+        }
+    };
+
+    for &line in &lines {
+        let trimmed = line.trim();
+        if skip_followup_location {
+            skip_followup_location = false;
+            if (trimmed.starts_with("at ") && (trimmed.contains("/rustc/") || trimmed.contains(".cargo/registry/")))
+                || (!trimmed.starts_with("File \"")
+                    && !trimmed.starts_with("at ")
+                    && line.starts_with("    ")
+                    && !is_rust_frame_line(trimmed))
+            {
+                continue;
+            }
+        }
+        if is_internal_or_library_frame(line) {
+            folded_count += 1;
+            if is_rust_frame_line(trimmed) || is_python_frame_line(trimmed) {
+                skip_followup_location = true;
+            }
+            continue;
+        }
+        flush_folded(&mut out, &mut folded_count);
+        out.push(line.to_string());
+    }
+    flush_folded(&mut out, &mut folded_count);
+    out.join("\n")
 }
 
 #[cfg(test)]
@@ -894,5 +1201,44 @@ mod tests {
         shell.run("echo", "x\r\n", 0, 5, 6);
         shell.prompt("");
         assert!(ticks(&shell.term, Line(0), Line(29)).iter().all(|tick| tick.status != Status::Running));
+    }
+
+    #[test]
+    fn failed_block_packages_last_fifty_lines_and_ticks_detect_json_and_stacktrace_lenses() {
+        let mut shell = Shell::new(80, 120, 200);
+        shell.feed("\x1b]7;file://localhost/Users/dev/app\x07");
+        let mut out = String::new();
+        for i in 1..=60 {
+            out.push_str(&format!("err line {i}\r\n"));
+        }
+        shell.run("cargo build", &out, 101, 10, 20);
+        shell.run("curl -s api", "{\"ok\":true,\"items\":[1,2]}\r\n", 0, 30, 40);
+        shell.run(
+            "RUST_BACKTRACE=1 ./app",
+            "thread 'main' panicked at src/main.rs:9:5:\r\nboom\r\nstack backtrace:\r\n   0: rust_begin_unwind\r\n   1: app::main\r\n",
+            101,
+            50,
+            60,
+        );
+        shell.prompt("");
+
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 3);
+        let packaged = blocks.list[0].package_error(&shell.term, None).unwrap();
+        assert!(packaged.contains("`cargo build`"));
+        assert!(packaged.contains("Exit code: 101"));
+        assert!(packaged.contains("`/Users/dev/app`"));
+        assert!(!packaged.contains("err line 10\n"));
+        assert!(packaged.contains("err line 11\n"));
+        assert!(packaged.contains("err line 60"));
+
+        assert_eq!(blocks.list[1].lens(&shell.term), Some(OutputLens::Json));
+        assert_eq!(blocks.list[2].lens(&shell.term), Some(OutputLens::Stacktrace));
+
+        let found = ticks(&shell.term, Line(-200), Line(119));
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[0].status, Status::Failed);
+        assert_eq!(found[1].lens, Some(OutputLens::Json));
+        assert_eq!(found[2].lens, Some(OutputLens::Stacktrace));
     }
 }
