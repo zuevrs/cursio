@@ -416,8 +416,11 @@ impl Workspace {
     pub(super) fn files_again(&mut self, cx: &mut Context<Self>) {
         if self.machine.is_some() && self.files.finding.is_none() {
             self.files.following = None;
+            self.files.card.ship.failed_at = None;
+            self.files.card.ship.stale = true;
             self.read_far(cx);
-            self.ask_changes(cx);
+            self.ask_changes_now(cx);
+            self.card_follow(cx);
             cx.notify();
         }
     }
@@ -427,6 +430,9 @@ impl Workspace {
         self.machine.is_some()
             && (self.files.finding.is_some()
                 || self.files.reading_far.is_some()
+                || self.files.changing.is_some()
+                || self.files.card.ship.reading.is_some()
+                || self.files.card.ship.work.is_some()
                 || self.files.tree.as_ref().is_some_and(|tree| tree.is_waiting()))
     }
 
@@ -616,6 +622,9 @@ impl Workspace {
             self.files.changes_at = None;
             self.files.changed_only = false;
             self.ask_changes(cx);
+            if self.card_shown() {
+                self.card_follow(cx);
+            }
         }
         self.read_far(cx);
         cx.notify();
