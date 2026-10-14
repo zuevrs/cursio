@@ -414,6 +414,10 @@ pub struct ChatView {
     subagents_open: bool,
     /// Subagent ids that the user explicitly cancelled from the roster bar.
     cancelled_subagents: HashSet<String>,
+    /// Cached `(cwd, branch)` for `header_bar` so rendering does not hit the filesystem on every frame.
+    cached_branch: Option<(String, Option<String>)>,
+    /// Cached `(items_len, mcp_servers)` for `header_bar` so rendering only scans new items.
+    cached_mcp_servers: (usize, Vec<String>),
     _subscriptions: Vec<Subscription>,
 }
 
@@ -545,6 +549,8 @@ impl ChatView {
             todos_open: true,
             subagents_open: true,
             cancelled_subagents: HashSet::new(),
+            cached_branch: None,
+            cached_mcp_servers: (0, Vec::new()),
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -1074,6 +1080,7 @@ impl ChatView {
         // Truncate the conversation transcript both via Input::Truncate and locally on the terminal's ChatLog so tests and live sessions update immediately.
         let _ = self.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
         self.kept_turns.retain(|&t, _| t < keep);
+        self.cached_mcp_servers = (0, Vec::new());
         self.terminal.update(cx, |terminal, cx| {
             terminal.chat_spent(chat::ChatLog::TRUNCATE_TAG + keep, cx);
         });
@@ -1132,49 +1139,70 @@ impl ChatView {
     /// `Env` status pill and optional `Pinned (N)` chip on the top header bar above the conversation.
     /// `chat-env-pill` opens a compact popover showing the session's active working directory, git branch/worktree,
     /// active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status.
-    fn header_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn header_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let term = self.terminal.read(cx);
-        let log = term.chat()?;
-        let cwd_str = if !log.cwd.is_empty() {
-            log.cwd.clone()
-        } else {
-            term.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+        let (cwd_str, items_len, status_label, dot_color, session) = {
+            let term = self.terminal.read(cx);
+            let log = term.chat()?;
+            let cwd_str = if !log.cwd.is_empty() {
+                log.cwd.clone()
+            } else {
+                term.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+            };
+            let status_label = if term.lost {
+                "Disconnected"
+            } else if term.reconnecting {
+                "Reconnecting\u{2026}"
+            } else if log.over {
+                "Ended"
+            } else if log.working.is_some() {
+                "Connected \u{b7} Working (<1ms local)"
+            } else if log.ready {
+                if self.local { "Connected \u{b7} <1ms local" } else { "Connected \u{b7} Remote SSH" }
+            } else {
+                "Starting\u{2026}"
+            };
+            let dot_color = if term.lost || log.over {
+                theme.text_faint
+            } else if term.reconnecting {
+                theme.warn
+            } else {
+                theme.ok
+            };
+            (cwd_str, log.items.len(), status_label, dot_color, log.session.clone())
         };
         let branch = if self.local && !cwd_str.is_empty() {
-            crate::handoff::branch_of(Path::new(&cwd_str)).unwrap_or_else(|| "main".to_string())
+            match &self.cached_branch {
+                Some((cached_cwd, cached)) if cached_cwd == &cwd_str => {
+                    cached.clone().unwrap_or_else(|| "main".to_string())
+                }
+                _ => {
+                    let resolved = crate::handoff::branch_of(Path::new(&cwd_str));
+                    self.cached_branch = Some((cwd_str.clone(), resolved.clone()));
+                    resolved.unwrap_or_else(|| "main".to_string())
+                }
+            }
         } else {
             "main".to_string()
         };
-        let mut mcp_servers = vec!["cursio mcp".to_string()];
-        for item in &log.items {
-            if let Item::Tool(tool) = item
-                && let Some((server, _)) = chat_tools::server_of(&tool.title)
-                && !mcp_servers.iter().any(|s| s == &server)
-            {
-                mcp_servers.push(server);
-            }
+        if self.cached_mcp_servers.1.is_empty() || items_len < self.cached_mcp_servers.0 {
+            self.cached_mcp_servers = (0, vec!["cursio mcp".to_string()]);
         }
-        let status_label = if term.lost {
-            "Disconnected"
-        } else if term.reconnecting {
-            "Reconnecting\u{2026}"
-        } else if log.over {
-            "Ended"
-        } else if log.working.is_some() {
-            "Connected \u{b7} Working (<1ms local)"
-        } else if log.ready {
-            if self.local { "Connected \u{b7} <1ms local" } else { "Connected \u{b7} Remote SSH" }
-        } else {
-            "Starting\u{2026}"
-        };
-        let dot_color = if term.lost || log.over {
-            theme.text_faint
-        } else if term.reconnecting {
-            theme.warn
-        } else {
-            theme.ok
-        };
+        if items_len > self.cached_mcp_servers.0 {
+            let scanned = self.cached_mcp_servers.0;
+            if let Some(log) = self.terminal.read(cx).chat() {
+                for item in &log.items[scanned..items_len.min(log.items.len())] {
+                    if let Item::Tool(tool) = item
+                        && let Some((server, _)) = chat_tools::server_of(&tool.title)
+                        && !self.cached_mcp_servers.1.iter().any(|s| s == &server)
+                    {
+                        self.cached_mcp_servers.1.push(server);
+                    }
+                }
+            }
+            self.cached_mcp_servers.0 = items_len;
+        }
+        let mcp_servers = self.cached_mcp_servers.1.clone();
 
         let look = ButtonCustomVariant::new(cx)
             .color(field_ground(theme))
@@ -1203,7 +1231,7 @@ impl ChatView {
                     branch,
                     mcp_servers,
                     status_label.to_string(),
-                    log.session.clone(),
+                    session,
                     theme,
                 ),
             );
