@@ -4404,10 +4404,12 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
     let toggle = view.clone();
     // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
     // its words start where the words of the answer and the face over them start.
+    // It may be narrower than its words (they are cut short with an ellipsis): a flex item is never narrower than what it holds unless it says so (`min_w_0`).
     let line = div()
         .id(("fold", ix))
         .flex()
         .items_center()
+        .min_w_0()
         .gap(px(S1))
         .px(px(S2))
         .ml(px(-S2))
@@ -4422,7 +4424,7 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
         });
-    div().w_full().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
+    div().w_full().min_w_0().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
 }
 
 /// How many lines were added and how many taken away, when what is shown of a change is all of it (a change of which
