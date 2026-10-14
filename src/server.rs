@@ -2186,7 +2186,9 @@ fn stops_on(screen: &str) -> usize {
 /// they are in (see `agents::with_no_daemon`).
 fn typed_to_start(text: String) -> String {
     if crate::agents::form_of(&text) == crate::agents::Form::Chat && !text.trim_start().starts_with("exec ") {
-        return format!("exec {text}");
+        // A command that begins with assignments (`FOO=1 cursio acp ...`) is not one that `exec` takes; `env` takes it.
+        let assigned = text.split_whitespace().next() != crate::agents::binary_of(&text);
+        return if assigned { format!("exec env {text}") } else { format!("exec {text}") };
     }
     match crate::agents::with_no_daemon(&text) {
         Some(changed)
@@ -3530,5 +3532,7 @@ sleep 6
     fn a_chat_pane_starts_with_exec_so_its_shell_does_not_outlive_cursio_acp() {
         assert_eq!(typed_to_start("'/opt/cursio' acp -- agent\r".into()), "exec '/opt/cursio' acp -- agent\r");
         assert_eq!(typed_to_start("claude\r".into()), "claude\r");
+        assert_eq!(typed_to_start("FOO=1 '/opt/cursio' acp -- agent\r".into()), "exec env FOO=1 '/opt/cursio' acp -- agent\r");
+        assert_eq!(typed_to_start("exec '/opt/cursio' acp -- agent\r".into()), "exec '/opt/cursio' acp -- agent\r");
     }
 }
