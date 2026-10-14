@@ -224,6 +224,67 @@ fn route(value: Value, waiting: &Waiting, listeners: &Listeners) {
 
 // ---- the browser ------------------------------------------------------------------------
 
+/// Writes a screenshot either to the caller's chosen `out` path or into `default_dir` after checking that `default_dir` is a
+/// directory owned by `uid` with mode `0700`. The file itself is created with `create_new` and mode `0600`.
+fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, bytes: &[u8]) -> Result<PathBuf, String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+
+    if let Some(given) = out {
+        let path = PathBuf::from(given);
+        let _ = std::fs::remove_file(&path);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        file.write_all(bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+        return Ok(path);
+    }
+
+    // Only for this user: what is on a page may be private, and `/tmp` is shared.
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(default_dir)
+        .map_err(|error| format!("{}: {error}", default_dir.display()))?;
+    let folder = std::fs::symlink_metadata(default_dir).map_err(|error| format!("{}: {error}", default_dir.display()))?;
+    if !folder.is_dir() || folder.uid() != uid || folder.mode() & 0o077 != 0 {
+        return Err(format!("{}: the folder for browser pictures is not the user's alone", default_dir.display()));
+    }
+    for attempt in 0..1000_u32 {
+        let name = if attempt == 0 {
+            format!("shot-{stamp}.png")
+        } else {
+            format!("shot-{stamp}-{attempt}.png")
+        };
+        let path = default_dir.join(name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+            Ok(mut file) => {
+                file.write_all(bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        }
+    }
+    Err(format!("{}: could not make a fresh screenshot file", default_dir.display()))
+}
+
+/// Makes a relative `-o` path absolute against `cwd` in the CLI client so the `--host` daemon writes where the caller asked, not
+/// in the daemon's own working directory.
+fn resolve_shot_out(out: Option<String>, cwd: Option<&Path>) -> Option<String> {
+    let out = out?;
+    let path = Path::new(&out);
+    if path.is_absolute() {
+        return Some(out);
+    }
+    match cwd {
+        Some(cwd) => Some(cwd.join(path).to_string_lossy().into_owned()),
+        None => Some(out),
+    }
+}
+
 /// Where a Chromium may be, in the order it is looked for.
 fn candidates() -> Vec<PathBuf> {
     let mut paths = Vec::new();
@@ -1520,21 +1581,13 @@ impl Host {
         let shot = self.cdp.call_within(Some(&session), "Page.captureScreenshot", params, Duration::from_secs(60))?;
         let data = shot.get("data").and_then(Value::as_str).ok_or("the browser sent no picture")?;
         let bytes = unbase64(data).ok_or("the picture was garbled")?;
-        let path = match out {
-            Some(path) => PathBuf::from(path),
-            None => {
-                let dir = std::env::temp_dir().join(format!("cursio-browser-{}", unsafe { libc::getuid() }));
-                std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-                // Only for this user: what is on a page may be private.
-                let _ = std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
-                let stamp = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|since| since.as_millis())
-                    .unwrap_or(0);
-                dir.join(format!("shot-{stamp}.png"))
-            }
-        };
-        std::fs::write(&path, &bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+        let uid = unsafe { libc::geteuid() };
+        let default_dir = std::env::temp_dir().join(format!("cursio-browser-{uid}"));
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_millis())
+            .unwrap_or(0);
+        let path = save_shot_to(out.as_deref(), &default_dir, uid, stamp, &bytes)?;
         Ok(format!("{} ({} KB)", path.display(), bytes.len().div_ceil(1024)))
     }
 
@@ -2041,7 +2094,10 @@ pub fn plan(args: &[String]) -> Result<Plan, String> {
             }
             "press" | "key" => Job::Run(Cmd::Press { key: need("a key")? }),
             "scroll" => Job::Run(Cmd::Scroll { to: need("up, down, top or bottom")? }),
-            "shot" | "screenshot" => Job::Run(Cmd::Shot { out, full }),
+            "shot" | "screenshot" => Job::Run(Cmd::Shot {
+                out: resolve_shot_out(out, std::env::current_dir().ok().as_deref()),
+                full,
+            }),
             "text" => Job::Run(Cmd::Text { max: max.unwrap_or(20_000) }),
             "eval" | "js" => Job::Run(Cmd::Eval { js: need("JavaScript")? }),
             "tabs" => Job::Run(Cmd::Tabs),
@@ -2632,5 +2688,47 @@ mod tests {
         let path = data_for("../../etc");
         assert!(path.ends_with("browser/______etc"), "{}", path.display());
         assert!(socket_for("a b").ends_with("browser/a_b/host.sock"));
+    }
+
+    #[test]
+    fn shot_resolves_relative_paths_against_caller_cwd_and_checks_default_folder_owner_and_mode() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        assert_eq!(
+            resolve_shot_out(Some("sub/page.png".to_string()), Some(Path::new("/work/here"))),
+            Some("/work/here/sub/page.png".to_string())
+        );
+        assert_eq!(
+            resolve_shot_out(Some("/tmp/page.png".to_string()), Some(Path::new("/work/here"))),
+            Some("/tmp/page.png".to_string())
+        );
+        let planned = plan(&words("shot -o relative-shot.png")).expect("planned");
+        let Job::Run(Cmd::Shot { out: Some(resolved), full: false }) = planned.job else { panic!("expected Cmd::Shot") };
+        assert!(Path::new(&resolved).is_absolute() && resolved.ends_with("relative-shot.png"), "{resolved}");
+
+        let root = std::env::temp_dir().join(format!("cursio-browser-shot-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("cursio-browser-u");
+        let uid = unsafe { libc::geteuid() };
+
+        // Fresh default folder is created 0700 and file is created 0600 with create_new.
+        let saved = save_shot_to(None, &dir, uid, 42, b"png-bytes").expect("saved");
+        assert_eq!(std::fs::metadata(&dir).expect("dir").mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(&saved).expect("file").mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read(&saved).expect("read"), b"png-bytes");
+
+        // A second shot in the same millisecond does not clobber the first: create_new picks the next name.
+        let second = save_shot_to(None, &dir, uid, 42, b"second-bytes").expect("second");
+        assert_ne!(saved, second);
+        assert_eq!(std::fs::read(&saved).expect("first intact"), b"png-bytes");
+
+        // Wrong owner is refused.
+        assert!(save_shot_to(None, &dir, uid.wrapping_add(1), 43, b"no").is_err());
+
+        // Wrong mode (group/other accessible) is refused.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        assert!(save_shot_to(None, &dir, uid, 44, b"no").is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
