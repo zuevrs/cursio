@@ -1596,13 +1596,16 @@ impl Palette {
         cx.notify();
     }
 
-    /// The chosen row is another one. When the rows are schemes, the window is told to wear it.
+    /// The chosen row is another one. When the rows are schemes, the window is told to wear it; when what was typed leaves no row, the
+    /// window is told to wear the scheme that was in use, so that it never wears one that nothing in the list points at.
     fn moved(&self, cx: &mut Context<Self>) {
-        if self.themes.is_none() {
+        let Some(in_use) = self.themes else {
             return;
-        }
-        if let Some(Choice::Scheme(id)) = self.rows.get(self.selected).map(|row| &row.entry.choice) {
-            cx.emit(PaletteEvent::Preview(id));
+        };
+        match self.rows.get(self.selected).map(|row| &row.entry.choice) {
+            Some(Choice::Scheme(id)) => cx.emit(PaletteEvent::Preview(id)),
+            Some(_) => {}
+            None => cx.emit(PaletteEvent::Preview(in_use)),
         }
     }
 
@@ -3640,11 +3643,25 @@ mod tests {
         let (best, next) = (&entries[hits[0].entry].choice, hits.get(1).map(|hit| &entries[hit.entry].choice));
         cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.type_text("nord", window, cx))).unwrap();
         let Choice::Scheme(best) = best else { panic!("a row of schemes") };
-        assert_eq!(heard.borrow().last(), Some(&Heard::Preview(*best)), "{:?}", heard.borrow());
+        assert_eq!(heard.borrow().last(), Some(&Heard::Preview(best)), "{:?}", heard.borrow());
         if let Some(Choice::Scheme(next)) = next {
             press(cx, handle, &palette, "down");
-            assert_eq!(heard.borrow().last(), Some(&Heard::Preview(*next)));
+            assert_eq!(heard.borrow().last(), Some(&Heard::Preview(next)));
         }
+    }
+
+    #[gpui_kit::test]
+    fn when_what_is_typed_matches_no_scheme_the_window_is_told_to_wear_the_one_that_was_in_use(cx: &mut gpui_kit::TestAppContext) {
+        let (handle, palette, heard) = themes_window(cx);
+        let ids: Vec<&'static str> = schemes::all().iter().map(|scheme| scheme.id).collect();
+        press(cx, handle, &palette, "down");
+        cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.type_text("zzzz", window, cx))).unwrap();
+        assert_eq!(heard.borrow().last(), Some(&Heard::Preview(ids[0])), "{:?}", heard.borrow());
+        // The keys have no row to move over, and say nothing more; Enter has nothing to choose.
+        let said = heard.borrow().len();
+        press(cx, handle, &palette, "down");
+        press(cx, handle, &palette, "enter");
+        assert_eq!(heard.borrow().len(), said);
     }
 
     #[gpui_kit::test]
