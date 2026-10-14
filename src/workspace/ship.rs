@@ -60,10 +60,18 @@ impl Do {
     /// begins with.
     pub(super) fn words(&self) -> Vec<String> {
         let said = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+        let opt = |all: &mut Vec<String>, flag: &str, value: &str| {
+            if value.starts_with('-') {
+                all.push(format!("{flag}={value}"));
+            } else {
+                all.push(flag.to_string());
+                all.push(value.to_string());
+            }
+        };
         let with = |words: &[&str], paths: &[String]| {
             let mut all = said(words);
             all.push("--".to_string());
-            all.extend(paths.iter().cloned());
+            all.extend(paths.iter().map(|path| crate::remote::safe_git_path(path)));
             all
         };
         match self {
@@ -80,15 +88,20 @@ impl Do {
                     Do::UnstageHunk { .. } => "unstage-hunk",
                     _ => "revert-hunk",
                 };
-                let mut all = said(&[verb, "--head"]);
-                all.push(head.clone());
+                let mut all = said(&[verb]);
+                opt(&mut all, "--head", head);
                 all.push("--".to_string());
-                all.push(path.clone());
+                all.push(crate::remote::safe_git_path(path));
                 all
             }
             Do::Commit { message, amend } => {
-                let mut all = said(&["commit", "-m"]);
-                all.push(message.clone());
+                let mut all = said(&["commit"]);
+                if message.starts_with('-') {
+                    all.push(format!("--message={message}"));
+                } else {
+                    all.push("-m".to_string());
+                    all.push(message.to_string());
+                }
                 if *amend {
                     all.push("--amend".to_string());
                 }
@@ -100,13 +113,11 @@ impl Do {
             Do::Pull => said(&["pull"]),
             Do::Pr => said(&["pr"]),
             Do::PrCreate { title, body, base, draft } => {
-                let mut all = said(&["pr", "create", "--title"]);
-                all.push(title.clone());
-                all.push("--body".to_string());
-                all.push(body.clone());
-                if let Some(base) = base {
-                    all.push("--base".to_string());
-                    all.push(base.clone());
+                let mut all = said(&["pr", "create"]);
+                opt(&mut all, "--title", title);
+                opt(&mut all, "--body", body);
+                if let Some(base) = base.as_deref().and_then(crate::remote::safe_git_branch) {
+                    opt(&mut all, "--base", base);
                 }
                 if *draft {
                     all.push("--draft".to_string());
@@ -125,7 +136,7 @@ impl Do {
                     all.push("--base".to_string());
                 }
                 all.push("--".to_string());
-                all.push(path.clone());
+                all.push(crate::remote::safe_git_path(path));
                 all
             }
         }
@@ -164,21 +175,17 @@ pub(super) fn decode(code: i32, out: &str, err: &str) -> Result<Value, gitops::E
 
 /// Runs one command of `cursio git` for the project at `root`, where it is.
 pub(super) fn ask(place: &Place, root: &Path, what: &Do) -> Result<Value, gitops::Error> {
-    let mut args = vec!["--root".to_string(), root.to_string_lossy().into_owned(), "--json".to_string()];
-    args.extend(what.words());
+    let words = what.words();
     match place {
         Place::Here => {
+            let args = crate::remote::gitops_local_args(root, &words);
             let (code, out, err) = gitops::answer(&args);
             decode(code, &out, &err)
         }
-        Place::There(machine) => {
-            let mut all = vec!["git".to_string()];
-            all.extend(args);
-            match crate::remote::exec(machine, &all, false) {
-                Ok(done) => decode(done.code, &done.stdout, &done.stderr),
-                Err(error) => Err(gitops::Error::Failed { code: None, output: error.to_string() }),
-            }
-        }
+        Place::There(machine) => match crate::remote::exec_gitops(machine, root, &words) {
+            Ok(done) => decode(done.code, &done.stdout, &done.stderr),
+            Err(error) => Err(gitops::Error::Failed { code: None, output: error.to_string() }),
+        },
     }
 }
 
@@ -1170,6 +1177,9 @@ impl Workspace {
                         ship.noted(&root, Some(note.to_string()));
                         ship.stale = true;
                     }
+                    Do::Discard(_) | Do::RevertHunk { .. } => {
+                        ship.stale = true;
+                    }
                     _ => {}
                 }
             }
@@ -1697,7 +1707,11 @@ pub(super) fn bases_of(branches: &[gitops::BranchRef], current: Option<&str>) ->
     let mut names: Vec<String> = Vec::new();
     for branch in branches.iter().filter(|branch| branch.remote) {
         let name = branch.switch_name().to_string();
-        if name != "HEAD" && Some(name.as_str()) != current && !names.contains(&name) {
+        if crate::remote::safe_git_branch(&name).is_some()
+            && name != "HEAD"
+            && Some(name.as_str()) != current
+            && !names.contains(&name)
+        {
             names.push(name);
         }
     }
@@ -2049,5 +2063,59 @@ mod tests {
         assert_eq!(old, Err(gitops::Error::Failed { code: Some(2), output: "cursio: unknown option git".into() }));
         let usage = decode(2, "{\"ok\":false,\"error\":{\"kind\":\"usage\"},\"message\":\"what is to be done?\"}", "");
         assert_eq!(usage, Err(gitops::Error::Failed { code: Some(2), output: "what is to be done?".into() }));
+    }
+
+    #[test]
+    fn remote_ship_commands_guard_leading_dashes_in_paths_hunks_diffs_messages_and_branches() {
+        assert_eq!(Do::Stage(vec!["-flag.rs".into()]).words(), ["stage", "--", "./-flag.rs"]);
+        assert_eq!(Do::Unstage(vec!["--all".into()]).words(), ["unstage", "--", "./--all"]);
+        assert_eq!(Do::Discard(vec!["-rm.rs".into()]).words(), ["discard", "--yes", "--", "./-rm.rs"]);
+        assert_eq!(
+            Do::StageHunk { path: "-hunk.rs".into(), head: "@@ -1 +1 @@".into() }.words(),
+            ["stage-hunk", "--head", "@@ -1 +1 @@", "--", "./-hunk.rs"]
+        );
+        assert_eq!(
+            Do::RevertHunk { path: "-hunk.rs".into(), head: "-weird-head".into() }.words(),
+            ["revert-hunk", "--head=-weird-head", "--", "./-hunk.rs"]
+        );
+        assert_eq!(
+            Do::Diff { path: "-diff.rs".into(), staged: true, base: false }.words(),
+            ["diff", "--staged", "--", "./-diff.rs"]
+        );
+        assert_eq!(
+            Do::Commit { message: "--amend".into(), amend: false }.words(),
+            ["commit", "--message=--amend"]
+        );
+        assert_eq!(
+            Do::PrCreate { title: "-title".into(), body: "--".into(), base: Some("-bad-branch".into()), draft: false }.words(),
+            ["pr", "create", "--title=-title", "--body=--"]
+        );
+        assert_eq!(
+            bases_of(&[remote_branch("origin/-bad"), remote_branch("origin/main")], Some("feature")),
+            ["main"]
+        );
+
+        let devbox = MachineConfig {
+            name: "devbox".into(),
+            host: "me@devbox.example.com".into(),
+            command: None,
+            ssh_args: Vec::new(),
+            watch: false,
+        };
+        let ssh = crate::remote::gitops_ssh_args(
+            &devbox,
+            Path::new("/remote/repo"),
+            &Do::StageHunk { path: "-hunk.rs".into(), head: "@@ -1 +1 @@".into() }.words(),
+        );
+        let cmd = ssh.last().unwrap();
+        assert_eq!(
+            cmd,
+            &crate::remote::gitops_remote_command(
+                &devbox,
+                Path::new("/remote/repo"),
+                &["stage-hunk".into(), "--head".into(), "@@ -1 +1 @@".into(), "--".into(), "./-hunk.rs".into()],
+            )
+        );
+        assert!(cmd.contains("stage-hunk") && cmd.contains("./-hunk.rs"), "{cmd}");
     }
 }

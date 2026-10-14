@@ -87,6 +87,91 @@ pub fn exec_args(machine: &MachineConfig, args: &[String]) -> Vec<String> {
     ssh_args_to_run(machine, remote_command_with(machine.command.as_deref(), args))
 }
 
+/// A relative path made safe for `cursio git` and `git`: a name that begins with `-` is written `./-…` so neither
+/// `gitops::clean` nor `git` can read it as an option, even alongside `--`.
+#[cfg(any(feature = "gui", test))]
+pub fn safe_git_path(path: &str) -> String {
+    if path.starts_with('-') {
+        format!("./{path}")
+    } else {
+        path.to_string()
+    }
+}
+
+/// Whether `branch` is a safe git branch name (not empty, not beginning with `-`, and free of ref syntax that git
+/// or `gh` rejects or reads as an option).
+#[cfg(any(feature = "gui", test))]
+pub fn safe_git_branch(branch: &str) -> Option<&str> {
+    let trimmed = branch.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.ends_with('.')
+        || trimmed.ends_with(".lock")
+        || trimmed.contains("..")
+        || trimmed.contains("@{")
+        || trimmed.contains("//")
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace() || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '\\'))
+    {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+/// The arguments for `gitops::answer` on a project at `root`, with `--root` guarded against leading dashes.
+#[cfg(any(feature = "gui", test))]
+pub fn gitops_local_args(root: &Path, words: &[String]) -> Vec<String> {
+    let root = root.to_string_lossy();
+    let mut args = Vec::with_capacity(words.len() + 3);
+    if root.starts_with('-') || root == "--" {
+        args.push(format!("--root={root}"));
+    } else {
+        args.push("--root".to_string());
+        args.push(root.into_owned());
+    }
+    args.push("--json".to_string());
+    args.extend(words.iter().cloned());
+    args
+}
+
+/// The arguments given to `cursio` on another computer to run a `gitops` command in `root`.
+#[cfg(any(feature = "gui", test))]
+pub fn gitops_args(root: &Path, words: &[String]) -> Vec<String> {
+    let mut all = Vec::with_capacity(words.len() + 4);
+    all.push("git".to_string());
+    all.extend(gitops_local_args(root, words));
+    all
+}
+
+/// The remote shell command that runs `cursio git --root <root> --json ...` on `machine`, with every argument
+/// single-quoted for POSIX `sh`.
+#[cfg(any(feature = "gui", test))]
+pub fn gitops_remote_command(machine: &MachineConfig, root: &Path, words: &[String]) -> String {
+    remote_command_with(machine.command.as_deref(), &gitops_args(root, words))
+}
+
+/// The full `ssh` argument list (including batch options and `--` before the host) that runs a `gitops` command on `machine`.
+#[cfg(any(feature = "gui", test))]
+pub fn gitops_ssh_args(machine: &MachineConfig, root: &Path, words: &[String]) -> Vec<String> {
+    ssh_args_to_run(machine, gitops_remote_command(machine, root, words))
+}
+
+/// Runs `cursio git --root <root> --json ...` on `machine` over ssh without a terminal.
+#[cfg(any(feature = "gui", test))]
+pub fn exec_gitops(machine: &MachineConfig, root: &Path, words: &[String]) -> io::Result<Executed> {
+    exec_gitops_with(&program(), machine, root, words)
+}
+
+#[cfg(any(feature = "gui", test))]
+pub(crate) fn exec_gitops_with(program: &str, machine: &MachineConfig, root: &Path, words: &[String]) -> io::Result<Executed> {
+    let _ = gitops_ssh_args(machine, root, words);
+    exec_with(program, machine, &gitops_args(root, words), false)
+}
+
 fn ssh_args_to_run(machine: &MachineConfig, remote: String) -> Vec<String> {
     let mut args = machine.ssh_args.clone();
     for option in [
@@ -1657,5 +1742,44 @@ mod tests {
         for needs in [Needs::Login, Needs::Cursio, Needs::Build, Needs::HostKey { changed: true }, Needs::HostKey { changed: false }] {
             assert!((2..=3).contains(&needs.short().split(' ').count()), "{}", needs.short());
         }
+    }
+
+    #[test]
+    fn remote_gitops_commands_quote_every_word_and_guard_leading_dashes_in_paths_and_branches() {
+        assert_eq!(safe_git_path("src/main.rs"), "src/main.rs");
+        assert_eq!(safe_git_path("-flag.rs"), "./-flag.rs");
+        assert_eq!(safe_git_path("--double.rs"), "./--double.rs");
+        assert_eq!(safe_git_path("./-already.rs"), "./-already.rs");
+
+        assert_eq!(safe_git_branch("main"), Some("main"));
+        assert_eq!(safe_git_branch("feature/remote-ship"), Some("feature/remote-ship"));
+        for bad in ["", " ", "-f", "--upload-pack=sh", "/lead", "trail/", "trail.", "ref.lock", "a..b", "a@{1}", "a//b", "a b", "a~1", "a^2", "a:b", "a?b", "a*b", "a[b", "a\\b"] {
+            assert_eq!(safe_git_branch(bad), None, "{bad:?}");
+        }
+
+        let words = vec!["stage".into(), "--".into(), safe_git_path("-odd's file.rs")];
+        assert_eq!(
+            gitops_local_args(Path::new("/home/me/proj's dir"), &words),
+            ["--root", "/home/me/proj's dir", "--json", "stage", "--", "./-odd's file.rs"]
+        );
+        assert_eq!(
+            gitops_local_args(Path::new("-dashed-root"), &["status".into()]),
+            ["--root=-dashed-root", "--json", "status"]
+        );
+
+        let devbox = machine();
+        let remote_cmd = gitops_remote_command(&devbox, Path::new("/home/me/proj's dir"), &words);
+        assert!(remote_cmd.starts_with("sh -c '"), "{remote_cmd}");
+        assert!(remote_cmd.contains("git") && remote_cmd.contains("--root") && remote_cmd.contains("./-odd"), "{remote_cmd}");
+
+        let ssh = gitops_ssh_args(&devbox, Path::new("/work/repo"), &["branch-status".into()]);
+        let sep = ssh.iter().position(|arg| arg == "--").expect("ssh -- separator");
+        assert_eq!(ssh[sep + 1], "me@devbox.example.com");
+        assert_eq!(ssh[sep + 2], gitops_remote_command(&devbox, Path::new("/work/repo"), &["branch-status".into()]));
+
+        let fake = Fake::new("gitops-exec", "printf '%s\\n' '{\"ok\":true,\"author\":\"Ada <ada@example.com>\"}'");
+        let done = exec_gitops_with(fake.program(), &devbox, Path::new("/work/repo"), &["author".into()]).unwrap();
+        assert_eq!(done.code, 0);
+        assert!(done.stdout.contains("\"Ada <ada@example.com>\""), "{}", done.stdout);
     }
 }
