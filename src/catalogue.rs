@@ -797,6 +797,15 @@ fn first_line_of(text: &str) -> String {
     text.lines().map(|line| tidy(line, 200)).find(|line| !line.is_empty()).unwrap_or_default()
 }
 
+/// Whether `pid` has exited, without reaping it (so its PID and process group `pid` cannot be reused before the group is signalled).
+pub(crate) fn has_exited_unreaped(pid: libc::pid_t) -> bool {
+    // SAFETY: `info` is zeroed before `waitid`, and `WNOWAIT | WNOHANG` only inspects the child's state without reaping it.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) == 0 && info.si_signo != 0
+    }
+}
+
 /// The handshake itself: runs the program with no terminal, in a group of its own, says `initialize` and (where the agent says that
 /// it answers it) `auth/status`, and ends the program and what it started. Nothing else is said to it: no session is asked for and
 /// no prompt is sent. Gives up after `within`.
@@ -850,28 +859,38 @@ pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
         }
     });
     let heard = Heard { out: rx, errors };
-    let reply = converse(&mut stdin, &heard, within, &mut child);
+    let mut reaped = false;
+    let reply = converse(&mut stdin, &heard, within, &mut child, pid, &mut reaped);
     drop(stdin);
-    // What the program started is ended with it, and what is left holding a pipe is not waited for.
-    // SAFETY: a negative pid is the group that `setsid` made of the child; signalling it touches nothing else.
-    unsafe {
-        libc::kill(-pid, libc::SIGKILL);
+    if !reaped {
+        // What the program started is ended with it, and what is left holding a pipe is not waited for.
+        // SAFETY: `child` has not been reaped yet, so `-pid` is still the group that `setsid` made of it.
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    let _ = child.kill();
-    let _ = child.wait();
     reply
 }
 
 /// The conversation: what is said to the agent, and what is made of what it says.
-fn converse(stdin: &mut std::process::ChildStdin, heard: &Heard, within: Duration, child: &mut std::process::Child) -> Reply {
+fn converse(
+    stdin: &mut std::process::ChildStdin,
+    heard: &Heard,
+    within: Duration,
+    child: &mut std::process::Child,
+    pid: libc::pid_t,
+    reaped: &mut bool,
+) -> Reply {
     let deadline = Instant::now() + within;
     if writeln!(stdin, "{}", request(1, "initialize", initialize_params())).and_then(|()| stdin.flush()).is_err() {
-        return ended(heard, child);
+        return ended(heard, child, pid, reaped);
     }
     let mut printed = String::new();
-    let answer = match wait_for_answer(heard, 1, deadline, &mut printed) {
+    let answer = match wait_for_answer(heard, 1, deadline, &mut printed, pid) {
         Wait::Answer(answer) => answer,
-        Wait::Closed => return if printed.is_empty() { ended(heard, child) } else { Reply::NotAcp(printed) },
+        Wait::Closed => return if printed.is_empty() { ended(heard, child, pid, reaped) } else { Reply::NotAcp(printed) },
         Wait::Late => return Reply::Silent,
     };
     let result = match answer {
@@ -885,7 +904,7 @@ fn converse(stdin: &mut std::process::ChildStdin, heard: &Heard, within: Duratio
     let mut signed_in = None;
     if answers_status(&result)
         && writeln!(stdin, "{}", request(2, "auth/status", json!({}))).and_then(|()| stdin.flush()).is_ok()
-        && let Wait::Answer(Ok(status)) = wait_for_answer(heard, 2, deadline, &mut printed)
+        && let Wait::Answer(Ok(status)) = wait_for_answer(heard, 2, deadline, &mut printed, pid)
     {
         signed_in = status.get("authenticated").and_then(Value::as_bool);
     }
@@ -899,12 +918,14 @@ enum Wait {
     Late,
 }
 
-fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut String) -> Wait {
+fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut String, pid: libc::pid_t) -> Wait {
+    let mut saw_exit = false;
     loop {
         let Some(left) = deadline.checked_duration_since(Instant::now()) else {
             return Wait::Late;
         };
-        match heard.out.recv_timeout(left) {
+        let step = if saw_exit { left.min(Duration::from_millis(50)) } else { left.min(Duration::from_millis(20)) };
+        match heard.out.recv_timeout(step) {
             Ok(Some(line)) => match read_line(&line, id) {
                 Said::Answer(answer) => return Wait::Answer(answer),
                 Said::Printed(text) => {
@@ -915,22 +936,45 @@ fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut Stri
                 Said::Other => {}
             },
             Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return Wait::Closed,
-            Err(mpsc::RecvTimeoutError::Timeout) => return Wait::Late,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if saw_exit {
+                    return Wait::Closed;
+                }
+                if has_exited_unreaped(pid) {
+                    saw_exit = true;
+                }
+            }
         }
     }
 }
 
 /// The agent ended before it answered: how, and what it printed on its error output (given a moment to arrive).
-fn ended(heard: &Heard, child: &mut std::process::Child) -> Reply {
+fn ended(heard: &Heard, child: &mut std::process::Child, pid: libc::pid_t, reaped: &mut bool) -> Reply {
     let until = Instant::now() + Duration::from_millis(300);
-    let code = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.code(),
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
-            _ => break None,
+    let exited = loop {
+        if has_exited_unreaped(pid) {
+            break true;
+        }
+        if Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        } else {
+            break false;
         }
     };
     std::thread::sleep(Duration::from_millis(50));
+    // Signal the group before reaping `child` so `pid` cannot have been reused by the OS.
+    // SAFETY: `child` has not been waited on yet, so `-pid` is still its process group.
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
+    }
+    let code = if exited {
+        child.wait().ok().and_then(|status| status.code())
+    } else {
+        let _ = child.kill();
+        let _ = child.wait();
+        None
+    };
+    *reaped = true;
     let printed = heard.errors.lock().map(|text| first_line_of(&text)).unwrap_or_default();
     Reply::Ended { code, printed }
 }
@@ -1655,5 +1699,30 @@ mod tests {
         let changed_env = from_config(&own("Custom", "agent-one", &["--acp"], &["CUSTOM_KEY_B"])).unwrap();
         assert_eq!(standing(&changed_env, &dirs, &HashSet::new()), State::Found);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_grandchild_that_outlives_an_agent_is_ended_before_reap() {
+        let dir = temp("grandchild");
+        let pid_file = dir.join("sleep.pid");
+        let script = stand_in(&dir, "leaves-child", &format!("sleep 30 & echo $! > '{}'; exit 0", pid_file.display()));
+        let reply = talk_within(&launch(&script, &[]), Duration::from_secs(2));
+        assert!(matches!(reply, Reply::Ended { code: Some(0), .. }), "{reply:?}");
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        let until = Instant::now() + Duration::from_secs(1);
+        let gone = loop {
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                break true;
+            }
+            if Instant::now() >= until {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(gone, "grandchild {pid} outlived talk_within");
     }
 }
