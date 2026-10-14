@@ -320,3 +320,28 @@ fn a_computer_has_its_name_and_what_to_do_first_on_one_line_and_its_tools_under_
     assert!(watch.y >= check.bottom() && ports.y >= check.bottom());
     assert!(same(ports.middle(), files.middle()) && ports.right() <= files.x);
 }
+
+#[gpui_kit::test]
+fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) {
+    let config = Config::default();
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
+    let light = Theme::new(Appearance::Light);
+    cx.update_window(handle, |_, _, cx| {
+        let mut updates = 0usize;
+        let _sub_fallback = cx.observe(&view.read(cx).fallback, |_, _| updates += 1);
+        let subs: Vec<_> = view
+            .read(cx)
+            .computers
+            .all_fields()
+            .into_iter()
+            .map(|field| cx.observe(field, |_, _| updates += 1))
+            .collect();
+        view.update(cx, |view, cx| {
+            view.set_theme(light, cx);
+        });
+        drop(subs);
+        assert_eq!(updates, 6, "fallback font + 5 computer fields should all be notified on set_theme");
+    })
+    .expect("the window is open");
+}
+

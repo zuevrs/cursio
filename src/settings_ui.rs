@@ -834,9 +834,13 @@ impl SettingsView {
                 &self.machine_name,
                 &self.machine_host,
                 &self.history_file,
+                &self.fallback,
                 &self.root_field,
                 &self.search,
             ] {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
+            for field in self.computers.all_fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             for field in self.library.fields() {

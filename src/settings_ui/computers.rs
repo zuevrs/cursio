@@ -143,6 +143,10 @@ impl Extras {
         }
     }
 
+    pub(super) fn all_fields(&self) -> [&Entity<Field>; 5] {
+        [&self.port_here, &self.port_there, &self.port_label, &self.path_here, &self.path_there]
+    }
+
     /// Whether the keyboard is in one of the fields of a block.
     pub(super) fn is_typing(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         [Block::Ports, Block::Files].iter().any(|block| self.fields(*block).iter().any(|field| field.read(cx).focus.is_focused(window)))
