@@ -1419,3 +1419,165 @@ fn a_selection_of_what_the_agent_said_has_a_menu_over_the_pointer_whose_ways_quo
     })
     .unwrap();
 }
+
+/// A project folder of this run's own, with a source file that has one function in it.
+fn a_project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-chat-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "/// Offers.\npub fn offer_me() {\n}\n").unwrap();
+    std::fs::write(dir.join("README.md"), "hello").unwrap();
+    dir
+}
+
+#[gpui_kit::test]
+fn an_at_offers_more_than_files_and_what_is_chosen_goes_along_with_the_message_as_a_pill(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = a_project("mentions");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    view.update(cx, |view, _| view.set_terminal_source(std::rc::Rc::new(|_, _| Some(("zsh".to_string(), "$ cargo test\nok\n".to_string())))));
+    let write = |cx: &mut TestAppContext, text: &str| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text(text, window, cx))).unwrap();
+        cx.run_until_parked();
+    };
+    let offered = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).offers().map(|(rows, _)| rows));
+    write(cx, "see @");
+    // The files are read away from the keys; the offers are made again when they are there.
+    assert_eq!(offered(cx).unwrap(), ["@terminal", "@folder:", "@symbol:", "@url:", "README.md", "lib.rs"]);
+    // The terminal that is nearest goes along as a pill with its name, and the words stay in the field.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert_eq!(view.draft(cx), "see @terminal ");
+        assert_eq!(view.files.len(), 1);
+        let pill = view.files[0].pill.clone().expect("a pill");
+        assert_eq!((pill.kind, pill.label.as_str()), (context::Kind::Terminal, "zsh"));
+        let kept = std::fs::read_to_string(&view.files[0].path).unwrap();
+        assert!(kept.starts_with("# Terminal: zsh\n") && kept.ends_with("$ cargo test\nok\n"), "{kept}");
+        assert!(view.files[0].path.contains("cursio-context/terminal-"), "{}", view.files[0].path);
+    });
+    // A function is named by `@symbol:`: the source is read once, and what is chosen is the function with its comment.
+    write(cx, "and @symbol:offer");
+    assert_eq!(offered(cx).unwrap(), ["offer_me"]);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert_eq!(view.files.len(), 2);
+        assert_eq!(view.files[1].pill.as_ref().map(|pill| (pill.kind, pill.label.as_str())), Some((context::Kind::Symbol, "offer_me")));
+        assert_eq!(std::fs::read_to_string(&view.files[1].path).unwrap(), "// src/lib.rs:1-3  (fn offer_me)\n/// Offers.\npub fn offer_me() {\n}\n");
+        assert!(view.mentions.reading.is_empty(), "nothing is waited for any more");
+    });
+    // A folder is named by what is typed of it; the files that it has go along as a list.
+    write(cx, " and @folder:sr");
+    assert_eq!(offered(cx).unwrap(), ["src/"]);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        let folder = view.files.iter().find_map(|file| file.pill.as_ref().filter(|pill| pill.kind == context::Kind::Folder)).expect("a pill for the folder");
+        assert_eq!(folder.label, "src/");
+    });
+    // The pills are drawn as controls of their own, each with a way to take it back.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let drawn = crate::probe::all();
+        for name in ["chat-context-0:", "chat-context-1:", "chat-context-2:"] {
+            assert!(drawn.contains(name), "{name} is drawn:\n{drawn}");
+        }
+        assert!(!drawn.contains("chat-file-0:"), "a mention is not a file");
+        view.update(cx, |view, cx| view.detach(0, cx));
+        assert_eq!(view.read(cx).files.len(), 2, "the pill is taken back");
+    })
+    .unwrap();
+    // A message goes along with what its mentions named.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.send(window, cx))).unwrap();
+    cx.update(|cx| assert!(view.read(cx).files.is_empty() && view.read(cx).draft(cx).is_empty()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn what_a_mention_could_not_read_is_said_in_the_chat_and_a_message_waits_for_what_is_read(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = a_project("mentions-failed");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    // No terminal is near: it is not offered, and asking for it by hand says so.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.add_text("see @", window, cx);
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!view.read(cx).offers().unwrap().0.contains(&"@terminal".to_string())));
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.read_terminal(cx))).unwrap();
+    cx.update(|cx| assert_eq!(notes(&terminal, cx), ["@terminal: there is no terminal beside this chat"]));
+    // A message is held back while what a mention names is read, and goes when it is.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.mentions.reading.push((context::Kind::Url, "https://example.com".into()));
+            view.composer.update(cx, |input, cx| input.set_value("summarise it", window, cx));
+            view.send(window, cx);
+            assert_eq!(view.draft(cx), "summarise it", "it waits");
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(crate::probe::all().contains("chat-context-reading-0:"), "the pill that waits is drawn");
+        view.update(cx, |view, cx| {
+            view.mentions.reading.clear();
+            view.send(window, cx);
+            assert_eq!(view.draft(cx), "", "and goes once there is nothing to wait for");
+        });
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_one_goes_along_as_its_file(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = a_project("skills");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    // The folders of the agents are read from the home of whoever runs this, which is not what a test is about: the skills are put where
+    // they would have been read into.
+    let skill = dir.join("ship.md");
+    std::fs::write(&skill, "Ship it").unwrap();
+    view.update(cx, |view, _| {
+        view.mentions.skills = Some(Arc::new(vec![
+            chat_offer::Skill { name: "ship".into(), about: "Ship it".into(), badge: "Cursor".into(), path: skill.clone(), foreign: true },
+            chat_offer::Skill { name: "review".into(), about: "Review a change".into(), badge: "Claude".into(), path: dir.join("review.md"), foreign: false },
+        ]));
+    });
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/ship", "/review"]);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(crate::probe::all().contains("offer-0:"), "the rows are drawn");
+        // The one of another agent's goes along as its file; the one of this agent's is only a word.
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert_eq!(view.read(cx).draft(cx), "/ship ");
+        assert_eq!(view.read(cx).attached(), [skill.to_str().unwrap()]);
+        view.update(cx, |view, cx| {
+            view.detach(0, cx);
+            view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+            view.add_text("/rev", window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/review"]);
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert_eq!(view.read(cx).draft(cx), "/review ");
+        assert!(view.read(cx).attached().is_empty(), "this agent knows its own skill by its name");
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -52,6 +52,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod context;
 mod cursor;
 mod find;
 mod rich;
@@ -135,6 +136,9 @@ struct Attached {
     /// How many lines it has, when it is a text that is small enough to have been counted when it was attached: the weight that it adds
     /// to the message, said on its card.
     lines: Option<usize>,
+    /// What it stands for when it is not a file of the project but what an `@` mention read for the message (the changes, the terminal,
+    /// a page): it is shown as a pill with its name, and it is the file that goes along.
+    pill: Option<context::Pill>,
 }
 
 /// The most of a file that is read to count its lines when it is attached: a file that is longer is said by its size alone.
@@ -274,12 +278,23 @@ fn pasted_dir() -> PathBuf {
     std::env::temp_dir().join("cursio-pasted")
 }
 
+/// Where what an `@` mention read (the changes, the terminal, a page) is kept, the same way.
+fn context_dir() -> PathBuf {
+    std::env::temp_dir().join("cursio-context")
+}
+
 /// A pasted picture as a file in `dir`, which is what goes along with a message (and what a dropped picture already is).
 /// It is named by what it is made of, so that the same picture pasted twice is the one file, and is private to the user:
 /// a screenshot is not for others to read. A file of that name that is not whole (a write that was cut short) is written again.
 /// Among the temporary files, where everyone can write, another user can make the folder first: one that is not the user's own or
 /// that others can write in is refused, before anything is read from it or written in it.
 fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
+    keep_file(&picture.bytes, "pasted", picture.extension, dir)
+}
+
+/// What goes along with a message as a file in `dir`, named `stem-` and what it is made of: see `keep_picture`, which is this for
+/// a picture, and is the way of every file that the window makes for a message.
+fn keep_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::Result<PathBuf> {
     use std::io::Write as _;
     use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
@@ -289,13 +304,13 @@ fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the folder for pasted pictures is not the user's alone"));
     }
     let mut hasher = DefaultHasher::new();
-    picture.bytes.hash(&mut hasher);
-    let path = dir.join(format!("pasted-{:012x}.{}", hasher.finish() & 0xffff_ffff_ffff, picture.extension));
-    if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() == picture.bytes.len() as u64) {
+    bytes.hash(&mut hasher);
+    let path = dir.join(format!("{stem}-{:012x}.{extension}", hasher.finish() & 0xffff_ffff_ffff));
+    if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64) {
         return Ok(path);
     }
     let _ = std::fs::remove_file(&path);
-    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(&picture.bytes)?;
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(bytes)?;
     Ok(path)
 }
 
@@ -416,6 +431,8 @@ pub struct ChatView {
     /// Where the files in `index` are, and where they are being looked for.
     indexed_for: Option<PathBuf>,
     indexing_for: Option<PathBuf>,
+    /// What the composer learnt for its `@` and `/` words besides the files: folders, symbols, skills, and what is being read for a pill.
+    mentions: context::Mentions,
     /// The first item that is built into a row. In a very long conversation the ones before it are left out until the reader asks for
     /// them (see `chat_msgs::first_from`), so that a conversation of thousands of items costs what its last rows cost. 0 is all of it.
     from: usize,
@@ -623,6 +640,7 @@ impl ChatView {
             index: None,
             indexed_for: None,
             indexing_for: None,
+            mentions: context::Mentions::default(),
             from,
             widened: false,
             pins: chat_msgs::Pins::default(),
@@ -846,6 +864,10 @@ impl ChatView {
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value().trim().to_string();
         if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
+            return;
+        }
+        // What a mention names is still being read: the message waits for it, as it is not to go without what it names.
+        if !self.mentions.reading.is_empty() {
             return;
         }
         let asked = self.terminal.read(cx).chat().and_then(|log| log.asked().filter(|ask| ask.shape.free.is_some()).cloned());
@@ -1664,29 +1686,36 @@ impl ChatView {
         true
     }
 
-    /// What is written is read again: what is offered goes with the word that the caret is at the end of. Commands
-    /// are the agent's own, and are offered at a `/` that begins the message; files are those of the project, at an
-    /// `@` (where the agent is on this computer).
+    /// Where the agent works is where the pane is; what the conversation says of it is for reading, and is the way to it when the
+    /// pane does not know.
+    fn agent_root(&self, cx: &App) -> Option<PathBuf> {
+        self.terminal.read(cx).cwd.clone().or_else(|| {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            self.terminal.read(cx).chat().and_then(|log| crate::projects::expand_root(&log.cwd, home.as_deref()))
+        })
+    }
+
+    /// What is written is read again: what is offered goes with the word that the caret is at the end of. At a `/` that begins the
+    /// message: the commands of the agent, and the skills and commands that the agents keep in their folders on this computer, each
+    /// with whose it is. At an `@` (where the agent is on this computer): the files and folders of the project, and the changes, the
+    /// nearest terminal, a page and a symbol, which go along as pills.
     fn offer(&mut self, cx: &mut Context<Self>) {
         let (text, cursor) = {
             let composer = self.composer.read(cx);
             (composer.value().to_string(), composer.cursor())
         };
         // A question that waits is answered in the field, and the message is not what is written.
-        let (commands, usable) = match self.terminal.read(cx).chat() {
-            Some(log) if log.ready && !log.over && log.asked().is_none() => (log.commands.clone(), true),
-            _ => (Vec::new(), false),
+        let (commands, usable, who) = match self.terminal.read(cx).chat() {
+            Some(log) if log.ready && !log.over && log.asked().is_none() => (log.commands.clone(), true, log.who.clone()),
+            _ => (Vec::new(), false, String::new()),
         };
-        // Where the agent works is where the pane is; what the conversation says of it is for reading, and is the way
-        // to it when the pane does not know.
-        let root = self.terminal.read(cx).cwd.clone().or_else(|| {
-            let home = std::env::var_os("HOME").map(PathBuf::from);
-            self.terminal.read(cx).chat().and_then(|log| crate::projects::expand_root(&log.cwd, home.as_deref()))
-        });
+        let root = self.agent_root(cx);
         let word = if usable { chat_offer::word_at(&text, cursor) } else { None };
         let rows = match &word {
             Some(word) if word.kind == OfferKind::Command => {
-                let rows = chat_offer::commands(&commands, &word.typed, OFFERS_MOST);
+                self.want_skills(root.as_deref(), &who, cx);
+                let skills = self.mentions.skills.clone().unwrap_or_default();
+                let rows = chat_offer::slash(&commands, &skills, &word.typed, OFFERS_MOST);
                 // What is typed is all of the one command that goes with it: Enter is for sending it.
                 if text.get(word.range.clone()).is_some_and(|typed| chat_offer::is_all_typed(&rows, typed)) {
                     Vec::new()
@@ -1697,10 +1726,26 @@ impl ChatView {
             Some(word) if self.local && root.is_some() => {
                 let root = root.unwrap_or_default();
                 self.want_index(&root, cx);
-                match &self.index {
-                    Some(index) if self.indexed_for.as_ref() == Some(&root) => chat_offer::files(index, &word.typed, OFFERS_MOST),
-                    _ => Vec::new(),
+                let lowered = word.typed.to_ascii_lowercase();
+                if lowered.starts_with("sym") {
+                    self.want_symbols(&root, cx);
                 }
+                let git = self.is_repo(&root);
+                let terminal = (lowered.is_empty() || "terminal".starts_with(&lowered)) && self.mentions.terminal.as_ref().is_some_and(|source| source(cx, 1).is_some());
+                let ready = self.indexed_for.as_ref() == Some(&root);
+                let files: &[String] = match &self.index {
+                    Some(index) if ready => index.as_slice(),
+                    _ => &[],
+                };
+                let folders: &[String] = match &self.mentions.folders {
+                    Some(list) if ready => list.as_slice(),
+                    _ => &[],
+                };
+                let symbols: &[chat_offer::Symbol] = match &self.mentions.symbols {
+                    Some(list) if self.mentions.symbols_for.as_ref() == Some(&root) => list.as_slice(),
+                    _ => &[],
+                };
+                chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal }, &word.typed, OFFERS_MOST)
             }
             _ => Vec::new(),
         };
@@ -1711,7 +1756,19 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The files of where the agent works are looked for, once, when the first `@` is typed.
+    /// Whether the folder is in a clone, which is when its changes can be named; asked of the disk once for each folder.
+    fn is_repo(&mut self, root: &Path) -> bool {
+        if let Some((was, yes)) = &self.mentions.repo
+            && was == root
+        {
+            return *yes;
+        }
+        let yes = crate::disk::root_of(root).join(".git").exists();
+        self.mentions.repo = Some((root.to_path_buf(), yes));
+        yes
+    }
+
+    /// The files of where the agent works are looked for, once, when the first `@` is typed, and the folders that they are in.
     fn want_index(&mut self, root: &Path, cx: &mut Context<Self>) {
         if self.indexed_for.as_deref() == Some(root) || self.indexing_for.as_deref() == Some(root) {
             return;
@@ -1719,15 +1776,146 @@ impl ChatView {
         self.indexing_for = Some(root.to_path_buf());
         let root = root.to_path_buf();
         cx.spawn(async move |this, cx| {
-            let index = cx.background_executor().spawn(async move { crate::disk::index(&root) }).await;
+            let (index, folders) = cx
+                .background_executor()
+                .spawn(async move {
+                    let index = crate::disk::index(&root);
+                    let folders = chat_offer::folders_of(&index);
+                    (index, folders)
+                })
+                .await;
             this.update(cx, |this, cx| {
                 this.index = Some(Arc::new(index));
+                this.mentions.folders = Some(Arc::new(folders));
                 this.indexed_for = this.indexing_for.take();
                 this.offer(cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    /// The functions and types of the source are read, once, when the first `@symbol:` is typed, from the files that the index has.
+    fn want_symbols(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.mentions.symbols_for.as_deref() == Some(root) || self.mentions.symbolling.as_deref() == Some(root) {
+            return;
+        }
+        // The index is read first; the offers are made again when it is there, and this is asked again then.
+        let Some(index) = self.index.clone().filter(|_| self.indexed_for.as_deref() == Some(root)) else { return };
+        self.mentions.symbolling = Some(root.to_path_buf());
+        let root = root.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { context::scan_symbols(&root, &index) }).await;
+            this.update(cx, |this, cx| {
+                this.mentions.symbols = Some(Arc::new(found));
+                this.mentions.symbols_for = this.mentions.symbolling.take();
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The skills and commands that the agents keep in their folders are looked for, once, when the first `/` is typed. Where the agent
+    /// is on another computer they are not the ones that it has: none are offered.
+    fn want_skills(&mut self, root: Option<&Path>, who: &str, cx: &mut Context<Self>) {
+        if self.mentions.skills.is_some() || self.mentions.skilling {
+            return;
+        }
+        if !self.local {
+            self.mentions.skills = Some(Arc::default());
+            return;
+        }
+        self.mentions.skilling = true;
+        let root = root.map(crate::disk::root_of);
+        let who = who.to_string();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+                    Some(chat_offer::skills(&crate::library::discover_native(root.as_deref(), &home), &who))
+                })
+                .await
+                .unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.mentions.skills = Some(Arc::new(found));
+                this.mentions.skilling = false;
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// What `@terminal` reads is given by the window, which knows the panes that are beside this one.
+    pub fn set_terminal_source(&mut self, source: context::TerminalSource) {
+        self.mentions.terminal = Some(source);
+    }
+
+    /// The last lines of the nearest terminal go along with the message, as a pill.
+    fn read_terminal(&mut self, cx: &mut Context<Self>) {
+        let made = match self.mentions.terminal.as_ref().and_then(|source| source(cx, context::TERMINAL_LINES)) {
+            Some((title, tail)) => context::terminal_snapshot(&title, &tail),
+            None => Err("there is no terminal beside this chat".to_string()),
+        };
+        self.context_made(context::Kind::Terminal, made, cx);
+    }
+
+    /// What a mention names is read, away from the keys (a program may be waited for), and goes along with the message as a pill. While
+    /// it is read the pill says so, and the message is held back: it is not sent without what it names.
+    fn read_context(&mut self, want: context::Want, cx: &mut Context<Self>) {
+        let Some(root) = self.agent_root(cx).filter(|_| self.local) else { return };
+        let (kind, words) = (want.kind(), want.words());
+        if self.mentions.reading.iter().any(|(was, same)| *was == kind && *same == words) {
+            return;
+        }
+        self.mentions.reading.push((kind, words.clone()));
+        let files = self.index.clone();
+        cx.spawn(async move |this, cx| {
+            let made = cx.background_executor().spawn(async move { context::read(&root, &want, files.as_deref().map_or(&[][..], |list| list.as_slice())) }).await;
+            this.update(cx, |this, cx| {
+                if let Some(at) = this.mentions.reading.iter().position(|(was, same)| *was == kind && *same == words) {
+                    this.mentions.reading.remove(at);
+                }
+                this.context_made(kind, made, cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// What was read for a mention goes along as a pill, or the conversation says why it could not.
+    fn context_made(&mut self, kind: context::Kind, made: Result<context::Snapshot, String>, cx: &mut Context<Self>) {
+        match made {
+            Ok(snapshot) => self.keep_context(snapshot, cx),
+            Err(why) => self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{}: {why}", kind.word()), cx)),
+        }
+        cx.notify();
+    }
+
+    /// What a mention read is written to a private file, which is what goes along with the message, under a pill with its name.
+    fn keep_context(&mut self, snapshot: context::Snapshot, cx: &mut Context<Self>) {
+        let word = snapshot.kind.word();
+        let bytes = snapshot.text.into_bytes();
+        let path = match keep_file(&bytes, word, snapshot.kind.extension(), &context_dir()) {
+            Ok(path) => path,
+            Err(why) => {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{word}: it could not be kept for the message: {why}"), cx));
+                return;
+            }
+        };
+        let Some(text) = path.to_str().map(str::to_string) else { return };
+        if self.files.iter().any(|file| file.path == text) {
+            return;
+        }
+        if self.files.len() >= MOST_FILES {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{word}: {MOST_FILES} files are the most that go along with a message"), cx));
+            return;
+        }
+        let lines = lines_in(&bytes);
+        self.files.push(Attached { path: text, size: bytes.len() as u64, lines, pill: Some(context::Pill { kind: snapshot.kind, label: snapshot.label }) });
     }
 
     /// The arrows choose among the offers, and go round at the ends.
@@ -1739,7 +1927,8 @@ impl ChatView {
         }
     }
 
-    /// The chosen offer is put in place of the word that was being written, and a file goes along with the message.
+    /// The chosen offer is put in place of the word that was being written. A file goes along with the message; so does what a
+    /// mention names, as a pill, once it is read; and a skill of another agent, as its file.
     fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Offering { word, rows, at: chosen }) = self.offering.take() else {
             return;
@@ -1754,10 +1943,20 @@ impl ChatView {
         let said = offer.text();
         self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), &said, window, cx));
         window.focus(&self.focus, cx);
-        if let Offer::File(path) = &offer
-            && let Some(root) = self.indexed_for.clone()
-        {
-            self.attach(&[root.join(path)], cx);
+        match &offer {
+            Offer::File(path) => {
+                if let Some(root) = self.indexed_for.clone() {
+                    self.attach(&[root.join(path)], cx);
+                }
+            }
+            Offer::Folder(path) => self.read_context(context::Want::Folder(path.clone()), cx),
+            Offer::Context(chat_offer::Context::Diff) => self.read_context(context::Want::Diff { branch: false }, cx),
+            Offer::Context(chat_offer::Context::BranchDiff) => self.read_context(context::Want::Diff { branch: true }, cx),
+            Offer::Context(chat_offer::Context::Terminal) => self.read_terminal(cx),
+            Offer::Url(url) => self.read_context(context::Want::Url(url.clone()), cx),
+            Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
+            Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
+            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) => {}
         }
         cx.notify();
     }
@@ -1801,10 +2000,22 @@ impl ChatView {
                             .flex_none()
                             .text_size(px(ROW))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(matches!(offer, Offer::Command(_)), |this| this.font_family(self.mono.clone()))
+                            .when(matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_)), |this| this.font_family(self.mono.clone()))
                             .text_color(theme.text)
                             .child(SharedString::from(title)),
                     )
+                    // Whose a skill is: Claude, Cursor, Codex, omp or the project's.
+                    .children(offer.badge().map(|badge| {
+                        div()
+                            .flex_none()
+                            .px(px(S1 + 1.0))
+                            .rounded(px(S1))
+                            .bg(theme.pill_active)
+                            .text_size(px(10.0))
+                            .line_height(relative(1.5))
+                            .text_color(dim(theme))
+                            .child(SharedString::from(badge.to_string()))
+                    }))
                     .child(
                         div()
                             .flex_1()
@@ -1873,7 +2084,7 @@ impl ChatView {
                 continue;
             };
             if meta.is_file() && self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == text) {
-                self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()) });
+                self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
             }
         }
         cx.notify();
@@ -1970,7 +2181,7 @@ impl ChatView {
         };
         if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == resolved) {
             let lines = count_lines(Path::new(&resolved), size);
-            self.files.push(Attached { path: resolved, size, lines });
+            self.files.push(Attached { path: resolved, size, lines, pill: None });
         }
         cx.notify();
     }
@@ -2007,7 +2218,7 @@ impl ChatView {
         } else {
             self.active_suggestions(cx)
         };
-        if self.files.is_empty() && suggested_files.is_empty() && suggested_error.is_none() {
+        if self.files.is_empty() && self.mentions.reading.is_empty() && suggested_files.is_empty() && suggested_error.is_none() {
             return None;
         }
         let theme = self.theme;
@@ -2017,10 +2228,45 @@ impl ChatView {
         let view = cx.entity().downgrade();
         let cards = self.files.iter().enumerate().map(|(at, file)| {
             let view = view.clone();
-            let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme).on_remove(move |_, _, cx| {
+            let remove = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 view.update(cx, |this, cx| this.detach(at, cx)).ok();
-            });
-            named(div().flex_none().child(card), move || format!("chat-file-{at}")).into_any_element()
+            };
+            // What a mention read is a pill with its name; a file is a card.
+            match &file.pill {
+                Some(pill) => {
+                    let card = context_card(pill, &file.path, Some(file.size), file.lines, ("chat-context", at), theme).on_remove(remove);
+                    named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element()
+                }
+                None => {
+                    let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme).on_remove(remove);
+                    named(div().flex_none().child(card), move || format!("chat-file-{at}")).into_any_element()
+                }
+            }
+        });
+        // What a mention names is being read: its pill is there as a dashed outline until it is.
+        let reading = self.mentions.reading.iter().enumerate().map(|(at, (kind, words))| {
+            let label = format!("Reading @{}\u{2026}", kind.word());
+            let tip = words.clone();
+            named(
+                div()
+                    .id(("chat-context-reading", at))
+                    .flex_none()
+                    .h(px(PILL))
+                    .px(px(S2))
+                    .max_w(px(260.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(theme.card_border)
+                    .tooltip(widgets::tip_with(label.clone(), tip, theme))
+                    .child(glyph(kind.icon(), 12.0, dim))
+                    .child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label))),
+                move || format!("chat-context-reading-{at}"),
+            )
+            .into_any_element()
         });
         let file_suggestions = suggested_files.into_iter().enumerate().map(|(ix, path)| {
             let view = view.clone();
@@ -2150,6 +2396,7 @@ impl ChatView {
                 .pb(px(8.0))
                 .pr(px(6.0))
                 .children(cards)
+                .children(reading)
                 .children(file_suggestions)
                 .children(error_suggestion)
                 .into_any_element(),
@@ -3066,6 +3313,7 @@ impl Render for ChatView {
         forget_named("turn-revert-");
         forget_named("turn-open-changes-");
         forget_named("chat-file-");
+        forget_named("chat-context-");
         forget_named("chat-suggest-");
         forget_named("chat-stop-spinner");
         forget_named("chat-sticky-");
@@ -6296,6 +6544,10 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
 /// A file, as a card: a picture of it when it is one, else what kind it is. What it weighs in the message that it goes along with is a
 /// badge beside its name (see `weight_words`), so that the weight is seen before the message is sent.
 fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    // What a mention read for a message that was sent is still a pill of its kind, under the message, and not a file with a made-up name.
+    if let Some(kind) = context::kind_of_file(path, &context_dir()) {
+        return context_card(&context::Pill { kind, label: kind.title().to_string() }, path, size, lines, id, theme);
+    }
     let name = Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned());
     let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let image = matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
@@ -6305,6 +6557,19 @@ fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static 
         AttachmentMedia::new().child(glyph(assets::FILE, 14.0, theme.text_dim))
     };
     let kind = if extension.is_empty() { "File".to_string() } else { extension.to_ascii_uppercase() };
+    attachment_card(name, path.to_string(), media, kind, size, lines, id, theme)
+}
+
+/// What an `@` mention read for the message (the changes, the terminal, a folder, a page, a symbol), as a card like a file's: the
+/// picture of its kind, its name, and what it weighs. It is the file that was written for it that goes along.
+fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), 14.0, legible(theme.accent, theme)));
+    attachment_card(pill.label.clone(), format!("{} \u{b7} {path}", pill.kind.title()), media, pill.kind.title().to_string(), size, lines, id, theme)
+}
+
+/// The card of anything that goes along with a message: its media, its name, and under it what kind it is and what it weighs.
+#[allow(clippy::too_many_arguments)]
+fn attachment_card(name: String, tip: String, media: AttachmentMedia, kind: String, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     // Known to a script by its card's name and `-weight-` and its place.
     let badge = weight_words(size, lines).map(|words| {
         named(
@@ -6324,7 +6589,7 @@ fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static 
     Attachment::new()
         .id(id)
         .with_size(Size::XSmall)
-        .tooltip(SharedString::from(path.to_string()))
+        .tooltip(SharedString::from(tip))
         .media(media)
         .content(
             AttachmentContent::new()
