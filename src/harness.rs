@@ -10,14 +10,19 @@
 //! key ctrl-c          a keystroke through the key handlers
 //! click 400 300       a left click at window coordinates (points); add
 //!                     `cmd` to hold ⌘
+//! tap 400 300 [first] a realistic left click (pointer move, frames, press,
+//!                     frames, release); `first` sends an activation click
+//!                     (`first_mouse: true`) on an inactive window
 //! rclick 400 300      a right click at window coordinates (points)
 //! drag 100 200 300 200   a drag with the left button; add `alt` to hold ⌥ (it takes a rectangle), or `shift`
 //! hold 100 200 300 200   the same drag, not let go: it is held there (`key escape` lets go, `click` drops it)
 //! dclick 100 200 [triple]   a double click, or a triple one
 //! scroll 400 300 -5   wheel at a point; positive is up
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
-//! ctl theme-1         click the control that has this name (an offscreen build;
-//!                     `controls /tmp/c.txt` lists them, with where they are)
+//! ctl theme-1 [first] tap the control that has this name (an offscreen build;
+//!                     `controls /tmp/c.txt` lists them, with where they are;
+//!                     `CURSIO_PLAIN_CLICK=1` uses a plain press-release)
+//! tapctl theme-1 [first]   always use the realistic tap sequence on the named control
 //! ctld tab-1          the same pressed twice, as a double click is
 //! ctlr tab-disc-0-0   the same with the right button
 //! ctlm overview-card-2   and with the middle one
@@ -234,6 +239,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         mouse_press_release(&window, cx, point(px(at[0]), px(at[1])), 1, held).await;
                     }
                 }
+                "tap" => {
+                    let at = numbers(rest);
+                    if at.len() >= 2 {
+                        let held = held_keys(rest);
+                        let first = is_first_mouse(rest);
+                        mouse_tap(&window, &shell, cx, point(px(at[0]), px(at[1])), held, first).await;
+                    }
+                }
                 "rclick" => {
                     let at = numbers(rest);
                     if at.len() >= 2 {
@@ -332,11 +345,18 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 // A control that has a name, where it was drawn (an offscreen build).
                 #[cfg(feature = "offscreen")]
-                "ctl" => {
-                    let name = rest.split_whitespace().next().unwrap_or("");
+                "ctl" | "tapctl" => {
+                    let (name, tail) = rest.trim_start().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let first = is_first_mouse(tail);
+                    let held = held_keys(tail);
                     match crate::probe::centre(name) {
                         Some((x, y)) => {
-                            mouse_press_release(&window, cx, point(px(x), px(y)), 1, Modifiers::none()).await;
+                            let at = point(px(x), px(y));
+                            if command == "ctl" && plain_click() && !first {
+                                mouse_press_release(&window, cx, at, 1, held).await;
+                            } else {
+                                mouse_tap(&window, &shell, cx, at, held, first).await;
+                            }
                         }
                         None => eprintln!("cursio: there is no control called {name:?}"),
                     }
@@ -1218,6 +1238,85 @@ async fn mouse_drag(
     });
 }
 
+/// A realistic click: move the pointer in, draw frames while hovering, press the
+/// left button, draw frames while held, release, and draw a frame. When `first_mouse`
+/// is true, the window starts inactive and the click activates it (`first_mouse: true`).
+async fn mouse_tap(
+    window: &AnyWindowHandle,
+    shell: &WeakEntity<Shell>,
+    cx: &mut gpui_kit::AsyncApp,
+    position: Point<gpui_kit::Pixels>,
+    modifiers: Modifiers,
+    first_mouse: bool,
+) {
+    if first_mouse {
+        crate::notify::pretend_active(Some(false));
+        let _ = window.update(cx, |_, window, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.activation_changed(window, cx));
+        });
+        draw_now(window, cx);
+    }
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                pressed_button: None,
+                modifiers,
+            }),
+            cx,
+        );
+    });
+    draw_now(window, cx);
+    for _ in 0..4 {
+        cx.background_executor().timer(Duration::from_millis(20)).await;
+        draw_now(window, cx);
+    }
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count: 1,
+                first_mouse,
+            }),
+            cx,
+        );
+    });
+    if first_mouse {
+        crate::notify::pretend_active(Some(true));
+        let _ = window.update(cx, |_, window, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.activation_changed(window, cx));
+        });
+    }
+    draw_now(window, cx);
+    for _ in 0..3 {
+        cx.background_executor().timer(Duration::from_millis(20)).await;
+        draw_now(window, cx);
+    }
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count: 1,
+            }),
+            cx,
+        );
+    });
+    draw_now(window, cx);
+}
+
+fn is_first_mouse(text: &str) -> bool {
+    text.split_whitespace().any(|word| word == "first")
+}
+
+#[cfg(feature = "offscreen")]
+fn plain_click() -> bool {
+    std::env::var("CURSIO_PLAIN_CLICK").is_ok_and(|value| value == "1")
+}
+
 async fn mouse_press_release(
     window: &AnyWindowHandle,
     cx: &mut gpui_kit::AsyncApp,
@@ -1451,5 +1550,15 @@ mod tests {
         assert!(said.ends_with("row 30") && said.contains("row 19 | row 20") && !said.contains("row 18"), "{said}");
         assert!(gave_up(&wait, "").ends_with("(nothing)"));
         assert!(!said.contains('\n'), "one line");
+    }
+
+    #[test]
+    fn tap_options_parse_first_mouse_and_modifiers() {
+        assert!(!is_first_mouse("400 300"));
+        assert!(is_first_mouse("400 300 first"));
+        assert!(is_first_mouse("chat-send first cmd"));
+        assert!(!is_first_mouse("first-item"));
+        assert_eq!(numbers("400 300 first cmd"), vec![400.0, 300.0]);
+        assert!(held_keys("400 300 first cmd").platform);
     }
 }
