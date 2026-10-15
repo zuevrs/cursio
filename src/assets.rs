@@ -103,11 +103,23 @@ pub const MOVE_OUT: &str = "cursio/move-out.svg";
 pub const MIC: &str = "cursio/mic.svg";
 /// The Board of what the agents are doing, in the bar (Lucide's square-kanban: the kit's default set has no kanban glyph).
 pub const KANBAN: &str = "cursio/kanban.svg";
+/// The checkpoints of the turns, in the bar (Lucide's history: a clock hand going back round an arrow).
+pub const HISTORY: &str = "cursio/history.svg";
+/// The schedules, in the bar (Lucide's calendar-clock: a day with a clock on it).
+pub const CALENDAR_CLOCK: &str = "cursio/calendar-clock.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!(
         "kanban",
         r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>"#
+    ),
+    icon!(
+        "history",
+        r#"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>"#
+    ),
+    icon!(
+        "calendar-clock",
+        r#"<path d="M16 14v2.2l1.6 1"/><path d="M16 2v4"/><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M3 10h5"/><path d="M8 2v4"/><circle cx="16" cy="16" r="6"/>"#
     ),
     icon!(
         "mic",
@@ -432,6 +444,21 @@ mod tests {
         // Three columns of cards in a frame: what a kanban is.
         assert!(svg.contains("<rect") && svg.matches("<path d=\"M").count() == 3, "{svg}");
         assert_ne!(Assets.load(KANBAN).unwrap(), Assets.load("icons/layout-dashboard.svg").unwrap());
+    }
+
+    #[test]
+    fn the_checkpoints_and_the_schedules_have_pictures_of_their_own_that_are_drawn_like_the_rest() {
+        // Neither is in the kit's default set, so both are drawn here, as strokes in the colour of the text.
+        for path in [HISTORY, CALENDAR_CLOCK] {
+            assert!(path.starts_with("cursio/"), "{path} is drawn here, not the kit's");
+            let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"));
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{svg}");
+        }
+        assert_ne!(Assets.load(HISTORY).unwrap(), Assets.load(CALENDAR_CLOCK).unwrap());
+        // A hand that goes back round an arrow, and a day with a clock on it.
+        assert!(std::str::from_utf8(&Assets.load(HISTORY).unwrap().unwrap()).unwrap().contains("M12 7v5l4 2"));
+        assert!(std::str::from_utf8(&Assets.load(CALENDAR_CLOCK).unwrap().unwrap()).unwrap().contains("<circle cx=\"16\" cy=\"16\" r=\"6\"/>"));
     }
 
     #[test]

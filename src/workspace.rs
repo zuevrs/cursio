@@ -39,6 +39,10 @@ mod confirm;
 mod turn_undo;
 mod tmux;
 mod files_choice;
+mod checkpoints_view;
+mod schedules_view;
+#[cfg(all(test, feature = "offscreen"))]
+mod popover_kit;
 pub mod prompt_bar;
 
 use crate::actions::*;
@@ -398,6 +402,11 @@ pub enum WorkspaceEvent {
     ScheduleRuns,
     /// The settings are to be opened at the chat agents, with the form of one of your own open.
     ChatAgents,
+    /// The settings are to be opened at the schedules, with the form of the template that has this place in their list open (the
+    /// bar's popover of the schedules).
+    Schedules(Option<usize>),
+    /// The settings are to be opened where checkpoints are switched on (the bar's popover of the checkpoints).
+    CheckpointSettings,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -817,6 +826,9 @@ pub struct Workspace {
     runs: schedules::Runs,
     /// Asks another computer for the commands that were run in its shell.
     remote_history: Option<Task<()>>,
+    /// The checkpoints of the project in front and the schedules, as popovers that hang from the bar, while one of them is open.
+    checkpoints_open: Option<checkpoints_view::Open>,
+    schedules_open: Option<schedules_view::Open>,
     /// The pane whose header is being carried: the other panes show where it can be dropped while it is (see `move_pane`).
     carrying: Option<PaneId>,
     _subscriptions: Vec<Subscription>,
@@ -1136,6 +1148,9 @@ impl Render for Workspace {
         probe::forget_named("side-");
         probe::forget_named("sidebar");
         probe::forget_named("tab-menu-");
+        probe::forget_named("checkpoint");
+        probe::forget_named("schedules-pop-");
+        self.keep_checkpoints(cx);
         if self.task.is_none() {
             probe::forget_named("task-");
         }
@@ -1316,6 +1331,13 @@ impl Render for Workspace {
         }
         if let Some(menu) = &self.sidebar.menu {
             root = root.child(self.render_tab_menu(menu, cx));
+        }
+        // What hangs from the bar (the checkpoints, the schedules) is over the panes and under the form of a task.
+        if let Some(open) = &self.checkpoints_open {
+            root = root.child(open.view().clone());
+        }
+        if let Some(open) = &self.schedules_open {
+            root = root.child(open.view().clone());
         }
         // The form of a task is under the palette, which is the one that is always on top.
         if let Some(task) = self.render_task(window, cx) {

@@ -1747,6 +1747,79 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[gpui_kit::test]
+fn the_strip_under_the_field_has_the_checkpoints_of_a_project_on_a_branch_and_a_click_on_it_is_told_to_the_window(cx: &mut TestAppContext) {
+    // A folder that has a branch as git keeps one: the branch is read from its HEAD, and no program is started for it.
+    let dir = std::env::temp_dir().join(format!("cursio-chat-footer-checkpoints-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let hello = |cwd: String| Event::Hello { who: "Claude".into(), cwd, ready: true, session: Some("s-footer".into()) };
+    let said = vec![hello(dir.to_string_lossy().into_owned()), Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let counted = asked.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
+            if matches!(event, ChatEvent::Checkpoints) {
+                counted.set(counted.get() + 1);
+            }
+        })
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(600.0)));
+        window.bounds_changed(cx);
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        let footer: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-footer")).collect();
+        let named = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn; the strip has {footer:?}"));
+        let (chip, strip, branch, ring) = (named("chat-footer-checkpoints"), named("chat-footer-bar"), named("chat-footer-branch"), named("chat-usage"));
+        assert!(chip.0 >= branch.0 + branch.2 - 1.0, "it comes after the branch and the environment: {chip:?} {branch:?}");
+        assert!(chip.0 + chip.2 <= ring.0 + 1.0, "it ends before the ring: {chip:?} {ring:?}");
+        assert!((chip.1 + chip.3 / 2.0 - (strip.1 + strip.3 / 2.0)).abs() <= 2.0, "it is on the line of the strip: {chip:?} {strip:?}");
+
+        let (x, y) = crate::probe::centre("chat-footer-checkpoints").expect("the chip is drawn");
+        let position = gpui_kit::point(px(x), px(y));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 }),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(asked.get(), 1, "one click tells the window once");
+
+    // The session goes on in a folder that is in no repository: there is nothing to keep checkpoints of, and the chip is gone.
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("/w".to_string())], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        for _ in 0..2 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(boxes.contains_key("chat-footer-env"), "the rest of the strip is there: {:?}", boxes.keys().filter(|name| name.starts_with("chat-footer")).collect::<Vec<_>>());
+        assert!(!boxes.contains_key("chat-footer-checkpoints"), "a folder with no branch has no checkpoints to open");
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A click on the control that a script knows by this name, through the window's real input path.
 fn click_on(window: &mut Window, cx: &mut App, name: &str) {
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));

@@ -802,6 +802,8 @@ impl ChatView {
         let bare = theme.pill_hover.opacity(0.0);
         let view = cx.entity().downgrade();
         let computer = computer_words(self.local, self.machine.as_deref());
+        // A folder on a branch is a repository this Mac can read, which is where the checkpoints of its turns are kept.
+        let on_branch = branch.is_some();
         let branch_chip = branch.clone().map(|name| {
             named(
                 div()
@@ -864,6 +866,31 @@ impl ChatView {
         let allow_chip = self.allow_chip(cx);
         // And how much of the conversation a hand-off or a fork carries, with the way to the bar over the field that changes it.
         let handoff_chip = self.handoff_chip(cx);
+        let checkpoints_chip = on_branch.then(|| {
+            let opens = view.clone();
+            named(
+                div()
+                    .id("chat-footer-checkpoints-pill")
+                    .flex_none()
+                    .h(px(CHIP))
+                    .px(px(S2))
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .rounded(px(CHIP / 2.0))
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .tooltip(widgets::tip_with("Checkpoints".to_string(), "Put back the files of an earlier turn".to_string(), theme))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        opens.update(cx, |_, cx| cx.emit(ChatEvent::Checkpoints)).ok();
+                    })
+                    .child(glyph(assets::HISTORY, 12.0, dim))
+                    .child("Checkpoints"),
+                || "chat-footer-checkpoints".to_string(),
+            )
+        });
         let usage = self.terminal.read(cx).chat().and_then(|log| log.usage.clone());
         let ring = usage_ring(usage.as_ref(), theme, &view, can_compact, cx);
         Some(
@@ -887,6 +914,7 @@ impl ChatView {
                             .children(branch_chip)
                             .child(env_chip)
                             .children(tools_chip)
+                            .children(checkpoints_chip)
                             .children(allow_chip)
                             .children(handoff_chip),
                     )
