@@ -1581,3 +1581,207 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
     .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A click on the control that a script knows by this name, through the window's real input path.
+fn click_on(window: &mut Window, cx: &mut App, name: &str) {
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    let position = gpui_kit::point(px(x), px(y));
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+            button: gpui_kit::MouseButton::Left,
+            position,
+            modifiers: gpui_kit::Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 }),
+        cx,
+    );
+    window.render_frame(cx);
+}
+
+/// The window at the width a chat is read at, drawn until it settles, and the boxes of what is named in it.
+fn drawn_boxes(window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+    window.resize(gpui_kit::size(px(860.0), px(760.0)));
+    window.bounds_changed(cx);
+    for _ in 0..3 {
+        window.render_frame(cx);
+    }
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// What the agent says when it asks leave for a call: that it began, and the question.
+fn permission(id: u64, title: &str, kind: &str, details: Vec<Detail>) -> Vec<Event> {
+    vec![
+        Event::ToolBegan { id: format!("call-{id}"), title: title.into(), kind: kind.into(), parent: None, agent: None, args: None },
+        Event::Ask {
+            id,
+            what: AskKind::Permission,
+            title: title.into(),
+            details,
+            offers: vec!["Allow once".into(), "Allow always".into(), "Reject".into()],
+            shape: chat::Shape::default(),
+        },
+    ]
+}
+
+#[gpui_kit::test]
+fn always_allow_answers_the_ask_and_the_later_ones_of_its_kind_and_nothing_that_could_do_more(cx: &mut TestAppContext) {
+    let mut said = vec![Event::User { text: "run the tests".into(), queued: false, files: Vec::new() }];
+    said.extend(permission(1, "cargo test", "execute", vec![Detail::Output("$ cargo test --release".into())]));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    // The ask has the button, named by its number, and there is no chip before anything was allowed.
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-ask-session-1"), "{:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(boxes.contains_key("chat-ask-1-0") && boxes.contains_key("chat-ask-1-2"), "the agent's own buttons are as they were");
+        assert!(!boxes.contains_key("chat-footer-allow-reset"), "nothing is allowed yet");
+        click_on(window, cx, "chat-ask-session-1");
+        let view = view.read(cx);
+        assert!(view.session_allowed_tools.contains("execute:cargo test"), "{:?}", view.session_allowed_tools);
+        assert!(view.govern.answered.contains(&1), "its own ask was answered");
+    })
+    .unwrap();
+    // The agent heard it. Of the asks that come together, the one for the same program is answered at once and the other is not.
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            let mut told = vec![Event::Answered { id: 1, label: Some("Allow once".into()), ok: true }];
+            told.extend(permission(2, "cargo test -p cursio", "execute", vec![Detail::Output("$ cargo test -p cursio".into())]));
+            told.extend(permission(3, "rm -rf target", "execute", vec![Detail::Output("$ rm -rf target".into())]));
+            terminal.hears(&told, cx);
+            // What the pane does at the end of what it heard.
+            cx.notify();
+        });
+    });
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert!(view.govern.answered.contains(&2), "the same program is answered for the user");
+        assert!(!view.govern.answered.contains(&3), "another command is asked about");
+        assert_eq!(view.govern.auto, 1);
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-footer-allow-reset"), "the chip says that something is allowed: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(!boxes.contains_key("chat-ask-session-3"), "a command that deletes has no such button");
+        let (chip, strip) = (boxes["chat-footer-allow-reset"], boxes["chat-footer-bar"]);
+        assert!(chip.0 >= strip.0 - 1.0 && chip.0 + chip.2 <= strip.0 + strip.2 + 1.0, "the chip is in the strip: {chip:?} {strip:?}");
+        // One click on the chip and everything is asked about again.
+        click_on(window, cx, "chat-footer-allow-reset");
+        assert!(view.read(cx).session_allowed_tools.is_empty());
+    })
+    .unwrap();
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&permission(4, "cargo test", "execute", vec![Detail::Output("$ cargo test".into())]), cx);
+            cx.notify();
+        });
+    });
+    cx.update(|cx| assert!(!view.read(cx).govern.answered.contains(&4), "after the reset it is asked again"));
+}
+
+#[gpui_kit::test]
+fn always_allow_is_not_offered_for_a_call_that_names_a_private_file_or_goes_outside_the_project(cx: &mut TestAppContext) {
+    let mut said = vec![Event::User { text: "tidy up".into(), queued: false, files: Vec::new() }];
+    said.extend(permission(1, "Read .env", "read", Vec::new()));
+    said.extend(permission(2, "rm -rf target", "execute", vec![Detail::Output("$ rm -rf target".into())]));
+    said.extend(permission(3, "Edit /etc/hosts", "edit", vec![Detail::File("/etc/hosts".into()), Detail::Added("x".into())]));
+    said.extend(permission(4, "Edit src/a.rs", "edit", vec![Detail::File("/w/src/a.rs".into()), Detail::Added("x".into())]));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        // Four asks do not fit in the window: what is in the log is asked, and the last, which is in sight, is drawn.
+        let place = |id: u64, cx: &App| {
+            view.read(cx).terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Ask(ask) if ask.id == id)).unwrap()
+        };
+        for id in 1..=3 {
+            assert_eq!(view.read(cx).allowance(place(id, cx), cx), None, "ask {id} is not safe to give for a session");
+        }
+        assert_eq!(view.read(cx).allowance(place(4, cx), cx), Some(("edit".to_string(), 0)), "a change inside the project is");
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-ask-session-4") && boxes.contains_key("chat-ask-4-0"), "{:?}", boxes.keys().filter(|name| name.starts_with("chat-ask")).collect::<Vec<_>>());
+        for id in 1..=3 {
+            assert!(!boxes.contains_key(&format!("chat-ask-session-{id}")), "ask {id} has no such button, where it is drawn");
+        }
+        // What is not allowed for the session is never answered for the user, whatever else is.
+        view.update(cx, |view, cx| {
+            view.session_allowed_tools.insert("edit".to_string());
+            view.auto_allow(cx);
+        });
+        let view = view.read(cx);
+        assert!(view.govern.answered.contains(&4) && !view.govern.answered.contains(&1) && !view.govern.answered.contains(&2) && !view.govern.answered.contains(&3));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_turn_that_changed_files_its_plan_does_not_speak_of_says_so_and_a_click_accepts_them_into_the_plan(cx: &mut TestAppContext) {
+    let edit = |id: &str, path: &str| {
+        vec![
+            Event::ToolBegan { id: id.into(), title: format!("Edit {path}"), kind: "edit".into(), parent: None, agent: None, args: None },
+            Event::ToolEnded { id: id.into(), title: format!("Edit {path}"), ok: true, details: vec![Detail::File(path.into()), Detail::Added("x".into())], stopped: false },
+        ]
+    };
+    let step = |what: &str| Step { what: what.into(), status: StepStatus::Done };
+    let mut said = vec![
+        Event::User { text: "split the parser".into(), queued: false, files: Vec::new() },
+        Event::Plan { steps: vec![step("Move the lexer into src/lexer.rs"), step("Fix its tests")] },
+    ];
+    said.extend(edit("e1", "/w/src/lexer.rs"));
+    said.extend(edit("e2", "/w/src/network.rs"));
+    said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 2 });
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let reviewed = std::rc::Rc::new(std::cell::Cell::new(0));
+    let heard = reviewed.clone();
+    cx.update(|cx| cx.subscribe(&view, move |_, event: &ChatEvent, _| if matches!(event, ChatEvent::Review) { heard.set(heard.get() + 1) }).detach());
+    let footer = cx.update(|cx| view.read(cx).terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Footer { .. })).unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        let strays = view.read(cx).strays_of(footer, cx).expect("a file went outside the plan");
+        assert_eq!(strays.pending, ["/w/src/network.rs"], "the lexer is the plan's, the network is not");
+        let boxes = drawn_boxes(window, cx);
+        let banner = boxes["chat-drift-banner"];
+        for name in ["chat-drift-accept", "chat-drift-changes"] {
+            let button = boxes[name];
+            assert!(button.0 >= banner.0 - 1.0 && button.0 + button.2 <= banner.0 + banner.2 + 1.0, "{name} is in the banner: {button:?} {banner:?}");
+        }
+        assert!(boxes.contains_key(&format!("chat-footer-{footer}")), "it is in the row of the footer");
+        // Open in Changes asks the window for the list of changes (heard once the click is over) and leaves the banner as it is.
+        click_on(window, cx, "chat-drift-changes");
+        assert!(crate::probe::all().contains("chat-drift-banner:"));
+    })
+    .unwrap();
+    assert_eq!(reviewed.get(), 1, "the list of changes was asked for");
+    cx.update_window(handle, |_, window, cx| {
+        // Accept into Plan: the banner is a quiet line that says how many files were accepted.
+        click_on(window, cx, "chat-drift-accept");
+        let boxes = drawn_boxes(window, cx);
+        assert!(!boxes.contains_key("chat-drift-banner") && !boxes.contains_key("chat-drift-accept"), "the banner is gone");
+        assert!(boxes.contains_key("chat-drift-accepted"), "a line says what was accepted");
+        let strays = view.read(cx).strays_of(footer, cx).expect("what was accepted is remembered");
+        assert!(strays.pending.is_empty() && strays.accepted == 1);
+    })
+    .unwrap();
+    assert_eq!(reviewed.get(), 1, "and accepting is not a review");
+}
+
+#[gpui_kit::test]
+fn a_turn_with_no_plan_has_nothing_to_drift_from(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "fix it".into(), queued: false, files: Vec::new() },
+        Event::ToolBegan { id: "e1".into(), title: "Edit /w/src/a.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "e1".into(), title: "Edit /w/src/a.rs".into(), ok: true, details: vec![Detail::File("/w/src/a.rs".into()), Detail::Added("x".into())], stopped: false },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 2 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let footer = view.read(cx).terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Footer { .. })).unwrap();
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key(&format!("turn-changes-{footer}")), "the card of the changes is there: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-drift-")), "but no banner");
+        assert!(view.read(cx).strays_of(footer, cx).is_none());
+    })
+    .unwrap();
+}

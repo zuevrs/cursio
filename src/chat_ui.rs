@@ -55,6 +55,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod context;
 mod cursor;
 mod find;
+mod govern;
 mod rich;
 mod undo;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -433,6 +434,11 @@ pub struct ChatView {
     indexing_for: Option<PathBuf>,
     /// What the composer learnt for its `@` and `/` words besides the files: folders, symbols, skills, and what is being read for a pill.
     mentions: context::Mentions,
+    /// What the user gave leave to for the rest of this session ("Always allow"): the kinds of call, as `govern::category` words them. A
+    /// permission of one of these kinds is answered as soon as it arrives. The window keeps it, not the agent: it is gone with the chat.
+    session_allowed_tools: HashSet<String>,
+    /// What was answered without the user, and what the user accepted into the plan (see `govern`).
+    govern: govern::State,
     /// The first item that is built into a row. In a very long conversation the ones before it are left out until the reader asks for
     /// them (see `chat_msgs::first_from`), so that a conversation of thousands of items costs what its last rows cost. 0 is all of it.
     from: usize,
@@ -582,6 +588,7 @@ impl ChatView {
                 this.find_refresh(cx);
                 this.pins_read(cx);
                 this.address(window, cx);
+                this.auto_allow(cx);
                 cx.notify();
             }),
         ];
@@ -641,6 +648,8 @@ impl ChatView {
             indexed_for: None,
             indexing_for: None,
             mentions: context::Mentions::default(),
+            session_allowed_tools: HashSet::new(),
+            govern: govern::State::default(),
             from,
             widened: false,
             pins: chat_msgs::Pins::default(),
@@ -3314,6 +3323,8 @@ impl Render for ChatView {
         forget_named("turn-open-changes-");
         forget_named("chat-file-");
         forget_named("chat-context-");
+        forget_named("chat-ask-session-");
+        forget_named("chat-drift-");
         forget_named("chat-suggest-");
         forget_named("chat-stop-spinner");
         forget_named("chat-sticky-");
@@ -5565,11 +5576,17 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
     // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words.
     let card = (!edits.is_empty()).then(|| edits_card(ix, &edits, theme, mono, view, cx));
     let tasks = cursor::finished_words(finished).map(|words| cursor::finished_line(ix, words, theme));
+    // Files that it changed which its plan does not speak of are a banner over the card, on the last turn only (see `govern`).
+    let drift = if edits.is_empty() {
+        None
+    } else {
+        view.read_with(cx, |this, cx| this.strays_of(ix, cx)).ok().flatten().and_then(|strays| govern::drift_banner(ix, &strays, theme, mono, view))
+    };
     if how == How::Fine && !again {
-        let row = if card.is_none() && tasks.is_none() {
+        let row = if card.is_none() && tasks.is_none() && drift.is_none() {
             div().w_full().h(px(0.0))
         } else {
-            div().w_full().flex().flex_col().gap(px(S2)).children(card).children(tasks)
+            div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks)
         };
         return named(row, move || format!("chat-footer-{ix}")).into_any_element();
     }
@@ -5600,7 +5617,7 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
         })
         .when(again, |this| this.child(retry_button(theme, view)))
         .child(if last { actions.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions).into_any_element() });
-    named(div().w_full().flex().flex_col().gap(px(S2)).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
+    named(div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
 
 /// The card at the end of a turn that changed files: how many files, how many lines went in and came out, the way to review the changes
@@ -7289,6 +7306,11 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
     let id = ask.id;
     let shape = &ask.shape;
     let picks = view.read_with(cx, |this, _| this.picks_of(id)).unwrap_or_default();
+    // A permission of a kind that is safe to give for the whole session has one more button: "Always allow" (see `govern`).
+    let always = (ask.what == AskKind::Permission)
+        .then(|| view.read_with(cx, |this, cx| this.allowance(ix, cx)).ok().flatten())
+        .flatten()
+        .map(|(key, _)| govern::always_button(ix, id, &key, theme, view));
     let as_rows = ask.what == AskKind::Question
         && (shape.multi
             || shape.notes.iter().any(|note| !note.is_empty())
@@ -7446,6 +7468,7 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                     });
                 named(button, move || format!("chat-ask-{id}-{at}"))
             }))
+            .children(always)
             .into_any_element()
     };
 
