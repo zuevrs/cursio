@@ -542,7 +542,7 @@ pub fn classify_wait_state(
     if matches!(state, Some(AgentState::Done)) {
         return Some(WaitState::Idle);
     }
-    if screen_prompt_match.is_some_and(|m| m.starts_with("prompt:") || m == "idle") {
+    if screen_prompt_match.is_some_and(|m| m.starts_with("prompt:") || m == "interrupted prompt" || m == "idle") {
         return Some(WaitState::Idle);
     }
     None
@@ -2283,6 +2283,10 @@ mod tests {
         assert_eq!(hit_all.0, 3);
         assert_eq!(hit_all.1, WaitState::Blocked);
         assert_eq!(hit_all.1.exit_code(), 2);
+        assert_eq!(
+            classify_wait_state(None, None, None, Some("interrupted prompt"), 0.0, 120.0),
+            Some(WaitState::Idle)
+        );
     }
 
     #[test]

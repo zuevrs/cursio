@@ -139,6 +139,7 @@ impl Options {
                         }
                         chosen.extend(scoped.groups);
                     } else {
+                        chosen.clear();
                         options.groups.clear();
                     }
                 }
@@ -3793,5 +3794,8 @@ mod tests {
         let combo = Options::parse(&words(&["--scope", "read,browser,git"])).unwrap();
         assert_eq!(combo.groups, vec![Group::Browser, Group::Project]);
         assert!(combo.read_only);
+
+        let cleared = Options::parse(&words(&["--browser", "--scope", "none"])).unwrap();
+        assert!(cleared.groups.is_empty());
     }
 }

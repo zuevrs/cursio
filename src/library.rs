@@ -1268,6 +1268,15 @@ impl Library {
                 body: prompt.body,
             });
         }
+        for skill in self.skills().items {
+            if out.iter().any(|known| known.name == skill.name) {
+                continue;
+            }
+            let skill_md = self.skill_dir(&skill.name).join("SKILL.md");
+            if let Some(item) = parse_native_file(&skill_md, &skill.name, NativeKind::Skill, NativeSource::Project, false) {
+                out.push(item);
+            }
+        }
         for item in discover_native(project_root, home) {
             if matches!(item.kind, NativeKind::Command | NativeKind::Skill) && !out.iter().any(|known| known.name == item.name) {
                 out.push(item);
@@ -1483,6 +1492,11 @@ pub fn write_native_skill(
     let path = target.path_for(root, name);
     if path.exists() || std::fs::symlink_metadata(&path).is_ok() {
         return Err(format!("{} already exists: left alone", path.display()));
+    }
+    if let Some(parent) = path.parent()
+        && std::fs::symlink_metadata(parent).is_ok_and(|meta| meta.file_type().is_symlink())
+    {
+        return Err(format!("{} is a symbolic link: left alone", parent.display()));
     }
     let desc = if description.trim().is_empty() { first_line(instructions) } else { description.trim().to_string() };
     let text = format!("---\nname: {name}\ndescription: {}\n---\n{}\n", quoted(&desc), instructions.trim_end());
@@ -2095,6 +2109,10 @@ mod tests {
         assert!(prompts.items.iter().any(|p| p.name == "review-pr" && p.description.starts_with("[Claude]")));
         assert!(prompts.items.iter().any(|p| p.name == "fix-ci" && p.description.starts_with("[Claude]")));
         assert!(!prompts.items.iter().any(|p| p.name == "rust-style"), "passive rules are not slash prompts");
+
+        let slash = lib.slash_commands(Some(&proj), &home);
+        assert!(slash.iter().any(|s| s.name == "tdd" && s.kind == NativeKind::Skill), "library skills must appear in slash_commands");
+        assert!(slash.iter().any(|s| s.name == "review-pr" && s.kind == NativeKind::Command));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
