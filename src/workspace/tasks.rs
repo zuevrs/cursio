@@ -235,18 +235,26 @@ impl Workspace {
         };
         let agents = agents::available(&self.candidates, &self.found);
         let agent = if agents.is_empty() { None } else { Some(0) };
-        let current_repo = projects::find(&from, home.as_deref()).map(|found| found.root);
+        let current_repo = projects::find(&from, home.as_deref())
+            .filter(|found| found.kind == projects::Kind::Git)
+            .map(|found| found.root);
         let mut repos: Vec<PathBuf> = Vec::new();
         if let Some(root) = &current_repo {
             repos.push(root.clone());
         }
         for recent in self.projects.recents.list() {
-            if !repos.contains(recent) && recent.is_dir() {
+            if !repos.contains(recent)
+                && recent.is_dir()
+                && projects::find(recent, home.as_deref()).is_some_and(|found| found.kind == projects::Kind::Git)
+            {
                 repos.push(recent.clone());
             }
         }
         for scanned in &self.projects.scanned {
-            if !repos.contains(scanned) && scanned.is_dir() {
+            if !repos.contains(scanned)
+                && scanned.is_dir()
+                && projects::find(scanned, home.as_deref()).is_some_and(|found| found.kind == projects::Kind::Git)
+            {
                 repos.push(scanned.clone());
             }
         }

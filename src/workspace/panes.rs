@@ -280,7 +280,14 @@ impl Workspace {
         }
 
         if self.tabs.is_empty() {
-            self.open_tab(start_directory(), None, window, cx);
+            let dir = start_directory();
+            if self.machine.is_none()
+                && let Some(dir) = &dir
+                && let Some(found) = projects::find_in(dir, Some(dir), crate::procinfo::home().as_deref())
+            {
+                self.projects.recents.touch(&found.root);
+            }
+            self.open_tab(dir, None, window, cx);
         } else {
             self.focus_current(window, cx);
             self.scroll_to_tab(self.active);
@@ -469,6 +476,17 @@ impl Workspace {
         id
     }
 
+    pub(super) fn find_project(&self, dir: &Path, home: Option<&Path>) -> Option<Found> {
+        let known = self
+            .projects
+            .recents
+            .list()
+            .iter()
+            .find(|root| projects::contains(root, dir))
+            .map(PathBuf::as_path);
+        projects::find_in(dir, known, home)
+    }
+
     pub(super) fn open_tab(
         &mut self,
         cwd: Option<PathBuf>,
@@ -478,7 +496,7 @@ impl Workspace {
     ) {
         // A tab stands with the tabs of its project, when it has one.
         let project = match (&cwd, &self.machine) {
-            (Some(dir), None) => projects::find(dir, crate::procinfo::home().as_deref()),
+            (Some(dir), None) => self.find_project(dir, crate::procinfo::home().as_deref()),
             _ => None,
         };
         let at = {
@@ -1280,7 +1298,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let project = match (&cwd, &self.machine) {
-            (Some(dir), None) => projects::find(dir, crate::procinfo::home().as_deref()),
+            (Some(dir), None) => self.find_project(dir, crate::procinfo::home().as_deref()),
             _ => None,
         };
         let at = {
