@@ -90,6 +90,8 @@ const CARD: f32 = 10.0;
 const PILL: f32 = 24.0;
 /// The height of a chip in the row under the field.
 const CHIP: f32 = 26.0;
+/// The widest the name of the computer is in the chip of the strip under the field: a longer name is cut, and the menu has all of it.
+const COMPUTER_MAX: f32 = 140.0;
 /// How many characters a chip shows of what it says (`short` cuts the rest with an ellipsis): a few chips make a row, and a long name
 /// of a model or a mode would take the room of the others.
 const CHIP_WORDS: usize = 22;
@@ -426,6 +428,9 @@ pub struct ChatView {
     recall: Recall,
     /// Whether the agent is on this computer, where the files are: a file is sent as where it is.
     local: bool,
+    /// What the computer is called that the agent is on, as the settings name it, when it is not this one (the window says so with
+    /// `set_machine`): the strip under the field names it.
+    machine: Option<String>,
     /// What is offered for the word that is being written, if there is a word to complete.
     offering: Option<Offering>,
     /// What is shown while the conversation goes back to a session, and when it cannot (see `chat_states`).
@@ -648,6 +653,7 @@ impl ChatView {
             files: Vec::new(),
             recall: Recall::default(),
             local,
+            machine: None,
             offering: None,
             states,
             index: None,
@@ -722,6 +728,14 @@ impl ChatView {
         self.theme = theme;
         self.states.update(cx, |states, cx| states.set_look(look_of(theme), cx));
         cx.notify();
+    }
+
+    /// Says which computer of the settings the agent is on, for the strip under the field to name; `None` is this one.
+    pub fn set_machine(&mut self, machine: Option<String>, cx: &mut Context<Self>) {
+        if self.machine != machine {
+            self.machine = machine;
+            cx.notify();
+        }
     }
 
     /// What the conversation is in, as far as going back to a session goes, in a line (for the scripts).
@@ -1537,6 +1551,7 @@ impl ChatView {
         let theme = self.theme;
         let cursor::Surroundings { cwd: cwd_str, branch, mcp_servers, status: status_label, dot: dot_color, session } = self.surroundings(cx)?;
         let branch = branch.unwrap_or_else(|| "main".to_string());
+        let computer = cursor::computer_words(self.local, self.machine.as_deref());
 
         let look = ButtonCustomVariant::new(cx)
             .color(field_ground(theme))
@@ -1560,14 +1575,7 @@ impl ChatView {
             .child("Env")
             .dropdown_menu_with_anchor(
                 Anchor::TopRight,
-                env_menu(
-                    cwd_str,
-                    branch,
-                    mcp_servers,
-                    status_label.to_string(),
-                    session,
-                    theme,
-                ),
+                env_menu(cwd_str, branch, mcp_servers, status_label, session, computer, theme),
             );
         let env_chip = named(div().flex_none().child(env_button), || "chat-env-pill".to_string()).into_any_element();
 
@@ -5274,6 +5282,7 @@ fn env_menu(
     mcp_servers: Vec<String>,
     status: String,
     session_id: Option<String>,
+    computer: String,
     theme: Theme,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, _| {
@@ -5282,6 +5291,7 @@ fn env_menu(
         // What each line is, what it shows, what a click copies, and the name that a script knows it by.
         let session = session_id.clone().unwrap_or_else(|| "active".to_string());
         let rows: Vec<(&'static str, String, String, &'static str)> = vec![
+            ("Computer", computer.clone(), String::new(), "chat-env-machine"),
             ("Working directory", if cwd.is_empty() { "~".to_string() } else { cwd.clone() }, String::new(), "chat-env-cwd"),
             ("Git branch / worktree", branch.clone(), String::new(), "chat-env-branch"),
             ("Active MCP servers", mcp_servers.join(", "), String::new(), "chat-env-mcp"),

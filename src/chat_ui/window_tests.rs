@@ -291,6 +291,40 @@ fn the_bar_under_the_field_is_one_line_whose_chips_give_way_in_a_narrow_pane(cx:
 }
 
 #[gpui_kit::test]
+fn the_strip_names_the_computer_of_a_remote_session_and_a_long_name_neither_widens_the_chip_past_its_limit_nor_pushes_the_ring_out(
+    cx: &mut TestAppContext,
+) {
+    let said = vec![Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let long = "a-very-long-name-of-a-computer-in-the-rack-of-the-office-number-seventeen";
+    for width in [360.0f32, 520.0, 860.0] {
+        let measure = |cx: &mut TestAppContext, local: bool, machine: Option<&str>| {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(width), px(760.0)));
+                window.bounds_changed(cx);
+                view.update(cx, |view, cx| {
+                    view.local = local;
+                    view.set_machine(machine.map(str::to_string), cx);
+                });
+                window.render_frame(cx);
+                crate::probe::forget();
+                window.render_frame(cx);
+                let boxes = boxes_drawn();
+                (boxes["chat-footer-env"], boxes["chat-footer-bar"], boxes["chat-usage"])
+            })
+            .unwrap()
+        };
+        let (here, _, _) = measure(cx, true, None);
+        let (named, strip, ring) = measure(cx, false, Some(long));
+        let (short, ..) = measure(cx, false, Some("devbox"));
+        assert!(named.0 >= strip.0 - 1.0 && named.0 + named.2 <= ring.0 + 1.0, "the chip of a long name ends before the ring at {width}px: {named:?} {ring:?}");
+        assert!(named.2 <= COMPUTER_MAX + 80.0, "a long name is cut: the chip is {} wide at {width}px", named.2);
+        assert!(named.2 > short.2 && short.2 > 0.0, "the chip holds the name it was given: {} against {} at {width}px", named.2, short.2);
+        assert!(here.2 > 0.0 && (here.2 - short.2).abs() > 1.0, "This Mac and a computer's name are not the same words at {width}px: {here:?} {short:?}");
+    }
+}
+
+#[gpui_kit::test]
 fn an_answer_has_its_copy_first_and_its_time_at_the_far_end_and_a_turn_that_went_well_ends_in_no_row(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
