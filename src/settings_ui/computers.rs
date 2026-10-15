@@ -9,6 +9,34 @@ use futures::StreamExt as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// How wide the words in front of a row of suggested computers are: the same in every row, so that the chips of one row start
+/// where the chips of the next do.
+const SUGGESTION_LABEL: f32 = 140.0;
+/// How tall a chip is, which the words in front of its row are as tall as: they are centred on the first line of chips.
+const SUGGESTION_LINE: f32 = 26.0;
+
+/// A row of the names that ssh knows, under words of its own. The chips are a column of their own beside the words, so that a row
+/// that is too long goes on under its first chip and not under its label.
+fn suggestion_row(label: &'static str, color: Hsla, chips: Vec<AnyElement>) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex_none()
+                .w(px(SUGGESTION_LABEL))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(px(12.0))
+                .line_height(px(SUGGESTION_LINE))
+                .text_color(color)
+                .child(label),
+        )
+        .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
+}
+
 /// What is to be done to a computer when something outside the settings asks for it (the palette, a banner).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Computing {
@@ -1290,26 +1318,10 @@ impl SettingsView {
                  has there open as tabs next to the ones here.",
             ))
             .when(!suggestions.is_empty(), |column| {
-                column.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child("From your ssh config"))
-                        .children(suggestions),
-                )
+                column.child(suggestion_row("From your ssh config", theme.text_dim, suggestions))
             })
             .when(!seen_before.is_empty(), |column| {
-                column.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_faint).child("ssh has been to"))
-                        .children(seen_before),
-                )
+                column.child(suggestion_row("Recent SSH hosts", theme.text_faint, seen_before))
             })
             .when_some(goes_to, |column, goes_to| {
                 column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
