@@ -3,6 +3,7 @@
 //! tabs are below it.
 
 use crate::assets;
+use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::widgets;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -685,14 +686,16 @@ fn dot(color: Hsla) -> gpui_kit::Div {
     div().size(px(7.0)).flex_none().rounded_full().bg(color)
 }
 
-/// A small button that asks for another try, tinted in the colour of what is wrong and with its word in that colour, as the
-/// pills in the header of a pane say what is wrong. What it does is the caller's (`on_click`).
+/// A small quiet button that asks for another try, with its word in the colour of what is wrong, as the chip in the header of a
+/// pane says what is wrong. What it does is the caller's (`on_click`).
 pub fn again_button(
     id: impl Into<gpui_kit::ElementId>,
     label: impl Into<gpui_kit::SharedString>,
     color: Hsla,
     height: f32,
+    theme: Theme,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let quiet = design::quiet(&theme);
     div()
         .id(id)
         .flex_none()
@@ -700,14 +703,14 @@ pub fn again_button(
         .px(px(9.0))
         .flex()
         .items_center()
-        .rounded_full()
-        .bg(color.opacity(0.18))
+        .rounded(px(design::R_CONTROL))
+        .bg(quiet.fill)
         .text_size(px(11.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(color)
         .cursor_pointer()
-        .hover(move |style| style.bg(color.opacity(0.3)))
-        .active(move |style| style.bg(color.opacity(0.42)))
+        .hover(move |style| style.bg(quiet.hover))
+        .active(move |style| style.bg(quiet.pressed))
         .child(label.into())
 }
 
@@ -745,14 +748,14 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
             let mut row = div()
                 .id(("machine", ix))
                 .group(group.clone())
-                .h(px(crate::tabs::HEIGHT))
+                .h(px(crate::controls::ICON_BUTTON))
                 .px(px(crate::controls::SM))
                 .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(crate::controls::XS))
                 .rounded(px(crate::controls::RADIUS))
-                .when(active, |this| this.bg(theme.chip))
+                .when(active, |this| this.selected_tone(&theme, Tone::Ground))
                 .child(glyph(
                     if remote { assets::SERVER } else { assets::LAPTOP },
                     14.0,
@@ -783,7 +786,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                     let machines = machines.clone();
                     let color = if matches!(chip.status, Status::Stuck(_)) { theme.danger } else { theme.warn };
                     this.child(crate::probe::named(
-                        again_button(("machine-reconnect", ix), label, color, 17.0).on_click(
+                        again_button(("machine-reconnect", ix), label, color, 17.0, theme).on_click(
                             move |_: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 machines.update(cx, |machines, cx| machines.reconnect(ix, cx));
@@ -820,8 +823,8 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 let machines = machines.clone();
                 row = row.child(
                     crate::controls::small_button(("machine-close", ix), assets::CLOSE, theme)
-                        .opacity(if active { 0.7 } else { 0.0 })
-                        .group_hover(group, |style| style.opacity(1.0))
+                        // The way out shows on the machine in front, and on another while it is pointed at.
+                        .when(!active, |this| this.invisible().group_hover(group, |style| style.visible()))
                         .on_click(move |_: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             machines.update(cx, |machines, cx| machines.close(ix, cx));

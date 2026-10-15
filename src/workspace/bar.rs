@@ -1,13 +1,14 @@
 use super::overview::Alerts;
 use super::*;
+use crate::design::{self, Surface, Tone};
 
 impl Workspace {
-    /// The picture of a tab that was closed a moment ago, narrowing and fading where its chip was; the tabs after it come to
+    /// The picture of a tab that was closed a moment ago, narrowing to nothing where its chip was; the tabs after it come to
     /// the gap as it goes. It is a picture and nothing else: it takes no click.
     pub(super) fn chip_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (width, serial, row) = (ghost.width, ghost.serial, &ghost.row);
-        // The chip is its full size inside a box that narrows: a border or a padding would keep the box from reaching nothing.
+        // The chip is its full size inside a box that narrows: a padding would keep the box from reaching nothing.
         let inside = div()
             .w(px(width))
             .h(px(tabs::HEIGHT))
@@ -15,11 +16,9 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .pl(px(controls::XS))
-            .rounded(px(controls::RADIUS))
-            .border_1()
-            .border_color(if row.front { theme.pill_active_border } else { gpui_kit::transparent_black() })
-            .when(row.front, |this| this.bg(controls::active_fill(&theme)))
+            .pl(px(10.0))
+            .rounded(px(design::R_FULL))
+            .when(row.front, |this| this.tone(&theme, Tone::Raised))
             .child(self.side_face_small(row))
             .when(!row.pinned, |this| {
                 this.child(
@@ -27,7 +26,7 @@ impl Workspace {
                         .min_w_0()
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_size(px(12.5))
+                        .text_size(px(13.0))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(if row.front { theme.text } else { theme.text_dim })
                         .child(SharedString::from(row.title.clone())),
@@ -35,24 +34,16 @@ impl Workspace {
             });
         let outside = div().h(px(tabs::HEIGHT)).w(px(width)).flex_none().overflow_hidden().child(inside);
         widgets::eased(true, outside, ("tab-leaves", serial), tabs::CLOSING, move |outside: gpui_kit::Div, done| {
-            let (left, clear) = tabs::closing_look(done);
+            let (left, _) = tabs::closing_look(done);
             // The gap before the next chip goes with it, so that nothing jumps when the picture is taken away.
-            outside.w(px(width * left)).mr(px(-tabs::GAP * (1.0 - left))).opacity(clear)
+            outside.w(px(width * left)).mr(px(-tabs::GAP * (1.0 - left)))
         })
     }
 
-    /// One chip for the tabs of a project that is folded: its name, how many tabs it stands
-    /// for, and how many of their panes ask something of the user. A click puts the tabs back.
-    fn folded_chip(
-        &self,
-        root: &Path,
-        members: &[usize],
-        _tint: Option<usize>,
-        cell: Option<f32>,
-        cx: &Context<Self>,
-    ) -> gpui_kit::AnyElement {
+    /// One chip for the tabs of a project that is folded: its name, how many tabs it stands for, and the one mark of how they
+    /// stand (what asks of the user, what failed, what is at work). A click puts the tabs back.
+    fn folded_chip(&self, root: &Path, members: &[usize], cell: Option<f32>, cx: &Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let colour = theme.text_dim;
         let named = projects::name_of(root);
         let (label, _) = tabs::label_of(&named);
         let first = members.first().copied().unwrap_or(0);
@@ -77,24 +68,26 @@ impl Workspace {
         }
         let names: Vec<String> = members.iter().map(|ix| self.tab_label(*ix, cx).0).collect();
         let tip = tabs::fold_tip(&names, asking, working, failed);
+        let status = mark::Status::most_pressing([
+            (asking > 0).then_some(mark::Status::Needs),
+            (failed > 0).then_some(mark::Status::Failed),
+            (working > 0).then_some(mark::Status::Working),
+        ]);
         let root = root.to_path_buf();
         let join = root.clone();
         let chip = div()
             .id(("tab-folded", id))
             .h(px(tabs::HEIGHT))
-            .pl(px(controls::SM))
-            .pr(px(controls::SM))
+            .pl(px(controls::MD))
+            .pr(px(controls::MD))
             .max_w(px(220.0))
             .flex()
             .items_center()
-            .gap(px(controls::XS))
-            .rounded(px(controls::RADIUS))
+            .gap(px(controls::SM))
+            .rounded(px(design::R_FULL))
             .cursor_pointer()
-            .border_1()
-            .border_color(if asking > 0 { theme.waiting.opacity(0.6) } else { theme.card_border })
-            .bg(theme.chip)
-            .hover(|style| style.bg(theme.pill_hover))
-            .active(|style| style.bg(theme.pill_active))
+            .hover_tone(&theme, Tone::Ground)
+            .pressed_tone(&theme, Tone::Ground)
             .when_some(cell, |this, cell| this.w(px(cell)).min_w(px(cell)).max_w(px(cell)))
             .flex_none()
             .tooltip(widgets::tip_with(format!("Unfold {named}"), tip, theme))
@@ -103,12 +96,12 @@ impl Workspace {
                 this.unfold_project(&root, cx);
             }))
             // A tab carried here joins the project, pinned to it.
-            .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(theme.pill_hover).border_color(theme.accent))
+            .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
             .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
                 cx.stop_propagation();
                 this.drop_tab_on_project(carried.id, &join, cx);
             }))
-            .child(glyph(assets::FOLDER, controls::ICON_SMALL, colour))
+            .child(glyph(assets::FOLDER, controls::ICON, theme.text_dim))
             .child(
                 div()
                     .min_w_0()
@@ -116,51 +109,13 @@ impl Workspace {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(px(12.0))
+                    .text_size(px(13.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
+                    .text_color(theme.text_dim)
                     .child(SharedString::from(label)),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(16.0))
-                    .min_w(px(16.0))
-                    .px(px(4.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(theme.pill_hover)
-                    .text_size(px(10.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(colour)
-                    .child(SharedString::from(members.len().to_string())),
-            )
-            .when(asking > 0, |this| {
-                this.child(
-                    div()
-                        .flex_none()
-                        .h(px(16.0))
-                        .min_w(px(16.0))
-                        .px(px(4.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(theme.waiting.opacity(0.22))
-                        .text_size(px(10.5))
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .text_color(theme.warn)
-                        .child(SharedString::from(asking.to_string())),
-                )
-            })
-            // An error is told by a red dot and work by a breathing one: both are in the tabs that the chip hides.
-            .when(failed > 0 || working > 0, |this| {
-                let dot = div().size(px(6.0)).flex_none().rounded_full().bg(if failed > 0 { theme.danger } else { theme.accent });
-                this.child(if failed > 0 { dot.into_any_element() } else { widgets::breathing(dot, ("tab-folded-busy", id)) })
-            })
-            .child(glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, colour.opacity(0.8)));
+            .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(members.len().to_string())))
+            .children(status.map(|status| mark::alone(status, theme, ("tab-folded-busy", id))));
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
@@ -170,6 +125,7 @@ impl Workspace {
     pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
             controls::icon_button("sessions", assets::PANEL_LEFT, self.theme)
+                .on(Tone::Ground)
                 .selected(self.files.sessions.open)
                 .tooltip(widgets::tip(
                     "Sessions",
@@ -192,13 +148,12 @@ impl Workspace {
         let top = crate::sidebar::top(vertical, left > 0.0, self.front_is_listed(cx));
         let front = top.front_in_bar.then(|| self.render_front_tab(left == 0.0, cx));
 
-        let host = machines::chips(&self.machines, theme, cx);
+        // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
+        let host = (self.machines.read(cx).chips.len() > 1).then(|| machines::chips(&self.machines, theme, cx));
         let sessions_toggle = self.sessions_toggle(cx);
         let agents = self.agents(cx);
-        // The tabs of one project share a colour. And when there are more of
-        // them than the strip shows, they are of one width, so that it shows
-        // whole tabs, and not a piece of one at its edge.
-        let tints = self.tab_tints();
+        // When there are more tabs than the strip shows, they are of one width, so that it shows whole tabs, and not a piece of
+        // one at its edge.
         let room = self.strip_room();
         // What the strip has: the tabs, and a chip for each project whose tabs are folded.
         let items = self.strip_items();
@@ -208,55 +163,28 @@ impl Workspace {
         // the row does not run over for that moment.
         let going = self.leaving.iter().filter(|ghost| !ghost.row.pinned && tabs::is_closing(ghost.since.elapsed())).count();
         let cell = tabs::cell_width(room, items.len() - pinned_items + going);
-        // The first tab of each run of a project says which it is, if all of them
-        // fit with that said: with more tabs than room, their colour is all they have.
-        let labels: Vec<Option<(String, f32)>> = {
-            // By what the strip has: a chip that stands for folded tabs has its project's name in it.
-            let roots: Vec<Option<&Path>> = items
-                .iter()
-                .map(|item| match item {
-                    // A pinned tab says nothing of its project but by its colour.
-                    tabs::Item::Tab(ix) => {
-                        self.tabs.get(*ix).filter(|tab| !tab.pinned).and_then(|tab| self.tab_group(tab))
-                    }
-                    tabs::Item::Folded { root, .. } => Some(root.as_path()),
-                })
-                .collect();
-            let starts = tabs::label_starts(&roots);
-            let mut said: Vec<Option<(String, f32)>> = vec![None; self.tabs.len()];
-            for ((item, start), root) in items.iter().zip(&starts).zip(&roots) {
-                if let (tabs::Item::Tab(ix), true, Some(root)) = (item, *start, root)
-                    && tints.get(*ix).copied().flatten().is_some()
-                {
-                    said[*ix] = Some(tabs::label_of(&projects::name_of(root)));
-                }
-            }
-            // The tab that is going still takes its room, so the names of the projects come back when it is gone, not before.
-            let loose = items.len() - pinned_items + going;
-            let needed = loose as f32 * tabs::MIN_WIDTH
-                + loose.saturating_sub(1) as f32 * tabs::GAP
-                + said.iter().flatten().map(|(_, width)| *width).sum::<f32>()
-                + items.iter().filter(|item| matches!(item, tabs::Item::Folded { .. })).count() as f32 * 40.0;
-            if cell.is_none() && room >= needed { said } else { vec![None; self.tabs.len()] }
-        };
+        // A tab says where it is (its folder) only to be told from a tab of the same name: without a twin its name is its one title.
+        let names: Vec<String> = (0..self.tabs.len()).map(|ix| self.tab_label(ix, cx).0).collect();
+        let twins = tabs::shared_names(&names.iter().map(String::as_str).collect::<Vec<_>>());
 
         let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
             let ix = match item {
                 tabs::Item::Tab(ix) => *ix,
                 tabs::Item::Folded { root, tabs: members } => {
-                    return self.folded_chip(root, members, tints.get(members[0]).copied().flatten(), cell, cx);
+                    return self.folded_chip(root, members, cell, cx);
                 }
             };
             let tab = &self.tabs[ix];
             let active = ix == self.active;
             let (name, folder) = self.tab_label(ix, cx);
+            let suffix = folder.clone().filter(|_| twins[ix]);
             let field = self
                 .renaming
                 .as_ref()
                 .filter(|renaming| renaming.tab == tab.id)
                 .map(|renaming| renaming.field.clone());
             let renaming = field.is_some();
-            // A pinned tab is small: its disc and a pin, with its name in the tooltip. Renamed, it is as wide as a name needs.
+            // A pinned tab is small: its tile and a pin, with its name in the tooltip. Renamed, it is as wide as a name needs.
             let compact = tab.pinned && !renaming;
             let carried = DraggedTab {
                 id: tab.id,
@@ -264,25 +192,18 @@ impl Workspace {
                 label: SharedString::from(name.clone()),
             };
             let leaves = tab.root.leaves();
-            // Each pane has a disc, which says what it is and how it is. The pane
-            // that is in front of the tab has the one in front, and the others lie
-            // behind it, a little of each showing, as cards in a hand do.
+            // Each pane has a tile, which says what it is. The pane that is in front of the tab has the one in front, and the
+            // others lie behind it, a little of each showing, as cards in a hand do.
             let mut badges = self.badges(&leaves, &agents);
             badges.sort_by_key(|badge| badge.pane != tab.focused);
-            // An agent that says nothing is as its screen shows it.
-            let seen_of = |id: &PaneId| self.panes.get(id).and_then(|pane| pane.seen);
-            let wants = |id: &PaneId| {
-                self.panes.get(id).is_some_and(|pane| pane.attention) || seen_of(id) == Some(Seen::Asking)
-            };
-            // How many of its panes want the user: more than one is told.
-            let asking = leaves.iter().filter(|id| wants(id)).count();
+            // The tab has one mark for how it stands, the pane's that most wants a look, and it is on the tile in front.
+            let status = mark::Status::most_pressing(badges.iter().map(|badge| mark::Status::of(badge.look, badge.unseen)));
             let group = SharedString::from(format!("tab-{}", tab.id));
             let discs = !badges.is_empty();
-            // The discs of the panes, the first in front of the rest; with more than
-            // three, how many more there are.
+            // The tiles of the panes, the first in front of the rest; with more than three, how many more there are.
             let stack = discs.then(|| {
                 const DISC: f32 = tabs::DISC;
-                // How much of a disc shows from behind the one in front of it.
+                // How much of a tile shows from behind the one in front of it.
                 const PEEK: f32 = tabs::PEEK;
                 let shown = badges.len().min(3);
                 let more = badges.len() - shown;
@@ -290,7 +211,7 @@ impl Workspace {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(3.0))
+                    .gap(px(controls::XS))
                     .child(
                         div()
                             .relative()
@@ -301,22 +222,8 @@ impl Workspace {
                             .children(badges.into_iter().take(3).enumerate().rev().map(|(n, badge)| {
                                 let pane = badge.pane;
                                 let said = badge.said.clone();
-                                let ring = match badge.look {
-                                    rail::Look::Working => Some(theme.accent),
-                                    rail::Look::Waiting => Some(theme.waiting),
-                                    rail::Look::Error => Some(theme.danger),
-                                    _ => None,
-                                };
-                                let is_agent = badge.tint.rgb != SHELL_GREY;
-                                let brand: Hsla = gpui_kit::rgb(badge.tint.rgb).into();
-                                let disc_el = widgets::disc(DISC, badge.tint, badge.face, ring, theme)
-                                    .rounded(px(4.5))
-                                    .when(is_agent && !badge.tint.chosen, |d| {
-                                        let base = widgets::quiet_tile(theme);
-                                        d.bg(crate::theme::mix(base, brand, 0.22))
-                                            .when(ring.is_none(), |d| d.border_1().border_color(brand.opacity(0.42)))
-                                    })
-                                    .when(n + 1 < shown, |disc| disc.shadow(deck_shadow(theme)));
+                                let tile = mark::tile(DISC, badge.tint, badge.face, status.filter(|_| n == 0), theme, ("tab-mark", tab.id))
+                                    .when(n + 1 < shown, |tile| tile.shadow(deck_shadow(theme)));
                                 probe::named(
                                     div()
                                         .id(("tab-disc", tab.id * 4 + n as u64))
@@ -326,7 +233,7 @@ impl Workspace {
                                         .flex()
                                         .cursor_pointer()
                                         .tooltip(widgets::tip_of(said, Some("Click to go to it, right click to mark it"), theme))
-                                        // A click on a disc is a click on that pane: it comes to the front.
+                                        // A click on a tile is a click on that pane: it comes to the front.
                                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                             cx.stop_propagation();
                                             this.select_tab_at(ix, window, cx);
@@ -339,7 +246,7 @@ impl Workspace {
                                                 this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
                                             }),
                                         )
-                                        .child(disc_el),
+                                        .child(tile),
                                     move || format!("tab-disc-{ix}-{n}"),
                                 )
                             })),
@@ -355,53 +262,36 @@ impl Workspace {
                         )
                     })
             });
+            // Flat on the bar at rest, a tone when pointed at, and the pane's own tone, raised, when it is the one in front: no line
+            // goes round it and nothing marks its edge.
             let chip = div()
                 .id(("tab", tab.id))
                 .group(group.clone())
                 .relative()
                 .h(px(tabs::HEIGHT))
-                .pl(px(if discs { controls::XS } else { controls::SM }))
-                .pr(px(controls::XS))
+                .pl(px(if discs { 10.0 } else { controls::MD }))
+                // The room the close comes into when the tab is pointed at: the tab does not grow for it.
+                .pr(px(20.0))
                 // When there are more tabs than fit, they all give way a little, down
                 // to a width at which a name can still be read; past that the strip scrolls,
                 // by whole tabs (`cell`).
-                .min_w(px(if renaming {
-                    200.0
-                } else {
-                    tabs::MIN_WIDTH + labels[ix].as_ref().map_or(0.0, |(_, width)| *width)
-                }))
+                .min_w(px(if renaming { 200.0 } else { tabs::MIN_WIDTH }))
                 .max_w(px(if renaming { 260.0 } else if discs && leaves.len() > 2 { 224.0 } else { 200.0 }))
                 .flex_shrink(1.0)
                 .when_some(cell.filter(|_| !renaming && !tab.pinned), |this, cell| {
                     this.w(px(cell)).min_w(px(cell)).max_w(px(cell)).flex_none()
                 })
                 .when(compact, |this| {
-                    this.w(px(tabs::PINNED_WIDTH)).min_w(px(tabs::PINNED_WIDTH)).max_w(px(tabs::PINNED_WIDTH)).flex_none().justify_center()
+                    this.w(px(tabs::PINNED_WIDTH)).min_w(px(tabs::PINNED_WIDTH)).max_w(px(tabs::PINNED_WIDTH)).flex_none().justify_center().px(px(0.0))
                 })
                 .flex()
                 .items_center()
                 .gap(px(controls::SM))
-                .rounded(px(controls::RADIUS))
+                .rounded(px(design::R_FULL))
                 .cursor_pointer()
-                .border_1()
-                .border_color(gpui_kit::transparent_black())
-                .when(active, |this| {
-                    this.bg(controls::active_fill(&theme))
-                        .border_color(theme.accent.opacity(0.38))
-                        .shadow(soft_shadow(gpui_kit::black().opacity(0.18), 6.0))
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left(px(8.0))
-                                .right(px(8.0))
-                                .h(px(1.5))
-                                .rounded_full()
-                                .bg(theme.accent.opacity(0.85)),
-                        )
-                });
+                .when(active, |this| this.tone(&theme, Tone::Raised));
             // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
-            let chip = controls::lit(chip, ElementId::from(("tab", tab.id)), active, controls::RADIUS, &theme, window, cx);
+            let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_FULL, Tone::Ground, &theme, window, cx);
             // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked.
             let card = (!renaming).then(|| self.facts_card(ix, self.tab_label(ix, cx).0, folder.clone(), cx)).flatten();
             // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
@@ -421,12 +311,12 @@ impl Workspace {
                         cx.new(|_| TabGhost::new(carried.label.clone(), theme))
                     })
                 })
-                // Where a carried tab would land.
+                // Where a carried tab would land: the tone of what is picked, and no line.
                 .drag_over::<DraggedTab>(move |style, carried, _, _| {
                     if carried.from == ix {
                         style
                     } else {
-                        style.bg(controls::hover_fill(&theme)).border_color(theme.accent)
+                        style.bg(design::selected(&theme, Tone::Ground))
                     }
                 })
                 .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
@@ -434,13 +324,13 @@ impl Workspace {
                     this.drop_tab_on(carried.id, ix, cx);
                 }))
                 // A pane carried here goes into this tab, beside the one that has the keyboard there.
-                .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)).border_color(theme.accent))
+                .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                 .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
                     cx.stop_propagation();
                     this.drop_pane_on_tab(carried.id, ix, window, cx);
                 }))
                 .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
-                // A right click opens the menu of the tab (the disc in it still marks its pane at once).
+                // A right click opens the menu of the tab (the tile in it still marks its pane at once).
                 .when(!renaming, |this| {
                     let id = tab.id;
                     this.on_mouse_down(
@@ -451,70 +341,8 @@ impl Workspace {
                         }),
                     )
                 })
-                .when_some(labels[ix].clone().zip(tints.get(ix).copied().flatten()), |this, ((label, _), _)| {
-                    let colour = theme.text_dim;
-                    let root = self.tab_root_at(ix);
-                    let named = projects::name_of(root.as_deref().unwrap_or(Path::new("")));
-                    // The name of the project, which is also what folds its tabs into one chip.
-                    this.child(probe::named(
-                        widgets::pill(
-                            ("tab-fold", tab.id),
-                            16.0,
-                            widgets::Colours {
-                                fill: theme.chip,
-                                text: colour,
-                                hover: theme.pill_hover,
-                                press: theme.pill_active,
-                            },
-                        )
-                            .pl(px(7.0))
-                            .pr(px(5.0))
-                            .text_size(px(11.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .tooltip(widgets::tip_of(format!("Fold {named}"), Some("Its tabs become one chip: click that to unfold"), theme))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                if let Some(root) = root.as_deref() {
-                                    this.fold_project(root, window, cx);
-                                }
-                            }))
-                            .child(SharedString::from(label))
-                            .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, colour.opacity(0.75))),
-                        move || format!("tab-fold-{ix}"),
-                    ))
-                })
                 .when_some(stack, |this, stack| this.child(stack))
-                // A tab that was kept with a project says so, and a click on it lets it go.
-                .when_some(tab.kept_with.as_deref().map(projects::name_of).filter(|_| !compact), |this, kept_with| {
-                    let colour = theme.text_dim;
-                    let id = tab.id;
-                    this.child(probe::named(
-                        widgets::pill(
-                            ("tab-keep", id),
-                            16.0,
-                            widgets::Colours {
-                                fill: gpui_kit::transparent_black(),
-                                text: colour,
-                                hover: theme.pill_hover,
-                                press: theme.pill_active,
-                            },
-                        )
-                            .size(px(16.0))
-                            .justify_center()
-                            .tooltip(widgets::tip_of(
-                                format!("Kept with {kept_with}"),
-                                Some("It stays among that project's tabs. A click lets it go"),
-                                theme,
-                            ))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.set_kept_with(id, None, cx);
-                            }))
-                            .child(glyph(assets::FOLDER, controls::ICON_SMALL, colour)),
-                        move || format!("tab-keep-{ix}"),
-                    ))
-                })
-                // A pinned tab says so after its disc.
+                // A pinned tab says so after its tile.
                 .when(tab.pinned, |this| {
                     this.child(probe::named(
                         div().flex_none().flex().items_center().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint)),
@@ -548,7 +376,7 @@ impl Workspace {
                         .gap(px(6.0))
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_size(px(12.5))
+                        .text_size(px(13.0))
                         .child(
                             div()
                                 .min_w_0()
@@ -559,7 +387,7 @@ impl Workspace {
                                 .text_color(if active { theme.text } else { theme.text_dim })
                                 .child(SharedString::from(name)),
                         )
-                        .when_some(folder, |this, folder| {
+                        .when_some(suffix, |this, folder| {
                             this.child(
                                 div()
                                     .min_w_0()
@@ -573,36 +401,27 @@ impl Workspace {
                         })
                         .into_any_element(),
                 }))
-                .when(asking > 1 && !renaming && !compact, |this| {
+                // The close shows on the tab that is pointed at, in the room the padding leaves it; a pinned tab has none.
+                .when(!renaming && !tab.pinned, |this| {
+                    let on = if active { Tone::Raised } else { Tone::Ground };
+                    let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on);
+                    // On a chip that is lit already by the pointer, its own states are a step further.
+                    let close = if active { close } else { close.lifted() };
                     this.child(
-                        div()
-                            .flex_none()
-                            .h(px(controls::LG))
-                            .min_w(px(controls::LG))
-                            .px(px(controls::XS))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(theme.waiting.opacity(0.18))
-                            .text_size(px(11.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.warn)
-                            .child(SharedString::from(asking.to_string())),
+                        div().absolute().top(px(8.0)).right(px(4.0)).child(
+                            close
+                                .invisible()
+                                .group_hover(group, |style| style.visible())
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.request_close_tab(ix, window, cx);
+                                })),
+                        ),
                     )
-                })
-                // The close shows on the tab that is picked and on the one that is pointed at; a pinned tab has none.
-                .when(!renaming && !tab.pinned, |this| this.child(
-                    controls::small_button(("tab-close", tab.id), assets::CLOSE, theme)
-                        .opacity(if active { 0.7 } else { 0.0 })
-                        .group_hover(group, |style| style.opacity(1.0))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.request_close_tab(ix, window, cx);
-                        })),
-                ));
+                });
             let chip = probe::named(chip, move || format!("tab-{ix}"));
             let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
+            // A tab that came from somewhere (a pane moved out, a new one) comes into view: the one motion that says where it is.
             if widgets::moves() && self.arrived == Some(tab.id) {
                 chip.with_animation(("tab-arrives", tab.id), Animation::new(widgets::FADE), |chip, done| {
                     chip.opacity(widgets::settle(done))
@@ -675,24 +494,27 @@ impl Workspace {
                 row.push(self.chip_leaving(ghost));
             }
         }
-        let (has_pins, has_rest) = (!pinned_row.is_empty(), !strip_row.is_empty());
+        let has_pins = !pinned_row.is_empty();
 
         // More tabs than the strip shows: a way to all of them, by name.
         let hidden = folded_out || self.tab_scroll.max_offset().x > px(2.0);
         let count = self.tabs.len();
         // The strip is always the compact row. A gallery of live thumbnails used to open here behind an eye button, and nobody could
         // tell what the eye was for; the thumbnail of every tab is "Show All Tabs" (⇧⌘\), which makes them only while it is open.
-        let strip_expanded = false;
-        let bar_height = strip_bar_height(strip_expanded);
-        let gallery_cards: Vec<gpui_kit::AnyElement> = if strip_expanded {
-            self.strip_thumbnail_cards(cx)
-                .into_iter()
-                .map(|card| self.render_strip_thumb_card(card, cx))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let bar_height = strip_bar_height(false);
         let alerts = self.board_alerts(&agents, cx);
+        // Where the strip goes on past its edge there is a fade into the bar on that side: more tabs, and no button to say so.
+        let (more_before, more_after) = {
+            let seen = -f32::from(self.tab_scroll.offset().x);
+            (seen > 2.0, seen < f32::from(self.tab_scroll.max_offset().x) - 2.0)
+        };
+        let ground = design::fill(&theme, Tone::Ground);
+        let news = self.run_news();
+        let menu_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "bar-menu");
+        // What the schedules have to say is one quiet dot on the menu's button: the menu has the number.
+        let news_dot = (!news.is_empty()).then(|| {
+            widgets::dot(schedules_view::news_fill(theme, news), 6.0).absolute().top(px(3.0)).right(px(3.0))
+        });
 
         div()
             .absolute()
@@ -705,9 +527,6 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .when(strip_expanded, |this| {
-                this.bg(theme.bar).border_b_1().border_color(theme.card_border)
-            })
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
             .when(left == 0.0, |this| {
@@ -722,25 +541,32 @@ impl Workspace {
                 )
             })
             .when(!top.sessions_in_sidebar, |this| this.child(sessions_toggle))
+            // The machines, only when there is more than one to tell apart.
             .when(!vertical, |this| {
-                this.child(host)
-                    .child(controls::separator(&theme))
-                    .when(!strip_expanded, |this| {
-                        this.children(has_pins.then(|| {
-                            div().flex_none().flex().items_center().gap(px(tabs::GAP)).children(pinned_row)
-                        }))
-                        .when(has_pins && has_rest, |this| this.child(controls::separator(&theme)))
-                    })
+                this.children(host)
+                    .children(has_pins.then(|| div().flex_none().flex().items_center().gap(px(tabs::GAP)).children(pinned_row)))
+                    // The strip, over the whole height of the bar so that what a raised tab casts is not cut, with a fade at each end that
+                    // has more beyond it.
                     .child(
                         div()
-                            .id("tab-strip")
+                            .relative()
+                            .h_full()
                             .min_w_0()
                             .flex()
-                            .items_center()
-                            .gap(px(if strip_expanded { 8.0 } else { 4.0 }))
-                            .overflow_x_scroll()
-                            .track_scroll(&self.tab_scroll)
-                            .children(if strip_expanded { gallery_cards } else { strip_row }),
+                            .child(
+                                div()
+                                    .id("tab-strip")
+                                    .h_full()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(tabs::GAP))
+                                    .overflow_x_scroll()
+                                    .track_scroll(&self.tab_scroll)
+                                    .children(strip_row),
+                            )
+                            .when(more_before, |this| this.child(edge_fade(ground, true)))
+                            .when(more_after, |this| this.child(edge_fade(ground, false))),
                     )
             })
             .children(front)
@@ -748,9 +574,10 @@ impl Workspace {
             .when(vertical && !top.front_in_bar, |this| {
                 this.child(div().flex_1().h_full().on_mouse_down(MouseButton::Left, drag_window))
             })
-            .when(hidden && !vertical && !strip_expanded, |this| {
+            .when(hidden && !vertical, |this| {
                 this.child(probe::named(
                     controls::chip("tabs-all", count.to_string(), theme)
+                        .on(Tone::Ground)
                         .chevron()
                         .tooltip(widgets::tip("All tabs", Some("Go to a tab by its name"), None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx))),
@@ -760,6 +587,7 @@ impl Workspace {
             .when(!vertical, |this| {
                 this.child(probe::named(
                     controls::icon_button("new-tab", assets::PLUS, theme)
+                        .on(Tone::Ground)
                         .tooltip(widgets::tip("New tab", Some("Right click: the tabs closed lately"), Some("\u{2318}T".to_string()), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             let cwd = this.current_directory(cx);
@@ -774,15 +602,13 @@ impl Workspace {
                             }),
                         )
                         // Dropped past the last tab, a tab goes to the end.
-                        .drag_over::<DraggedTab>(move |style, _, _, _| {
-                            style.bg(controls::hover_fill(&theme))
-                        })
+                        .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                         .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                             let last = this.tabs.len().saturating_sub(1);
                             this.move_tab(carried.id, last, cx);
                         }))
                         // A pane carried here has a tab of its own.
-                        .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
+                        .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                         .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                             this.break_pane_out(carried.id, window, cx);
                         })),
@@ -796,7 +622,7 @@ impl Workspace {
                             .h_full()
                             .on_mouse_down(MouseButton::Left, drag_window)
                             // A pane carried to the free space of the strip has a tab of its own, as on the plus.
-                            .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
+                            .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                             .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                                 this.break_pane_out(carried.id, window, cx);
                             }))
@@ -812,118 +638,113 @@ impl Workspace {
             })
             // With the sessions beside the panes, the project is told there, at the head of their panel.
             .when(!self.dock_drawn(files_panel::Side::Left, window), |this| this.child(self.render_project_chip(cx)))
-            // The buttons are one cluster, all of a size and of a fill: the cockpit first (the board of the agents, a new task,
-            // the browser), a hairline, then the panels, the commands and the settings.
+            // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
+            // the board of the agents), then the panel of files and changes and the one menu that has the rest.
             .child(
                 div()
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(controls::XS))
-                    .child(self.cockpit_strip(alerts, cx))
-                    .child(controls::separator(&theme))
-                    .child(probe::named(
-                        controls::icon_button("files", assets::PANEL_RIGHT, theme)
-                            .selected(self.files.open)
-                            .tooltip(widgets::tip(
-                                "Files and changes",
-                                Some("The files of the project and what changed in them, at the right of the panes"),
-                                Some("\u{2318}B".to_string()),
-                                theme,
+                    .gap(px(controls::MD))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::XS))
+                            .child(probe::named(
+                                controls::icon_button("palette", assets::SEARCH, theme)
+                                    .on(Tone::Ground)
+                                    .tooltip(widgets::tip("Search", None, Some("\u{2318}P".to_string()), theme))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                        this.toggle_palette(window, cx);
+                                    })),
+                                || "palette".to_string(),
                             ))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
-                        || "files".to_string(),
-                    ))
-                    .child(probe::named(
-                        controls::icon_button("palette", assets::COMMAND, theme)
-                            .tooltip(widgets::tip(
-                                "Commands",
-                                Some("All that Cursio does, by name"),
-                                Some("\u{2318}P".to_string()),
-                                theme,
+                            .child(self.cockpit_strip(alerts, window, cx)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::XS))
+                            .child(probe::named(
+                                controls::icon_button("files", assets::PANEL_RIGHT, theme)
+                                    .on(Tone::Ground)
+                                    .selected(self.files.open)
+                                    .tooltip(widgets::tip("Files and changes", None, Some("\u{2318}B".to_string()), theme))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
+                                || "files".to_string(),
                             ))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.toggle_palette(window, cx);
-                            })),
-                        || "palette".to_string(),
-                    ))
-                    .child(probe::named(
-                        controls::icon_button("point-screen", assets::SCAN, theme)
-                            // On another computer the picture could not be read there.
-                            .disabled(self.machine.is_some())
-                            .tooltip(widgets::tip(
-                                "Show the agent the screen",
-                                Some(if self.machine.is_some() {
-                                    "Not for a computer over ssh: the picture is a file of this Mac"
-                                } else {
-                                    "Frame a part of the screen: the agent in this pane gets a picture of it"
-                                }),
-                                self.config
-                                    .region
-                                    .enabled
-                                    .then(|| crate::settings_ui::describe_key(true, &self.config.region.key)),
-                                theme,
-                            ))
-                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::PointAtScreen))),
-                        || "point-screen".to_string(),
-                    ))
-                    .child(probe::named(
-                        controls::icon_button("settings", assets::SETTINGS, theme)
-                            .tooltip(widgets::tip(
-                                "Settings",
-                                Some("Shortcuts, agents, computers, the look; a click on it again puts it away"),
-                                Some("\u{2318},".to_string()),
-                                theme,
-                            ))
-                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::Settings))),
-                        || "settings".to_string(),
-                    )),
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_none()
+                                    .child(probe::named(
+                                        controls::icon_button("bar-more", assets::MORE, theme)
+                                            .on(Tone::Ground)
+                                            .selected(menu_open)
+                                            .tooltip(widgets::tip("More", None, None, theme))
+                                            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                                                this.open_more_menu(event.position(), window, cx);
+                                            })),
+                                        || "bar-more".to_string(),
+                                    ))
+                                    .children(news_dot),
+                            ),
+                    ),
             )
     }
 
-    /// The cockpit at the right of the bar: the Board of what the agents are doing, with a number on it when something waits for the
-    /// person; a new task (a worktree of its own, and an agent started in it); the browser; the checkpoints of the project in front;
-    /// and the schedules, with a number on them when their runs have news.
-    fn cockpit_strip(&self, alerts: Alerts, cx: &mut Context<Self>) -> gpui_kit::Div {
+    /// What the bar keeps for the person's own flows, next to the search: a new task (a worktree of its own, and an agent started in
+    /// it), and the Board of what the agents are doing, with the number of what waits for the person said on it in words and in the
+    /// colour of what it is, and no fill. The browser, the checkpoints, the schedules and the rest are in the bar's one menu
+    /// (`bar_menu.rs`).
+    fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let remote = self.machine.is_some();
+        let open = self.board_is_open();
+        let ink = controls::ink(if open { controls::State::Active } else { controls::State::Rest }, &theme);
+        let count = alerts.badge().map(|text| {
+            probe::named(
+                div()
+                    .flex_none()
+                    .text_size(px(11.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(if alerts.urgent() { theme.waiting } else { theme.text_dim })
+                    .child(SharedString::from(text)),
+                || "bar-board-badge".to_string(),
+            )
+        });
+        // The same button as the others are, which grows by the width of its number when it has one.
+        let board = div()
+            .id("bar-board")
+            .h(px(controls::ICON_BUTTON))
+            .min_w(px(controls::ICON_BUTTON))
+            .px(px(5.0))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(px(controls::XS))
+            .rounded(px(controls::RADIUS))
+            .cursor_pointer()
+            .when(open, |this| this.selected_tone(&theme, Tone::Ground))
+            .child(glyph(BOARD_ICON, controls::ICON, ink))
+            .children(count)
+            .tooltip(widgets::tip_with("Board".to_string(), board_hint(alerts), theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx)));
         let board = probe::named(
-            controls::icon_button("bar-board", BOARD_ICON, theme)
-                .selected(self.board_is_open())
-                .tooltip(widgets::tip_with("Board".to_string(), board_hint(alerts), theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx))),
+            controls::lit_on(board, ElementId::from("bar-board"), open, controls::RADIUS, Tone::Ground, &theme, window, cx),
             || "bar-board".to_string(),
         );
-        // The number sits over the corner of the button: it is drawn after it, in the box that holds both.
-        let badge = alerts
-            .badge()
-            .map(|text| corner_badge(text, if alerts.urgent() { theme.waiting } else { theme.warn }, "bar-board-badge"));
-        let checkpoints = probe::named(
-            controls::icon_button("bar-checkpoints", CHECKPOINTS_ICON, theme)
-                // The checkpoints are read from the folders of this Mac: the click says why when the tab is on another computer.
-                .disabled(remote)
-                .selected(self.checkpoints_open.is_some())
-                .tooltip(widgets::tip_with("Checkpoints".to_string(), checkpoints_hint(self.config.checkpoints, remote), theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_checkpoints(window, cx))),
-            || "bar-checkpoints".to_string(),
-        );
-        let news = self.run_news();
-        let schedules = probe::named(
-            controls::icon_button("bar-schedules", SCHEDULES_ICON, theme)
-                .selected(self.schedules_open.is_some())
-                .tooltip(widgets::tip_with("Schedules".to_string(), schedules_view::bar_words(self.config.schedules.list.len(), news), theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_schedules(window, cx))),
-            || "bar-schedules".to_string(),
-        );
-        let news_badge = (!news.is_empty()).then(|| corner_badge(news.len().to_string(), schedules_view::news_fill(theme, news), "bar-schedules-badge"));
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(controls::XS))
-            .child(div().relative().flex_none().child(board).children(badge))
             .child(probe::named(
                 controls::icon_button("bar-new-task", NEW_TASK_ICON, theme)
+                    .on(Tone::Ground)
                     // The click says why when it is on another computer: a task is made on this Mac.
                     .disabled(remote)
                     .tooltip(widgets::tip(
@@ -939,15 +760,7 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx))),
                 || "bar-new-task".to_string(),
             ))
-            .child(probe::named(
-                controls::icon_button("bar-browser", assets::GLOBE, theme)
-                    .selected(self.browser.window_open)
-                    .tooltip(widgets::tip("Browser", Some("Open the browser as a full pane card"), None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_browser_window(window, cx))),
-                || "bar-browser".to_string(),
-            ))
-            .child(checkpoints)
-            .child(div().relative().flex_none().child(schedules).children(news_badge))
+            .child(board)
     }
 
     /// The project a tab is in: that of the pane in front of it, or else of
@@ -996,7 +809,7 @@ impl Workspace {
     /// Folds the tabs of a project into one chip. The tab in front goes to another project's tab first,
     /// the next one on, or else the one before: the keyboard is never in a tab that is folded away.
     /// Whether it was done; when there is no tab of another project to stay at, it says so.
-    fn fold_project(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn fold_project(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let of_it = |this: &Self, ix: usize| this.tab_root_at(ix).as_deref() == Some(root);
         if !(0..self.tabs.len()).any(|ix| of_it(self, ix)) {
             return false;
@@ -1113,7 +926,7 @@ impl Workspace {
         )
     }
 
-    /// Height of the top bar (`38pt` when compact or in vertical sidebar mode, `116pt` when the horizontal thumbnail strip is expanded).
+    /// Height of the top bar (`44pt` when compact or in vertical sidebar mode, `116pt` when the horizontal thumbnail strip is expanded).
     pub(super) fn bar_height(&self) -> f32 {
         bar::strip_bar_height(!self.vertical() && self.strip_expanded)
     }
@@ -1133,7 +946,8 @@ impl Workspace {
     }
 
     /// Computes live 16:10 thumbnail cards for the horizontal tab strip ONLY while `strip_expanded` is true.
-    /// When collapsed, returns an empty vector immediately so no thumbnail extraction runs.
+    /// When collapsed, returns an empty vector immediately so no thumbnail extraction runs. Not drawn: see `toggle_strip_expanded`.
+    #[allow(dead_code)]
     pub(super) fn strip_thumbnail_cards(&self, cx: &gpui_kit::App) -> Vec<StripThumbCard> {
         let expanded = self.strip_expanded();
         if !expanded {
@@ -1179,6 +993,7 @@ impl Workspace {
     }
 
     /// Renders a single `168x96pt` live thumbnail card in the expanded horizontal gallery strip.
+    #[allow(dead_code)]
     fn render_strip_thumb_card(&self, card: StripThumbCard, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ix = card.index;
@@ -1266,48 +1081,25 @@ impl Workspace {
 /// it is drawn in `assets`). A new task has the branch, for a task is a branch of its own.
 const BOARD_ICON: &str = assets::KANBAN;
 const NEW_TASK_ICON: &str = assets::GIT_BRANCH;
-/// The checkpoints are a clock going back, the schedules a day with a clock on it.
-const CHECKPOINTS_ICON: &str = assets::HISTORY;
-const SCHEDULES_ICON: &str = assets::CALENDAR_CLOCK;
 
 /// What the Board button says when it is rested on: what waits for the person, or else what the Board is.
 fn board_hint(alerts: Alerts) -> String {
     if alerts.total() == 0 { "Every tab as a card, by what its agent is doing".to_string() } else { alerts.words() }
 }
 
-/// What the checkpoints button says when it is rested on: what it opens, or why it cannot, or that checkpoints are off.
-fn checkpoints_hint(keeps: bool, remote: bool) -> String {
-    match (remote, keeps) {
-        (true, _) => "Checkpoints are of the folders of this Mac, and this tab is on another computer".to_string(),
-        (false, true) => "Each turn an agent took in this project, and its files: put them back".to_string(),
-        (false, false) => "Off: with Keep checkpoints on in Settings, each turn an agent takes is saved here".to_string(),
-    }
-}
+/// How wide the fade is where the strip of tabs goes on past its edge.
+const EDGE_FADE: f32 = 28.0;
 
-/// The number over the corner of a button of the bar, in the colour of what it counts. It is drawn after the button, in the box that
-/// holds both.
-fn corner_badge(text: String, fill: Hsla, name: &'static str) -> gpui_kit::AnyElement {
-    probe::named(
-        div()
-            .absolute()
-            .top(px(-3.0))
-            .right(px(-3.0))
-            .min_w(px(14.0))
-            .h(px(14.0))
-            .px(px(3.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(fill)
-            .text_size(px(9.5))
-            .line_height(px(14.0))
-            .font_weight(gpui_kit::FontWeight::BOLD)
-            .text_color(widgets::on_tint(fill))
-            .child(SharedString::from(text)),
-        || name.to_string(),
-    )
-    .into_any_element()
+/// The fade at one end of the strip, from the colour of the bar to nothing: what is beyond the edge goes into the bar and is not cut off.
+fn edge_fade(ground: Hsla, at_start: bool) -> gpui_kit::Div {
+    let clear = Hsla { a: 0.0, ..ground };
+    let (from, to) = if at_start { (ground, clear) } else { (clear, ground) };
+    let fade = div().absolute().top_0().bottom_0().w(px(EDGE_FADE)).bg(gpui_kit::linear_gradient(
+        90.0,
+        gpui_kit::linear_color_stop(from, 0.0),
+        gpui_kit::linear_color_stop(to, 1.0),
+    ));
+    if at_start { fade.left_0() } else { fade.right_0() }
 }
 
 /// Height of the expanded Rex-style horizontal thumbnail gallery strip (`116pt`).
@@ -1324,7 +1116,7 @@ pub const STRIP_PREVIEW_HEIGHT: f32 = 66.0;
 /// Maximum number of live thumbnail cards computed in the expanded horizontal tab strip per frame.
 pub const MAX_STRIP_THUMB_CARDS: usize = 16;
 
-/// Returns the height of the horizontal top bar (`38pt` when compact, `116pt` when expanded).
+/// Returns the height of the horizontal top bar (`44pt` when compact, `116pt` when expanded).
 pub fn strip_bar_height(expanded: bool) -> f32 {
     if expanded { STRIP_EXPANDED_HEIGHT } else { BAR_HEIGHT }
 }
@@ -1383,7 +1175,7 @@ mod tests {
 
     #[test]
     fn the_cockpit_buttons_have_their_pictures_in_the_kits_set() {
-        let icons = [BOARD_ICON, NEW_TASK_ICON, CHECKPOINTS_ICON, SCHEDULES_ICON];
+        let icons = [BOARD_ICON, NEW_TASK_ICON];
         for path in icons {
             let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
             let svg = std::str::from_utf8(&svg).unwrap();
@@ -1395,16 +1187,6 @@ mod tests {
     }
 
     #[test]
-    fn the_checkpoints_button_says_what_it_opens_or_why_it_cannot_or_that_checkpoints_are_off() {
-        assert!(checkpoints_hint(true, false).starts_with("Each turn an agent took"));
-        assert!(checkpoints_hint(false, false).starts_with("Off: with Keep checkpoints on in Settings"));
-        // Another computer's folders are not read from here, whether or not they are kept there.
-        for keeps in [true, false] {
-            assert!(checkpoints_hint(keeps, true).contains("another computer"), "{keeps}");
-        }
-    }
-
-    #[test]
     fn the_board_button_says_what_waits_for_the_person_or_else_what_the_board_is() {
         assert_eq!(board_hint(Alerts::default()), "Every tab as a card, by what its agent is doing");
         assert_eq!(board_hint(Alerts { asking: 2, review: 0 }), "2 tabs ask for you");
@@ -1412,8 +1194,8 @@ mod tests {
     }
 
     #[test]
-    fn strip_bar_height_expands_from_38pt_compact_to_116pt_gallery_of_168x96_cards() {
-        assert_eq!(strip_bar_height(false), 38.0);
+    fn strip_bar_height_expands_from_44pt_compact_to_116pt_gallery_of_168x96_cards() {
+        assert_eq!(strip_bar_height(false), 44.0);
         assert_eq!(strip_bar_height(true), 116.0);
         assert_eq!((STRIP_THUMB_WIDTH, STRIP_THUMB_HEIGHT), (168.0, 96.0));
     }

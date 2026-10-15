@@ -200,9 +200,123 @@ fn known(name: &str) -> Option<usize> {
         .map(|(_, tint)| *tint)
 }
 
+/// How an agent stands, as the one mark its tile carries. What has nothing to say has no mark (an agent that is idle, or that
+/// finished and was seen): a mark that is always there tells nothing. The order is the order of what a person should look at
+/// first: what asks, what failed, what finished while they were away, what carries on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Status {
+    /// It asks the user for something (or a shell rang for them): what can be acted on now, in the colour of waiting.
+    Needs,
+    /// It stopped with an error nobody has seen yet.
+    Failed,
+    /// It finished while the user was elsewhere and has not been looked at: a dot like the others, in the colour of done,
+    /// which is the quiet one (nothing is asked of the user but to read what it did).
+    Unseen,
+    /// It is at work: a third of a ring that turns.
+    Working,
+}
+
+impl Status {
+    /// The mark of a pane that looks as `look` says, when its finish (or its bell) has not been seen yet if `unseen`.
+    pub fn of(look: crate::rail::Look, unseen: bool) -> Option<Status> {
+        use crate::rail::Look;
+        match look {
+            Look::Waiting => Some(Status::Needs),
+            Look::Error => Some(Status::Failed),
+            Look::Done if unseen => Some(Status::Unseen),
+            Look::Working => Some(Status::Working),
+            Look::Done | Look::Idle => None,
+        }
+    }
+
+    /// What a tab (or a row) with several panes carries: the mark of the pane that most wants a look.
+    pub fn most_pressing(marks: impl IntoIterator<Item = Option<Status>>) -> Option<Status> {
+        marks.into_iter().flatten().min()
+    }
+
+    /// The colour of its dot.
+    pub fn colour(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
+        match self {
+            Status::Needs => theme.waiting,
+            Status::Failed => theme.danger,
+            Status::Unseen => theme.done,
+            Status::Working => theme.accent,
+        }
+    }
+}
+
+/// The tile of an agent or a shell, the one component of it in the tabs, the rows, the rail and the cards: a rounded square (6 points
+/// of corner up to 24 across, 10 above) of the agent's colour with its plain glyph on it, no line round it, and how it stands as one
+/// mark at its corner: a dot, or while it is at work a third of a ring that turns (`id` tells that one from the others).
+pub fn tile(
+    size: f32,
+    tint: impl Into<crate::widgets::Tint>,
+    face: crate::widgets::Face,
+    status: Option<Status>,
+    theme: crate::theme::Theme,
+    id: impl Into<gpui_kit::ElementId>,
+) -> gpui_kit::Div {
+    let id = id.into();
+    tile_with(size, tint, face, status, theme, move || crate::widgets::spinner(12.0, theme.accent, id))
+}
+
+/// The same where the ring that turns is drawn by the caller: the rail turns its own a step at a time, because a ring that asked its
+/// window for every frame would cost the app more than all the rest of it.
+pub fn tile_with(
+    size: f32,
+    tint: impl Into<crate::widgets::Tint>,
+    face: crate::widgets::Face,
+    status: Option<Status>,
+    theme: crate::theme::Theme,
+    working: impl FnOnce() -> gpui_kit::AnyElement,
+) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement, Styled, div};
+    let radius = if size <= 24.0 { crate::design::R_SMALL } else { crate::design::R_CONTROL };
+    let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
+    let tile = crate::widgets::brand_tile(size, radius, tint, face, dot, theme);
+    match status {
+        Some(Status::Working) => tile.child(div().absolute().top(crate::scale::px(-5.0)).right(crate::scale::px(-5.0)).child(working())),
+        _ => tile,
+    }
+}
+
+/// The same mark with no tile under it, for what stands for several tiles or for none (the chip of folded tabs, a line of words): a
+/// dot, or the ring that turns.
+pub fn alone(status: Status, theme: crate::theme::Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit::AnyElement {
+    use gpui_kit::IntoElement;
+    match status {
+        Status::Working => crate::widgets::spinner(12.0, theme.accent, id),
+        other => crate::widgets::dot(other.colour(theme), 7.0).into_any_element(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tile_has_one_mark_and_idle_or_seen_work_has_none() {
+        use crate::rail::Look;
+        assert_eq!(Status::of(Look::Waiting, false), Some(Status::Needs));
+        assert_eq!(Status::of(Look::Error, false), Some(Status::Failed));
+        assert_eq!(Status::of(Look::Working, false), Some(Status::Working));
+        // What finished is told only until it has been looked at, and what is idle is never told.
+        assert_eq!(Status::of(Look::Done, true), Some(Status::Unseen));
+        assert_eq!(Status::of(Look::Done, false), None);
+        assert_eq!(Status::of(Look::Idle, true), None);
+        assert_eq!(Status::of(Look::Idle, false), None);
+    }
+
+    #[test]
+    fn a_tab_with_several_panes_carries_the_mark_of_the_one_that_most_wants_a_look() {
+        let at_work = Some(Status::Working);
+        let asking = Some(Status::Needs);
+        assert_eq!(Status::most_pressing([at_work, None, asking]), asking);
+        assert_eq!(Status::most_pressing([at_work, Some(Status::Unseen)]), Some(Status::Unseen));
+        assert_eq!(Status::most_pressing([Some(Status::Unseen), Some(Status::Failed)]), Some(Status::Failed));
+        assert_eq!(Status::most_pressing([None, None]), None);
+        assert_eq!(Status::most_pressing([]), None);
+    }
 
     #[test]
     fn what_a_person_chose_is_a_filled_disc_and_what_nobody_chose_is_drawn_as_the_config_says() {
