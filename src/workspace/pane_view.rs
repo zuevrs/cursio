@@ -821,6 +821,7 @@ impl Workspace {
                         (None, None) => String::new(),
                     })),
             )
+            .children(self.render_pane_header_hud(id, rect.w, shows_chat, exited.is_some() || lost, cx))
             .child(controls);
 
         div()
@@ -877,6 +878,7 @@ impl Workspace {
                     // Outside the terminal's own view, so that its keys (paste,
                     // select all) are not the find field's.
                     .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
+                    .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, exited.is_some() || lost, cx))
                     .when_some(pane.note.as_ref(), |this, note| {
                         this.child(pane_note(note, theme, cx.reduce_motion()))
                     })

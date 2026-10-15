@@ -401,7 +401,7 @@ fn discover_package_json(root: &Path, out: &mut Vec<ProjectService>) {
             || key_str.starts_with("post")
             || matches!(key_str, "prepare" | "publish" | "version")
             || !safe_service_token(key_str)
-            || !val.as_str().is_some_and(|cmd| !cmd.trim().is_empty())
+            || val.as_str().is_none_or(|cmd| cmd.trim().is_empty())
         {
             continue;
         }
