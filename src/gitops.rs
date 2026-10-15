@@ -38,6 +38,9 @@ pub use cli::answer;
 pub use gh::{Check, CheckState, Checks, Mergeable, Pr, PrState, Review, Summary, checks, pr_create, pr_for_branch};
 /// What a pull request has to say to an agent: the checks that failed and the words of reviewers (see `report`).
 pub use report::{failed_ci_report, pr_review_comments};
+/// The same, as what a window puts on the line of an agent: the headless server has no window to do that.
+#[cfg(feature = "gui")]
+pub use report::{Told, failed_ci_told, pr_review_told};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;

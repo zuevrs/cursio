@@ -10,6 +10,9 @@ use crate::theme::{mix, to_hsla};
 use crate::thumb;
 use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Div, Pixels, fill, quad, size};
 
+/// The cards of the Board: their facts, their buttons, and what is read for them.
+mod board;
+
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
 const CARD_MIN: f32 = 220.0;
@@ -356,6 +359,8 @@ pub(super) struct Overview {
     /// When it was opened, and when it began to go (it stays, fading, for the moment that takes).
     opened: Instant,
     closing: Option<Instant>,
+    /// What the Board has going while it is open: what it reads for its cards, and what their buttons are doing.
+    board: board::Board,
 }
 
 impl Overview {
@@ -379,6 +384,20 @@ impl Overview {
         let most = (PANEL_PAD + cards.div_ceil(cols) as f32 * row_h - CARD_GAP + FOOT_ROOM - self.room).max(0.0);
         self.scroll.set_offset(point(px(0.0), px(-seen.clamp(0.0, most))));
     }
+}
+
+/// How a tab stands, as its card tells it: what its panes are doing, which pane that is about, and the mark and the word the
+/// title shows for it.
+struct Stand {
+    /// The mark of the agent of the pane in front, ringed by how it stands.
+    disc: Option<Div>,
+    /// The word for what the tab's panes do, and its colours: what asks, else what failed, else what is at work.
+    chip: Option<(&'static str, Hsla, Hsla)>,
+    /// What the panes do, as that word says it, and the pane that does it.
+    look: Option<rail::Look>,
+    pane: Option<PaneId>,
+    /// A pane asks the person something: the outline of the card says so.
+    asks: bool,
 }
 
 impl Workspace {
@@ -450,6 +469,7 @@ impl Workspace {
             _tick: tick,
             opened: Instant::now(),
             closing: None,
+            board: Default::default(),
         });
         cx.notify();
     }
@@ -633,6 +653,8 @@ impl Workspace {
         if moved && overview.mode == ViewMode::Grid {
             overview.reveal(self.tabs.len() + 1);
         }
+        // The Board reads, away from the window, what its cards say of the tabs' folders.
+        self.board_keep(cx);
     }
 
     /// The picture a pane has in a card.
@@ -702,8 +724,6 @@ impl Workspace {
         let inner_w = (viewport.0 - 2.0 * PANEL_PAD).max(320.0);
         let col_w = ((inner_w - 3.0 * CARD_GAP) / 4.0).clamp(180.0, CARD_MAX);
         let card_w = (col_w - 16.0).max(160.0);
-        let card_h = card_w * PICTURE_RATIO + TITLE_HEIGHT;
-        let row_h = card_h + 10.0;
         let room = (viewport.1 - self.bar_height()).max(0.0);
         let top = -f32::from(overview.scroll.offset().y) - (PANEL_PAD + 20.0 + 34.0);
         let by_col = self.board_columns(agents, cx);
@@ -719,6 +739,9 @@ impl Workspace {
                     Column::ReviewReady => theme.warn,
                     Column::IdleDone => theme.text_dim,
                 };
+                // A column's cards are as high as one another (what a card has under its title is what its column
+                // asks of it), which is what lets the rows that are not on the screen go undrawn.
+                let row_h = board::card_height(col) + 10.0;
                 let (first, last) = visible_rows(top, room, row_h, members.len());
                 drawn += last.saturating_sub(first);
                 let mut cards: Vec<gpui_kit::AnyElement> = Vec::new();
@@ -728,7 +751,7 @@ impl Workspace {
                 cards.extend(
                     members[first..last]
                         .iter()
-                        .map(|&ix| self.overview_card(ix, card_w, overview, agents, cx)),
+                        .map(|&ix| self.board_card(ix, card_w, col, overview, agents, cx)),
                 );
                 if last < members.len() {
                     cards.push(div().h(px((members.len() - last) as f32 * row_h - 10.0)).flex_none().into_any_element());
@@ -927,6 +950,8 @@ impl Workspace {
             .flex_col()
             .child(widgets::scrolling(area, &overview.scroll))
             .child(header)
+            // The Board is where a task is wanted from: the button for it is on the other side of the strip from the Grid and Board pills.
+            .children((mode == ViewMode::Board).then(|| self.board_new_task_button(veil, cx)))
             // The line of keys is on a strip of its own, so that the cards that scroll under it do not run behind its words.
             .child(
                 div()
@@ -978,13 +1003,138 @@ impl Workspace {
             })
     }
 
+    /// How the tab at `ix` stands, as the list of tabs puts it: what asks, else what failed, else what is at work. Both the card
+    /// of the grid and the card of the board tell it in their title.
+    fn card_stand(&self, ix: usize, agents: &[rail::Agent]) -> Stand {
+        let theme = self.theme;
+        let tab = &self.tabs[ix];
+        let mut badges = self.badges(&tab.root.leaves(), agents);
+        badges.sort_by_key(|badge| badge.pane != tab.focused);
+        // What it asks, then what failed, then what is at work, as the list of tabs puts them.
+        let stands = badges
+            .iter()
+            .find(|badge| badge.look == rail::Look::Waiting)
+            .or_else(|| badges.iter().find(|badge| badge.look == rail::Look::Error))
+            .or_else(|| badges.iter().find(|badge| badge.look == rail::Look::Working))
+            .map(|badge| (badge.look, badge.pane));
+        let look = stands.map(|(look, _)| look);
+        let chip = look.map(|look| match look {
+            rail::Look::Waiting => (look.word(), theme.warn, theme.waiting.opacity(0.2)),
+            rail::Look::Error => (look.word(), theme.danger, theme.danger.opacity(0.16)),
+            _ => (look.word(), theme.accent, theme.accent.opacity(0.16)),
+        });
+        let disc = badges.into_iter().next().map(|badge| {
+            let ring = match badge.look {
+                rail::Look::Working => Some(theme.accent),
+                rail::Look::Waiting => Some(theme.waiting),
+                rail::Look::Error => Some(theme.danger),
+                _ => None,
+            };
+            widgets::disc(18.0, badge.tint, badge.face, ring, theme)
+        });
+        Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting) }
+    }
+
+    /// The title of a card: the mark of the pane in front, the name of the tab and its folder, how it stands, and a button to
+    /// close it. It is the same on the card of the grid and on the card of the board.
+    fn card_title(
+        &self,
+        ix: usize,
+        picked: bool,
+        group: SharedString,
+        label: (String, Option<String>),
+        stand: Stand,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let theme = self.theme;
+        let (name, folder) = label;
+        let Stand { disc, chip, .. } = stand;
+        div()
+            .h(px(TITLE_HEIGHT))
+            .flex_none()
+            .pl(px(9.0))
+            .pr(px(5.0))
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .children(disc)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(6.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_shrink(1.0)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(px(12.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(SharedString::from(name)),
+                    )
+                    .when_some(folder, |this, folder| {
+                        this.child(
+                            div()
+                                .min_w_0()
+                                .flex_shrink(2.0)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .text_size(px(11.0))
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(folder)),
+                        )
+                    }),
+            )
+            .when_some(chip, |this, (word, colour, fill)| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .px(px(7.0))
+                        .py(px(1.0))
+                        .rounded_full()
+                        .bg(fill)
+                        .text_size(px(11.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(colour)
+                        .child(word),
+                )
+            })
+            .child(probe::named(
+                div()
+                    .id(("overview-close", ix))
+                    .size(px(18.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .opacity(if picked { 0.7 } else { 0.0 })
+                    .group_hover(group, |style| style.opacity(0.9))
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .active(|style| style.bg(theme.pill_active))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.close_card(ix, event.click_count() > 1, window, cx);
+                    }))
+                    .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_dim)),
+                move || format!("overview-close-{ix}"),
+            ))
+    }
+
     /// The card of the tab at `ix`: the miniature of its panes, and under it the mark, the title, how it stands, and a
     /// button to close it.
     fn overview_card(&self, ix: usize, card_w: f32, overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let picked = overview.cursor == ix;
         let tab = &self.tabs[ix];
-        let (name, folder) = self.tab_label(ix, cx);
+        let label = self.tab_label(ix, cx);
         let caption = self.facts_caption(ix, card_w, cx);
         let picture_h = card_w * PICTURE_RATIO;
         // The panes as they are split, a hairline between them; a tab with a zoomed pane is the picture of that one.
@@ -1004,30 +1154,8 @@ impl Workspace {
             .sum();
         overview.runs.set(overview.runs.get() + made);
         overview.marks.borrow_mut().push((ix, made));
-        let mut badges = self.badges(&tab.root.leaves(), agents);
-        badges.sort_by_key(|badge| badge.pane != tab.focused);
-        // What it asks, then what failed, then what is at work, as the list of tabs puts them.
-        let stands = badges
-            .iter()
-            .find(|badge| badge.look == rail::Look::Waiting)
-            .or_else(|| badges.iter().find(|badge| badge.look == rail::Look::Error))
-            .or_else(|| badges.iter().find(|badge| badge.look == rail::Look::Working))
-            .map(|badge| badge.look);
-        let asks = stands == Some(rail::Look::Waiting);
-        let chip = stands.map(|look| match look {
-            rail::Look::Waiting => (look.word(), theme.warn, theme.waiting.opacity(0.2)),
-            rail::Look::Error => (look.word(), theme.danger, theme.danger.opacity(0.16)),
-            _ => (look.word(), theme.accent, theme.accent.opacity(0.16)),
-        });
-        let disc = badges.into_iter().next().map(|badge| {
-            let ring = match badge.look {
-                rail::Look::Working => Some(theme.accent),
-                rail::Look::Waiting => Some(theme.waiting),
-                rail::Look::Error => Some(theme.danger),
-                _ => None,
-            };
-            widgets::disc(18.0, badge.tint, badge.face, ring, theme)
-        });
+        let stand = self.card_stand(ix, agents);
+        let asks = stand.asks;
         let group = SharedString::from(format!("overview-{ix}"));
         let ground = to_hsla(theme.term.bg);
         let card = div()
@@ -1080,85 +1208,7 @@ impl Workspace {
                         )
                     }),
             )
-            .child(
-                div()
-                    .h(px(TITLE_HEIGHT))
-                    .flex_none()
-                    .pl(px(9.0))
-                    .pr(px(5.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .children(disc)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(6.0))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_shrink(1.0)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .text_size(px(12.5))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(theme.text)
-                                    .child(SharedString::from(name)),
-                            )
-                            .when_some(folder, |this, folder| {
-                                this.child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_shrink(2.0)
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .text_size(px(11.0))
-                                        .text_color(theme.text_faint)
-                                        .child(SharedString::from(folder)),
-                                )
-                            }),
-                    )
-                    .when_some(chip, |this, (word, colour, fill)| {
-                        this.child(
-                            div()
-                                .flex_none()
-                                .px(px(7.0))
-                                .py(px(1.0))
-                                .rounded_full()
-                                .bg(fill)
-                                .text_size(px(11.0))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(colour)
-                                .child(word),
-                        )
-                    })
-                    .child(probe::named(
-                        div()
-                            .id(("overview-close", ix))
-                            .size(px(18.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .opacity(if picked { 0.7 } else { 0.0 })
-                            .group_hover(group, |style| style.opacity(0.9))
-                            .hover(|style| style.bg(theme.pill_hover))
-                            .active(|style| style.bg(theme.pill_active))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.close_card(ix, event.click_count() > 1, window, cx);
-                            }))
-                            .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_dim)),
-                        move || format!("overview-close-{ix}"),
-                    )),
-            )
+            .child(self.card_title(ix, picked, group, label, stand, cx))
             .child(self.card_outline(picked, asks && !picked));
         let card = probe::named(card, move || format!("overview-card-{ix}"));
         probe::named(card, move || format!("overview-tab-{ix}")).into_any_element()
@@ -1234,6 +1284,12 @@ impl Workspace {
                 if overview.cursor == ix { ">" } else { " " },
                 self.tab_label(ix, cx).0
             ));
+            // What a card of the Board says under its title, in the words it uses, for a script to read.
+            if overview.mode == ViewMode::Board {
+                let column = self.tab_column(ix, &agents, cx);
+                let glance = self.board_glance(ix, column, &self.card_stand(ix, &agents), &agents, overview, cx);
+                out.push_str(&format!("      board: {}\n", glance.describe(column)));
+            }
         }
         out.push_str(&format!("  {} card +\n", if overview.cursor >= self.tabs.len() { ">" } else { " " }));
     }

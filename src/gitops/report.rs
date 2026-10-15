@@ -499,6 +499,50 @@ pub fn pr_review_comments(root: &Path) -> Result<Option<ReviewReport>, Error> {
     Ok(Some(report))
 }
 
+// ---- what is sent to an agent ----------------------------------------------------------------------
+
+/// What reading a pull request comes to for a window that is to put it on the line of an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Told {
+    /// The words for the line of an agent, and the number of the pull request they are about.
+    Prompt { number: u64, text: String },
+    /// There is nothing to send, and why: a sentence with no full stop, for the window to say.
+    Nothing(String),
+}
+
+/// What is said where the branch has no pull request.
+const NO_PULL: &str = "This branch has no pull request";
+
+impl CiReport {
+    /// The prompt when a check failed; when none has, that is what is told, so that an agent is not sent to mend what is not broken.
+    pub fn told(&self) -> Told {
+        if self.failures() == 0 {
+            return Told::Nothing(format!("No check of #{} has failed", self.pull.number));
+        }
+        Told::Prompt { number: self.pull.number, text: self.prompt() }
+    }
+}
+
+impl ReviewReport {
+    /// The prompt when reviewers left something, or asked for changes; else that nobody has.
+    pub fn told(&self) -> Told {
+        if self.notes.is_empty() && self.left_out == 0 && self.decision != Some(Review::ChangesRequested) {
+            return Told::Nothing(format!("Nobody has left anything to answer on #{}", self.pull.number));
+        }
+        Told::Prompt { number: self.pull.number, text: self.prompt() }
+    }
+}
+
+/// `failed_ci_report`, as what a window sends: the prompt of the checks that failed, or why there is none.
+pub fn failed_ci_told(root: &Path) -> Result<Told, Error> {
+    Ok(failed_ci_report(root)?.map_or_else(|| Told::Nothing(NO_PULL.to_string()), |report| report.told()))
+}
+
+/// `pr_review_comments`, as what a window sends: the prompt of what reviewers wrote, or why there is none.
+pub fn pr_review_told(root: &Path) -> Result<Told, Error> {
+    Ok(pr_review_comments(root)?.map_or_else(|| Told::Nothing(NO_PULL.to_string()), |report| report.told()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::Place;
@@ -725,6 +769,23 @@ mod tests {
         let json = serde_json::to_string(&review).unwrap();
         assert!(json.contains(r#""kind":"changes_requested""#) && json.contains(r#""decision":"approved""#) && !json.contains("left_out"), "{json}");
         assert_eq!(serde_json::from_str::<ReviewReport>(&json).unwrap(), review);
+    }
+
+    #[test]
+    fn a_report_that_has_nothing_to_send_says_so_and_does_not_make_up_a_prompt() {
+        let ci = CiReport { pull: pull(), failed: vec![failed("build", "boom")], more: vec![] };
+        assert_eq!(ci.told(), Told::Prompt { number: 12, text: ci.prompt() });
+        assert_eq!(CiReport { failed: vec![], ..ci.clone() }.told(), Told::Nothing("No check of #12 has failed".into()));
+        let named = CiReport { failed: vec![], more: vec!["deploy".into()], ..ci };
+        assert!(matches!(named.told(), Told::Prompt { .. }), "a check that was named and not read has failed all the same");
+        let note = Note { author: "a".into(), kind: NoteKind::Comment, path: None, line: None, text: "t".into() };
+        let review = ReviewReport { pull: pull(), decision: None, notes: vec![note], left_out: 0, code_unread: None };
+        assert!(matches!(review.told(), Told::Prompt { number: 12, .. }));
+        let quiet = ReviewReport { notes: vec![], ..review.clone() };
+        assert_eq!(quiet.told(), Told::Nothing("Nobody has left anything to answer on #12".into()));
+        let sent_back = ReviewReport { decision: Some(Review::ChangesRequested), ..quiet.clone() };
+        assert!(matches!(sent_back.told(), Told::Prompt { .. }), "a review that asks for changes is worth sending though it says no more");
+        assert!(matches!(ReviewReport { left_out: 3, ..quiet }.told(), Told::Prompt { .. }));
     }
 
     // ---- through a gh of the test's own --------------------------------------------------------
