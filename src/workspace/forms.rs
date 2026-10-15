@@ -46,6 +46,10 @@ impl Workspace {
                 }
                 // The strip under the field names the pane, so that the project listed is the one this conversation works in.
                 ChatEvent::Checkpoints => this.open_checkpoints(Some(id), window, cx),
+                ChatEvent::OpenBrowser(url) => {
+                    this.note_focus(id, cx);
+                    this.browser_open_from_chat(url.clone(), window, cx);
+                }
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

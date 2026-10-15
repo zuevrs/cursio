@@ -59,6 +59,17 @@ pub struct Ring {
     pub n: u64,
 }
 
+/// The bounding box and short label of the DOM element under the pointer during Inspect mode, in the page's CSS pixels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InspectBox {
+    pub tag: String,
+    pub selector: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 /// What a message of the host is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -76,7 +87,16 @@ pub enum Header {
     /// The text the page had selected, when it was asked for (to go on the clipboard).
     Copied { text: String },
     /// What `Cmd::InspectAt` found at a point of the page, formatted for an agent.
-    Inspected { summary: String },
+    Inspected {
+        summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rect: Option<InspectBox>,
+    },
+    /// What `Cmd::InspectHover` found under the pointer while Inspect mode is active.
+    InspectHover {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rect: Option<InspectBox>,
+    },
     /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
     Errors { errors: Vec<String> },
     /// The browser is going away.
@@ -325,6 +345,23 @@ pub fn to_panel(point: (f64, f64), area: (f32, f32), viewport: (u32, u32)) -> Op
         return None;
     }
     Some((x + (point.0 / f64::from(viewport.0)) as f32 * w, y + (point.1 / f64::from(viewport.1)) as f32 * h))
+}
+
+/// Maps an element's CSS-pixel bounding box (`InspectBox`) on `viewport` to `(left, top, width, height)` in the panel's `area` points,
+/// clamped to the fitted page rectangle so the highlight never spills outside the page image.
+pub fn rect_to_panel(rect: &InspectBox, area: (f32, f32), viewport: (u32, u32)) -> Option<(f32, f32, f32, f32)> {
+    let (fx, fy, fw, fh) = fit(area, (viewport.0 as f32, viewport.1 as f32));
+    if fw <= 0.0 || fh <= 0.0 || viewport.0 == 0 || viewport.1 == 0 || rect.width <= 0.0 || rect.height <= 0.0 {
+        return None;
+    }
+    let (x0, y0) = to_panel((rect.x, rect.y), area, viewport)?;
+    let (x1, y1) = to_panel((rect.x + rect.width, rect.y + rect.height), area, viewport)?;
+    let left = x0.clamp(fx, fx + fw);
+    let top = y0.clamp(fy, fy + fh);
+    let right = x1.clamp(fx, fx + fw);
+    let bottom = y1.clamp(fy, fy + fh);
+    let (w, h) = ((right - left).max(0.0), (bottom - top).max(0.0));
+    (w >= 2.0 && h >= 2.0).then_some((left, top, w, h))
 }
 
 /// How big the page's window is made for a panel whose picture place is `area` points: as wide as the place, but never narrower
@@ -928,6 +965,7 @@ mod tests {
         assert_eq!(FRAME_GAP, Duration::from_millis(33));
         let inspected = Header::Inspected {
             summary: "Inspected element at (120, 80):\nElement: <button id=\"save\">\nSelector: button#save".into(),
+            rect: None,
         };
         let errors = Header::Errors {
             errors: vec!["Uncaught TypeError: x is null (https://example.com/app.js:10:5)".into()],

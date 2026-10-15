@@ -77,7 +77,8 @@ impl View {
     /// How the view of the panel at the right is written in the layout that is kept: the files are what it shows when
     /// nothing is said. The sessions are not a view of it, and are never written there.
     pub(super) fn saved(self) -> Option<String> {
-        matches!(self, View::Changes | View::Browser).then(|| self.slug().to_string())
+        // The browser is the card over the panes and never the panel's: it is not written, so that no layout brings it back.
+        matches!(self, View::Changes).then(|| self.slug().to_string())
     }
 
     /// What a layout says the panel at the right showed. A layout from before the sessions had a panel of their own may say
@@ -86,7 +87,7 @@ impl View {
     fn from_saved(saved: Option<&str>) -> View {
         match saved {
             Some("changes") => View::Changes,
-            Some("browser") => View::Browser,
+            // A layout of an older run may say "browser": the panel shows the files, as the browser has a card of its own.
             _ => View::Files,
         }
     }
@@ -771,25 +772,35 @@ fn usage_bar(total: u64, most: u64) -> f32 {
 
 /// A row of a panel that is clicked.
 fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
-    // As a row of the sidebar is: 10 points of corner, a hairline that is clear until the row is picked, and the same
+    // As a row of the sidebar is: 8 points of corner, a hairline that is clear until the row is picked, and the same
     // fills when it is pointed at and pressed.
     div()
         .id(id)
         .w_full()
         .flex_none()
         .min_h(px(crate::scale::row_height(crate::scale::Row::Session)))
-        .pl(px(10.0))
-        .pr(px(6.0))
+        .pl(px(8.0))
+        .pr(px(8.0))
         .py(px(5.0))
         .flex()
         .items_center()
         .gap(px(10.0))
-        .rounded(px(10.0))
+        .rounded(px(8.0))
         .border_1()
         .border_color(gpui_kit::transparent_black())
         .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
+        .hover(|style| style.bg(theme.pill_hover).border_color(theme.card_border.opacity(0.55)))
         .active(|style| style.bg(theme.pill_active))
+}
+
+/// A Rex-style rounded-square brand tile for an agent in the Sessions panel.
+pub(super) fn session_badge(
+    tint: impl Into<widgets::Tint>,
+    face: widgets::Face,
+    ring: Option<Hsla>,
+    theme: Theme,
+) -> gpui_kit::Div {
+    widgets::brand_tile(24.0, 6.5, tint, face, ring, theme)
 }
 
 /// What the tooltip of an earlier session says: the whole of its title (or of the name it was given), and under it what there
@@ -1639,13 +1650,12 @@ impl Workspace {
             .px(px(6.0))
             .pb(px(8.0))
             .flex()
-            .flex_col()
-            .child(heading_live("Running", !running.is_empty(), theme));
-        if running.is_empty() {
-            list = list.child(quiet(assets::BOT, "No agent is at work here", theme));
-        }
-        for (ix, agent) in running.iter().enumerate() {
-            list = list.child(self.running_row(ix, agent, cx));
+            .flex_col();
+        if !running.is_empty() {
+            list = list.child(heading_live("Running", true, theme));
+            for (ix, agent) in running.iter().enumerate() {
+                list = list.child(self.running_row(ix, agent, cx));
+            }
         }
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
         let mut items = Vec::new();
@@ -1907,7 +1917,7 @@ impl Workspace {
             row(("session-running", ix), theme)
                 .relative()
                 .group(group.clone())
-                .child(widgets::disc(22.0, agent.tint(), face, ring, theme).rounded(px(7.0)))
+                .child(session_badge(agent.tint(), face, ring, theme))
                 .child(lines)
                 .child(
                     div()
@@ -2020,7 +2030,7 @@ impl Workspace {
         let asked_name = asker.name.clone();
         probe::named(
             row(("session-ask", ix), theme)
-                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme).rounded(px(7.0)))
+                .child(session_badge(crate::mark::auto_rgb(name), face, None, theme))
                 .child(two_lines(top, below, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&asked_name, cx))),
             move || format!("session-ask-{ix}"),
@@ -2071,14 +2081,16 @@ impl Workspace {
             row("session-new", theme)
                 .child(
                     div()
-                        .size(px(22.0))
+                        .size(px(24.0))
                         .flex_none()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(7.0))
-                        .bg(theme.chip)
-                        .child(glyph(assets::PLUS, controls::ICON, theme.text_dim)),
+                        .rounded(px(6.5))
+                        .bg(crate::theme::mix(theme.card, theme.accent, 0.16))
+                        .border_1()
+                        .border_color(theme.accent.opacity(0.38))
+                        .child(glyph(assets::PLUS, controls::ICON, theme.accent)),
                 )
                 .child(two_lines("New session".to_string(), below, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
@@ -2364,9 +2376,13 @@ mod tests {
         assert_eq!(View::Changes.saved().as_deref(), Some("changes"));
         // The sessions are not a view of the panel at the right: they are never written as one.
         assert_eq!(View::Sessions.saved(), None);
-        for view in View::RIGHT {
+        for view in [View::Files, View::Changes] {
             assert_eq!(View::from_saved(view.saved().as_deref()), view);
         }
+        // The browser has a card over the panes: it is never written as the panel's view, and a layout of an older run that says
+        // it brings the files.
+        assert_eq!(View::Browser.saved(), None);
+        assert_eq!(View::from_saved(Some("browser")), View::Files);
         // Whatever a layout of another time says that is not a view of it is the files, and so is what an older Cursio wrote for
         // a card that showed the sessions: they have a panel of their own now.
         assert_eq!(View::from_saved(Some("rigs")), View::Files);

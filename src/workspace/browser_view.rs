@@ -166,6 +166,8 @@ pub(super) struct Browser {
     pub(super) window_open: bool,
     /// Whether the next click on `browser-page` inspects the DOM element under the cursor for the active agent.
     pub(super) inspect_mode: bool,
+    /// The bounding box and selector of the DOM element currently under the cursor while `inspect_mode` is active.
+    pub(super) inspect_hover: Option<stream::InspectBox>,
     /// The Area button: whether the next drag over `browser-page` picks a part of the picture for the active agent, and the
     /// rectangle while it is dragged.
     pick: Pick,
@@ -206,6 +208,7 @@ impl Browser {
             used: false,
             window_open: false,
             inspect_mode: false,
+            inspect_hover: None,
             pick: Pick::Off,
             errors: Vec::new(),
             deliver_tx: None,
@@ -380,6 +383,29 @@ pub(super) fn format_console_errors_for_agent(url: &str, title: &str, errors: &[
     Some(out.trim_end().to_string())
 }
 
+/// What an address that is asked for does, by how the browser stands. A page asked for in the first moments of the card (while
+/// the browser is still being looked for) is kept and not lost.
+#[derive(Debug, PartialEq, Eq)]
+enum Meets {
+    /// The view is open: it is sent to the page.
+    Send,
+    /// The browser is being reached: it is kept, and `browser_live` takes it to the page.
+    Keep,
+    /// Nothing runs: it is kept, and the browser is started for it.
+    KeepAndStart,
+    /// There is no browser to open it in.
+    Nothing,
+}
+
+fn address_meets(conn: &Conn) -> Meets {
+    match conn {
+        Conn::Live(_) => Meets::Send,
+        Conn::Starting => Meets::Keep,
+        Conn::Off | Conn::Idle | Conn::Failed(_) => Meets::KeepAndStart,
+        Conn::NoBrowser => Meets::Nothing,
+    }
+}
+
 /// Whether the browser's pictures are wanted: while its window is open, or while the panel at the right shows it (`in_switch`,
 /// which only a scripted run does: see `browser_shown_in_switch`). Otherwise nothing is asked for: the view is let go of, the
 /// browser stops its screencast and spends nothing on a page that nobody looks at, and the view that is opened when it is wanted
@@ -453,6 +479,13 @@ impl Workspace {
     /// Whether the panel or full-pane browser card is where the browser is shown now. On a remote computer, the
     /// panel shows this Mac's `cursio browser` viewing forwarded ports (`http://127.0.0.1:local_port`).
     pub(super) fn browser_wanted(&self) -> bool {
+        if let Some(machine) = self.machine.as_deref()
+            && matches!(self.browser.conn, Conn::Off)
+            && self.browser.pending.is_none()
+            && collect_remote_browser_ports(machine, &[], &self.config.forwards).is_empty()
+        {
+            return false;
+        }
         browser_wanted_when(self.browser.window_open, self.files.open, self.browser_shown_in_switch())
     }
 
@@ -494,6 +527,7 @@ impl Workspace {
         let had_focus = self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx);
         self.browser.window_open = false;
         self.browser.inspect_mode = false;
+        self.browser.inspect_hover = None;
         self.browser.pick = Pick::Off;
         self.browser_follow(cx);
         if had_focus {
@@ -506,16 +540,18 @@ impl Workspace {
     pub(super) fn toggle_browser_inspect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.browser_page_ready() {
             self.browser.inspect_mode = false;
+            self.browser.inspect_hover = None;
             self.browser_edit_address(window, cx);
             self.browser_say("Open a page first, then click Inspect to pick an element".to_string(), cx);
             return;
         }
         self.browser.inspect_mode = !self.browser.inspect_mode;
+        self.browser.inspect_hover = None;
         if self.browser.inspect_mode {
             self.browser.pick = Pick::Off;
             let focus = self.browser.focus.clone();
             window.focus(&focus, cx);
-            self.browser_say("Click any element on the page to inspect it for the agent".to_string(), cx);
+            self.browser_say("Hover to highlight an element, click to send it to the agent".to_string(), cx);
         } else {
             self.browser.said = None;
             cx.notify();
@@ -541,6 +577,7 @@ impl Workspace {
             return;
         }
         self.browser.inspect_mode = false;
+        self.browser.inspect_hover = None;
         self.browser.pick = Pick::Armed;
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
@@ -777,6 +814,7 @@ impl Workspace {
         browser.agent = AgentSeen::default();
         browser.said = None;
         browser.inspect_mode = false;
+        browser.inspect_hover = None;
         browser.pick = Pick::Off;
         browser.errors.clear();
         browser.held = 0;
@@ -807,7 +845,15 @@ impl Workspace {
         }
         self.browser.starting = None;
         match reached {
-            Reached::Idle => self.browser.conn = Conn::Idle,
+            Reached::Idle => {
+                self.browser.conn = Conn::Idle;
+                // A page was asked for while the browser was being looked for (a link of the chat opens the card and the page
+                // at once): the browser is started for it now, and `browser_live` takes the page to it. `reach` with `start`
+                // never answers Idle, so this does not go round again.
+                if self.browser.pending.is_some() {
+                    self.browser_begin(true, cx);
+                }
+            }
             Reached::NoBrowser => self.browser.conn = Conn::NoBrowser,
             Reached::Failed(error) => self.browser.conn = Conn::Failed(error),
             Reached::Live(link, stream) => self.browser_live(link, stream, cx),
@@ -913,8 +959,37 @@ impl Workspace {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                     }
                 }
-                Header::Inspected { summary } => {
-                    self.browser_deliver_to_agent(summary, "Inspected element sent to the agent", None, cx);
+                Header::Inspected { summary, rect } => {
+                    self.browser.inspect_hover = None;
+                    let crop_job = rect.and_then(|box_info| {
+                        let picture = self.browser.picture.as_ref()?;
+                        let (_, _, width, height) = self.browser.area.get();
+                        let panel_rect = stream::rect_to_panel(&box_info, (width, height), (picture.vw, picture.vh))?;
+                        let size = picture.image.size(0);
+                        let pixels = (u32::try_from(size.width.0).unwrap_or(0), u32::try_from(size.height.0).unwrap_or(0));
+                        let crop = area::pixels_of(panel_rect, (width, height), pixels)?;
+                        Some((picture.image.clone(), crop))
+                    });
+                    if let Some((image, crop)) = crop_job {
+                        cx.spawn(async move |this, cx| {
+                            let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
+                            let _ = this.update(cx, |this, cx| {
+                                let mut full = summary;
+                                if let Ok((path, (w, h))) = made {
+                                    full.push_str(&format!("\nElement screenshot ({w} x {h} px): {}", path.display()));
+                                }
+                                this.browser_deliver_to_agent(full, "Inspected element sent to the agent", None, cx);
+                            });
+                        })
+                        .detach();
+                    } else {
+                        self.browser_deliver_to_agent(summary, "Inspected element sent to the agent", None, cx);
+                    }
+                }
+                Header::InspectHover { rect } => {
+                    if self.browser.inspect_mode {
+                        self.browser.inspect_hover = rect;
+                    }
                 }
                 Header::Errors { mut errors } => {
                     if errors.len() > browser::viewer::MAX_ERRORS {
@@ -935,6 +1010,7 @@ impl Workspace {
                 }
                 self.browser.tabs.clear();
                 self.browser.inspect_mode = false;
+                self.browser.inspect_hover = None;
                 self.browser.pick = Pick::Off;
                 self.browser.errors.clear();
                 self.browser.held = 0;
@@ -1141,6 +1217,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A localhost preview pill of the chat was clicked: the page opens in the browser's own card over the panes, as the Browser
+    /// button of the bar opens it. The panel at the right is not touched: it keeps the files and the changes.
+    pub(super) fn browser_open_from_chat(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser_open_url(&url, window, cx);
+        self.touch(cx);
+    }
+
     /// An address was typed and Enter pressed: a page is opened, or the reason it is not is said.
     fn browser_go(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
         let machine = self.machine.as_deref().and_then(|name| self.config.machine(name));
@@ -1155,13 +1238,18 @@ impl Workspace {
         if let Some(field) = &self.browser.field {
             field.update(cx, |field, cx| field.preset(&url, window, cx));
         }
-        match &self.browser.conn {
-            Conn::Live(live) => live.send(Cmd::Navigate { url }),
-            Conn::Off | Conn::Idle | Conn::Failed(_) => {
+        match address_meets(&self.browser.conn) {
+            Meets::Send => {
+                if let Conn::Live(live) = &self.browser.conn {
+                    live.send(Cmd::Navigate { url });
+                }
+            }
+            Meets::Keep => self.browser.pending = Some(url),
+            Meets::KeepAndStart => {
                 self.browser.pending = Some(url);
                 self.browser_begin(true, cx);
             }
-            _ => return,
+            Meets::Nothing => return,
         }
         // The page it opens is what the person looks at, and types in.
         let focus = self.browser.focus.clone();
@@ -1194,7 +1282,6 @@ impl Workspace {
     }
 
     /// Opens `raw_url` in the built-in Browser, auto-forwarding any remote `localhost:PORT` URL.
-    #[allow(dead_code)]
     pub(super) fn browser_open_url(&mut self, raw_url: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.used = true;
         if std::env::var_os("CURSIO_SCRIPT").is_some() {
@@ -1233,6 +1320,7 @@ impl Workspace {
         if self.browser.inspect_mode {
             let Some((x, y)) = self.browser_point(event.position, true) else { return };
             self.browser.inspect_mode = false;
+            self.browser.inspect_hover = None;
             self.browser_send(Cmd::InspectAt { x, y });
             self.browser_say("Inspecting element\u{2026}".to_string(), cx);
             cx.notify();
@@ -1286,12 +1374,17 @@ impl Workspace {
         if self.browser.held != 0 || !matches!(self.browser.conn, Conn::Live(_)) {
             return;
         }
-        if self.browser.moved_at.is_some_and(|at| at.elapsed() < MOVE_EVERY) {
+        let throttle = if self.browser.inspect_mode { Duration::from_millis(36) } else { MOVE_EVERY };
+        if self.browser.moved_at.is_some_and(|at| at.elapsed() < throttle) {
             return;
         }
         let Some((x, y)) = self.browser_point(event.position, false) else { return };
         self.browser.moved_at = Some(Instant::now());
         self.browser.last_point = (x, y);
+        if self.browser.inspect_mode {
+            self.browser_send(Cmd::InspectHover { x, y });
+            return;
+        }
         self.browser_send(Cmd::InputMouse {
             kind: "moved".into(),
             x,
@@ -1673,6 +1766,7 @@ impl Workspace {
                 if event.keystroke.key.as_str() == "escape" && !this.browser_address_has_keyboard(window, cx) {
                     if this.browser.inspect_mode {
                         this.browser.inspect_mode = false;
+                        this.browser.inspect_hover = None;
                         this.browser.said = None;
                         cx.stop_propagation();
                         cx.notify();
@@ -2013,10 +2107,10 @@ impl Workspace {
     /// The page: its latest picture, kept whole in the place and the middle of it, with the ring where the agent clicked and a
     /// line round it when the agent is driving or the page has the keyboard. Everything the mouse and the keyboard do here goes to
     /// the page.
-    fn browser_page(&self, driving: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn browser_page(&self, driving: bool, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let focused = self.browser.focus.is_focused(window);
         let area = self.browser.area.clone();
+        let this = cx.weak_entity();
         let blank = !self.browser.at.loading && (self.browser.at.url.is_empty() || self.browser.at.url == "about:blank");
         let (viewport, shot) = match &self.browser.picture {
             Some(picture) => (Some((picture.vw, picture.vh)), (!blank).then(|| picture.image.clone())),
@@ -2044,10 +2138,58 @@ impl Workspace {
                 disc.opacity(1.0 - widgets::settle(done))
             }))
         });
-        let line = if self.browser.inspect_mode || focused {
-            Some(theme.accent)
-        } else if driving {
-            Some(theme.accent.opacity(0.5))
+        let line = if driving {
+            Some(theme.accent.opacity(0.45))
+        } else {
+            None
+        };
+        let inspect_overlay = if self.browser.inspect_mode {
+            self.browser.inspect_hover.as_ref().and_then(|hover| {
+                let picture = self.browser.picture.as_ref()?;
+                let (_, _, area_w, area_h) = self.browser.area.get();
+                let (bx, by, bw, bh) = stream::rect_to_panel(hover, (area_w, area_h), (picture.vw, picture.vh))?;
+                let label = format!("{} \u{00b7} {:.0}\u{00d7}{:.0}", hover.selector, hover.width, hover.height);
+                let label_top = if by >= 24.0 { by - 22.0 } else { by + 4.0 };
+                Some(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .child(probe::named(
+                            div()
+                                .id("browser-inspect-box")
+                                .absolute()
+                                .left(px(bx))
+                                .top(px(by))
+                                .w(px(bw))
+                                .h(px(bh))
+                                .rounded(px(3.0))
+                                .border_2()
+                                .border_color(theme.accent)
+                                .bg(theme.accent.opacity(0.16)),
+                            || "browser-inspect-box".to_string(),
+                        ))
+                        .child(probe::named(
+                            div()
+                                .id("browser-inspect-label")
+                                .absolute()
+                                .left(px(bx.max(6.0)))
+                                .top(px(label_top))
+                                .max_w(px((area_w - 12.0).max(120.0)))
+                                .px(px(6.0))
+                                .py(px(2.0))
+                                .rounded(px(4.0))
+                                .bg(theme.accent)
+                                .text_size(px(10.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.on_fill)
+                                .truncate()
+                                .child(SharedString::from(label)),
+                            || "browser-inspect-label".to_string(),
+                        )),
+                )
+            })
         } else {
             None
         };
@@ -2076,13 +2218,23 @@ impl Workspace {
                 .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_area_release(event, cx)))
                 .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| this.browser_wheel(event, cx)))
                 .child(
-                    canvas(move |bounds, _, _| {
-                        area.set((
+                    canvas(move |bounds, _, cx| {
+                        let now = (
                             f32::from(bounds.origin.x),
                             f32::from(bounds.origin.y),
                             f32::from(bounds.size.width),
                             f32::from(bounds.size.height),
-                        ))
+                        );
+                        let before = area.replace(now);
+                        // The page's window follows the size of its place (`browser_size`, which runs with each frame): a place
+                        // that changed by itself (the agent's strip came or went, the panel was dragged) asks for one more
+                        // frame, or the page would keep the size it was asked for until something else drew.
+                        if (now.2 - before.2).abs() >= 1.0 || (now.3 - before.3).abs() >= 1.0 {
+                            let this = this.clone();
+                            cx.defer(move |cx| {
+                                this.update(cx, |_, cx| cx.notify()).ok();
+                            });
+                        }
                     }, |_, _, _, _| {})
                     .absolute()
                     .size_full(),
@@ -2127,6 +2279,7 @@ impl Workspace {
                         || "browser-area-rect".to_string(),
                     )
                 }))
+                .children(inspect_overlay)
                 .children(ring)
                 .children(line.map(|color| {
                     div().absolute().top_0().left_0().size_full().border_2().border_color(color)
@@ -2287,27 +2440,34 @@ impl Workspace {
     /// What the panel shows, in words, for the harness.
     pub(super) fn browser_describe(&self, out: &mut String) {
         let browser = &self.browser;
-        let state = match &browser.conn {
-            Conn::Off => "off".to_string(),
-            Conn::Starting => "starting".to_string(),
-            Conn::Idle => "not running".to_string(),
-            Conn::NoBrowser => "no browser found".to_string(),
-            Conn::Live(_) => "live".to_string(),
-            Conn::Failed(why) => format!("failed: {}", controls::reason_line(why)),
+        let remote_ports = self
+            .machine
+            .as_deref()
+            .map(|machine| collect_remote_browser_ports(machine, &[], &self.config.forwards))
+            .unwrap_or_default();
+        let state = match (&self.machine, &browser.conn) {
+            (Some(machine), Conn::Off | Conn::Idle) if remote_ports.is_empty() => {
+                format!("the browser of {machine} is not shown yet")
+            }
+            (_, Conn::Off) => "off".to_string(),
+            (_, Conn::Starting) => "starting".to_string(),
+            (_, Conn::Idle) => "not running".to_string(),
+            (_, Conn::NoBrowser) => "no browser found".to_string(),
+            (_, Conn::Live(_)) => "live".to_string(),
+            (_, Conn::Failed(why)) => format!("failed: {}", controls::reason_line(why)),
         };
         out.push_str(&format!("browser: {state} (panel {})\n", self.config.browser_panel.word()));
-        if let Some(machine) = self.machine.as_deref() {
-            let ports = collect_remote_browser_ports(machine, &[], &self.config.forwards);
-            if !ports.is_empty() {
-                let items: Vec<String> = ports
-                    .iter()
-                    .map(|entry| match entry.local {
-                        Some(local) => format!("{}:{local}->{}", machine, entry.remote),
-                        None => format!("{}:{}", machine, entry.remote),
-                    })
-                    .collect();
-                out.push_str(&format!("browser forwards: {}\n", items.join(", ")));
-            }
+        if let Some(machine) = self.machine.as_deref()
+            && !remote_ports.is_empty()
+        {
+            let items: Vec<String> = remote_ports
+                .iter()
+                .map(|entry| match entry.local {
+                    Some(local) => format!("{}:{local}->{}", machine, entry.remote),
+                    None => format!("{}:{}", machine, entry.remote),
+                })
+                .collect();
+            out.push_str(&format!("browser forwards: {}\n", items.join(", ")));
         }
         let (left, top, width, height) = browser.area.get();
         out.push_str(&format!("browser area: {left:.1},{top:.1} {width:.1}x{height:.1}\n"));
@@ -2354,6 +2514,12 @@ impl Workspace {
         }
         if browser.inspect_mode {
             out.push_str("browser inspect: active\n");
+            if let Some(hover) = &browser.inspect_hover {
+                out.push_str(&format!(
+                    "browser inspect box: {} ({:.0},{:.0} {:.0}x{:.0})\n",
+                    hover.selector, hover.x, hover.y, hover.width, hover.height
+                ));
+            }
         }
         if !browser.errors.is_empty() {
             out.push_str(&format!("browser errors: {}\n", browser.errors.len()));
@@ -2556,6 +2722,15 @@ mod tests {
         assert!(browser_wanted_when(false, true, true));
         assert!(browser_wanted_when(true, false, false));
         assert!(browser_wanted_when(true, true, true));
+    }
+
+    #[test]
+    fn a_page_asked_for_while_the_browser_is_being_reached_is_kept_and_not_lost() {
+        assert_eq!(address_meets(&Conn::Starting), Meets::Keep, "a link of the chat opens the card and the page together");
+        assert_eq!(address_meets(&Conn::Off), Meets::KeepAndStart);
+        assert_eq!(address_meets(&Conn::Idle), Meets::KeepAndStart);
+        assert_eq!(address_meets(&Conn::Failed("refused".to_string())), Meets::KeepAndStart);
+        assert_eq!(address_meets(&Conn::NoBrowser), Meets::Nothing);
     }
 
     #[test]
