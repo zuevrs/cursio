@@ -1661,11 +1661,6 @@ impl Palette {
                 last = row.group;
                 let trailing = match &entry.choice {
                     Choice::Command(command) => command_trailing(*command, &entry.show),
-                    Choice::Agent(agent) => Trailing::Agent(Forms::of(agent)),
-                    Choice::History(_) => Trailing::History,
-                    Choice::Project(_) => Trailing::Project,
-                    Choice::Session(_) => Trailing::Session,
-                    Choice::File(_) => Trailing::File,
                     Choice::Prefix(narrow) => Trailing::Prefix(narrow.prefix().unwrap_or(' ')),
                     Choice::Tab(index) if *index < 9 => Trailing::Tab(*index),
                     Choice::Scheme(id) => Trailing::Scheme {
@@ -2307,8 +2302,8 @@ impl Swatch {
 }
 
 /// The forms an agent can be started in: its own screen and a chat are two forms of one agent, and most agents have both. A row
-/// says so, in words and in two small chips, where it used to name only the form that `↵` starts (`Entry::detail`), which made
-/// Claude Code look like a screen and nothing else, and omp like a chat and nothing else.
+/// says so in words, and the foot says which key starts the other one, where it used to name only the form that `↵` starts
+/// (`Entry::detail`), which made Claude Code look like a screen and nothing else, and omp like a chat and nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Forms {
     /// Both: `↵` starts the first, `⌥↵` the other.
@@ -2329,16 +2324,6 @@ impl Forms {
             Forms::Both { .. } => "Chat & Terminal",
             Forms::Only(Form::Chat) => "Chat only",
             Forms::Only(Form::Terminal) => "Terminal only",
-        }
-    }
-
-    /// The chips at the end of a row that is not the chosen one, a chip for each form. The chat is always first, so that the rows
-    /// that have both line up.
-    fn chips(self) -> &'static [&'static str] {
-        match self {
-            Forms::Both { .. } => &["Chat", "Terminal"],
-            Forms::Only(Form::Chat) => &["Chat"],
-            Forms::Only(Form::Terminal) => &["Terminal"],
         }
     }
 
@@ -2386,12 +2371,6 @@ enum Trailing {
     None,
     /// A command: a check for a mode that is on or the value it sets, its keys, and a chevron when it opens a list.
     Command { show: Show, keys: Option<String>, chevron: bool },
-    /// An agent: the forms it has. A chip for each, and for the chosen row what the keys do.
-    Agent(Forms),
-    History,
-    Project,
-    Session,
-    File,
     /// What a prefix is typed as.
     Prefix(char),
     Tab(usize),
@@ -2505,13 +2484,6 @@ impl ListDelegate for Rows {
             .collect::<Vec<_>>();
         // Only a command line is written in the font of the terminal.
         let mono = if line.mono { self.mono.clone() } else { None };
-        let hints = |hints: Vec<(&'static str, &'static str)>| {
-            let mut row = div().flex().items_center().gap(px(controls::XS)).text_size(px(11.5)).text_color(quiet);
-            for (keys, what) in hints {
-                row = row.child(controls::key_cap_over(keys, cap_ink, cap_fill)).child(what);
-            }
-            row.into_any_element()
-        };
         let trailing = match &line.trailing {
             Trailing::Command { show, keys, chevron } => Some(
                 div()
@@ -2534,25 +2506,6 @@ impl ListDelegate for Rows {
                     })
                     .into_any_element(),
             ),
-            Trailing::Agent(forms) if chosen => Some(hints(forms.keys())),
-            // Every other agent row says which forms it has, so that no agent looks like a screen only or a chat only by the
-            // look of the list.
-            Trailing::Agent(forms) => Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::XS))
-                    .children(forms.chips().iter().map(|chip| controls::key_cap_over(*chip, cap_ink, cap_fill)))
-                    .into_any_element(),
-            ),
-            Trailing::History if chosen => {
-                Some(hints(vec![("\u{21b5}", "on the line"), ("\u{2318}\u{21b5}", "run"), ("\u{21e7}\u{21b5}", "copy")]))
-            }
-            Trailing::Project if chosen => Some(hints(vec![("\u{21b5}", "go there"), ("\u{2318}\u{21b5}", "new tab")])),
-            Trailing::Session if chosen => {
-                Some(hints(vec![("\u{21b5}", "resume"), ("\u{2318}\u{21b5}", "split"), ("\u{21e7}\u{21b5}", "copy")]))
-            }
-            Trailing::File if chosen => Some(hints(vec![("\u{21b5}", "mention"), ("\u{21e7}\u{21b5}", "copy")])),
             Trailing::Prefix(prefix) => Some(controls::key_cap_over(prefix.to_string(), cap_ink, cap_fill).into_any_element()),
             Trailing::Tab(index) => Some(controls::keys_over(&format!("\u{2318}{}", index + 1), cap_ink, cap_fill).into_any_element()),
             Trailing::Scheme { family, current } => Some(
@@ -2712,26 +2665,31 @@ impl Palette {
         }
     }
 
-    /// What the keys do with the row that is chosen, for the line at the foot: the first key, the second one when it does
-    /// something else, and whether the third copies.
-    fn footer_words(&self) -> (&'static str, Option<&'static str>, bool) {
+    /// What the keys do with the row that is chosen, for the line at the foot: each key with what it does, `↵` first. The row has no
+    /// keys of its own to show: this is the one place they are said, for the row that is chosen and for no other.
+    fn footer_keys(&self) -> Vec<(&'static str, &'static str)> {
+        const ENTER: &str = "\u{21b5}";
+        const WITH_COMMAND: &str = "\u{2318}\u{21b5}";
         let Some(row) = self.rows.get(self.selected) else {
-            return ("run", None, false);
+            return vec![(ENTER, "run")];
         };
-        let (enter, alt) = match &row.entry.choice {
-            Choice::Tab(_) => ("go to", None),
-            Choice::Closed(_) => ("reopen", None),
-            Choice::Session(_) => ("resume", Some("split")),
-            Choice::File(_) => ("mention", None),
-            Choice::History(_) => ("on the line", Some("run")),
-            Choice::Agent(agent) => (Forms::of(agent).enter(), Some("split")),
-            Choice::Project(_) => ("go there", Some("new tab")),
-            Choice::More { .. } => ("show all", None),
-            Choice::Prefix(_) => ("use it", None),
-            Choice::Prompt(_) => ("insert", None),
-            _ => ("run", None),
+        let mut keys = match &row.entry.choice {
+            Choice::Tab(_) => vec![(ENTER, "go to")],
+            Choice::Closed(_) => vec![(ENTER, "reopen")],
+            Choice::Session(_) => vec![(ENTER, "resume"), (WITH_COMMAND, "split")],
+            Choice::File(_) => vec![(ENTER, "mention")],
+            Choice::History(_) => vec![(ENTER, "on the line"), (WITH_COMMAND, "run")],
+            Choice::Agent(agent) => Forms::of(agent).keys(),
+            Choice::Project(_) => vec![(ENTER, "go there"), (WITH_COMMAND, "new tab")],
+            Choice::More { .. } => vec![(ENTER, "show all")],
+            Choice::Prefix(_) => vec![(ENTER, "use it")],
+            Choice::Prompt(_) => vec![(ENTER, "insert")],
+            _ => vec![(ENTER, "run")],
         };
-        (enter, alt, row.entry.copy.is_some())
+        if row.entry.copy.is_some() {
+            keys.push(("\u{21e7}\u{21b5}", "copy"));
+        }
+        keys
     }
 }
 
@@ -2782,7 +2740,35 @@ impl Render for Palette {
         } else {
             None
         };
-        let (enter, alt, copy) = self.footer_words();
+        let keys = self.footer_keys();
+        // Under the field, while nothing is typed in it: what the prefixes are, to take one up with a click. (`?` lists them.)
+        let prefixes = (!typed && !themes && !past && self.one.is_some() && self.narrow == Narrow::All).then(|| {
+            div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS)).children(
+                Narrow::PREFIXED.into_iter().chain([Narrow::Help]).map(|narrow| {
+                    let mark = narrow.prefix().unwrap_or('?');
+                    probe::named(
+                        div()
+                            .id(SharedString::from(format!("palette-prefix-{}", narrow.slug())))
+                            .h(px(24.0))
+                            .px(px(controls::SM))
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::XS))
+                            .rounded(px(controls::RADIUS))
+                            .cursor_pointer()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_faint)
+                            .hover_tone(&theme, Tone::Floating)
+                            .pressed_tone(&theme, Tone::Floating)
+                            .tooltip(crate::widgets::tip_of(prefix_about(narrow).to_string(), None, theme))
+                            .child(controls::key_cap(mark.to_string(), &theme))
+                            .child(prefix_word(narrow))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_query(&mark.to_string(), window, cx))),
+                        move || format!("palette-prefix-{}", narrow.slug()),
+                    )
+                }),
+            )
+        });
         let list = div()
             .id("palette-list")
             .h(px(list_height(self.rows.len(), self.groups)))
@@ -2859,6 +2845,7 @@ impl Render for Palette {
                                 ))
                             }),
                     )
+                    .children(prefixes)
                     .child(design::divider(&theme, Tone::Floating))
                     .when(!empty, |card| card.child(list))
                     .when(empty, |card| {
@@ -2880,10 +2867,8 @@ impl Render for Palette {
                             .text_size(px(11.0))
                             .text_color(theme.text_faint)
                             .child(hint("↑↓", "select", theme))
-                            .child(hint("↵", if themes { "keep" } else if past { "on the line" } else { enter }, theme))
-                            .when(past, |hints| hints.child(hint("⌘↵", "run", theme)))
-                            .when_some(alt.filter(|_| !past && !themes), |hints, alt| hints.child(hint("⌘↵", alt, theme)))
-                            .when(copy && !past && !themes, |hints| hints.child(hint("⇧↵", "copy", theme)))
+                            // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
+                            .children(if themes { vec![("\u{21b5}", "keep")] } else { keys }.into_iter().map(|(keys, what)| hint(keys, what, theme)))
                             .child(hint("esc", if themes { "put it back" } else { "close" }, theme))
                             .child(div().flex_1())
                             .child(SharedString::from(match self.rows.len() {
@@ -2893,6 +2878,23 @@ impl Render for Palette {
                     ),
                 "palette-card",
             ))
+    }
+}
+
+/// The word on the quiet chip of a prefix under the field, a short one: the chip of the field says it whole once the prefix is typed.
+fn prefix_word(narrow: Narrow) -> &'static str {
+    match narrow {
+        Narrow::Agents => "Agents",
+        Narrow::Help => "Help",
+        other => other.name(),
+    }
+}
+
+/// What the tooltip of that chip says it is for.
+fn prefix_about(narrow: Narrow) -> &'static str {
+    match narrow {
+        Narrow::Help => "What the prefixes are",
+        other => other.about(),
     }
 }
 
@@ -3428,23 +3430,20 @@ mod tests {
     }
 
     #[test]
-    fn the_chips_and_the_keys_of_an_agent_row_follow_the_forms_it_has() {
+    fn the_words_and_the_keys_of_an_agent_row_follow_the_forms_it_has() {
         let (enter, split, alt) = ("\u{21b5}", "\u{2318}\u{21b5}", "\u{2325}\u{21b5}");
-        // Both: a chip for each, the chat first whichever starts; `↵` starts the first form and `⌥↵` the other.
+        // Both: `↵` starts the first form and `⌥↵` the other.
         for first in [Form::Chat, Form::Terminal] {
             let both = Forms::Both { first };
-            assert_eq!((both.chips(), both.words(), both.enter()), (&["Chat", "Terminal"][..], "Chat & Terminal", "new tab"));
+            assert_eq!((both.words(), both.enter()), ("Chat & Terminal", "new tab"));
         }
         assert_eq!(Forms::Both { first: Form::Terminal }.keys(), [(enter, "new tab"), (split, "split"), (alt, "as chat")]);
         assert_eq!(Forms::Both { first: Form::Chat }.keys(), [(enter, "new tab"), (split, "split"), (alt, "in terminal")]);
-        // One: a chip for it alone and no `⌥↵`; a chat that is only a chat is a new chat, and a screen is a new tab.
+        // One: no `⌥↵`; a chat that is only a chat is a new chat, and a screen is a new tab.
         let chat = Forms::Only(Form::Chat);
-        assert_eq!((chat.chips(), chat.words(), chat.keys()), (&["Chat"][..], "Chat only", vec![(enter, "new chat"), (split, "split")]));
+        assert_eq!((chat.words(), chat.keys()), ("Chat only", vec![(enter, "new chat"), (split, "split")]));
         let screen = Forms::Only(Form::Terminal);
-        assert_eq!(
-            (screen.chips(), screen.words(), screen.keys()),
-            (&["Terminal"][..], "Terminal only", vec![(enter, "new tab"), (split, "split")])
-        );
+        assert_eq!((screen.words(), screen.keys()), ("Terminal only", vec![(enter, "new tab"), (split, "split")]));
         // They come from the agent: what is offered here is what is said.
         let agents = offered(&["claude", "npx", "dsh", "aider"]);
         assert_eq!(Forms::of(named(&agents, "Claude Code")), Forms::Both { first: Form::Terminal });
@@ -3845,7 +3844,7 @@ mod tests {
         }
 
         #[gpui_kit::test]
-        fn the_rows_of_agents_are_drawn_with_the_forms_they_have_and_told_with_the_form_they_start_in(cx: &mut gpui_kit::TestAppContext) {
+        fn the_rows_of_agents_say_the_forms_they_have_in_words_and_have_no_keys_or_chips_of_their_own(cx: &mut gpui_kit::TestAppContext) {
             let agents = offered(&["claude", "npx", "dsh", "aider"]);
             let entries: Vec<Entry> =
                 ["Claude Code", "dsh", "Aider"].into_iter().map(|name| Entry::agent(named(&agents, name))).collect();
@@ -3856,25 +3855,28 @@ mod tests {
                 })
                 .expect("a window")
             });
-            let drawn: Vec<(String, String, Vec<&str>)> = cx.update(|cx| {
+            let drawn: Vec<(String, String)> = cx.update(|cx| {
                 palette
                     .read(cx)
                     .lines()
                     .iter()
                     .map(|line| {
-                        let Trailing::Agent(forms) = &line.trailing else { panic!("an agent row ends in the forms of its agent") };
-                        (line.title.to_string(), line.detail.as_ref().map(ToString::to_string).unwrap_or_default(), forms.chips().to_vec())
+                        assert!(matches!(line.trailing, Trailing::None), "an agent row ends in nothing: its keys are in the foot");
+                        (line.title.to_string(), line.detail.as_ref().map(ToString::to_string).unwrap_or_default())
                     })
                     .collect()
             });
             assert_eq!(
                 drawn,
                 [
-                    ("Claude Code".to_string(), "Chat & Terminal  \u{b7}  claude".to_string(), vec!["Chat", "Terminal"]),
-                    ("dsh".to_string(), "Chat only  \u{b7}  dsh --profile acp".to_string(), vec!["Chat"]),
-                    ("Aider".to_string(), "Terminal only  \u{b7}  aider".to_string(), vec!["Terminal"]),
+                    ("Claude Code".to_string(), "Chat & Terminal  \u{b7}  claude".to_string()),
+                    ("dsh".to_string(), "Chat only  \u{b7}  dsh --profile acp".to_string()),
+                    ("Aider".to_string(), "Terminal only  \u{b7}  aider".to_string()),
                 ]
             );
+            // The foot says what the keys do with the row that is chosen, and the other form of an agent that has two is one of them.
+            let keys = cx.update(|cx| palette.read(cx).footer_keys());
+            assert_eq!(keys, [("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split"), ("\u{2325}\u{21b5}", "as chat")]);
             // What a script reads of the same rows is still the form each starts in: the scripts of the palette look for it.
             let told = cx.update(|cx| palette.read(cx).describe(cx));
             for row in ["Claude Code  [Terminal  \u{b7}  claude]", "dsh  [Chat  \u{b7}  dsh --profile acp]", "Aider  [Terminal  \u{b7}  aider]"] {
