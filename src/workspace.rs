@@ -38,6 +38,7 @@ mod zoom;
 mod confirm;
 mod turn_undo;
 mod tmux;
+mod files_choice;
 pub mod prompt_bar;
 
 use crate::actions::*;

@@ -220,7 +220,7 @@ impl Workspace {
 
     /// Whether the pane the keyboard is in runs an agent: what a file is
     /// named to is told by it.
-    fn focused_runs_agent(&self, cx: &gpui_kit::App) -> bool {
+    pub(super) fn focused_runs_agent(&self, cx: &gpui_kit::App) -> bool {
         let Some(pane) = self.focused_pane() else {
             return false;
         };
@@ -385,7 +385,7 @@ impl Workspace {
     }
 
     /// Takes the tree of the files to a row, the least that shows it.
-    fn scroll_files_to(&mut self, line: usize, cx: &mut Context<Self>) {
+    pub(super) fn scroll_files_to(&mut self, line: usize, cx: &mut Context<Self>) {
         let list = self.files_list(cx);
         list.update(cx, |list, _| list.scroll_to_item(line, ScrollStrategy::Nearest));
     }
