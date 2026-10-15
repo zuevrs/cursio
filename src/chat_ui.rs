@@ -56,6 +56,7 @@ mod context;
 mod cursor;
 mod find;
 mod govern;
+mod handoff_bar;
 mod rich;
 mod undo;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -439,6 +440,8 @@ pub struct ChatView {
     session_allowed_tools: HashSet<String>,
     /// What was answered without the user, and what the user accepted into the plan (see `govern`).
     govern: govern::State,
+    /// How much of the conversation a hand-off or a fork carries, and the changes that go with it (see `handoff_bar`).
+    handoff: handoff_bar::State,
     /// The first item that is built into a row. In a very long conversation the ones before it are left out until the reader asks for
     /// them (see `chat_msgs::first_from`), so that a conversation of thousands of items costs what its last rows cost. 0 is all of it.
     from: usize,
@@ -589,6 +592,7 @@ impl ChatView {
                 this.pins_read(cx);
                 this.address(window, cx);
                 this.auto_allow(cx);
+                this.handoff_refresh(cx);
                 cx.notify();
             }),
         ];
@@ -650,6 +654,7 @@ impl ChatView {
             mentions: context::Mentions::default(),
             session_allowed_tools: HashSet::new(),
             govern: govern::State::default(),
+            handoff: handoff_bar::State::default(),
             from,
             widened: false,
             pins: chat_msgs::Pins::default(),
@@ -3325,6 +3330,7 @@ impl Render for ChatView {
         forget_named("chat-context-");
         forget_named("chat-ask-session-");
         forget_named("chat-drift-");
+        forget_named("chat-handoff-");
         forget_named("chat-suggest-");
         forget_named("chat-stop-spinner");
         forget_named("chat-sticky-");
@@ -3588,6 +3594,7 @@ impl Render for ChatView {
         let status = self.edge(cx);
         let footer = self.footer_bar(usable && !working, cx);
         let above = self.pills_above(working, cx);
+        let handoff = self.handoff_bar(cx);
         let strip = self.plan_strip(cx);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
@@ -3661,6 +3668,7 @@ impl Render for ChatView {
                 .flex()
                 .flex_col()
                 .children(above)
+                .children(handoff)
                 .children(subagents)
                 .children(status_above)
                 .child(div().w_full().min_w_0().relative().flex().flex_col().children(offers).children(strip).children(queued).child(field).children(edge))

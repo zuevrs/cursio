@@ -1785,3 +1785,139 @@ fn a_turn_with_no_plan_has_nothing_to_drift_from(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_chip_under_the_field_opens_a_bar_whose_pills_choose_what_a_hand_off_carries_and_the_choice_stays(cx: &mut TestAppContext) {
+    use crate::acp::plan::{Phase, Todo, TodoStatus};
+    use crate::handoff::HandoffMode;
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    // Before anything is said there is nothing to hand off, and no chip.
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-handoff") || name == "chat-footer-handoff"), "{:?}", boxes.keys().collect::<Vec<_>>());
+    })
+    .unwrap();
+    let todo = Todo { content: "Split the lexer".into(), status: TodoStatus::InProgress, blocker: None, notes: Vec::new(), details: None };
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::User { text: "split the parser".into(), queued: false, files: Vec::new() },
+                    Event::Said { text: "Starting with the lexer.".into(), fresh: true },
+                    Event::Todos { phases: vec![Phase { name: "Parser".into(), tasks: vec![todo] }] },
+                    Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+                ],
+                cx,
+            );
+            cx.notify();
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        let (chip, strip) = (boxes["chat-footer-handoff"], boxes["chat-footer-bar"]);
+        assert!(chip.0 >= strip.0 - 1.0 && chip.0 + chip.2 <= strip.0 + strip.2 + 1.0, "the chip is in the strip: {chip:?} {strip:?}");
+        assert!(!boxes.contains_key("chat-handoff-bar"), "the bar is shut until it is asked for");
+        assert_eq!(view.read(cx).handoff_choice(cx).0, HandoffMode::Full, "what nobody chose carries all of it, as it always did");
+        click_on(window, cx, "chat-footer-handoff");
+        let boxes = drawn_boxes(window, cx);
+        let (bar, field) = (boxes["chat-handoff-bar"], boxes["chat-field"]);
+        assert!(bar.1 + bar.3 <= field.1 + 1.0, "the bar is over the field: {bar:?} {field:?}");
+        for key in ["full", "summary", "plan"] {
+            let pill = boxes[&format!("chat-handoff-mode-{key}")];
+            let inside = pill.0 >= bar.0 - 1.0 && pill.0 + pill.2 <= bar.0 + bar.2 + 1.0 && pill.1 >= bar.1 - 1.0 && pill.1 + pill.3 <= bar.1 + bar.3 + 1.0;
+            assert!(inside, "{key} is in the bar: {pill:?} {bar:?}");
+        }
+        // Plan & To-dos Only: the to-dos go along, the changes do not.
+        click_on(window, cx, "chat-handoff-mode-plan");
+        let (mode, extras) = view.read(cx).handoff_choice(cx);
+        assert_eq!(mode, HandoffMode::PlanOnly);
+        assert_eq!(extras.todos.len(), 1);
+        assert_eq!(extras.diff, None);
+        // The bar is put away and the choice is kept for what is handed off later; the chip stays.
+        click_on(window, cx, "chat-handoff-close");
+        let boxes = drawn_boxes(window, cx);
+        assert!(!boxes.contains_key("chat-handoff-bar") && boxes.contains_key("chat-footer-handoff"), "{:?}", boxes.keys().collect::<Vec<_>>());
+        assert_eq!(view.read(cx).handoff_choice(cx).0, HandoffMode::PlanOnly);
+        // The chip opens it again, and a click on the pill of the whole of it takes the choice back.
+        click_on(window, cx, "chat-footer-handoff");
+        drawn_boxes(window, cx);
+        click_on(window, cx, "chat-handoff-mode-full");
+        assert_eq!(view.read(cx).handoff_choice(cx).0, HandoffMode::Full);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn summary_and_git_diff_reads_the_changes_of_the_folder_away_from_the_keys_and_again_when_a_turn_has_ended(cx: &mut TestAppContext) {
+    use crate::handoff::HandoffMode;
+    let said = vec![
+        Event::User { text: "change the readme".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Changed it.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let dir = a_project("handoff-changes");
+    let git = |args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .expect("git runs");
+        assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(dir.join("README.md"), "hello again").unwrap();
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    // The whole of it carries no changes, and nothing is read for it.
+    cx.update(|cx| assert_eq!(view.read(cx).handoff_choice(cx).1.diff, None));
+    cx.update(|cx| view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::SummaryAndDiff, cx)));
+    cx.run_until_parked();
+    let diff = cx.update(|cx| view.read(cx).handoff_choice(cx).1.diff).expect("the changes were read");
+    assert!(diff.contains("+hello again") && diff.contains("README.md"), "{diff}");
+    // A turn that ends after it was read has it read again, and it is what the next turn left.
+    std::fs::write(dir.join("src/lib.rs"), "pub fn changed() {}\n").unwrap();
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::User { text: "and the library".into(), queued: false, files: Vec::new() },
+                    Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+                ],
+                cx,
+            );
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let diff = cx.update(|cx| view.read(cx).handoff_choice(cx).1.diff).expect("they were read again");
+    assert!(diff.contains("+pub fn changed() {}"), "{diff}");
+    // The bar says what it has; a mode that does not carry the changes has none of them.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.toggle_handoff_bar(cx));
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-handoff-bar"));
+        view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::PlanOnly, cx));
+        assert_eq!(view.read(cx).handoff_choice(cx).1.diff, None);
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_chat_on_another_computer_does_not_read_a_folder_of_this_one_for_its_changes(cx: &mut TestAppContext) {
+    use crate::handoff::HandoffMode;
+    let (_guard, _handle, terminal, view) = chat_window(cx, true, vec![Event::User { text: "go".into(), queued: false, files: Vec::new() }]);
+    let dir = a_project("handoff-far");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    view.update(cx, |view, _| view.local = false);
+    cx.update(|cx| view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::SummaryAndDiff, cx)));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let (mode, extras) = view.read(cx).handoff_choice(cx);
+        assert_eq!((mode, extras.diff), (HandoffMode::SummaryAndDiff, None), "the brief says that they could not be read, and says nothing of another folder");
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}

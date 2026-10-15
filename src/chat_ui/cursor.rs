@@ -841,6 +841,8 @@ impl ChatView {
         });
         // What the user gave leave to for the rest of the session is said here, with the way to take it back (see `govern`).
         let allow_chip = self.allow_chip(cx);
+        // And how much of the conversation a hand-off or a fork carries, with the way to the bar over the field that changes it.
+        let handoff_chip = self.handoff_chip(cx);
         let usage = self.terminal.read(cx).chat().and_then(|log| log.usage.clone());
         let ring = usage_ring(usage.as_ref(), theme, &view, can_compact, cx);
         Some(
@@ -864,7 +866,8 @@ impl ChatView {
                             .children(branch_chip)
                             .child(env_chip)
                             .children(tools_chip)
-                            .children(allow_chip),
+                            .children(allow_chip)
+                            .children(handoff_chip),
                     )
                     .children(ring),
                 || "chat-footer-bar".to_string(),
