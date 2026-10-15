@@ -784,6 +784,284 @@ fn capitalised(text: &str) -> String {
     }
 }
 
+/// Which kind of rate or plan limit ended a turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitKind {
+    Rate,
+    Plan,
+}
+
+impl LimitKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            LimitKind::Rate => "Rate limit reached",
+            LimitKind::Plan => "Plan limit reached",
+        }
+    }
+}
+
+/// Category of a failed turn, inferred from the error text the agent gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorCategory {
+    ModelNotAvailable,
+    RateLimit(LimitKind),
+    Network,
+    Unknown,
+}
+
+/// The single recovery action offered on a failed turn line (`turn_error_line`), plus optional `Copy Request ID` on network errors.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ErrorAction {
+    PickModel,
+    SwitchAccount { profile: String },
+    TryAgain { request_id: Option<String> },
+}
+
+/// Pure specification of `turn_error_line` for a failed turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnErrorSpec {
+    pub category: ErrorCategory,
+    pub reset_in: Option<String>,
+    pub request_id: Option<String>,
+    pub full: String,
+    pub clamped: String,
+    pub truncated: bool,
+    pub action: Option<ErrorAction>,
+}
+
+const MAX_ERROR_LINE_CHARS: usize = 84;
+
+/// Strips redundant leading prefixes (`"it failed:"`, `"Failed:"`) from raw footer words.
+pub fn clean_error_words(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_prefix("it failed:")
+        .or_else(|| trimmed.strip_prefix("It failed:"))
+        .or_else(|| trimmed.strip_prefix("Failed:"))
+        .or_else(|| trimmed.strip_prefix("failed:"))
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    if stripped.is_empty() { "Turn failed." } else { stripped }
+}
+
+/// Clamps error text to at most two lines (`MAX_ERROR_LINE_CHARS` per line), returning `(clamped, was_truncated)`.
+pub fn clamp_error_lines(text: &str) -> (String, bool) {
+    let raw_lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if raw_lines.is_empty() {
+        return ("Turn failed.".to_string(), false);
+    }
+    if raw_lines.len() == 1 {
+        let single = raw_lines[0];
+        let max_two_lines = MAX_ERROR_LINE_CHARS * 2;
+        if single.chars().count() <= max_two_lines {
+            return (single.to_string(), false);
+        }
+        return (cut(single, max_two_lines), true);
+    }
+    let mut truncated = raw_lines.len() > 2;
+    let mut out = Vec::with_capacity(2);
+    for (idx, line) in raw_lines.iter().take(2).enumerate() {
+        if line.chars().count() > MAX_ERROR_LINE_CHARS {
+            truncated = true;
+            out.push(cut(line, MAX_ERROR_LINE_CHARS));
+        } else if idx == 1 && truncated {
+            out.push(format!("{}\u{2026}", line.trim_end_matches('.')));
+        } else {
+            out.push((*line).to_string());
+        }
+    }
+    (out.join("\n"), truncated)
+}
+
+/// Extracts a Request ID (such as `req_019abc...` or `request_id: ...`) from an error message when present.
+pub fn extract_request_id(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    for marker in ["\"request_id\"", "\"requestid\"", "request_id:", "request-id:", "request id:", "x-request-id:"] {
+        if let Some(pos) = lower.find(marker) {
+            let after = &text[pos + marker.len()..];
+            let trimmed = after.trim_start_matches(|ch: char| ch.is_whitespace() || matches!(ch, ':' | '=' | '"' | '\''));
+            let id: String = trimmed
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+                .collect();
+            if id.len() >= 6 {
+                return Some(id);
+            }
+        }
+    }
+    for token in text.split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'')) {
+        let tok = token.trim_matches(|ch: char| matches!(ch, '.' | ':'));
+        if tok.starts_with("req_")
+            && tok.len() >= 8
+            && tok.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+        {
+            return Some(tok.to_string());
+        }
+    }
+    None
+}
+
+fn is_model_not_available(lower: &str) -> bool {
+    if lower.contains("overloaded") {
+        return false;
+    }
+    lower.contains("model_not_found")
+        || (lower.contains("not_found_error") && lower.contains("model"))
+        || lower.contains("model not available")
+        || lower.contains("model is not available")
+        || lower.contains("model unavailable")
+        || lower.contains("model is unavailable")
+        || lower.contains("unknown model")
+        || lower.contains("unknown acp model")
+        || lower.contains("invalid model")
+        || lower.contains("unsupported model")
+        || lower.contains("model is not supported")
+        || (lower.contains("model")
+            && (lower.contains("does not exist")
+                || lower.contains("do not have access")
+                || lower.contains("not available on your plan")))
+}
+
+fn limit_kind_of(lower: &str) -> LimitKind {
+    if lower.contains("insufficient_quota")
+        || lower.contains("insufficient quota")
+        || lower.contains("exceeded your current quota")
+        || lower.contains("usage_limit")
+        || lower.contains("usage limit")
+        || lower.contains("plan limit")
+        || lower.contains("monthly limit")
+        || lower.contains("spending limit")
+        || lower.contains("weekly limit")
+        || lower.contains("out of credits")
+        || lower.contains("credit balance")
+    {
+        LimitKind::Plan
+    } else {
+        LimitKind::Rate
+    }
+}
+
+fn is_network_error(lower: &str) -> bool {
+    if lower.contains("connection reset")
+        || lower.contains("econnreset")
+        || lower.contains("etimedout")
+        || lower.contains("econnrefused")
+        || lower.contains("ehostunreach")
+        || lower.contains("enetunreach")
+        || lower.contains("broken pipe")
+        || lower.contains("connection closed")
+        || lower.contains("connection refused")
+        || lower.contains("connection failed")
+        || lower.contains("connection lost")
+        || lower.contains("connection dropped")
+        || lower.contains("socket hang up")
+        || lower.contains("unexpected eof")
+        || lower.contains("early eof")
+        || lower.contains("network error")
+        || lower.contains("fetch failed")
+        || lower.contains("dns error")
+        || lower.contains("tls handshake")
+        || lower.contains("timed out")
+        || lower.contains("overloaded")
+        || lower.contains("service unavailable")
+        || lower.contains("bad gateway")
+        || lower.contains("gateway timeout")
+        || lower.contains("internal server error")
+        || lower.contains("upstream server error")
+    {
+        return true;
+    }
+    let has_5xx = lower
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|w| matches!(w, "500" | "502" | "503" | "504" | "520" | "522" | "524" | "529"));
+    has_5xx
+        && (lower.contains("http")
+            || lower.contains("status")
+            || lower.contains("error")
+            || lower.contains("gateway")
+            || lower.contains("unavailable")
+            || lower.contains("timeout")
+            || lower.contains("server"))
+}
+
+fn format_reset_wait(secs: i64) -> String {
+    let secs = secs.max(1);
+    if secs >= 86_400 {
+        let d = secs / 86_400;
+        let h = (secs % 86_400) / 3600;
+        if h > 0 { format!("{d}d {h}h") } else { format!("{d}d") }
+    } else if secs >= 3600 {
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        if m > 0 { format!("{h}h {m}m") } else { format!("{h}h") }
+    } else if secs >= 60 {
+        format!("{}m", secs / 60)
+    } else {
+        format!("{secs}s")
+    }
+}
+
+/// Classifies a failed turn's error message at `now` and builds its `TurnErrorSpec`.
+pub fn classify_turn_error_at(raw_words: &str, next_profile: Option<&str>, now: i64) -> TurnErrorSpec {
+    let cleaned = clean_error_words(raw_words);
+    let lower = cleaned.to_ascii_lowercase();
+    let request_id = extract_request_id(cleaned);
+    let (category, reset_in) = if is_model_not_available(&lower) {
+        (ErrorCategory::ModelNotAvailable, None)
+    } else if crate::accounts::is_rate_limit_error(cleaned) {
+        let kind = limit_kind_of(&lower);
+        let reset = crate::accounts::parse_reset_at(cleaned, now)
+            .filter(|&at| at > now)
+            .map(|at| format_reset_wait(at - now));
+        (ErrorCategory::RateLimit(kind), reset)
+    } else if is_network_error(&lower) {
+        (ErrorCategory::Network, None)
+    } else {
+        (ErrorCategory::Unknown, None)
+    };
+
+    let full = match category {
+        ErrorCategory::RateLimit(kind) => {
+            let head = match &reset_in {
+                Some(wait) => format!("{} \u{b7} resets in {wait}", kind.label()),
+                None => kind.label().to_string(),
+            };
+            if lower.starts_with(&kind.label().to_ascii_lowercase()) {
+                cleaned.to_string()
+            } else {
+                format!("{head} \u{b7} {cleaned}")
+            }
+        }
+        ErrorCategory::ModelNotAvailable | ErrorCategory::Network | ErrorCategory::Unknown => cleaned.to_string(),
+    };
+
+    let (clamped, truncated) = clamp_error_lines(&full);
+    let action = match category {
+        ErrorCategory::ModelNotAvailable => Some(ErrorAction::PickModel),
+        ErrorCategory::RateLimit(_) => next_profile
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|profile| ErrorAction::SwitchAccount { profile: profile.to_string() }),
+        ErrorCategory::Network => Some(ErrorAction::TryAgain { request_id: request_id.clone() }),
+        ErrorCategory::Unknown => Some(ErrorAction::TryAgain { request_id: None }),
+    };
+
+    TurnErrorSpec {
+        category,
+        reset_in,
+        request_id,
+        full,
+        clamped,
+        truncated,
+        action,
+    }
+}
+
+/// Classifies a failed turn's error message using the current unix timestamp.
+pub fn classify_turn_error(raw_words: &str, next_profile: Option<&str>) -> TurnErrorSpec {
+    classify_turn_error_at(raw_words, next_profile, crate::limits::now())
+}
+
 impl Render for States {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The controls of a state that was left are not there any more.
@@ -1047,6 +1325,91 @@ mod tests {
         assert_eq!(describe(&State::Silent { only_resumed: true }, "Codex"), "silent: Codex does not show the earlier messages, but it remembers them");
         assert_eq!(capitalised("waiting for it"), "Waiting for it");
         assert_eq!(capitalised(""), "");
+    }
+
+    #[test]
+    fn turn_error_classification_table_covers_all_categories_and_actions() {
+        let now = 1_700_000_000;
+
+        // 1. Claude rate_limit_error & 5-hour limit (with and without another ready profile).
+        let claude_rl = classify_turn_error_at(
+            "it failed: rate_limit_error: 5-hour limit reached · resets in 2h",
+            Some("work"),
+            now,
+        );
+        assert_eq!(claude_rl.category, ErrorCategory::RateLimit(LimitKind::Rate));
+        assert_eq!(claude_rl.reset_in.as_deref(), Some("2h"));
+        assert!(claude_rl.clamped.starts_with("Rate limit reached \u{b7} resets in 2h \u{b7}"), "{}", claude_rl.clamped);
+        assert_eq!(claude_rl.action, Some(ErrorAction::SwitchAccount { profile: "work".to_string() }));
+
+        let claude_rl_solo = classify_turn_error_at("rate_limit_error: 5-hour limit reached", None, now);
+        assert_eq!(claude_rl_solo.category, ErrorCategory::RateLimit(LimitKind::Rate));
+        assert_eq!(claude_rl_solo.action, None, "no Switch account button when no other ready profile exists");
+
+        // 2. Codex insufficient_quota (plan limit).
+        let codex_quota = classify_turn_error_at(
+            "it failed: You exceeded your current quota (insufficient_quota). Try again in 45m.",
+            Some("backup"),
+            now,
+        );
+        assert_eq!(codex_quota.category, ErrorCategory::RateLimit(LimitKind::Plan));
+        assert_eq!(codex_quota.reset_in.as_deref(), Some("45m"));
+        assert!(codex_quota.clamped.starts_with("Plan limit reached \u{b7} resets in 45m \u{b7}"), "{}", codex_quota.clamped);
+        assert_eq!(codex_quota.action, Some(ErrorAction::SwitchAccount { profile: "backup".to_string() }));
+
+        // 3. Cursor resource_exhausted.
+        let cursor_rl = classify_turn_error_at("RESOURCE_EXHAUSTED: fast requests limit reached", None, now);
+        assert_eq!(cursor_rl.category, ErrorCategory::RateLimit(LimitKind::Rate));
+        assert!(cursor_rl.clamped.starts_with("Rate limit reached \u{b7}"), "{}", cursor_rl.clamped);
+        assert_eq!(cursor_rl.action, None);
+
+        // 4. Model-not-found shapes from Claude, Codex, and Cursor.
+        for msg in [
+            "it failed: not_found_error: model: claude-3-opus-20240229",
+            "model_not_found: The model 'gpt-5-preview' does not exist or you do not have access to it",
+            "Model not available: This model is not available on your plan",
+        ] {
+            let spec = classify_turn_error_at(msg, Some("work"), now);
+            assert_eq!(spec.category, ErrorCategory::ModelNotAvailable, "for {msg}");
+            assert_eq!(spec.action, Some(ErrorAction::PickModel), "for {msg}");
+        }
+
+        // 5. Connection reset (with and without Request ID).
+        let net_with_req = classify_turn_error_at(
+            "Connection reset by peer (ECONNRESET) [request_id: req_019abcxyz99]",
+            None,
+            now,
+        );
+        assert_eq!(net_with_req.category, ErrorCategory::Network);
+        assert_eq!(
+            net_with_req.action,
+            Some(ErrorAction::TryAgain { request_id: Some("req_019abcxyz99".to_string()) })
+        );
+
+        let net_plain = classify_turn_error_at("read ECONNRESET: connection reset by peer", None, now);
+        assert_eq!(net_plain.category, ErrorCategory::Network);
+        assert_eq!(net_plain.action, Some(ErrorAction::TryAgain { request_id: None }));
+
+        // 6. HTTP 5xx.
+        let http_502 = classify_turn_error_at("HTTP 502 Bad Gateway: upstream server error", None, now);
+        assert_eq!(http_502.category, ErrorCategory::Network);
+        assert_eq!(http_502.action, Some(ErrorAction::TryAgain { request_id: None }));
+
+        // 7. Empty string.
+        let empty = classify_turn_error_at("", None, now);
+        assert_eq!(empty.category, ErrorCategory::Unknown);
+        assert_eq!(empty.clamped, "Turn failed.");
+        assert!(!empty.truncated);
+        assert_eq!(empty.action, Some(ErrorAction::TryAgain { request_id: None }));
+
+        // 8. Very long string (clamped to two lines with `truncated == true`).
+        let very_long = format!("Unexpected failure while serializing tool payload: {}", "alpha beta gamma delta ".repeat(15));
+        let long_spec = classify_turn_error_at(&very_long, None, now);
+        assert_eq!(long_spec.category, ErrorCategory::Unknown);
+        assert!(long_spec.truncated, "expected long error to be clamped");
+        assert!(long_spec.clamped.ends_with('\u{2026}'), "{}", long_spec.clamped);
+        assert!(long_spec.clamped.lines().count() <= 2);
+        assert_eq!(long_spec.action, Some(ErrorAction::TryAgain { request_id: None }));
     }
 }
 
