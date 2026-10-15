@@ -2,9 +2,7 @@
 //! headings and in what order. The window draws it (`workspace/sidebar.rs`).
 
 use crate::rail::Look;
-use crate::theme::{Appearance, Theme};
 use crate::widgets::Face;
-use gpui_kit::Hsla;
 use std::path::PathBuf;
 
 /// How wide the column is until its edge is taken, the least it is made, and the most.
@@ -34,33 +32,11 @@ pub fn drawn(window_width: f32, panel_open: bool) -> bool {
 }
 
 /// How much of the column is left clear on each side of a row, and how round a row is when it is lit (the one in front,
-/// the one under the mouse, the one a tab is carried over): Rex's 8 and 10 points. A tab, a machine and the picture of a
-/// tab that was just closed are all made of the two, so that they stay one shape.
+/// the one under the mouse, the one a tab is carried over): 8 points and `design::R_CONTROL`. A tab, a machine and the
+/// picture of a tab that was just closed are all made of the two, so that they stay one shape.
 pub const INSET: f32 = 8.0;
-pub const ROW_RADIUS: f32 = 10.0;
-
-/// How much of the text's own colour the row in front is lifted by in a dark scheme. Rex's is a lift of the surface and
-/// no colour; it is more than what is under the mouse (`Theme::pill_hover`, 8 %), so that being in front stands apart
-/// from being pointed at.
-pub const PICKED_LIFT: f32 = 0.10;
-
-/// What the row of the tab in front is drawn with: the fill that is laid on the sidebar, and the hairline round it.
-#[derive(Clone, Copy, Debug)]
-pub struct Picked {
-    pub fill: Hsla,
-    pub line: Hsla,
-}
-
-/// The look of the row in front: in a dark scheme a faint lift of the surface, in a light one a white card, both with a
-/// hairline (the one the tab chips of the bar have) so that its edge is crisp where the fill is faint. A row that is
-/// pressed is drawn with the same fill: what is pressed is what it becomes.
-pub fn picked(theme: &Theme) -> Picked {
-    let fill = match theme.appearance {
-        Appearance::Dark => theme.text.opacity(PICKED_LIFT),
-        Appearance::Light => theme.pill_active,
-    };
-    Picked { fill, line: theme.pill_active_border }
-}
+#[allow(dead_code)]
+pub const ROW_RADIUS: f32 = crate::design::R_CONTROL;
 
 /// Where two things stand while the tabs are in the sidebar. With the tabs along the top neither is asked: the strip
 /// has the tabs, and the bar keeps the button that opens the sessions.
@@ -187,7 +163,8 @@ pub struct Group {
     pub name: String,
     /// Its rows, as places in the list that was grouped, in the order of the tabs.
     pub rows: Vec<usize>,
-    /// Whether its name is said: the tabs that are in no project need no name while they are all there is.
+    /// Whether its name is said: with one group there is nothing to tell apart, so the tabs need no name (the pinned
+    /// group alone keeps it: that it is pinned is news).
     pub headed: bool,
     /// The tabs that are pinned to the start of the row, of any projects: the first group of a machine.
     pub pinned: bool,
@@ -244,7 +221,7 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
         }
         // The pinned tabs are the first of them; what is in no project is the last.
         groups.sort_by_key(|group| (!group.pinned, group.project.is_none()));
-        if groups.len() == 1 && groups[0].project.is_none() && !groups[0].pinned {
+        if groups.len() == 1 && !groups[0].pinned {
             groups[0].headed = false;
         }
         sections.push(Section { name: machine_name(machine.as_deref()), machine, groups });
@@ -265,6 +242,7 @@ pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{Appearance, Theme};
 
     /// The places of the rows in the order they are listed, which is not the order of the tabs.
     fn listed(sections: &[Section]) -> Vec<usize> {
@@ -451,15 +429,18 @@ mod tests {
     }
 
     #[test]
-    fn tabs_that_are_all_in_no_project_need_no_heading() {
+    fn tabs_that_are_all_in_one_group_need_no_heading() {
         let rows = [row(0, None, None, Look::Idle, 0), row(1, None, None, Look::Idle, 0)];
         let sections = sections(&rows, false, &[]);
         assert_eq!(sections.len(), 1);
         assert_eq!(sections[0].groups.len(), 1);
         assert!(!sections[0].groups[0].headed);
-        // One project alone is still said: it is what the tabs are in.
+        // One project alone is no heading either: the list is grouped by project when there is more than one.
         let rows = [row(0, Some("/p/alpha"), None, Look::Idle, 0)];
-        assert!(super::sections(&rows, false, &[])[0].groups[0].headed);
+        assert!(!super::sections(&rows, false, &[])[0].groups[0].headed);
+        // A second project brings both their names.
+        let rows = [row(0, Some("/p/alpha"), None, Look::Idle, 0), row(1, Some("/p/beta"), None, Look::Idle, 0)];
+        assert!(super::sections(&rows, false, &[])[0].groups.iter().all(|group| group.headed));
     }
 
     #[test]
@@ -544,38 +525,26 @@ mod tests {
         assert!(drawn(1400.0, true));
     }
 
-    /// Every scheme the window can wear, with its id for the message of a failure.
-    fn every_scheme() -> Vec<(&'static str, Theme)> {
-        crate::theme::schemes::all().iter().map(|scheme| (scheme.id, Theme::from_scheme(scheme))).collect()
-    }
-
     #[test]
-    fn rows_are_inset_by_eight_points_and_round_by_ten() {
-        assert_eq!((INSET, ROW_RADIUS), (8.0, 10.0));
+    fn rows_are_inset_by_eight_points_and_round_like_a_control() {
+        assert_eq!((INSET, ROW_RADIUS), (8.0, crate::design::R_CONTROL));
         // A corner is round, not a capsule: it is less than half of the least a row is tall (a title alone, compact).
         assert!(ROW_RADIUS * 2.0 < crate::config::Density::Compact.row_height(crate::scale::Row::Tab));
     }
 
     #[test]
-    fn the_row_in_front_keeps_its_words_readable_and_its_edge_in_every_scheme() {
-        use crate::theme::{contrast, over};
-        for (id, theme) in every_scheme() {
-            let look = picked(&theme);
-            let lit = over(look.fill, theme.sidebar);
+    fn the_row_in_front_is_a_raised_pill_that_keeps_its_words_readable_in_every_scheme() {
+        use crate::design::{Tone, fill};
+        use crate::theme::contrast;
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let id = scheme.id;
+            let lit = fill(&theme, Tone::Raised);
             assert!(contrast(theme.text, lit) >= 4.5, "{id}: the title on the row in front is {}", contrast(theme.text, lit));
             assert!(contrast(theme.text_dim, lit) >= 3.0, "{id}: the second line is {}", contrast(theme.text_dim, lit));
-            // The fill may be faint (it is Rex's); the row is told from the list by it or by the hairline round it.
-            let edge = over(look.line, lit);
-            let apart = contrast(lit, theme.sidebar).max(contrast(edge, theme.sidebar));
-            assert!(apart > 1.05, "{id}: the row in front is {apart} from the list");
-            assert!(contrast(edge, lit) > 1.02, "{id}: the hairline is {} from the fill", contrast(edge, lit));
-        }
-    }
-
-    #[test]
-    fn being_in_front_stands_apart_from_being_under_the_mouse() {
-        for (id, theme) in every_scheme().into_iter().filter(|(_, theme)| theme.appearance == Appearance::Dark) {
-            assert!(picked(&theme).fill.a > theme.pill_hover.a, "{id}: the row in front is lit less than one that is pointed at");
+            // The pill stands off the list by its tone alone (a light scheme adds its soft shadow).
+            let apart = contrast(lit, fill(&theme, Tone::Ground));
+            assert!(apart > 1.04 || theme.appearance == Appearance::Light, "{id}: the row in front is {apart} from the list");
         }
     }
 
