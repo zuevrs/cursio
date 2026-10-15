@@ -324,7 +324,6 @@ fn build_hover_arts(
 struct FactsCard {
     label: SharedString,
     hint: Option<SharedString>,
-    summary: Vec<facts::Piece>,
     rows: Vec<facts::Row>,
     panes: Vec<(Rect, gpui_kit::WeakEntity<Terminal>, bool)>,
     /// A port is a link only for a tab on this Mac: on another computer, `localhost` is not where the server is.
@@ -375,8 +374,8 @@ impl Render for FactsCard {
                 .child(div().w(px(78.0)).flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(row.label))
                 .child(div().flex_1().min_w_0().child(value))
         });
+        // The picture has no caption over it: what the tab says of itself is in the rows below, once.
         let thumb = (!arts.is_empty()).then(|| {
-            let summary = self.summary.clone();
             probe::named(
                 div()
                     .relative()
@@ -388,20 +387,7 @@ impl Render for FactsCard {
                     .bg(crate::theme::to_hsla(theme.term.bg))
                     .border_1()
                     .border_color(theme.card_border)
-                    .child(super::overview::hover_thumbnail(arts, theme))
-                    .when(!summary.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .bottom_0()
-                                .px(px(8.0))
-                                .py(px(2.5))
-                                .bg(theme.overlay.opacity(0.88))
-                                .child(facts_line(summary, theme, 10.5)),
-                        )
-                    }),
+                    .child(super::overview::hover_thumbnail(arts, theme)),
                 || "tab-hover-thumb".to_string(),
             )
         });
@@ -438,6 +424,17 @@ impl Render for FactsCard {
     }
 }
 
+/// Whether a line that would stand under the name of a tab says what the card's `Last` row already says: it is the first sentence
+/// of the same message, as the line of a tab whose agent is done is. It is read as the row was made (`first_sentence`: marks and
+/// blanks do not tell it apart, and the line may go on or be cut), and a line about something else (what a tab does just now,
+/// the folder it is in) is not that.
+fn said_on_last_row(hint: &str, last: Option<&Last>) -> bool {
+    let (Some(last), Some(said)) = (last, facts::first_sentence(hint)) else {
+        return false;
+    };
+    last.text.starts_with(&said)
+}
+
 impl Workspace {
     /// The card of the tab at `ix`, for what shows when it is rested on, or none when the tab has nothing to say of itself.
     /// It stays when the pointer goes onto it, which is what makes a link in it something to click.
@@ -468,12 +465,14 @@ impl Workspace {
                     .collect()
             })
             .unwrap_or_default();
-        let summary = facts::line(&found, self.config.tab_facts, room_for(HOVER_THUMB_W + 60.0));
         let (theme, local) = (self.theme, self.machine.is_none());
-        let (label, hint) = (SharedString::from(label), hint.map(SharedString::from).filter(|hint| !hint.is_empty()));
+        // What the agent said last has a row of its own below, and the line a tab gives when its agent is done is those same
+        // words: the card says them once.
+        let hint = hint.filter(|hint| !said_on_last_row(hint, found.last.as_ref())).map(SharedString::from).filter(|hint| !hint.is_empty());
+        let label = SharedString::from(label);
         Some(move |_: &mut Window, cx: &mut gpui_kit::App| {
             let rows = facts::card(&found, unix_now());
-            let (label, hint, summary, panes) = (label.clone(), hint.clone(), summary.clone(), panes.clone());
+            let (label, hint, panes) = (label.clone(), hint.clone(), panes.clone());
             cx.new(|cx| {
                 let tick = widgets::moves().then(|| {
                     cx.spawn(async move |this, cx| {
@@ -485,7 +484,7 @@ impl Workspace {
                         }
                     })
                 });
-                FactsCard { label, hint, summary, rows, panes, local, tab: ix, theme, _tick: tick }
+                FactsCard { label, hint, rows, panes, local, tab: ix, theme, _tick: tick }
             })
             .into()
         })
@@ -509,5 +508,51 @@ impl Workspace {
                 format!("tab {ix}: {line} || {}\n", card.join(" | "))
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(text: &str) -> Option<Last> {
+        Some(Last { text: text.to_string(), who: "claude".to_string(), at: Some(100) })
+    }
+
+    #[test]
+    fn the_line_under_the_name_is_left_out_when_the_last_row_says_the_same_and_kept_when_it_is_about_something_else() {
+        let last = said("Нормально — жду задачу.");
+        // The line of a tab whose agent is done is what the agent said, which the `Last` row has: it is told once.
+        assert!(said_on_last_row("Нормально — жду задачу.", last.as_ref()));
+        // The marks and the blanks of the message as it was written do not tell it apart, and nor does a line that goes on.
+        assert!(said_on_last_row("**Нормально**  —  жду   задачу.", last.as_ref()));
+        assert!(said_on_last_row("Нормально — жду задачу. Всё собрано.", last.as_ref()));
+        // A line that was cut short of the whole sentence is still the same message.
+        assert!(said_on_last_row("Нормально — жду", last.as_ref()));
+        // What a tab does just now, the folder it is in, and a word of how it is, are not what was said last.
+        for other in ["Reading src/main.rs", "cursio", "Needs you", "Идёт сборка."] {
+            assert!(!said_on_last_row(other, last.as_ref()), "{other}");
+        }
+        // With nothing said last the row is not there to have said it; a blank line has nothing to say.
+        assert!(!said_on_last_row("Нормально — жду задачу.", None));
+        assert!(!said_on_last_row("  ", last.as_ref()));
+        assert!(!said_on_last_row("", None));
+    }
+
+    #[test]
+    fn the_card_has_a_last_row_exactly_when_something_was_said_which_is_what_lets_the_line_go() {
+        let found = Facts {
+            branch: Some(facts::Branch { name: "main".to_string(), ..Default::default() }),
+            ports: vec![3000],
+            pr: None,
+            last: said("Нормально — жду задачу."),
+        };
+        let rows = facts::card(&found, 160);
+        assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), ["Branch", "Ports", "Last"]);
+        assert_eq!(rows[2].value, "\"Нормально — жду задачу.\" (claude, 1m)");
+        // Without a message there is no such row, and so the line under the name is the only place for what the tab says.
+        let quiet = Facts { last: None, ..found };
+        assert!(facts::card(&quiet, 160).iter().all(|row| row.label != "Last"));
+        assert!(!said_on_last_row("Нормально — жду задачу.", quiet.last.as_ref()));
     }
 }

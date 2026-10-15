@@ -1654,7 +1654,7 @@ impl Palette {
                 last = row.group;
                 let trailing = match &entry.choice {
                     Choice::Command(command) => command_trailing(*command, &entry.show),
-                    Choice::Agent(agent) => Trailing::Agent(agent.twin.as_deref().map(crate::agents::form_of)),
+                    Choice::Agent(agent) => Trailing::Agent(Forms::of(agent)),
                     Choice::History(_) => Trailing::History,
                     Choice::Project(_) => Trailing::Project,
                     Choice::Session(_) => Trailing::Session,
@@ -1667,12 +1667,13 @@ impl Palette {
                     },
                     _ => Trailing::None,
                 };
+                let (detail, detail_ranges) = drawn_detail(entry, &row.matched_detail);
                 Line {
                     group,
                     title: SharedString::from(entry.title.clone()),
                     ranges: highlight_ranges(&entry.title, &row.matched),
-                    detail: entry.detail.clone().map(SharedString::from),
-                    detail_ranges: entry.detail.as_deref().map(|detail| highlight_ranges(detail, &row.matched_detail)).unwrap_or_default(),
+                    detail,
+                    detail_ranges,
                     icon: icon_for(&entry.choice),
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
@@ -2299,13 +2300,88 @@ impl Swatch {
     }
 }
 
+/// The forms an agent can be started in: its own screen and a chat are two forms of one agent, and most agents have both. A row
+/// says so, in words and in two small chips, where it used to name only the form that `↵` starts (`Entry::detail`), which made
+/// Claude Code look like a screen and nothing else, and omp like a chat and nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Forms {
+    /// Both: `↵` starts the first, `⌥↵` the other.
+    Both { first: Form },
+    /// Only this one, as dsh is only a chat and Aider only a screen.
+    Only(Form),
+}
+
+impl Forms {
+    fn of(agent: &Agent) -> Forms {
+        let first = crate::agents::form_of(&agent.command);
+        if agent.twin.is_some() { Forms::Both { first } } else { Forms::Only(first) }
+    }
+
+    /// What the second line of the row says before the command.
+    fn words(self) -> &'static str {
+        match self {
+            Forms::Both { .. } => "Chat & Terminal",
+            Forms::Only(Form::Chat) => "Chat only",
+            Forms::Only(Form::Terminal) => "Terminal only",
+        }
+    }
+
+    /// The chips at the end of a row that is not the chosen one, a chip for each form. The chat is always first, so that the rows
+    /// that have both line up.
+    fn chips(self) -> &'static [&'static str] {
+        match self {
+            Forms::Both { .. } => &["Chat", "Terminal"],
+            Forms::Only(Form::Chat) => &["Chat"],
+            Forms::Only(Form::Terminal) => &["Terminal"],
+        }
+    }
+
+    /// What `↵` does with the row: it starts the agent in a new tab, and one that is only a chat in a new chat.
+    fn enter(self) -> &'static str {
+        match self {
+            Forms::Only(Form::Chat) => "new chat",
+            _ => "new tab",
+        }
+    }
+
+    /// What the keys do with the row that is chosen: `↵` and `⌘↵` start the form it is, and `⌥↵` the other when it has one.
+    fn keys(self) -> Vec<(&'static str, &'static str)> {
+        let mut keys = vec![("\u{21b5}", self.enter()), ("\u{2318}\u{21b5}", "split")];
+        if let Forms::Both { first } = self {
+            keys.push(("\u{2325}\u{21b5}", if first.other() == Form::Chat { "as chat" } else { "in terminal" }));
+        }
+        keys
+    }
+}
+
+/// The second line of an agent's row as it is drawn: the forms it can be started in, and the command that starts it (what an
+/// agent that is run by `cursio acp` is, is shown as its own command line). `Entry::detail` is not this: it says the form that `↵`
+/// starts, which is what the search and the text of a script's `describe` read, so it stays as it was.
+fn agent_detail(agent: &Agent) -> String {
+    let command = crate::agents::acp_command_of(&agent.command).unwrap_or(&agent.command);
+    format!("{}  \u{b7}  {command}", Forms::of(agent).words())
+}
+
+/// The second line of a row as it is drawn, and which pieces of it are what was typed. An agent's row that says what
+/// `Agent::shown` says gets the forms instead (see `agent_detail`), and nothing of it is marked, for only a file marks its second
+/// line (the folders). A row that was given words of its own (the agents to chat with say how ready they are) keeps them.
+fn drawn_detail(entry: &Entry, matched: &[usize]) -> (Option<SharedString>, Vec<Range<usize>>) {
+    if let Choice::Agent(agent) = &entry.choice
+        && entry.detail.as_deref() == Some(agent.shown().as_str())
+    {
+        return (Some(SharedString::from(agent_detail(agent))), Vec::new());
+    }
+    let ranges = entry.detail.as_deref().map(|detail| highlight_ranges(detail, matched)).unwrap_or_default();
+    (entry.detail.clone().map(SharedString::from), ranges)
+}
+
 /// What stands at the end of a row: the keys of a command, or, for the row that is chosen, what the keys do with it.
 enum Trailing {
     None,
     /// A command: a check for a mode that is on or the value it sets, its keys, and a chevron when it opens a list.
     Command { show: Show, keys: Option<String>, chevron: bool },
-    /// An agent: the form it has besides the one it starts in, when it has two.
-    Agent(Option<Form>),
+    /// An agent: the forms it has. A chip for each, and for the chosen row what the keys do.
+    Agent(Forms),
     History,
     Project,
     Session,
@@ -2453,15 +2529,17 @@ impl ListDelegate for Rows {
                     })
                     .into_any_element(),
             ),
-            Trailing::Agent(other) if chosen => {
-                let mut keys = vec![("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split")];
-                match other {
-                    Some(Form::Chat) => keys.push(("\u{2325}\u{21b5}", "as chat")),
-                    Some(Form::Terminal) => keys.push(("\u{2325}\u{21b5}", "in terminal")),
-                    None => {}
-                }
-                Some(hints(keys))
-            }
+            Trailing::Agent(forms) if chosen => Some(hints(forms.keys())),
+            // Every other agent row says which forms it has, so that no agent looks like a screen only or a chat only by the
+            // look of the list.
+            Trailing::Agent(forms) => Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::XS))
+                    .children(forms.chips().iter().map(|chip| controls::key_cap_over(*chip, cap_ink, cap_fill)))
+                    .into_any_element(),
+            ),
             Trailing::History if chosen => {
                 Some(hints(vec![("\u{21b5}", "on the line"), ("\u{2318}\u{21b5}", "run"), ("\u{21e7}\u{21b5}", "copy")]))
             }
@@ -2639,7 +2717,7 @@ impl Palette {
             Choice::Session(_) => ("resume", Some("split")),
             Choice::File(_) => ("mention", None),
             Choice::History(_) => ("on the line", Some("run")),
-            Choice::Agent(_) => ("new tab", Some("split")),
+            Choice::Agent(agent) => (Forms::of(agent).enter(), Some("split")),
             Choice::Project(_) => ("go there", Some("new tab")),
             Choice::More { .. } => ("show all", None),
             Choice::Prefix(_) => ("use it", None),
@@ -3292,6 +3370,91 @@ mod tests {
         assert_eq!(Choice::Scheme("cursio-dark").kind(), None);
     }
 
+    // ---- the forms of an agent ----
+
+    /// The agents that are offered where these programs are, out of the real table of agents.
+    fn offered(programs: &[&str]) -> Vec<Agent> {
+        let found: std::collections::HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
+        crate::agents::available(&crate::agents::candidates(&crate::config::Config::default()), &found)
+    }
+
+    fn named<'a>(agents: &'a [Agent], name: &str) -> &'a Agent {
+        agents.iter().find(|agent| agent.name == name).unwrap_or_else(|| panic!("{name} is not offered"))
+    }
+
+    #[test]
+    fn an_agent_row_says_which_forms_the_agent_has_and_dsh_says_it_is_a_chat_and_nothing_else() {
+        let agents = offered(&["claude", "npx", "omp", "opencode", "gemini", "dsh", "aider"]);
+        let drawn = |name: &str| agent_detail(named(&agents, name));
+        // Both forms: Claude Code starts as a screen and omp as a chat, and the two rows say the same thing of them.
+        assert_eq!(drawn("Claude Code"), "Chat & Terminal  \u{b7}  claude");
+        assert_eq!(drawn("omp"), "Chat & Terminal  \u{b7}  omp acp");
+        assert_eq!(drawn("OpenCode"), "Chat & Terminal  \u{b7}  opencode");
+        assert_eq!(drawn("Gemini CLI"), "Chat & Terminal  \u{b7}  gemini");
+        // One form: dsh has no screen of its own, and Aider has no chat.
+        assert_eq!(drawn("dsh"), "Chat only  \u{b7}  dsh --profile acp");
+        assert_eq!(drawn("Aider"), "Terminal only  \u{b7}  aider");
+        // An agent whose other form cannot be started here says the one it has.
+        assert_eq!(agent_detail(named(&offered(&["claude"]), "Claude Code")), "Terminal only  \u{b7}  claude");
+        assert_eq!(
+            agent_detail(named(&offered(&["npx"]), "Claude Code")),
+            "Chat only  \u{b7}  npx -y @agentclientprotocol/claude-agent-acp"
+        );
+    }
+
+    #[test]
+    fn what_the_search_and_the_text_of_a_script_read_of_an_agent_row_is_still_the_form_it_starts_in() {
+        // `describe` tells the second line of an agent row in brackets and the scripts of the palette look for these very words.
+        let agents = offered(&["claude", "npx", "omp", "dsh", "aider"]);
+        let entry = |name: &str| Entry::agent(named(&agents, name));
+        assert_eq!(entry("Claude Code").detail.as_deref(), Some("Terminal  \u{b7}  claude"));
+        assert_eq!(entry("omp").detail.as_deref(), Some("Chat  \u{b7}  omp acp"));
+        assert_eq!(entry("dsh").detail.as_deref(), Some("Chat  \u{b7}  dsh --profile acp"));
+        assert_eq!(entry("Aider").detail.as_deref(), Some("Terminal  \u{b7}  aider"));
+        // The drawing says more, with nothing marked as typed (whatever was matched in the old words does not fall in the new).
+        let (drawn, ranges) = drawn_detail(&entry("Claude Code"), &[0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(drawn.as_deref(), Some("Chat & Terminal  \u{b7}  claude"));
+        assert!(ranges.is_empty());
+        // What is not an agent is drawn with the words it has and the marks in them.
+        let machine = Entry::machine("box", Some("me@box.example.org"), true);
+        let (drawn, ranges) = drawn_detail(&machine, &[0, 1]);
+        assert_eq!((drawn.as_deref(), ranges), (Some("me@box.example.org"), vec![0..2]));
+        assert_eq!(drawn_detail(&Entry::command(Command::NewTab), &[]).1, Vec::<Range<usize>>::new());
+        // An agent's row that was given words of its own, as the list of the agents to chat with says how ready each is, keeps them.
+        let mut ready = entry("Claude Code");
+        ready.detail = Some("ready, the default \u{b7} npx -y @agentclientprotocol/claude-agent-acp".to_string());
+        let (drawn, ranges) = drawn_detail(&ready, &[]);
+        assert_eq!(drawn.as_deref(), ready.detail.as_deref());
+        assert!(ranges.is_empty());
+    }
+
+    #[test]
+    fn the_chips_and_the_keys_of_an_agent_row_follow_the_forms_it_has() {
+        let (enter, split, alt) = ("\u{21b5}", "\u{2318}\u{21b5}", "\u{2325}\u{21b5}");
+        // Both: a chip for each, the chat first whichever starts; `↵` starts the first form and `⌥↵` the other.
+        for first in [Form::Chat, Form::Terminal] {
+            let both = Forms::Both { first };
+            assert_eq!((both.chips(), both.words(), both.enter()), (&["Chat", "Terminal"][..], "Chat & Terminal", "new tab"));
+        }
+        assert_eq!(Forms::Both { first: Form::Terminal }.keys(), [(enter, "new tab"), (split, "split"), (alt, "as chat")]);
+        assert_eq!(Forms::Both { first: Form::Chat }.keys(), [(enter, "new tab"), (split, "split"), (alt, "in terminal")]);
+        // One: a chip for it alone and no `⌥↵`; a chat that is only a chat is a new chat, and a screen is a new tab.
+        let chat = Forms::Only(Form::Chat);
+        assert_eq!((chat.chips(), chat.words(), chat.keys()), (&["Chat"][..], "Chat only", vec![(enter, "new chat"), (split, "split")]));
+        let screen = Forms::Only(Form::Terminal);
+        assert_eq!(
+            (screen.chips(), screen.words(), screen.keys()),
+            (&["Terminal"][..], "Terminal only", vec![(enter, "new tab"), (split, "split")])
+        );
+        // They come from the agent: what is offered here is what is said.
+        let agents = offered(&["claude", "npx", "dsh", "aider"]);
+        assert_eq!(Forms::of(named(&agents, "Claude Code")), Forms::Both { first: Form::Terminal });
+        assert_eq!(Forms::of(named(&agents, "dsh")), chat);
+        assert_eq!(Forms::of(named(&agents, "Aider")), screen);
+        // omp starts as a chat and has its own screen as the other form: both need the one program.
+        assert_eq!(Forms::of(named(&offered(&["omp"]), "omp")), Forms::Both { first: Form::Chat });
+    }
+
     // ---- the one search ----
 
     fn a_session(id: &str, title: &str) -> Entry {
@@ -3680,6 +3843,44 @@ mod tests {
             press(cx, handle, &palette, "down");
             press(cx, handle, &palette, "escape");
             assert_eq!(*heard.borrow(), [Heard::Preview(ids[1]), Heard::Preview(ids[2]), Heard::Dismiss], "Escape chooses nothing");
+        }
+
+        #[gpui_kit::test]
+        fn the_rows_of_agents_are_drawn_with_the_forms_they_have_and_told_with_the_form_they_start_in(cx: &mut gpui_kit::TestAppContext) {
+            let agents = offered(&["claude", "npx", "dsh", "aider"]);
+            let entries: Vec<Entry> =
+                ["Claude Code", "dsh", "Aider"].into_iter().map(|name| Entry::agent(named(&agents, name))).collect();
+            let (_handle, palette) = cx.update(|cx| {
+                gpui_kit::init(cx);
+                gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                    cx.new(|cx| Palette::chat_agents(entries, "none".to_string(), Theme::new(Appearance::Dark), window, cx))
+                })
+                .expect("a window")
+            });
+            let drawn: Vec<(String, String, Vec<&str>)> = cx.update(|cx| {
+                palette
+                    .read(cx)
+                    .lines()
+                    .iter()
+                    .map(|line| {
+                        let Trailing::Agent(forms) = &line.trailing else { panic!("an agent row ends in the forms of its agent") };
+                        (line.title.to_string(), line.detail.as_ref().map(ToString::to_string).unwrap_or_default(), forms.chips().to_vec())
+                    })
+                    .collect()
+            });
+            assert_eq!(
+                drawn,
+                [
+                    ("Claude Code".to_string(), "Chat & Terminal  \u{b7}  claude".to_string(), vec!["Chat", "Terminal"]),
+                    ("dsh".to_string(), "Chat only  \u{b7}  dsh --profile acp".to_string(), vec!["Chat"]),
+                    ("Aider".to_string(), "Terminal only  \u{b7}  aider".to_string(), vec!["Terminal"]),
+                ]
+            );
+            // What a script reads of the same rows is still the form each starts in: the scripts of the palette look for it.
+            let told = cx.update(|cx| palette.read(cx).describe(cx));
+            for row in ["Claude Code  [Terminal  \u{b7}  claude]", "dsh  [Chat  \u{b7}  dsh --profile acp]", "Aider  [Terminal  \u{b7}  aider]"] {
+                assert!(told.contains(row), "{row} is not in {told}");
+            }
         }
 
         #[gpui_kit::test]
