@@ -163,6 +163,17 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
     }
 }
 
+/// How a line of the menu of a tab looks: its picture, and for the line that closes this tab the keys that do the same. No line
+/// is in the red of what throws something away: closing a tab is what this menu is for, and a closed tab can be brought back
+/// from the list of the closed ones, so the three lines of closing read as the rest of the menu does.
+fn tab_menu_look(what: TabDo) -> controls::MenuLook {
+    controls::MenuLook {
+        icon: Some(tab_menu_icon(what)),
+        keys: (what == TabDo::Close).then(|| "\u{21e7}\u{2318}W".into()),
+        ..Default::default()
+    }
+}
+
 /// The lines of the menu of a tab. `pinned` is a tab pinned to the start of the row; `kept` one that is kept with a
 /// project (which it can be let go of even when its shell is in none); `in_project` one that has a project to be
 /// kept with; `vertical` says which way "after" goes.
@@ -1123,12 +1134,7 @@ impl Workspace {
                 let this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook {
-                            icon: Some(tab_menu_icon(what)),
-                            keys: (what == TabDo::Close).then(|| "\u{21e7}\u{2318}W".into()),
-                            destructive: matches!(what, TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter),
-                        };
-                        probe::named(controls::menu_line(label, look, true, theme), move || format!("tab-menu-{key}"))
+                        probe::named(controls::menu_line(label, tab_menu_look(what), true, theme), move || format!("tab-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.tab_menu_do(what, tab, window, cx)).ok();
@@ -1326,6 +1332,27 @@ mod tests {
         assert_eq!(words(false, false).last(), Some(&"Close Tabs to the Right"));
         assert!(words(true, false).contains(&"Close Pinned Tab\u{2026}"));
         assert!(words(false, false).contains(&"Close Tab"));
+    }
+
+    #[test]
+    fn no_line_of_the_menu_of_a_tab_is_in_the_red_of_what_throws_something_away() {
+        let mut seen = Vec::new();
+        for (pinned, kept, in_project, vertical) in (0..16).map(|bits| (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0)) {
+            for (label, key, what) in tab_menu_items(pinned, kept, in_project, vertical) {
+                let look = tab_menu_look(what);
+                assert!(!look.destructive, "{label} is in red");
+                assert_eq!(look.icon, Some(tab_menu_icon(what)), "{label}");
+                // Only the line that closes this tab says the keys that do the same.
+                assert_eq!(look.keys.as_deref(), (what == TabDo::Close).then_some("\u{21e7}\u{2318}W"), "{label}");
+                if !seen.contains(&key) {
+                    seen.push(key);
+                }
+            }
+        }
+        // The three lines of closing are among what was looked at, in the same colours as the others.
+        for closing in ["close", "close-others", "close-after"] {
+            assert!(seen.contains(&closing), "{closing}");
+        }
     }
 
     #[test]

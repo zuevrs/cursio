@@ -662,7 +662,9 @@ impl Workspace {
         // More tabs than the strip shows: a way to all of them, by name.
         let hidden = folded_out || self.tab_scroll.max_offset().x > px(2.0);
         let count = self.tabs.len();
-        let strip_expanded = !vertical && self.strip_expanded();
+        // The strip is always the compact row. A gallery of live thumbnails used to open here behind an eye button, and nobody could
+        // tell what the eye was for; the thumbnail of every tab is "Show All Tabs" (⇧⌘\), which makes them only while it is open.
+        let strip_expanded = false;
         let bar_height = strip_bar_height(strip_expanded);
         let gallery_cards: Vec<gpui_kit::AnyElement> = if strip_expanded {
             self.strip_thumbnail_cards(cx)
@@ -738,20 +740,6 @@ impl Workspace {
             })
             .when(!vertical, |this| {
                 this.child(probe::named(
-                    controls::icon_button("strip-thumbnails-toggle", assets::EYE, theme)
-                        .selected(strip_expanded)
-                        .tooltip(widgets::tip(
-                            "Thumbnail strip",
-                            Some("Expand the horizontal tab bar into live 16:10 thumbnail cards"),
-                            None,
-                            theme,
-                        ))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.toggle_strip_expanded(cx);
-                        })),
-                    || "strip-thumbnails-toggle".to_string(),
-                ))
-                .child(probe::named(
                     controls::icon_button("new-tab", assets::PLUS, theme)
                         .tooltip(widgets::tip("New tab", Some("Right click: the tabs closed lately"), Some("\u{2318}T".to_string()), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -1056,7 +1044,9 @@ impl Workspace {
         self.strip_expanded
     }
 
-    /// Toggles the Rex-style horizontal thumbnail gallery strip and returns the new state.
+    /// Toggles the Rex-style horizontal thumbnail gallery strip and returns the new state. Nothing calls it since the eye button
+    /// went, and `render_bar` no longer draws the gallery: it stays with the gallery's code, for whoever brings that back.
+    #[allow(dead_code)]
     pub fn toggle_strip_expanded(&mut self, cx: &mut Context<Self>) -> bool {
         self.strip_expanded = !self.strip_expanded;
         cx.notify();
