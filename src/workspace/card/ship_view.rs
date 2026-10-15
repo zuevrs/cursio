@@ -39,11 +39,7 @@ fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> S
 /// What the Changes view says when there is nothing to list: that nothing has changed, or that the folder is not in a git
 /// repository and what to do about it (a quiet picture and a line, `controls::state_block`).
 fn empty_changes(in_repository: bool, theme: Theme) -> StateBlock {
-    let (title, hint) = nothing_changed(in_repository);
-    state_block(Phase::Empty, Room::Panel, title, &theme)
-        .icon(assets::GIT_BRANCH)
-        .when_some(hint, |block, hint| block.hint(hint))
-        .named("state-changes-empty")
+    state_block(Phase::Empty, Room::Panel, nothing_changed(in_repository), &theme).icon(assets::GIT_BRANCH).named("state-changes-empty")
 }
 
 /// A line of what went wrong or what is to be known, in a soft box: a tone of its own, the red's when it went wrong. No line round it.
@@ -86,24 +82,32 @@ impl Workspace {
     pub(in crate::workspace) fn card_changes(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(tree) = self.files.tree.as_ref() else {
-            return state_block(Phase::Empty, Room::Panel, "No folder is open", &theme)
+            return state_block(Phase::Empty, Room::Panel, "Open a folder to see what has changed", &theme)
                 .icon(assets::FOLDER)
-                .hint("Open one to see what has changed in it.")
                 .named("state-changes-nofolder")
                 .into_any_element();
         };
         let ship = &self.files.card.ship;
         match &ship.trouble {
             Some(gitops::Error::NotARepo) => return empty_changes(false, theme).into_any_element(),
-            Some(gitops::Error::NoGit) => return said("git is not installed on this computer.", theme).into_any_element(),
+            Some(gitops::Error::NoGit) => {
+                return state_block(Phase::Failed, Room::Panel, "git is not installed on this computer", &theme)
+                    .named("state-changes-nogit")
+                    .into_any_element();
+            }
             _ => {}
         }
         let list = match &ship.read {
             Some(_) => self.ship_list(width, cx),
             None if tree.changes().is_empty() && ship.trouble.is_none() => empty_changes(self.in_repository(tree), theme).into_any_element(),
+            // What git said is in the tooltip of the line: the line itself says only that it could not.
             None => match &ship.trouble {
-                Some(error) => said(format!("Git could not say what has changed: {error}"), theme).into_any_element(),
-                None => said("Reading what has changed\u{2026}", theme).into_any_element(),
+                Some(error) => div()
+                    .id("state-changes-failed")
+                    .tooltip(widgets::tip_of(controls::reason_line(&error.to_string()), None, theme))
+                    .child(state_block(Phase::Failed, Room::Panel, "Git could not say what has changed", &theme))
+                    .into_any_element(),
+                None => state_block(Phase::Loading, Room::Panel, "Reading what has changed\u{2026}", &theme).into_any_element(),
             },
         };
         let mut body = div().flex_1().min_h_0().flex().flex_col().child(list);
@@ -142,7 +146,7 @@ impl Workspace {
         let folded = self.files.card.changes_folded;
         let scope_choice = |id: &'static str, label: &'static str, target: ReviewScope, cx: &mut Context<Self>| {
             probe::named(
-                controls::segment(id, label, review_scope == target, theme).on_click(cx.listener(
+                controls::segment(id, label, review_scope == target, theme).px(px(design::SM)).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.files.card.changes_scope = target;
                         if target == ReviewScope::BranchVsBase {
@@ -479,7 +483,6 @@ impl Workspace {
                     )
                 })
                 .children(trailing)
-                .tooltip(widgets::tip("Look at what changed", Some("It opens over the panes; Esc closes it"), None, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.card_peek(clicked.clone(), scope, window, cx);
                 })),

@@ -265,27 +265,25 @@ impl Workspace {
                     None => text.to_string(),
                 }))
         };
-        // What went wrong in reaching the other computer: what it is, why in a quiet line, and a way to ask again now.
-        let mono = SharedString::from(self.config.font.family.clone());
+        // What went wrong in reaching the other computer: what it is, and a way to ask again now.
         let trouble = self.files.trouble.as_ref().map(|trouble| {
             let title = match &self.machine {
                 Some(machine) => format!("Could not read the files on {machine}"),
                 None => "Could not read the files".to_string(),
             };
-            let failed = block(Phase::Failed, title).reason(trouble, mono.clone());
-            if self.machine.is_some() && crate::far::is_older(trouble) {
+            // One line and one action, and what the computer said is in the tooltip of the line.
+            let why = controls::reason_line(trouble);
+            let failed = if self.machine.is_some() && crate::far::is_older(trouble) {
                 // It answered: it is the Cursio there that is older, and no asking again mends that. Putting this one there does.
-                failed
-                    .hint("The computer answers, but it needs this build of Cursio to show its files.")
+                block(Phase::Failed, format!("The Cursio on {} is older than this one", self.machine.as_deref().unwrap_or("that computer")))
                     .action("files-update-there", "Update there", cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.computer_do(crate::settings_ui::Computing::Update, cx)
                     }))
-                    .also("files-try-again", controls::RETRY, cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)))
             } else {
-                failed
-                    .hint("Check that the computer is on and that ssh reaches it.")
+                block(Phase::Failed, title)
                     .retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)))
-            }
+            };
+            div().id("state-files-failed").when(!why.is_empty(), |note| note.tooltip(widgets::tip_of(why, None, theme))).child(failed)
         });
         let body = match tree {
             _ if view == card::View::Changes => self.card_changes(rect.w, window, cx),
@@ -293,14 +291,9 @@ impl Workspace {
                 (Some(machine), None) if self.far.is_some() => {
                     block(Phase::Loading, format!("Looking at {machine}\u{2026}")).into_any_element()
                 }
-                (Some(machine), None) => block(Phase::Failed, format!("{machine} is not in the config any more"))
-                    .hint("Add it again under Settings, Computers, or close this tab.")
-                    .into_any_element(),
+                (Some(machine), None) => block(Phase::Failed, format!("{machine} is not in the config any more")).into_any_element(),
                 (Some(_), Some(_)) => div().flex_1().min_h_0().children(trouble).into_any_element(),
-                (None, _) => block(Phase::Empty, "No folder is open".to_string())
-                    .icon(assets::FOLDER)
-                    .hint("Open one to see its files.")
-                    .into_any_element(),
+                (None, _) => block(Phase::Empty, "Open a folder to see its files".to_string()).icon(assets::FOLDER).into_any_element(),
             },
             Some(tree) if searching => {
                 // The files of the project are read out of the way of the window, and what is found while they are is of what has
@@ -313,10 +306,7 @@ impl Workspace {
                         .child(if reading {
                             block(Phase::Loading, "Reading the files\u{2026}".to_string()).into_any_element()
                         } else {
-                            block(Phase::Empty, format!("No file goes with \u{201c}{query}\u{201d}"))
-                                .icon(assets::SEARCH)
-                                .hint("Try a part of the name, or of the folder it is in.")
-                                .into_any_element()
+                            block(Phase::Empty, format!("No file goes with \u{201c}{query}\u{201d}")).icon(assets::SEARCH).into_any_element()
                         })
                         .into_any_element()
                 } else {

@@ -646,21 +646,23 @@ impl Workspace {
         let home = crate::procinfo::home();
         let arranged = arrange(&items, &card.marks, &filter, home.as_deref());
         if let Some(trouble) = self.earlier_trouble(root) {
-            let mono = SharedString::from(self.config.font.family.clone());
+            // One line and one action: why it failed is in the tooltip of the line.
+            let why = controls::reason_line(&trouble);
             list = list.child(heading("Earlier", theme)).child(
-                state_block(Phase::Failed, Room::Panel, "Could not read the earlier sessions", &theme)
-                    .reason(&trouble, mono)
-                    .retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)))
-                    .named("state-sessions-failed"),
+                div().id("sessions-failed-note").when(!why.is_empty(), |note| note.tooltip(widgets::tip_of(why, None, theme))).child(
+                    state_block(Phase::Failed, Room::Panel, "Could not read the earlier sessions", &theme)
+                        .retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)))
+                        .named("state-sessions-failed"),
+                ),
             );
         } else if rows.is_empty() && !card.asking.iter().any(|asking| asking.root == root) {
             let others = !self.card_askers().is_empty();
             list = list.child(heading("Earlier", theme)).child(quiet(
                 assets::CHAT,
                 match (self.session_all(), others) {
-                    (true, _) => "No earlier session of Claude Code, Codex, omp or pi in any folder",
-                    (false, true) => "No earlier session in this project",
-                    (false, false) => "No earlier session of Claude Code, Codex, omp or pi here",
+                    (true, _) => "No earlier sessions in any folder",
+                    (false, true) => "No earlier sessions in this project",
+                    (false, false) => "No earlier sessions here",
                 },
                 theme,
             ));
@@ -812,15 +814,13 @@ impl Workspace {
                 earlier_tip(&title, &past.title, given.is_some(), recap.as_deref(), used)
             }
             Seen::Said(told) => {
-                let hint = match &go {
-                    Go::Past(..) => "Resume it: a new tab in its folder, where the agent carries on from it",
-                    Go::Asked(_) => "Resume it as a chat: a new tab in its folder, where the agent is asked to go back to it",
-                };
-                let first = if given.is_some() { format!("First called: {}. ", told.title_said()) } else { String::new() };
-                (title.clone(), format!("{first}{hint}"))
+                let first = if given.is_some() { format!("First called: {}.", told.title_said()) } else { String::new() };
+                (title.clone(), first)
             }
         };
-        let hint = format!("{hint}. In {}.", projects::shown(&item.cwd, home.as_deref()));
+        // Where it was is the last thing the tooltip says: the folder, when the list of the project has them all in one.
+        let folder = format!("In {}.", projects::shown(&item.cwd, home.as_deref()));
+        let hint = if hint.is_empty() { folder } else { format!("{hint} {folder}") };
         let room = calm::title_room(rect.w, calm::slot_width(window, &meta), if pinned { controls::ICON_SMALL + design::XS } else { 0.0 });
         let cut = calm::text_width(window, &title, 13.0, gpui_kit::FontWeight::MEDIUM) > room;
         let group: SharedString = format!("session-row-{ix}").into();

@@ -5,6 +5,7 @@
 //! asked: the agent that takes the names, the folder that the new file or folder is made in.
 
 use super::card::small_button;
+use crate::design::{self, Surface as _, Tone};
 use super::*;
 use std::collections::HashSet;
 use std::path::Component;
@@ -284,11 +285,9 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .rounded_full()
-                .bg(theme.card)
-                .border_1()
-                .border_color(theme.accent.opacity(0.45))
-                .shadow(soft_shadow(theme.card_shadow, 10.0))
+                .rounded(px(design::R_CONTROL))
+                // It floats over the files: opaque, a shadow and no line.
+                .tone(&theme, Tone::Floating)
                 .child(probe::named(
                     small_button("files-send-agent", send_words(count), true, theme)
                         .flex_1()
@@ -303,7 +302,8 @@ impl Workspace {
                     || "files-send-agent".to_string(),
                 ))
                 .child(probe::named(
-                    round_button("files-choice-clear", assets::CLOSE, theme, 22.0)
+                    controls::icon_button("files-choice-clear", assets::CLOSE, theme)
+                        .on(Tone::Floating)
                         .tooltip(widgets::tip("Let go of them", None, None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.choice_clear(cx))),
                     || "files-choice-clear".to_string(),
@@ -396,23 +396,17 @@ impl Workspace {
                 .flex_col()
                 .gap(px(4.0))
                 .child(probe::named(
-                    div()
-                        .id("files-new-name")
-                        .h(px(28.0))
-                        .px(px(9.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .rounded(px(widgets::RADIUS))
-                        .bg(theme.chip)
-                        .border_1()
-                        .border_color(if open.trouble.is_some() {
-                            theme.danger
+                    controls::field_well(
+                        &theme,
+                        if open.trouble.is_some() {
+                            controls::FieldState::Refused
                         } else if focused {
-                            theme.accent
+                            controls::FieldState::Focused
                         } else {
-                            gpui_kit::transparent_black()
-                        })
+                            controls::FieldState::Rest
+                        },
+                    )
+                        .id("files-new-name")
                         .child(glyph(
                             match open.make {
                                 Make::File => assets::FILE,

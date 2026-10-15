@@ -417,7 +417,7 @@ impl Workspace {
         let theme = self.theme;
         if compact {
             probe::named(
-                round_button(id, icon, theme, 24.0)
+                controls::icon_button(id, icon, theme)
                     .tooltip(widgets::tip(label, Some(hint), None, theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| act(this, window, cx))),
                 move || id.to_string(),
@@ -453,19 +453,24 @@ impl Workspace {
         let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_send(window, cx));
         if compact {
             probe::named(
-                round_button(id, assets::SEND, theme, 24.0).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
+                controls::icon_button(id, assets::SEND, theme).selected(picked.is_some()).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
                 move || id.to_string(),
             )
             .into_any_element()
         } else {
-            probe::named(
-                small_action(id, assets::SEND, said, theme)
-                    .when(picked.is_some(), |button| button.bg(theme.accent.opacity(0.2)).text_color(theme.text))
-                    .tooltip(widgets::tip_with(title, hint, theme))
-                    .on_click(act),
-                move || id.to_string(),
-            )
-            .into_any_element()
+            // With lines picked the send is the one thing to do here: the primary word. Without, a quiet button with its picture.
+            match picked {
+                Some(_) => probe::named(
+                    small_button(id, said, true, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
+                    move || id.to_string(),
+                )
+                .into_any_element(),
+                None => probe::named(
+                    small_action(id, assets::SEND, said, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
+                    move || id.to_string(),
+                )
+                .into_any_element(),
+            }
         }
     }
 
@@ -538,7 +543,6 @@ impl Workspace {
             Shown::Reading | Shown::Said(_) => None,
         };
         let compact = area.w < 620.0;
-        let show_esc_hint = area.w >= 420.0;
         let local = !preview.far;
         // The lines that are picked count only where their numbers are shown.
         let picked = match &preview.shown {
@@ -555,8 +559,6 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .border_b_1()
-            .border_color(theme.overlay_border)
             .child(glyph(assets::FILE_TEXT, controls::ICON, theme.text_dim))
             .child(
                 div()
@@ -618,11 +620,9 @@ impl Workspace {
                 |this, _, cx| this.preview_copy(cx),
                 cx,
             ))
-            .when(show_esc_hint, |header| {
-                header.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Esc closes"))
-            })
             .child(probe::named(
-                round_button("preview-close", assets::CLOSE, theme, 24.0)
+                controls::icon_button("preview-close", assets::CLOSE, theme)
+                    .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.preview_close(window, cx))),
                 || "preview-close".to_string(),
             ));
@@ -703,7 +703,7 @@ impl Workspace {
                                         .flex()
                                         .justify_end()
                                         .cursor_pointer()
-                                        .text_color(if on { theme.accent } else { theme.text_faint.opacity(0.8) })
+                                        .text_color(if on { theme.accent } else { theme.text_faint })
                                         .hover(move |style| style.text_color(theme.text))
                                         .on_click({
                                             let this = this.clone();
@@ -724,8 +724,8 @@ impl Workspace {
                                     .gap(px(14.0))
                                     .font_family(mono.clone())
                                     .text_size(px(size))
-                                    // A subtle wash of the accent over the lines that are picked.
-                                    .when(on, |row| row.bg(theme.accent.opacity(0.14)))
+                                    // The lines that are picked take the tone of a choice that is made.
+                                    .when(on, |row| row.bg(design::selected(&theme, Tone::Floating)))
                                     .child(number)
                                     .child(
                                         div()
@@ -755,8 +755,6 @@ impl Workspace {
                                     .flex_none()
                                     .px(px(14.0))
                                     .py(px(7.0))
-                                    .border_t_1()
-                                    .border_color(theme.overlay_border)
                                     .text_size(px(11.5))
                                     .text_color(theme.text_faint)
                                     .child(probe::named(

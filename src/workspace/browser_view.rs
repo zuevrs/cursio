@@ -44,6 +44,9 @@ const LINE_FADES: Duration = Duration::from_secs(30);
 /// What a line of a mouse wheel is worth in the page's pixels.
 const WHEEL_LINE: f32 = 40.0;
 
+/// What the tooltip of "No browser to show" tells to do: the line says only that there is none.
+const NO_BROWSER_NEEDS: &str = "Install Google Chrome, Chromium, Brave or Edge, or name one with CURSIO_BROWSER=/path/to/it.";
+
 /// How the panel stands with the browser.
 enum Conn {
     /// Nothing is shown: the panel is shut, or shows another view.
@@ -1581,7 +1584,6 @@ impl Workspace {
     /// Renders the browser as a full terminal-sized pane card over the workspace pane area `area` (`self.browser.window_open`).
     pub(super) fn render_browser_window(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let mono = SharedString::from(self.config.font.family.clone());
         // The window is a page of its own, not a row of a list: the block takes the room that is left under the head and
         // above the line of how things stand, and has its words in the middle of it.
         let block = |phase: Phase, title: String| state_block(phase, Room::Page, title, &theme);
@@ -1634,12 +1636,14 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(page(
-                    block(Phase::Failed, "No browser to show".to_string())
-                        .hint("Install Google Chrome, Chromium, Brave or Edge in /Applications, or set CURSIO_BROWSER=/path/to/browser.")
-                        .reason("no Chromium-based browser was found on this computer", mono)
-                        .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx))),
-                ))
+                .child(
+                    page(
+                        block(Phase::Failed, "No browser to show".to_string())
+                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx))),
+                    )
+                    .id("browser-window-nobrowser")
+                    .tooltip(widgets::tip_of(NO_BROWSER_NEEDS.to_string(), None, theme)),
+                )
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Failed(why) => div()
@@ -1649,12 +1653,14 @@ impl Workspace {
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
-                .child(page(
-                    block(Phase::Failed, "The browser could not be shown".to_string())
-                        .hint("Click Try again to launch a fresh browser, or type an address above.")
-                        .reason(why, mono)
-                        .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
-                ))
+                .child(
+                    page(
+                        block(Phase::Failed, "The browser could not be shown".to_string())
+                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
+                    )
+                    .id("browser-window-failed")
+                    .tooltip(widgets::tip_of(controls::reason_line(why), None, theme)),
+                )
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Disconnected => div()
@@ -1664,12 +1670,14 @@ impl Workspace {
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
-                .child(page(
-                    block(Phase::Failed, "The browser stopped".to_string())
-                        .hint("Click Try again to reconnect, or type an address above to open a new page.")
-                        .reason("the browser process ended or closed its connection", mono)
-                        .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
-                ))
+                .child(
+                    page(
+                        block(Phase::Failed, "The browser stopped".to_string())
+                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
+                    )
+                    .id("browser-window-stopped")
+                    .tooltip(widgets::tip_of("The browser process ended or closed its connection.".to_string(), None, theme)),
+                )
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Starting => div()
@@ -1677,14 +1685,18 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(page(
-                    block(Phase::Loading, "Looking for the browser\u{2026}".to_string())
-                        .hint("Opening a clean Chromium profile for this workspace."),
-                ))
+                .child(page(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Off | Conn::Idle => {
                 let has_local_port = !self.browser_local_ports(cx).is_empty();
+                let how = if self.machine.is_some() {
+                    "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
+                } else if has_local_port {
+                    "Type an address above, click a detected local port above, or let an agent open one: cursio browser open example.com"
+                } else {
+                    "Type an address above, or let an agent open one: cursio browser open example.com"
+                };
                 div()
                     .flex_1()
                     .min_h_0()
@@ -1692,15 +1704,11 @@ impl Workspace {
                     .flex_col()
                     .children(self.browser_remote_ports_bar(cx))
                     .children(self.browser_local_ports_bar(cx))
-                    .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(
-                        if self.machine.is_some() {
-                            "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
-                        } else if has_local_port {
-                            "Type an address above, click a detected local port above, or let an agent open one: cursio browser open example.com"
-                        } else {
-                            "Type an address above, or let an agent open one: cursio browser open example.com"
-                        },
-                    )))
+                    .child(
+                        page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE))
+                            .id("browser-window-idle")
+                            .tooltip(widgets::tip_of(how.to_string(), None, theme)),
+                    )
                     .child(self.browser_status(area.w, window, cx))
                     .into_any_element()
             }
