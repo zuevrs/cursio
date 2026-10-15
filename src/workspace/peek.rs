@@ -834,7 +834,7 @@ impl Workspace {
             (Looked::Shown(shown), None) => {
                 let split = self.config.diff_view == crate::config::DiffView::Split;
                 // Where along the change the lines that were put in and taken out are: a track at its edge shows it at a glance.
-                marks = Some(ticks(&row_marks(&shown.hunks, split))).filter(|along| !along.is_empty()).map(|along| {
+                marks = Some(ticks(&row_marks(&shown.hunks, split, MOST_DRAWN))).filter(|along| !along.is_empty()).map(|along| {
                     probe::named(marker_track(&along, theme), || "peek-diff-markers".to_string())
                 });
                 let mut left = MOST_DRAWN;
@@ -1445,7 +1445,7 @@ impl Workspace {
             });
             // The marks along the edge of the change: how many runs of lines put in and taken out they stand for.
             if let (Looked::Shown(shown), None) = (&peek.state, &peek.kit) {
-                let along = ticks(&row_marks(&shown.hunks, self.config.diff_view == crate::config::DiffView::Split));
+                let along = ticks(&row_marks(&shown.hunks, self.config.diff_view == crate::config::DiffView::Split, MOST_DRAWN));
                 if !along.is_empty() {
                     let added = along.iter().filter(|tick| tick.added).count();
                     out.push_str(&format!("peek markers: {added} added, {} removed\n", along.len() - added));
@@ -1466,6 +1466,11 @@ impl Workspace {
                     kit.at.map_or("none".to_string(), |at| at.to_string()),
                     self.kit_selection().len(),
                 ));
+                // The marks beside the viewer, as the marks along the edge of Cursio's own body are told above.
+                if !kit.marks.is_empty() {
+                    let added = kit.marks.iter().filter(|tick| tick.added).count();
+                    out.push_str(&format!("kit markers: {added} added, {} removed\n", kit.marks.len() - added));
+                }
             }
         }
         self.preview_describe(out);
@@ -1523,12 +1528,13 @@ struct RowMark {
     removed: bool,
 }
 
-/// The rows of the change as `render_peek` draws them, one mark to a row: the head of each piece, then its lines (in the split
-/// view its pairs of lines), as many as are drawn (`MOST_DRAWN`), and the one line that says the rest is not drawn. The track is
-/// by these rows, so that a mark is where the lines it stands for are along the length of what scrolls.
-fn row_marks(hunks: &[diff::Hunk], split: bool) -> Vec<RowMark> {
+/// The rows of the change as it is drawn, one mark to a row: the head of each piece, then its lines (in the split view its pairs
+/// of lines), as many as are drawn (`most`: Cursio's own body draws `MOST_DRAWN`, the kit's viewer all of them), and the one line
+/// that says the rest is not drawn. The track is by these rows, so that a mark is where the lines it stands for are along the
+/// length of what scrolls.
+fn row_marks(hunks: &[diff::Hunk], split: bool, most: usize) -> Vec<RowMark> {
     let mut rows = Vec::new();
-    let mut left = MOST_DRAWN;
+    let mut left = most;
     for hunk in hunks {
         rows.push(RowMark::default());
         if left == 0 {
@@ -1552,6 +1558,25 @@ fn row_marks(hunks: &[diff::Hunk], split: bool) -> Vec<RowMark> {
         left = left.saturating_sub(hunk.lines.len());
     }
     rows
+}
+
+/// How many rows a track tells apart at the most: it is a few hundred points tall, and the runs of a change of many thousands of
+/// rows are looked for in pairs (`ticks`), so a change of more rows than this is reduced to this many first (`coarse`).
+const TRACK_ROWS: usize = 800;
+
+/// `rows` as at most `most` rows, for a change of more rows than the track can tell apart: each row of the result holds what a
+/// stretch of the rows held, so that a run of lines put in or taken out is still where it was along the whole. Fewer rows are
+/// left as they are.
+fn coarse(rows: &[RowMark], most: usize) -> Vec<RowMark> {
+    if rows.len() <= most {
+        return rows.to_vec();
+    }
+    (0..most)
+        .map(|ix| {
+            let stretch = &rows[ix * rows.len() / most..(ix + 1) * rows.len() / most];
+            RowMark { added: stretch.iter().any(|row| row.added), removed: stretch.iter().any(|row| row.removed) }
+        })
+        .collect()
 }
 
 /// A run of lines put in or taken out, as a mark on the track.
@@ -1655,7 +1680,7 @@ mod tests {
     #[test]
     fn the_track_of_marks_has_a_mark_for_each_run_of_lines_where_the_run_is_among_the_rows() {
         // One head and eleven lines: a run of two taken out at rows 3 and 4, then one put in at row 9.
-        let rows = row_marks(&[piece("  --    +  ")], false);
+        let rows = row_marks(&[piece("  --    +  ")], false, MOST_DRAWN);
         assert_eq!(rows.len(), 12, "a head, and a row for each line");
         let found = ticks(&rows);
         assert_eq!(found.len(), 2);
@@ -1664,14 +1689,14 @@ mod tests {
         assert!((green.from - 9.0 / 12.0).abs() < 1e-6 && (green.len - 1.0 / 12.0).abs() < 1e-6, "{green:?}");
         assert!(!red.shared && !green.shared, "they are on rows of their own");
         // Nothing changed, nothing to mark.
-        assert!(ticks(&row_marks(&[piece("    ")], false)).is_empty());
+        assert!(ticks(&row_marks(&[piece("    ")], false, MOST_DRAWN)).is_empty());
         assert!(ticks(&[]).is_empty());
     }
 
     #[test]
     fn the_head_of_each_piece_is_a_row_and_a_run_stops_at_the_end_of_its_piece() {
         // Two pieces: the last line of the first and the first line of the second are both put in, with a head between them.
-        let rows = row_marks(&[piece(" +"), piece("+ ")], false);
+        let rows = row_marks(&[piece(" +"), piece("+ ")], false, MOST_DRAWN);
         assert_eq!(rows.len(), 6, "two heads, and two lines each");
         let found = ticks(&rows);
         assert_eq!(found.len(), 2, "the head between them is a row that holds neither: they are two runs, not one");
@@ -1680,7 +1705,7 @@ mod tests {
 
     #[test]
     fn a_run_that_reaches_the_last_row_has_its_mark_to_the_end_of_the_track() {
-        let found = ticks(&row_marks(&[piece("  ++")], false));
+        let found = ticks(&row_marks(&[piece("  ++")], false, MOST_DRAWN));
         assert_eq!(found.len(), 1);
         assert!((found[0].from + found[0].len - 1.0).abs() < 1e-6, "{:?}", found[0]);
     }
@@ -1689,7 +1714,7 @@ mod tests {
     fn in_the_split_view_a_line_changed_is_a_row_with_both_and_the_two_marks_share_the_track() {
         // Two lines taken out and four put in: the first two of those put in are on the rows of the lines taken out, side by side,
         // and the other two have rows to themselves.
-        let rows = row_marks(&[piece(" --++++ ")], true);
+        let rows = row_marks(&[piece(" --++++ ")], true, MOST_DRAWN);
         // A head, one context row, four paired rows (two with both), and one context row.
         assert_eq!(rows.len(), 1 + 1 + 4 + 1);
         assert_eq!(rows[2], RowMark { added: true, removed: true });
@@ -1700,20 +1725,73 @@ mod tests {
         assert!(red.shared && green.shared, "the run taken out and the run put in are on the same rows");
         assert!(green.len > red.len, "the run put in goes on past the one taken out");
         // The same change in the unified view has no row that holds both.
-        let unified = ticks(&row_marks(&[piece(" --++++ ")], false));
+        let unified = ticks(&row_marks(&[piece(" --++++ ")], false, MOST_DRAWN));
         assert!(unified.iter().all(|tick| !tick.shared));
     }
 
     #[test]
     fn the_rows_of_a_change_that_is_cut_are_as_many_as_are_drawn_and_one_line_that_says_so() {
         let long = piece(&"+".repeat(MOST_DRAWN + 40));
-        let rows = row_marks(&[long.clone(), piece("-")], false);
+        let rows = row_marks(&[long.clone(), piece("-")], false, MOST_DRAWN);
         // The first piece: its head and `MOST_DRAWN` lines; the second is where the cut is said, as one row.
         assert_eq!(rows.len(), 1 + MOST_DRAWN + 1);
         assert!(!rows.last().unwrap().removed, "the second piece is not drawn, so its lines have no mark");
         let found = ticks(&rows);
         assert_eq!(found.len(), 1);
         assert!(found[0].from > 0.0 && found[0].from < 0.01);
+    }
+
+    #[test]
+    fn a_change_that_is_not_cut_has_a_row_for_every_line_and_a_mark_for_the_last_of_them() {
+        // The kit's viewer draws all of a change, so its track is by all the rows, where Cursio's own body is cut at `MOST_DRAWN`.
+        let long = piece(&format!("{}+", " ".repeat(MOST_DRAWN + 40)));
+        let rows = row_marks(std::slice::from_ref(&long), false, usize::MAX);
+        assert_eq!(rows.len(), 1 + MOST_DRAWN + 41);
+        let found = ticks(&rows);
+        assert_eq!(found.len(), 1);
+        assert!((found[0].from + found[0].len - 1.0).abs() < 1e-6, "the last line is marked at the end of the track: {:?}", found[0]);
+        // Cut where Cursio's own body is cut, that line is not drawn and has no mark.
+        assert!(ticks(&row_marks(&[long], false, MOST_DRAWN)).is_empty());
+    }
+
+    #[test]
+    fn rows_are_reduced_to_as_many_as_a_track_tells_apart_with_what_each_stretch_of_them_held() {
+        let mut rows = vec![RowMark::default(); 1000];
+        rows[250..260].fill(RowMark { added: true, removed: false });
+        rows[700..710].fill(RowMark { added: false, removed: true });
+        // Fewer rows than are asked for, and as many, are left as they are.
+        assert_eq!(coarse(&rows, 1000), rows);
+        assert_eq!(coarse(&rows, 5000), rows);
+        assert!(coarse(&[], 5).is_empty());
+        // Ten rows to one: the run put in is the one row 25 and the run taken out the one row 70, where they were along the whole.
+        let few = coarse(&rows, 100);
+        assert_eq!(few.len(), 100);
+        assert_eq!(few.iter().filter(|row| row.added).count(), 1);
+        assert_eq!(few.iter().position(|row| row.added), Some(25));
+        assert_eq!(few.iter().position(|row| row.removed), Some(70));
+        let (whole, reduced) = (ticks(&rows), ticks(&few));
+        assert_eq!(whole.len(), reduced.len());
+        for (whole, reduced) in whole.iter().zip(&reduced) {
+            assert!((whole.from - reduced.from).abs() < 1e-6 && (whole.len - reduced.len).abs() < 1e-6, "{whole:?} {reduced:?}");
+        }
+        // Rows that do not divide evenly: every row is in one stretch and none in two, and none of the stretches is empty.
+        let odd: Vec<RowMark> = (0..1003).map(|ix| RowMark { added: ix == 999, removed: false }).collect();
+        let few = coarse(&odd, 100);
+        assert_eq!(few.len(), 100);
+        assert_eq!(few.iter().filter(|row| row.added).count(), 1, "one row was put in, so one stretch holds it");
+        assert!(few[99].added, "a row near the end is in the last stretch");
+    }
+
+    #[test]
+    fn a_change_of_a_great_many_runs_is_marked_from_the_reduced_rows_and_not_from_all_of_them() {
+        // Four hundred thousand rows with a run of one in every other: looking for the runs that overlap, in pairs, would be
+        // tens of billions of looks. Reduced to what the track tells apart, each stretch holds both, and there are two marks.
+        let rows: Vec<RowMark> = (0..400_000).map(|ix| RowMark { added: ix % 4 == 1, removed: ix % 4 == 3 }).collect();
+        let reduced = coarse(&rows, TRACK_ROWS);
+        assert_eq!(reduced.len(), TRACK_ROWS);
+        let found = ticks(&reduced);
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|tick| tick.shared && tick.from == 0.0 && (tick.len - 1.0).abs() < 1e-6), "{found:?}");
     }
 
     #[test]
