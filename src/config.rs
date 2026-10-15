@@ -2196,7 +2196,46 @@ impl State {
     }
 
     fn load_from(path: &std::path::Path) -> State {
-        std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+        let mut state: State =
+            std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        state.migrate_projects(crate::procinfo::home().as_deref());
+        state
+    }
+
+    /// Rewrites copy roots in saved project lists and `kept_with` links to their main project roots, deduplicating in order
+    /// while leaving pane working folders untouched.
+    pub fn migrate_projects(&mut self, home: Option<&std::path::Path>) {
+        let mut projects = Vec::with_capacity(self.projects.len());
+        for path in self.projects.drain(..) {
+            let main = crate::projects::main_project_of(&path, home);
+            if main != std::path::Path::new("/")
+                && home.is_none_or(|h| !crate::projects::same_folder(&main, h))
+                && !projects.iter().any(|known| crate::projects::same_folder(known, &main))
+            {
+                projects.push(main);
+            }
+        }
+        self.projects = projects;
+        let mut folded = Vec::with_capacity(self.folded.len());
+        for path in self.folded.drain(..) {
+            let main = crate::projects::main_project_of(&path, home);
+            if !folded.iter().any(|known| crate::projects::same_folder(known, &main)) {
+                folded.push(main);
+            }
+        }
+        self.folded = folded;
+        for tab in &mut self.tabs {
+            if let Some(kept) = tab.kept_with.as_deref() {
+                let main = crate::projects::main_project_of(std::path::Path::new(kept), home);
+                tab.kept_with = Some(main.to_string_lossy().into_owned());
+            }
+        }
+        for closed in &mut self.closed_tabs {
+            if let Some(kept) = closed.kept_with.as_deref() {
+                let main = crate::projects::main_project_of(std::path::Path::new(kept), home);
+                closed.kept_with = Some(main.to_string_lossy().into_owned());
+            }
+        }
     }
 
     /// Writes through a temporary file, so that a crash cannot leave half a
@@ -3248,5 +3287,74 @@ mod tests {
         assert_eq!(Config::parse("[terminal]\nscrollback_saved = 20000").unwrap().terminal.scrollback_saved, 20_000);
         assert_eq!(Config::parse("[terminal]\nscrollback_saved = 99999999").unwrap().terminal.scrollback_saved, crate::scrollsave::MOST_LINES);
         assert!(TEMPLATE.contains("# scrollback_saved = 5000"));
+    }
+
+    #[test]
+    fn migrate_projects_collapses_live_and_archived_copies_to_main_project_and_preserves_pane_cwd() {
+        use std::path::PathBuf;
+        let tmp = std::env::temp_dir().join(format!("cursio-config-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let repo = tmp.join("app");
+        let live_copy = tmp.join("custom-wt/feat-a");
+        std::fs::create_dir_all(repo.join(".git/worktrees/feat-a")).unwrap();
+        std::fs::create_dir_all(&live_copy).unwrap();
+        std::fs::write(live_copy.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/feat-a").display())).unwrap();
+        std::fs::write(repo.join(".git/worktrees/feat-a/commondir"), "../..\n").unwrap();
+
+        let archived_copy = tmp.join("app-worktrees/old-task");
+        let home = tmp.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+
+        let mut state = State {
+            projects: vec![
+                live_copy.clone(),
+                repo.clone(),
+                archived_copy.clone(),
+                home.clone(),
+                PathBuf::from("/"),
+            ],
+            folded: vec![archived_copy.clone(), repo.clone()],
+            tabs: vec![TabState {
+                root: NodeState::Leaf { pane: 1, cwd: Some(live_copy.to_string_lossy().into_owned()) },
+                focused: 1,
+                name: None,
+                kept_with: Some(live_copy.to_string_lossy().into_owned()),
+                marks: std::collections::HashMap::new(),
+                pinned: false,
+                zoomed: None,
+            }],
+            closed_tabs: vec![ClosedTabState {
+                title: "old".into(),
+                name: None,
+                kept_with: Some(archived_copy.to_string_lossy().into_owned()),
+                cwd: Some(archived_copy.to_string_lossy().into_owned()),
+                agent: None,
+                session: None,
+                chat: false,
+                mark: None,
+                pinned: false,
+            }],
+            ..State::default()
+        };
+        state.migrate_projects(Some(&home));
+        assert_eq!(state.projects.len(), 1);
+        assert!(crate::projects::same_folder(&state.projects[0], &repo));
+        assert_eq!(state.folded.len(), 1);
+        assert!(crate::projects::same_folder(&state.folded[0], &repo));
+        assert!(crate::projects::same_folder(
+            std::path::Path::new(state.tabs[0].kept_with.as_deref().unwrap()),
+            &repo
+        ));
+        assert!(crate::projects::same_folder(
+            std::path::Path::new(state.closed_tabs[0].kept_with.as_deref().unwrap()),
+            &repo
+        ));
+        // Pane working folders are preserved as the copy roots.
+        match &state.tabs[0].root {
+            NodeState::Leaf { cwd, .. } => assert_eq!(cwd.as_deref(), Some(live_copy.to_string_lossy().as_ref())),
+            _ => panic!("expected leaf"),
+        }
+        assert_eq!(state.closed_tabs[0].cwd.as_deref(), Some(archived_copy.to_string_lossy().as_ref()));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
