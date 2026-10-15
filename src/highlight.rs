@@ -41,7 +41,7 @@ mod colors;
 mod tests;
 
 #[cfg(feature = "gui")]
-pub use colors::{Palette, palette, palette_on};
+pub use colors::{Palette, palette_on};
 
 /// A text longer than this is left plain: the lexers are linear, but a block of this size is a log or a dump, and what colour
 /// does for it is not worth the lines that it makes.
