@@ -1907,8 +1907,10 @@ fn what_can_be_changed_is_told_to_a_window_and_the_user_changes_it() {
     let mut talk = Talk::new(chatty());
     talk.up_saying(omps_options());
     let items = settings_told(&talk.heard());
-    // What is a choice among values; the values of a group are in one list; what is a switch is not here.
-    assert_eq!(items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["mode", "model"]);
+    // What is a choice among values; the values of a group are in one list; what is a switch is a choice of two (On, Off), last.
+    assert_eq!(items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["mode", "model", "verbose"]);
+    assert_eq!(items[2].current, "true");
+    assert_eq!(items[2].choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["true", "false"]);
     assert_eq!(items[0].current_name(), "Default");
     assert_eq!(items[1].choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["m1", "m2"]);
     assert_eq!(items[0].choices[1].note, "Read-only planning");
@@ -4363,5 +4365,109 @@ fn clearing_plan_clears_chat_log_plan_and_arbitrary_tool_calls_do_not_hijack_tod
         "arbitrary tool output must not emit Todos or Plan: {told:?}"
     );
 }
+
+#[test]
+fn boolean_config_options_mixed_modes_and_subagent_compaction_notice_updates_work() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "cursor-agent"}}}));
+    // Verify initialize advertised subagents, boolean configOptions, notices, compaction.
+    let caps = &talk.sent[0]["params"]["clientCapabilities"];
+    assert_eq!(caps["subagents"], json!({}));
+    assert_eq!(caps["session"]["configOptions"]["boolean"], json!({}));
+    assert_eq!(caps["session"]["notices"], json!({}));
+    assert_eq!(caps["session"]["compaction"], json!({}));
+
+    // session/new returns configOptions with model + boolean fast_mode AND a separate modes block (as cursor-agent does).
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+            "sessionId": "s1",
+            "configOptions": [
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "sonnet-4.6",
+                    "options": [{"value": "sonnet-4.6", "name": "Sonnet 4.6"}]
+                },
+                {
+                    "id": "fast_mode",
+                    "name": "Fast Mode",
+                    "type": "boolean",
+                    "currentValue": false
+                }
+            ],
+            "modes": {
+                "currentModeId": "agent",
+                "availableModes": [
+                    {"id": "agent", "name": "Agent"},
+                    {"id": "plan", "name": "Plan"}
+                ]
+            }
+        }
+    }));
+    let settings = talk
+        .heard()
+        .into_iter()
+        .rev()
+        .find_map(|ev| match ev {
+            chat::Event::Settings { items } => Some(items),
+            _ => None,
+        })
+        .expect("settings emitted");
+    assert!(settings.iter().any(|s| s.id == "model"), "{settings:?}");
+    assert!(settings.iter().any(|s| s.id == "mode" && s.current == "agent"), "modes must be merged beside configOptions: {settings:?}");
+    let fast = settings.iter().find(|s| s.id == "fast_mode").expect("boolean fast_mode learned");
+    assert_eq!(fast.current, "false");
+    assert_eq!(fast.choices.len(), 2);
+
+    // Toggling boolean configOption sends JSON boolean in session/set_config_option.
+    talk.says(chat::Input::Set { id: "fast_mode".into(), value: "true".into() });
+    let last_sent = talk.sent.last().unwrap();
+    assert_eq!(last_sent["method"], "session/set_config_option");
+    assert_eq!(last_sent["params"]["configId"], "fast_mode");
+    assert_eq!(last_sent["params"]["value"], json!(true));
+
+    // Subagent spawned + state update + compaction + notice updates.
+    talk.update(json!({
+        "sessionUpdate": "subagent_spawned",
+        "subagentId": "sub-1",
+        "title": "Explore auth module"
+    }));
+    talk.update(json!({
+        "sessionUpdate": "subagent_state_update",
+        "subagentId": "sub-1",
+        "status": "completed",
+        "summary": "Found 3 handlers"
+    }));
+    talk.update(json!({
+        "sessionUpdate": "compaction_update",
+        "status": "in_progress",
+        "title": "Compacting conversation"
+    }));
+    talk.update(json!({
+        "sessionUpdate": "compaction_summary_chunk",
+        "content": {"type": "text", "text": "Summary of earlier turns"}
+    }));
+    talk.update(json!({
+        "sessionUpdate": "compaction_update",
+        "status": "completed"
+    }));
+    talk.update(json!({
+        "sessionUpdate": "notice",
+        "level": "warning",
+        "message": "Rate limit approaching"
+    }));
+    let events = talk.heard();
+    assert!(events.iter().any(|ev| matches!(ev, chat::Event::ToolBegan { id, title, .. } if id == "sub-1" && title == "Explore auth module")));
+    assert!(events.iter().any(|ev| matches!(ev, chat::Event::ToolEnded { id, ok: true, .. } if id == "sub-1")));
+    assert!(events.iter().any(|ev| matches!(ev, chat::Event::Thought { text } if text.contains("Summary of earlier turns"))));
+    assert!(events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text == "Context compacted")));
+    assert!(events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("Rate limit approaching"))));
+}
+
 
 

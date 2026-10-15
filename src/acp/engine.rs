@@ -385,6 +385,26 @@ fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
         .iter()
         .filter_map(|option| {
             let id = text(option, "id")?;
+            if text(option, "type") == Some("boolean") {
+                let current = match option.get("currentValue") {
+                    Some(Value::Bool(true)) => "true".to_string(),
+                    Some(Value::Bool(false)) => "false".to_string(),
+                    Some(Value::String(s)) if s == "true" || s == "on" => "true".to_string(),
+                    _ => "false".to_string(),
+                };
+                let note = text(option, "description").unwrap_or_default().to_string();
+                let choices = vec![
+                    chat::Choose { value: "true".to_string(), name: "On".to_string(), note: note.clone() },
+                    chat::Choose { value: "false".to_string(), name: "Off".to_string(), note },
+                ];
+                return Some(chat::Setting {
+                    id: id.to_string(),
+                    name: text(option, "name").unwrap_or(id).to_string(),
+                    category: text(option, "category").unwrap_or("boolean").to_string(),
+                    current,
+                    choices,
+                });
+            }
             if text(option, "type").is_some_and(|kind| kind != "select") {
                 return None;
             }
