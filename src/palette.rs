@@ -206,6 +206,8 @@ pub enum Command {
     AddChatAgent,
     /// Toggle the hybrid bottom prompt bar on the terminal pane in front.
     TogglePromptBar,
+    /// The sheet of the frame's parts in their states, over the window (listed only while a script runs or `CURSIO_DESIGN` is set).
+    DesignGallery,
 }
 
 impl Command {
@@ -301,6 +303,7 @@ impl Command {
         Command::NewChatWith,
         Command::AddChatAgent,
         Command::TogglePromptBar,
+        Command::DesignGallery,
     ];
 
     pub fn title(self) -> &'static str {
@@ -396,6 +399,7 @@ impl Command {
             Command::NewChatWith => "New Chat with...",
             Command::AddChatAgent => "Add a Chat Agent...",
             Command::TogglePromptBar => "Toggle Prompt Bar",
+            Command::DesignGallery => "Design Gallery",
         }
     }
 
@@ -490,6 +494,7 @@ impl Command {
             | Command::NewChatWith
             | Command::AddChatAgent
             | Command::TogglePromptBar
+            | Command::DesignGallery
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -622,6 +627,7 @@ impl Command {
             Command::NewChatWith => "chat new agent conversation acp choose pick start talk catalogue ready",
             Command::AddChatAgent => "chat agent acp add own custom catalogue program command register new",
             Command::TogglePromptBar => "prompt bar input editor bottom shell agent mode mention file history warp",
+            Command::DesignGallery => "design gallery calm tones sheet parts states look",
         }
     }
 }

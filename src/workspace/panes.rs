@@ -139,6 +139,7 @@ impl Workspace {
             queue_view: HashMap::new(),
             last_find: String::new(),
             overview: None,
+            gallery: false,
             palette: None,
             palette_events: None,
             goto: goto::Goto::new(&state.goto_recent),

@@ -481,7 +481,7 @@ pub fn menu_row(
         .flex()
         .items_center()
         .gap(px(8.0))
-        .rounded(px(design::R_CONTROL))
+        .rounded(px(design::R_SMALL))
         .cursor_pointer()
         .text_size(px(12.5))
         .text_color(if enabled { theme.text } else { theme.text_faint })
@@ -548,6 +548,8 @@ pub fn menu_overlay(
                 .top(px(top))
                 .left(px(left))
                 .w(px(width))
+                // A menu has the corners of a control, and its rows the small ones: they are 6 points in from its edge.
+                .rounded(px(design::R_CONTROL))
                 // What is inside is not "anywhere else".
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
@@ -648,34 +650,7 @@ impl Render for Tip {
             if self.key.is_some() { TIP_KEY } else { 0.0 },
             most,
         );
-        // Named for the scripted runs of an offscreen build, which check that it is where it should be (see `controls`).
-        let card = crate::probe::named(div(), || "tooltip".to_string())
-            .flex()
-            .flex_col()
-            .gap(px(3.0))
-            .max_w(px(most))
-            .when(wraps, |this| this.w(px(most)))
-            .px(px(10.0))
-            .py(px(7.0))
-            .rounded(px(design::R_CONTROL))
-            .tone(&theme, Tone::Floating)
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(10.0))
-                    .child(
-                        tip_line(wraps)
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(label),
-                    )
-                    // The key cap is a little taller than the line it stands beside, and does not make it a line taller.
-                    .children(self.key.clone().map(|key| div().flex_none().h(px(17.0)).flex().items_center().child(crate::controls::keys(&key, &theme)))),
-            )
-            .children(hint.map(|hint| tip_line(wraps).text_size(px(11.5)).line_height(px(16.0)).text_color(tip_hint(theme)).child(hint)));
+        let card = tip_box(theme, label, hint, self.key.clone(), wraps, most);
         // GPUI puts what it is given a point from the pointer and flips it at the window's edge: the gap is part of what it is given,
         // so the card is TIP_GAP from the pointer on whichever side it falls.
         let placed = div().p(px(TIP_GAP)).child(card);
@@ -685,6 +660,38 @@ impl Render for Tip {
         // Out of sight (and so not painted at all, with what is in it) until its delay is over.
         placed.with_animation("tip-held", Animation::new(self.held), |placed, done| if done < 1.0 { placed.invisible() } else { placed }).into_any_element()
     }
+}
+
+/// The box of a tooltip: the label on one line (a key cap beside it), a line under it when there is one, floating, with no line round
+/// it. Named for the scripted runs of an offscreen build, which check that it is where it should be (see `controls`).
+pub fn tip_box(theme: Theme, label: SharedString, hint: Option<SharedString>, key: Option<SharedString>, wraps: bool, most: f32) -> Div {
+    crate::probe::named(div(), || "tooltip".to_string())
+        .flex()
+        .flex_col()
+        .gap(px(3.0))
+        .max_w(px(most))
+        .when(wraps, |this| this.w(px(most)))
+        .px(px(10.0))
+        .py(px(7.0))
+        .rounded(px(design::R_CONTROL))
+        .tone(&theme, Tone::Floating)
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(10.0))
+                .child(
+                    tip_line(wraps)
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(label),
+                )
+                // The key cap is a little taller than the line it stands beside, and does not make it a line taller.
+                .children(key.map(|key| div().flex_none().h(px(17.0)).flex().items_center().child(crate::controls::keys(&key, &theme)))),
+        )
+        .children(hint.map(|hint| tip_line(wraps).text_size(px(11.5)).line_height(px(16.0)).text_color(tip_hint(theme)).child(hint)))
 }
 
 /// One line of what a tooltip says, as the layout is to take it. Where it wraps it is cut at the last of `TIP_LINES` and may

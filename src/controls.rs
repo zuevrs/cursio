@@ -125,11 +125,6 @@ pub fn ink(state: State, theme: &Theme) -> Hsla {
     }
 }
 
-/// The ring that says where the keyboard is: the accent.
-pub fn ring(theme: &Theme) -> Hsla {
-    theme.accent
-}
-
 /// The ring as a shadow, which takes no room: two points round the element.
 pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
     design::focus_ring(theme)
@@ -188,6 +183,11 @@ pub fn lit_on(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
+    lit_with(el, key, still, radius, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), window, cx)
+}
+
+/// The same with the two fills given: what is pointed at, and what is pressed.
+fn lit_with(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, fills: (Hsla, Hsla), window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let el = el.on_mouse_down(MouseButton::Left, |_, window, cx| {
         window.prevent_default();
         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
@@ -195,7 +195,7 @@ pub fn lit_on(
     if still {
         return el;
     }
-    let (hovered, pressed) = (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on));
+    let (hovered, pressed) = fills;
     if !widgets::moves() {
         return el.hover(move |style| style.bg(hovered)).active(move |style| style.bg(pressed));
     }
@@ -238,6 +238,7 @@ pub struct IconButton {
     size: f32,
     radius: f32,
     on: Tone,
+    lifted: bool,
 }
 
 /// An icon button with this picture (a path of the assets).
@@ -253,7 +254,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         .justify_center()
         .rounded(px(RADIUS))
         .cursor_pointer();
-    IconButton { el, id, icon, theme, selected: false, disabled: false, size: ICON, radius: RADIUS, on: Tone::Raised }
+    IconButton { el, id, icon, theme, selected: false, disabled: false, size: ICON, radius: RADIUS, on: Tone::Raised, lifted: false }
 }
 
 /// The small icon button: 16 points, the picture 10, the corners of a key cap. For what sits inside something else.
@@ -286,6 +287,13 @@ impl IconButton {
     /// The tone it stands on, which its fill is a step of: a pane unless it is said (the ground for a bar, `Floating` in a menu).
     pub fn on(mut self, tone: Tone) -> Self {
         self.on = tone;
+        self
+    }
+
+    /// It stands on something that is lit already (the row it is in is pointed at): its own states are a step further than that,
+    /// so that pointing at it still shows.
+    pub fn lifted(mut self) -> Self {
+        self.lifted = true;
         self
     }
 }
@@ -321,7 +329,12 @@ impl RenderOnce for IconButton {
             State::Rest
         };
         let colour = ink(state, &theme);
-        let el = lit_on(self.el, self.id, self.selected || self.disabled, self.radius, self.on, &theme, window, cx);
+        let fills = if self.lifted {
+            (design::selected(&theme, self.on), design::pressed(&theme, self.on))
+        } else {
+            (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
+        };
+        let el = lit_with(self.el, self.id, self.selected || self.disabled, self.radius, fills, window, cx);
         el.when(self.selected, |el| el.selected_tone(&theme, self.on)).child(glyph(self.icon, self.size, colour))
     }
 }
@@ -544,6 +557,29 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
                 .pressed_tone(&theme, Tone::Sunken)
         })
         .child(label.into())
+}
+
+// ---- the field ---------------------------------------------------------------------------------------------------------
+
+/// How a field stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldState {
+    Rest,
+    /// It has the keyboard: the ring is drawn, and only now.
+    Focused,
+    /// What is in it is refused: the well takes a little of the red, and the line that says why is written under it.
+    Refused,
+}
+
+/// The well a text is typed in: sunken, a control tall, with the corners of one and no stroke of its own. The text field of the
+/// library goes in it bare (`field.rs`).
+pub fn field_well(theme: &Theme, state: FieldState) -> Div {
+    let well = div().h(px(CONTROL)).px(px(MD)).flex().items_center().gap(px(SM)).rounded(px(RADIUS_CARD)).text_size(px(12.5));
+    match state {
+        FieldState::Rest => well.tone(theme, Tone::Sunken),
+        FieldState::Focused => well.tone(theme, Tone::Sunken).shadow(focus_ring(theme)),
+        FieldState::Refused => well.bg(design::refused(theme)),
+    }
 }
 
 // ---- keys --------------------------------------------------------------------------------------------------------------
@@ -795,7 +831,9 @@ mod tests {
             let shadow = focus_ring(&theme);
             assert_eq!(shadow.len(), 1);
             let ring_shadow = &shadow[0];
-            assert!(!ring_shadow.inset && ring_shadow.blur_radius == px(0.0) && ring_shadow.spread_radius == px(2.0));
+            // Inside the element's own box: one outside is painted under the whole element, so that on a ghost button (which has no fill)
+            // it would be a solid block.
+            assert!(ring_shadow.inset && ring_shadow.blur_radius == px(0.0) && ring_shadow.spread_radius == px(2.0));
             assert_eq!((ring_shadow.color.h, ring_shadow.color.s, ring_shadow.color.l), (theme.accent.h, theme.accent.s, theme.accent.l));
             assert_eq!(ring_shadow.color, theme.accent, "whole, not a ghost of it");
         }

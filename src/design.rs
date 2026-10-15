@@ -22,6 +22,8 @@ use gpui_kit::{
     BoxShadow, Div, Hsla, InteractiveElement, StatefulInteractiveElement, Styled, black, div, hsla, point, white,
 };
 
+pub mod gallery;
+
 // ---- the scale --------------------------------------------------------------------------------------------------------
 
 /// The spacing, from the tightest to the widest. Gaps, paddings and margins of the frame are these.
@@ -209,17 +211,23 @@ pub fn pressable(fill: Hsla, ink: Hsla) -> (Hsla, Hsla) {
     (mix(fill, towards, 0.10), mix(fill, towards, 0.20))
 }
 
+/// What a well is filled with when what is in it is refused: the well with a little of the red.
+pub fn refused(theme: &Theme) -> Hsla {
+    mix(theme.sunken, theme.danger, 0.16)
+}
+
 // ---- the strokes that are allowed -------------------------------------------------------------------------------------
 
-/// The ring that says where the keyboard is: the accent, two points round the control, drawn only while it has the keyboard
-/// and never for the mouse. It takes no room.
+/// The ring that says where the keyboard is: the accent, two points wide just inside the control's edge, drawn only while it
+/// has the keyboard and never for the mouse. It takes no room, and it is a ring and not a fill whether the control has a fill
+/// of its own or none (a shadow that is outside is drawn under the whole of the control).
 pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: theme.accent,
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
         spread_radius: px(2.0),
-        inset: false,
+        inset: true,
     }]
 }
 

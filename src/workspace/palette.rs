@@ -428,6 +428,7 @@ impl Workspace {
                     Command::UndoLastTurn => self.turn_to_undo(cx).is_some(),
                     // Only where there is an agent's session to carry on.
                     Command::HandOff => front.is_some_and(|tab| self.switch_of(tab.focused, cx).is_some()),
+                    Command::DesignGallery => crate::design::gallery::available(),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),

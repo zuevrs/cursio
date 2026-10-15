@@ -803,6 +803,8 @@ pub struct Workspace {
 
     /// Every tab at once, as pictures, while it is open.
     overview: Option<overview::Overview>,
+    /// The design gallery over the window (see `design::gallery`).
+    gallery: bool,
 
     palette: Option<Entity<Palette>>,
     palette_events: Option<Subscription>,
@@ -1343,6 +1345,9 @@ impl Render for Workspace {
         // The form of a task is under the palette, which is the one that is always on top.
         if let Some(task) = self.render_task(window, cx) {
             root = root.child(task);
+        }
+        if self.gallery {
+            root = root.child(crate::design::gallery::sheet(&self.theme));
         }
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());
