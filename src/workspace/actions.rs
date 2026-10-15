@@ -178,7 +178,14 @@ impl Workspace {
                     view.update(cx, |view, cx| view.toggle_prompt_bar(window, cx));
                 }
             }
+            Command::DesignGallery => self.show_gallery(!self.gallery, cx),
         }
+    }
+
+    /// The design gallery over the window, or not (`Command::DesignGallery`, and the script step `gallery`).
+    pub fn show_gallery(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.gallery = on;
+        cx.notify();
     }
 
     /// What is done to the computer that this tab is on is done where the computers are: in the settings.

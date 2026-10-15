@@ -74,6 +74,7 @@
 //! railpick 2          click the second circle of the pill
 //! railclick card 200 40   click in a window of the rail (`pill` or `card`)
 //! railkey card enter  press a key in a window of the rail
+//! gallery            the design gallery over the window (`gallery off` puts it away; an offscreen or scripted run only)
 //! railhover pill 34 36   move the pointer to a point of a window of the rail, without pressing (a picture of a hovered item)
 //! railtype hello      type in the card's reply
 //! railshot card /tmp/c.png [backdrop]   a picture of a window of the rail
@@ -979,6 +980,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                     #[cfg(not(feature = "offscreen"))]
                     eprintln!("cursio: pointshot needs the offscreen build: {rest}");
+                }
+                // The design gallery over the window (`gallery`), or put away (`gallery off`).
+                "gallery" => {
+                    let on = rest.trim() != "off";
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.show_gallery(on, cx));
+                        }
+                    });
                 }
                 "bell" => {
                     let _ = window.update(cx, |_, window, cx| {

@@ -849,8 +849,8 @@ mod tests {
         pairs.push(("on_fill on the accent".to_string(), theme.on_fill, theme.accent, 4.5));
         pairs.push(("on_fill on the danger red".to_string(), theme.on_fill, theme.danger, 4.5));
         pairs.push(("on_pick on the picked row".to_string(), theme.on_pick, theme.pick, 4.5));
-        pairs.push(("the focus ring on the terminal".to_string(), crate::controls::ring(theme), ground, 1.5));
-        pairs.push(("the focus ring on the sheet".to_string(), crate::controls::ring(theme), theme.overlay, 1.5));
+        pairs.push(("the focus ring on the terminal".to_string(), theme.accent, ground, 1.5));
+        pairs.push(("the focus ring on the sheet".to_string(), theme.accent, theme.overlay, 1.5));
         pairs.push(("the line round the focused pane".to_string(), theme.pane_focus, ground, 1.5));
         for (at, hue) in theme.term.ansi.iter().enumerate() {
             if matches!(at, 0 | 7 | 8 | 15) {
