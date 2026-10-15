@@ -423,7 +423,9 @@ impl Workspace {
         if fly == (0.0, 0.0) {
             return card.into_any_element();
         }
-        div().w_full().flex_none().relative().left(px(fly.0)).top(px(fly.1)).child(card).into_any_element()
+        // Deferred, so that a card flying over the trays beside its own is drawn over them and not under: a tray drawn after it would
+        // otherwise hide it until it had come home.
+        gpui_kit::deferred(div().w_full().flex_none().relative().left(px(fly.0)).top(px(fly.1)).child(card)).with_priority(1).into_any_element()
     }
 
     /// The Board and the List, in the scroll area of the overview.

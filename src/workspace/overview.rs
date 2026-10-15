@@ -785,7 +785,7 @@ impl Workspace {
     }
 
     /// The whole overview: the panel over the panes, with the grid of cards or the four-column Kanban board in it.
-    pub(super) fn render_overview(&self, viewport: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn render_overview(&self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let Some(overview) = self.overview.as_ref() else {
             return div().into_any_element();
         };
@@ -855,6 +855,11 @@ impl Workspace {
             }
             ViewMode::Board | ViewMode::List => self.render_inbox(viewport, overview, &agents, cx),
         };
+        // A card that has just begun to grow or to fly was given its time in the pass above, and the settling before the frame could not
+        // know it: the next frame is asked for here, until nothing is on its way.
+        if mode.inbox() && overview.inbox.moving(Instant::now()) {
+            window.request_animation_frame();
+        }
         overview.built.set(began.elapsed());
         let area = div()
             .id("overview-scroll")
