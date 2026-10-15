@@ -728,8 +728,8 @@ pub fn tip_with(
     }
 }
 
-/// The tooltip of a control (`.tooltip(tip(..))`): what it is on one line of 40 characters at most, a line more about it when
-/// that helps, and its key when it has one.
+/// What a control says when it is rested on, to be given to its `tooltip`: what it is on one line of 40 characters at most, a line
+/// more about it when that helps, and its key when it has one.
 pub fn tip(
     label: &'static str,
     hint: Option<&'static str>,
@@ -741,8 +741,8 @@ pub fn tip(
     }
 }
 
-/// The tooltip of a control that is a picture and has no words of its own (`.tooltip(tip_for_icon(..))`): what it does, in a few
-/// words, and the key that does the same as a key cap. Nothing else: a line that explains it is a control that wants words.
+/// What a control that is a picture and has no words of its own says when it is rested on (given to its `tooltip`): what it does,
+/// in a few words, and the key that does the same as a key cap. Nothing else: a line that explains it is a control that wants words.
 pub fn tip_for_icon(
     label: &'static str,
     shortcut: Option<&str>,
