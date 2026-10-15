@@ -118,7 +118,7 @@ pub enum Command {
     HorizontalTabs,
     /// The sessions of every project, to go back to one by what it was about.
     GoToSession,
-    /// A git worktree of its own for a piece of work, and an agent started in it: a form asks for the name, the agent and
+    /// An agent started on a piece of work, in a copy of the project of its own: a sheet asks for what it is to do, the agent and
     /// the branch to start from.
     NewTask,
     /// The worktree of the task that the tab in front is in, taken away when nothing would be lost (shown only in one).
@@ -364,8 +364,8 @@ impl Command {
             Command::VerticalTabs => "Switch to Vertical Tabs",
             Command::HorizontalTabs => "Switch to Horizontal Tabs",
             Command::GoToSession => "Go to a Session",
-            Command::NewTask => "New Task...",
-            Command::ArchiveTask => "Archive Task",
+            Command::NewTask => "New task",
+            Command::ArchiveTask => "Archive task",
             Command::Commit => "Commit...",
             Command::Push => "Push",
             Command::CreatePullRequest => "Create Pull Request...",
@@ -2964,8 +2964,8 @@ mod tests {
 
     #[test]
     fn a_task_is_found_by_worktree_task_branch_and_new_and_has_no_key_of_its_own() {
-        assert_eq!(Command::NewTask.title(), "New Task...");
-        assert_eq!(Command::ArchiveTask.title(), "Archive Task");
+        assert_eq!(Command::NewTask.title(), "New task");
+        assert_eq!(Command::ArchiveTask.title(), "Archive task");
         assert!(Command::ALL.contains(&Command::NewTask) && Command::ALL.contains(&Command::ArchiveTask));
         assert!(Command::NewTask.shortcut().is_none() && Command::ArchiveTask.shortcut().is_none());
         assert!(!Command::NewTask.opens_a_list() && !Command::ArchiveTask.opens_a_list());
@@ -2975,11 +2975,11 @@ mod tests {
         }
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         for query in ["worktree", "new task", "task", "branch"] {
-            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New Task..."), "{query}");
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New task"), "{query}");
         }
-        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New Task..."));
-        assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive Task"));
-        assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive Task"));
+        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New task"));
+        assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive task"));
+        assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive task"));
     }
 
     #[test]
