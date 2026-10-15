@@ -1,4 +1,6 @@
+use super::panes::Running;
 use super::*;
+use crate::design;
 
 /// How much of a chip in the header of a pane is drawn when the pane is narrow:
 /// its words in full, a word of it cut to an ellipsis, its icon alone with a
@@ -31,12 +33,10 @@ pub(super) struct HeaderChips {
     pub zoomed: bool,
     /// The Chat / Terminal switch.
     pub form: bool,
-    /// How many letters the git branch has, when the pane is in a git repo.
-    pub branch_chars: Option<usize>,
-    /// What the agent says of itself ("working", "waiting", "done", "failed").
-    pub said: bool,
-    /// How many subagents are at work.
-    pub helpers: usize,
+    /// The one state chip, with how many letters its words have (none when it is a dot alone); `None` when the pane has no chip.
+    pub state_chars: Option<usize>,
+    /// Something runs in the pane: the chip has a second, small dot.
+    pub running: bool,
     /// The agent does not report its state: `Some(true)` when it has a "Set up" button, `Some(false)` when it needs a restart.
     pub silence: Option<bool>,
     /// The program looks like an agent and offers to track it.
@@ -50,17 +50,15 @@ pub(super) struct HeaderChips {
 pub(super) struct HeaderFit {
     pub zoomed: ChipFit,
     pub form: ChipFit,
-    pub branch: ChipFit,
-    pub said: ChipFit,
-    pub helpers: ChipFit,
+    pub state: ChipFit,
     pub silence: ChipFit,
     pub suggestion: ChipFit,
     /// The most points the name of the pane may take before it cuts with an ellipsis, so that the close button never goes out.
     pub heading_max: f32,
 }
 
-/// What a line of the pane's menu does when a chip of the pane's header had no
-/// room and went behind the menu.
+/// What a line of the pane's menu does: the chips of the pane's header that had no room and went behind the menu, and what the
+/// header does not carry at all (what runs in the pane, what its project can start).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum HeaderMenuDo {
     SwitchForm(Form),
@@ -68,6 +66,67 @@ pub(super) enum HeaderMenuDo {
     Track(String),
     NotAnAgent(String),
     Info,
+    /// Opens the services of the pane's project.
+    Services,
+    /// Opens the programs that run in the pane.
+    Processes,
+}
+
+/// How a pane stands, as the dot of its state chip draws it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dot {
+    Working,
+    /// It waits for the person.
+    Needs,
+    Failed,
+    Done,
+}
+
+/// What the one chip of a pane's header says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct StateChip {
+    /// How the pane stands, as a dot; none when nothing is said of how it is.
+    pub dot: Option<Dot>,
+    /// The words after the dot.
+    pub text: Option<String>,
+}
+
+/// The one chip of a pane's header: the dot says how the pane stands (what the agent says of itself, or that the pane ended), and the
+/// words say where it is, the branch. A pane that waits for the person or failed says that in words instead, so that nothing
+/// that needs a look is left to a colour alone. `running` keeps the chip when the pane has no more to say: it holds a second dot.
+pub(super) fn state_chip(said: Option<&str>, broken: bool, branch: Option<&str>, running: bool) -> Option<StateChip> {
+    let dot = if broken {
+        Some(Dot::Failed)
+    } else {
+        match said {
+            Some("working") => Some(Dot::Working),
+            Some("waiting") => Some(Dot::Needs),
+            Some("failed") => Some(Dot::Failed),
+            Some("done") => Some(Dot::Done),
+            _ => None,
+        }
+    };
+    let text = match (dot, said) {
+        (Some(Dot::Needs | Dot::Failed), Some(word)) if !broken => Some(word.to_string()),
+        _ => branch.map(str::to_string),
+    };
+    (dot.is_some() || text.is_some() || running).then_some(StateChip { dot, text })
+}
+
+/// What the chip folds away, in a line for its tooltip: how the pane stands, the branch, the subagents at work, what runs.
+pub(super) fn state_words(said: Option<&str>, branch: Option<&str>, helpers: usize, running: Option<&str>) -> String {
+    let helpers = (helpers > 0).then(|| format!("{helpers} subagent{}", if helpers == 1 { "" } else { "s" }));
+    [said.map(str::to_string), branch.map(str::to_string), helpers, running.map(str::to_string)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
+/// The colours of the primary button of a chip ("Set up", "Track"), in the pill's own words.
+fn primary_colours(theme: &Theme) -> widgets::Colours {
+    let primary = design::primary(theme);
+    widgets::Colours { fill: primary.fill, text: primary.ink, hover: primary.hover, press: primary.pressed }
 }
 
 /// Cuts a word to at most `keep` letters and an ellipsis when it is longer.
@@ -81,18 +140,15 @@ fn ellipsised_word(word: &str, keep: usize) -> String {
 }
 
 /// How the chips of a pane's header give way as the pane narrows: the least needed
-/// first (`helpers`, `branch`, `said`, `silence`, `suggestion`, `zoomed`, `form`),
-/// each stepping from its full words to an ellipsis, then to its icon with a
-/// tooltip, and then behind the pane's menu, so nothing overlaps or pushes the
-/// close button out.
+/// first (`state`, `silence`, `suggestion`, `zoomed`, `form`), each stepping from its
+/// full words to an ellipsis, then to its icon with a tooltip, and then behind the
+/// pane's menu, so nothing overlaps or pushes the close button out.
 pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
     let present = |on: bool| if on { ChipFit::Full } else { ChipFit::Hidden };
     let mut fit = HeaderFit {
         zoomed: present(chips.zoomed),
         form: present(chips.form),
-        branch: present(chips.branch_chars.is_some()),
-        said: present(chips.said),
-        helpers: present(chips.helpers > 0),
+        state: present(chips.state_chars.is_some()),
         silence: present(chips.silence.is_some()),
         suggestion: present(chips.suggestion),
         heading_max: 340.0,
@@ -101,23 +157,13 @@ pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
     let chrome_w = 22.0 + 8.0 + controls_w;
     let heading_w = (chips.heading_chars as f32 * 7.0 + 15.0).clamp(48.0, 96.0);
     let chips_width = |fit: &HeaderFit| -> f32 {
-        let helpers_w = match fit.helpers {
-            ChipFit::Full => 86.0,
-            ChipFit::Ellipsis => 58.0,
-            ChipFit::Icon => 30.0,
-            ChipFit::Hidden => 0.0,
-        };
-        let branch_full = (chips.branch_chars.unwrap_or(0) as f32 * 6.5 + 14.0).clamp(38.0, 120.0);
-        let branch_w = match fit.branch {
-            ChipFit::Full => branch_full + 8.0,
-            ChipFit::Ellipsis => branch_full.min(56.0) + 8.0,
-            ChipFit::Icon => 30.0,
-            ChipFit::Hidden => 0.0,
-        };
-        let said_w = match fit.said {
-            ChipFit::Full => 62.0,
-            ChipFit::Ellipsis => 48.0,
-            ChipFit::Icon => 30.0,
+        // The dot of what runs in the pane sits inside the chip.
+        let running_w = if chips.running { 14.0 } else { 0.0 };
+        let words_w = chips.state_chars.unwrap_or(0) as f32 * 6.2;
+        let state_w = match fit.state {
+            ChipFit::Full => 28.0 + words_w.min(124.0) + running_w,
+            ChipFit::Ellipsis => 28.0 + words_w.min(43.0) + running_w,
+            ChipFit::Icon => 30.0 + running_w,
             ChipFit::Hidden => 0.0,
         };
         let silence_w = match fit.silence {
@@ -144,18 +190,10 @@ pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
             ChipFit::Icon => 60.0,
             ChipFit::Hidden => 0.0,
         };
-        helpers_w + branch_w + said_w + silence_w + suggestion_w + zoomed_w + form_w
+        state_w + silence_w + suggestion_w + zoomed_w + form_w
     };
     while chrome_w + heading_w + chips_width(&fit) > width {
-        let order = [
-            &mut fit.helpers,
-            &mut fit.branch,
-            &mut fit.said,
-            &mut fit.silence,
-            &mut fit.suggestion,
-            &mut fit.zoomed,
-            &mut fit.form,
-        ];
+        let order = [&mut fit.state, &mut fit.silence, &mut fit.suggestion, &mut fit.zoomed, &mut fit.form];
         let Some(slot) = order.into_iter().find(|slot| **slot != ChipFit::Hidden) else {
             break;
         };
@@ -168,7 +206,8 @@ pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
 }
 
 impl Workspace {
-    /// The lines the pane's menu gets for header chips that had no room in a narrow pane.
+    /// The lines the pane's menu gets: what the header does not carry (the services of the project, what runs in the pane), and the
+    /// chips of the header that had no room in a narrow pane.
     pub(super) fn header_menu_rows(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, HeaderMenuDo, bool)> {
         let Some(pane) = self.panes.get(&id) else {
             return Vec::new();
@@ -215,21 +254,31 @@ impl Workspace {
         };
         let suggestion = self.suggestion(id).filter(|_| exited.is_none() && !lost);
         let zoom = self.zoom_state(id);
+        let dead = exited.is_some() || lost;
+        // What runs in the pane, and what its project can start: the header has them as a dot at most, the menu has the lines.
+        let running = self.pane_running(id, f32::INFINITY, shows_chat, dead, cx);
+        let services = self.pane_has_services(id, shows_chat, dead, cx);
+        let state = state_chip(said, dead, branch.as_deref(), running.is_some());
         let fit = header_fit(
             width,
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
                 form: has_chat || switch_to.is_some(),
-                branch_chars: branch.as_ref().map(|branch| branch.chars().count()),
-                said: said.is_some(),
-                helpers,
+                state_chars: state.as_ref().map(|chip| chip.text.as_deref().map_or(0, |text| text.chars().count())),
+                running: running.is_some(),
                 silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
                 suggestion: suggestion.is_some(),
                 zoomable: zoom.is_some(),
             },
         );
         let mut rows = Vec::new();
+        if services {
+            rows.push(("Services\u{2026}".to_string(), "services".to_string(), HeaderMenuDo::Services, true));
+        }
+        if let Some(running) = &running {
+            rows.push((format!("Processes \u{b7} {}", running.label), "processes".to_string(), HeaderMenuDo::Processes, true));
+        }
         if fit.form == ChipFit::Hidden && (has_chat || switch_to.is_some()) {
             let (label, key, target) = if shows_chat {
                 ("Show Terminal".to_string(), "form-screen".to_string(), Form::Terminal)
@@ -256,17 +305,18 @@ impl Workspace {
             rows.push(("Track as agent".to_string(), "track-agent".to_string(), HeaderMenuDo::Track(program.clone()), true));
             rows.push(("Not an agent".to_string(), "not-agent".to_string(), HeaderMenuDo::NotAnAgent(program), true));
         }
-        if fit.branch == ChipFit::Hidden
+        if fit.state == ChipFit::Hidden
             && let Some(branch) = branch
         {
             rows.push((format!("Branch: {branch}"), "branch".to_string(), HeaderMenuDo::Info, false));
         }
-        if fit.said == ChipFit::Hidden
+        if fit.state == ChipFit::Hidden
             && let Some(word) = said
         {
             rows.push((format!("Status: {word}"), "status".to_string(), HeaderMenuDo::Info, false));
         }
-        if fit.helpers == ChipFit::Hidden && helpers > 0 {
+        // The subagents are in no chip: the line says how many are at work.
+        if helpers > 0 {
             rows.push((
                 format!("{helpers} subagent{}", if helpers == 1 { "" } else { "s" }),
                 "subagents".to_string(),
@@ -290,8 +340,107 @@ impl Workspace {
             HeaderMenuDo::Track(program) => self.teach(&program, id, cx),
             HeaderMenuDo::NotAnAgent(program) => self.not_an_agent(&program, cx),
             HeaderMenuDo::Info => {}
+            HeaderMenuDo::Services => self.toggle_pane_services_popover(id, cx),
+            HeaderMenuDo::Processes => self.toggle_pane_proc_popover(id, cx),
         }
         cx.notify();
+    }
+
+    /// The one chip of a pane's header: a dot for how the agent stands (the colour is all it says while it is well), the branch, or the
+    /// word when it needs the person, and a second small dot while something runs in the pane. `words` is everything it folds away,
+    /// for its tooltip.
+    fn state_chip_view(
+        &self,
+        id: PaneId,
+        chip: &StateChip,
+        fit: ChipFit,
+        running: Option<&Running>,
+        words: String,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let quiet = design::quiet(&theme);
+        let (dot, ink) = match chip.dot {
+            Some(Dot::Working) => (Some(theme.accent), theme.text_dim),
+            Some(Dot::Needs) => (Some(theme.warn), theme.warn),
+            Some(Dot::Failed) => (Some(theme.danger), theme.danger),
+            Some(Dot::Done) => (Some(theme.text_dim), theme.text_dim),
+            None => (None, theme.text_dim),
+        };
+        let text = chip.text.as_deref().map(|text| match fit {
+            ChipFit::Full => text.to_string(),
+            ChipFit::Ellipsis => ellipsised_word(text, 7),
+            ChipFit::Icon | ChipFit::Hidden => String::new(),
+        });
+        // A branch with no dot before it, in a chip that has no room for words, is still said by its picture.
+        let picture = dot.is_none() && chip.text.is_some() && matches!(fit, ChipFit::Icon);
+        let dot_view = dot.map(|color| div().size(px(6.0)).flex_none().rounded_full().bg(color));
+        let text_view = text.filter(|text| !text.is_empty()).map(|text| div().min_w_0().truncate().child(SharedString::from(text)));
+        probe::named(
+            div()
+                .id(("pane-state", id))
+                .flex_none()
+                .max_w(px(180.0))
+                .h(px(20.0))
+                .pl(px(8.0))
+                .pr(px(if running.is_some() { 3.0 } else { 8.0 }))
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .rounded_full()
+                .bg(quiet.fill)
+                .text_size(px(11.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(ink)
+                .tooltip(widgets::tip_of(words, None, theme))
+                .children(dot_view)
+                .when(picture, |this| this.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim)))
+                .children(text_view)
+                .children(running.map(|running| self.running_dot(id, running, cx))),
+            move || format!("pane-state-{id}"),
+        )
+        .into_any_element()
+    }
+
+    /// The second dot of the state chip: something runs in the pane (a dev server, a build). It opens the services of the project,
+    /// or the programs themselves where the project has no services; the dot is `pane-services-N` in the first case and
+    /// `pane-proc-N` in the second.
+    fn running_dot(&self, id: PaneId, running: &Running, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let services = running.services;
+        let (name, other) = if services {
+            (format!("pane-services-{id}"), format!("pane-proc-{id}"))
+        } else {
+            (format!("pane-proc-{id}"), format!("pane-services-{id}"))
+        };
+        probe::forget_named(&other);
+        probe::named(
+            div()
+                .id(("pane-running", id))
+                .size(px(14.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .tooltip(widgets::tip_of(running.label.clone(), Some(if services { "Services" } else { "Programs in this pane" }), theme))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        if services {
+                            this.toggle_pane_services_popover(id, cx);
+                        } else {
+                            this.toggle_pane_proc_popover(id, cx);
+                        }
+                    }),
+                )
+                // Green while it runs, and the colour of a warning when it holds a gigabyte or more.
+                .child(div().size(px(6.0)).rounded_full().bg(if running.hot { theme.warn } else { theme.done })),
+            move || name,
+        )
+        .into_any_element()
     }
 
     /// Handles a mouse-down on a split divider between panes: a double-click (`click_count >= 2`)
@@ -385,15 +534,15 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(2.0))
-            .opacity(0.0)
-            .group_hover(group.clone(), |style| style.opacity(1.0))
+            .invisible()
+            .group_hover(group.clone(), |style| style.visible())
             .when_some(zoom, |this, zoomed| this.child(self.zoom_button(id, zoomed, cx)))
             .child(probe::named(
-                controls::icon_button(("pane-move", id), assets::MOVE_OUT, theme)
-                    .tooltip(widgets::tip("Move to another tab", None, None, theme))
+                controls::icon_button(("pane-move", id), assets::MORE, theme)
+                    .tooltip(widgets::tip("More", Some("Move, services, programs"), None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_move_menu(id, event.position(), window, cx);
+                        this.open_pane_menu(id, event.position(), window, cx);
                     })),
                 move || format!("pane-move-{id}"),
             ))
@@ -430,20 +579,38 @@ impl Workspace {
         let drag_label = SharedString::from(heading.clone());
         let active_said = said.filter(|_| exited.is_none() && !lost);
         let active_helpers = if exited.is_none() && !lost { helpers } else { 0 };
+        let dead = exited.is_some() || lost;
+        let quiet = design::quiet(&theme);
+        // What runs in the pane besides its shell: the second dot of the state chip.
+        let running = self.pane_running(id, rect.w, shows_chat, dead, cx);
+        if running.is_none() {
+            probe::forget_named(&format!("pane-services-{id}"));
+            probe::forget_named(&format!("pane-proc-{id}"));
+        }
+        // The one chip of the header: how the pane stands, where it is, whether something runs in it.
+        let state = state_chip(active_said.map(|(word, _)| word), dead, branch.as_deref(), running.is_some());
         let fit = header_fit(
             rect.w,
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
                 form: has_chat || switch_to.is_some(),
-                branch_chars: branch.as_ref().map(|branch| branch.chars().count()),
-                said: active_said.is_some(),
-                helpers: active_helpers,
+                state_chars: state.as_ref().map(|chip| chip.text.as_deref().map_or(0, |text| text.chars().count())),
+                running: running.is_some(),
                 silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
                 suggestion: suggestion.is_some(),
                 zoomable: zoom.is_some(),
             },
         );
+        let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| {
+            let words = state_words(
+                active_said.map(|(word, _)| word),
+                branch.as_deref(),
+                active_helpers,
+                running.as_ref().map(|running| running.label.as_str()),
+            );
+            self.state_chip_view(id, &chip, fit.state, running.as_ref(), words, cx)
+        });
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -459,7 +626,15 @@ impl Workspace {
                     this.focus_pane(id, window, cx);
                 }),
             )
-            // What the pane is called, and its dot, are what it is picked up by: carried to another tab, or against another pane.
+            // The header opens the menu of the pane as the screen does: it holds what the header does not show.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_pane_menu(id, event.position, window, cx);
+                }),
+            )
+            // What the pane is called is what it is picked up by: carried to another tab, or against another pane.
             .child(probe::named(
                 div()
                     .id(("pane-drag", id))
@@ -467,7 +642,6 @@ impl Workspace {
                     .max_w(px(fit.heading_max))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
                     .cursor_grab()
                     .on_drag(DraggedPane { id, label: drag_label }, {
                         let this = cx.entity().downgrade();
@@ -483,23 +657,8 @@ impl Workspace {
                     })
                     .child(
                         div()
-                            .size(px(7.0))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(if exited.is_some() || lost {
-                                theme.danger
-                            } else if let Some((_, color)) = said {
-                                color
-                            } else if focused && multiple {
-                                theme.accent
-                            } else {
-                                theme.text_faint
-                            }),
-                    )
-                    .child(
-                        div()
                             .min_w_0()
-                            .max_w(px((fit.heading_max - 15.0).max(20.0)))
+                            .max_w(px((fit.heading_max - 7.0).max(20.0)))
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
@@ -524,8 +683,8 @@ impl Workspace {
                             .items_center()
                             .rounded_full()
                             .cursor_pointer()
-                            .bg(theme.chip)
-                            .hover(|style| style.bg(theme.pill_hover))
+                            .bg(quiet.fill)
+                            .hover(move |style| style.bg(quiet.hover))
                             .text_size(px(11.0))
                             .text_color(theme.text_dim)
                             .tooltip(widgets::tip("Put the panes back", None, Some("\u{21e7}\u{2318}\u{21a9}".to_string()), theme))
@@ -540,108 +699,7 @@ impl Workspace {
                     ChipFit::Hidden => this,
                 }
             })
-            // A conversation that the agent tells is shown in its own way; its screen is the other choice. An agent
-            // that has both forms (Claude Code, Codex, omp) is in either at any time: the other one is put in the
-            // place of this one, and goes on from the session.
-            .when((has_chat || switch_to.is_some()) && fit.form != ChipFit::Hidden, |this| {
-                // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
-                let choose = |want: Form| {
-                    cx.listener(move |this, event: &ClickEvent, window, cx| match this.form_to_switch_to(id, cx) {
-                        Some(to) if to == want => this.switch_form_with(id, event.click_count() > 1, window, cx),
-                        Some(_) => {}
-                        None => this.show_chat(id, want == Form::Chat, window, cx),
-                    })
-                };
-                let chat_seg = match fit.form {
-                    ChipFit::Full | ChipFit::Ellipsis => controls::segment(("pane-view-chat", id), "Chat", shows_chat, theme),
-                    ChipFit::Icon | ChipFit::Hidden => controls::segment(("pane-view-chat", id), "", shows_chat, theme)
-                        .px(px(6.0))
-                        .child(glyph(assets::CHAT, controls::ICON_SMALL, if shows_chat { theme.text } else { theme.text_dim }))
-                        .tooltip(widgets::tip("Chat", None, None, theme)),
-                };
-                let screen_seg = match fit.form {
-                    ChipFit::Full => controls::segment(("pane-view-screen", id), "Terminal", !shows_chat, theme),
-                    ChipFit::Ellipsis => controls::segment(("pane-view-screen", id), "Term\u{2026}", !shows_chat, theme)
-                        .tooltip(widgets::tip("Terminal", None, None, theme)),
-                    ChipFit::Icon | ChipFit::Hidden => controls::segment(("pane-view-screen", id), "", !shows_chat, theme)
-                        .px(px(6.0))
-                        .child(glyph(assets::PROMPT, controls::ICON_SMALL, if !shows_chat { theme.text } else { theme.text_dim }))
-                        .tooltip(widgets::tip("Terminal", None, None, theme)),
-                };
-                this.child(
-                    controls::segmented(theme)
-                        .child(probe::named(chat_seg.on_click(choose(Form::Chat)), move || format!("pane-chat-{id}")))
-                        .child(probe::named(screen_seg.on_click(choose(Form::Terminal)), move || format!("pane-screen-{id}"))),
-                )
-            })
-            .when_some(branch.filter(|_| fit.branch != ChipFit::Hidden), |this, branch| {
-                let tip_branch = branch.clone();
-                let short = ellipsised_word(&branch, 6);
-                this.child(probe::named(
-                    div()
-                        .id(("pane-branch", id))
-                        .flex_none()
-                        .max_w(px(if fit.branch == ChipFit::Ellipsis { 56.0 } else { 120.0 }))
-                        .truncate()
-                        .px(px(if fit.branch == ChipFit::Icon { 5.0 } else { 7.0 }))
-                        .py(px(1.0))
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .bg(theme.chip)
-                        .text_size(px(11.0))
-                        .text_color(theme.text_dim)
-                        .when(fit.branch != ChipFit::Full, |chip| chip.tooltip(widgets::tip_of(tip_branch, None, theme)))
-                        .when(fit.branch == ChipFit::Full, |chip| chip.child(SharedString::from(branch)))
-                        .when(fit.branch == ChipFit::Ellipsis, |chip| chip.child(SharedString::from(short)))
-                        .when(fit.branch == ChipFit::Icon, |chip| chip.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim))),
-                    move || format!("pane-branch-{id}"),
-                ))
-            })
-            .when_some(active_said.filter(|_| fit.said != ChipFit::Hidden), |this, (word, color)| {
-                let short = ellipsised_word(word, 4);
-                let icon = if matches!(word, "waiting" | "failed") { assets::ALERT } else { assets::ZAP };
-                this.child(
-                    div()
-                        .id(("pane-said", id))
-                        .flex_none()
-                        .px(px(if fit.said == ChipFit::Icon { 5.0 } else { 7.0 }))
-                        .py(px(1.0))
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .bg(color.opacity(0.14))
-                        .text_size(px(11.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(color)
-                        .when(fit.said != ChipFit::Full, |chip| chip.tooltip(widgets::tip(word, None, None, theme)))
-                        .when(fit.said == ChipFit::Full, |chip| chip.child(word))
-                        .when(fit.said == ChipFit::Ellipsis, |chip| chip.child(SharedString::from(short)))
-                        .when(fit.said == ChipFit::Icon, |chip| chip.child(glyph(icon, controls::ICON_SMALL, color))),
-                )
-            })
-            .when(active_helpers > 0 && fit.helpers != ChipFit::Hidden, |this| {
-                let full = format!("{active_helpers} subagent{}", if active_helpers == 1 { "" } else { "s" });
-                let short = format!("{active_helpers} sub\u{2026}");
-                this.child(
-                    div()
-                        .id(("pane-helpers", id))
-                        .flex_none()
-                        .px(px(if fit.helpers == ChipFit::Icon { 5.0 } else { 7.0 }))
-                        .py(px(1.0))
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .bg(theme.accent.opacity(0.14))
-                        .text_size(px(11.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.accent)
-                        .when(fit.helpers != ChipFit::Full, |chip| chip.tooltip(widgets::tip_of(full.clone(), None, theme)))
-                        .when(fit.helpers == ChipFit::Full, |chip| chip.child(SharedString::from(full)))
-                        .when(fit.helpers == ChipFit::Ellipsis, |chip| chip.child(SharedString::from(short)))
-                        .when(fit.helpers == ChipFit::Icon, |chip| chip.child(glyph(assets::BOT, controls::ICON_SMALL, theme.accent))),
-                )
-            })
+            .children(state_view)
             .when_some(silence.filter(|_| fit.silence != ChipFit::Hidden), |this, silence| {
                 let which = silence.agent();
                 let is_setup = matches!(silence, rail::Silence::SetUp(_));
@@ -659,7 +717,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .rounded_full()
-                            .bg(theme.warn.opacity(0.14))
+                            .bg(quiet.fill)
                             .when(is_setup, |chip| {
                                 chip.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
@@ -694,7 +752,7 @@ impl Workspace {
                             .items_center()
                             .gap(px(5.0))
                             .rounded_full()
-                            .bg(theme.warn.opacity(0.14))
+                            .bg(quiet.fill)
                             .text_size(px(11.0))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(theme.warn)
@@ -705,12 +763,7 @@ impl Workspace {
                                     widgets::pill(
                                         ("pane-set-up", id),
                                         15.0,
-                                        widgets::Colours {
-                                            fill: theme.warn,
-                                            text: theme.on_fill,
-                                            hover: theme.warn.opacity(0.85),
-                                            press: theme.warn.opacity(0.7),
-                                        },
+                                        primary_colours(&theme),
                                     )
                                         .px(px(7.0))
                                         .text_size(px(11.0))
@@ -738,13 +791,13 @@ impl Workspace {
                             .items_center()
                             .rounded_full()
                             .cursor_pointer()
-                            .bg(theme.accent.opacity(0.12))
+                            .bg(quiet.fill)
                             .tooltip(widgets::tip("Looks like an agent", Some("Click to track"), None, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.teach(&track, id, cx);
                             }))
-                            .child(glyph(assets::BOT, controls::ICON_SMALL, theme.accent)),
+                            .child(glyph(assets::BOT, controls::ICON_SMALL, theme.text_dim)),
                     )
                 } else {
                     let note = if fit.suggestion == ChipFit::Ellipsis { "Agent\u{2026}" } else { "Looks like an agent" };
@@ -759,22 +812,17 @@ impl Workspace {
                             .items_center()
                             .gap(px(5.0))
                             .rounded_full()
-                            .bg(theme.accent.opacity(0.12))
+                            .bg(quiet.fill)
                             .text_size(px(11.0))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.accent)
+                            .text_color(theme.text_dim)
                             .when(fit.suggestion == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip("Looks like an agent", None, None, theme)))
                             .child(note)
                             .child(
                                 widgets::pill(
                                     ("pane-track", id),
                                     15.0,
-                                    widgets::Colours {
-                                        fill: theme.accent,
-                                        text: theme.on_fill,
-                                        hover: theme.accent.opacity(0.85),
-                                        press: theme.accent.opacity(0.7),
-                                    },
+                                    primary_colours(&theme),
                                 )
                                     .px(px(7.0))
                                     .text_size(px(11.0))
@@ -821,7 +869,40 @@ impl Workspace {
                         (None, None) => String::new(),
                     })),
             )
-            .children(self.render_pane_header_hud(id, rect.w, shows_chat, exited.is_some() || lost, cx))
+            // A conversation that the agent tells is shown in its own way; its screen is the other choice. An agent
+            // that has both forms (Claude Code, Codex, omp) is in either at any time: the other one is put in the
+            // place of this one, and goes on from the session.
+            .when((has_chat || switch_to.is_some()) && fit.form != ChipFit::Hidden, |this| {
+                // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
+                let choose = |want: Form| {
+                    cx.listener(move |this, event: &ClickEvent, window, cx| match this.form_to_switch_to(id, cx) {
+                        Some(to) if to == want => this.switch_form_with(id, event.click_count() > 1, window, cx),
+                        Some(_) => {}
+                        None => this.show_chat(id, want == Form::Chat, window, cx),
+                    })
+                };
+                let chat_seg = match fit.form {
+                    ChipFit::Full | ChipFit::Ellipsis => controls::segment(("pane-view-chat", id), "Chat", shows_chat, theme),
+                    ChipFit::Icon | ChipFit::Hidden => controls::segment(("pane-view-chat", id), "", shows_chat, theme)
+                        .px(px(6.0))
+                        .child(glyph(assets::CHAT, controls::ICON_SMALL, if shows_chat { theme.text } else { theme.text_dim }))
+                        .tooltip(widgets::tip("Chat", None, None, theme)),
+                };
+                let screen_seg = match fit.form {
+                    ChipFit::Full => controls::segment(("pane-view-screen", id), "Terminal", !shows_chat, theme),
+                    ChipFit::Ellipsis => controls::segment(("pane-view-screen", id), "Term\u{2026}", !shows_chat, theme)
+                        .tooltip(widgets::tip("Terminal", None, None, theme)),
+                    ChipFit::Icon | ChipFit::Hidden => controls::segment(("pane-view-screen", id), "", !shows_chat, theme)
+                        .px(px(6.0))
+                        .child(glyph(assets::PROMPT, controls::ICON_SMALL, if !shows_chat { theme.text } else { theme.text_dim }))
+                        .tooltip(widgets::tip("Terminal", None, None, theme)),
+                };
+                this.child(
+                    controls::segmented(theme)
+                        .child(probe::named(chat_seg.on_click(choose(Form::Chat)), move || format!("pane-chat-{id}")))
+                        .child(probe::named(screen_seg.on_click(choose(Form::Terminal)), move || format!("pane-screen-{id}"))),
+                )
+            })
             .child(controls);
 
         div()
@@ -937,7 +1018,7 @@ impl Workspace {
             )
             .when(build_differs, |banner| {
                 banner.child(probe::named(
-                    crate::machines::again_button(("pane-update", id), format!("Update Cursio on {machine}"), color, 22.0).on_click(cx.listener(
+                    crate::machines::again_button(("pane-update", id), format!("Update Cursio on {machine}"), color, 22.0, theme).on_click(cx.listener(
                         |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.computer_do(crate::settings_ui::Computing::Update, cx);
@@ -947,7 +1028,7 @@ impl Workspace {
                 ))
             })
             .child(probe::named(
-                crate::machines::again_button(("pane-reconnect", id), button, color, 22.0).on_click(cx.listener(
+                crate::machines::again_button(("pane-reconnect", id), button, color, 22.0, theme).on_click(cx.listener(
                     |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         this.reconnect_now(cx);
@@ -1006,9 +1087,8 @@ mod tests {
             heading_chars: 10,
             zoomed: true,
             form: true,
-            branch_chars: Some(18),
-            said: true,
-            helpers: 3,
+            state_chars: Some(18),
+            running: true,
             silence: Some(true),
             suggestion: true,
             zoomable: true,
@@ -1016,20 +1096,16 @@ mod tests {
         let wide = header_fit(1200.0, crowded);
         assert_eq!(wide.zoomed, ChipFit::Full);
         assert_eq!(wide.form, ChipFit::Full);
-        assert_eq!(wide.branch, ChipFit::Full);
-        assert_eq!(wide.said, ChipFit::Full);
-        assert_eq!(wide.helpers, ChipFit::Full);
+        assert_eq!(wide.state, ChipFit::Full);
         assert_eq!(wide.silence, ChipFit::Full);
         assert_eq!(wide.suggestion, ChipFit::Full);
 
         // At 140% scale, a 440..560 pt pane is 314..400 design pt wide.
         let narrow_140 = header_fit(314.0, crowded);
-        assert_eq!(narrow_140.helpers, ChipFit::Hidden);
-        assert_eq!(narrow_140.branch, ChipFit::Hidden);
-        assert_eq!(narrow_140.said, ChipFit::Hidden);
+        assert_eq!(narrow_140.state, ChipFit::Hidden);
         assert_eq!(narrow_140.silence, ChipFit::Hidden);
         // The most important chip (`form`) stays on the bar in compact form,
-        // while `heading_max` is capped so the right-hand controls (`pane-close`, `pane-menu`) never overflow the pane.
+        // while `heading_max` is capped so the right-hand controls (`pane-close`, `pane-move`) never overflow the pane.
         assert_ne!(narrow_140.form, ChipFit::Hidden);
         assert!(narrow_140.heading_max >= 36.0 && narrow_140.heading_max <= 180.0);
 
@@ -1043,15 +1119,56 @@ mod tests {
         let mut prev = wide;
         for w in (180..=1200).rev().step_by(10) {
             let cur = header_fit(w as f32, crowded);
-            assert!(rank(cur.helpers) <= rank(prev.helpers));
-            assert!(rank(cur.branch) <= rank(prev.branch));
-            assert!(rank(cur.said) <= rank(prev.said));
+            assert!(rank(cur.state) <= rank(prev.state));
             assert!(rank(cur.silence) <= rank(prev.silence));
             assert!(rank(cur.suggestion) <= rank(prev.suggestion));
             assert!(rank(cur.zoomed) <= rank(prev.zoomed));
             assert!(rank(cur.form) <= rank(prev.form));
             prev = cur;
         }
+    }
+
+    #[test]
+    fn the_state_chip_is_one_dot_and_one_set_of_words_and_a_pane_at_rest_has_none() {
+        // Nothing to say: no chip at all.
+        assert_eq!(state_chip(None, false, None, false), None);
+        // A shell in a repo: the branch, and no dot.
+        assert_eq!(state_chip(None, false, Some("main"), false), Some(StateChip { dot: None, text: Some("main".into()) }));
+        // An agent at work: the dot says it and the words say where; the word "working" is for the tooltip.
+        assert_eq!(
+            state_chip(Some("working"), false, Some("main"), false),
+            Some(StateChip { dot: Some(Dot::Working), text: Some("main".into()) })
+        );
+        assert_eq!(state_chip(Some("done"), false, Some("main"), false).unwrap().dot, Some(Dot::Done));
+        // What needs the person is said in words, whatever the branch is.
+        assert_eq!(
+            state_chip(Some("waiting"), false, Some("main"), false),
+            Some(StateChip { dot: Some(Dot::Needs), text: Some("waiting".into()) })
+        );
+        assert_eq!(state_chip(Some("failed"), false, None, false).unwrap().text.as_deref(), Some("failed"));
+        // A pane that ended is a red dot, and the line after the chip says how.
+        assert_eq!(state_chip(None, true, None, false), Some(StateChip { dot: Some(Dot::Failed), text: None }));
+        // Something that runs keeps the chip alive with its second dot.
+        assert_eq!(state_chip(None, false, None, true), Some(StateChip { dot: None, text: None }));
+    }
+
+    #[test]
+    fn the_tooltip_of_the_chip_says_what_it_folds_away_in_order() {
+        assert_eq!(state_words(None, None, 0, None), "");
+        assert_eq!(state_words(Some("working"), Some("main"), 0, None), "working \u{b7} main");
+        assert_eq!(
+            state_words(Some("working"), Some("main"), 2, Some("node \u{b7} 340 MB")),
+            "working \u{b7} main \u{b7} 2 subagents \u{b7} node \u{b7} 340 MB"
+        );
+        assert_eq!(state_words(None, None, 1, None), "1 subagent");
+    }
+
+    #[test]
+    fn a_pane_with_only_a_title_and_a_chip_keeps_both_down_to_a_narrow_pane() {
+        let at_rest = HeaderChips { heading_chars: 12, form: true, state_chars: Some(6), zoomable: true, ..Default::default() };
+        // At the width of two panes side by side in a small window the chip still has its words.
+        assert_eq!(header_fit(420.0, at_rest).state, ChipFit::Full);
+        assert_eq!(header_fit(420.0, at_rest).form, ChipFit::Full);
     }
 
     #[test]
