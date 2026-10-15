@@ -311,21 +311,6 @@ pub fn drift(done: f32) -> f32 {
     -DRIFT * (1.0 - settle(done))
 }
 
-/// How tall the soft edge is that a scrolling list dissolves into the card under it.
-pub const SOFT_EDGE: f32 = 20.0;
-
-/// A soft edge for the bottom of what scrolls: `height` points at the foot of its holder, from nothing at the top of them to `ground` at
-/// the bottom, so that a row that runs on under the card below melts into it where it would be cut. It is not interactive: it has no
-/// handler, so the pointer and the wheel go through it. `ground` is the colour that the list lies on; its own colour at no strength
-/// is the start (not black), so that nothing grey is drawn in between.
-pub fn soft_edge(ground: Hsla, height: f32) -> Div {
-    div().absolute().left_0().right_0().bottom_0().h(px(height)).bg(gpui_kit::linear_gradient(
-        180.0,
-        gpui_kit::linear_color_stop(ground.opacity(0.0), 0.0),
-        gpui_kit::linear_color_stop(ground, 1.0),
-    ))
-}
-
 /// A wash of `fill` over a row that fades away in `LIGHT`: what lights a row once, as its agent begins to ask for the user.
 /// `since` is how long ago it began; a row that began longer ago than the wash lasts, and a run where motion is not wanted
 /// (`on` is false), get nothing, so that the row is the plain one.
@@ -1027,13 +1012,6 @@ mod tests {
         let steps: Vec<f32> = (0..=10).map(|step| drift(step as f32 / 10.0)).collect();
         assert!(steps.windows(2).all(|pair| pair[0] <= pair[1] && pair[1] <= 0.0), "it only ever comes down to its place: {steps:?}");
         assert!(drift(0.5) > -DRIFT / 2.0, "it is quick at first, and has done most of its way by the half");
-    }
-
-    #[test]
-    fn the_soft_edge_is_a_bounded_strip_that_is_not_interactive() {
-        let ground = gpui_kit::rgb(0x23232a);
-        const { assert!(SOFT_EDGE >= 16.0 && SOFT_EDGE <= 24.0, "a subtle edge, 16 to 24 points") };
-        let _edge: Div = soft_edge(ground.into(), SOFT_EDGE);
     }
 
     #[test]
