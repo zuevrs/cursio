@@ -249,6 +249,7 @@ impl Workspace {
                                 rail::Look::Error if !pane.attention => rail::Look::Idle,
                                 look => look,
                             },
+                            unseen: pane.attention,
                             said: {
                                 let mut said = format!("{} \u{b7} {}", agent.title(), queued.word());
                                 // What it asks, or what failed, is what the tab has to say; an ask that only the queue knows is said in its own words.
@@ -270,6 +271,7 @@ impl Workspace {
                         face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
                         tint: widgets::Tint { rgb: pane.mark.tint_rgb().unwrap_or(SHELL_GREY), chosen: !pane.mark.is_empty() },
                         look: if pane.attention { rail::Look::Waiting } else { rail::Look::Idle },
+                        unseen: pane.attention,
                         said: if pane.attention { "Shell \u{b7} wants you".to_string() } else { "Shell".to_string() },
                     }),
                 }

@@ -173,6 +173,7 @@ pub fn fade_opacity(on: bool, done: f32) -> f32 {
 
 /// `el` with the fill of what is pointed at, and the fill of what is pressed. Where motion is wanted the first fades; an element
 /// that is `still` (picked, or not to be used) takes neither. `key` is what tells its fade from every other.
+#[allow(dead_code)]
 pub fn lit(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, theme: &Theme, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     lit_on(el, key, still, radius, Tone::Raised, theme, window, cx)
 }
@@ -383,11 +384,6 @@ impl RenderOnce for IconButton {
     }
 }
 
-/// A line of one point, as tall as an icon, between groups of a row: one of the three strokes there are (`design::line`).
-pub fn separator(theme: &Theme) -> Div {
-    div().w(px(1.0)).h(px(LG)).flex_none().bg(design::line(theme, Tone::Raised))
-}
-
 // ---- the settings card -------------------------------------------------------------------------------------------------
 
 /// The room at the sides of a row of a settings card, and between one card of a page and the next. It is 14 points, which the
@@ -446,7 +442,7 @@ pub fn eyebrow(title: impl AsRef<str>, theme: &Theme) -> Div {
 // ---- the chip ----------------------------------------------------------------------------------------------------------
 
 /// A small control with words on it: a picture before them when it has one, a chevron after them when it opens a list, and the
-/// same states as an icon button. It is 24 points tall, as a tab is, and so stands in a row with them.
+/// same states as an icon button. It is 24 points tall, as an icon button is, and so stands in a row with them.
 #[derive(IntoElement)]
 pub struct Chip {
     el: Stateful<Div>,
@@ -470,7 +466,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
     let id = id.into();
     let el = div()
         .id(id.clone())
-        .h(px(crate::tabs::HEIGHT))
+        .h(px(ICON_BUTTON))
         .px(px(SM))
         .flex_none()
         .relative()
@@ -858,8 +854,9 @@ mod tests {
         assert_eq!((ICON_BUTTON_SMALL, ICON_SMALL), (16.0, 10.0));
         assert_eq!((ICON_BUTTON_SMALL - ICON_SMALL) / 2.0, 3.0);
         const { assert!(ICON_BUTTON_SMALL < ICON_BUTTON) };
-        // The title bar's row is as tall as a tab (and so as a button), and a form's control is a button and its track.
-        assert_eq!(crate::tabs::HEIGHT, ICON_BUTTON);
+        // A button in the bar sits four points in from the top and bottom of a tab (a tab is a pill of 32), and a form's control is
+        // a button and its track.
+        assert_eq!(crate::tabs::HEIGHT - ICON_BUTTON, 2.0 * XS);
         assert_eq!(ICON_BUTTON + 2.0 * HAIR, CONTROL);
         const { assert!(MENU_ROW < ROW && CAP < ICON_BUTTON) };
     }

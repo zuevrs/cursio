@@ -2,6 +2,7 @@
 //! the tabs in a new order, naming them, and the picture of one being carried.
 
 use crate::config::ClosedTab;
+use crate::design::{R_FULL, Surface, Tone};
 use crate::theme::Theme;
 use crate::scale::px;
 use gpui_kit::{
@@ -138,9 +139,9 @@ pub const GAP: f32 = 4.0;
 
 /// How high a tab is, and so is what else stands in the strip's row (the chip of folded tabs, the list of all
 /// tabs, the project's chip): a thing to click is never lower than this.
-pub const HEIGHT: f32 = 24.0;
-/// The disc of a pane in a tab, and how much of it shows from behind the disc in front of it.
-pub const DISC: f32 = 16.0;
+pub const HEIGHT: f32 = 32.0;
+/// The tile of a pane in a tab, and how much of it shows from behind the tile in front of it.
+pub const DISC: f32 = 20.0;
 pub const PEEK: f32 = 6.0;
 
 /// How wide each tab is when there are more of them than the row shows, so
@@ -202,18 +203,6 @@ pub fn label_of(name: &str) -> (String, f32) {
     // The dot, the room round the word, the mark that it folds, and a letter being about so wide.
     let width = 36.0 + shown.chars().count() as f32 * 6.6;
     (shown, width)
-}
-
-/// Which tabs begin a run of two or more of one project (a tab with a label),
-/// given the project of each, and what the labels need in all.
-pub fn label_starts(projects: &[Option<&Path>]) -> Vec<bool> {
-    (0..projects.len())
-        .map(|ix| {
-            projects[ix].is_some()
-                && (ix == 0 || projects[ix - 1] != projects[ix])
-                && projects.get(ix + 1).is_some_and(|next| *next == projects[ix])
-        })
-        .collect()
 }
 
 /// What the strip of tabs shows: a tab, or one chip for a run of the tabs of a project that is folded.
@@ -294,6 +283,12 @@ pub fn clean_name(typed: &str) -> Option<String> {
 /// it would pass for nothing and change what the rest looks like.
 fn is_unseen(ch: char) -> bool {
     matches!(ch, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
+/// Which of these tab names are also another tab's. A tab says its folder after its name only then: with no twin the name
+/// is the one title, and the folder is a line of words the strip does not need.
+pub fn shared_names(names: &[&str]) -> Vec<bool> {
+    names.iter().map(|name| names.iter().filter(|other| *other == name).count() > 1).collect()
 }
 
 /// What a tab says of itself, as its name and, after it, where it is: the name a person gave it, which is all it says, or,
@@ -468,21 +463,21 @@ impl TabGhost {
 impl Render for TabGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // Lifted: a tone above the bar, 2 points of rise and a shadow under it, and no line round it.
         div()
+            .relative()
+            .top(px(-2.0))
             .h(px(HEIGHT))
             .px(px(12.0))
             .max_w(px(200.0))
             .flex()
             .items_center()
-            .rounded_full()
-            .border_1()
-            .border_color(theme.pill_active_border)
-            .bg(theme.pill_active)
-            .text_size(px(12.5))
+            .rounded(px(R_FULL))
+            .tone(&theme, Tone::Floating)
+            .text_size(px(13.0))
             .text_color(theme.text)
             .overflow_hidden()
             .whitespace_nowrap()
-            .opacity(0.92)
             .child(self.label.clone())
     }
 }
@@ -653,19 +648,15 @@ mod tests {
     fn what_is_clicked_in_the_bar_is_at_least_24_px_and_fits_in_it() {
         // The floor of a thing to click; a tab is far wider than that, even at its least.
         const { assert!(HEIGHT >= 24.0 && crate::controls::ICON_BUTTON >= 24.0 && MIN_WIDTH >= 24.0) };
-        // The bar has air above and below them, and a tab (with its 1 px border) has some round its disc.
+        // The bar has air above and below them, and a tab has some round its tile.
         assert!(crate::workspace::BAR_HEIGHT >= HEIGHT.max(crate::controls::ICON_BUTTON) + 12.0);
-        const { assert!(HEIGHT - 2.0 - DISC >= 4.0, "a disc has no air in its tab") };
-        // The disc behind shows a part of itself, as the scripts click it: not nothing, and not the half of it.
-        const { assert!(PEEK >= 5.0 && PEEK < DISC / 2.0, "the part of a disc that shows is too little or too much") };
+        const { assert!(HEIGHT - DISC >= 8.0, "a tile has no air in its tab") };
+        // The tile behind shows a part of itself, as the scripts click it: not nothing, and not the half of it.
+        const { assert!(PEEK >= 5.0 && PEEK < DISC / 2.0, "the part of a tile that shows is too little or too much") };
     }
 
     #[test]
-    fn a_run_of_tabs_of_one_project_has_a_label_at_its_start() {
-        let tabs = paths(&["/a", "/a", "/b", "", "/c", "/c", "/c", "/a"]);
-        assert_eq!(label_starts(&tabs), [true, false, false, false, true, false, false, false]);
-        assert!(label_starts(&[]).is_empty());
-        assert_eq!(label_starts(&paths(&["/a"])), [false]);
+    fn the_name_of_a_project_is_cut_to_what_a_chip_holds() {
         let (short, wide) = label_of("cursio");
         assert_eq!(short, "cursio");
         assert!(wide > 40.0 && wide < 80.0, "{wide}");
@@ -776,6 +767,18 @@ mod tests {
         let named = clean_name(" my tab ");
         assert_eq!(title_of(named.as_deref(), running()).0, "my tab");
         assert_eq!(title_of(clean_name("").as_deref(), running()), running());
+    }
+
+    #[test]
+    fn a_tab_says_where_it_is_only_when_another_tab_has_its_name() {
+        // Four tabs, two of them named alike: those two (and no other) say their folder, so that they can be told apart.
+        assert_eq!(shared_names(&["claude", "alpha", "claude", "codex"]), [true, false, true, false]);
+        // Names are told apart as they are written: a case is a difference.
+        assert_eq!(shared_names(&["Claude", "claude"]), [false, false]);
+        // Three alike all say it, and a lone tab never does.
+        assert_eq!(shared_names(&["a", "a", "a"]), [true, true, true]);
+        assert_eq!(shared_names(&["alpha"]), [false]);
+        assert!(shared_names(&[]).is_empty());
     }
 
     /// Applies the new order that a function of this file gives to a row of letters.

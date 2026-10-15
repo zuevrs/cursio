@@ -4,6 +4,7 @@
 mod actions;
 mod attention;
 mod bar;
+mod bar_menu;
 mod browser_view;
 mod card;
 pub mod elsewhere;
@@ -95,9 +96,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Height of the bar with the tabs; the traffic lights sit in its left end (`traffic_light_position` in `app.rs` is
-/// worked out from it).
-pub(crate) const BAR_HEIGHT: f32 = 38.0;
+/// Height of the bar with the tabs: a tab is 32 high (`tabs::HEIGHT`) and has 6 points of bar above and below it. The
+/// traffic lights sit in its left end (`traffic_light_position` in `app.rs` is worked out from it).
+pub(crate) const BAR_HEIGHT: f32 = 44.0;
 /// Space between the window edge and the panes.
 const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
@@ -262,6 +263,8 @@ struct Badge {
     face: widgets::Face,
     tint: widgets::Tint,
     look: rail::Look,
+    /// It finished, or rang, while nobody was looking: what a finished agent says until it was seen.
+    unseen: bool,
     /// What it is and how it is, in a line, for the tooltip.
     said: String,
 }
@@ -1299,7 +1302,7 @@ impl Render for Workspace {
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
         let leaving = self.sidebar_leaving();
         if left > 0.0 || leaving.is_some() {
-            root = root.child(self.render_sidebar(leaving.unwrap_or(left), cx));
+            root = root.child(self.render_sidebar(leaving.unwrap_or(left), window, cx));
         }
         // A change that is looked at is over the panes.
         if self.card_peeking() {
