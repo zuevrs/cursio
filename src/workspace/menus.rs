@@ -7,11 +7,6 @@ impl Workspace {
         self.open_menu_of_pane(id, at, false, false, window, cx);
     }
 
-    /// The button of a pane that moves it opens the menu of what is done to the pane itself (zoom, the moves) and no more.
-    pub(super) fn open_move_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu_of_pane(id, at, true, false, window, cx);
-    }
-
     /// The same, with only the lines that carry the session in the pane on (fork, hand off) where `carry_only` is set: what the
     /// palette's "Hand Off This Session" opens.
     pub(super) fn open_pane_menu_of(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, carry_only: bool, window: &mut Window, cx: &mut Context<Self>) {

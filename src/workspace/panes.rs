@@ -687,136 +687,30 @@ impl Workspace {
         cx.notify();
     }
 
-    // ---- pane header services launcher, process monitor, and selection HUD -
+    // ---- what runs in a pane (the services and the programs), and the selection HUD -
 
-    /// Renders the compact `Services ⌄` pill (`pane-services-{id}`) and active
-    /// child-process chip (`pane-proc-{id}`) in the pane header bar.
-    pub(super) fn render_pane_header_hud(
-        &self,
-        id: PaneId,
-        pane_width: f32,
-        shows_chat: bool,
-        dead: bool,
-        cx: &Context<Self>,
-    ) -> Vec<gpui_kit::AnyElement> {
-        if dead || pane_width < 220.0 {
-            return Vec::new();
+    /// What runs in a pane besides its shell (a dev server, a build: the child processes of the shell), when the pane is on this
+    /// computer and wide enough to show it. The state chip of the pane's header has it as a small dot, and the pane's menu lists it.
+    pub(super) fn pane_running(&self, id: PaneId, pane_width: f32, shows_chat: bool, dead: bool, cx: &gpui_kit::App) -> Option<Running> {
+        if dead || pane_width < 240.0 || self.machine.is_some() {
+            return None;
+        }
+        let (label, rss, _) = summarize_pane_procs(&self.cached_pane_procs(id, false))?;
+        Some(Running { label, hot: rss >= 1024 * 1024 * 1024, services: self.pane_has_services(id, shows_chat, dead, cx) })
+    }
+
+    /// Whether the project of a pane has services to start from it (`Services` in the pane's menu): a shell or a screen on this
+    /// computer, as a chat has no prompt to type them at.
+    pub(super) fn pane_has_services(&self, id: PaneId, shows_chat: bool, dead: bool, cx: &gpui_kit::App) -> bool {
+        if dead || shows_chat || self.machine.is_some() {
+            return false;
         }
         let Some(pane) = self.panes.get(&id) else {
-            return Vec::new();
+            return false;
         };
-        let theme = self.theme;
-        let mut items: Vec<gpui_kit::AnyElement> = Vec::new();
-
-        // Process monitor chip (`pane-proc-{id}`) when child processes are active.
-        if self.machine.is_none() && pane_width >= 240.0 {
-            let procs = self.cached_pane_procs(id, false);
-            if let Some((label, total_rss, _)) = summarize_pane_procs(&procs) {
-                let open = pane_hud_popover() == Some(PaneHudPopover::Processes(id));
-                let high_mem = total_rss >= 1024 * 1024 * 1024;
-                let dot_color = if high_mem { theme.warn } else { theme.accent };
-                let text_color = if open {
-                    theme.text
-                } else if high_mem {
-                    theme.warn
-                } else {
-                    theme.text_dim
-                };
-                let chip = probe::named(
-                    div()
-                        .id(("pane-proc-chip", id))
-                        .relative()
-                        .flex_none()
-                        .h(px(20.0))
-                        .px(px(6.5))
-                        .rounded(px(5.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.5))
-                        .cursor_pointer()
-                        .border_1()
-                        .border_color(if open {
-                            theme.accent.opacity(0.45)
-                        } else {
-                            theme.card_border.opacity(0.75)
-                        })
-                        .bg(if open {
-                            theme.pill_active
-                        } else {
-                            theme.pill_hover.opacity(0.55)
-                        })
-                        .hover(move |s| s.bg(theme.pill_hover).text_color(theme.text))
-                        .text_size(px(11.0))
-                        .text_color(text_color)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_pane_proc_popover(id, cx);
-                            }),
-                        )
-                        .child(
-                            div()
-                                .w(px(5.5))
-                                .h(px(5.5))
-                                .rounded(px(3.0))
-                                .bg(dot_color),
-                        )
-                        .child(SharedString::from(label)),
-                    move || format!("pane-proc-{id}"),
-                );
-                items.push(chip.into_any_element());
-            }
-        }
-
-        // Dev-services launcher pill (`pane-services-{id}`) on shell/terminal panes.
-        if !shows_chat && self.machine.is_none() {
-            let cwd = pane.terminal.read(cx).cwd.clone();
-            let project_root = pane.project.as_ref().map(|p| p.root.clone());
-            let services = cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), false);
-            if !services.is_empty() {
-                let open = pane_hud_popover() == Some(PaneHudPopover::Services(id));
-                let pill = probe::named(
-                    div()
-                        .id(("pane-services-pill", id))
-                        .relative()
-                        .flex_none()
-                        .h(px(20.0))
-                        .px(px(7.0))
-                        .rounded(px(5.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(3.5))
-                        .cursor_pointer()
-                        .border_1()
-                        .border_color(if open {
-                            theme.accent.opacity(0.45)
-                        } else {
-                            theme.card_border.opacity(0.75)
-                        })
-                        .bg(if open {
-                            theme.pill_active
-                        } else {
-                            theme.pill_hover.opacity(0.55)
-                        })
-                        .hover(move |s| s.bg(theme.pill_hover).text_color(theme.text))
-                        .text_size(px(11.0))
-                        .text_color(if open { theme.text } else { theme.text_dim })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_pane_services_popover(id, cx);
-                            }),
-                        )
-                        .child("Services \u{2304}"),
-                    move || format!("pane-services-{id}"),
-                );
-                items.push(pill.into_any_element());
-            }
-        }
-
-        items
+        let cwd = pane.terminal.read(cx).cwd.clone();
+        let project_root = pane.project.as_ref().map(|project| project.root.clone());
+        !cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), false).is_empty()
     }
 
     /// Renders floating HUD overlays inside a pane's body: the open Services
@@ -1522,6 +1416,17 @@ impl Workspace {
 pub(crate) const PROC_SAMPLE_EVERY: Duration = Duration::from_secs(10);
 /// Minimum interval between automatic project service discoveries for the same directory.
 const SERVICES_CACHE_TTL: Duration = Duration::from_secs(10);
+
+/// What runs in a pane besides its shell, as the header and the menu of the pane say it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Running {
+    /// The programs and what they hold, in a line (`node + 2 \u{b7} 340 MB`).
+    pub label: String,
+    /// They hold a gigabyte or more.
+    pub hot: bool,
+    /// The project of the pane has services to start: the dot opens them, and else the programs.
+    pub services: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PaneHudPopover {

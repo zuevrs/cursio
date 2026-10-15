@@ -108,6 +108,7 @@ impl Workspace {
     /// What the header of the zoomed pane says, quietly: that it is, and a click on it puts the panes back.
     pub(super) fn zoomed_chip(&self, id: PaneId, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        let quiet = crate::design::quiet(&theme);
         probe::named(
             div()
                 .id(("pane-zoomed", id))
@@ -118,8 +119,8 @@ impl Workspace {
                 .items_center()
                 .rounded_full()
                 .cursor_pointer()
-                .bg(theme.chip)
-                .hover(|style| style.bg(theme.pill_hover))
+                .bg(quiet.fill)
+                .hover(move |style| style.bg(quiet.hover))
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)
                 .tooltip(widgets::tip("Put the panes back", None, Some("\u{21e7}\u{2318}\u{21a9}".to_string()), theme))

@@ -39,7 +39,6 @@ pub const SPLIT_DOWN: &str = "cursio/split-down.svg";
 pub const LAPTOP: &str = "cursio/laptop.svg";
 pub const PROMPT: &str = "cursio/prompt.svg";
 pub const SEARCH: &str = "cursio/search.svg";
-pub const COMMAND: &str = "cursio/command.svg";
 pub const BOT: &str = "icons/bot.svg";
 pub const ZAP: &str = "cursio/zap.svg";
 pub const CHEVRON_UP: &str = "icons/chevron-up.svg";
@@ -94,11 +93,9 @@ pub const PANEL_RIGHT: &str = "cursio/panel-right.svg";
 pub const ARROW_LEFT: &str = "icons/arrow-left.svg";
 pub const ARROW_RIGHT: &str = "icons/arrow-right.svg";
 pub const RELOAD: &str = "icons/rotate-cw.svg";
-/// A pane made as large as its tab, and put back; and a pane sent out to another tab (Lucide's maximize-2, minimize-2 and
-/// square-arrow-out-up-right).
+/// A pane made as large as its tab, and put back (Lucide's maximize-2 and minimize-2).
 pub const MAXIMIZE: &str = "cursio/maximize.svg";
 pub const MINIMIZE: &str = "cursio/minimize.svg";
-pub const MOVE_OUT: &str = "cursio/move-out.svg";
 /// A microphone (Lucide's mic): the button of the field that dictates what is said into it.
 pub const MIC: &str = "cursio/mic.svg";
 /// The Board of what the agents are doing, in the bar (Lucide's square-kanban: the kit's default set has no kanban glyph).
@@ -142,7 +139,6 @@ const ICONS: &[(&str, &str)] = &[
     ),
     icon!("maximize", r#"<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>"#),
     icon!("minimize", r#"<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>"#),
-    icon!("move-out", r#"<path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6"/><path d="m21 3-9 9"/><path d="M15 3h6v6"/>"#),
     icon!("square", r#"<rect width="12" height="12" x="6" y="6" rx="2.5" fill="currentColor"/>"#),
     // A bulb: a thought.
     icon!(
@@ -199,10 +195,6 @@ const ICONS: &[(&str, &str)] = &[
     ),
     icon!("prompt", r#"<path d="m5 8 5 4-5 4"/><path d="M13 17h6"/>"#),
     icon!("search", r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"#),
-    icon!(
-        "command",
-        r#"<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>"#
-    ),
     icon!(
         "zap",
         r#"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"#

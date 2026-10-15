@@ -304,6 +304,7 @@ pub const FADE: Duration = Motion::FAST;
 pub const ARRIVAL: Duration = MOTION;
 
 /// How long a row that has begun to ask for the user stays lit while it fades: twice `Motion::SLOW`, to the ten milliseconds.
+#[allow(dead_code)]
 pub const LIGHT: Duration = Duration::from_millis(560);
 
 /// An element that steps from `0.0` to `1.0` over `time` without putting its own id on GPUI's element stack, so that
@@ -413,6 +414,7 @@ pub fn drift(done: f32) -> f32 {
 /// A wash of `fill` over a row that fades away in `LIGHT`: what lights a row once, as its agent begins to ask for the user.
 /// `since` is how long ago it began; a row that began longer ago than the wash lasts, and a run where motion is not wanted
 /// (`on` is false), get nothing, so that the row is the plain one.
+#[allow(dead_code)]
 pub fn lit(on: bool, since: Option<Duration>, fill: Hsla, radius: f32, id: impl Into<ElementId>) -> Option<AnyElement> {
     if !on || since.is_none_or(|since| since >= LIGHT) {
         return None;
