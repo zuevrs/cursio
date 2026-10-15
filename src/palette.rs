@@ -3874,9 +3874,13 @@ mod tests {
                     ("Aider".to_string(), "Terminal only  \u{b7}  aider".to_string()),
                 ]
             );
-            // The foot says what the keys do with the row that is chosen, and the other form of an agent that has two is one of them.
+            // The foot says what the keys do with the row that is chosen: the other form of an agent that has two is one of them, and
+            // an agent has the command it starts to copy.
             let keys = cx.update(|cx| palette.read(cx).footer_keys());
-            assert_eq!(keys, [("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split"), ("\u{2325}\u{21b5}", "as chat")]);
+            assert_eq!(
+                keys,
+                [("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split"), ("\u{2325}\u{21b5}", "as chat"), ("\u{21e7}\u{21b5}", "copy")]
+            );
             // What a script reads of the same rows is still the form each starts in: the scripts of the palette look for it.
             let told = cx.update(|cx| palette.read(cx).describe(cx));
             for row in ["Claude Code  [Terminal  \u{b7}  claude]", "dsh  [Chat  \u{b7}  dsh --profile acp]", "Aider  [Terminal  \u{b7}  aider]"] {
