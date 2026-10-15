@@ -13,7 +13,7 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Bounds, ClickEvent, Context, Div, Element,
     ElementId, FocusHandle, FontWeight, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, Interactivity,
     IntoElement, KeyDownEvent, LayoutId, MouseButton, ParentElement, Pixels, Point, Render, RenderOnce, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div, point,
+    SharedString, Stateful, StyleRefinement, Styled, Window, canvas, div, point,
 };
 use std::cell::Cell;
 use std::rc::Rc;
