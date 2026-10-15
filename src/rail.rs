@@ -1482,9 +1482,8 @@ pub const CAPTION: f64 = 14.0;
 pub const CAPTION_GAP: f64 = 3.0;
 /// The whole of the composer: the capsule, and the keys under it.
 pub const COMPOSER: f64 = REPLY + CAPTION_GAP + CAPTION;
-/// The thin line between two sections of the card, and the border the card has on each side.
+/// The thin line between two sections of the card. The card has no border: a tone and a shadow set it off.
 pub const HAIRLINE: f64 = 1.0;
-pub const BORDER: f64 = 1.0;
 /// A few points over what the body counts: the layout rounds, and what is cut off at the bottom of the body would show.
 pub const BODY_SLACK: f64 = 2.0;
 /// The least and the most a card is tall.
@@ -1773,7 +1772,7 @@ pub fn card_height_with(card: &Card, limits: bool) -> f64 {
     }
     sections.push(composer_height(agent));
     let inside = sections.iter().sum::<f64>() + SECTION * (sections.len() - 1) as f64;
-    (PAD * 2.0 + BORDER * 2.0 + INSET * 2.0 + inside).clamp(CARD_MIN, CARD_MAX)
+    (PAD * 2.0 + INSET * 2.0 + inside).clamp(CARD_MIN, CARD_MAX)
 }
 
 fn fit(size: (f64, f64), area: Frame) -> (f64, f64) {
@@ -2902,7 +2901,7 @@ The folder is /tmp \u{b7} not a banner
         many.menu.as_mut().unwrap().options = vec!["x".to_string(); 40];
         assert_eq!(card_height(&many), 640.0);
         // An agent with nothing to say is only its head and its composer.
-        assert_eq!(card_height(&plain), PAD * 2.0 + BORDER * 2.0 + INSET * 2.0 + HEADER + HAIRLINE + COMPOSER + SECTION * 2.0);
+        assert_eq!(card_height(&plain), PAD * 2.0 + INSET * 2.0 + HEADER + HAIRLINE + COMPOSER + SECTION * 2.0);
         assert!(card_height(&plain) >= CARD_MIN);
     }
 
@@ -2931,7 +2930,7 @@ The folder is /tmp \u{b7} not a banner
 
     #[test]
     fn the_card_is_as_tall_as_its_sections_and_the_gaps_between_them() {
-        let frame = PAD * 2.0 + BORDER * 2.0 + INSET * 2.0;
+        let frame = PAD * 2.0 + INSET * 2.0;
         // Nothing to say: the header, a hairline and the composer, with a gap between each.
         let mut said = screen_card(agent(1, Look::Done), &[]);
         assert_eq!(card_height_with(&said, false), frame + HEADER + HAIRLINE + COMPOSER + SECTION * 2.0);

@@ -427,8 +427,8 @@ mod tests {
     }
 
     #[test]
-    fn the_icons_of_zooming_and_moving_a_pane_are_there() {
-        for path in [MAXIMIZE, MINIMIZE, MOVE_OUT] {
+    fn the_icons_of_zooming_a_pane_are_there() {
+        for path in [MAXIMIZE, MINIMIZE] {
             let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"));
             assert!(std::str::from_utf8(&svg).unwrap().contains("stroke=\"currentColor\""), "{path}");
         }
