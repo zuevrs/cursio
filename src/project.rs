@@ -276,6 +276,553 @@ fn page_text(page: &Page, path: &str, most: usize) -> String {
     text
 }
 
+// ---- project dev-services discovery & per-pane process monitor --------------------------------------------------------
+
+/// Maximum bytes read from a single project manifest when discovering dev services.
+const MANIFEST_MOST: u64 = 256 << 10;
+/// Maximum number of discovered services returned for a single project root.
+const SERVICES_MOST: usize = 32;
+/// Maximum number of child processes inspected in a pane's process tree.
+const PROC_TREE_MOST: usize = 64;
+/// Maximum depth of child process generations below the pane's shell.
+const PROC_TREE_DEEP: usize = 4;
+
+/// Which manifest or build tool declared a [`ProjectService`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceSource {
+    PackageJson,
+    CargoToml,
+    Makefile,
+    Justfile,
+    DockerCompose,
+}
+
+impl ServiceSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PackageJson => "package.json",
+            Self::CargoToml => "Cargo.toml",
+            Self::Makefile => "Makefile",
+            Self::Justfile => "justfile",
+            Self::DockerCompose => "compose",
+        }
+    }
+}
+
+/// A runnable development service, script, or target discovered in a project folder.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProjectService {
+    /// Short display name shown in the pane header's Services launcher (`"dev"`, `"build"`, `"cargo check"`, `"up"`).
+    pub name: String,
+    /// Shell command executed when the service is launched (`"pnpm run dev"`, `"cargo test"`, `"make build"`, `"docker compose up"`).
+    pub command: String,
+    /// Where the service was discovered.
+    pub source: ServiceSource,
+}
+
+/// Reads a manifest file up to [`MANIFEST_MOST`] bytes without following symlinks to non-regular files or blocking on FIFOs.
+fn read_manifest(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MANIFEST_MOST {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    std::fs::File::open(path).ok()?.take(MANIFEST_MOST).read_to_end(&mut bytes).ok()?;
+    if bytes.iter().take(4096).any(|b| *b == 0) {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// True when `token` is a safe script/target/service identifier with no shell metacharacters or control characters.
+fn safe_service_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= 64
+        && !token.starts_with('-')
+        && token.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+}
+
+/// Detects the JavaScript package manager for `root` from `package.json`'s `"packageManager"` field or lockfiles.
+pub fn detect_package_manager(root: &Path, pkg_json: Option<&Value>) -> &'static str {
+    if let Some(pm) = pkg_json
+        .and_then(|v| v.get("packageManager"))
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+    {
+        if pm.starts_with("pnpm") {
+            return "pnpm";
+        }
+        if pm.starts_with("bun") {
+            return "bun";
+        }
+        if pm.starts_with("yarn") {
+            return "yarn";
+        }
+        if pm.starts_with("npm") {
+            return "npm";
+        }
+    }
+    if root.join("pnpm-lock.yaml").is_file() {
+        "pnpm"
+    } else if root.join("bun.lockb").is_file() || root.join("bun.lock").is_file() {
+        "bun"
+    } else if root.join("yarn.lock").is_file() {
+        "yarn"
+    } else {
+        "npm"
+    }
+}
+
+fn discover_package_json(root: &Path, out: &mut Vec<ProjectService>) {
+    let Some(text) = read_manifest(&root.join("package.json")) else { return };
+    let Ok(parsed) = serde_json::from_str::<Value>(&text) else { return };
+    let Some(scripts) = parsed.get("scripts").and_then(Value::as_object) else { return };
+    let pm = detect_package_manager(root, Some(&parsed));
+    const PRIORITY: &[&str] = &["dev", "start", "build", "test", "lint", "typecheck"];
+    let mut added = 0usize;
+    for &wanted in PRIORITY {
+        if scripts.get(wanted).and_then(Value::as_str).is_some_and(|cmd| !cmd.trim().is_empty()) {
+            out.push(ProjectService {
+                name: wanted.to_string(),
+                command: format!("{pm} run {wanted}"),
+                source: ServiceSource::PackageJson,
+            });
+            added += 1;
+        }
+    }
+    for (key, val) in scripts {
+        if added >= 10 || out.len() >= SERVICES_MOST {
+            break;
+        }
+        let key_str = key.as_str();
+        if PRIORITY.contains(&key_str)
+            || key_str.starts_with("pre")
+            || key_str.starts_with("post")
+            || matches!(key_str, "prepare" | "publish" | "version")
+            || !safe_service_token(key_str)
+            || !val.as_str().is_some_and(|cmd| !cmd.trim().is_empty())
+        {
+            continue;
+        }
+        out.push(ProjectService {
+            name: key_str.to_string(),
+            command: format!("{pm} run {key_str}"),
+            source: ServiceSource::PackageJson,
+        });
+        added += 1;
+    }
+}
+
+fn discover_cargo_toml(root: &Path, out: &mut Vec<ProjectService>) {
+    let Some(text) = read_manifest(&root.join("Cargo.toml")) else { return };
+    let Ok(parsed) = text.parse::<toml::Table>() else { return };
+    if !parsed.contains_key("package") && !parsed.contains_key("workspace") {
+        return;
+    }
+    for cmd in ["cargo check", "cargo test", "cargo run"] {
+        if out.len() >= SERVICES_MOST {
+            break;
+        }
+        out.push(ProjectService {
+            name: cmd.to_string(),
+            command: cmd.to_string(),
+            source: ServiceSource::CargoToml,
+        });
+    }
+}
+
+/// Parses top-level targets from `Makefile` content.
+pub fn parse_makefile_targets(text: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    for raw_line in text.lines() {
+        let line = raw_line.split('#').next().unwrap_or("");
+        if line.is_empty() || line.starts_with('\t') || line.starts_with(' ') {
+            continue;
+        }
+        let Some((lhs, rhs)) = line.split_once(':') else { continue };
+        // Exclude `:=` or `::=` assignments, and variable assignments on the left-hand side (`=`, `?=`, `+=`).
+        if rhs.starts_with('=') || lhs.contains('=') {
+            continue;
+        }
+        for candidate in lhs.split_whitespace() {
+            if candidate.starts_with('.')
+                || candidate.contains('%')
+                || candidate.contains('$')
+                || !safe_service_token(candidate)
+                || targets.iter().any(|seen| seen == candidate)
+            {
+                continue;
+            }
+            targets.push(candidate.to_string());
+            if targets.len() >= 12 {
+                return targets;
+            }
+        }
+    }
+    targets
+}
+
+fn discover_makefile(root: &Path, out: &mut Vec<ProjectService>) {
+    for name in ["Makefile", "makefile", "GNUmakefile"] {
+        let Some(text) = read_manifest(&root.join(name)) else { continue };
+        for target in parse_makefile_targets(&text) {
+            if out.len() >= SERVICES_MOST {
+                break;
+            }
+            out.push(ProjectService {
+                name: target.clone(),
+                command: format!("make {target}"),
+                source: ServiceSource::Makefile,
+            });
+        }
+        break;
+    }
+}
+
+/// Parses top-level recipe names from `justfile` content.
+pub fn parse_justfile_targets(text: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    for raw_line in text.lines() {
+        let line = raw_line.split('#').next().unwrap_or("");
+        if line.is_empty() || line.starts_with('\t') || line.starts_with(' ') {
+            continue;
+        }
+        let trimmed = line.trim();
+        if trimmed.starts_with('[')
+            || trimmed.starts_with("set ")
+            || trimmed.starts_with("alias ")
+            || trimmed.starts_with("export ")
+            || trimmed.starts_with("import ")
+            || trimmed.starts_with("mod ")
+        {
+            continue;
+        }
+        let Some((lhs, rhs)) = trimmed.rsplit_once(':') else { continue };
+        if rhs.starts_with('=') || lhs.ends_with(':') || lhs.contains(":=") {
+            continue;
+        }
+        let first = lhs.split_whitespace().next().unwrap_or("").trim_start_matches('@');
+        if first.is_empty()
+            || first.starts_with('_')
+            || first.contains('=')
+            || !safe_service_token(first)
+            || targets.iter().any(|seen| seen == first)
+        {
+            continue;
+        }
+        targets.push(first.to_string());
+        if targets.len() >= 12 {
+            break;
+        }
+    }
+    targets
+}
+
+fn discover_justfile(root: &Path, out: &mut Vec<ProjectService>) {
+    for name in ["justfile", "Justfile", ".justfile"] {
+        let Some(text) = read_manifest(&root.join(name)) else { continue };
+        for target in parse_justfile_targets(&text) {
+            if out.len() >= SERVICES_MOST {
+                break;
+            }
+            out.push(ProjectService {
+                name: target.clone(),
+                command: format!("just {target}"),
+                source: ServiceSource::Justfile,
+            });
+        }
+        break;
+    }
+}
+
+/// Parses service names under the top-level `services:` mapping of a Docker Compose YAML file.
+pub fn parse_compose_services(text: &str) -> Vec<String> {
+    let mut services = Vec::new();
+    let mut in_services_at: Option<usize> = None;
+    let mut child_indent: Option<usize> = None;
+    for raw_line in text.lines() {
+        let without_comment = raw_line.split('#').next().unwrap_or("");
+        if without_comment.trim().is_empty() {
+            continue;
+        }
+        let indent = without_comment.chars().take_while(|c| *c == ' ').count();
+        let trimmed = without_comment.trim();
+        if let Some(root_indent) = in_services_at {
+            if indent <= root_indent {
+                in_services_at = None;
+                child_indent = None;
+            } else {
+                let target_indent = *child_indent.get_or_insert(indent);
+                if indent == target_indent
+                    && let Some((key, rest)) = trimmed.split_once(':')
+                {
+                    let key = key.trim().trim_matches(['"', '\'']);
+                    if rest.trim().is_empty()
+                        && safe_service_token(key)
+                        && !services.iter().any(|seen| seen == key)
+                    {
+                        services.push(key.to_string());
+                        if services.len() >= 12 {
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
+        }
+        if trimmed == "services:" || trimmed.starts_with("services:") && trimmed["services:".len()..].trim().is_empty() {
+            in_services_at = Some(indent);
+            child_indent = None;
+        }
+    }
+    services
+}
+
+fn discover_compose(root: &Path, out: &mut Vec<ProjectService>) {
+    for name in ["docker-compose.yml", "docker-compose.yaml", "compose.yaml", "compose.yml"] {
+        let Some(text) = read_manifest(&root.join(name)) else { continue };
+        let services = parse_compose_services(&text);
+        if services.is_empty() && !text.contains("services:") {
+            continue;
+        }
+        if out.len() < SERVICES_MOST && !services.iter().any(|s| s == "up") {
+            out.push(ProjectService {
+                name: "up".to_string(),
+                command: "docker compose up".to_string(),
+                source: ServiceSource::DockerCompose,
+            });
+        }
+        for svc in services {
+            if out.len() >= SERVICES_MOST {
+                break;
+            }
+            out.push(ProjectService {
+                name: svc.clone(),
+                command: format!("docker compose up {svc}"),
+                source: ServiceSource::DockerCompose,
+            });
+        }
+        break;
+    }
+}
+
+/// Discovers runnable dev-services (`package.json` scripts, `Cargo.toml` commands, `Makefile` / `justfile` targets,
+/// and `docker-compose.yml` / `compose.yaml` services) in `root`. Fast, bounded, and spawns zero external processes.
+pub fn discover_services(root: &Path) -> Vec<ProjectService> {
+    let mut out = Vec::new();
+    discover_package_json(root, &mut out);
+    discover_cargo_toml(root, &mut out);
+    discover_makefile(root, &mut out);
+    discover_justfile(root, &mut out);
+    discover_compose(root, &mut out);
+    out
+}
+
+/// Resource snapshot of one active child process under a pane's shell.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProcStat {
+    /// Process ID.
+    pub pid: u32,
+    /// Parent process ID.
+    pub ppid: u32,
+    /// Friendly command or executable name (`"node"`, `"cargo"`, `"pytest"`).
+    pub name: String,
+    /// Resident memory (RSS) in bytes.
+    pub rss_bytes: u64,
+    /// Total CPU time (user + system) in milliseconds.
+    pub cpu_ms: u64,
+}
+
+impl ProcStat {
+    /// Formats `rss_bytes` as a compact human-readable string (`"1.2 GB"`, `"240 MB"`, `"512 KB"`).
+    pub fn rss_human(&self) -> String {
+        format_rss(self.rss_bytes)
+    }
+}
+
+/// Formats a byte count into a compact human-readable memory string (`"1.2 GB"`, `"245 MB"`, `"512 KB"`).
+pub fn format_rss(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = 1024 * 1024;
+    const GB: u64 = 1024 * 1024 * 1024;
+    if bytes >= GB {
+        format!("{:.1} GB", bytes as f64 / GB as f64)
+    } else if bytes >= MB {
+        format!("{} MB", (bytes + MB / 2) / MB)
+    } else if bytes >= KB {
+        format!("{} KB", (bytes + KB / 2) / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn direct_children(pid: u32) -> Vec<u32> {
+    if pid == 0 {
+        return Vec::new();
+    }
+    let mut found = [0 as libc::pid_t; 128];
+    // SAFETY: `found` has room for `size_of_val(&found)` bytes; returns number of PIDs written or <= 0 on failure.
+    let count = unsafe {
+        libc::proc_listchildpids(
+            pid as libc::pid_t,
+            found.as_mut_ptr().cast(),
+            std::mem::size_of_val(&found) as libc::c_int,
+        )
+    };
+    if count <= 0 {
+        return Vec::new();
+    }
+    found[..(count as usize).min(found.len())]
+        .iter()
+        .copied()
+        .filter(|&child| child > 0 && child as u32 != pid)
+        .map(|child| child as u32)
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn direct_children(pid: u32) -> Vec<u32> {
+    if pid == 0 {
+        return Vec::new();
+    }
+    let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else { return Vec::new() };
+    let mut found = Vec::new();
+    for task in tasks.flatten() {
+        let Ok(text) = std::fs::read_to_string(task.path().join("children")) else { continue };
+        for word in text.split_whitespace() {
+            if let Ok(child) = word.parse::<u32>()
+                && child > 0
+                && child != pid
+                && !found.contains(&child)
+            {
+                found.push(child);
+            }
+        }
+    }
+    found
+}
+
+/// Reads the live [`ProcStat`] for a single `pid` via in-process OS APIs (`libproc` on macOS, `/proc` on Linux).
+#[cfg(target_os = "macos")]
+pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: zero-initialised `proc_taskinfo` and `proc_name` buffer passed with their exact sizes to `libproc`.
+    unsafe {
+        let mut info: libc::proc_taskinfo = std::mem::zeroed();
+        let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        let got = libc::proc_pidinfo(
+            pid as libc::pid_t,
+            libc::PROC_PIDTASKINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        );
+        if got != size {
+            return None;
+        }
+        let mut comm_buf = [0_u8; 256];
+        let len = libc::proc_name(pid as libc::pid_t, comm_buf.as_mut_ptr().cast(), comm_buf.len() as u32);
+        let fallback = if len > 0 {
+            String::from_utf8_lossy(&comm_buf[..len as usize]).into_owned()
+        } else {
+            format!("pid-{pid}")
+        };
+        let name = crate::procinfo::process_args(pid as libc::pid_t)
+            .map(|args| crate::procinfo::friendly_name(&args, &fallback))
+            .unwrap_or(fallback);
+        let rss_bytes = info.pti_resident_size;
+        let cpu_ms = info.pti_total_user.saturating_add(info.pti_total_system) / 1_000_000;
+        Some(ProcStat { pid, ppid, name, rss_bytes, cpu_ms })
+    }
+}
+
+/// Reads the live [`ProcStat`] for a single `pid` via `/proc/<pid>` on Linux.
+#[cfg(not(target_os = "macos"))]
+pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
+    if pid == 0 {
+        return None;
+    }
+    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    let fallback = comm.trim().to_string();
+    let name = crate::procinfo::process_args(pid as libc::pid_t)
+        .map(|args| crate::procinfo::friendly_name(&args, &fallback))
+        .unwrap_or(fallback);
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+    let rss_kb = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|num| num.parse::<u64>().ok())
+        .unwrap_or(0);
+    Some(ProcStat { pid, ppid, name, rss_bytes: rss_kb * 1024, cpu_ms: 0 })
+}
+
+/// Pure breadth-first walk of a shell's descendant process tree, bounded by [`PROC_TREE_MOST`] and [`PROC_TREE_DEEP`].
+pub fn collect_process_stats(
+    shell_pid: u32,
+    children_of: impl Fn(u32) -> Vec<u32>,
+    stat_of: impl Fn(u32, u32) -> Option<ProcStat>,
+) -> Vec<ProcStat> {
+    if shell_pid == 0 {
+        return Vec::new();
+    }
+    let mut visited = vec![shell_pid];
+    let mut frontier = vec![shell_pid];
+    let mut out = Vec::new();
+    for _ in 0..PROC_TREE_DEEP {
+        let mut next = Vec::new();
+        for &ppid in &frontier {
+            for pid in children_of(ppid) {
+                if visited.len() >= PROC_TREE_MOST || visited.contains(&pid) {
+                    continue;
+                }
+                visited.push(pid);
+                if let Some(stat) = stat_of(pid, ppid) {
+                    out.push(stat);
+                    next.push(pid);
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        frontier = next;
+    }
+    out
+}
+
+/// Returns a snapshot of active child/descendant processes under `shell_pid` (excluding `shell_pid` itself),
+/// reading PIDs, RSS memory, and friendly command names via in-process OS APIs without spawning external processes.
+pub fn pane_process_stats(shell_pid: u32) -> Vec<ProcStat> {
+    collect_process_stats(shell_pid, direct_children, proc_stat_of)
+}
+
+/// Stops a runaway child process `target_pid` under `shell_pid` with `SIGTERM`, refusing to touch `shell_pid` itself
+/// or any process not currently in `shell_pid`'s descendant tree.
+pub fn stop_child_process(shell_pid: u32, target_pid: u32) -> Result<(), String> {
+    if shell_pid == 0 || target_pid <= 1 {
+        return Err("invalid process id".to_string());
+    }
+    if target_pid == shell_pid {
+        return Err("refusing to stop the pane's own shell".to_string());
+    }
+    let active = pane_process_stats(shell_pid);
+    if !active.iter().any(|proc| proc.pid == target_pid) {
+        return Err(format!("process {target_pid} is not an active child of shell {shell_pid}"));
+    }
+    // SAFETY: `target_pid` was verified to be a live child process of `shell_pid`.
+    let rc = unsafe { libc::kill(target_pid as libc::pid_t, libc::SIGTERM) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(format!("could not stop process {target_pid}: {}", std::io::Error::last_os_error()))
+    }
+}
+
 // ---- the command ------------------------------------------------------------------------------------------------------
 
 /// A number that a command line gave, or what is wrong with it.
@@ -343,6 +890,29 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
                 "truncated": page.cut, "text": page.text,
             });
             Said { json, text: page_text(&page, &path, READ_MOST) }
+        }
+        "services" => {
+            let services = discover_services(&root);
+            let mut text = String::new();
+            for svc in &services {
+                text.push_str(&format!("{}\t{}\t({})\n", svc.name, svc.command, svc.source.label()));
+            }
+            if text.is_empty() {
+                text.push_str("no services discovered in this project\n");
+            }
+            Said { json: json!({"ok": true, "root": root, "services": services}), text }
+        }
+        "procs" => {
+            let shell_pid = number(&args, "--from")?.unwrap_or_else(|| std::process::id() as usize) as u32;
+            if let Some(stop_pid) = number(&args, "--to")? {
+                stop_child_process(shell_pid, stop_pid as u32)?;
+            }
+            let procs = pane_process_stats(shell_pid);
+            let mut text = String::new();
+            for proc in &procs {
+                text.push_str(&format!("{}\t{}\t{}\n", proc.pid, proc.name, proc.rss_human()));
+            }
+            Said { json: json!({"ok": true, "shell_pid": shell_pid, "processes": procs}), text }
         }
         other => return Err(format!("cursio project {other}? (root, files or read)")),
     };
@@ -582,5 +1152,127 @@ mod tests {
             assert!(wrong.contains(why), "{words:?}: {wrong}");
         }
         assert!(run(&[]).is_err());
+    }
+
+    #[test]
+    fn project_discover_services_parses_package_json_and_lockfile_package_managers() {
+        let dir = folder_for("services-pkg");
+        write(
+            &dir,
+            "package.json",
+            r#"{
+                "name": "web-app",
+                "scripts": {
+                    "lint": "eslint .",
+                    "dev": "vite",
+                    "build": "tsc && vite build",
+                    "test": "vitest",
+                    "typecheck": "tsc --noEmit",
+                    "postinstall": "patch-package",
+                    "e2e": "playwright test",
+                    "bad;rm": "nope"
+                }
+            }"#,
+        );
+        // Default without lockfile is npm, ordered by priority first (`dev`, `build`, `test`, `lint`, `typecheck`), then extras.
+        let npm_svcs = discover_services(&dir);
+        let names: Vec<&str> = npm_svcs.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["dev", "build", "test", "lint", "typecheck", "e2e"]);
+        assert_eq!(npm_svcs[0].command, "npm run dev");
+        assert_eq!(npm_svcs[0].source, ServiceSource::PackageJson);
+
+        // Lockfile detection: pnpm, bun, yarn.
+        write(&dir, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+        assert_eq!(discover_services(&dir)[0].command, "pnpm run dev");
+        std::fs::remove_file(dir.join("pnpm-lock.yaml")).unwrap();
+
+        write(&dir, "bun.lockb", "bun");
+        assert_eq!(discover_services(&dir)[0].command, "bun run dev");
+        std::fs::remove_file(dir.join("bun.lockb")).unwrap();
+
+        write(&dir, "yarn.lock", "# yarn lockfile v1\n");
+        assert_eq!(discover_services(&dir)[0].command, "yarn run dev");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_discover_services_parses_cargo_makefile_justfile_and_compose() {
+        let dir = folder_for("services-all");
+        write(
+            &dir,
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        );
+        write(
+            &dir,
+            "Makefile",
+            ".PHONY: build test\nCC := clang\n%.o: %.c\n\t$(CC) -c $<\nbuild: ## compile\n\tcargo build\ntest lint:\n\tcargo test\n",
+        );
+        write(
+            &dir,
+            "justfile",
+            "set shell := [\"sh\", \"-c\"]\nexport RUST_BACKTRACE := \"1\"\n_helper:\n  echo hi\n@dev port='3000':\n  cargo run\ncheck:\n  cargo check\n",
+        );
+        write(
+            &dir,
+            "docker-compose.yml",
+            "version: '3.8'\nservices:\n  postgres:\n    image: postgres:16\n  redis:\n    image: redis:7\nvolumes:\n  pgdata:\n",
+        );
+
+        let services = discover_services(&dir);
+        let pairs: Vec<(&str, &str, ServiceSource)> = services
+            .iter()
+            .map(|s| (s.name.as_str(), s.command.as_str(), s.source))
+            .collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("cargo check", "cargo check", ServiceSource::CargoToml),
+                ("cargo test", "cargo test", ServiceSource::CargoToml),
+                ("cargo run", "cargo run", ServiceSource::CargoToml),
+                ("build", "make build", ServiceSource::Makefile),
+                ("test", "make test", ServiceSource::Makefile),
+                ("lint", "make lint", ServiceSource::Makefile),
+                ("dev", "just dev", ServiceSource::Justfile),
+                ("check", "just check", ServiceSource::Justfile),
+                ("up", "docker compose up", ServiceSource::DockerCompose),
+                ("postgres", "docker compose up postgres", ServiceSource::DockerCompose),
+                ("redis", "docker compose up redis", ServiceSource::DockerCompose),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_pane_process_stats_and_rss_formatting_work_without_spawning_ps() {
+        assert_eq!(format_rss(512), "512 B");
+        assert_eq!(format_rss(2048), "2 KB");
+        assert_eq!(format_rss(42 * 1024 * 1024), "42 MB");
+        assert_eq!(format_rss((1.2 * 1024.0 * 1024.0 * 1024.0) as u64), "1.2 GB");
+
+        // Current process stats via in-process libproc / /proc.
+        let me = std::process::id();
+        let my_stat = proc_stat_of(me, 1).expect("current process stat must be readable");
+        assert_eq!(my_stat.pid, me);
+        assert!(my_stat.rss_bytes > 0, "RSS should be non-zero: {my_stat:?}");
+        assert!(!my_stat.name.is_empty());
+
+        // Pure tree walk excludes shell_pid itself, respects cycle/depth bounds, and preserves order.
+        let tree = collect_process_stats(
+            100,
+            |pid| match pid {
+                100 => vec![200, 201],
+                200 => vec![300, 100],
+                _ => vec![],
+            },
+            |pid, ppid| Some(ProcStat { pid, ppid, name: format!("p{pid}"), rss_bytes: 1024 * 1024, cpu_ms: 10 }),
+        );
+        let pids: Vec<u32> = tree.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, vec![200, 201, 300]);
+
+        // Stopping the shell itself or invalid PIDs is always refused.
+        assert!(stop_child_process(me, me).unwrap_err().contains("own shell"));
+        assert!(stop_child_process(0, 123).is_err());
+        assert!( pane_process_stats(0).is_empty());
     }
 }
