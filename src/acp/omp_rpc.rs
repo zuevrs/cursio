@@ -1764,7 +1764,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
             }]
         }
         RpcEvent::PromptResult { status, error, .. } => match status.as_str() {
-            "aborted" => vec![chat::Event::Done { how: chat::How::Stopped, words: String::new(), secs: 0 }],
+            "aborted" => vec![chat::Event::Done { how: chat::How::Stopped, words: "Stopped".to_string(), secs: 0 }],
             "error" => vec![chat::Event::Done {
                 how: chat::How::Failed,
                 words: format_prompt_error(error.as_ref()).unwrap_or_else(|| "error".to_string()),

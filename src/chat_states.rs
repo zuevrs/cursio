@@ -1062,6 +1062,23 @@ pub fn classify_turn_error(raw_words: &str, next_profile: Option<&str>) -> TurnE
     classify_turn_error_at(raw_words, next_profile, crate::limits::now())
 }
 
+/// Formats the single quiet line shown when a turn was stopped by the person (`How::Stopped`):
+/// always `"Stopped"` (never silence, even when `words` is empty or `"cancelled"`), or
+/// `"Stopped · <reason>"` when the agent gave a specific stop reason.
+pub fn stopped_line_words(raw_words: &str) -> String {
+    let trimmed = raw_words.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("cancelled") || trimmed.eq_ignore_ascii_case("stopped") {
+        return "Stopped".to_string();
+    }
+    if let Some(rest) = trimmed.strip_prefix("stopped:").or_else(|| trimmed.strip_prefix("Stopped:")) {
+        let rest = rest.trim();
+        if !rest.is_empty() {
+            return format!("Stopped \u{b7} {rest}");
+        }
+    }
+    "Stopped".to_string()
+}
+
 impl Render for States {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The controls of a state that was left are not there any more.
@@ -1410,6 +1427,12 @@ mod tests {
         assert!(long_spec.clamped.ends_with('\u{2026}'), "{}", long_spec.clamped);
         assert!(long_spec.clamped.lines().count() <= 2);
         assert_eq!(long_spec.action, Some(ErrorAction::TryAgain { request_id: None }));
+
+        // 9. Stopped line words: always "Stopped" (never silence), or "Stopped · <reason>".
+        assert_eq!(stopped_line_words(""), "Stopped");
+        assert_eq!(stopped_line_words("cancelled"), "Stopped");
+        assert_eq!(stopped_line_words("stopped"), "Stopped");
+        assert_eq!(stopped_line_words("stopped: out of output tokens"), "Stopped \u{b7} out of output tokens");
     }
 }
 

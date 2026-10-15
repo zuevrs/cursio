@@ -1003,6 +1003,15 @@ impl ChatLog {
             }
             Event::Done { how, words, secs } => {
                 self.working = None;
+                if how != How::Fine {
+                    for item in &mut self.items {
+                        if let Item::Ask(ask) = item
+                            && ask.answer.is_none()
+                        {
+                            ask.answer = Some(Answer { label: None, ok: false });
+                        }
+                    }
+                }
                 self.add(Item::Footer { how, words, secs });
             }
             Event::Note { text, bad } => self.add(Item::Note { text, bad }),
