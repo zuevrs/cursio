@@ -3023,6 +3023,130 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Sends a goal lifecycle command (`pause`, `resume`, `drop`, `create`) to the agent (`chat-goal-pause`, `chat-goal-resume`, `chat-goal-clear`).
+    pub(crate) fn goal_op(&mut self, op: &str, objective: Option<String>, cx: &mut Context<Self>) {
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::Goal {
+            op: op.to_string(),
+            objective,
+        });
+        cx.notify();
+    }
+
+    /// One quiet line above the composer (`chat-goal-line`) when `ChatLog.goal` is `Some`: objective, state, spent tokens/budget/time,
+    /// and pause / resume / clear controls.
+    fn goal_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let goal = self.terminal.read(cx).chat().and_then(|log| log.goal.clone())?;
+        let theme = self.theme;
+        let dim_col = dim(theme);
+        let view = cx.entity().downgrade();
+        let state_str = if goal.status.is_empty() { "active" } else { goal.status.as_str() };
+        let tone = if goal.is_paused() {
+            theme.waiting
+        } else if goal.is_done() {
+            theme.done
+        } else {
+            legible(theme.accent, theme)
+        };
+        let toggle_btn = if goal.is_paused() {
+            let v = view.clone();
+            Some(named(
+                div()
+                    .id("chat-goal-resume-btn")
+                    .px(px(S1))
+                    .py(px(1.0))
+                    .rounded(px(3.0))
+                    .cursor_pointer()
+                    .text_color(legible(theme.accent, theme))
+                    .hover(|s| s.bg(theme.pill_hover))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        v.update(cx, |this, cx| this.goal_op("resume", None, cx)).ok();
+                    })
+                    .child("Resume"),
+                || "chat-goal-resume".to_string(),
+            ))
+        } else if !goal.is_done() {
+            let v = view.clone();
+            Some(named(
+                div()
+                    .id("chat-goal-pause-btn")
+                    .px(px(S1))
+                    .py(px(1.0))
+                    .rounded(px(3.0))
+                    .cursor_pointer()
+                    .text_color(dim_col)
+                    .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        v.update(cx, |this, cx| this.goal_op("pause", None, cx)).ok();
+                    })
+                    .child("Pause"),
+                || "chat-goal-pause".to_string(),
+            ))
+        } else {
+            None
+        };
+        let clear_v = view;
+        let clear_btn = named(
+            div()
+                .id("chat-goal-clear-btn")
+                .px(px(S1))
+                .py(px(1.0))
+                .rounded(px(3.0))
+                .cursor_pointer()
+                .text_color(theme.text_faint)
+                .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    clear_v.update(cx, |this, cx| this.goal_op("drop", None, cx)).ok();
+                })
+                .child("Clear"),
+            || "chat-goal-clear".to_string(),
+        );
+        Some(
+            named(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .mb(px(S1))
+                    .px(px(S3))
+                    .py(px(4.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .rounded(px(S1))
+                    .bg(theme.chip)
+                    .text_size(px(META))
+                    .child(glyph(assets::ZAP, 12.0, tone))
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(SharedString::from(format!("Goal \u{b7} {state_str}"))),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(dim_col)
+                            .child(SharedString::from(goal.objective.clone())),
+                    )
+                    .when_some(goal.budget_words(), |this, bw| {
+                        this.child(
+                            div()
+                                .flex_none()
+                                .font_family(self.mono.clone())
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(bw)),
+                        )
+                    })
+                    .children(toggle_btn)
+                    .child(clear_btn),
+                || "chat-goal-line".to_string(),
+            )
+            .into_any_element(),
+        )
+    }
+
     /// Collapsible Phases & Todos drawer above the composer (`chat-todos-drawer`) when `ChatLog.todos` is non-empty.
     fn todos_drawer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let phases = self
@@ -3328,6 +3452,7 @@ impl Render for ChatView {
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
         forget_named("chat-unqueue-");
         forget_named("chat-send-now-");
+        forget_named("chat-goal-");
         forget_named("queue-up-");
         forget_named("queue-down-");
         forget_named("queue-edit-");
@@ -3639,6 +3764,7 @@ impl Render for ChatView {
         let footer = self.footer_bar(usable && !working, cx);
         let above = self.pills_above(working, cx);
         let handoff = self.handoff_bar(cx);
+        let goal = self.goal_line(cx);
         let strip = self.plan_strip(cx);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
@@ -3713,6 +3839,7 @@ impl Render for ChatView {
                 .flex_col()
                 .children(above)
                 .children(handoff)
+                .children(goal)
                 .children(subagents)
                 .children(status_above)
                 .child(div().w_full().min_w_0().relative().flex().flex_col().children(offers).children(strip).children(queued).child(field).children(edge))

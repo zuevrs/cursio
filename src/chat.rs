@@ -365,6 +365,65 @@ pub enum Event {
     Truncated { keep: usize },
     /// Swap two queued messages (`from` and `to` among the waiting messages).
     QueueMoved { from: usize, to: usize },
+    /// The goal the agent works towards across turns (`omp --mode rpc`: `goal`, `goal_updated`, `get_state.goal`).
+    Goal {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        goal: Option<Goal>,
+    },
+}
+
+/// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Goal {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub objective: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_used: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_budget: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_used_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_budget_seconds: Option<u64>,
+}
+
+impl Goal {
+    pub fn is_paused(&self) -> bool {
+        self.status.eq_ignore_ascii_case("paused")
+    }
+
+    pub fn is_done(&self) -> bool {
+        matches!(self.status.to_ascii_lowercase().as_str(), "completed" | "done" | "aborted" | "failed" | "stopped")
+    }
+
+    /// Formats spent tokens, token budget, and elapsed time into one quiet summary (`12.4k / 50k · 1m 20s`).
+    pub fn budget_words(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        match (self.tokens_used, self.token_budget.filter(|&b| b > 0)) {
+            (Some(used), Some(budget)) => parts.push(format!("{} / {}", compact(used), compact(budget))),
+            (Some(used), None) if used > 0 => parts.push(compact(used)),
+            (None, Some(budget)) => parts.push(format!("0 / {}", compact(budget))),
+            _ => {}
+        }
+        if let Some(secs) = self.time_used_seconds.filter(|&s| s > 0) {
+            let time = if secs >= 60 { format!("{}m {}s", secs / 60, secs % 60) } else { format!("{secs}s") };
+            parts.push(time);
+        }
+        (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+    }
+
+    /// How the rail names the active or paused goal on the agent's card.
+    pub fn rail_words(&self) -> String {
+        let state = if self.status.is_empty() { "active" } else { self.status.as_str() };
+        match self.budget_words() {
+            Some(budget) => format!("Goal ({state} \u{b7} {budget}): {}", self.objective),
+            None => format!("Goal ({state}): {}", self.objective),
+        }
+    }
 }
 
 /// What a session cost so far, as the agent says.
@@ -509,6 +568,12 @@ pub enum Input {
     QueueMove { from: usize, to: usize },
     /// A child pane spawned under this parent pane transitioned to `Needs Input` (`Waiting`) or finished (`Done` / `Error`).
     SubagentWake(crate::wire::SubagentWake),
+    /// Act on the session's goal (`create`, `pause`, `resume`, `drop`, `get`).
+    Goal {
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        objective: Option<String>,
+    },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -773,6 +838,8 @@ pub struct ChatLog {
     pub todos: Vec<crate::acp::plan::Phase>,
     /// The subagents that the agent runs and ran (see `Event::Subagents`).
     pub subagents: Vec<crate::acp::plan::Subagent>,
+    /// The goal the agent works towards across turns (`omp --mode rpc`: `Event::Goal`).
+    pub goal: Option<Goal>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
     /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
@@ -989,6 +1056,7 @@ impl ChatLog {
                     }
                 }
             }
+            Event::Goal { goal } => self.goal = goal,
         }
     }
 
@@ -1263,6 +1331,14 @@ impl ChatLog {
         }
         lines.extend(crate::acp::plan::describe_todos(&self.todos));
         lines.extend(crate::acp::plan::describe_agents(&self.subagents));
+        if let Some(goal) = &self.goal {
+            lines.push(format!(
+                "goal [{}]: {}{}",
+                goal.status,
+                goal.objective,
+                goal.budget_words().map_or(String::new(), |b| format!(" ({b})"))
+            ));
+        }
         if let Some(working) = &self.working {
             lines.push(format!("working: {}", working.doing.as_deref().unwrap_or("-")));
         }

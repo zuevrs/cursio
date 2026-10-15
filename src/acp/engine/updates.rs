@@ -263,6 +263,29 @@ impl Engine {
                 }
                 return;
             }
+            Some("goal_updated") => {
+                let goal: Option<chat::Goal> = update
+                    .get("goal")
+                    .and_then(|v| omp_rpc::parse_goal(v).or_else(|| serde_json::from_value(v.clone()).ok()));
+                self.window(out, chat::Event::Goal { goal: goal.clone() });
+                if self.phase == Phase::Idle {
+                    let state = match &goal {
+                        Some(g) if g.is_paused() => Some(AgentState::Waiting),
+                        Some(g) if !g.is_done() => Some(AgentState::Working),
+                        _ => Some(AgentState::Done),
+                    };
+                    self.tell(
+                        Told {
+                            state,
+                            task: goal.as_ref().map(chat::Goal::rail_words),
+                            session: self.session.clone(),
+                            ..Told::default()
+                        },
+                        out,
+                    );
+                }
+                return;
+            }
             _ => {}
         }
         if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {
