@@ -185,6 +185,10 @@ pub fn fade_opacity(on: bool, done: f32) -> f32 {
 /// `el` with the fill of what is pointed at, and the fill of what is pressed. Where motion is wanted the first fades; an element
 /// that is `still` (picked, or not to be used) takes neither. `key` is what tells its fade from every other.
 pub fn lit(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, theme: &Theme, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let el = el.on_mouse_down(MouseButton::Left, |_, window, cx| {
+        window.prevent_default();
+        gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+    });
     if still {
         return el;
     }

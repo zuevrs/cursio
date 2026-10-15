@@ -11,10 +11,11 @@ use gpui_kit::component::{Icon, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId,
-    FocusHandle, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement, KeyDownEvent, Keystroke, MouseButton, ParentElement,
-    Render, RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
-    div, };
+    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Bounds, ClickEvent, Context, Div, Element,
+    ElementId, FocusHandle, FontWeight, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, Interactivity,
+    IntoElement, KeyDownEvent, Keystroke, LayoutId, MouseButton, ParentElement, Pixels, Render, RenderOnce, ScrollHandle,
+    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
+};
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -287,6 +288,80 @@ pub const ARRIVAL: Duration = MOTION;
 /// How long a row that has begun to ask for the user stays lit while it fades: twice `Motion::SLOW`, to the ten milliseconds.
 pub const LIGHT: Duration = Duration::from_millis(560);
 
+/// An element that steps from `0.0` to `1.0` over `time` without putting its own id on GPUI's element stack, so that
+/// every child inside it keeps the same `GlobalElementId` (its open popovers, hover and click state) while the
+/// animation runs, changes epoch, or ends.
+pub struct Eased<E> {
+    id: ElementId,
+    time: Duration,
+    element: Option<E>,
+    animator: Box<dyn Fn(E, f32) -> AnyElement + 'static>,
+}
+
+impl<E: IntoElement + 'static> IntoElement for Eased<E> {
+    type Element = Eased<E>;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl<E: IntoElement + 'static> Element for Eased<E> {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let start = *window.use_keyed_state(self.id.clone(), cx, |_, _| std::time::Instant::now()).read(cx);
+        let secs = self.time.as_secs_f32();
+        let done = if secs <= 0.0 { 1.0 } else { (start.elapsed().as_secs_f32() / secs).clamp(0.0, 1.0) };
+        if done < 1.0 {
+            window.request_animation_frame();
+        }
+        let element = self.element.take().expect("Eased laid out once");
+        let mut child = (self.animator)(element, done);
+        (child.request_layout(window, cx), child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        child: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        child: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.paint(window, cx);
+    }
+}
+
 /// What an element does as `done` of `time` goes by, which `step` says; where motion is not wanted (`on` is false: the
 /// callers pass `moves()`) it is the element as it is, with no animation in it.
 pub fn eased<E: IntoElement + 'static>(
@@ -299,7 +374,13 @@ pub fn eased<E: IntoElement + 'static>(
     if !on {
         return element.into_any_element();
     }
-    element.with_animation(id, Animation::new(time), step).into_any_element()
+    Eased {
+        id: id.into(),
+        time,
+        element: Some(element),
+        animator: Box::new(move |this, done| step(this, done).into_any_element()),
+    }
+    .into_any_element()
 }
 
 /// How far above its place what is disclosed (the body of a tool, the rows of a fold) starts, in points.
@@ -1310,7 +1391,7 @@ mod tests {
     #[test]
     fn a_row_is_lit_once_for_a_while_and_only_where_motion_is_wanted() {
         let wash = |on, since| lit(on, since, gpui_kit::white().opacity(0.18), 10.0, "a-test");
-        let kind = |element: Option<AnyElement>| element.map(|mut element| element.downcast_mut::<gpui_kit::AnimationElement<Div>>().is_some());
+        let kind = |element: Option<AnyElement>| element.map(|mut element| element.downcast_mut::<Eased<Div>>().is_some());
         // Fresh, and wanted: a wash that is animated.
         assert_eq!(kind(wash(true, Some(Duration::ZERO))), Some(true));
         assert_eq!(kind(wash(true, Some(LIGHT - Duration::from_millis(1)))), Some(true));
@@ -1324,7 +1405,7 @@ mod tests {
     /// What kind of element `eased` made, which is all there is to see of it without a window.
     fn made(on: bool) -> (bool, bool) {
         let mut element = eased(on, div(), "a-test", FADE, |element: Div, done| element.opacity(done));
-        (element.downcast_mut::<Div>().is_some(), element.downcast_mut::<gpui_kit::AnimationElement<Div>>().is_some())
+        (element.downcast_mut::<Div>().is_some(), element.downcast_mut::<Eased<Div>>().is_some())
     }
 
     #[test]
@@ -1498,6 +1579,53 @@ mod tests {
             let (width, high) = size_of(cx, "Fork from here", Some(&"another word ".repeat(30)), None);
             assert!(is(width, 320.0), "{width}");
             assert!(is(high, 7.0 + 17.0 + 3.0 + 6.0 * 16.0 + 7.0 + 2.0), "{high}");
+        }
+
+        #[gpui_kit::test]
+        fn a_child_inside_eased_keeps_its_state_when_the_animation_changes_epoch_or_ends(cx: &mut TestAppContext) {
+            #[derive(IntoElement)]
+            struct Child(std::rc::Rc<std::cell::Cell<usize>>, bool);
+            impl RenderOnce for Child {
+                fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+                    let state = window.use_keyed_state("child-inside-eased", cx, |_, _| 7usize);
+                    if self.1 {
+                        state.update(cx, |val, _| *val = 42);
+                    }
+                    self.0.set(*state.read(cx));
+                    div()
+                }
+            }
+            struct Host {
+                on: bool,
+                epoch: usize,
+                bump: bool,
+                seen: std::rc::Rc<std::cell::Cell<usize>>,
+            }
+            impl Render for Host {
+                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                    eased(
+                        self.on,
+                        div().id("inner").child(Child(self.seen.clone(), self.bump)),
+                        ("ring", self.epoch),
+                        FADE,
+                        |el, done| el.opacity(done),
+                    )
+                }
+            }
+            cx.update(gpui_kit::init);
+            let (_, cx) = cx.add_window_view(|_, _| Blank);
+            let seen = std::rc::Rc::new(std::cell::Cell::new(0usize));
+            let host = cx.new(|_| Host { on: true, epoch: 1, bump: true, seen: seen.clone() });
+            for (on, epoch, bump) in [(true, 1usize, true), (true, 2usize, false), (false, 2usize, false)] {
+                host.update(cx, |host, _| {
+                    host.on = on;
+                    host.epoch = epoch;
+                    host.bump = bump;
+                });
+                let view = host.clone();
+                cx.draw(point(px(0.0), px(0.0)), AvailableSpace::min_size(), move |_, _| view.into_any_element());
+                assert_eq!(seen.get(), 42);
+            }
         }
     }
 
