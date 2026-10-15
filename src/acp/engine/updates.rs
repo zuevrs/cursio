@@ -236,6 +236,33 @@ impl Engine {
                 }
                 return;
             }
+            Some("queue_update") => {
+                let mut remote = Vec::new();
+                for key in ["steering", "followUp"] {
+                    if let Some(arr) = update.get(key).and_then(Value::as_array) {
+                        for item in arr.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                            remote.push(item.to_string());
+                        }
+                    }
+                }
+                if matches!(self.phase, Phase::Turn(_)) {
+                    while let Some(front) = self.queue.front() {
+                        if remote.iter().any(|r| r == &front.text) {
+                            break;
+                        }
+                        self.queue.pop_front();
+                        self.window(out, chat::Event::Started);
+                        self.window_works(out, self.doing.clone());
+                    }
+                }
+                for msg in remote {
+                    if !self.queue.iter().any(|q| q.text == msg) && !self.steered.iter().any(|s| s == &msg) {
+                        self.queue.push_back(Saying::words(msg.clone()));
+                        self.window(out, chat::Event::User { text: msg, queued: true, files: Vec::new() });
+                    }
+                }
+                return;
+            }
             _ => {}
         }
         if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {

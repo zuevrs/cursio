@@ -3327,6 +3327,7 @@ impl Render for ChatView {
         let theme = self.theme;
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
         forget_named("chat-unqueue-");
+        forget_named("chat-send-now-");
         forget_named("queue-up-");
         forget_named("queue-down-");
         forget_named("queue-edit-");
@@ -6760,7 +6761,8 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .gap(px(S2))
         .when(!files.is_empty(), |this| this.child(div().max_w(relative(BUBBLE)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
         .when_some(queued, |this, place| {
-            let (view, said) = (view.clone(), text.to_string());
+            let (v_send, v_rm) = (view.clone(), view.clone());
+            let (said_send, said_rm, files_send) = (text.to_string(), text.to_string(), files.to_vec());
             this.child(
                 div()
                     .flex()
@@ -6771,10 +6773,20 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
                     .child(glyph(assets::STEER, 12.0, theme.text_faint))
                     .child("Steering conversation")
                     .child(named(
+                        round_button(("chat-send-now", ix), assets::PLAY, theme, 20.0)
+                            .tooltip(widgets::tip("Send Now", Some("Steer the running turn immediately"), None, theme))
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                v_send
+                                    .update(cx, |this, cx| this.queue_send_now(place, said_send.clone(), files_send.clone(), cx))
+                                    .ok();
+                            }),
+                        move || format!("chat-send-now-{ix}"),
+                    ))
+                    .child(named(
                         round_button(("chat-unqueue", ix), assets::CLOSE, theme, 20.0)
                             .tooltip(widgets::tip("Take it back", Some("It is not said to the agent"), None, theme))
                             .on_click(move |_: &ClickEvent, _, cx| {
-                                view.update(cx, |this, cx| this.unqueue(place, said.clone(), cx)).ok();
+                                v_rm.update(cx, |this, cx| this.unqueue(place, said_rm.clone(), cx)).ok();
                             }),
                         move || format!("chat-unqueue-{ix}"),
                     )),

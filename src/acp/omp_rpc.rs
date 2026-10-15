@@ -89,6 +89,15 @@ pub enum QueueMode {
     OneAtATime,
 }
 
+/// Which queue (`steering` or `followUp`) a queued message belongs to in `omp --mode rpc`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QueuedMessageKind {
+    #[serde(rename = "steering")]
+    Steering,
+    #[serde(rename = "followUp")]
+    FollowUp,
+}
+
 /// Base64 image source in an RPC prompt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageSource {
@@ -212,6 +221,13 @@ pub enum RpcCommand {
     SetSubagentSubscription {
         enabled: bool,
     },
+    RemoveQueuedMessage {
+        message: String,
+        queue: QueuedMessageKind,
+    },
+    PromoteQueuedMessage {
+        message: String,
+    },
 }
 
 impl RpcCommand {
@@ -247,6 +263,8 @@ impl RpcCommand {
             RpcCommand::GetMessages => "get_messages",
             RpcCommand::GetAvailableCommands => "get_available_commands",
             RpcCommand::SetSubagentSubscription { .. } => "set_subagent_subscription",
+            RpcCommand::RemoveQueuedMessage { .. } => "remove_queued_message",
+            RpcCommand::PromoteQueuedMessage { .. } => "promote_queued_message",
         }
     }
 
@@ -574,6 +592,13 @@ pub enum RpcEvent {
         status: String,
         #[serde(default)]
         error: Option<String>,
+    },
+    #[serde(rename = "queue_update")]
+    QueueUpdate {
+        #[serde(default)]
+        steering: Vec<String>,
+        #[serde(rename = "followUp", default)]
+        follow_up: Vec<String>,
     },
 }
 
@@ -942,6 +967,14 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
         | RpcEvent::MessageStart { .. }
         | RpcEvent::MessageEnd { .. }
         | RpcEvent::PromptResult { .. } => Vec::new(),
+        RpcEvent::QueueUpdate { steering, follow_up } => vec![session_update_notice(
+            session_id,
+            json!({
+                "sessionUpdate": "queue_update",
+                "steering": steering,
+                "followUp": follow_up,
+            }),
+        )],
     }
 }
 
@@ -1147,6 +1180,12 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         | RpcEvent::TurnEnd { .. }
         | RpcEvent::MessageStart { .. }
         | RpcEvent::MessageEnd { .. } => Vec::new(),
+        RpcEvent::QueueUpdate { steering, follow_up } => steering
+            .iter()
+            .chain(follow_up.iter())
+            .filter(|s| !s.trim().is_empty())
+            .map(|text| chat::Event::User { text: text.clone(), queued: true, files: Vec::new() })
+            .collect(),
     }
 }
 
@@ -1393,6 +1432,11 @@ pub fn translate_chat_input_to_rpc(input: &chat::Input, streaming: bool) -> Vec<
     match input {
         chat::Input::Say { text, .. } => translate_prompt_text_to_rpc(text, Vec::new(), streaming),
         chat::Input::Cancel => vec![RpcCommand::Abort, RpcCommand::AbortBash, RpcCommand::AbortRetry],
+        chat::Input::Unqueue { text, .. } => vec![
+            RpcCommand::RemoveQueuedMessage { message: text.clone(), queue: QueuedMessageKind::FollowUp },
+            RpcCommand::RemoveQueuedMessage { message: text.clone(), queue: QueuedMessageKind::Steering },
+        ],
+        chat::Input::QueueMove { from, to } if from == to => vec![RpcCommand::PromoteQueuedMessage { message: String::new() }],
         chat::Input::Set { id, value } => {
             let msg = Message::Request {
                 id: Value::from(1),
@@ -1456,6 +1500,7 @@ pub struct OmpRpcBridge {
     pending_model: Option<String>,
     pending_fork_acp_id: Option<Value>,
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
+    pending_promote: HashMap<String, String>,
     req_commands: HashMap<String, String>,
     roster: plan::Roster,
 }
@@ -1488,6 +1533,7 @@ impl OmpRpcBridge {
             pending_model: None,
             pending_fork_acp_id: None,
             pending_elicit: HashMap::new(),
+            pending_promote: HashMap::new(),
             req_commands: HashMap::new(),
             roster: plan::Roster::default(),
         }
@@ -1675,10 +1721,43 @@ impl OmpRpcBridge {
                 _ => {}
             },
             Message::Notice { method, params } => {
-                if method == "session/cancel" {
-                    for cmd in translate_acp_to_rpc(&Message::Notice { method, params }, self.streaming) {
-                        self.send_cmd(cmd, &mut to_rpc);
+                match method.as_str() {
+                    "session/cancel" => {
+                        for cmd in translate_acp_to_rpc(&Message::Notice { method, params }, self.streaming) {
+                            self.send_cmd(cmd, &mut to_rpc);
+                        }
                     }
+                    "omp/follow_up" => {
+                        if let Some(msg) = params.get("message").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                            self.send_cmd(RpcCommand::FollowUp { message: msg.to_string(), images: Vec::new() }, &mut to_rpc);
+                        }
+                    }
+                    "omp/steer" => {
+                        if let Some(msg) = params.get("message").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                            self.send_cmd(RpcCommand::Steer { message: msg.to_string(), images: Vec::new() }, &mut to_rpc);
+                        }
+                    }
+                    "omp/promote_queued_message" => {
+                        if let Some(msg) = params.get("message").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                            let id = self.send_cmd(RpcCommand::PromoteQueuedMessage { message: msg.to_string() }, &mut to_rpc);
+                            if self.pending_promote.len() < MAX_PENDING_RPC {
+                                self.pending_promote.insert(id, msg.to_string());
+                            }
+                        }
+                    }
+                    "omp/remove_queued_message" => {
+                        if let Some(msg) = params.get("message").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                            self.send_cmd(
+                                RpcCommand::RemoveQueuedMessage { message: msg.to_string(), queue: QueuedMessageKind::FollowUp },
+                                &mut to_rpc,
+                            );
+                            self.send_cmd(
+                                RpcCommand::RemoveQueuedMessage { message: msg.to_string(), queue: QueuedMessageKind::Steering },
+                                &mut to_rpc,
+                            );
+                        }
+                    }
+                    _ => {}
                 }
             }
             Message::Response { id, result } => {
@@ -1949,6 +2028,28 @@ impl OmpRpcBridge {
                             json!({"sessionUpdate": "todo_state", "phases": phases}),
                         ));
                     }
+                    if let Some(qm) = data.get("queuedMessages") {
+                        let steering: Vec<String> = qm
+                            .get("steering")
+                            .and_then(Value::as_array)
+                            .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                            .unwrap_or_default();
+                        let follow_up: Vec<String> = qm
+                            .get("followUp")
+                            .and_then(Value::as_array)
+                            .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                            .unwrap_or_default();
+                        if !steering.is_empty() || !follow_up.is_empty() {
+                            to_engine.push(session_update_notice(
+                                &self.session_id,
+                                json!({
+                                    "sessionUpdate": "queue_update",
+                                    "steering": steering,
+                                    "followUp": follow_up,
+                                }),
+                            ));
+                        }
+                    }
                 }
                 if let Some((acp_id, _)) = self.pending_session_open.take() {
                     to_engine.push(Message::Response {
@@ -2132,6 +2233,20 @@ impl OmpRpcBridge {
                         id: acp_id,
                         result: Err(Failure { code: -32603, message: resp.error.unwrap_or_else(|| "prompt failed".to_string()), data: None }),
                     });
+                }
+            }
+            "promote_queued_message" => {
+                let msg = resp.id.as_ref().and_then(|id| self.pending_promote.remove(id));
+                let promoted = resp
+                    .data
+                    .as_ref()
+                    .and_then(|d| d.get("promoted"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if (!resp.success || !promoted)
+                    && let Some(msg) = msg.filter(|s| !s.is_empty())
+                {
+                    self.send_cmd(RpcCommand::Steer { message: msg, images: Vec::new() }, to_rpc);
                 }
             }
             _ => {}
@@ -2662,5 +2777,47 @@ mod tests {
             resolve_omp_rpc_command(&["omp".into(), "--mode=rpc".into()], false),
             Some(vec!["omp".into(), "--mode".into(), "rpc".into()])
         );
+    }
+
+    #[test]
+    fn bridge_handles_steering_and_queue_updates() {
+        let mut bridge = OmpRpcBridge::new();
+
+        // Engine queuing during turn emits omp/follow_up -> follow_up RPC command.
+        let (to_rpc, _) = bridge.from_engine(&encode(&notice("omp/follow_up", json!({"message": "next check tests"}))));
+        assert!(to_rpc[0].contains(r#""type":"follow_up""#) && to_rpc[0].contains(r#""message":"next check tests""#));
+
+        // Engine unqueue emits omp/remove_queued_message -> remove_queued_message RPC command.
+        let (to_rpc, _) = bridge.from_engine(&encode(&notice(
+            "omp/remove_queued_message",
+            json!({"message": "next check tests"}),
+        )));
+        assert!(to_rpc[0].contains(r#""type":"remove_queued_message""#) && to_rpc[0].contains(r#""message":"next check tests""#));
+
+        // Engine Send Now emits omp/promote_queued_message -> promote_queued_message RPC command;
+        // if promoted=false, fallback sends steer RPC command.
+        let (to_rpc, _) = bridge.from_engine(&encode(&notice(
+            "omp/promote_queued_message",
+            json!({"message": "steer right now"}),
+        )));
+        assert!(to_rpc[0].contains(r#""type":"promote_queued_message""#) && to_rpc[0].contains(r#""message":"steer right now""#));
+        let (to_rpc, _) = bridge.from_rpc(
+            r#"{"id":"rpc_3","type":"response","command":"promote_queued_message","success":true,"data":{"promoted":false,"steering":["steer right now"],"followUp":[]}}"#,
+        );
+        assert_eq!(to_rpc.len(), 1);
+        assert!(to_rpc[0].contains(r#""type":"steer""#) && to_rpc[0].contains(r#""message":"steer right now""#));
+
+        // queue_update event from omp translates to session/update queue_update.
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"queue_update","steering":["do A"],"followUp":["do B"]}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "queue_update");
+            assert_eq!(params["update"]["steering"], json!(["do A"]));
+            assert_eq!(params["update"]["followUp"], json!(["do B"]));
+        } else {
+            panic!("expected queue_update notice");
+        }
     }
 }

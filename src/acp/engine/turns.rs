@@ -66,6 +66,7 @@ impl Engine {
         self.cancel_said = false;
         self.thought_of = false;
         self.doing = None;
+        self.steered.clear();
         self.transcript.began_turn();
         let attached = if prompt.files.is_empty() {
             String::new()
@@ -258,7 +259,8 @@ impl Engine {
         }
     }
 
-    /// Promotes the queued message at `place` to the front of `self.queue` and cancels the active turn
+    /// Promotes the queued message at `place` to the front of `self.queue` and either steers the running
+    /// `omp --mode rpc` turn directly (`promote_queued_message` / `steer`) or cancels the active turn
     /// without dropping the remaining waiting messages (`Send Now`).
     pub(super) fn steer(&mut self, place: usize, out: &mut Vec<Out>) {
         if place >= self.queue.len() {
@@ -269,6 +271,17 @@ impl Engine {
             self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
         }
         if matches!(self.phase, Phase::Turn(_)) {
+            if self.opts.omp_rpc
+                && let Some(saying) = self.queue.pop_front()
+            {
+                if !saying.text.trim().is_empty() {
+                    self.steered.push(saying.text.clone());
+                    out.push(Out::Agent(notice("omp/promote_queued_message", json!({"message": saying.text}))));
+                }
+                self.window(out, chat::Event::Started);
+                self.window_works(out, self.doing.clone());
+                return;
+            }
             self.cancel_turn(false, out);
         } else if self.phase == Phase::Idle {
             self.next(out);
@@ -356,6 +369,9 @@ impl Engine {
         if !waits {
             self.begin_turn(message, true, false, out);
         } else {
+            if self.opts.omp_rpc && matches!(self.phase, Phase::Turn(_)) && !message.text.trim().is_empty() {
+                out.push(Out::Agent(notice("omp/follow_up", json!({"message": message.text}))));
+            }
             self.queue.push_back(message);
         }
     }
