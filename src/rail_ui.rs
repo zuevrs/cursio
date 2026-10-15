@@ -251,8 +251,12 @@ fn status_of(agent: &Agent) -> Option<crate::mark::Status> {
     if agent.is_muted() { None } else { crate::mark::Status::of(agent.look, true) }
 }
 
-/// The ring that turns for work, a step at a time: twelve to a turn, one at each `TICK`.
+/// The ring that turns for work, a step at a time: twelve to a turn, one at each `TICK`. Where motion is not wanted (see
+/// `widgets::moves`) it is a dot of the same colour in the same place, as the bar's is.
 fn turning(colour: Hsla, clock: Duration) -> AnyElement {
+    if !widgets::moves() {
+        return div().size(px(12.0)).flex_none().flex().items_center().justify_center().child(widgets::dot(colour, 5.0)).into_any_element();
+    }
     gpui_kit::svg()
         .path(assets::ARC)
         .size(px(12.0))

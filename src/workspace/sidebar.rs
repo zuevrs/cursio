@@ -444,10 +444,19 @@ impl Workspace {
         let field = self.renaming.as_ref().filter(|renaming| renaming.tab == id).map(|renaming| renaming.field.clone());
         let renaming = field.is_some();
         // What the tab says of itself goes under what the row says, as a quiet line, when there is something to say.
+        // The dot of a branch with changes is a fact and not a call for the person, so here it has the quiet colour: the one
+        // coloured mark of a row is its status (a failing check keeps its colour).
         let facts_pieces = if renaming {
             Vec::new()
         } else {
-            crate::facts::line(&row.facts, self.config.tab_facts, super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width)))
+            let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
+            crate::facts::line(&row.facts, self.config.tab_facts, room)
+                .into_iter()
+                .map(|piece| match piece.tone {
+                    crate::facts::Tone::Dirty => crate::facts::Piece { tone: crate::facts::Tone::Calm, ..piece },
+                    _ => piece,
+                })
+                .collect::<Vec<_>>()
         };
         let with_facts = !facts_pieces.is_empty();
         let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
