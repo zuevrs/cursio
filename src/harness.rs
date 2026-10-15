@@ -191,7 +191,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         .next()
                         .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
                         .unwrap_or(0xd7dae0);
-                    settle(&window, cx).await;
+                    settle_for_picture(&window, cx).await;
                     match window.update(cx, |_, window, _| window.render_to_image()) {
                         Ok(Ok(mut image)) => {
                             over_backdrop(&mut image, backdrop);
@@ -889,7 +889,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         };
                         match target {
                             Some(target) => {
-                                settle(&target, cx).await;
+                                settle_for_picture(&target, cx).await;
                                 match target.update(cx, |_, window, _| window.render_to_image()) {
                                     Ok(Ok(mut image)) => {
                                         over_backdrop(&mut image, backdrop);
@@ -1273,6 +1273,16 @@ async fn settle(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
         cx.background_executor().timer(Duration::from_millis(8)).await;
     }
     draw_now(window, cx);
+}
+
+/// What a picture is taken after (`render`, `railshot`): the frames that let the window come to rest. A run that asked for its
+/// motion (`CURSIO_MOTION`) wants the picture of a moment in the middle of a move, which those frames would let finish, so it
+/// gets only the frame that every step starts with.
+#[cfg(feature = "offscreen")]
+async fn settle_for_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
+    if !crate::widgets::moves() {
+        settle(window, cx).await;
+    }
 }
 
 /// Lays out and paints the window now, whether or not anyone is looking.
