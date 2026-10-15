@@ -267,7 +267,7 @@ mod tests {
     fn the_scales_are_what_the_design_says() {
         assert_eq!([XS, SM, MD, LG, XL], [4.0, 8.0, 12.0, 16.0, 24.0]);
         assert_eq!([R_SMALL, R_CONTROL, R_PANEL], [6.0, 10.0, 14.0]);
-        assert!(R_PANEL < R_FULL);
+        const { assert!(R_PANEL < R_FULL) };
     }
 
     #[test]
