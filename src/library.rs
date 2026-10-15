@@ -15,7 +15,7 @@
 //! No window code, so a computer with no screen has the library too. Every function that touches a disk takes the
 //! folder it is to work in, so that a test works in a throwaway one and never in a real agent's.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
@@ -876,9 +876,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), Stri
     Ok(())
 }
 
-/// What a file says, if it is not too big to be read here.
-fn read_capped(path: &Path, most: u64) -> Result<String, String> {
+/// What a file says, if it is a plain file and not too big to be read here.
+pub fn read_capped(path: &Path, most: u64) -> Result<String, String> {
     let meta = std::fs::metadata(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a plain file", path.display()));
+    }
     if meta.len() > most {
         return Err(format!("{} is bigger than {} KB", path.display(), most / 1024));
     }
@@ -1210,6 +1213,470 @@ impl Library {
         }
         self.save_servers(&servers)
     }
+
+    // -- native skills, commands & rules
+
+    /// The library's own skills, followed by discovered native skills (tagged with `[Claude]`, `[Cursor]`, `[Project]`
+    /// and so on) that are not already in the library under the same name or linked from it.
+    #[allow(dead_code)]
+    pub fn skills_with_native(&self, project_root: Option<&Path>, home: &Path) -> Listing<Skill> {
+        let mut listing = self.skills();
+        for item in discover_native(project_root, home) {
+            if item.kind != NativeKind::Skill {
+                continue;
+            }
+            if let Some(folder) = item.path.parent()
+                && (self.is_our_link(folder) || folder.join(MARKER).is_file())
+            {
+                continue;
+            }
+            if !listing.items.iter().any(|skill| skill.name == item.name) {
+                listing.items.push(item.to_skill());
+            }
+        }
+        listing
+    }
+
+    /// The library's own prompts, followed by discovered native slash commands and skills (tagged with their source)
+    /// so that `/` slash menus and prompt pickers can offer them out of the box without copying them into the library.
+    #[allow(dead_code)]
+    pub fn prompts_with_native(&self, project_root: Option<&Path>, home: &Path) -> Listing<Prompt> {
+        let mut listing = self.prompts();
+        for item in discover_native(project_root, home) {
+            if !matches!(item.kind, NativeKind::Command | NativeKind::Skill) {
+                continue;
+            }
+            if !listing.items.iter().any(|prompt| prompt.name == item.name) {
+                listing.items.push(item.to_prompt());
+            }
+        }
+        listing
+    }
+
+    /// Every slash-invokable command and skill from Cursio's library and from native agent folders.
+    #[allow(dead_code)]
+    pub fn slash_commands(&self, project_root: Option<&Path>, home: &Path) -> Vec<NativeItem> {
+        let mut out: Vec<NativeItem> = Vec::new();
+        for prompt in self.prompts().items {
+            out.push(NativeItem {
+                name: prompt.name.clone(),
+                description: prompt.description.clone(),
+                kind: NativeKind::Command,
+                source: NativeSource::Project,
+                project_scoped: false,
+                path: self.prompt_file(&prompt.name),
+                body: prompt.body,
+            });
+        }
+        for item in discover_native(project_root, home) {
+            if matches!(item.kind, NativeKind::Command | NativeKind::Skill) && !out.iter().any(|known| known.name == item.name) {
+                out.push(item);
+            }
+        }
+        out
+    }
+
+    /// Saves a skill in Cursio's library and optionally writes a standard `SKILL.md` or command file into a native
+    /// agent folder (`.agents/skills/` or `.claude/commands/`) additively, never overwriting an existing native file.
+    #[allow(dead_code)]
+    pub fn add_skill_to(
+        &self,
+        name: &str,
+        description: &str,
+        instructions: &str,
+        replace: bool,
+        native: Option<(&Path, NativeTarget)>,
+    ) -> Result<Option<PathBuf>, String> {
+        self.add_skill(name, description, instructions, replace)?;
+        match native {
+            Some((root, target)) => write_native_skill(root, target, name, description, instructions).map(Some),
+            None => Ok(None),
+        }
+    }
+}
+
+// ---- native agent artifacts (skills, commands, rules) -----------------------------------------
+
+/// The most native artifacts `discover_native` returns in one scan.
+#[allow(dead_code)]
+const MAX_NATIVE_ITEMS: usize = 500;
+/// The most bytes read from a single native skill, command or rule file.
+#[allow(dead_code)]
+const MAX_NATIVE_FILE: u64 = 256 * 1024;
+
+/// What kind of native artifact was found in an agent's or project's folder.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum NativeKind {
+    Command,
+    Skill,
+    Rule,
+}
+
+#[allow(dead_code)]
+impl NativeKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            NativeKind::Command => "command",
+            NativeKind::Skill => "skill",
+            NativeKind::Rule => "rule",
+        }
+    }
+}
+
+/// Which agent or project convention a native artifact comes from.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum NativeSource {
+    Claude,
+    Cursor,
+    Codex,
+    Omp,
+    Project,
+}
+
+#[allow(dead_code)]
+impl NativeSource {
+    /// The short badge shown in menus and lists (`[Claude]`, `[Cursor]`, `[Project]` and so on).
+    pub fn tag(self) -> &'static str {
+        match self {
+            NativeSource::Claude => "[Claude]",
+            NativeSource::Cursor => "[Cursor]",
+            NativeSource::Codex => "[Codex]",
+            NativeSource::Omp => "[omp]",
+            NativeSource::Project => "[Project]",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            NativeSource::Claude => "Claude Code",
+            NativeSource::Cursor => "Cursor",
+            NativeSource::Codex => "Codex",
+            NativeSource::Omp => "omp",
+            NativeSource::Project => "Project",
+        }
+    }
+
+    pub fn agent(self) -> Option<Agent> {
+        match self {
+            NativeSource::Claude => Some(Agent::Claude),
+            NativeSource::Cursor => Some(Agent::Cursor),
+            NativeSource::Codex => Some(Agent::Codex),
+            NativeSource::Omp => Some(Agent::Omp),
+            NativeSource::Project => None,
+        }
+    }
+}
+
+/// A native skill, slash command or rule discovered read-only from an agent's or project's files.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeItem {
+    pub name: String,
+    pub description: String,
+    pub kind: NativeKind,
+    pub source: NativeSource,
+    /// True when read from the project root rather than the user's home folder.
+    pub project_scoped: bool,
+    pub path: PathBuf,
+    pub body: String,
+}
+
+#[allow(dead_code)]
+impl NativeItem {
+    /// The source tag (`[Claude]`, `[Cursor]`, `[Project]`, `[Codex]`, `[omp]`).
+    pub fn tag(&self) -> &'static str {
+        self.source.tag()
+    }
+
+    /// The description prefixed with the source tag (and `[Project]` when a tool-specific artifact is in the project).
+    pub fn tagged_description(&self) -> String {
+        let prefix = if self.project_scoped && self.source != NativeSource::Project {
+            format!("{} [Project]", self.source.tag())
+        } else {
+            self.source.tag().to_string()
+        };
+        if self.description.trim().is_empty() {
+            prefix
+        } else {
+            format!("{prefix} {}", self.description.trim())
+        }
+    }
+
+    /// The `/name` slash command for commands and skills, or `None` for passive rule files.
+    pub fn slash_command(&self) -> Option<String> {
+        match self.kind {
+            NativeKind::Command | NativeKind::Skill => Some(format!("/{}", self.name)),
+            NativeKind::Rule => None,
+        }
+    }
+
+    /// Converts this native artifact into a `Prompt` with a tagged description.
+    pub fn to_prompt(&self) -> Prompt {
+        let body = if self.body.trim().is_empty() { self.description.clone() } else { self.body.clone() };
+        Prompt::new(&self.name, &self.tagged_description(), &body)
+    }
+
+    /// Converts this native artifact into a `Skill` with a tagged description.
+    pub fn to_skill(&self) -> Skill {
+        Skill {
+            name: self.name.clone(),
+            description: self.tagged_description(),
+            files: 1,
+            bytes: self.body.len() as u64,
+        }
+    }
+}
+
+/// Where a newly saved skill or command can be written additively on disk.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeTarget {
+    /// `<root>/.agents/skills/<name>/SKILL.md`
+    AgentsSkills,
+    /// `<root>/.claude/commands/<name>.md`
+    ClaudeCommands,
+    /// `<root>/.claude/skills/<name>/SKILL.md`
+    ClaudeSkills,
+    /// `<root>/.cursor/skills/<name>/SKILL.md`
+    CursorSkills,
+}
+
+#[allow(dead_code)]
+impl NativeTarget {
+    pub fn parse(word: &str) -> Option<NativeTarget> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "agents" | "agents-skills" | ".agents/skills" => Some(NativeTarget::AgentsSkills),
+            "claude-commands" | ".claude/commands" | "commands" => Some(NativeTarget::ClaudeCommands),
+            "claude" | "claude-skills" | ".claude/skills" => Some(NativeTarget::ClaudeSkills),
+            "cursor" | "cursor-skills" | ".cursor/skills" => Some(NativeTarget::CursorSkills),
+            _ => None,
+        }
+    }
+
+    pub fn path_for(self, root: &Path, name: &str) -> PathBuf {
+        match self {
+            NativeTarget::AgentsSkills => root.join(".agents").join("skills").join(name).join("SKILL.md"),
+            NativeTarget::ClaudeCommands => root.join(".claude").join("commands").join(format!("{name}.md")),
+            NativeTarget::ClaudeSkills => root.join(".claude").join("skills").join(name).join("SKILL.md"),
+            NativeTarget::CursorSkills => root.join(".cursor").join("skills").join(name).join("SKILL.md"),
+        }
+    }
+}
+
+/// Writes a standard `SKILL.md` (into `.agents/skills/<name>/SKILL.md`, `.claude/skills/<name>/SKILL.md`, or
+/// `.cursor/skills/<name>/SKILL.md`) or a command file (`.claude/commands/<name>.md`) additively.
+/// Never overwrites an existing file.
+#[allow(dead_code)]
+pub fn write_native_skill(
+    root: &Path,
+    target: NativeTarget,
+    name: &str,
+    description: &str,
+    instructions: &str,
+) -> Result<PathBuf, String> {
+    check_name(name)?;
+    if instructions.trim().is_empty() {
+        return Err("a skill needs instructions".to_string());
+    }
+    let path = target.path_for(root, name);
+    if path.exists() || std::fs::symlink_metadata(&path).is_ok() {
+        return Err(format!("{} already exists: left alone", path.display()));
+    }
+    let desc = if description.trim().is_empty() { first_line(instructions) } else { description.trim().to_string() };
+    let text = format!("---\nname: {name}\ndescription: {}\n---\n{}\n", quoted(&desc), instructions.trim_end());
+    if text.len() as u64 > MAX_SKILL_BYTES {
+        return Err(format!("the skill is over {} MB", MAX_SKILL_BYTES / 1024 / 1024));
+    }
+    write_atomic(&path, text.as_bytes(), false)?;
+    Ok(path)
+}
+
+/// Fast, bounded read-only scanner for native skills, slash commands and rules across Claude Code, Cursor,
+/// cross-agent `.agents`, Codex and omp folders. Never writes or modifies any file.
+#[allow(dead_code)]
+pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeItem> {
+    let mut items: Vec<NativeItem> = Vec::new();
+    let mut seen_paths: BTreeSet<PathBuf> = BTreeSet::new();
+
+    if let Some(root) = project_root {
+        // Claude Code project commands, skills, and CLAUDE.md
+        scan_flat_markdown(&root.join(".claude").join("commands"), &[".md"], NativeKind::Command, NativeSource::Claude, true, &mut seen_paths, &mut items);
+        scan_skill_dirs(&root.join(".claude").join("skills"), NativeSource::Claude, true, &mut seen_paths, &mut items);
+        scan_single_file(&root.join("CLAUDE.md"), "claude-md", NativeKind::Rule, NativeSource::Claude, true, &mut seen_paths, &mut items);
+        scan_single_file(&root.join(".claude").join("CLAUDE.md"), "claude-md", NativeKind::Rule, NativeSource::Claude, true, &mut seen_paths, &mut items);
+
+        // Cursor project skills and rules (.md and .mdc)
+        scan_skill_dirs(&root.join(".cursor").join("skills"), NativeSource::Cursor, true, &mut seen_paths, &mut items);
+        scan_flat_markdown(&root.join(".cursor").join("rules"), &[".md", ".mdc"], NativeKind::Rule, NativeSource::Cursor, true, &mut seen_paths, &mut items);
+        scan_flat_markdown(&root.join(".cursor").join("commands"), &[".md"], NativeKind::Command, NativeSource::Cursor, true, &mut seen_paths, &mut items);
+
+        // Cross-agent / Codex / omp project skills and AGENTS.md
+        scan_skill_dirs(&root.join(".agents").join("skills"), NativeSource::Project, true, &mut seen_paths, &mut items);
+        scan_skill_dirs(&root.join(".codex").join("skills"), NativeSource::Codex, true, &mut seen_paths, &mut items);
+        scan_skill_dirs(&root.join(".omp").join("skills"), NativeSource::Omp, true, &mut seen_paths, &mut items);
+        scan_single_file(&root.join("AGENTS.md"), "agents-md", NativeKind::Rule, NativeSource::Project, true, &mut seen_paths, &mut items);
+    }
+
+    // User home native commands and skills
+    scan_flat_markdown(&home.join(".claude").join("commands"), &[".md"], NativeKind::Command, NativeSource::Claude, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".claude").join("skills"), NativeSource::Claude, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".cursor").join("skills"), NativeSource::Cursor, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".agents").join("skills"), NativeSource::Project, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".codex").join("skills"), NativeSource::Codex, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".omp").join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".omp").join("agent").join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
+
+    items
+}
+
+#[allow(dead_code)]
+fn sorted_dir_entries(dir: &Path) -> Vec<std::fs::DirEntry> {
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut entries: Vec<std::fs::DirEntry> = read
+        .flatten()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .take(MAX_ITEMS)
+        .collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    entries
+}
+
+#[allow(dead_code)]
+fn mark_seen(path: &Path, seen: &mut BTreeSet<PathBuf>) -> bool {
+    let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    seen.insert(key)
+}
+
+#[allow(dead_code)]
+fn parse_native_file(
+    path: &Path,
+    fallback_stem: &str,
+    kind: NativeKind,
+    source: NativeSource,
+    project_scoped: bool,
+) -> Option<NativeItem> {
+    let text = read_capped(path, MAX_NATIVE_FILE).ok()?;
+    let trimmed = text.trim_start_matches('\u{feff}');
+    if trimmed.trim().is_empty() {
+        return None;
+    }
+    let (name, description, body) = match split_matter(trimmed) {
+        Some((head, rest)) => {
+            let fields = matter_fields(head);
+            let raw_name = field(&fields, "name").filter(|n| !n.trim().is_empty()).unwrap_or(fallback_stem);
+            let mut clean_name = sanitize_name(raw_name);
+            if clean_name.is_empty() {
+                clean_name = sanitize_name(fallback_stem);
+            }
+            let body_trimmed = rest.trim_matches(['\n', '\r']).to_string();
+            let desc = field(&fields, "description")
+                .map(str::to_string)
+                .filter(|d| !d.trim().is_empty())
+                .unwrap_or_else(|| first_line(if body_trimmed.is_empty() { trimmed } else { &body_trimmed }));
+            let final_body = if body_trimmed.is_empty() { desc.clone() } else { body_trimmed };
+            (clean_name, desc, final_body)
+        }
+        None => {
+            let clean_name = sanitize_name(fallback_stem);
+            let desc = first_line(trimmed);
+            let body_trimmed = trimmed.trim_matches(['\n', '\r']).to_string();
+            (clean_name, desc, body_trimmed)
+        }
+    };
+    if name.is_empty() {
+        return None;
+    }
+    Some(NativeItem {
+        name,
+        description,
+        kind,
+        source,
+        project_scoped,
+        path: path.to_path_buf(),
+        body,
+    })
+}
+
+#[allow(dead_code)]
+fn scan_single_file(
+    path: &Path,
+    fallback_stem: &str,
+    kind: NativeKind,
+    source: NativeSource,
+    project_scoped: bool,
+    seen: &mut BTreeSet<PathBuf>,
+    items: &mut Vec<NativeItem>,
+) {
+    if items.len() >= MAX_NATIVE_ITEMS || !path.is_file() || !mark_seen(path, seen) {
+        return;
+    }
+    if let Some(item) = parse_native_file(path, fallback_stem, kind, source, project_scoped) {
+        items.push(item);
+    }
+}
+
+#[allow(dead_code)]
+fn scan_flat_markdown(
+    dir: &Path,
+    suffixes: &[&str],
+    kind: NativeKind,
+    source: NativeSource,
+    project_scoped: bool,
+    seen: &mut BTreeSet<PathBuf>,
+    items: &mut Vec<NativeItem>,
+) {
+    if items.len() >= MAX_NATIVE_ITEMS {
+        return;
+    }
+    for entry in sorted_dir_entries(dir) {
+        if items.len() >= MAX_NATIVE_ITEMS {
+            break;
+        }
+        let path = entry.path();
+        let file_name = entry.file_name();
+        let Some(file_str) = file_name.to_str() else { continue };
+        let Some(stem) = suffixes.iter().find_map(|suffix| file_str.strip_suffix(suffix)) else {
+            continue;
+        };
+        if stem.is_empty() || !path.is_file() || !mark_seen(&path, seen) {
+            continue;
+        }
+        if let Some(item) = parse_native_file(&path, stem, kind, source, project_scoped) {
+            items.push(item);
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn scan_skill_dirs(
+    dir: &Path,
+    source: NativeSource,
+    project_scoped: bool,
+    seen: &mut BTreeSet<PathBuf>,
+    items: &mut Vec<NativeItem>,
+) {
+    if items.len() >= MAX_NATIVE_ITEMS {
+        return;
+    }
+    for entry in sorted_dir_entries(dir) {
+        if items.len() >= MAX_NATIVE_ITEMS {
+            break;
+        }
+        let folder = entry.path();
+        if !folder.is_dir() {
+            continue;
+        }
+        let stem = entry.file_name().to_string_lossy().into_owned();
+        let skill_md = folder.join("SKILL.md");
+        if !skill_md.is_file() || !mark_seen(&skill_md, seen) {
+            continue;
+        }
+        if let Some(item) = parse_native_file(&skill_md, &stem, NativeKind::Skill, source, project_scoped) {
+            items.push(item);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1529,6 +1996,132 @@ mod tests {
         std::fs::create_dir_all(dir.join(".codex")).unwrap();
         std::fs::write(dir.join(".claude.json"), "{}").unwrap();
         assert!(folders.here(Agent::Codex) && folders.here(Agent::Claude) && !folders.here(Agent::Cursor));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn native_skills_commands_and_rules_are_discovered_read_only_across_all_agent_folders() {
+        let dir = folder("native-discover");
+        let proj = dir.join("proj");
+        let home = dir.join("home");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+
+        // Claude Code project & home artifacts
+        std::fs::create_dir_all(proj.join(".claude/commands")).unwrap();
+        std::fs::write(proj.join(".claude/commands/review-pr.md"), "---\ndescription: Review a PR thoroughly\n---\nCheck diff {{pr}}").unwrap();
+        std::fs::create_dir_all(proj.join(".claude/skills/tdd")).unwrap();
+        std::fs::write(proj.join(".claude/skills/tdd/SKILL.md"), "---\nname: tdd\ndescription: Red green refactor\n---\nWrite failing test first.").unwrap();
+        std::fs::write(proj.join("CLAUDE.md"), "# Project Claude Instructions\nAlways run cargo check.").unwrap();
+
+        std::fs::create_dir_all(home.join(".claude/commands")).unwrap();
+        std::fs::write(home.join(".claude/commands/fix-ci.md"), "# Fix CI\nInspect failing workflow logs.").unwrap();
+        std::fs::create_dir_all(home.join(".claude/skills/commit-style")).unwrap();
+        std::fs::write(home.join(".claude/skills/commit-style/SKILL.md"), "---\nname: commit-style\ndescription: Conventional commits\n---\nKeep commits atomic.").unwrap();
+
+        // Cursor project & home artifacts (.md, .mdc, skills)
+        std::fs::create_dir_all(proj.join(".cursor/skills/gpui-layout")).unwrap();
+        std::fs::write(proj.join(".cursor/skills/gpui-layout/SKILL.md"), "---\nname: gpui-layout\ndescription: GPUI layout patterns\n---\nUse flex.").unwrap();
+        std::fs::create_dir_all(proj.join(".cursor/rules")).unwrap();
+        std::fs::write(proj.join(".cursor/rules/rust-style.mdc"), "---\ndescription: Rust style rules\nalwaysApply: true\n---\nNo unwrap in prod.").unwrap();
+        std::fs::create_dir_all(home.join(".cursor/skills/debug-loop")).unwrap();
+        std::fs::write(home.join(".cursor/skills/debug-loop/SKILL.md"), "---\nname: debug-loop\ndescription: Systematic debugging\n---\nIsolate repro.").unwrap();
+
+        // Cross-agent .agents, Codex, omp, and AGENTS.md
+        std::fs::create_dir_all(proj.join(".agents/skills/shared-lint")).unwrap();
+        std::fs::write(proj.join(".agents/skills/shared-lint/SKILL.md"), "---\nname: shared-lint\ndescription: Shared project lint\n---\nRun clippy.").unwrap();
+        std::fs::write(proj.join("AGENTS.md"), "# Workspace Agent Rules\nStay in your worktree.").unwrap();
+
+        std::fs::create_dir_all(home.join(".agents/skills/global-arch")).unwrap();
+        std::fs::write(home.join(".agents/skills/global-arch/SKILL.md"), "---\nname: global-arch\ndescription: Deep modules\n---\nOusterhout style.").unwrap();
+        std::fs::create_dir_all(home.join(".codex/skills/codex- audit")).unwrap();
+        std::fs::write(home.join(".codex/skills/codex- audit/SKILL.md"), "---\nname: codex-audit\ndescription: Security audit\n---\nCheck boundaries.").unwrap();
+        std::fs::create_dir_all(home.join(".omp/skills/omp-plan")).unwrap();
+        std::fs::write(home.join(".omp/skills/omp-plan/SKILL.md"), "---\nname: omp-plan\ndescription: Plan before coding\n---\nWrite steps.").unwrap();
+
+        let found = discover_native(Some(&proj), &home);
+        let by_name = |name: &str| found.iter().find(|item| item.name == name).unwrap_or_else(|| panic!("missing {name} in {found:?}"));
+
+        let review = by_name("review-pr");
+        assert_eq!((review.kind, review.source, review.project_scoped), (NativeKind::Command, NativeSource::Claude, true));
+        assert_eq!(review.tag(), "[Claude]");
+        assert_eq!(review.slash_command().as_deref(), Some("/review-pr"));
+        assert!(review.tagged_description().contains("[Claude]") && review.tagged_description().contains("Review a PR thoroughly"));
+
+        let tdd = by_name("tdd");
+        assert_eq!((tdd.kind, tdd.source, tdd.project_scoped), (NativeKind::Skill, NativeSource::Claude, true));
+
+        let claude_md = by_name("claude-md");
+        assert_eq!((claude_md.kind, claude_md.source, claude_md.slash_command()), (NativeKind::Rule, NativeSource::Claude, None));
+        assert_eq!(claude_md.description, "Project Claude Instructions");
+
+        let fix_ci = by_name("fix-ci");
+        assert_eq!((fix_ci.kind, fix_ci.source, fix_ci.project_scoped), (NativeKind::Command, NativeSource::Claude, false));
+
+        let commit = by_name("commit-style");
+        assert_eq!((commit.kind, commit.source, commit.project_scoped), (NativeKind::Skill, NativeSource::Claude, false));
+
+        let gpui = by_name("gpui-layout");
+        assert_eq!((gpui.kind, gpui.source, gpui.tag()), (NativeKind::Skill, NativeSource::Cursor, "[Cursor]"));
+
+        let rule = by_name("rust-style");
+        assert_eq!((rule.kind, rule.source, rule.description.as_str()), (NativeKind::Rule, NativeSource::Cursor, "Rust style rules"));
+
+        let debug = by_name("debug-loop");
+        assert_eq!((debug.kind, debug.source, debug.project_scoped), (NativeKind::Skill, NativeSource::Cursor, false));
+
+        let shared = by_name("shared-lint");
+        assert_eq!((shared.kind, shared.source, shared.tag()), (NativeKind::Skill, NativeSource::Project, "[Project]"));
+
+        let agents_md = by_name("agents-md");
+        assert_eq!((agents_md.kind, agents_md.source, agents_md.description.as_str()), (NativeKind::Rule, NativeSource::Project, "Workspace Agent Rules"));
+
+        assert_eq!(by_name("global-arch").source, NativeSource::Project);
+        assert_eq!(by_name("codex-audit").source, NativeSource::Codex);
+        assert_eq!(by_name("omp-plan").source, NativeSource::Omp);
+
+        // Library views expose discovered native skills and commands alongside Cursio's own without overwriting them.
+        let lib = Library::at(dir.join("lib"));
+        lib.add_skill("tdd", "Cursio's own TDD skill", "Cursio body", false).unwrap();
+        let skills = lib.skills_with_native(Some(&proj), &home);
+        // Cursio's own skill keeps its own description when names match, and native ones are appended with source tags.
+        assert_eq!(skills.items.iter().find(|s| s.name == "tdd").unwrap().description, "Cursio's own TDD skill");
+        assert!(skills.items.iter().any(|s| s.name == "gpui-layout" && s.description.starts_with("[Cursor]")));
+        assert!(skills.items.iter().any(|s| s.name == "shared-lint" && s.description.starts_with("[Project]")));
+        assert!(skills.items.iter().any(|s| s.name == "codex-audit" && s.description.starts_with("[Codex]")));
+        assert!(skills.items.iter().any(|s| s.name == "omp-plan" && s.description.starts_with("[omp]")));
+
+        let prompts = lib.prompts_with_native(Some(&proj), &home);
+        assert!(prompts.items.iter().any(|p| p.name == "review-pr" && p.description.starts_with("[Claude]")));
+        assert!(prompts.items.iter().any(|p| p.name == "fix-ci" && p.description.starts_with("[Claude]")));
+        assert!(!prompts.items.iter().any(|p| p.name == "rust-style"), "passive rules are not slash prompts");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_a_native_skill_or_command_is_strictly_additive_and_never_overwrites() {
+        let dir = folder("native-write");
+        let proj = dir.join("proj");
+        let lib = Library::at(dir.join("lib"));
+
+        let skill_path = lib
+            .add_skill_to("deploy-check", "Verify deployment", "Run smoke tests.", false, Some((&proj, NativeTarget::AgentsSkills)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(skill_path, proj.join(".agents/skills/deploy-check/SKILL.md"));
+        assert!(skill_path.is_file());
+
+        let cmd_path = write_native_skill(&proj, NativeTarget::ClaudeCommands, "quick-fix", "Fast fix", "Fix the issue.").unwrap();
+        assert_eq!(cmd_path, proj.join(".claude/commands/quick-fix.md"));
+        assert!(cmd_path.is_file());
+
+        // Attempting to write over an existing native skill or command is refused and leaves the original file untouched.
+        std::fs::write(&cmd_path, "user custom content").unwrap();
+        let err = write_native_skill(&proj, NativeTarget::ClaudeCommands, "quick-fix", "Overwrite", "New body").unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(std::fs::read_to_string(&cmd_path).unwrap(), "user custom content");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
