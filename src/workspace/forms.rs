@@ -50,6 +50,12 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.browser_open_from_chat(url.clone(), window, cx);
                 }
+                // A path on a row of a tool: the file is shown as a line of the Files is when it is pressed there.
+                ChatEvent::OpenFile(path) => {
+                    this.note_focus(id, cx);
+                    this.card_open(card::View::Files, window, cx);
+                    this.file_clicked(path, false, window, cx);
+                }
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

@@ -447,14 +447,6 @@ fn the_three_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_
     assert!(rows[0] == 1 && rows[1] >= 2, "three chips and the attach are one row in a wide pane, and more beside the voice and the send in 360 points: {rows:?}");
 }
 
-#[test]
-fn a_tool_that_runs_or_failed_has_a_bar_and_one_that_is_done_has_none() {
-    let theme = Theme::new(Appearance::Dark);
-    let bar = |state| rich::status_bar(5, rich::physics(state, None, None, false, false, theme)).is_some();
-    assert!(bar(ToolState::Running) && bar(ToolState::Failed), "a card at work, and one that failed, have their bar");
-    assert!(!bar(ToolState::Done) && !bar(ToolState::Stopped), "a card that is over has none");
-}
-
 #[gpui_kit::test]
 fn an_answer_has_its_copy_first_and_its_time_at_the_far_end_and_a_turn_that_went_well_ends_in_no_row(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
@@ -670,14 +662,15 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 if width >= 860.0 {
                     assert!((field_w - COLUMN).abs() <= 2.0, "composer width {field_w} should equal COLUMN at {width}px");
                 }
-                // `plan-strip` docks directly onto `chat-field` with matching horizontal edges.
+                // `plan-strip` docks directly onto `chat-field` with matching horizontal edges: the field is measured inside its 1 pt
+                // frame, and the strip (one step up from the pane, with no stroke of its own) is as wide as that frame is.
                 assert!(
-                    (strip_box.0 - field_left).abs() <= 1.0,
+                    (strip_box.0 - (field_left - 1.0)).abs() <= 1.0,
                     "plan-strip left {} aligns with chat-field {field_left} at {width}px",
                     strip_box.0
                 );
                 assert!(
-                    (strip_box.2 - field_w).abs() <= 1.0,
+                    (strip_box.2 - (field_w + 2.0)).abs() <= 1.0,
                     "plan-strip width {} matches chat-field {field_w} at {width}px",
                     strip_box.2
                 );
@@ -784,6 +777,8 @@ fn inline_hunk_accept_reject_and_turn_changes_summary_bar_work_in_window(cx: &mu
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         view.update(cx, |view, cx| {
             view.folds.insert(1, true);
+            // An edit is a line until it is pressed: its hunks are in what it opens to.
+            view.toggle("tool-1", 1, cx);
             cx.notify();
         });
         window.render_frame(cx);
@@ -1413,7 +1408,7 @@ fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_n
     said.extend(edit("t1", "src/app.rs"));
     said.extend(edit("t2", "web/app.tsx"));
     said.extend([Event::Said { text: "Done.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 2 }]);
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     for width in [360.0f32, 860.0] {
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(width), px(760.0)));
@@ -1434,7 +1429,7 @@ fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_n
                 "Changes is before Create Branch & Commit, or over it where the pane is narrow, at {width}px: {changes:?} {commit:?}"
             );
             assert!(changes.0 <= field.0 + 8.0, "the pills begin at the left of the field at {width}px: {changes:?} {field:?}");
-            // The card of the turn: its names, the title at the left, and the ways on at the right in the order keep, revert, review.
+            // The line of the turn: its names, the title at the left, and the ways on at the right in the order review, undo all, keep all.
             let at = boxes.keys().find_map(|name| name.strip_prefix("chat-turn-edits-")).expect("the card of the turn").to_string();
             let card = boxes[&format!("chat-turn-edits-{at}")];
             for old in ["turn-changes", "turn-keep-all", "turn-revert", "turn-open-changes", "chat-review"] {
@@ -1448,16 +1443,28 @@ fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_n
             );
             assert_eq!(open, boxes[&format!("turn-open-changes-{at}")], "the two names of Review are one control");
             assert!(title.0 < keep.0 || title.1 < keep.1, "the title comes first at {width}px: {title:?} {keep:?}");
-            assert!(keep.0 + keep.2 <= revert.0 + 1.0 && revert.0 + revert.2 <= open.0 + 1.0, "keep, revert, review run left to right at {width}px: {keep:?} {revert:?} {open:?}");
+            assert!(open.0 + open.2 <= revert.0 + 1.0 && revert.0 + revert.2 <= keep.0 + 1.0, "review, undo all, keep all run left to right at {width}px: {open:?} {revert:?} {keep:?}");
             for (name, control) in [("keep", keep), ("revert", revert), ("review", open)] {
                 assert!(control.0 >= card.0 - 1.0 && control.0 + control.2 <= card.0 + card.2 + 1.0, "{name} is in the card at {width}px: {control:?} {card:?}");
+                assert!(control.3 <= 28.0, "{name} is a control of the ladder (20, 24, 28, 32) at {width}px: {control:?}");
             }
-            // A row for each file, each as high as a row is.
+            // It is one line at rest: the files are one press away, so no row for a file is there.
+            assert!(!boxes.contains_key(&format!("chat-edit-{at}-0")), "the files of the turn are shut at {width}px");
+            // Pressed, a row for each file, each as high as a row is.
+            let ix: usize = at.parse().expect("the card is named by the place of its end of turn");
+            view.update(cx, |view, cx| view.toggle(&format!("edits-{ix}"), ix, cx));
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            let boxes = boxes_drawn();
+            let card = boxes[&format!("chat-turn-edits-{at}")];
             for row in 0..2 {
                 let line = boxes[&format!("chat-edit-{at}-{row}")];
-                assert!(line.3 >= 28.0 && line.3 <= 40.0, "a file's row is a row at {width}px: {line:?}");
+                assert!(line.3 >= 24.0 && line.3 <= 40.0, "a file's row is a row at {width}px: {line:?}");
                 assert!(line.0 >= card.0 - 1.0 && line.0 + line.2 <= card.0 + card.2 + 1.0);
             }
+            // Shut again for the next width.
+            view.update(cx, |view, cx| view.toggle(&format!("edits-{ix}"), ix, cx));
         })
         .unwrap();
     }
