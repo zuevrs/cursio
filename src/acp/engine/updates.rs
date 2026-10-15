@@ -214,7 +214,14 @@ impl Engine {
             Some("compaction_update") => {
                 let status = text(update, "status").or_else(|| text(update, "phase")).unwrap_or_default();
                 if matches!(status, "completed" | "done") {
-                    self.window(out, chat::Event::Note { text: "Context compacted".to_string(), bad: false });
+                    let before = update.get("tokensBefore").and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64)));
+                    let after = update.get("tokensAfter").and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64)));
+                    let note = match (before, after) {
+                        (Some(b), Some(a)) => format!("compacted: {} -> {}", omp_rpc::compact_tokens(b), omp_rpc::compact_tokens(a)),
+                        (Some(b), None) => format!("compacted: {}", omp_rpc::compact_tokens(b)),
+                        _ => text(update, "summary").filter(|s| !s.is_empty()).unwrap_or("Context compacted").to_string(),
+                    };
+                    self.window(out, chat::Event::Note { text: note, bad: false });
                 } else {
                     let doing = "Compacting context\u{2026}".to_string();
                     self.window_works(out, Some(doing.clone()));
@@ -283,6 +290,18 @@ impl Engine {
                         },
                         out,
                     );
+                }
+                return;
+            }
+            Some("open_url") => {
+                if let Some(url) = text(update, "url").map(str::trim).filter(|s| !s.is_empty()) {
+                    self.window(out, chat::Event::Note { text: format!("Open URL: {url}"), bad: false });
+                }
+                return;
+            }
+            Some("set_editor_text") => {
+                if let Some(t) = text(update, "text") {
+                    self.window(out, chat::Event::EditorText { text: t.to_string() });
                 }
                 return;
             }

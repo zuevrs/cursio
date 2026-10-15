@@ -514,6 +514,7 @@ pub struct ChatView {
     find: find::Find,
     find_field: Entity<Field>,
     find_told: u64,
+    prefill_seq: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -697,6 +698,7 @@ impl ChatView {
             find: find::Find::default(),
             find_field,
             find_told: told_at_first,
+            prefill_seq: 0,
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -707,13 +709,25 @@ impl ChatView {
     /// What the empty field says: whom it is that is written to, or, when a question waits that can be answered
     /// in words, that it is for that. A question that can only be answered in words has the keyboard.
     fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (free, words_only, has_commands) = match self.terminal.read(cx).chat() {
+        let (free, words_only, has_commands, prefill) = match self.terminal.read(cx).chat() {
             Some(log) => {
                 let asked = log.asked().filter(|ask| ask.shape.free.is_some());
-                (asked.and_then(|ask| ask.shape.free.clone()), asked.filter(|ask| ask.offers.is_empty()).map(|ask| ask.id), !log.commands.is_empty())
+                (
+                    asked.and_then(|ask| ask.shape.free.clone()),
+                    asked.filter(|ask| ask.offers.is_empty()).map(|ask| ask.id),
+                    !log.commands.is_empty(),
+                    log.editor_prefill.clone(),
+                )
             }
             None => Default::default(),
         };
+        if let Some((seq, text)) = prefill
+            && seq > self.prefill_seq
+        {
+            self.prefill_seq = seq;
+            self.empty = text.trim().is_empty();
+            self.composer.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
         // What can be asked for while writing is said where it is written, as long as the field is empty.
         let placeholder = free.unwrap_or_else(|| hint_words(has_commands, self.local));
         if placeholder != self.says {

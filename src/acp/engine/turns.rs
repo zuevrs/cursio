@@ -129,7 +129,15 @@ impl Engine {
             ),
             (_, "end_turn") => {
                 let answer = first_line(self.transcript.answer()).unwrap_or_else(|| "Done".to_string());
-                (self.look.green("\u{2713}"), "done".to_string(), AgentState::Done, answer)
+                let words = result
+                    .as_ref()
+                    .ok()
+                    .and_then(|v| text(v, "words"))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("done")
+                    .to_string();
+                (self.look.green("\u{2713}"), words, AgentState::Done, answer)
             }
             (_, "cancelled") => (
                 self.look.yellow("\u{25a0}"),

@@ -370,6 +370,10 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         goal: Option<Goal>,
     },
+    /// Prefills the chat composer with `text` (`omp --mode rpc`: `extension_ui_request: set_editor_text`).
+    EditorText {
+        text: String,
+    },
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -844,6 +848,8 @@ pub struct ChatLog {
     pub subagents: Vec<crate::acp::plan::Subagent>,
     /// The goal the agent works towards across turns (`omp --mode rpc`: `Event::Goal`).
     pub goal: Option<Goal>,
+    /// Latest composer prefill `(seq, text)` requested by an extension (`Event::EditorText`).
+    pub editor_prefill: Option<(u64, String)>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
     /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
@@ -1061,6 +1067,7 @@ impl ChatLog {
                 }
             }
             Event::Goal { goal } => self.goal = goal,
+            Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
         }
     }
 

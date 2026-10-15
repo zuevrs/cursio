@@ -274,6 +274,9 @@ pub enum RpcCommand {
         #[serde(rename = "includeCompleted", default, skip_serializing_if = "Option::is_none")]
         include_completed: Option<bool>,
     },
+    SetAskDialog {
+        enabled: bool,
+    },
 }
 
 impl RpcCommand {
@@ -315,6 +318,7 @@ impl RpcCommand {
             RpcCommand::CancelSubagent { .. } => "cancel_subagent",
             RpcCommand::SteerSubagent { .. } => "steer_subagent",
             RpcCommand::GetSubagents { .. } => "get_subagents",
+            RpcCommand::SetAskDialog { .. } => "set_ask_dialog",
         }
     }
 
@@ -350,6 +354,8 @@ pub struct ExtensionUiResponse {
     pub confirmed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Value>,
 }
 
 impl ExtensionUiResponse {
@@ -360,6 +366,7 @@ impl ExtensionUiResponse {
             value: Some(value.into()),
             confirmed: None,
             cancelled: None,
+            answers: None,
         }
     }
 
@@ -370,6 +377,18 @@ impl ExtensionUiResponse {
             value: None,
             confirmed: Some(confirmed),
             cancelled: None,
+            answers: None,
+        }
+    }
+
+    pub fn answers(id: impl Into<String>, answers: Value, single_value: Option<String>) -> ExtensionUiResponse {
+        ExtensionUiResponse {
+            kind: "extension_ui_response".to_string(),
+            id: id.into(),
+            value: single_value,
+            confirmed: None,
+            cancelled: None,
+            answers: Some(answers),
         }
     }
 
@@ -380,6 +399,72 @@ impl ExtensionUiResponse {
             value: None,
             confirmed: None,
             cancelled: Some(true),
+            answers: None,
+        }
+    }
+
+    pub fn to_json_line(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
+/// Reply frame sent on stdin to answer a `host_tool_call` event from `omp --mode rpc`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HostToolResult {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: String,
+    pub result: Value,
+    #[serde(rename = "isError", default, skip_serializing_if = "Option::is_none")]
+    pub is_error: Option<bool>,
+}
+
+impl HostToolResult {
+    pub fn error(id: impl Into<String>, message: impl Into<String>) -> HostToolResult {
+        let msg = message.into();
+        HostToolResult {
+            kind: "host_tool_result".to_string(),
+            id: id.into(),
+            result: json!({
+                "content": [{"type": "text", "text": msg}],
+            }),
+            is_error: Some(true),
+        }
+    }
+
+    pub fn to_json_line(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
+/// Reply frame sent on stdin to answer a `host_uri_request` event from `omp --mode rpc`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HostUriResult {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl HostUriResult {
+    pub fn ok(id: impl Into<String>, data: Value) -> HostUriResult {
+        HostUriResult {
+            kind: "host_uri_result".to_string(),
+            id: id.into(),
+            data: Some(data),
+            error: None,
+        }
+    }
+
+    pub fn error(id: impl Into<String>, error: impl Into<String>) -> HostUriResult {
+        HostUriResult {
+            kind: "host_uri_result".to_string(),
+            id: id.into(),
+            data: None,
+            error: Some(error.into()),
         }
     }
 
@@ -467,6 +552,30 @@ pub enum ExtensionUiRequest {
         id: String,
         title: String,
     },
+    #[serde(rename = "ask")]
+    Ask {
+        id: String,
+        #[serde(default)]
+        questions: Vec<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+    },
+    #[serde(rename = "cancel")]
+    Cancel {
+        id: String,
+        #[serde(rename = "targetId")]
+        target_id: String,
+    },
+    #[serde(rename = "open_url", alias = "openUrl")]
+    OpenUrl {
+        id: String,
+        url: String,
+    },
+    #[serde(rename = "set_editor_text", alias = "setEditorText")]
+    SetEditorText {
+        id: String,
+        text: String,
+    },
 }
 
 impl ExtensionUiRequest {
@@ -479,7 +588,11 @@ impl ExtensionUiRequest {
             | ExtensionUiRequest::Notify { id, .. }
             | ExtensionUiRequest::SetStatus { id, .. }
             | ExtensionUiRequest::SetWidget { id, .. }
-            | ExtensionUiRequest::SetTitle { id, .. } => id,
+            | ExtensionUiRequest::SetTitle { id, .. }
+            | ExtensionUiRequest::Ask { id, .. }
+            | ExtensionUiRequest::Cancel { id, .. }
+            | ExtensionUiRequest::OpenUrl { id, .. }
+            | ExtensionUiRequest::SetEditorText { id, .. } => id,
         }
     }
 
@@ -490,6 +603,7 @@ impl ExtensionUiRequest {
                 | ExtensionUiRequest::Confirm { .. }
                 | ExtensionUiRequest::Input { .. }
                 | ExtensionUiRequest::Editor { .. }
+                | ExtensionUiRequest::Ask { .. }
         )
     }
 }
@@ -641,7 +755,55 @@ pub enum RpcEvent {
         #[serde(default)]
         status: String,
         #[serde(default)]
-        error: Option<String>,
+        error: Option<Value>,
+        #[serde(rename = "agentInvoked", default)]
+        agent_invoked: Option<bool>,
+        #[serde(rename = "sessionSettled", default)]
+        session_settled: Option<bool>,
+    },
+    #[serde(rename = "session_settled")]
+    SessionSettled {
+        #[serde(rename = "promptId", default)]
+        prompt_id: Option<String>,
+        #[serde(default)]
+        status: Option<String>,
+    },
+    #[serde(rename = "command_output", alias = "extension_command_output")]
+    CommandOutput {
+        #[serde(default)]
+        command: Option<String>,
+        #[serde(default)]
+        text: String,
+    },
+    #[serde(rename = "host_tool_call")]
+    HostToolCall {
+        id: String,
+        #[serde(rename = "toolName")]
+        tool_name: String,
+        #[serde(default)]
+        args: Value,
+    },
+    #[serde(rename = "host_tool_cancel")]
+    HostToolCancel {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(rename = "targetId")]
+        target_id: String,
+    },
+    #[serde(rename = "host_uri_request")]
+    HostUriRequest {
+        id: String,
+        action: String,
+        uri: String,
+        #[serde(default)]
+        options: Option<Value>,
+    },
+    #[serde(rename = "host_uri_cancel")]
+    HostUriCancel {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(rename = "targetId")]
+        target_id: String,
     },
     #[serde(rename = "queue_update")]
     QueueUpdate {
@@ -841,6 +1003,95 @@ pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &Ex
             }
             (title.clone(), prop)
         }
+        ExtensionUiRequest::Ask { questions, .. } => {
+            if questions.is_empty() {
+                return None;
+            }
+            let mut props = serde_json::Map::new();
+            let mut req_keys = Vec::new();
+            let mut first_title = String::new();
+            for (idx, q) in questions.iter().enumerate() {
+                let q_id = q
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("q{idx}"));
+                let q_text = q
+                    .get("question")
+                    .or_else(|| q.get("title"))
+                    .or_else(|| q.get("prompt"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(&q_id)
+                    .to_string();
+                if first_title.is_empty() {
+                    first_title = q_text.clone();
+                }
+                let header = q
+                    .get("header")
+                    .or_else(|| q.get("description"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let multi = q
+                    .get("multiSelect")
+                    .or_else(|| q.get("multi_select"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let opts = q.get("options").and_then(Value::as_array);
+                let mut schema = if let Some(opts) = opts.filter(|o| !o.is_empty()) {
+                    let one_of: Vec<Value> = opts
+                        .iter()
+                        .filter_map(|opt| {
+                            if let Some(s) = opt.as_str() {
+                                Some(json!({"const": s, "title": s}))
+                            } else {
+                                let label = opt.get("label").or_else(|| opt.get("title")).or_else(|| opt.get("value")).and_then(Value::as_str)?;
+                                let mut entry = json!({"const": label, "title": label});
+                                if let Some(desc) = opt.get("description").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                    entry["description"] = json!(desc);
+                                }
+                                Some(entry)
+                            }
+                        })
+                        .collect();
+                    if multi {
+                        json!({"type": "array", "title": q_text, "items": {"type": "string", "oneOf": one_of}})
+                    } else {
+                        let mut s = json!({"type": "string", "title": q_text, "oneOf": one_of});
+                        if let Some(rec) = q.get("recommended").and_then(Value::as_u64)
+                            && let Some(def_label) = one_of.get(rec as usize).and_then(|e| e.get("const")).and_then(Value::as_str)
+                        {
+                            s["default"] = json!(def_label);
+                        }
+                        s
+                    }
+                } else {
+                    json!({"type": "string", "title": q_text})
+                };
+                if let Some(h) = header {
+                    schema["description"] = json!(h);
+                }
+                req_keys.push(q_id.clone());
+                props.insert(q_id.clone(), schema);
+                if opts.is_some_and(|o| !o.is_empty()) {
+                    props.insert(format!("{q_id}__other"), json!({"type": "string", "title": "Other"}));
+                }
+            }
+            return Some(Message::Request {
+                id: request_id,
+                method: "elicitation/create".to_string(),
+                params: json!({
+                    "mode": "form",
+                    "sessionId": session_id,
+                    "message": first_title,
+                    "requestedSchema": {
+                        "type": "object",
+                        "properties": props,
+                        "required": req_keys,
+                    },
+                }),
+            });
+        }
         _ => return None,
     };
     Some(Message::Request {
@@ -866,7 +1117,8 @@ pub fn elicitation_reply_to_extension_ui(ext_id: impl Into<String>, req: &Extens
     if result.get("action").and_then(Value::as_str) != Some("accept") {
         return ExtensionUiResponse::cancelled(ext_id);
     }
-    let val = result.get("content").and_then(|c| c.get("value"));
+    let content = result.get("content");
+    let val = content.and_then(|c| c.get("value"));
     match req {
         ExtensionUiRequest::Confirm { .. } => {
             let confirmed = val.and_then(Value::as_bool).unwrap_or(false);
@@ -878,7 +1130,61 @@ pub fn elicitation_reply_to_extension_ui(ext_id: impl Into<String>, req: &Extens
                 None => ExtensionUiResponse::cancelled(ext_id),
             }
         }
+        ExtensionUiRequest::Ask { questions, .. } => {
+            let Some(map) = content.and_then(Value::as_object) else {
+                return ExtensionUiResponse::cancelled(ext_id);
+            };
+            let mut answers = serde_json::Map::new();
+            let mut single_val = None;
+            for (idx, q) in questions.iter().enumerate() {
+                let q_id = q
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("q{idx}"));
+                let other_key = format!("{q_id}__other");
+                let v = map.get(&other_key).or_else(|| map.get(&q_id)).cloned().unwrap_or(Value::Null);
+                if questions.len() == 1 && let Some(s) = v.as_str() {
+                    single_val = Some(s.to_string());
+                }
+                answers.insert(q_id, v);
+            }
+            ExtensionUiResponse::answers(ext_id, Value::Object(answers), single_val)
+        }
         _ => ExtensionUiResponse::cancelled(ext_id),
+    }
+}
+
+/// Formats an `omp --mode rpc` `prompt_result` `error` payload (either a plain string or a structured
+/// `{ message, provider, model, httpStatus, retryable }` object) into a human-readable string.
+pub fn format_prompt_error(error: Option<&Value>) -> Option<String> {
+    let err = error?;
+    if let Some(s) = err.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(s.to_string());
+    }
+    let obj = err.as_object()?;
+    let msg = obj
+        .get("message")
+        .or_else(|| obj.get("error"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("error");
+    let mut meta = Vec::new();
+    if let Some(model) = obj.get("model").or_else(|| obj.get("provider")).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        meta.push(model.to_string());
+    }
+    if let Some(status) = obj.get("httpStatus").or_else(|| obj.get("statusCode")).and_then(Value::as_u64) {
+        meta.push(format!("HTTP {status}"));
+    }
+    if obj.get("retryable").and_then(Value::as_bool) == Some(true) {
+        meta.push("retryable".to_string());
+    }
+    if meta.is_empty() {
+        Some(msg.to_string())
+    } else {
+        Some(format!("{msg} ({})", meta.join(", ")))
     }
 }
 
@@ -896,10 +1202,43 @@ pub fn session_update_notice(session_id: &str, update: Value) -> Message {
 /// Pure translator from an `RpcEvent` to ACP `Message` frames (`session/update` notifications and `elicitation/create` requests).
 pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64) -> Vec<Message> {
     match event {
+        RpcEvent::AutoCompactionStart { reason, .. } => vec![session_update_notice(
+            session_id,
+            json!({
+                "sessionUpdate": "compaction_update",
+                "status": "in_progress",
+                "reason": reason,
+            }),
+        )],
+        RpcEvent::AutoCompactionEnd { result, aborted, error_message, skipped, .. } => {
+            if let Some(err) = error_message.as_deref().filter(|s| !s.is_empty()) {
+                vec![session_update_notice(
+                    session_id,
+                    json!({"sessionUpdate": "notice", "level": "error", "message": format!("Compaction failed: {err}")}),
+                )]
+            } else if *aborted || skipped == &Some(true) {
+                let msg = if *aborted { "Compaction aborted" } else { "Compaction skipped" };
+                vec![session_update_notice(session_id, json!({"sessionUpdate": "notice", "level": "info", "message": msg}))]
+            } else {
+                let mut update = json!({"sessionUpdate": "compaction_update", "status": "completed"});
+                if let Some(before) = result.get("tokensBefore").and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64))) {
+                    update["tokensBefore"] = json!(before);
+                }
+                if let Some(after) = result
+                    .get("tokensAfter")
+                    .or_else(|| result.get("tokens"))
+                    .and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64)))
+                {
+                    update["tokensAfter"] = json!(after);
+                }
+                if let Some(summary) = result.get("summary").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    update["summary"] = json!(summary);
+                }
+                vec![session_update_notice(session_id, update)]
+            }
+        }
         RpcEvent::AvailableCommandsUpdate { .. }
         | RpcEvent::MessageUpdate { .. }
-        | RpcEvent::AutoCompactionStart { .. }
-        | RpcEvent::AutoCompactionEnd { .. }
         | RpcEvent::AutoRetryStart { .. }
         | RpcEvent::AutoRetryEnd { .. } => translate_event_to_chat(event, elicit_id)
             .into_iter()
@@ -907,7 +1246,13 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 chat::Event::Commands { items } => {
                     let available: Vec<Value> = items
                         .into_iter()
-                        .map(|c| json!({"name": c.name, "description": c.about}))
+                        .map(|c| {
+                            let mut obj = json!({"name": c.name, "description": c.about});
+                            if let Some(hint) = c.hint {
+                                obj["input"] = json!({"hint": hint});
+                            }
+                            obj
+                        })
                         .collect();
                     Some(session_update_notice(
                         session_id,
@@ -1005,6 +1350,15 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 session_id,
                 json!({"sessionUpdate": "session_info_update", "title": title}),
             )],
+            ExtensionUiRequest::OpenUrl { url, .. } => vec![session_update_notice(
+                session_id,
+                json!({"sessionUpdate": "open_url", "url": url}),
+            )],
+            ExtensionUiRequest::SetEditorText { text, .. } => vec![session_update_notice(
+                session_id,
+                json!({"sessionUpdate": "set_editor_text", "text": text}),
+            )],
+            ExtensionUiRequest::Cancel { .. } => Vec::new(),
             _ if req.is_dialog() => extension_ui_to_elicitation(session_id, Value::from(elicit_id), req).into_iter().collect(),
             _ => translate_event_to_chat(event, elicit_id)
                 .into_iter()
@@ -1017,6 +1371,27 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 })
                 .collect(),
         },
+        RpcEvent::CommandOutput { text, .. } => vec![session_update_notice(
+            session_id,
+            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}),
+        )],
+        RpcEvent::HostToolCall { tool_name, .. } => vec![session_update_notice(
+            session_id,
+            json!({"sessionUpdate": "notice", "level": "error", "message": format!("Refused host tool call: {tool_name}")}),
+        )],
+        RpcEvent::HostUriRequest { action, uri, .. } => {
+            if action == "open" || uri.starts_with("file://") || uri.starts_with("http://") || uri.starts_with("https://") {
+                vec![session_update_notice(
+                    session_id,
+                    json!({"sessionUpdate": "open_url", "url": uri}),
+                )]
+            } else {
+                vec![session_update_notice(
+                    session_id,
+                    json!({"sessionUpdate": "notice", "level": "error", "message": format!("Refused host URI request ({action}): {uri}")}),
+                )]
+            }
+        }
         RpcEvent::Ready { .. }
         | RpcEvent::AgentStart
         | RpcEvent::AgentEnd { .. }
@@ -1024,7 +1399,10 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
         | RpcEvent::TurnEnd { .. }
         | RpcEvent::MessageStart { .. }
         | RpcEvent::MessageEnd { .. }
-        | RpcEvent::PromptResult { .. } => Vec::new(),
+        | RpcEvent::PromptResult { .. }
+        | RpcEvent::SessionSettled { .. }
+        | RpcEvent::HostToolCancel { .. }
+        | RpcEvent::HostUriCancel { .. } => Vec::new(),
         RpcEvent::QueueUpdate { steering, follow_up } => vec![session_update_notice(
             session_id,
             json!({
@@ -1096,21 +1474,63 @@ pub fn parse_goal(val: &Value) -> Option<chat::Goal> {
     })
 }
 
+/// Formats a token count into compact form (`41k`, `9k`, `8.2k`, `200k`, `1M`).
+pub fn compact_tokens(count: u64) -> String {
+    let trimmed = |value: f64, unit: &str| {
+        let text = format!("{value:.1}");
+        format!("{}{unit}", text.trim_end_matches('0').trim_end_matches('.'))
+    };
+    match count {
+        0..=999 => count.to_string(),
+        1000..=99_999 => trimmed(count as f64 / 1000.0, "k"),
+        100_000..=999_499 => format!("{}k", (count + 500) / 1000),
+        _ => trimmed(count as f64 / 1_000_000.0, "M"),
+    }
+}
+
 /// Pure translator from an `RpcEvent` directly into Cursio's `chat::Event` stream.
 pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event> {
     match event {
         RpcEvent::AvailableCommandsUpdate { commands } => {
-            let items = commands
+            let mut items: Vec<chat::Command> = commands
                 .iter()
                 .filter_map(|cmd| {
-                    let name = cmd.get("name").and_then(Value::as_str)?.trim().to_string();
+                    let name = cmd.get("name").and_then(Value::as_str)?.trim().trim_start_matches('/').to_string();
                     if name.is_empty() {
                         return None;
                     }
-                    let about = cmd.get("description").and_then(Value::as_str).unwrap_or_default().trim().to_string();
-                    Some(chat::Command { name, about, hint: None })
+                    let mut about = cmd.get("description").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+                    if let Some(source) = cmd.get("source").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "builtin") {
+                        about = if about.is_empty() {
+                            format!("[{source}]")
+                        } else {
+                            format!("{about} [{source}]")
+                        };
+                    }
+                    let hint = cmd
+                        .get("input")
+                        .and_then(|i| i.get("hint"))
+                        .or_else(|| cmd.get("hint"))
+                        .or_else(|| cmd.get("argumentHint"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    Some(chat::Command { name, about, hint })
                 })
                 .collect();
+            for (builtin, about, hint) in [
+                ("compact", "Compact conversation context", Some("[instructions]")),
+                ("goal", "Create, pause, resume, or clear a session goal", Some("<objective | pause | resume | clear>")),
+            ] {
+                if !items.iter().any(|c| c.name == builtin) {
+                    items.push(chat::Command {
+                        name: builtin.to_string(),
+                        about: about.to_string(),
+                        hint: hint.map(str::to_string),
+                    });
+                }
+            }
             vec![chat::Event::Commands { items }]
         }
         RpcEvent::MessageUpdate { assistant_message_event, .. } => match assistant_message_event.kind.as_str() {
@@ -1187,7 +1607,12 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
             } else if skipped == &Some(true) {
                 vec![chat::Event::Note { text: "Compaction skipped".to_string(), bad: false }]
             } else if let Some(tokens) = result.get("tokensBefore").and_then(Value::as_u64) {
-                vec![chat::Event::Note { text: format!("Compacted context from {tokens} tokens"), bad: false }]
+                let after = result.get("tokensAfter").or_else(|| result.get("tokens")).and_then(Value::as_u64);
+                let text = match after {
+                    Some(a) => format!("compacted: {} -> {} (Compacted context from {tokens} tokens)", compact_tokens(tokens), compact_tokens(a)),
+                    None => format!("compacted: {} (Compacted context from {tokens} tokens)", compact_tokens(tokens)),
+                };
+                vec![chat::Event::Note { text, bad: false }]
             } else {
                 vec![chat::Event::Note { text: "Compaction complete".to_string(), bad: false }]
             }
@@ -1280,13 +1705,69 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 Some(lines) => vec![chat::Event::Note { text: format!("{widget_key}: {}", lines.join(" / ")), bad: false }],
                 None => Vec::new(),
             },
-            ExtensionUiRequest::SetTitle { .. } => Vec::new(),
+            ExtensionUiRequest::SetTitle { .. } | ExtensionUiRequest::Cancel { .. } => Vec::new(),
+            ExtensionUiRequest::OpenUrl { url, .. } => vec![chat::Event::Note { text: format!("Open URL: {url}"), bad: false }],
+            ExtensionUiRequest::SetEditorText { text, .. } => vec![chat::Event::EditorText { text: text.clone() }],
+            ExtensionUiRequest::Ask { questions, .. } => {
+                let Some(q) = questions.first() else {
+                    return Vec::new();
+                };
+                let title = q
+                    .get("question")
+                    .or_else(|| q.get("title"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("Question")
+                    .to_string();
+                let offers: Vec<String> = q
+                    .get("options")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|o| {
+                                o.as_str()
+                                    .or_else(|| o.get("label").and_then(Value::as_str))
+                                    .or_else(|| o.get("title").and_then(Value::as_str))
+                                    .map(str::to_string)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let multi = q.get("multiSelect").or_else(|| q.get("multi_select")).and_then(Value::as_bool).unwrap_or(false);
+                vec![chat::Event::Ask {
+                    id: ask_id,
+                    what: AskKind::Question,
+                    title,
+                    details: Vec::new(),
+                    offers,
+                    shape: chat::Shape {
+                        multi,
+                        free: Some("Other".to_string()),
+                        ..chat::Shape::default()
+                    },
+                }]
+            }
         },
+        RpcEvent::CommandOutput { text, .. } => vec![chat::Event::Said { text: text.clone(), fresh: true }],
+        RpcEvent::HostToolCall { tool_name, .. } => vec![chat::Event::Note {
+            text: format!("Refused host tool call: {tool_name}"),
+            bad: true,
+        }],
+        RpcEvent::HostUriRequest { action, uri, .. } => {
+            let ok = action == "open" || uri.starts_with("file://") || uri.starts_with("http://") || uri.starts_with("https://");
+            vec![chat::Event::Note {
+                text: if ok {
+                    format!("Open URL: {uri}")
+                } else {
+                    format!("Refused host URI request ({action}): {uri}")
+                },
+                bad: !ok,
+            }]
+        }
         RpcEvent::PromptResult { status, error, .. } => match status.as_str() {
             "aborted" => vec![chat::Event::Done { how: chat::How::Stopped, words: String::new(), secs: 0 }],
             "error" => vec![chat::Event::Done {
                 how: chat::How::Failed,
-                words: error.clone().unwrap_or_else(|| "error".to_string()),
+                words: format_prompt_error(error.as_ref()).unwrap_or_else(|| "error".to_string()),
                 secs: 0,
             }],
             _ => vec![chat::Event::Done { how: chat::How::Fine, words: String::new(), secs: 0 }],
@@ -1297,7 +1778,10 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         | RpcEvent::TurnStart
         | RpcEvent::TurnEnd { .. }
         | RpcEvent::MessageStart { .. }
-        | RpcEvent::MessageEnd { .. } => Vec::new(),
+        | RpcEvent::MessageEnd { .. }
+        | RpcEvent::SessionSettled { .. }
+        | RpcEvent::HostToolCancel { .. }
+        | RpcEvent::HostUriCancel { .. } => Vec::new(),
         RpcEvent::QueueUpdate { steering, follow_up } => steering
             .iter()
             .chain(follow_up.iter())
@@ -1327,17 +1811,22 @@ pub fn stats_to_usage_update(stats: &Value, context_window: u64) -> Option<Value
     Some(update)
 }
 
-/// Converts a `get_session_stats` data payload into a `chat::Event::Usage`.
+/// Converts a `get_session_stats`, `contextUsage`, or `AssistantMessage.usage` payload into a `chat::Event::Usage`.
 pub fn stats_to_chat_usage(stats: &Value, context_window: u64) -> Option<chat::Event> {
     let as_num = |v: &Value| -> Option<u64> {
         v.as_u64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64))
     };
+    let ctx_usage = stats.get("contextUsage");
     let tokens = stats.get("tokens");
-    let used = tokens
-        .and_then(|t| t.get("total").and_then(as_num).filter(|&n| n > 0))
+    let used = ctx_usage
+        .and_then(|c| c.get("tokens"))
+        .and_then(as_num)
+        .filter(|&n| n > 0)
+        .or_else(|| tokens.and_then(as_num).filter(|&n| n > 0))
+        .or_else(|| tokens.and_then(|t| t.get("total").and_then(as_num).filter(|&n| n > 0)))
         .or_else(|| stats.get("totalTokens").and_then(as_num).filter(|&n| n > 0))
         .or_else(|| {
-            let t = tokens?;
+            let t = tokens.filter(|v| v.is_object()).unwrap_or(stats);
             let input = t.get("input").or_else(|| t.get("inputTokens")).and_then(as_num);
             let output = t.get("output").or_else(|| t.get("outputTokens")).and_then(as_num);
             let cache_read = t.get("cacheRead").or_else(|| t.get("cacheReadTokens")).and_then(as_num);
@@ -1353,10 +1842,12 @@ pub fn stats_to_chat_usage(stats: &Value, context_window: u64) -> Option<chat::E
                     .saturating_add(cache_write.unwrap_or(0)),
             )
         })
+        .or_else(|| tokens.and_then(as_num))
         .or_else(|| stats.get("totalTokens").and_then(as_num))?;
-    let size = stats
-        .get("contextWindow")
+    let size = ctx_usage
+        .and_then(|c| c.get("contextWindow"))
         .and_then(as_num)
+        .or_else(|| stats.get("contextWindow").and_then(as_num))
         .filter(|&w| w > 0)
         .unwrap_or(if context_window > 0 { context_window } else { 200_000 });
     let cost = stats
@@ -1975,6 +2466,9 @@ impl OmpRpcBridge {
             RpcStdoutFrame::Response(resp) => self.handle_rpc_response(resp, &mut to_rpc, &mut to_engine),
             RpcStdoutFrame::Event(event) => {
                 match &event {
+                    RpcEvent::Ready { .. } => {
+                        self.send_cmd(RpcCommand::SetAskDialog { enabled: true }, &mut to_rpc);
+                    }
                     RpcEvent::AgentStart => self.streaming = true,
                     RpcEvent::AgentEnd { messages } => {
                         self.streaming = false;
@@ -2006,6 +2500,18 @@ impl OmpRpcBridge {
                             }
                         }
                     }
+                    RpcEvent::MessageEnd { message, .. } => {
+                        let inner = message.get("message").unwrap_or(message);
+                        if let Some(usage) = inner.get("usage").filter(|u| u.is_object())
+                            && let Some(update) = stats_to_usage_update(usage, self.context_window)
+                        {
+                            to_engine.push(session_update_notice(&self.session_id, update));
+                        }
+                    }
+                    RpcEvent::ExtensionUiRequest(ExtensionUiRequest::Cancel { target_id, .. }) => {
+                        self.pending_elicit.retain(|_, r| r.id() != target_id);
+                        return (to_rpc, to_engine);
+                    }
                     RpcEvent::ExtensionUiRequest(req) if req.is_dialog() => {
                         let elicit_id = self.next_elicit_id;
                         if let Some(msg) = extension_ui_to_elicitation(&self.session_id, Value::from(elicit_id), req) {
@@ -2022,6 +2528,29 @@ impl OmpRpcBridge {
                         }
                         return (to_rpc, to_engine);
                     }
+                    RpcEvent::HostToolCall { id, tool_name, .. } => {
+                        to_rpc.push(
+                            HostToolResult::error(
+                                id,
+                                format!("Host tool '{tool_name}' is not registered in this window"),
+                            )
+                            .to_json_line(),
+                        );
+                    }
+                    RpcEvent::HostUriRequest { id, action, uri, .. } => {
+                        let ok = action == "open" || uri.starts_with("file://") || uri.starts_with("http://") || uri.starts_with("https://");
+                        if ok {
+                            to_rpc.push(HostUriResult::ok(id, json!({"opened": true, "uri": uri})).to_json_line());
+                        } else {
+                            to_rpc.push(
+                                HostUriResult::error(
+                                    id,
+                                    format!("Host URI action '{action}' is not supported for '{uri}'"),
+                                )
+                                .to_json_line(),
+                            );
+                        }
+                    }
                     RpcEvent::PromptResult { status, error, .. } => {
                         self.streaming = false;
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
@@ -2031,11 +2560,11 @@ impl OmpRpcBridge {
                                 _ => "end_turn",
                             };
                             if status == "error"
-                                && let Some(err) = error.as_deref().filter(|s| !s.is_empty())
+                                && let Some(err) = format_prompt_error(error.as_ref())
                             {
                                 to_engine.push(Message::Response {
                                     id: acp_id,
-                                    result: Err(Failure { code: -32603, message: err.to_string(), data: None }),
+                                    result: Err(Failure { code: -32603, message: err, data: None }),
                                 });
                             } else {
                                 to_engine.push(Message::Response {
@@ -2043,6 +2572,21 @@ impl OmpRpcBridge {
                                     result: Ok(json!({"stopReason": stop_reason})),
                                 });
                             }
+                        }
+                        return (to_rpc, to_engine);
+                    }
+                    RpcEvent::SessionSettled { status, .. } => {
+                        self.streaming = false;
+                        if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                            let stop_reason = if status.as_deref() == Some("aborted") {
+                                "cancelled"
+                            } else {
+                                "end_turn"
+                            };
+                            to_engine.push(Message::Response {
+                                id: acp_id,
+                                result: Ok(json!({"stopReason": stop_reason})),
+                            });
                         }
                         return (to_rpc, to_engine);
                     }
@@ -2113,6 +2657,14 @@ impl OmpRpcBridge {
         if let Some(tl) = data.get("thinkingLevel").and_then(Value::as_str).and_then(ThinkingLevel::parse) {
             self.thinking = tl;
         }
+        if let Some(cw) = data
+            .get("contextUsage")
+            .and_then(|c| c.get("contextWindow"))
+            .and_then(Value::as_u64)
+            .filter(|&w| w > 0)
+        {
+            self.context_window = cw;
+        }
         if let Some(streaming) = data.get("isStreaming").and_then(Value::as_bool) {
             self.streaming = streaming;
         }
@@ -2148,7 +2700,7 @@ impl OmpRpcBridge {
                     }
                 }
             }
-            "get_available_commands" => {
+            "get_available_commands" | "get_commands" => {
                 if let Some(commands) = resp.data.as_ref().and_then(|d| d.get("commands")).and_then(Value::as_array) {
                     to_engine.extend(translate_event_to_acp(
                         &self.session_id,
@@ -2244,6 +2796,11 @@ impl OmpRpcBridge {
                             &self.session_id,
                             json!({"sessionUpdate": "goal_updated", "goal": goal}),
                         ));
+                    }
+                    if data.get("contextUsage").is_some()
+                        && let Some(update) = stats_to_usage_update(data, self.context_window)
+                    {
+                        to_engine.push(session_update_notice(&self.session_id, update));
                     }
                     if let Some(qm) = data.get("queuedMessages") {
                         let steering: Vec<String> = qm
@@ -2375,9 +2932,19 @@ impl OmpRpcBridge {
                         .and_then(|d| d.get("summary"))
                         .and_then(Value::as_str)
                         .unwrap_or("Context compacted.");
+                    let text = if let Some(data) = &resp.data
+                        && let (Some(b), Some(a)) = (
+                            data.get("tokensBefore").and_then(Value::as_u64),
+                            data.get("tokensAfter").or_else(|| data.get("tokens")).and_then(Value::as_u64),
+                        )
+                    {
+                        format!("compacted: {} -> {} — {summary}", compact_tokens(b), compact_tokens(a))
+                    } else {
+                        summary.to_string()
+                    };
                     to_engine.push(session_update_notice(
                         &self.session_id,
-                        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": summary}}),
+                        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}),
                     ));
                     to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": "end_turn"})) });
                 }
@@ -2444,12 +3011,39 @@ impl OmpRpcBridge {
                     }
                 }
             }
-            "prompt" if !resp.success => {
-                if let Some(acp_id) = self.pending_prompt_acp_id.take() {
-                    to_engine.push(Message::Response {
-                        id: acp_id,
-                        result: Err(Failure { code: -32603, message: resp.error.unwrap_or_else(|| "prompt failed".to_string()), data: None }),
-                    });
+            "prompt" => {
+                if !resp.success {
+                    if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Err(Failure { code: -32603, message: resp.error.unwrap_or_else(|| "prompt failed".to_string()), data: None }),
+                        });
+                    }
+                } else if resp
+                    .data
+                    .as_ref()
+                    .and_then(|d| d.get("agentInvoked"))
+                    .and_then(Value::as_bool)
+                    == Some(false)
+                {
+                    if let Some(output) = resp
+                        .data
+                        .as_ref()
+                        .and_then(|d| d.get("output").or_else(|| d.get("message")))
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        to_engine.push(session_update_notice(
+                            &self.session_id,
+                            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": output}}),
+                        ));
+                    }
+                    if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Ok(json!({"stopReason": "end_turn"})),
+                        });
+                    }
                 }
             }
             "promote_queued_message" => {
@@ -3030,25 +3624,25 @@ mod tests {
         let mut bridge = OmpRpcBridge::new();
 
         // Engine queuing during turn emits omp/follow_up -> follow_up RPC command.
-        let (to_rpc, _) = bridge.from_engine(&encode(&notice("omp/follow_up", json!({"message": "next check tests"}))));
+        let (to_rpc, _) = bridge.from_engine(&notice("omp/follow_up", json!({"message": "next check tests"})));
         assert!(to_rpc[0].contains(r#""type":"follow_up""#) && to_rpc[0].contains(r#""message":"next check tests""#));
 
         // Engine unqueue emits omp/remove_queued_message -> remove_queued_message RPC command.
-        let (to_rpc, _) = bridge.from_engine(&encode(&notice(
+        let (to_rpc, _) = bridge.from_engine(&notice(
             "omp/remove_queued_message",
             json!({"message": "next check tests"}),
-        )));
+        ));
         assert!(to_rpc[0].contains(r#""type":"remove_queued_message""#) && to_rpc[0].contains(r#""message":"next check tests""#));
 
         // Engine Send Now emits omp/promote_queued_message -> promote_queued_message RPC command;
         // if promoted=false, fallback sends steer RPC command.
-        let (to_rpc, _) = bridge.from_engine(&encode(&notice(
+        let (to_rpc, _) = bridge.from_engine(&notice(
             "omp/promote_queued_message",
             json!({"message": "steer right now"}),
-        )));
+        ));
         assert!(to_rpc[0].contains(r#""type":"promote_queued_message""#) && to_rpc[0].contains(r#""message":"steer right now""#));
         let (to_rpc, _) = bridge.from_rpc(
-            r#"{"id":"rpc_3","type":"response","command":"promote_queued_message","success":true,"data":{"promoted":false,"steering":["steer right now"],"followUp":[]}}"#,
+            r#"{"id":"rpc_4","type":"response","command":"promote_queued_message","success":true,"data":{"promoted":false,"steering":["steer right now"],"followUp":[]}}"#,
         );
         assert_eq!(to_rpc.len(), 1);
         assert!(to_rpc[0].contains(r#""type":"steer""#) && to_rpc[0].contains(r#""message":"steer right now""#));
@@ -3101,16 +3695,172 @@ mod tests {
         }
 
         // Engine omp/goal notice sends goal RPC command.
-        let (to_rpc, _) = bridge.from_engine(&encode(&notice("omp/goal", json!({"op": "pause"}))));
+        let (to_rpc, _) = bridge.from_engine(&notice("omp/goal", json!({"op": "pause"})));
         assert!(to_rpc[0].contains(r#""type":"goal""#) && to_rpc[0].contains(r#""op":"pause""#));
 
         // Engine omp/cancel_subagent and omp/steer_subagent send cancel_subagent and steer_subagent RPC commands.
-        let (to_rpc, _) = bridge.from_engine(&encode(&notice("omp/cancel_subagent", json!({"subagentId": "sub-1"}))));
+        let (to_rpc, _) = bridge.from_engine(&notice("omp/cancel_subagent", json!({"subagentId": "sub-1"})));
         assert!(to_rpc[0].contains(r#""type":"cancel_subagent""#) && to_rpc[0].contains(r#""subagentId":"sub-1""#));
-        let (to_rpc, _) = bridge.from_engine(&encode(&notice(
+        let (to_rpc, _) = bridge.from_engine(&notice(
             "omp/steer_subagent",
             json!({"subagentId": "sub-1", "message": "focus on tests"}),
-        )));
+        ));
         assert!(to_rpc[0].contains(r#""type":"steer_subagent""#) && to_rpc[0].contains(r#""subagentId":"sub-1""#));
+    }
+
+    #[test]
+    fn bridge_handles_compaction_update_and_context_usage() {
+        let mut bridge = OmpRpcBridge::new();
+
+        // auto_compaction_start -> compaction_update in_progress
+        let (_, to_eng) = bridge.from_rpc(r#"{"type":"auto_compaction_start","reason":"threshold"}"#);
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "compaction_update");
+            assert_eq!(params["update"]["status"], "in_progress");
+        } else {
+            panic!("expected compaction_update notice");
+        }
+
+        // auto_compaction_end -> compaction_update completed with tokensBefore and tokensAfter
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"auto_compaction_end","result":{"summary":"Sum","tokensBefore":41000,"tokensAfter":9000},"aborted":false,"willRetry":false}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "compaction_update");
+            assert_eq!(params["update"]["status"], "completed");
+            assert_eq!(params["update"]["tokensBefore"], 41000);
+            assert_eq!(params["update"]["tokensAfter"], 9000);
+        } else {
+            panic!("expected compaction_update completed notice");
+        }
+        assert_eq!(compact_tokens(41_000), "41k");
+        assert_eq!(compact_tokens(9_000), "9k");
+
+        // message_end with AssistantMessage.usage emits usage_update immediately
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":12000,"output":2400,"cacheRead":5600,"cacheWrite":0,"totalTokens":20000,"cost":{"total":0.042}}}}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "usage_update");
+            assert_eq!(params["update"]["used"], 20000);
+            assert_eq!(params["update"]["size"], 200000);
+        } else {
+            panic!("expected usage_update notice");
+        }
+    }
+
+    #[test]
+    fn bridge_handles_ask_dialog_host_tools_uris_command_output_and_structured_errors() {
+        let mut bridge = OmpRpcBridge::new();
+
+        // ready event automatically sends set_ask_dialog(true)
+        let (to_rpc, _) = bridge.from_rpc(r#"{"type":"ready","protocolVersion":2}"#);
+        assert_eq!(to_rpc.len(), 1);
+        assert!(to_rpc[0].contains(r#""type":"set_ask_dialog""#) && to_rpc[0].contains(r#""enabled":true"#));
+
+        // extension_ui_request: ask translates to elicitation/create and maps answers back
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"extension_ui_request","id":"ask-1","method":"ask","questions":[{"id":"target","question":"Which target?","header":"Build target","options":[{"label":"release","description":"Optimized"},{"label":"debug","description":"Fast compile"}],"recommended":0}]}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        let elicit_id = match &to_eng[0] {
+            Message::Request { id, method, params } => {
+                assert_eq!(method, "elicitation/create");
+                assert!(params["requestedSchema"]["properties"]["target"].is_object());
+                assert!(params["requestedSchema"]["properties"]["target__other"].is_object());
+                id.as_u64().unwrap()
+            }
+            other => panic!("expected elicitation/create request, got {other:?}"),
+        };
+        let (to_rpc, _) = bridge.from_engine(&reply(
+            &Value::from(elicit_id),
+            json!({"action": "accept", "content": {"target": "release"}}),
+        ));
+        assert_eq!(to_rpc.len(), 1);
+        assert!(to_rpc[0].contains(r#""type":"extension_ui_response""#) && to_rpc[0].contains(r#""answers":{"target":"release"}"#));
+
+        // extension_ui_request: cancel removes pending elicitation
+        let _ = bridge.from_rpc(
+            r#"{"type":"extension_ui_request","id":"ask-2","method":"confirm","title":"Confirm?","message":"Go?"}"#,
+        );
+        let _ = bridge.from_rpc(
+            r#"{"type":"extension_ui_request","id":"cancel-2","method":"cancel","targetId":"ask-2"}"#,
+        );
+        assert!(bridge.pending_elicit.is_empty());
+
+        // extension_ui_request: open_url and set_editor_text
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"extension_ui_request","id":"url-1","method":"open_url","url":"https://example.com/docs"}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "open_url");
+            assert_eq!(params["update"]["url"], "https://example.com/docs");
+        } else {
+            panic!("expected open_url notice");
+        }
+
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"extension_ui_request","id":"ed-1","method":"set_editor_text","text":"draft prompt text"}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "set_editor_text");
+            assert_eq!(params["update"]["text"], "draft prompt text");
+        } else {
+            panic!("expected set_editor_text notice");
+        }
+
+        // host_tool_call is explicitly refused with host_tool_result + error notice
+        let (to_rpc, to_eng) = bridge.from_rpc(
+            r#"{"type":"host_tool_call","id":"ht-1","toolName":"ide_open_diff","args":{"path":"a.rs"}}"#,
+        );
+        assert_eq!(to_rpc.len(), 1);
+        assert!(to_rpc[0].contains(r#""type":"host_tool_result""#) && to_rpc[0].contains(r#""isError":true"#));
+        assert_eq!(to_eng.len(), 1);
+
+        // host_uri_request open replies with host_uri_result ok + open_url notice
+        let (to_rpc, to_eng) = bridge.from_rpc(
+            r#"{"type":"host_uri_request","id":"hu-1","action":"open","uri":"file:///tmp/a.rs"}"#,
+        );
+        assert_eq!(to_rpc.len(), 1);
+        assert!(to_rpc[0].contains(r#""type":"host_uri_result""#) && to_rpc[0].contains(r#""opened":true"#));
+        assert_eq!(to_eng.len(), 1);
+
+        // command_output event and prompt response with agentInvoked: false
+        let _ = bridge.from_engine(&request(
+            10,
+            "session/prompt",
+            json!({"sessionId": "omp-rpc-1", "prompt": [{"type": "text", "text": "/ext-hello"}]}),
+        ));
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"command_output","command":"ext-hello","text":"Extension hello output"}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"id":"rpc_2","type":"response","command":"prompt","success":true,"data":{"agentInvoked":false}}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        assert!(matches!(&to_eng[0], Message::Response { id, result: Ok(val) } if id == &json!(10) && val["stopReason"] == "end_turn"));
+
+        // Structured prompt_result error object
+        let _ = bridge.from_engine(&request(
+            11,
+            "session/prompt",
+            json!({"sessionId": "omp-rpc-1", "prompt": [{"type": "text", "text": "fail"}]}),
+        ));
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"prompt_result","status":"error","error":{"message":"Overloaded","model":"claude-sonnet-4-5","httpStatus":529,"retryable":true}}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        match &to_eng[0] {
+            Message::Response { result: Err(f), .. } => {
+                assert_eq!(f.message, "Overloaded (claude-sonnet-4-5, HTTP 529, retryable)");
+            }
+            other => panic!("expected structured error response, got {other:?}"),
+        }
     }
 }
