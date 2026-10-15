@@ -16,6 +16,7 @@ mod include;
 use crate::config::Config;
 use crate::disk;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -489,8 +490,14 @@ struct Marker {
     branch: String,
     /// When, in seconds of the epoch.
     made: u64,
-    /// The files that were copied to it: they are not work of the task, and are not counted among its changes.
+    /// The files that were copied to it: they are not work of the task, and are not counted among its changes, as long as each is
+    /// as it was copied (`manifest`).
     copied: Vec<String>,
+    /// What each file that was copied held when it was copied, by its path (`digest_of`). A copy that holds that still is the project's
+    /// own file, as it was: git counts it as something to lose since it does not have it, and the task does not, so it is not counted
+    /// and is taken away before git is asked to remove the folder (`archive`). A copy that was written to is work, and is. A task that
+    /// was made before this was kept has none, and its copies are taken as they always were.
+    manifest: BTreeMap<String, String>,
 }
 
 fn write_marker(admin: &Path, marker: &Marker) -> Result<(), String> {
@@ -530,6 +537,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         branch: plan.branch.clone(),
         made: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()),
         copied: Vec::new(),
+        manifest: BTreeMap::new(),
     };
     write_marker(&admin, &marker).map_err(|error| format!("the worktree is made but could not be marked as a task: {error}"))?;
     Ok(Created { path: made, branch: plan.branch.clone() })
@@ -708,6 +716,25 @@ fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), S
         return Err(error);
     }
     Ok(())
+}
+
+/// What some bytes hold, in a word that is the same in every build and on every computer (a task is kept for days, and across updates
+/// of Cursio, which `DefaultHasher` does not promise to survive): their count, and their 64-bit FNV-1a hash. It tells a copy that is as
+/// it was copied from one that was written to; it is no defence against somebody who means to deceive, which a file of the person's own
+/// does not need.
+fn digest_of_bytes(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
+    format!("{:x}-{hash:016x}", bytes.len())
+}
+
+/// What the file at `path` holds (`digest_of_bytes`), when it is a plain file of the size that is copied: a link, a folder or a file
+/// that has grown past that is none of what was copied.
+fn digest_of(path: &Path) -> Option<String> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MOST_COPIED {
+        return None;
+    }
+    fs::read(path).ok().map(|bytes| digest_of_bytes(&bytes))
 }
 
 /// Clones heavy untracked cache folders (`target`, `node_modules`, `.venv`, `.next`, plus any in `.cursio/worktree.toml`)
@@ -976,6 +1003,12 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
             }
         }
         marker.copied = marked;
+        // What each copy holds as it is made: the task is archived without a word of git's about them (a copy that is as it was).
+        marker.manifest = carried
+            .copied
+            .iter()
+            .filter_map(|name| Some((name.clone(), digest_of(&created.path.join(safe_relative(name)?))?)))
+            .collect();
         if let Err(error) = write_marker(&admin, &marker) {
             notes.push(format!("the files that were copied are not marked: {error}"));
         }
@@ -1034,6 +1067,8 @@ pub struct Entry {
     pub base: Option<String>,
     /// The files that were copied to it.
     pub copied: Vec<String>,
+    /// What each of them held when it was copied, by its path: a copy that holds that still is not the task's work (see `Marker`).
+    pub manifest: BTreeMap<String, String>,
 }
 
 /// What `git worktree list --porcelain` says, a block to a worktree.
@@ -1100,10 +1135,12 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>, String> {
                 Origin::Other
             };
             let folder = raw.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let (copied, manifest) = marker.as_ref().map(|marker| (marker.copied.clone(), marker.manifest.clone())).unwrap_or_default();
             Entry {
                 name: marker.as_ref().map(|marker| marker.name.clone()).filter(|name| !name.is_empty()).unwrap_or(folder),
                 base: marker.as_ref().map(|marker| marker.base.clone()).filter(|base| !base.is_empty()),
-                copied: marker.map(|marker| marker.copied).unwrap_or_default(),
+                copied,
+                manifest,
                 path: raw.path,
                 head: raw.head,
                 branch: raw.branch,
@@ -1197,9 +1234,7 @@ impl State {
     }
 }
 
-/// How an entry stands, asked of git. A base that is gone is replaced by where the project is. What is asked of the
-/// branches is asked in the project, so that it can be asked of a task whose folder is gone; what has changed is
-/// only in the folder.
+/// Whether `path` is one of the names that were copied to a task, or is inside one that is a folder.
 fn copied_or_inside(copied: &[String], path: &str) -> bool {
     let trimmed = path.trim_end_matches('/');
     copied.iter().any(|entry| {
@@ -1208,6 +1243,19 @@ fn copied_or_inside(copied: &[String], path: &str) -> bool {
     })
 }
 
+/// Whether what git reports at `path` of a task was brought to it and is as it was brought: a copy that holds what it held when it was
+/// made (`Marker::manifest`), or anything in a folder that was cloned to it. That is not the task's work, and nothing that archiving
+/// would lose. A copy that was written to is work. A task of before the manifest has none, and its copies are taken as they were.
+fn copied_as_given(entry: &Entry, path: &str) -> bool {
+    match entry.manifest.get(path) {
+        Some(given) => digest_of(&entry.path.join(path)).as_ref() == Some(given),
+        None => copied_or_inside(&entry.copied, path),
+    }
+}
+
+/// How an entry stands, asked of git. A base that is gone is replaced by where the project is. What is asked of the
+/// branches is asked in the project, so that it can be asked of a task whose folder is gone; what has changed is
+/// only in the folder.
 pub fn state_of(entry: &Entry, main: &Entry) -> State {
     let base = entry
         .base
@@ -1232,7 +1280,7 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
             .map(|said| {
                 disk::parse_status(said.out.as_bytes())
                     .iter()
-                    .filter(|change| !copied_or_inside(&entry.copied, &change.path))
+                    .filter(|change| !copied_as_given(entry, &change.path))
                     .count()
             })
             .unwrap_or(0)
@@ -1279,6 +1327,61 @@ pub struct Archived {
     pub kept: Option<String>,
 }
 
+/// A copy that is out of a task while the task is archived: where it was, what it held and its mode, to be put back.
+struct Aside {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    mode: u32,
+}
+
+/// Takes the copies of a task that hold still what they were given (`Marker::manifest`) out of its folder, so that git, which counts a file
+/// that it does not have as something to lose, has no copy to refuse the removal for. Only the copies that git does count (it does not
+/// have them and its ignore lists do not name them) and that are still plain files, in folders of the task, holding what they held, go: a
+/// copy that was written to stays, and is what `state_of` says it is.
+fn set_aside_copies(entry: &Entry) -> Vec<Aside> {
+    if entry.manifest.is_empty() {
+        return Vec::new();
+    }
+    let Ok(root) = entry.path.canonicalize() else { return Vec::new() };
+    // A name with a `*` in it is a name, and not a pattern.
+    let mut args = vec!["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"];
+    args.extend(entry.manifest.keys().map(String::as_str));
+    let loose = match run(&entry.path, &args, GIT_QUICK) {
+        Ok(said) if said.ok => said.out,
+        _ => return Vec::new(),
+    };
+    let mut aside = Vec::new();
+    for name in loose.split('\0').filter(|name| !name.is_empty()) {
+        let (Some(given), Some(relative)) = (entry.manifest.get(name), safe_relative(name)) else { continue };
+        let path = root.join(&relative);
+        // A folder on the way that is a link could take the removal of the file out of the task.
+        if !path.parent().and_then(|folder| folder.canonicalize().ok()).is_some_and(|folder| folder.starts_with(&root)) {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if !meta.is_file() || meta.len() > MOST_COPIED {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&path) else { continue };
+        if digest_of_bytes(&bytes) == *given && fs::remove_file(&path).is_ok() {
+            aside.push(Aside { path, bytes, mode: meta.permissions().mode() & 0o7777 });
+        }
+    }
+    aside
+}
+
+/// Puts back what `set_aside_copies` took, as it was (private first, and its mode last, as a copy is made): a file that is there again is
+/// left as it is, and a folder that git took away is not made again.
+fn put_back_copies(aside: &[Aside]) {
+    use std::io::Write as _;
+    for copy in aside {
+        let Ok(mut file) = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&copy.path) else { continue };
+        if file.write_all(&copy.bytes).and_then(|()| fs::set_permissions(&copy.path, fs::Permissions::from_mode(copy.mode))).is_err() {
+            let _ = fs::remove_file(&copy.path);
+        }
+    }
+}
+
 /// Archives a task: its state is looked at first, and what would be lost is never lost without `Mode::Force`. Only
 /// what Cursio made is taken away, and never the project itself. The branch goes with the folder when it is merged,
 /// and stays with its commits when it is not. `from` is a folder of the project that is there (the project's own, or
@@ -1314,11 +1417,21 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
     // (A folder that is gone has nothing in it to lose, and git forgets it the same way.)
     let folder = entry.path.to_string_lossy().into_owned();
     let force = mode == Mode::Force || !entry.path.exists();
+    // Git counts every file that it does not have as one that would be lost, the copies that a task was given too (an `.claude/settings.local.json`
+    // that the project keeps out of git, and its `.gitignore` does not name), though each is the project's own file as it was. Those that hold
+    // still what they were given are taken out first, and are put back if git says no for another reason: so that the task is archived
+    // as it is when nothing of its own is in it, and not by force, which would not stop at the copies.
+    let aside = if force { Vec::new() } else { set_aside_copies(entry) };
     let args: Vec<&str> = if force { vec!["worktree", "remove", "--force", "--", &folder] } else { vec!["worktree", "remove", "--", &folder] };
-    let said = run(&main.path, &args, GIT_PATIENCE)?;
-    if !said.ok {
-        let why = said.complaint();
-        return kept(state, why);
+    match run(&main.path, &args, GIT_PATIENCE) {
+        Ok(said) if said.ok => {}
+        failed => {
+            put_back_copies(&aside);
+            return match failed {
+                Ok(said) => kept(state, said.complaint()),
+                Err(error) => Err(error),
+            };
+        }
     }
     // A branch that has nothing that its base has not is of no use any more; one that has is kept with its commits.
     let mut branch_deleted = false;
@@ -2559,6 +2672,205 @@ mod tests {
         assert_eq!(made.carried.copied, [".env"]);
         assert!(made.path.join(".git").is_file(), "git's own pointer to the task is as git left it");
         assert!(!made.path.join("outside.txt").exists(), "what is above the project is not brought in");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A project with what `.claude` keeps for itself, which git does not have, and a `.worktreeinclude` that takes it with a task. The
+    /// project's own `.gitignore` says that git counts both files, whatever the global ignore list of the machine that runs this names
+    /// (a developer's often has `.claude/settings.local.json`: a clean machine, which is where it went wrong, does not).
+    fn repository_with_claude(name: &str) -> Option<(PathBuf, PathBuf)> {
+        let (dir, top) = repository(name)?;
+        fs::create_dir_all(top.join(".claude")).unwrap();
+        fs::write(top.join(".claude/settings.local.json"), "{\"permissions\": []}\n").unwrap();
+        fs::set_permissions(top.join(".claude/settings.local.json"), fs::Permissions::from_mode(0o640)).unwrap();
+        fs::write(top.join(".env.production"), "PROD=1\n").unwrap();
+        fs::write(top.join(".gitignore"), ".env\n.env.local\nnode_modules/\n!.claude/settings.local.json\n!.env.production\n").unwrap();
+        fs::write(top.join(include::FILE), ".claude/settings.local.json\n.env.production\n").unwrap();
+        git_ok(&top, &["add", ".gitignore", include::FILE]);
+        git_ok(&top, &["commit", "-q", "-m", "the list"]);
+        Some((dir, top))
+    }
+
+    /// The task called `name` of the repository at `top`, as `list` has it, and the project itself.
+    fn task_named(top: &Path, name: &str) -> (Entry, Entry) {
+        let mut entries = list(top).unwrap();
+        let at = entries.iter().position(|entry| entry.name == name).expect("the task is listed");
+        (entries.remove(at), entries.remove(0))
+    }
+
+    #[test]
+    fn a_digest_is_the_same_in_every_build_and_tells_what_was_written() {
+        // Known values of FNV-1a, with the count in front.
+        assert_eq!(digest_of_bytes(b""), "0-cbf29ce484222325");
+        assert_eq!(digest_of_bytes(b"a"), "1-af63dc4c8601ec8c");
+        assert_eq!(digest_of_bytes(b"foobar"), "6-85944171f73967e8");
+        assert_ne!(digest_of_bytes(b"{}\n"), digest_of_bytes(b"{ }\n"));
+        let dir = folder("digest");
+        fs::write(dir.join("plain"), "{}\n").unwrap();
+        assert_eq!(digest_of(&dir.join("plain")).as_deref(), Some(digest_of_bytes(b"{}\n").as_str()));
+        std::os::unix::fs::symlink(dir.join("plain"), dir.join("link")).unwrap();
+        assert_eq!(digest_of(&dir.join("link")), None, "a link is none of what was copied");
+        assert_eq!(digest_of(&dir), None, "nor is a folder");
+        assert_eq!(digest_of(&dir.join("gone")), None);
+        fs::write(dir.join("big"), vec![b'x'; MOST_COPIED as usize + 1]).unwrap();
+        assert_eq!(digest_of(&dir.join("big")), None, "nor is a file that is bigger than these are");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_marker_keeps_the_manifest_whatever_the_names_are_and_one_that_is_older_has_none() {
+        let marker = Marker {
+            name: "a".into(),
+            base: "main".into(),
+            branch: "cursio/a".into(),
+            made: 5,
+            copied: vec![".env".into(), "a b/\"q\".json".into(), "certs".into()],
+            manifest: BTreeMap::from([(".env".to_string(), digest_of_bytes(b"x")), ("a b/\"q\".json".to_string(), digest_of_bytes(b"{}"))]),
+        };
+        let text = toml::to_string(&marker).unwrap();
+        assert_eq!(toml::from_str::<Marker>(&text).unwrap(), marker, "{text}");
+        // What an earlier Cursio wrote: the names of what was copied, and no manifest.
+        let older: Marker = toml::from_str("name = \"a\"\nbase = \"main\"\nbranch = \"cursio/a\"\nmade = 5\ncopied = [\".env\"]\n").unwrap();
+        assert_eq!(older.copied, [".env"]);
+        assert!(older.manifest.is_empty());
+    }
+
+    #[test]
+    fn a_task_with_copies_that_git_does_not_ignore_is_archived_without_force_and_the_project_is_as_it_was() {
+        let Some((dir, top)) = repository_with_claude("manifest") else { return };
+        let project = look(&top).unwrap();
+        assert!(project.carry.contains(&".claude/settings.local.json".to_string()) && project.carry.contains(&".env.production".to_string()), "{:?}", project.carry);
+        // With Copy-on-Write where the volume has it, and by bytes where it has not: the copies are the same.
+        for (name, cow) in [("inc", true), ("inc-bytes", false)] {
+            let made = make(&plan(&project, name, None, &Options { cow: Some(cow), ..Options::default() }).unwrap(), false).unwrap();
+            // What the bug was made of: git has none of these, and will not take the folder away for them.
+            let loose = git_ok(&made.path, &["status", "--porcelain", "--untracked-files=all"]);
+            assert!(loose.contains(".claude/settings.local.json") && loose.contains(".env.production"), "{loose}");
+            let (task, main) = task_named(&top, name);
+            assert_eq!(task.manifest.keys().cloned().collect::<Vec<_>>(), {
+                let mut kept = made.carried.copied.clone();
+                kept.sort();
+                kept
+            });
+            assert_eq!(task.manifest[".claude/settings.local.json"], digest_of_bytes(b"{\"permissions\": []}\n"));
+            let state = state_of(&task, &main);
+            assert_eq!((state.changed, state.ahead, state.alone, state.merged), (0, 0, 0, true), "{state:?}");
+            let done = archive(&top, &made.path, Mode::Remove).unwrap();
+            assert!(done.removed && done.kept.is_none() && done.branch_deleted, "{done:?}");
+            assert!(!made.path.exists(), "{name}: the folder is gone");
+        }
+        assert_eq!(fs::read_to_string(top.join(".claude/settings.local.json")).unwrap(), "{\"permissions\": []}\n", "the project's own file is as it was");
+        assert_eq!(fs::read_to_string(top.join(".env.production")).unwrap(), "PROD=1\n");
+        assert_eq!(list(&top).unwrap().len(), 1, "git forgot both worktrees");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_copy_that_was_written_to_is_work_and_keeps_the_task_until_it_is_forced() {
+        let Some((dir, top)) = repository_with_claude("manifest-written") else { return };
+        let project = look(&top).unwrap();
+        let made = make(&plan_with(&project, "edited", None).unwrap(), false).unwrap();
+        fs::write(made.path.join(".claude/settings.local.json"), "{\"permissions\": [\"Bash\"]}\n").unwrap();
+        let (task, main) = task_named(&top, "edited");
+        let state = state_of(&task, &main);
+        assert_eq!(state.changed, 1, "the copy that was written to is a change, the one that was not is none: {state:?}");
+        let kept = archive(&top, &made.path, Mode::Remove).unwrap();
+        assert!(!kept.removed && kept.kept.as_deref().unwrap().contains("1 file with changes"), "{kept:?}");
+        // Nothing was taken out of it: what was written is where it was, and the other copy is too.
+        assert_eq!(fs::read_to_string(made.path.join(".claude/settings.local.json")).unwrap(), "{\"permissions\": [\"Bash\"]}\n");
+        assert_eq!(fs::read_to_string(made.path.join(".env.production")).unwrap(), "PROD=1\n");
+        // A copy that was taken away is no work either: git has nothing to say of a file that is not there.
+        fs::remove_file(made.path.join(".claude/settings.local.json")).unwrap();
+        let (task, main) = task_named(&top, "edited");
+        assert_eq!(state_of(&task, &main).changed, 0);
+        // Written to again, it is forced away: the person said so.
+        fs::write(made.path.join(".claude/settings.local.json"), "{}\n").unwrap();
+        let forced = archive(&top, &made.path, Mode::Force).unwrap();
+        assert!(forced.removed && !made.path.exists(), "{forced:?}");
+        assert_eq!(fs::read_to_string(top.join(".claude/settings.local.json")).unwrap(), "{\"permissions\": []}\n", "the project's own file is as it was");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_copies_that_git_counts_are_taken_out_and_they_come_back_as_they_were() {
+        let Some((dir, top)) = repository_with_claude("manifest-aside") else { return };
+        let project = look(&top).unwrap();
+        let made = make(&plan_with(&project, "aside", None).unwrap(), false).unwrap();
+        // One that the task committed (git has it now), one that the `.gitignore` of the project names (`.env`), and the one that is left.
+        git_ok(&made.path, &["add", "-f", ".env.production"]);
+        git_ok(&made.path, &["commit", "-q", "-m", "keep it"]);
+        let (task, _) = task_named(&top, "aside");
+        let was = fs::metadata(made.path.join(".claude/settings.local.json")).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(was, 0o640, "the copy has the mode of the original");
+        let aside = set_aside_copies(&task);
+        let root = made.path.canonicalize().unwrap();
+        let taken: Vec<&Path> = aside.iter().map(|copy| copy.path.strip_prefix(&root).unwrap()).collect();
+        assert_eq!(taken, [Path::new(".claude/settings.local.json")], "git counts this one and no other");
+        assert!(!made.path.join(".claude/settings.local.json").exists());
+        assert!(made.path.join(".env.production").exists() && made.path.join(".env").exists(), "a committed copy and an ignored one stay");
+        assert_eq!(git_ok(&made.path, &["status", "--porcelain", "--untracked-files=all"]), "", "git has nothing left to refuse the removal for");
+        put_back_copies(&aside);
+        assert_eq!(fs::read_to_string(made.path.join(".claude/settings.local.json")).unwrap(), "{\"permissions\": []}\n");
+        assert_eq!(fs::metadata(made.path.join(".claude/settings.local.json")).unwrap().permissions().mode() & 0o7777, was, "and with its mode");
+        // One that is there again is not written over.
+        fs::write(made.path.join(".claude/settings.local.json"), "newer").unwrap();
+        put_back_copies(&aside);
+        assert_eq!(fs::read_to_string(made.path.join(".claude/settings.local.json")).unwrap(), "newer");
+        // A link on the way that leaves the task takes nothing out of it: the file it leads to is not touched.
+        let outside = dir.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("settings.local.json"), "{\"permissions\": []}\n").unwrap();
+        fs::remove_dir_all(made.path.join(".claude")).unwrap();
+        std::os::unix::fs::symlink(&outside, made.path.join(".claude")).unwrap();
+        assert!(set_aside_copies(&task).is_empty());
+        assert!(outside.join("settings.local.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copies_that_were_taken_out_come_back_when_git_still_says_no() {
+        let Some((dir, top)) = repository_with_claude("manifest-back") else { return };
+        let project = look(&top).unwrap();
+        let made = make(&plan_with(&project, "refused", None).unwrap(), false).unwrap();
+        // A folder that is said to have been cloned to the task, with a file in it that git does not have: the state of the task does
+        // not count it, and git does, so it refuses what the state allowed.
+        let admin = git_dir_of(&made.path).unwrap();
+        let mut marker = read_marker(&admin).unwrap();
+        marker.copied.push("cloned".to_string());
+        write_marker(&admin, &marker).unwrap();
+        fs::create_dir_all(made.path.join("cloned")).unwrap();
+        fs::write(made.path.join("cloned/cache.bin"), "x").unwrap();
+        let (task, main) = task_named(&top, "refused");
+        assert_eq!(state_of(&task, &main).changed, 0);
+        let said = archive(&top, &made.path, Mode::Remove).unwrap();
+        assert!(!said.removed && said.kept.as_deref().unwrap().contains("untracked"), "{said:?}");
+        // What was taken out is back, as it was, and nothing else was touched.
+        let copy = made.path.join(".claude/settings.local.json");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "{\"permissions\": []}\n");
+        assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o7777, 0o640);
+        assert_eq!(fs::read_to_string(made.path.join(".env.production")).unwrap(), "PROD=1\n");
+        assert!(made.path.join("cloned/cache.bin").exists());
+        assert_eq!(list(&top).unwrap().len(), 2, "the task is still there for git");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_task_made_before_the_manifest_is_judged_as_it_always_was() {
+        let Some((dir, top)) = repository_with_claude("manifest-older") else { return };
+        let project = look(&top).unwrap();
+        let made = make(&plan_with(&project, "older", None).unwrap(), false).unwrap();
+        // The marker an earlier Cursio wrote: the names of the copies, and nothing of what they held.
+        let admin = git_dir_of(&made.path).unwrap();
+        let mut marker = read_marker(&admin).unwrap();
+        marker.manifest.clear();
+        write_marker(&admin, &marker).unwrap();
+        fs::write(made.path.join(".claude/settings.local.json"), "{\"written\": true}\n").unwrap();
+        let (task, main) = task_named(&top, "older");
+        assert!(task.manifest.is_empty() && !task.copied.is_empty());
+        assert_eq!(state_of(&task, &main).changed, 0, "its copies are not counted, written to or not");
+        assert!(set_aside_copies(&task).is_empty(), "and none is taken out: nothing says what it held");
+        let said = archive(&top, &made.path, Mode::Remove).unwrap();
+        assert!(!said.removed && said.kept.is_some(), "git says what it said before: {said:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 }
