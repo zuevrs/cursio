@@ -223,6 +223,8 @@ impl Workspace {
             list = list.child(empty_changes(self.in_repository(tree), theme));
             return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
         }
+        // The button that asks the agent to review what is listed.
+        list = list.child(self.ask_review_row(cx));
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
         let mut drawn = 0;
         if !folded {
