@@ -574,6 +574,10 @@ pub enum Input {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         objective: Option<String>,
     },
+    /// Cancel a running subagent (`omp --mode rpc`: `cancel_subagent`).
+    CancelSubagent { id: String },
+    /// Steer a running subagent (`omp --mode rpc`: `steer_subagent`).
+    SteerSubagent { id: String, message: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of

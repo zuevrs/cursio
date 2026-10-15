@@ -1096,6 +1096,16 @@ impl Engine {
                     _ => {}
                 }
             }
+            chat::Input::CancelSubagent { id } => {
+                if !id.trim().is_empty() {
+                    out.push(Out::Agent(notice("omp/cancel_subagent", json!({"subagentId": id}))));
+                }
+            }
+            chat::Input::SteerSubagent { id, message } => {
+                if !id.trim().is_empty() && !message.trim().is_empty() {
+                    out.push(Out::Agent(notice("omp/steer_subagent", json!({"subagentId": id, "message": message}))));
+                }
+            }
         }
     }
 
