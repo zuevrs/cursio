@@ -38,7 +38,7 @@ pub const BRANCH_PREFIX: &str = "cursio/";
 /// The file in the project that says what more to copy and what to run.
 pub const SETTINGS: &str = ".cursio/worktree.toml";
 /// What is kept of a task in the folder that git keeps for its worktree: that it is Cursio's, what it was made from.
-const MARKER: &str = "cursio-task";
+pub(crate) const MARKER: &str = "cursio-task";
 /// What the setup said, in the same place.
 const SETUP_LOG: &str = "cursio-setup.log";
 /// The files that are copied to a task if the project has them and git does not: what a project needs to run and
