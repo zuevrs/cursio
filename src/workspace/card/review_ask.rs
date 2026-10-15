@@ -203,8 +203,7 @@ mod tests {
         ];
         let counts = |path: &str| (path == "src/a.rs").then_some((10, 2));
         let files = asked_files(&rows, counts);
-        let told: Vec<(&str, &str, &str, Option<(usize, usize)>)> =
-            files.iter().map(|file| (file.letter, file.path.as_str(), file.said.as_str(), file.counts)).collect();
+        let told: Vec<_> = files.iter().map(|file| (file.letter, file.path.as_str(), file.said.as_str(), file.counts)).collect();
         assert_eq!(
             told,
             [
