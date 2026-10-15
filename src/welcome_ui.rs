@@ -1485,37 +1485,40 @@ impl WelcomeView {
             });
             div().flex_none().flex().items_center().gap(px(6.0)).children(cancel).child(apply)
         });
+        // The title and the buttons share a line, and the words under them have the whole width of the banner: beside the buttons they were
+        // left with a column of a third of it, and the banner was as tall as three agents, which pushed the rows (and the Install of the
+        // last of them, out of the reach of a short scroll) down the card.
         Some(
             div()
                 .flex_none()
-                .mt(px(12.0))
+                .mt(px(8.0))
                 .px(px(14.0))
-                .py(px(12.0))
+                .py(px(10.0))
                 .rounded(px(widgets::RADIUS))
                 .bg(theme.chip)
                 .flex()
-                .items_center()
-                .gap(px(14.0))
+                .flex_col()
+                .gap(px(3.0))
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
                         .flex()
-                        .flex_col()
-                        .gap(px(2.0))
+                        .items_center()
+                        .gap(px(14.0))
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .text_size(px(13.5))
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                                 .text_color(if agreeing.is_none() { theme.accent } else { theme.text })
                                 .child(SharedString::from(title)),
                         )
-                        .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(detail)))
-                        .when_some(before, |column, words| {
-                            column.child(div().text_size(px(12.0)).text_color(theme.warn).child(SharedString::from(words)))
-                        }),
+                        .when_some(buttons, |line, buttons| line.child(buttons)),
                 )
-                .when_some(buttons, |banner, buttons| banner.child(buttons)),
+                .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(detail)))
+                .when_some(before, |banner, words| {
+                    banner.child(div().text_size(px(12.0)).text_color(theme.warn).child(SharedString::from(words)))
+                }),
         )
     }
 

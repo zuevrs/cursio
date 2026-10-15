@@ -544,3 +544,51 @@ fn no_control_of_a_step_is_over_another_or_beyond_the_side_of_the_card(cx: &mut 
         }
     }
 }
+
+/// A Mac with every agent in the list: Claude Code and Codex are here and want their hooks, the others are not (each says how to install it).
+fn facts_of_all() -> Facts {
+    let mut facts = facts();
+    facts.rows = Agent::ALL
+        .into_iter()
+        .map(|agent| match agent {
+            Agent::Claude | Agent::Codex => row(agent, true, Standing::Open),
+            Agent::Omp => row(agent, false, Standing::Itself),
+            _ => row(agent, false, Standing::Absent),
+        })
+        .collect();
+    facts
+}
+
+/// How far below the top of the body the Install button of omp (the last agent that has one) was, in the step with every agent, when the
+/// banner above the rows kept its words in a column beside its button: the banner was 165 pt tall, and `scroll 512 330 -30` of the
+/// onboarding script, which is a short scroll and not one to the end, left the button below the card.
+const OMP_INSTALL_BELOW_THE_TOP_BEFORE: f32 = 798.5;
+
+#[gpui_kit::test]
+fn the_agents_step_is_shorter_by_a_banner_that_keeps_its_button_on_its_title_line(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_all());
+    let spots = spots(cx, handle);
+    let body = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.scroll.bounds())).expect("the window is open");
+    let top = f32::from(body.origin.y);
+    let [_, omp, _, _] = spots["install-omp"];
+    assert!(
+        omp - top <= OMP_INSTALL_BELOW_THE_TOP_BEFORE - 24.0,
+        "the Install of omp is {} pt below the top of the body, and was {OMP_INSTALL_BELOW_THE_TOP_BEFORE}: a short scroll has to reach it",
+        omp - top
+    );
+    // The button of the banner is on the line of its title, at the top of the body, and not in the middle of three lines of words.
+    let [_, all, _, _] = spots["welcome-setup-all"];
+    assert!(all - top < 32.0, "the banner begins the body, and its button is on its first line: {}", all - top);
+    // Every control of the body is within the side of the card, and none is over another.
+    let card = ["welcome-close", "welcome-back", "welcome-skip", "welcome-next"];
+    let side = spots["welcome-close"][0] + spots["welcome-close"][2];
+    let controls: Vec<(&String, &[f32; 4])> = spots.iter().filter(|(name, _)| !card.contains(&name.as_str())).collect();
+    for (ix, (a, [ax, ay, aw, ah])) in controls.iter().enumerate() {
+        assert!(ax + aw <= side + 1.0, "{a} reaches {} and the card ends at {side}", ax + aw);
+        for (b, [bx, by, bw, bh]) in &controls[ix + 1..] {
+            let across = (ax + aw).min(bx + bw) - ax.max(*bx);
+            let down = (ay + ah).min(by + bh) - ay.max(*by);
+            assert!(!(across > 1.0 && down > 1.0), "{a} and {b} are one over the other");
+        }
+    }
+}
