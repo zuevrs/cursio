@@ -1928,7 +1928,13 @@ impl Shell {
     fn rail_entries(&self, cx: &App) -> Vec<rail::Agent> {
         let mut agents = self.rail_agents(cx);
         for entry in self.schedule_entries(cx) {
-            let at = agents.iter().position(|agent| agent.look.urgency() > entry.look.urgency()).unwrap_or(agents.len());
+            // By order the panes stay where the window has them, and an entry is no pane: it comes after them.
+            let at = match rail::sort_mode() {
+                rail::SortMode::Priority => {
+                    agents.iter().position(|agent| agent.look.urgency() > entry.look.urgency()).unwrap_or(agents.len())
+                }
+                rail::SortMode::Order => agents.len(),
+            };
             agents.insert(at, entry);
         }
         agents
@@ -2390,7 +2396,7 @@ impl Shell {
     pub fn rail_report(&self, cx: &App) -> String {
         let state = self.rail.state.read(cx);
         let mut out = format!(
-            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\nat: {:.3}\ntheme: {}\nnotch: {}\nagents: {}\n",
+            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\nat: {:.3}\ntheme: {}\nnotch: {}\nagents: {}\nsort: {}\n",
             if self.rail.visible() { "shown" } else { "away" },
             self.rail.enabled(),
             if self.rail_inbox { "yes" } else { "no" },
@@ -2398,15 +2404,17 @@ impl Shell {
             self.rail.at,
             if state.theme.appearance == theme::Appearance::Dark { "dark" } else { "light" },
             if state.tucked { "yes" } else { "no" },
-            state.agents.len()
+            state.agents.len(),
+            rail::sort_mode().word().to_lowercase()
         );
         let dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".to_string());
         let chips = rail::host_chips(&state.agents);
-        // What stands under the circles that are shown, as the pill works it out.
-        let (shown, _) = rail::seats(state.agents.len());
+        // What stands under the circles that are shown, as the pill works it out: a pane that another one began has no circle.
+        let heads = rail::heads(&state.agents);
+        let (shown, _) = rail::seats(heads.len());
         let usage: Vec<Option<u32>> =
-            state.agents.iter().take(shown).map(|agent| rail::usage_of(crate::limits::said_for(&agent.name).as_ref())).collect();
-        let sublabels = rail::sublabels(&state.agents[..shown], &usage);
+            heads.iter().take(shown).map(|agent| rail::usage_of(crate::limits::said_for(&agent.name).as_ref())).collect();
+        let sublabels = rail::sublabels(&heads[..shown], &usage);
         for (ix, agent) in state.agents.iter().enumerate() {
             out.push_str(&format!(
                 "{}: {} | {} | {} | machine {} | task {} | activity {} | said {}{}{}\n",
@@ -2427,8 +2435,12 @@ impl Shell {
             if let Some(chip) = &chips[ix] {
                 out.push_str(&format!("   chip: {chip}\n"));
             }
-            if let Some(Some(sub)) = sublabels.get(ix) {
+            if let Some(Some(sub)) = heads.iter().position(|head| head.key == agent.key).and_then(|at| sublabels.get(at)) {
                 out.push_str(&format!("   sublabel: {}\n", sub.words()));
+            }
+            let head = rail::head_of(&state.agents, &agent.key);
+            if head != agent.key {
+                out.push_str(&format!("   under: pane {}\n", head.1));
             }
             if let Some(gone) = &agent.gone {
                 out.push_str(&format!(
