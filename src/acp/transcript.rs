@@ -478,13 +478,18 @@ impl Transcript {
                 }
                 vec![Draw::Said { text: piece, fresh }]
             }
-            Some("agent_thought_chunk") => {
+            Some("agent_thought_chunk" | "compaction_summary_chunk") => {
                 let piece = block_text(update.get("content"));
+                let piece = if piece.is_empty() {
+                    text(update, "text").unwrap_or_default().to_string()
+                } else {
+                    piece
+                };
                 if piece.is_empty() { Vec::new() } else { vec![Draw::Thought(piece)] }
             }
             Some("tool_call") => self.tool_call(update),
             Some("tool_call_update") => self.tool_call(update),
-            Some("plan") => {
+            Some("plan" | "plan_update") => {
                 let steps: Vec<Step> = update
                     .get("entries")
                     .and_then(Value::as_array)
@@ -520,6 +525,13 @@ impl Transcript {
                 }
                 self.plan = steps.clone();
                 vec![Draw::Plan(steps)]
+            }
+            Some("plan_removed") => {
+                if self.plan.is_empty() {
+                    return Vec::new();
+                }
+                self.plan.clear();
+                vec![Draw::Plan(Vec::new())]
             }
             Some("subagent_progress") => {
                 let fallback = self.last_subagent.clone();

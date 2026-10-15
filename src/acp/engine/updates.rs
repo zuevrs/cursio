@@ -132,9 +132,110 @@ impl Engine {
             // omp's `todo` tool says its list whole with its result, where the `plan` update has only the tasks, and its `task` tool says
             // the subagents it runs with the updates of its card: a window is told that besides what is drawn of them below. A plan that
             // has nothing in it is a list that was cleared.
-            Some("tool_call" | "tool_call_update" | "todo_reminder" | "todo_state" | "subagent_progress") => self.learn_plan_of(update, out),
-            Some("todo_auto_clear") => self.tell_todos(Vec::new(), out),
+            Some("tool_call" | "tool_call_update" | "todo_reminder" | "todo_state" | "subagent_progress" | "plan_update") => {
+                self.learn_plan_of(update, out);
+            }
+            Some("todo_auto_clear" | "plan_removed") => {
+                self.tell_todos(Vec::new(), out);
+                self.window(out, chat::Event::Plan { steps: Vec::new() });
+            }
             Some("plan") if update.get("entries").and_then(Value::as_array).is_some_and(Vec::is_empty) => self.tell_todos(Vec::new(), out),
+            Some("subagent_spawned" | "async_task_spawned") => {
+                let id = text(update, "subagentId")
+                    .or_else(|| text(update, "taskId"))
+                    .or_else(|| text(update, "toolCallId"))
+                    .or_else(|| text(update, "id"))
+                    .unwrap_or("subagent")
+                    .to_string();
+                let title = text(update, "title")
+                    .or_else(|| text(update, "description"))
+                    .or_else(|| text(update, "name"))
+                    .or_else(|| text(update, "prompt"))
+                    .unwrap_or("Subagent")
+                    .to_string();
+                let agent = text(update, "subagentType")
+                    .or_else(|| text(update, "agentType"))
+                    .or_else(|| text(update, "type"))
+                    .map(str::to_string);
+                let parent = text(update, "parentToolCallId").map(str::to_string);
+                self.show(
+                    Draw::Began {
+                        id: id.clone(),
+                        title: title.clone(),
+                        kind: "subagent".to_string(),
+                        parent,
+                        agent: agent.clone(),
+                        args: None,
+                    },
+                    out,
+                );
+                let note = crate::wire::SubagentNote {
+                    id,
+                    name: agent,
+                    task: Some(title),
+                    activity: None,
+                    done: false,
+                };
+                self.tell(Told { subagent: Some(note), ..Told::default() }, out);
+                return;
+            }
+            Some("subagent_state_update" | "async_task_state_update") => {
+                let id = text(update, "subagentId")
+                    .or_else(|| text(update, "taskId"))
+                    .or_else(|| text(update, "toolCallId"))
+                    .or_else(|| text(update, "id"))
+                    .unwrap_or("subagent")
+                    .to_string();
+                let status = text(update, "status").or_else(|| text(update, "state")).unwrap_or_default();
+                let title = text(update, "title")
+                    .or_else(|| text(update, "description"))
+                    .or_else(|| text(update, "summary"))
+                    .or_else(|| text(update, "activity"))
+                    .unwrap_or("Subagent")
+                    .to_string();
+                let agent = text(update, "subagentType")
+                    .or_else(|| text(update, "agentType"))
+                    .map(str::to_string);
+                let done = matches!(status, "completed" | "done" | "failed" | "cancelled" | "stopped" | "error");
+                if done {
+                    let ok = !matches!(status, "failed" | "error");
+                    self.show(Draw::Ended { id: id.clone(), title: title.clone(), ok, details: Vec::new() }, out);
+                }
+                let note = crate::wire::SubagentNote {
+                    id,
+                    name: agent,
+                    task: Some(title.clone()),
+                    activity: (!done).then_some(title),
+                    done,
+                };
+                self.tell(Told { subagent: Some(note), ..Told::default() }, out);
+                return;
+            }
+            Some("compaction_update") => {
+                let status = text(update, "status").or_else(|| text(update, "phase")).unwrap_or_default();
+                if matches!(status, "completed" | "done") {
+                    self.window(out, chat::Event::Note { text: "Context compacted".to_string(), bad: false });
+                } else {
+                    let doing = "Compacting context\u{2026}".to_string();
+                    self.window_works(out, Some(doing.clone()));
+                    self.tell(Told { state: Some(AgentState::Working), activity: Some(doing), ..Told::default() }, out);
+                }
+                return;
+            }
+            Some("notice") => {
+                if let Some(msg) = text(update, "message")
+                    .or_else(|| text(update, "text"))
+                    .or_else(|| text(update, "title"))
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    let bad = matches!(
+                        text(update, "level").or_else(|| text(update, "severity")),
+                        Some("error" | "fatal" | "warning" | "warn")
+                    );
+                    self.window(out, chat::Event::Note { text: msg.trim().to_string(), bad });
+                }
+                return;
+            }
             _ => {}
         }
         if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {

@@ -8,6 +8,16 @@ impl Engine {
         let mut capabilities = json!({
             "fs": {"readTextFile": false, "writeTextFile": false},
             "terminal": false,
+            "subagents": {},
+            "session": {
+                "configOptions": {"boolean": {}},
+                "notices": {},
+                "compaction": {},
+            },
+            "_meta": {
+                "subagents": true,
+                "parameterizedModelPicker": true,
+            },
         });
         if self.opts.interactive {
             // The agent may ask the user for words, and for choices.
@@ -492,7 +502,16 @@ impl Engine {
     pub(super) fn learn_settings(&mut self, said: &Value, out: &mut Vec<Out>) {
         let mut settings = settings_of(said.get("configOptions"));
         let mut older = Vec::new();
-        if settings.is_empty() {
+        if let Some(options) = said.get("configOptions").and_then(Value::as_array) {
+            for option in options {
+                if text(option, "type") == Some("boolean")
+                    && let Some(id) = text(option, "id")
+                {
+                    older.push((id.to_string(), "session/set_config_option:bool"));
+                }
+            }
+        }
+        if !settings.iter().any(|s| s.id == "mode" || s.category == "mode") {
             if let Some(modes) = said.get("modes") {
                 let choices = modes
                     .get("availableModes")
@@ -500,16 +519,26 @@ impl Engine {
                     .map(|modes| modes.iter().filter_map(|mode| choose_of(mode, "id", "name")).collect::<Vec<_>>())
                     .unwrap_or_default();
                 if let (Some(current), false) = (text(modes, "currentModeId"), choices.is_empty()) {
-                    settings.push(chat::Setting {
-                        id: "mode".into(),
-                        name: "Mode".into(),
-                        category: "mode".into(),
-                        current: current.to_string(),
-                        choices,
-                    });
+                    settings.insert(
+                        0,
+                        chat::Setting {
+                            id: "mode".into(),
+                            name: "Mode".into(),
+                            category: "mode".into(),
+                            current: current.to_string(),
+                            choices,
+                        },
+                    );
                     older.push(("mode".to_string(), "session/set_mode"));
                 }
+            } else if self.older.iter().any(|(own, m)| own == "mode" && *m == "session/set_mode")
+                && let Some(prev) = self.settings.iter().find(|s| s.id == "mode").cloned()
+            {
+                settings.insert(0, prev);
+                older.push(("mode".to_string(), "session/set_mode"));
             }
+        }
+        if !settings.iter().any(|s| s.id == "model" || s.category == "model") {
             if let Some(models) = said.get("models") {
                 let choices = models
                     .get("availableModels")
@@ -526,6 +555,11 @@ impl Engine {
                     });
                     older.push(("model".to_string(), "session/set_model"));
                 }
+            } else if self.older.iter().any(|(own, m)| own == "model" && *m == "session/set_model")
+                && let Some(prev) = self.settings.iter().find(|s| s.id == "model").cloned()
+            {
+                settings.push(prev);
+                older.push(("model".to_string(), "session/set_model"));
             }
         }
         if settings.is_empty() && self.settings.is_empty() {
@@ -593,8 +627,11 @@ impl Engine {
         let call = self.next_id();
         let (method, params) = match self.older.iter().find(|(own, _)| own == id) {
             Some((_, "session/set_mode")) => ("session/set_mode", json!({"sessionId": session, "modeId": value})),
-            Some((_, method)) => (*method, json!({"sessionId": session, "modelId": value})),
-            None => ("session/set_config_option", json!({"sessionId": session, "configId": id, "value": value})),
+            Some((_, "session/set_model")) => ("session/set_model", json!({"sessionId": session, "modelId": value})),
+            Some((_, "session/set_config_option:bool")) => {
+                ("session/set_config_option", json!({"sessionId": session, "configId": id, "value": value == "true"}))
+            }
+            _ => ("session/set_config_option", json!({"sessionId": session, "configId": id, "value": value})),
         };
         out.push(Out::Agent(request(call, method, params)));
         self.changes.insert(call, (id.to_string(), before, value.to_string()));
