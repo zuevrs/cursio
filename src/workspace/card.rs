@@ -635,14 +635,10 @@ fn quiet(icon: &'static str, text: impl Into<SharedString>, theme: Theme) -> Sta
     state_block(Phase::Empty, Room::Panel, text, &theme).icon(icon)
 }
 
-/// What the Changes list says when there is nothing in it: that nothing has changed, or, in a folder that is in no git
-/// repository, that there is no git to say what has changed, and what to do about it.
-fn nothing_changed(in_repository: bool) -> (&'static str, Option<&'static str>) {
-    if in_repository {
-        ("Nothing has changed since the last commit", None)
-    } else {
-        ("This folder is not in a git repository", Some("Run git init in it to follow its changes."))
-    }
+/// What the Changes list says when there is nothing in it, in one line: that nothing has changed, or, in a folder that is in no git
+/// repository, that there is no git to say what has changed.
+fn nothing_changed(in_repository: bool) -> &'static str {
+    if in_repository { "Nothing has changed since the last commit" } else { "This folder is not in a git repository" }
 }
 
 /// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are.
@@ -776,7 +772,8 @@ pub(super) fn session_badge(
 }
 
 /// What the tooltip of an earlier session says: the whole of its title (or of the name it was given), and under it what there
-/// is more to tell: what was asked first when it has a name, how it ended, what it used, and always what a click does.
+/// is more to tell: what was asked first when it has a name, how it ended, and what it used. What a click does is not said: a row
+/// that is pointed at shows it.
 fn earlier_tip(title: &str, first: &str, named: bool, recap: Option<&str>, used: Option<sessions::Usage>) -> (String, String) {
     let sentence = |text: &str| {
         let text = text.trim();
@@ -798,7 +795,6 @@ fn earlier_tip(title: &str, first: &str, named: bool, recap: Option<&str>, used:
             if usage.cached > 0 { format!(", and read {} more from its cache", sessions::tokens_said(usage.cached)) } else { String::new() },
         ));
     }
-    told.push("Resume it: a new tab in its folder, where the agent carries on from it".to_string());
     (title.to_string(), told.join(" "))
 }
 
@@ -1561,9 +1557,8 @@ impl Workspace {
     pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
-            return state_block(Phase::Empty, Room::Panel, "No folder is open", &theme)
+            return state_block(Phase::Empty, Room::Panel, "Open a folder to see its sessions", &theme)
                 .icon(assets::FOLDER)
-                .hint("Open one to see its sessions.")
                 .named("state-sessions-nofolder")
                 .into_any_element();
         };
@@ -1588,10 +1583,7 @@ impl Workspace {
         let mut items = Vec::new();
         if self.machine.is_some() && self.far.is_none() {
             list = list.child(heading("Earlier", theme));
-            list = list.child(
-                state_block(Phase::Failed, Room::Panel, "This computer is not in the config any more", &theme)
-                    .hint("Add it again under Settings, Computers, to read its sessions."),
-            );
+            list = list.child(state_block(Phase::Failed, Room::Panel, "This computer is not in the config any more", &theme));
         } else {
             (list, items) = self.earlier_section(list, &root, rect, window, cx);
         }
@@ -2277,7 +2269,7 @@ impl Workspace {
                         told.join(", ")
                     ));
                     if tree.changed() == 0 {
-                        out.push_str(&format!("changes state: {}\n", nothing_changed(self.in_repository(tree)).0));
+                        out.push_str(&format!("changes state: {}\n", nothing_changed(self.in_repository(tree))));
                     }
                 }
                 self.ship_describe(out, cx);
@@ -2463,24 +2455,21 @@ mod tests {
     #[test]
     fn the_tooltip_of_an_earlier_session_says_the_title_whole_and_then_what_else_there_is() {
         let title = "Refactor the session list so that the rows are grouped by the day on which the agent was last at work";
-        // Nothing but a title: it, and what a click does.
+        // Nothing but a title: it, and nothing under it.
         let (label, hint) = earlier_tip(title, title, false, None, None);
         assert_eq!(label, title);
-        assert_eq!(hint, "Resume it: a new tab in its folder, where the agent carries on from it");
-        // With what it used: two sentences.
+        assert_eq!(hint, "");
+        // With what it used: one sentence.
         let used = sessions::Usage { fresh: 9_000, out: 3_100, cached: 40_000 };
         let (_, hint) = earlier_tip(title, title, false, None, Some(used));
-        assert_eq!(
-            hint,
-            "Used 12k tokens (3.1k written, 9.0k read for the first time), and read 40k more from its cache. Resume it: a new tab in its folder, where the agent carries on from it"
-        );
+        assert_eq!(hint, "Used 12k tokens (3.1k written, 9.0k read for the first time), and read 40k more from its cache.");
         // Named: the name is the label and what was asked first is under it; how it ended comes next, with a stop made.
         let (label, hint) = earlier_tip("Billing fix", title, true, Some("the tests pass"), None);
         assert_eq!(label, "Billing fix");
-        assert!(hint.starts_with(&format!("First asked: {title}. It ended: the tests pass. Resume it")), "{hint}");
+        assert_eq!(hint, format!("First asked: {title}. It ended: the tests pass."));
         // A sentence that has its stop is not given another.
         let (_, hint) = earlier_tip("x", "What now?", true, Some("Done\u{2026}"), None);
-        assert!(hint.starts_with("First asked: What now? It ended: Done\u{2026} Resume it"), "{hint}");
+        assert_eq!(hint, "First asked: What now? It ended: Done\u{2026}");
     }
 
     #[test]
@@ -2530,12 +2519,10 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_with_no_git_says_so_and_what_to_do_and_one_with_nothing_changed_says_that() {
-        let (title, hint) = nothing_changed(true);
-        assert_eq!((title, hint), ("Nothing has changed since the last commit", None));
-        let (title, hint) = nothing_changed(false);
+    fn a_folder_with_no_git_says_so_and_one_with_nothing_changed_says_that_in_one_line_each() {
+        assert_eq!(nothing_changed(true), "Nothing has changed since the last commit");
+        let title = nothing_changed(false);
         assert_eq!(title, "This folder is not in a git repository");
-        assert!(hint.is_some_and(|hint| hint.contains("git init")));
-        assert!(!title.ends_with('.') && !title.contains('!'));
+        assert!(!title.ends_with('.') && !title.contains('!') && !title.contains('\n'));
     }
 }

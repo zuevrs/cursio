@@ -1050,8 +1050,9 @@ impl StateBlock {
         self.action(name, RETRY, on_click)
     }
 
-    /// A second button under the first, for a failure that has two ways out (the Cursio on the other computer is older: update
-    /// it there, or try again).
+    /// A second button under the first, for a failure that has two ways out. The panels do not use it: a place says one line and
+    /// has at most one action (it stays so that what is written beside this branch still builds).
+    #[allow(dead_code)]
     pub fn also(
         mut self,
         name: impl Into<SharedString>,
