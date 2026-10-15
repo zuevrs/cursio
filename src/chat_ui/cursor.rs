@@ -839,6 +839,8 @@ impl ChatView {
                 || "chat-footer-tools".to_string(),
             )
         });
+        // What the user gave leave to for the rest of the session is said here, with the way to take it back (see `govern`).
+        let allow_chip = self.allow_chip(cx);
         let usage = self.terminal.read(cx).chat().and_then(|log| log.usage.clone());
         let ring = usage_ring(usage.as_ref(), theme, &view, can_compact, cx);
         Some(
@@ -851,7 +853,19 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap(px(S1))
-                    .child(div().flex_1().min_w_0().overflow_hidden().flex().items_center().gap(px(S1)).children(branch_chip).child(env_chip).children(tools_chip))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .flex()
+                            .items_center()
+                            .gap(px(S1))
+                            .children(branch_chip)
+                            .child(env_chip)
+                            .children(tools_chip)
+                            .children(allow_chip),
+                    )
                     .children(ring),
                 || "chat-footer-bar".to_string(),
             )

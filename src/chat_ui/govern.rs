@@ -1,0 +1,834 @@
+//! What the window keeps to itself of the agent's asks and of what its turns did: a permission that the user chose to give for the rest of
+//! the session ("Always allow"), and the drift of a turn from its plan.
+//!
+//! A permission is remembered by the kind of call it was, and for a command by its program, never as "everything": a call that names a
+//! private file, goes outside the project, or is a command line that does more than one thing is asked about every time, and so is a
+//! command that is not on the short list of those that only look or build. What is decided is a plain function with a test; the button,
+//! the chip and the banner are thin.
+
+use super::*;
+use crate::acp::plan::Phase;
+
+/// The most of a command line that can be remembered. The agent cuts what it shows of one at 160 characters, and a cut line is not the
+/// command that would run.
+const MOST_COMMAND: usize = 150;
+
+/// The programs that only look, whatever they are given (a command that redirects or chains is turned away before this is asked).
+const LOOKS: &[&str] =
+    &["ls", "cat", "head", "tail", "wc", "pwd", "echo", "which", "file", "stat", "diff", "uniq", "date", "uname", "whoami", "grep", "basename", "dirname"];
+
+/// The programs with subcommands, and the subcommands of each that only look or build in the project. A command is remembered as the
+/// program and its subcommand: `cargo test` is not `cargo publish`.
+const SUBCOMMANDS: &[(&str, &[&str])] = &[
+    ("git", &["status", "diff", "log", "show", "blame", "ls-files", "rev-parse", "describe", "shortlog"]),
+    ("cargo", &["check", "test", "build", "clippy", "doc", "tree", "metadata", "bench", "fmt"]),
+    ("npm", &["test"]),
+    ("pnpm", &["test"]),
+    ("yarn", &["test"]),
+    ("bun", &["test"]),
+    ("go", &["build", "test", "vet", "fmt", "list"]),
+];
+
+/// Words in a path or a command that make it private: keys, credentials, the settings of a shell, what runs by itself (hooks, CI), and
+/// the folder of git itself. A call that has one of them is asked about each time.
+const PRIVATE: &[&str] = &[
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".env",
+    "id_rsa",
+    "id_ed25519",
+    "authorized_keys",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "credential",
+    "secret",
+    "password",
+    "keychain",
+    ".zshrc",
+    ".zprofile",
+    ".bashrc",
+    ".bash_profile",
+    ".profile",
+    "/etc/",
+    ".git/",
+    ".githooks",
+    ".github/workflows",
+    ".husky",
+];
+
+/// Whether any of these words names something private.
+pub(super) fn touches_private(texts: &[&str]) -> bool {
+    texts.iter().any(|text| {
+        let lowered = text.to_lowercase();
+        PRIVATE.iter().any(|mark| lowered.contains(mark))
+    })
+}
+
+/// The command line of a call that was asked about, as the agent's ask words it: `$ cargo test`.
+pub(super) fn command_of(details: &[Detail]) -> Option<&str> {
+    details.iter().find_map(|detail| match detail {
+        Detail::Output(line) => line.strip_prefix("$ "),
+        _ => None,
+    })
+}
+
+/// The files that the details of a change name.
+fn files_of(details: &[Detail]) -> Vec<&str> {
+    details
+        .iter()
+        .filter_map(|detail| match detail {
+            Detail::File(path) => Some(path.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether a file is inside the project that the agent works in: a path from its root, or an absolute one that begins with it, and never
+/// one that climbs out or begins at home.
+fn inside_project(file: &str, cwd: &str) -> bool {
+    let root = cwd.trim_end_matches('/');
+    let rest = match file.strip_prefix(root) {
+        Some(rest) if !root.is_empty() && rest.starts_with('/') => rest.trim_start_matches('/'),
+        _ => file,
+    };
+    !rest.starts_with('/') && !rest.starts_with('~') && !rest.split('/').any(|part| part == "..")
+}
+
+/// The program, and its subcommand where it has them, of a command line that only looks or builds: `cargo test`, `git diff`, `ls`. Nothing
+/// for what could do more than it says, or more than one thing: a line that chains, redirects, substitutes, sets a variable or names its
+/// program by a path, a program that is not on the lists, a subcommand that is not, and a line that is longer than the agent shows.
+pub(super) fn safe_command(command: &str) -> Option<String> {
+    let command = command.trim();
+    if command.is_empty() || command.chars().count() > MOST_COMMAND || command.contains('\u{2026}') {
+        return None;
+    }
+    if command.chars().any(|ch| matches!(ch, ';' | '&' | '|' | '`' | '$' | '<' | '>' | '(' | ')' | '{' | '}' | '\\' | '\n' | '\r' | '\0')) {
+        return None;
+    }
+    let mut words = command.split_whitespace();
+    let program = words.next()?;
+    if program.contains('=') || program.contains('/') {
+        return None;
+    }
+    let rest: Vec<&str> = words.collect();
+    // What writes where it is told, or runs what it is handed, is not looking.
+    if rest.iter().any(|word| word.starts_with("--output") || word.starts_with("--exec") || word.starts_with("--pre") || *word == "-exec") {
+        return None;
+    }
+    if LOOKS.contains(&program) {
+        return Some(program.to_string());
+    }
+    let (_, subs) = SUBCOMMANDS.iter().find(|(name, _)| *name == program)?;
+    let sub = rest.first()?;
+    subs.contains(sub).then(|| format!("{program} {sub}"))
+}
+
+/// What a permission is remembered as, when it can be: `read`, `search`, `think`, `fetch`, `edit` (in the project, of no private file) or
+/// `execute:cargo test`. `kind` is the kind of the tool that is asked about; `ask_details` are what the ask shows of it and `tool_details`
+/// what the tool's own row has. Nothing for what is not safe to give for a whole session.
+pub(super) fn category(kind: &str, title: &str, ask_details: &[Detail], tool_details: &[Detail], cwd: &str) -> Option<String> {
+    if touches_private(&[title]) {
+        return None;
+    }
+    match kind {
+        "read" | "search" | "think" | "fetch" => Some(kind.to_string()),
+        "edit" => {
+            let mut files = files_of(ask_details);
+            if files.is_empty() {
+                files = files_of(tool_details);
+            }
+            if files.is_empty() || !files.iter().all(|file| inside_project(file, cwd)) || touches_private(&files) {
+                return None;
+            }
+            Some("edit".to_string())
+        }
+        "execute" => {
+            let command = command_of(ask_details).or_else(|| command_of(tool_details))?;
+            if touches_private(&[command]) {
+                return None;
+            }
+            safe_command(command).map(|program| format!("execute:{program}"))
+        }
+        _ => None,
+    }
+}
+
+/// What a remembered permission is called in words, for the tip of the chip and of the button.
+pub(super) fn words_of_key(key: &str) -> String {
+    match key {
+        "read" => "reads".to_string(),
+        "search" => "searches".to_string(),
+        "think" => "thinking".to_string(),
+        "fetch" => "page fetches".to_string(),
+        "edit" => "edits inside the project".to_string(),
+        other => match other.strip_prefix("execute:") {
+            Some(command) => format!("`{command}`"),
+            None => other.to_string(),
+        },
+    }
+}
+
+/// The answer that allows the call this once, among the offers of an ask: the first that says yes and does not say that it goes on for
+/// longer or for more. The agent's own "always" is never taken here, as it is kept by the agent for good and by the project, not for the
+/// session of the window. Nothing where the offers have no plain yes.
+pub(super) fn allow_option(offers: &[String]) -> Option<usize> {
+    let starts = |offer: &str, words: &[&str]| words.iter().any(|word| offer == *word || offer.strip_prefix(*word).is_some_and(|rest| rest.starts_with([' ', ',', '.'])));
+    let longer = [
+        "always",
+        "session",
+        "every",
+        "all ",
+        "forever",
+        "remember",
+        "don't ask",
+        "do not ask",
+        "never ask",
+        "from now on",
+        "permanent",
+        "this chat",
+        "this conversation",
+        "this project",
+        "for all",
+    ];
+    offers.iter().position(|offer| {
+        let offer = offer.trim().to_lowercase();
+        starts(&offer, &["allow", "approve", "yes", "accept", "proceed", "run", "ok", "continue", "grant"])
+            && !starts(&offer, &["reject", "deny", "no", "don't", "do not", "cancel", "skip"])
+            && !longer.iter().any(|word| offer.contains(word))
+    })
+}
+
+/// The tool that an ask is about: the nearest call before it with the same title (the ask is told after the call began, and carries
+/// only the title).
+pub(super) fn call_of<'a>(items: &'a [Item], ix: usize, title: &str) -> Option<&'a Tool> {
+    items[..ix.min(items.len())].iter().rev().find_map(|item| match item {
+        Item::Tool(tool) if tool.title == title => Some(tool),
+        _ => None,
+    })
+}
+
+// ---- the drift of a turn from its plan
+
+/// Files whose change is no news in any plan: what a tool writes by itself.
+fn incidental(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.ends_with(".lock")
+        || matches!(name, "go.sum" | "package-lock.json" | "pnpm-lock.yaml" | "bun.lockb" | ".DS_Store")
+        || name.ends_with(".pyc")
+        || path.contains("/target/")
+        || path.contains("/node_modules/")
+}
+
+/// The words of a text that can be told apart: runs of letters and digits, in lower case, of two or more.
+fn words_of(text: &str) -> HashSet<String> {
+    text.split(|ch: char| !ch.is_alphanumeric()).filter(|word| word.chars().count() >= 2).map(str::to_lowercase).collect()
+}
+
+/// What a folder name says about where a file is, when it says anything: not `src` or `tests`, which every project has.
+fn is_plain_folder(name: &str) -> bool {
+    matches!(name, "src" | "lib" | "tests" | "test" | "docs" | "app" | "pkg" | "crates" | "internal" | "include" | "bin" | "cmd")
+}
+
+/// `path` as the project knows it: without the folder of the project in front of it.
+pub(super) fn relative<'a>(path: &'a str, cwd: &str) -> &'a str {
+    let root = cwd.trim_end_matches('/');
+    match path.strip_prefix(root) {
+        Some(rest) if !root.is_empty() && rest.starts_with('/') => rest.trim_start_matches('/'),
+        _ => path,
+    }
+}
+
+/// Whether the text names this folder as a path, and not only as the beginning of a deeper one: `src/chat_ui/` names `src/chat_ui` and
+/// does not name `src`. A folder that every project has (`src`) is named only with its slash: the word alone is as likely to be about
+/// something else.
+fn names_folder(text: &str, folder: &str) -> bool {
+    let in_a_path = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.');
+    let slash = folder.rsplit('/').next().is_some_and(is_plain_folder);
+    let mut from = 0;
+    while let Some(found) = text[from..].find(folder) {
+        let begin = from + found;
+        let end = begin + folder.len();
+        let before = text[..begin].chars().next_back();
+        let rest = &text[end..];
+        let deeper = rest.strip_prefix('/');
+        // What follows ends the name when it is not part of a path; a full stop is part of one only when a name goes on after it.
+        let mut after = deeper.unwrap_or(rest).chars();
+        let ends = match after.next() {
+            None => true,
+            Some('.') => after.next().is_none_or(|next| !in_a_path(next)),
+            Some(ch) => !in_a_path(ch),
+        };
+        if before.is_none_or(|ch| !in_a_path(ch) && ch != '/') && ends && (deeper.is_some() || !slash) {
+            return true;
+        }
+        from = end;
+    }
+    false
+}
+
+/// Whether the plan speaks of this file: by its path, by its name, by the words of its name, or by the folder that it is in.
+fn mentioned(text: &str, words: &HashSet<String>, path: &str, cwd: &str) -> bool {
+    let rel = relative(path, cwd).to_lowercase();
+    let name = rel.rsplit('/').next().unwrap_or(&rel);
+    if text.contains(&rel) || (name.chars().count() >= 3 && text.contains(name)) {
+        return true;
+    }
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let tokens: Vec<&str> = stem.split(|ch: char| !ch.is_alphanumeric()).filter(|token| !token.is_empty()).collect();
+    if !tokens.is_empty() && tokens.iter().all(|token| token.chars().count() >= 2 && words.contains(*token)) {
+        return true;
+    }
+    // A folder that the plan names as a path covers what is in it, and so does one with a name of its own that the plan says in words.
+    let mut folders: Vec<&str> = rel.split('/').collect();
+    folders.pop();
+    if (1..=folders.len()).any(|upto| names_folder(text, &folders[..upto].join("/"))) {
+        return true;
+    }
+    folders.last().is_some_and(|folder| {
+        let parts: Vec<&str> = folder.split(|ch: char| !ch.is_alphanumeric()).filter(|part| !part.is_empty()).collect();
+        !is_plain_folder(folder) && !parts.is_empty() && parts.iter().all(|part| part.chars().count() >= 2 && words.contains(*part))
+    })
+}
+
+/// What the plan of the turn that the footer at `footer` ends says, as lines of words: the steps of its plan, and, for the todo list that
+/// the agent keeps (omp), its phases and tasks, when some of them are still to do. Nothing when the turn had no plan: there is then
+/// nothing that a change can be said to be outside of.
+pub(super) fn plan_words(items: &[Item], footer: usize, phases: &[Phase]) -> Vec<String> {
+    let end = footer.min(items.len());
+    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let mut words: Vec<String> = items[start..end]
+        .iter()
+        .filter_map(|item| match item {
+            Item::Plan(steps) => Some(steps),
+            _ => None,
+        })
+        .flat_map(|steps| steps.iter().map(|step| step.what.clone()))
+        .collect();
+    // A list whose tasks are all over belongs to something that was done before: it says nothing of this turn.
+    if phases.iter().flat_map(|phase| &phase.tasks).any(|task| !task.status.is_over()) {
+        for phase in phases {
+            words.push(phase.name.clone());
+            for task in &phase.tasks {
+                words.push(task.content.clone());
+                words.extend(task.details.iter().cloned());
+                words.extend(task.notes.iter().cloned());
+            }
+        }
+    }
+    words.retain(|line| !line.trim().is_empty());
+    words
+}
+
+/// The files that were changed that the plan does not speak of, in the order they were changed. None where there is no plan.
+pub(super) fn drift(plan: &[String], changed: &[&str], cwd: &str) -> Vec<String> {
+    if plan.iter().all(|line| line.trim().is_empty()) {
+        return Vec::new();
+    }
+    let text = plan.join("\n").to_lowercase();
+    let words = words_of(&text);
+    changed.iter().filter(|path| !incidental(path) && !mentioned(&text, &words, path, cwd)).map(|path| path.to_string()).collect()
+}
+
+/// `1 file`, `3 files`.
+fn files_words(count: usize) -> String {
+    format!("{count} {}", if count == 1 { "file" } else { "files" })
+}
+
+/// The files of a drift in a line: the first few, and how many more.
+fn names_shown(files: &[String], cwd: &str) -> String {
+    const SHOWN: usize = 3;
+    let mut line = files.iter().take(SHOWN).map(|path| relative(path, cwd)).collect::<Vec<_>>().join(", ");
+    if files.len() > SHOWN {
+        line.push_str(&format!(" +{} more", files.len() - SHOWN));
+    }
+    line
+}
+
+/// What a turn did outside its plan, as the footer shows it.
+pub(super) struct Strays {
+    /// The files that are not accepted into the plan yet.
+    pub pending: Vec<String>,
+    /// How many were accepted.
+    pub accepted: usize,
+    /// The folder of the project, for the names.
+    pub cwd: String,
+}
+
+/// What a window keeps of this: what the user accepted and what was answered without asking.
+#[derive(Default)]
+pub(super) struct State {
+    /// The asks that were answered without the user, by number, so that none is answered twice while its answer is on the way.
+    pub answered: HashSet<u64>,
+    /// How many asks were answered without the user.
+    pub auto: usize,
+    /// The files that the user accepted into the plan: they are not said again.
+    pub accepted: HashSet<String>,
+}
+
+impl ChatView {
+    /// What "Always allow" would do for the ask at item `ix`: what it would remember, and the answer that allows the call. Nothing where the
+    /// ask is not a permission, is answered, or is for something that is not safe to give for the session (see `category`).
+    pub(super) fn allowance(&self, ix: usize, cx: &App) -> Option<(String, usize)> {
+        let log = self.terminal.read(cx).chat()?;
+        let Some(Item::Ask(ask)) = log.items.get(ix) else { return None };
+        if ask.what != AskKind::Permission || ask.answer.is_some() {
+            return None;
+        }
+        let at = allow_option(&ask.offers)?;
+        let tool = call_of(&log.items, ix, &ask.title)?;
+        let key = category(&tool.kind, &ask.title, &ask.details, &tool.details, &log.cwd)?;
+        Some((key, at))
+    }
+
+    /// "Always allow": the ask at item `ix` is allowed, and so is every later one of its kind until the session ends or the user asks again
+    /// (`reset_allowed`). It is remembered only when the answer went.
+    pub(super) fn allow_always(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some((key, at)) = self.allowance(ix, cx) else { return };
+        let Some(id) = self.terminal.read(cx).chat().and_then(|log| match log.items.get(ix) {
+            Some(Item::Ask(ask)) => Some(ask.id),
+            _ => None,
+        }) else {
+            return;
+        };
+        if self.tell(&chat::Input::Answer { ask: id, choice: Some(at) }, cx) {
+            self.session_allowed_tools.insert(key);
+            self.govern.answered.insert(id);
+        }
+        cx.notify();
+    }
+
+    /// The permission that waits is answered at once when it is of a kind that was allowed for the session. It is called at every change of
+    /// the conversation, so what it asks of the log is cheap when nothing was allowed. It sends without `tell`: a note about a link that is
+    /// down would be a change of the conversation, which would call this again. The ask stays with its buttons then, and the user's own click
+    /// says why it was not sent.
+    pub(super) fn auto_allow(&mut self, cx: &mut Context<Self>) {
+        if self.session_allowed_tools.is_empty() {
+            return;
+        }
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        // Every permission of the turn that goes on and waits is looked at, not only the last: calls that run side by side ask side by side.
+        let mut due: Vec<(u64, usize)> = Vec::new();
+        for (ix, item) in log.items.iter().enumerate().rev() {
+            match item {
+                Item::Footer { .. } => break,
+                Item::Ask(ask) if ask.what == AskKind::Permission && ask.answer.is_none() && !self.govern.answered.contains(&ask.id) => {
+                    if let Some((_, at)) = self.allowance(ix, cx).filter(|(key, _)| self.session_allowed_tools.contains(key)) {
+                        due.push((ask.id, at));
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (id, at) in due.into_iter().rev() {
+            if self.terminal.read(cx).send_chat(&chat::Input::Answer { ask: id, choice: Some(at) }) {
+                self.govern.answered.insert(id);
+                self.govern.auto += 1;
+                cx.notify();
+            }
+        }
+    }
+
+    /// The chip's click: what was allowed for the session is asked about again.
+    pub(super) fn reset_allowed(&mut self, cx: &mut Context<Self>) {
+        self.session_allowed_tools.clear();
+        self.govern.auto = 0;
+        cx.notify();
+    }
+
+    /// What the turn that the footer at `ix` ends did outside its plan, when it is the last turn and had a plan: the files it changed that
+    /// the plan does not speak of, and how many of them the user accepted. Nothing where there is nothing to say.
+    pub(super) fn strays_of(&self, ix: usize, cx: &App) -> Option<Strays> {
+        let log = self.terminal.read(cx).chat()?;
+        if log.items.iter().rposition(|item| matches!(item, Item::Footer { .. })) != Some(ix) {
+            return None;
+        }
+        let plan = plan_words(&log.items, ix, &log.todos);
+        let changed: Vec<&str> = turn_counts(&log.items, ix).into_iter().map(|(path, _, _)| path).collect();
+        let (accepted, pending): (Vec<String>, Vec<String>) = drift(&plan, &changed, &log.cwd).into_iter().partition(|path| self.govern.accepted.contains(path));
+        (!pending.is_empty() || !accepted.is_empty()).then(|| Strays { pending, accepted: accepted.len(), cwd: log.cwd.clone() })
+    }
+
+    /// "Accept into Plan": the files are part of what was meant, and the banner is a quiet line. The row of the footer at `ix` is measured again.
+    pub(super) fn accept_drift(&mut self, ix: usize, files: Vec<String>, cx: &mut Context<Self>) {
+        self.govern.accepted.extend(files);
+        if let Some(row) = chat_msgs::row_of(ix, self.from) {
+            self.list.update(cx, |list, cx| list.remeasure_items(row..row + 1, cx));
+        }
+        cx.notify();
+    }
+
+    /// The chip in the strip under the field that says that asks are answered for the user: one click and they are asked again. Nothing
+    /// where nothing was allowed.
+    pub(super) fn allow_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.session_allowed_tools.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let dim = dim(theme);
+        let mut keys: Vec<&String> = self.session_allowed_tools.iter().collect();
+        keys.sort();
+        let words = keys.iter().map(|key| words_of_key(key)).collect::<Vec<_>>().join(", ");
+        let answered = match self.govern.auto {
+            0 => String::new(),
+            1 => " 1 ask was answered for you.".to_string(),
+            count => format!(" {count} asks were answered for you."),
+        };
+        let view = cx.entity().downgrade();
+        Some(named(
+            div()
+                .id("chat-footer-allow-chip")
+                .flex_none()
+                .h(px(CHIP))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .rounded(px(CHIP / 2.0))
+                .bg(theme.chip)
+                .text_size(px(META))
+                .text_color(dim)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .tooltip(widgets::tip_with(
+                    "Always allowed in this session".to_string(),
+                    format!("{words}.{answered} Click to be asked again."),
+                    theme,
+                ))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
+                })
+                .child(glyph(assets::ZAP, 11.0, dim))
+                .child(SharedString::from(format!("Allowing {}", self.session_allowed_tools.len())))
+                .child(glyph(assets::CLOSE, 10.0, theme.text_faint)),
+            || "chat-footer-allow-reset".to_string(),
+        )
+        .into_any_element())
+    }
+}
+
+/// The button under a permission that allows it and every later one of its kind: `chat-ask-session-N`.
+pub(super) fn always_button(ix: usize, id: u64, key: &str, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let view = view.clone();
+    named(
+        Button::new(("ask-session", id as usize))
+            .label("Always allow")
+            .with_size(Size::Small)
+            .h(px(28.0))
+            .px(px(S3))
+            .text_size(px(ROW))
+            .font_weight(FontWeight::MEDIUM)
+            .outline()
+            .tab_stop(false)
+            .tooltip(format!("Allow this and every later {} for this session, without asking", words_of_key(key)))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.allow_always(ix, cx)).ok();
+            }),
+        move || format!("chat-ask-session-{id}"),
+    )
+    .text_color(theme.text)
+    .into_any_element()
+}
+
+/// What the banner says of a turn that went outside its plan, with the two ways on, or the quiet line that is left when the user accepted
+/// what it said. Nothing where there is nothing to say. `chat-drift-banner`, `chat-drift-accept`, `chat-drift-changes`,
+/// `chat-drift-accepted`.
+pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+    let dim = dim(theme);
+    if strays.pending.is_empty() {
+        return (strays.accepted > 0).then(|| {
+            named(
+                div()
+                    .w_full()
+                    .min_h(px(24.0))
+                    .px(px(S2))
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .child(glyph(assets::CHECK, 12.0, theme.ok))
+                    .child(SharedString::from(format!("{} accepted into the plan", files_words(strays.accepted)))),
+                || "chat-drift-accepted".to_string(),
+            )
+            .into_any_element()
+        });
+    }
+    let tone = theme.warn;
+    let (accept, open, files) = (view.clone(), view.clone(), strays.pending.clone());
+    let button = |id: &'static str, label: &'static str, tip: &'static str| {
+        Button::new((id, ix)).label(label).outline().compact().with_size(Size::XSmall).h(px(PILL - 2.0)).px(px(S3)).rounded(px(PILL / 2.0)).text_size(px(META)).text_color(theme.text).tab_stop(false).tooltip(tip)
+    };
+    Some(
+        named(
+            div()
+                .id(("chat-drift", ix))
+                .w_full()
+                .px(px(S3))
+                .py(px(S2))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(S2))
+                .gap_y(px(S1))
+                .rounded(px(CARD))
+                .bg(tone.opacity(CARD_TINT))
+                .border_1()
+                .border_color(theme.card_border)
+                .child(glyph(assets::ALERT, 14.0, legible(tone, theme)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(160.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.0))
+                        .child(
+                            div()
+                                .text_size(px(ROW))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(SharedString::from(format!("Spec drift: {} outside the plan", files_words(strays.pending.len())))),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_family(mono.clone())
+                                .text_size(px(META))
+                                .text_color(dim)
+                                .child(SharedString::from(names_shown(&strays.pending, &strays.cwd))),
+                        ),
+                )
+                .child(div().flex_none().flex().items_center().gap(px(S1)).child(named(
+                    button("drift-accept", "Accept into Plan", "Treat these files as part of the plan").on_click(move |_: &ClickEvent, _, cx| {
+                        let files = files.clone();
+                        accept.update(cx, |this, cx| this.accept_drift(ix, files, cx)).ok();
+                    }),
+                    || "chat-drift-accept".to_string(),
+                ))
+                .child(named(
+                    button("drift-open", "Open in Changes", "See these changes in the list of changes").on_click(move |_: &ClickEvent, _, cx| {
+                        open.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                    }),
+                    || "chat-drift-changes".to_string(),
+                ))),
+            || "chat-drift-banner".to_string(),
+        )
+        .into_any_element(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offers(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    fn run(command: &str) -> Vec<Detail> {
+        vec![Detail::Output(format!("$ {command}"))]
+    }
+
+    fn step(what: &str) -> Step {
+        Step { what: what.to_string(), status: StepStatus::Pending }
+    }
+
+    fn edit(path: &str) -> Item {
+        Item::Tool(Tool {
+            id: path.into(),
+            title: format!("Edit {path}"),
+            kind: "edit".into(),
+            state: ToolState::Done,
+            details: vec![Detail::File(path.into()), Detail::Added("x".into())],
+            whole: Vec::new(),
+            parent: None,
+            agent: None,
+            args: None,
+        })
+    }
+
+    fn user() -> Item {
+        Item::User { text: "go".into(), queued: false, files: Vec::new() }
+    }
+
+    fn footer() -> Item {
+        Item::Footer { how: How::Fine, words: "Done".into(), secs: 1 }
+    }
+
+    #[test]
+    fn the_answer_that_is_taken_is_the_plain_yes_and_never_the_agents_own_always() {
+        assert_eq!(allow_option(&offers(&["Allow once", "Allow always", "Reject"])), Some(0));
+        assert_eq!(allow_option(&offers(&["Allow always", "Allow", "Reject"])), Some(1));
+        assert_eq!(allow_option(&offers(&["Yes", "Yes, and don't ask again for commands like this", "No, and tell me what to do differently"])), Some(0));
+        assert_eq!(allow_option(&offers(&["Reject", "Approve"])), Some(1));
+        // Nothing that says yes only for longer, and nothing that says no.
+        assert_eq!(allow_option(&offers(&["Allow always", "Allow for this session", "Reject"])), None);
+        assert_eq!(allow_option(&offers(&["Reject", "Skip", "Don't allow"])), None);
+        assert_eq!(allow_option(&[]), None);
+    }
+
+    #[test]
+    fn a_call_is_remembered_by_its_kind_and_a_command_by_its_program() {
+        let cwd = "/work/app";
+        assert_eq!(category("read", "Read src/a.rs", &[], &[], cwd).as_deref(), Some("read"));
+        assert_eq!(category("search", "Grep foo", &[], &[], cwd).as_deref(), Some("search"));
+        assert_eq!(category("fetch", "https://example.com", &[], &[], cwd).as_deref(), Some("fetch"));
+        assert_eq!(category("execute", "cargo test", &run("cargo test --release -p x"), &[], cwd).as_deref(), Some("execute:cargo test"));
+        assert_eq!(category("execute", "git diff", &run("git diff HEAD~1"), &[], cwd).as_deref(), Some("execute:git diff"));
+        assert_eq!(category("execute", "ls", &run("ls -la src"), &[], cwd).as_deref(), Some("execute:ls"));
+        // The command of the tool's own row is the one that counts when the ask shows none.
+        assert_eq!(category("execute", "cargo check", &[], &run("cargo check"), cwd).as_deref(), Some("execute:cargo check"));
+        let change = vec![Detail::File("/work/app/src/a.rs".into()), Detail::Added("x".into())];
+        assert_eq!(category("edit", "Edit src/a.rs", &change, &[], cwd).as_deref(), Some("edit"));
+        assert_eq!(category("edit", "Edit src/a.rs", &[], &[Detail::File("src/a.rs".into())], cwd).as_deref(), Some("edit"));
+        assert_eq!(words_of_key("execute:cargo test"), "`cargo test`");
+        assert_eq!(words_of_key("edit"), "edits inside the project");
+    }
+
+    #[test]
+    fn what_could_do_harm_is_asked_about_every_time() {
+        let cwd = "/work/app";
+        // A command that is not on the list, a subcommand that is not, or a line that does more than one thing.
+        for command in [
+            "rm -rf target",
+            "cargo publish",
+            "cargo run",
+            "npm run deploy",
+            "git push origin main",
+            "git branch -D x",
+            "cargo test && rm -rf /",
+            "ls; rm x",
+            "echo hi > notes.txt",
+            "cat a | sh",
+            "echo $(whoami)",
+            "FOO=1 cargo test",
+            "./script.sh",
+            "/usr/bin/ls",
+            "git diff --output=out.patch",
+            "find . -exec rm {} +",
+            "",
+        ] {
+            assert_eq!(category("execute", command, &run(command), &[], cwd), None, "{command}");
+        }
+        // A line that was cut for showing is not the command that would run.
+        let long = format!("cargo test {}", "x".repeat(200));
+        assert_eq!(category("execute", "cargo test", &run(&long), &[], cwd), None);
+        assert_eq!(category("execute", "cargo test", &run("cargo test \u{2026}"), &[], cwd), None);
+        // A private file, however it is reached.
+        assert_eq!(category("read", "Read ~/.ssh/id_rsa", &[], &[], cwd), None);
+        assert_eq!(category("read", "Read .env", &[], &[], cwd), None);
+        assert_eq!(category("execute", "cat .env", &run("cat .env"), &[], cwd), None);
+        assert_eq!(category("execute", "cat", &run("cat ~/.aws/credentials"), &[], cwd), None);
+        // A change outside the project, to a private file, with no file named, or by what the window does not know.
+        let outside = vec![Detail::File("/etc/hosts".into())];
+        assert_eq!(category("edit", "Edit /etc/hosts", &outside, &[], cwd), None);
+        let elsewhere = vec![Detail::File("/work/other/a.rs".into())];
+        assert_eq!(category("edit", "Edit a.rs", &elsewhere, &[], cwd), None);
+        let up = vec![Detail::File("../a.rs".into())];
+        assert_eq!(category("edit", "Edit a.rs", &up, &[], cwd), None);
+        let hook = vec![Detail::File(".git/hooks/pre-commit".into())];
+        assert_eq!(category("edit", "Edit hook", &hook, &[], cwd), None);
+        let flow = vec![Detail::File(".github/workflows/ci.yml".into())];
+        assert_eq!(category("edit", "Edit ci", &flow, &[], cwd), None);
+        assert_eq!(category("edit", "Edit something", &[], &[], cwd), None);
+        assert_eq!(category("delete", "Delete a.rs", &[], &[], cwd), None);
+        assert_eq!(category("move", "Move a.rs", &[], &[], cwd), None);
+        assert_eq!(category("other", "Something", &[], &[], cwd), None);
+    }
+
+    #[test]
+    fn the_tool_that_an_ask_is_about_is_the_nearest_call_of_that_title() {
+        let call = |id: &str, title: &str, kind: &str| {
+            Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state: ToolState::Running, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None })
+        };
+        let items = vec![call("a", "cargo test", "execute"), call("b", "Read x", "read"), call("c", "cargo test", "other"), user()];
+        assert_eq!(call_of(&items, 3, "cargo test").map(|tool| tool.id.as_str()), Some("c"));
+        assert_eq!(call_of(&items, 2, "cargo test").map(|tool| tool.id.as_str()), Some("a"));
+        assert!(call_of(&items, 3, "nothing").is_none());
+        assert!(call_of(&items, 99, "Read x").is_some());
+    }
+
+    #[test]
+    fn a_change_the_plan_does_not_speak_of_is_drift_and_one_it_does_is_not() {
+        let cwd = "/work/app";
+        let plan = vec!["Rewrite the chat_offer module".to_string(), "Add tests in src/chat_ui/".to_string(), "Update Cargo.toml".to_string()];
+        let changed = ["/work/app/src/chat_offer.rs", "/work/app/src/chat_ui/govern.rs", "/work/app/Cargo.toml", "/work/app/src/handoff.rs", "/work/app/README.md"];
+        // The module is named by the words of its file, the folder by its path, the manifest by its name.
+        assert_eq!(drift(&plan, &changed, cwd), vec!["/work/app/src/handoff.rs".to_string(), "/work/app/README.md".to_string()]);
+        // Where there is no plan, or only blank lines of one, there is nothing to drift from.
+        assert!(drift(&[], &changed, cwd).is_empty());
+        assert!(drift(&["   ".to_string()], &changed, cwd).is_empty());
+    }
+
+    #[test]
+    fn a_folder_that_the_plan_names_covers_what_is_in_it_and_not_the_folder_around_it() {
+        assert!(names_folder("add tests in src/chat_ui/\nmore", "src/chat_ui"));
+        assert!(names_folder("add tests in src/chat_ui", "src/chat_ui"));
+        assert!(names_folder("look at src/ and tests/.", "src"));
+        assert!(names_folder("look at src/ and tests/.", "tests"));
+        assert!(!names_folder("add tests in src/chat_ui/", "src"));
+        // The name of a folder that every project has is not enough without its slash.
+        assert!(!names_folder("edit the src", "src"));
+        assert!(names_folder("edit the handoff", "handoff"));
+        assert!(!names_folder("see mysrc/ now", "src"));
+        assert!(!names_folder("a/src/ b", "src"));
+    }
+
+    #[test]
+    fn what_a_tool_writes_by_itself_is_no_drift() {
+        let plan = vec!["Add a dependency on serde".to_string()];
+        let changed = ["/work/app/Cargo.lock", "/work/app/package-lock.json", "/work/app/target/debug/x", "/work/app/web/node_modules/x/index.js", "/work/app/.DS_Store"];
+        assert!(drift(&plan, &changed, "/work/app").is_empty());
+    }
+
+    #[test]
+    fn a_folder_with_a_name_of_its_own_covers_what_is_in_it_and_src_does_not() {
+        let cwd = "/work/app";
+        // The folder `handoff` has a name of its own that the plan says in words: what is in it is covered.
+        let plan = vec!["Work on the handoff flow".to_string()];
+        assert!(drift(&plan, &["/work/app/src/handoff/modes.rs"], cwd).is_empty());
+        // `src` is in every project: a plan that says "src" in words does not cover all of it.
+        let words = vec!["Edit the src".to_string()];
+        assert_eq!(drift(&words, &["/work/app/src/other.rs"], cwd), vec!["/work/app/src/other.rs".to_string()]);
+        // A file is named by the words of its name.
+        let plan = vec!["Fix the parser".to_string()];
+        assert!(drift(&plan, &["/work/app/src/parser.rs"], cwd).is_empty());
+        assert_eq!(drift(&plan, &["/work/app/src/lexer.rs"], cwd), vec!["/work/app/src/lexer.rs".to_string()]);
+    }
+
+    #[test]
+    fn the_plan_of_a_turn_is_its_steps_and_the_todos_that_are_still_to_do() {
+        use crate::acp::plan::{Todo, TodoStatus};
+        let phases = |status| {
+            vec![Phase { name: "Phase one".into(), tasks: vec![Todo { content: "Wire the button".into(), status, blocker: None, notes: vec!["in govern".into()], details: Some("the footer chip".into()) }] }]
+        };
+        let items = vec![
+            Item::Plan(vec![step("Old plan of an earlier turn")]),
+            user(),
+            Item::Plan(vec![step("Parse the file"), step("Print it")]),
+            edit("src/a.rs"),
+            footer(),
+        ];
+        assert_eq!(plan_words(&items, 4, &[]), vec!["Parse the file".to_string(), "Print it".to_string()]);
+        let all = plan_words(&items, 4, &phases(TodoStatus::InProgress));
+        assert!(all.contains(&"Wire the button".to_string()) && all.contains(&"the footer chip".to_string()) && all.contains(&"Phase one".to_string()), "{all:?}");
+        // A list that is all done is of something that came before.
+        assert_eq!(plan_words(&items, 4, &phases(TodoStatus::Completed)).len(), 2);
+        // No plan in the turn and no list: nothing.
+        assert!(plan_words(&[user(), edit("src/a.rs"), footer()], 2, &[]).is_empty());
+    }
+
+    #[test]
+    fn the_names_of_a_drift_are_shown_a_few_at_a_time_and_from_the_project() {
+        let files: Vec<String> = ["/w/a.rs", "/w/b.rs", "/w/c.rs", "/w/d.rs", "/w/e.rs"].iter().map(|path| path.to_string()).collect();
+        assert_eq!(names_shown(&files, "/w"), "a.rs, b.rs, c.rs +2 more");
+        assert_eq!(names_shown(&files[..2], "/w"), "a.rs, b.rs");
+        assert_eq!(files_words(1), "1 file");
+        assert_eq!(files_words(3), "3 files");
+        assert_eq!(relative("/w/src/a.rs", "/w"), "src/a.rs");
+        assert_eq!(relative("/other/a.rs", "/w"), "/other/a.rs");
+    }
+}
