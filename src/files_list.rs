@@ -21,7 +21,7 @@ use gpui_kit::component::tree::{TreeEntry, TreeItem, TreeState};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    App, Entity, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, SharedString,
+    App, Entity, InteractiveElement as _, IntoElement, Modifiers, MouseButton, ParentElement as _, Pixels, Point, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -200,9 +200,32 @@ pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
     looks
 }
 
-/// What is done when a file is clicked: it is told which, and whether the secondary key (⌘, or Ctrl elsewhere) was held, which
-/// is how a file is picked with others and not read.
-pub type Clicked = Rc<dyn Fn(&Path, bool, &mut Window, &mut App)>;
+/// What a click on a file means, by the keys held with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    /// Nothing held: the file is read.
+    Read,
+    /// The secondary key (⌘, or Ctrl elsewhere): the file is picked with others, or let go of, and is not read.
+    Pick,
+    /// Shift: every file from the one that was clicked last to this one is picked. It wins over the secondary key, since a
+    /// range only adds to what is picked.
+    Range,
+}
+
+impl Click {
+    pub fn of(modifiers: Modifiers) -> Click {
+        if modifiers.shift {
+            Click::Range
+        } else if modifiers.secondary() {
+            Click::Pick
+        } else {
+            Click::Read
+        }
+    }
+}
+
+/// What is done when a file is clicked: it is told which, and how (see `Click`).
+pub type Clicked = Rc<dyn Fn(&Path, Click, &mut Window, &mut App)>;
 
 /// What is done when the right button is pressed on a file or a folder: which, whether it is a folder, and where.
 pub type Menu = Rc<dyn Fn(PathBuf, bool, Point<Pixels>, &mut Window, &mut App)>;
@@ -399,7 +422,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
         line
     } else {
         let (clicked, path) = (shown.clicked.clone(), path.clone());
-        line.on_click(move |event, window, cx| clicked(&path, event.modifiers().secondary(), window, cx))
+        line.on_click(move |event, window, cx| clicked(&path, Click::of(event.modifiers()), window, cx))
     };
     probe::named(line, || format!("file-{}", probe::slug(&relative, || ix.to_string())))
 }
@@ -534,7 +557,7 @@ mod tests {
     struct Host {
         state: Entity<TreeState>,
         chosen: Rc<HashSet<PathBuf>>,
-        clicks: Rc<RefCell<Vec<(PathBuf, bool)>>>,
+        clicks: Rc<RefCell<Vec<(PathBuf, Click)>>>,
     }
 
     #[cfg(feature = "offscreen")]
@@ -547,20 +570,32 @@ mod tests {
                 listed: false,
                 looks: Default::default(),
                 chosen: self.chosen.clone(),
-                clicked: Rc::new(move |path, choose, _, _| clicks.borrow_mut().push((path.to_path_buf(), choose))),
+                clicked: Rc::new(move |path, click, _, _| clicks.borrow_mut().push((path.to_path_buf(), click))),
                 menu: Rc::new(|_, _, _, _, _| {}),
             };
             view(&self.state, shown, cx)
         }
     }
 
+    #[test]
+    fn the_keys_held_with_a_click_say_whether_a_file_is_read_picked_or_picked_as_a_range_and_shift_wins() {
+        let held = |shift: bool, secondary: bool| {
+            let base = if secondary { Modifiers::secondary_key() } else { Modifiers::none() };
+            Click::of(Modifiers { shift, ..base })
+        };
+        assert_eq!(held(false, false), Click::Read);
+        assert_eq!(held(false, true), Click::Pick);
+        assert_eq!(held(true, false), Click::Range);
+        assert_eq!(held(true, true), Click::Range, "a range only adds to what is picked, so both keys together are the range");
+    }
+
     #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
-    fn a_click_on_a_file_says_whether_the_secondary_key_was_held_and_a_picked_file_has_a_tick(cx: &mut gpui_kit::TestAppContext) {
+    fn a_click_on_a_file_says_which_keys_were_held_and_a_picked_file_has_a_tick(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::AppContext as _;
         use gpui_kit::InputEvent as _;
         use gpui_kit::test::TestWindowExt as _;
-        let rows = vec![item("/p/a.rs", 0, false, false), item("/p/b.rs", 0, false, false)];
+        let rows = vec![item("/p/a.rs", 0, false, false), item("/p/b.rs", 0, false, false), item("/p/c.rs", 0, false, false)];
         let state = cx.new(|cx| TreeState::new(cx));
         state.update(cx, |state, cx| state.set_items(items(&rows, Path::new("/p")), cx));
         let clicks = Rc::new(RefCell::new(Vec::new()));
@@ -597,10 +632,14 @@ mod tests {
             }
             click(window, cx, "file-a-rs", gpui_kit::Modifiers::none());
             click(window, cx, "file-b-rs", gpui_kit::Modifiers::secondary_key());
+            click(window, cx, "file-c-rs", gpui_kit::Modifiers::shift());
             assert!(crate::probe::centre("files-picked-b-rs").is_some(), "the file that is picked has its tick");
             assert!(crate::probe::centre("files-picked-a-rs").is_none(), "the one that is not has none");
         })
         .unwrap();
-        assert_eq!(*clicks.borrow(), [(PathBuf::from("/p/a.rs"), false), (PathBuf::from("/p/b.rs"), true)]);
+        assert_eq!(
+            *clicks.borrow(),
+            [(PathBuf::from("/p/a.rs"), Click::Read), (PathBuf::from("/p/b.rs"), Click::Pick), (PathBuf::from("/p/c.rs"), Click::Range)]
+        );
     }
 }

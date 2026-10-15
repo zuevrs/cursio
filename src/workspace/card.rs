@@ -176,8 +176,10 @@ pub(super) struct Card {
     /// The files that are picked in the Files view (clicked with ⌘ held), in the order they were picked in, to be sent to the
     /// agent together (`files_choice`).
     pub(super) chosen: Vec<PathBuf>,
-    /// The line in which the name of a new file is being typed.
-    pub(super) new_file: Option<super::files_choice::NewFile>,
+    /// The file that was clicked last in the Files view, which a click with Shift held picks the files from (`files_choice`).
+    pub(super) anchor: Option<PathBuf>,
+    /// The line in which the name of a new file or folder is being typed.
+    pub(super) new_entry: Option<super::files_choice::NewEntry>,
 }
 
 /// Which scope of changes the Changes panel displays.
