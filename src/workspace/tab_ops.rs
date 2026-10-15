@@ -102,7 +102,8 @@ impl Workspace {
             }
             None => {
                 self.note_closing(ix, cx);
-                self.tabs.remove(ix);
+                let removed = self.tabs.remove(ix);
+                self.browser.open_tabs.remove(&removed.id);
                 if self.tabs.is_empty() {
                     self.drop_pane(id, cx);
                     cx.emit(WorkspaceEvent::Emptied);
@@ -129,6 +130,7 @@ impl Workspace {
         }
         self.note_closing(ix, cx);
         let tab = self.tabs.remove(ix);
+        self.browser.open_tabs.remove(&tab.id);
         for pane in tab.root.leaves() {
             self.drop_pane(pane, cx);
         }

@@ -406,6 +406,9 @@ impl Workspace {
                 self.card_describe(self.files.card.view, &mut out, cx);
             }
         }
+        if self.browser.window_open {
+            self.browser_describe(&mut out);
+        }
         if let Some(renaming) = &self.renaming {
             let at = self.tabs.iter().position(|tab| tab.id == renaming.tab).unwrap_or(0);
             out.push_str(&format!("naming: tab {at} \"{}\"\n", renaming.field.read(cx).text()));

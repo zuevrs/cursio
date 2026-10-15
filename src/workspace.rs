@@ -1126,6 +1126,7 @@ impl Render for Workspace {
         probe::forget_named("file-");
         probe::forget_named("files-");
         probe::forget_named("card-");
+        probe::forget_named("browser-");
         probe::forget_named("session-");
         probe::forget_named("sessions-");
         probe::forget_named("change-");

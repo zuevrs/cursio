@@ -48,20 +48,17 @@ pub(super) enum View {
     #[default]
     Files,
     Changes,
-    /// The page that an agent drives with `cursio browser`, live (`browser_view`).
-    Browser,
 }
 
 impl View {
     /// The views of the panel at the right, in the order of its switch.
-    const RIGHT: [View; 3] = [View::Files, View::Changes, View::Browser];
+    const RIGHT: [View; 2] = [View::Files, View::Changes];
 
     fn label(self) -> &'static str {
         match self {
             View::Sessions => "Sessions",
             View::Files => "Files",
             View::Changes => "Changes",
-            View::Browser => "Browser",
         }
     }
 
@@ -70,14 +67,12 @@ impl View {
             View::Sessions => "sessions",
             View::Files => "files",
             View::Changes => "changes",
-            View::Browser => "browser",
         }
     }
 
     /// How the view of the panel at the right is written in the layout that is kept: the files are what it shows when
     /// nothing is said. The sessions are not a view of it, and are never written there.
     pub(super) fn saved(self) -> Option<String> {
-        // The browser is the card over the panes and never the panel's: it is not written, so that no layout brings it back.
         matches!(self, View::Changes).then(|| self.slug().to_string())
     }
 
@@ -87,7 +82,6 @@ impl View {
     fn from_saved(saved: Option<&str>) -> View {
         match saved {
             Some("changes") => View::Changes,
-            // A layout of an older run may say "browser": the panel shows the files, as the browser has a card of its own.
             _ => View::Files,
         }
     }
@@ -965,10 +959,6 @@ impl Workspace {
             if view != View::Files
                 && self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))
             {
-                self.focus_current(window, cx);
-            }
-            // The page of the browser is only there in its own view.
-            if view != View::Browser && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
                 self.focus_current(window, cx);
             }
             // What is seen first is what is there now.
@@ -2176,10 +2166,9 @@ impl Workspace {
         let theme = self.theme;
         let current = self.files.card.view;
         let changed = self.files.tree.as_ref().map_or(0, |tree| tree.changed());
-        let show_browser = self.browser_shown_in_switch();
         widgets::segments()
             .bg(theme.chip)
-            .children(View::RIGHT.into_iter().filter(|&view| view != View::Browser || show_browser).map(|view| {
+            .children(View::RIGHT.into_iter().map(|view| {
                 let count = (view == View::Changes && changed > 0 && counted).then_some(changed);
                 // The switch of the pane between Chat and Terminal (see `widgets::segment`), made to fit a head.
                 probe::named(
@@ -2349,7 +2338,6 @@ impl Workspace {
                 self.review_ask_describe(out);
             }
             View::Files => self.choice_describe(out),
-            View::Browser => self.browser_describe(out),
         }
         if view == View::Sessions {
             return;
@@ -2379,12 +2367,9 @@ mod tests {
         for view in [View::Files, View::Changes] {
             assert_eq!(View::from_saved(view.saved().as_deref()), view);
         }
-        // The browser has a card over the panes: it is never written as the panel's view, and a layout of an older run that says
-        // it brings the files.
-        assert_eq!(View::Browser.saved(), None);
-        assert_eq!(View::from_saved(Some("browser")), View::Files);
         // Whatever a layout of another time says that is not a view of it is the files, and so is what an older Cursio wrote for
         // a card that showed the sessions: they have a panel of their own now.
+        assert_eq!(View::from_saved(Some("browser")), View::Files);
         assert_eq!(View::from_saved(Some("rigs")), View::Files);
         assert_eq!(View::from_saved(Some("sessions")), View::Files);
         assert_eq!(View::from_saved(None), View::Files);

@@ -154,13 +154,7 @@ impl Workspace {
             Command::FetchFile => self.computer_do(crate::settings_ui::Computing::Fetch, cx),
             Command::InsertPrompt => self.open_prompts(window, cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
-            Command::Browser => {
-                if std::env::var_os("CURSIO_SCRIPT").is_some() {
-                    self.card_open(card::View::Browser, window, cx);
-                } else {
-                    self.toggle_browser_window(window, cx);
-                }
-            }
+            Command::Browser => self.toggle_browser_window(window, cx),
             Command::RunSchedule => self.open_schedules(window, cx),
             Command::ShowScheduleRuns => cx.emit(WorkspaceEvent::ScheduleRuns),
             // The key zooms the pane that has the keyboard, or puts the zoomed one back; the palette lists the one that fits.
