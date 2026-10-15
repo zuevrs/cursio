@@ -650,6 +650,8 @@ pub struct Engine {
     forked: Option<String>,
     /// A note about a fork fallback or load failure to emit once `Hello { ready: true }` has been sent.
     fork_fallback_note: Option<String>,
+    /// Messages that were promoted (`steer` / `promote_queued_message`) during the current turn in `omp_rpc` mode.
+    pub(super) steered: Vec<String>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -722,6 +724,7 @@ impl Engine {
             fork_method: None,
             forked: None,
             fork_fallback_note: None,
+            steered: Vec::new(),
         }
     }
 
@@ -1065,7 +1068,12 @@ impl Engine {
                 None => return,
             },
         };
-        self.queue.remove(place);
+        if let Some(removed) = self.queue.remove(place)
+            && self.opts.omp_rpc
+            && !removed.text.trim().is_empty()
+        {
+            out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
+        }
         self.window(out, chat::Event::Unqueued { at: place });
     }
 
@@ -1073,7 +1081,10 @@ impl Engine {
     /// next message at once. How many were given up.
     fn drop_queue(&mut self, out: &mut Vec<Out>) -> usize {
         let mut dropped = 0;
-        while self.queue.pop_front().is_some() {
+        while let Some(removed) = self.queue.pop_front() {
+            if self.opts.omp_rpc && !removed.text.trim().is_empty() {
+                out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
+            }
             self.window(out, chat::Event::Unqueued { at: 0 });
             dropped += 1;
         }
