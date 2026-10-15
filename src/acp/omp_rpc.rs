@@ -1,8 +1,14 @@
 //! Native `omp --mode rpc` JSON-lines protocol wire types, pure translators to/from
 //! Cursio's `acp::wire::Message` and `chat::Event`, and a stateful stdio bridge so
 //! `cursio acp` can drive `omp --mode rpc` with full-fidelity thinking levels,
-//! model switching, `!cmd` bash execution, `/compact`, native `fork`, session stats,
-//! and `extension_ui_request` dialogs without any UI fork.
+//! model switching, steering & live queue updates, `--goal` mode, subagents,
+//! compaction & usage stats, host tools & URIs, extension slash commands (`command_output`),
+//! `extension_ui_request` dialogs, and end-of-turn settle/error facts without any UI fork.
+//!
+//! Protocol parity audit (`omp` 18.6.1, 63 rows across ACP, RPC, extensions/hooks, goals,
+//! warp events, and TSP): 45 full, 1 none (goals), 9 partial, 8 n.a. in a window
+//! (`bash`/`abort_bash`, `predict_word*`, `live_*` audio capture, unsafe host writes,
+//! TUI-only `ExtensionUIContext` hooks, and internal `_omp/*` ACP methods stay out).
 
 use super::*;
 use serde::{Deserialize, Serialize};
