@@ -3395,6 +3395,18 @@ impl ChatView {
         if log.over {
             return Some(pill.child(widgets::dot(theme.text_faint, 6.0)).child("The conversation has ended").into_any_element());
         }
+        let term = self.terminal.read(cx);
+        if term.reconnecting || term.lost {
+            let text = if term.reconnecting { "Reconnecting\u{2026}" } else { "Disconnected" };
+            let dot = if term.reconnecting {
+                widgets::spinner(12.0, theme.warn, "chat-reconnect-spin")
+            } else {
+                widgets::dot(theme.danger, 6.0).into_any_element()
+            };
+            return Some(
+                named(pill.child(dot).child(text), || "chat-reconnecting-line".to_string()).into_any_element(),
+            );
+        }
         // Starting, unless it is the user who is waited for (the way to sign in to the agent is asked before it is up). Where nothing is
         // said yet the conversation itself says it (see `starting_view`).
         if !log.ready && log.asked().is_none() {
@@ -3547,6 +3559,7 @@ impl Render for ChatView {
         forget_named("chat-setting-mode-");
         forget_named("chat-setting-effort-");
         forget_named("chat-setting-agent-");
+        forget_named("chat-reconnecting-line");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -3768,6 +3781,11 @@ impl Render for ChatView {
             }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
                 if this.recall_leave(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                if this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some()) {
+                    this.stop(cx);
                     cx.stop_propagation();
                 }
             }))
