@@ -5,7 +5,9 @@
 //! The Board costs nothing while it is closed. Open, it reads, away from the window, what each tab's folder has changed (git,
 //! every few seconds) and the pull request of each branch (`gh`, by the poll policy of `gitops::watcher`, so that it is asked
 //! neither at every frame nor at every opening). What was read is kept for as long as the program runs, so that the Board comes
-//! up with it. Nothing is read for a tab on another computer: a window that is on one has no folder here to ask.
+//! up with it. A window that is of another computer has no folder here to count, so it reads only the pull requests, of the
+//! Cursio there (`cursio git pr`, through ssh), and its Fix CI and Fix review read the reports there in the same way
+//! (`ship::ci_told`, `ship::review_told`); what it kept is apart from what this Mac's folders kept (`reads`).
 //!
 //! What can be decided without a window is plain functions with tests: which buttons a card has, what its pill says, what it says
 //! under its facts, what is read next. The elements only lay those out.
@@ -546,9 +548,20 @@ pub(super) fn cached(cache: &HashMap<PathBuf, Reading>, root: &Path, branch: Opt
 }
 
 thread_local! {
-    /// What the Board has read, of every folder, for as long as the program runs. The window's thread is the one that draws and the
-    /// one that stores what a job found, so no lock is needed; every window of the program shares it.
+    /// What the Board has read, of every folder of this Mac, for as long as the program runs. The window's thread is the one that
+    /// draws and the one that stores what a job found, so no lock is needed; every window of the program shares it.
     static READ: RefCell<HashMap<PathBuf, Reading>> = RefCell::new(HashMap::new());
+    /// The same for the folders of another computer, by the name of the computer: a path means one thing here and another there, and
+    /// the same folder name on two computers is two folders.
+    static READ_THERE: RefCell<HashMap<String, HashMap<PathBuf, Reading>>> = RefCell::new(HashMap::new());
+}
+
+/// What the Board has read of the folders of `machine` (none: of this Mac), to be looked at or stored into.
+fn reads<R>(machine: Option<&str>, with: impl FnOnce(&mut HashMap<PathBuf, Reading>) -> R) -> R {
+    match machine {
+        None => READ.with(|cache| with(&mut cache.borrow_mut())),
+        Some(name) => READ_THERE.with(|all| with(all.borrow_mut().entry(name.to_string()).or_default())),
+    }
 }
 
 // ---- the Board's own state, in the overview ----------------------------------------------------
@@ -609,6 +622,20 @@ impl Drop for Board {
                 release(&mut cache);
             }
         });
+        let _ = READ_THERE.try_with(|all| {
+            if let Ok(mut all) = all.try_borrow_mut() {
+                all.values_mut().for_each(release);
+            }
+        });
+    }
+}
+
+/// The pull request of the branch of the folder at `root`, where the folder is: asked of GitHub from here, or of the Cursio on the
+/// computer that has the folder (`cursio git pr`, through ssh), which asks GitHub from there.
+fn pull_request_of(place: &ship::Place, root: &Path) -> Result<Option<gitops::Pr>, gitops::Error> {
+    match place {
+        ship::Place::Here => gitops::pr_for_branch(root),
+        ship::Place::There(_) => ship::ask(place, root, &ship::Do::Pr).map(|value| ship::field::<Option<gitops::Pr>>(&value, "pr").flatten()),
     }
 }
 
@@ -663,7 +690,7 @@ impl Workspace {
     ) -> Glance {
         let found = self.tab_facts(ix, cx);
         let cached = match self.card_root(ix) {
-            Some(root) => READ.with(|cache| cached(&cache.borrow(), root, found.branch.as_ref().map(|branch| branch.name.as_str()))),
+            Some(root) => reads(self.machine.as_deref(), |cache| cached(cache, root, found.branch.as_ref().map(|branch| branch.name.as_str()))),
             None => Cached::default(),
         };
         let asked = stand.pane.filter(|_| matches!(stand.look, Some(rail::Look::Waiting | rail::Look::Error))).and_then(|pane| self.card_asked(pane, agents));
@@ -681,19 +708,21 @@ impl Workspace {
     }
 
     /// Starts the reading that the Board is due for, away from the window: the changes of each tab's folder and, for a branch that
-    /// can have one, its pull request. Looked at before each frame while the Board is open, and starts nothing most times.
+    /// can have one, its pull request. Looked at before each frame while the Board is open, and starts nothing most times. A window
+    /// that is of another computer has no folder here to count, so it asks only for the pull requests, of the Cursio there.
     pub(super) fn board_keep(&mut self, cx: &mut Context<Self>) {
-        // A window on another computer has no folder here to read.
-        if self.machine.is_some() {
-            return;
-        }
         let Some(overview) = self.overview.as_ref().filter(|overview| overview.mode == ViewMode::Board && overview.closing.is_none()) else {
             return;
         };
-        let free = Slots { count: overview.board.count.is_none(), ask: overview.board.ask.is_none() };
+        let local = self.machine.is_none();
+        let free = Slots { count: local && overview.board.count.is_none(), ask: overview.board.ask.is_none() };
         if !free.count && !free.ask {
             return;
         }
+        // Where the pull requests are asked: here, or by the Cursio of the computer that the window is of. A computer that the config
+        // does not name any more is not asked.
+        let Ok(place) = ship::place_of(&self.config, self.machine.as_deref()) else { return };
+        let machine = self.machine.clone();
         let mut want: Vec<(PathBuf, Option<String>)> = Vec::new();
         for ix in 0..self.tabs.len() {
             let Some(root) = self.card_root(ix) else { continue };
@@ -705,7 +734,7 @@ impl Workspace {
             want.push((root.to_path_buf(), branch));
         }
         let now = Instant::now();
-        let due = READ.with(|cache| plan(&mut cache.borrow_mut(), &want, now, free));
+        let due = reads(machine.as_deref(), |cache| plan(cache, &want, now, free));
         if !due.count.is_empty() {
             let roots = due.count;
             let work = cx.spawn(async move |this, cx| {
@@ -724,10 +753,9 @@ impl Workspace {
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     let now = Instant::now();
-                    READ.with(|cache| {
-                        let mut cache = cache.borrow_mut();
+                    reads(None, |cache| {
                         for (root, counted, task) in found {
-                            store_counted(&mut cache, root, counted, task, now);
+                            store_counted(cache, root, counted, task, now);
                         }
                     });
                     if let Some(overview) = this.overview.as_mut() {
@@ -748,7 +776,7 @@ impl Workspace {
                     .spawn(async move {
                         asks.into_iter()
                             .map(|(root, branch)| {
-                                let found = gitops::pr_for_branch(&root);
+                                let found = pull_request_of(&place, &root);
                                 (root, branch, found)
                             })
                             .collect::<Vec<_>>()
@@ -756,10 +784,9 @@ impl Workspace {
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     let now = Instant::now();
-                    READ.with(|cache| {
-                        let mut cache = cache.borrow_mut();
+                    reads(machine.as_deref(), |cache| {
                         for (root, branch, found) in found {
-                            store_asked(&mut cache, root, branch, found, now);
+                            store_asked(cache, root, branch, found, now);
                         }
                     });
                     if let Some(overview) = this.overview.as_mut() {
@@ -838,7 +865,7 @@ impl Workspace {
         let found = self.tab_facts(ix, cx);
         let branch = found.branch.as_ref();
         let cached = match self.card_root(ix) {
-            Some(root) => READ.with(|cache| cached(&cache.borrow(), root, branch.map(|branch| branch.name.as_str()))),
+            Some(root) => reads(self.machine.as_deref(), |cache| cached(cache, root, branch.map(|branch| branch.name.as_str()))),
             None => Cached::default(),
         };
         let dirty = cached.counted.map(|counted| counted.files).or(branch.map(|branch| branch.dirty as usize)).unwrap_or(0);
@@ -887,10 +914,14 @@ impl Workspace {
     fn board_send(&mut self, ix: usize, report: Report, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else { return };
         let id = tab.id;
-        if self.machine.is_some() {
-            self.board_say(id, "A pull request is read on this Mac, for a tab of this Mac".to_string(), cx);
-            return;
-        }
+        // Where the folder is: here, or on the computer the window is of, whose Cursio reads the pull request and says what it found.
+        let place = match ship::place_of(&self.config, self.machine.as_deref()) {
+            Ok(place) => place,
+            Err(why) => {
+                self.board_say(id, why, cx);
+                return;
+            }
+        };
         let Some(root) = self.card_root(ix).map(Path::to_path_buf) else {
             self.board_say(id, "This tab is not in a project folder".to_string(), cx);
             return;
@@ -907,8 +938,8 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     match report {
-                        Report::Ci => gitops::failed_ci_told(&root),
-                        Report::Review => gitops::pr_review_told(&root),
+                        Report::Ci => ship::ci_told(&place, &root),
+                        Report::Review => ship::review_told(&place, &root),
                     }
                 })
                 .await;
@@ -1516,6 +1547,33 @@ mod tests {
         release(&mut cache);
         let again = plan(&mut cache, &folders, now, FREE);
         assert_eq!((again.count.len(), again.ask.len()), (1, 1));
+    }
+
+    #[test]
+    fn what_was_read_of_another_computers_folders_is_kept_apart_from_this_macs_and_from_the_other_computers() {
+        let now = Instant::now();
+        // One path on three computers is three folders: what is known of one says nothing of the others.
+        reads(None, |cache| store_counted(cache, root("a"), None, true, now));
+        let failing = Ok(Some(pr(PrState::Open, vec![check("ci", CheckState::Failed)])));
+        reads(Some("devbox"), |cache| store_asked(cache, root("a"), "feature".to_string(), failing, now));
+        let here = reads(None, |cache| cached(cache, &root("a"), Some("feature")));
+        let there = reads(Some("devbox"), |cache| cached(cache, &root("a"), Some("feature")));
+        assert!(here.task && here.pr.is_none(), "the folder of this Mac is not told what a pull request over there is");
+        assert!(!there.task && there.pr.map(|view| view.pill.word) == Some("Failing"));
+        assert_eq!(reads(Some("elsewhere"), |cache| cached(cache, &root("a"), Some("feature"))), Cached::default());
+    }
+
+    #[test]
+    fn closing_the_board_puts_away_the_jobs_that_were_out_for_the_folders_of_every_computer() {
+        let (now, folders) = (Instant::now(), want(&[("a", Some("feature"))]));
+        for machine in [None, Some("devbox")] {
+            assert!(!reads(machine, |cache| plan(cache, &folders, now, FREE)).ask.is_empty());
+            assert_eq!(reads(machine, |cache| plan(cache, &folders, now, FREE)), Plan::default(), "the job is out");
+        }
+        drop(Board::default());
+        for machine in [None, Some("devbox")] {
+            assert_eq!(reads(machine, |cache| plan(cache, &folders, now, FREE)).ask.len(), 1, "asked again at the next opening");
+        }
     }
 
     #[test]

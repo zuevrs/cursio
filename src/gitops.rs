@@ -38,9 +38,10 @@ pub use cli::answer;
 pub use gh::{Check, CheckState, Checks, Mergeable, Pr, PrState, Review, Summary, checks, pr_create, pr_for_branch};
 /// What a pull request has to say to an agent: the checks that failed and the words of reviewers (see `report`).
 pub use report::{failed_ci_report, pr_review_comments};
-/// The same, as what a window puts on the line of an agent: the headless server has no window to do that.
+/// The same, as what a window puts on the line of an agent: the headless server has no window to do that. A project on another
+/// computer is read by the Cursio there, and what it printed is `CiReport` and `ReviewReport` again (`received` makes them safe).
 #[cfg(feature = "gui")]
-pub use report::{Told, failed_ci_told, pr_review_told};
+pub use report::{CiReport, ReviewReport, Told, failed_ci_told, pr_review_told, told_ci, told_review};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
