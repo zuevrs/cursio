@@ -101,9 +101,12 @@ impl Workspace {
                     message: status.and_then(|status| status.message.clone()).or_else(|| {
                         terminal.ask.as_ref().map(|ask| ask.question.clone()).filter(|q| !q.is_empty())
                     }),
-                    task: status.and_then(|status| status.task.clone()).or_else(|| {
-                        terminal.tsp().current_task().map(str::to_string)
-                    }),
+                    task: terminal
+                        .chat()
+                        .and_then(|chat| chat.goal.as_ref())
+                        .map(crate::chat::Goal::rail_words)
+                        .or_else(|| status.and_then(|status| status.task.clone()))
+                        .or_else(|| terminal.tsp().current_task().map(str::to_string)),
                     activity: status.and_then(|status| status.activity.clone()).or_else(|| {
                         terminal.tsp().current_activity().map(str::to_string)
                     }),

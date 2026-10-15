@@ -68,6 +68,8 @@ pub(super) struct Telling {
     todos: Option<chat::Event>,
     /// Whether the agent says it can fork a session (nor is this part of the conversation: a window that comes later is told it too).
     forkable: Option<chat::Event>,
+    /// The goal the agent works towards across turns (`omp --mode rpc`: `Event::Goal`).
+    goal: Option<chat::Event>,
     /// The subagents that omp runs, as the agent's updates told of them: what a window is told is all of them, each time.
     pub(super) roster: plan::Roster,
     pub(super) kept: VecDeque<chat::Event>,
@@ -888,6 +890,7 @@ impl Engine {
             chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
             chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
+            chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
             chat::Event::Subagents { .. } => {}
             chat::Event::Reset | chat::Event::Login { .. } => {}
@@ -976,6 +979,9 @@ impl Engine {
         if let Some(forkable) = self.chat.forkable.clone() {
             out.push(Out::Chat(forkable));
         }
+        if let Some(goal) = self.chat.goal.clone() {
+            out.push(Out::Chat(goal));
+        }
         if !self.chat.roster.is_empty() {
             out.push(Out::Chat(chat::Event::Subagents { items: self.chat.roster.agents().to_vec() }));
         }
@@ -1054,6 +1060,42 @@ impl Engine {
                 }
             }
             chat::Input::SubagentWake(wake) => self.on_subagent_wake(wake, out),
+            chat::Input::Goal { op, objective } => {
+                out.push(Out::Agent(notice("omp/goal", json!({"op": op, "objective": objective}))));
+                match op.as_str() {
+                    "pause" => {
+                        if let Some(chat::Event::Goal { goal: Some(mut g) }) = self.chat.goal.clone() {
+                            g.status = "paused".to_string();
+                            self.window(out, chat::Event::Goal { goal: Some(g) });
+                        }
+                    }
+                    "resume" => {
+                        if let Some(chat::Event::Goal { goal: Some(mut g) }) = self.chat.goal.clone() {
+                            g.status = "active".to_string();
+                            self.window(out, chat::Event::Goal { goal: Some(g) });
+                        }
+                    }
+                    "drop" | "clear" | "stop" => {
+                        self.window(out, chat::Event::Goal { goal: None });
+                    }
+                    "create" => {
+                        if let Some(obj) = objective.filter(|s| !s.trim().is_empty()) {
+                            self.window(
+                                out,
+                                chat::Event::Goal {
+                                    goal: Some(chat::Goal {
+                                        id: "goal".to_string(),
+                                        objective: obj,
+                                        status: "active".to_string(),
+                                        ..chat::Goal::default()
+                                    }),
+                                },
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 

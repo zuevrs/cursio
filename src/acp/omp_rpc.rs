@@ -98,6 +98,30 @@ pub enum QueuedMessageKind {
     FollowUp,
 }
 
+/// Goal lifecycle operation for `RpcCommand::Goal` (`get`, `create`, `resume`, `pause`, `drop`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GoalOp {
+    Get,
+    Create,
+    Resume,
+    Pause,
+    Drop,
+}
+
+impl GoalOp {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "get" | "status" => Some(GoalOp::Get),
+            "create" | "start" | "new" => Some(GoalOp::Create),
+            "resume" => Some(GoalOp::Resume),
+            "pause" => Some(GoalOp::Pause),
+            "drop" | "clear" | "stop" => Some(GoalOp::Drop),
+            _ => None,
+        }
+    }
+}
+
 /// Base64 image source in an RPC prompt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageSource {
@@ -228,6 +252,13 @@ pub enum RpcCommand {
     PromoteQueuedMessage {
         message: String,
     },
+    Goal {
+        op: GoalOp,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        objective: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token_budget: Option<u64>,
+    },
 }
 
 impl RpcCommand {
@@ -265,6 +296,7 @@ impl RpcCommand {
             RpcCommand::SetSubagentSubscription { .. } => "set_subagent_subscription",
             RpcCommand::RemoveQueuedMessage { .. } => "remove_queued_message",
             RpcCommand::PromoteQueuedMessage { .. } => "promote_queued_message",
+            RpcCommand::Goal { .. } => "goal",
         }
     }
 
@@ -599,6 +631,13 @@ pub enum RpcEvent {
         steering: Vec<String>,
         #[serde(rename = "followUp", default)]
         follow_up: Vec<String>,
+    },
+    #[serde(rename = "goal_updated")]
+    GoalUpdated {
+        #[serde(default)]
+        goal: Value,
+        #[serde(default)]
+        state: Option<Value>,
     },
 }
 
@@ -975,7 +1014,67 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 "followUp": follow_up,
             }),
         )],
+        RpcEvent::GoalUpdated { goal, state } => {
+            let parsed = parse_goal(goal).or_else(|| state.as_ref().and_then(|s| s.get("goal")).and_then(parse_goal));
+            vec![session_update_notice(
+                session_id,
+                json!({
+                    "sessionUpdate": "goal_updated",
+                    "goal": parsed,
+                }),
+            )]
+        }
     }
+}
+
+/// Parses a `Goal` JSON object (or `{ goal: { ... } }` wrapper) from `omp --mode rpc` into `chat::Goal`.
+pub fn parse_goal(val: &Value) -> Option<chat::Goal> {
+    if val.is_null() {
+        return None;
+    }
+    let obj = val.get("goal").filter(|g| g.is_object()).unwrap_or(val);
+    if !obj.is_object() {
+        return None;
+    }
+    if obj.get("dropped").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let status = obj
+        .get("status")
+        .or_else(|| val.get("state").and_then(|s| s.get("mode")))
+        .and_then(Value::as_str)
+        .unwrap_or("active")
+        .trim()
+        .to_string();
+    if status.eq_ignore_ascii_case("dropped") {
+        return None;
+    }
+    let objective = obj
+        .get("objective")
+        .or_else(|| obj.get("title"))
+        .or_else(|| obj.get("description"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if objective.is_empty() {
+        return None;
+    }
+    let id = obj.get("id").and_then(Value::as_str).unwrap_or("goal").to_string();
+    let num = |k: &str| obj.get(k).or_else(|| obj.get("budget").and_then(|b| b.get(k))).and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64)));
+    let tokens_used = num("tokensUsed").or_else(|| num("tokens_used"));
+    let token_budget = num("tokenBudget").or_else(|| num("token_budget")).or_else(|| num("tokens"));
+    let time_used_seconds = num("timeUsedSeconds").or_else(|| num("time_used_seconds"));
+    let time_budget_seconds = num("timeBudgetSeconds").or_else(|| num("time_budget_seconds"));
+    Some(chat::Goal {
+        id,
+        objective,
+        status,
+        tokens_used,
+        token_budget,
+        time_used_seconds,
+        time_budget_seconds,
+    })
 }
 
 /// Pure translator from an `RpcEvent` directly into Cursio's `chat::Event` stream.
@@ -1186,6 +1285,10 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
             .filter(|s| !s.trim().is_empty())
             .map(|text| chat::Event::User { text: text.clone(), queued: true, files: Vec::new() })
             .collect(),
+        RpcEvent::GoalUpdated { goal, state } => {
+            let parsed = parse_goal(goal).or_else(|| state.as_ref().and_then(|s| s.get("goal")).and_then(parse_goal));
+            vec![chat::Event::Goal { goal: parsed }]
+        }
     }
 }
 
@@ -1419,6 +1522,29 @@ pub fn translate_prompt_text_to_rpc(text: &str, images: Vec<ImageContent>, strea
         if let Some(name) = trimmed.strip_prefix("/rename ").or_else(|| trimmed.strip_prefix("/name ")).map(str::trim).filter(|s| !s.is_empty()) {
             return vec![RpcCommand::SetSessionName { name: name.to_string() }];
         }
+        if trimmed == "/goal" || trimmed.starts_with("/goal ") {
+            let rest = trimmed.strip_prefix("/goal").map(str::trim).unwrap_or_default();
+            if rest.is_empty() || rest.eq_ignore_ascii_case("status") || rest.eq_ignore_ascii_case("get") {
+                return vec![RpcCommand::Goal { op: GoalOp::Get, objective: None, token_budget: None }];
+            }
+            if rest.eq_ignore_ascii_case("pause") {
+                return vec![RpcCommand::Goal { op: GoalOp::Pause, objective: None, token_budget: None }];
+            }
+            if rest.eq_ignore_ascii_case("resume") {
+                return vec![RpcCommand::Goal { op: GoalOp::Resume, objective: None, token_budget: None }];
+            }
+            if matches!(rest.to_ascii_lowercase().as_str(), "drop" | "clear" | "stop") {
+                return vec![RpcCommand::Goal { op: GoalOp::Drop, objective: None, token_budget: None }];
+            }
+            let obj = rest
+                .strip_prefix("create ")
+                .or_else(|| rest.strip_prefix("start "))
+                .or_else(|| rest.strip_prefix("new "))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(rest);
+            return vec![RpcCommand::Goal { op: GoalOp::Create, objective: Some(obj.to_string()), token_budget: None }];
+        }
     }
     vec![RpcCommand::Prompt {
         message: text.to_string(),
@@ -1437,6 +1563,14 @@ pub fn translate_chat_input_to_rpc(input: &chat::Input, streaming: bool) -> Vec<
             RpcCommand::RemoveQueuedMessage { message: text.clone(), queue: QueuedMessageKind::Steering },
         ],
         chat::Input::QueueMove { from, to } if from == to => vec![RpcCommand::PromoteQueuedMessage { message: String::new() }],
+        chat::Input::Goal { op, objective } => GoalOp::parse(op)
+            .map(|op| RpcCommand::Goal {
+                op,
+                objective: objective.clone().filter(|s| !s.trim().is_empty()),
+                token_budget: None,
+            })
+            .into_iter()
+            .collect(),
         chat::Input::Set { id, value } => {
             let msg = Message::Request {
                 id: Value::from(1),
@@ -1757,6 +1891,15 @@ impl OmpRpcBridge {
                             );
                         }
                     }
+                    "omp/goal" => {
+                        if let Some(op_str) = params.get("op").and_then(Value::as_str)
+                            && let Some(op) = GoalOp::parse(op_str)
+                        {
+                            let objective = params.get("objective").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                            let token_budget = params.get("tokenBudget").or_else(|| params.get("token_budget")).and_then(Value::as_u64);
+                            self.send_cmd(RpcCommand::Goal { op, objective, token_budget }, &mut to_rpc);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -2028,6 +2171,16 @@ impl OmpRpcBridge {
                             json!({"sessionUpdate": "todo_state", "phases": phases}),
                         ));
                     }
+                    if let Some(goal) = data
+                        .get("goal")
+                        .and_then(parse_goal)
+                        .or_else(|| data.get("goalMode").and_then(parse_goal))
+                    {
+                        to_engine.push(session_update_notice(
+                            &self.session_id,
+                            json!({"sessionUpdate": "goal_updated", "goal": goal}),
+                        ));
+                    }
                     if let Some(qm) = data.get("queuedMessages") {
                         let steering: Vec<String> = qm
                             .get("steering")
@@ -2243,10 +2396,39 @@ impl OmpRpcBridge {
                     .and_then(|d| d.get("promoted"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                if (!resp.success || !promoted)
-                    && let Some(msg) = msg.filter(|s| !s.is_empty())
-                {
-                    self.send_cmd(RpcCommand::Steer { message: msg, images: Vec::new() }, to_rpc);
+                    if (!resp.success || !promoted)
+                        && let Some(msg) = msg.filter(|s| !s.is_empty())
+                    {
+                        self.send_cmd(RpcCommand::Steer { message: msg, images: Vec::new() }, to_rpc);
+                    }
+                }
+            "goal" => {
+                if resp.success {
+                    let parsed = resp.data.as_ref().and_then(parse_goal);
+                    to_engine.push(session_update_notice(
+                        &self.session_id,
+                        json!({"sessionUpdate": "goal_updated", "goal": parsed}),
+                    ));
+                    if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                        let summary = match &parsed {
+                            Some(g) => format!("Goal ({}): {}", g.status, g.objective),
+                            None => "Goal cleared.".to_string(),
+                        };
+                        to_engine.push(session_update_notice(
+                            &self.session_id,
+                            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": summary}}),
+                        ));
+                        to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": "end_turn"})) });
+                    }
+                } else if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                    to_engine.push(Message::Response {
+                        id: acp_id,
+                        result: Err(Failure {
+                            code: -32603,
+                            message: resp.error.unwrap_or_else(|| "goal command failed".to_string()),
+                            data: None,
+                        }),
+                    });
                 }
             }
             _ => {}
@@ -2819,5 +3001,43 @@ mod tests {
         } else {
             panic!("expected queue_update notice");
         }
+    }
+
+    #[test]
+    fn bridge_handles_goal_lifecycle_and_updates() {
+        let mut bridge = OmpRpcBridge::new();
+
+        // /goal create translates to RpcCommand::Goal { op: Create }.
+        let cmds = translate_prompt_text_to_rpc("/goal Make all tests pass", Vec::new(), false);
+        assert_eq!(
+            cmds,
+            vec![RpcCommand::Goal {
+                op: GoalOp::Create,
+                objective: Some("Make all tests pass".into()),
+                token_budget: None,
+            }]
+        );
+        assert_eq!(
+            translate_prompt_text_to_rpc("/goal pause", Vec::new(), false),
+            vec![RpcCommand::Goal { op: GoalOp::Pause, objective: None, token_budget: None }]
+        );
+
+        // goal_updated event from omp translates to session/update goal_updated and chat::Event::Goal.
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"goal_updated","goal":{"id":"g-1","objective":"Make all tests pass","status":"active","tokensUsed":12400,"tokenBudget":50000,"timeUsedSeconds":75,"createdAt":1,"updatedAt":2}}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "goal_updated");
+            assert_eq!(params["update"]["goal"]["objective"], "Make all tests pass");
+            assert_eq!(params["update"]["goal"]["tokens_used"], 12400);
+            assert_eq!(params["update"]["goal"]["token_budget"], 50000);
+        } else {
+            panic!("expected goal_updated notice");
+        }
+
+        // Engine omp/goal notice sends goal RPC command.
+        let (to_rpc, _) = bridge.from_engine(&encode(&notice("omp/goal", json!({"op": "pause"}))));
+        assert!(to_rpc[0].contains(r#""type":"goal""#) && to_rpc[0].contains(r#""op":"pause""#));
     }
 }
