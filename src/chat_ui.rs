@@ -42,7 +42,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, ClickEvent, ClipboardEntry, ClipboardItem, Context, Div, Entity, EntityInputHandler as _, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
     HighlightStyle, StyleRefinement, StyledText, Subscription, WeakEntity, Window, div, relative, rems,
 };
 use std::cell::RefCell;
@@ -2022,6 +2022,10 @@ impl ChatView {
                     .cursor_pointer()
                     .when(chosen, |this| this.bg(theme.row_selected))
                     .hover(|style| style.bg(theme.pill_hover))
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+                    })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
                     .child(
                         div()
@@ -2262,11 +2266,15 @@ impl ChatView {
             // What a mention read is a pill with its name; a file is a card.
             match &file.pill {
                 Some(pill) => {
-                    let card = context_card(pill, &file.path, Some(file.size), file.lines, ("chat-context", at), theme).on_remove(remove);
+                    let card = context_card(pill, &file.path, Some(file.size), file.lines, ("chat-context", at), theme)
+                        .on_click(remove.clone())
+                        .on_remove(remove);
                     named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element()
                 }
                 None => {
-                    let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme).on_remove(remove);
+                    let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme)
+                        .on_click(remove.clone())
+                        .on_remove(remove);
                     named(div().flex_none().child(card), move || format!("chat-file-{at}")).into_any_element()
                 }
             }
@@ -3356,6 +3364,14 @@ impl Render for ChatView {
         forget_named("chat-todo-");
         forget_named("chat-subagents-");
         forget_named("chat-subagent-");
+        forget_named("chat-latest");
+        forget_named("chat-said-");
+        forget_named("chat-edit-");
+        forget_named("offer-");
+        forget_named("chat-setting-model-");
+        forget_named("chat-setting-mode-");
+        forget_named("chat-setting-effort-");
+        forget_named("chat-setting-agent-");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -3384,6 +3400,7 @@ impl Render for ChatView {
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
+            let scrolled_up = self.list.read(cx).is_scrolled_up();
             // While the earlier rows are left out, the first row of the list is the way to them and the items are the rows after it.
             let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
             let seen = self.spans.clone();
@@ -3408,7 +3425,7 @@ impl Render for ChatView {
             .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(S5)))
             .with_jump_button_label("Back to the latest")
             .with_jump_button_renderer(move |button| {
-                button
+                let button = button
                     .custom(jump)
                     .bg(theme.accent)
                     .border_color(theme.accent)
@@ -3419,7 +3436,8 @@ impl Render for ChatView {
                     // Clear of the pills that stand on the top edge of the field, which reach up into the list by half their height.
                     .mb(px(S2))
                     .text_size(px(META))
-                    .label(if unread > 0 { format!("{unread} new") } else { "Latest".to_string() })
+                    .label(if unread > 0 { format!("{unread} new") } else { "Latest".to_string() });
+                if scrolled_up { named(button, || "chat-latest".to_string()) } else { button }
             })
         };
 
@@ -3519,6 +3537,10 @@ impl Render for ChatView {
                 .cursor_pointer()
                 .hover(move |style| style.bg(colours.hover))
                 .active(move |style| style.bg(colours.press))
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+                })
                 .children(spin_ring)
                 .child(glyph(icon, icon_size, colours.text));
             let button = if stopping {
@@ -5859,7 +5881,10 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 .flex()
                 .flex_col()
                 .child(line)
-                .when(diff, |this| this.child(div().w_full().px(px(S2)).pb(px(S2)).child(details_most(&file.lines, MOST_DETAIL, theme, mono))))
+                .when(diff, |this| {
+                    let body = div().w_full().px(px(S2)).pb(px(S2)).child(details_most(&file.lines, MOST_DETAIL, theme, mono));
+                    this.child(named(body, move || format!("chat-edit-diff-{ix}-{at}")))
+                })
         });
         div().w_full().flex().flex_col().children(shown).when(files.len() > MOST_EDITED, |this| {
             this.child(
@@ -6237,7 +6262,7 @@ fn item_id(list: usize, at: usize) -> usize {
 fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let parts = blocks(text);
     let open_at = (writing && visual::ends_open(text)).then(|| parts.len().saturating_sub(1));
-    div()
+    let body = div()
         .w_full()
         .flex()
         .flex_col()
@@ -6271,20 +6296,27 @@ fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono: &SharedStr
                     None => code_view(&lang, &code, id, theme, mono, view, cx),
                 },
             }
-        }))
-        .into_any_element()
+        }));
+    named(body, move || format!("chat-said-{ix}")).into_any_element()
 }
 
 /// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.
 fn prose_view(id: (&'static str, usize), words: String, theme: Theme) -> AnyElement {
     let ix = id.1;
     in_pieces(id, &words, |id, words| {
-        TextView::markdown(id, words).style(prose_style(theme)).code_block_actions(move |block, _, _| {
-            let code = block.code();
-            let mut hasher = DefaultHasher::new();
-            code.hash(&mut hasher);
-            Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
-        })
+        TextView::markdown(id, words)
+            .style(prose_style(theme))
+            .on_link_click(|url, _, _, cx| {
+                if crate::links::allowed(url) || crate::links::local_file(url).is_some() {
+                    crate::links::open(url, cx);
+                }
+            })
+            .code_block_actions(move |block, _, _| {
+                let code = block.code();
+                let mut hasher = DefaultHasher::new();
+                code.hash(&mut hasher);
+                Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
+            })
     })
 }
 
@@ -6582,7 +6614,11 @@ fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStr
 /// A block of code: a head with the language on the left and the way to copy on the right, then the lines (see `code_inside`).
 fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
+    let row = row_of_part(id);
     let inside = code_inside(lang, code, id, theme, mono, view, cx);
+    let copy = Clipboard::new(SharedString::from(format!("copy-block-{id}")))
+        .value(SharedString::from(code.to_string()))
+        .tooltip("Copy the code");
     let card = div()
         .w_full()
         .flex()
@@ -6604,11 +6640,7 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
                 .text_size(px(META))
                 .text_color(dim)
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(lang.to_string())))
-                .child(
-                    Clipboard::new(SharedString::from(format!("copy-block-{id}")))
-                        .value(SharedString::from(code.to_string()))
-                        .tooltip("Copy the code"),
-                ),
+                .child(named(div().flex_none().child(copy), move || format!("chat-code-copy-{row}"))),
         )
         .child(inside.lines)
         .children(inside.foot);
@@ -6812,7 +6844,14 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                 .line_height(relative(PROSE_LINE))
                 // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
                 .child(in_pieces(("thinking", ix), &capped_lines(text), |id, words| {
-                    TextView::markdown(id, words).style(prose_style(theme)).text_color(dim)
+                    TextView::markdown(id, words)
+                        .style(prose_style(theme))
+                        .text_color(dim)
+                        .on_link_click(|url, _, _, cx| {
+                            if crate::links::allowed(url) || crate::links::local_file(url).is_some() {
+                                crate::links::open(url, cx);
+                            }
+                        })
                 }));
             this.child(fade_in(content, turning, "thought-body-open", true))
         })
