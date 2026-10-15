@@ -1289,6 +1289,10 @@ impl Workspace {
             {
                 return cached.list.clone();
             }
+            #[cfg(feature = "offscreen")]
+            if crate::widgets::deterministic_clock() && !force {
+                return Vec::new();
+            }
             let mut shell_pid = hud.shell_pids.get(&id).copied().unwrap_or(0);
             // A pane that this window made is not in the snapshot of the panes that were there when it connected: the
             // server says its pid when the window first looks at it. Only for a pane on this computer is a pid a process here.

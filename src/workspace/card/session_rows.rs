@@ -673,7 +673,7 @@ impl Workspace {
                 theme,
             ));
         }
-        let now = SystemTime::now();
+        let now = sessions::wall_now();
         let offset = sessions::utc_offset(now);
         let mut ix = 0;
         if !arranged.pinned.is_empty() {

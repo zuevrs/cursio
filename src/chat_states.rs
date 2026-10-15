@@ -512,15 +512,23 @@ impl States {
             disc.into_any_element()
         };
         let name = if who.is_empty() { "the agent".to_string() } else { who.to_string() };
+        #[cfg(feature = "offscreen")]
+        let shown_cwd = if crate::widgets::deterministic_clock() && !cwd.is_empty() {
+            crate::projects::shown(std::path::Path::new(cwd), crate::procinfo::home().as_deref())
+        } else {
+            cwd.to_string()
+        };
+        #[cfg(not(feature = "offscreen"))]
+        let shown_cwd = cwd.to_string();
         named(
             Self::centred()
                 .child(disc)
                 .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Going back to the session\u{2026}"))
                 .child(
-                    div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(if cwd.is_empty() {
+                    div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(if shown_cwd.is_empty() {
                         name
                     } else {
-                        format!("{name} \u{b7} {cwd}")
+                        format!("{name} \u{b7} {shown_cwd}")
                     })),
                 )
                 .children(waiting.map(|waiting| {
@@ -627,12 +635,20 @@ impl States {
     fn silent(&self, who: &str, cwd: &str, cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
         let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
+        #[cfg(feature = "offscreen")]
+        let shown_cwd = if crate::widgets::deterministic_clock() && !cwd.is_empty() {
+            crate::projects::shown(std::path::Path::new(cwd), crate::procinfo::home().as_deref())
+        } else {
+            cwd.to_string()
+        };
+        #[cfg(not(feature = "offscreen"))]
+        let shown_cwd = cwd.to_string();
         named(
             Self::centred()
                 .child(Self::disc(who, 36.0, theme))
                 .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name)))
-                .when(!cwd.is_empty(), |this| {
-                    this.child(div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(cwd.to_string())))
+                .when(!shown_cwd.is_empty(), |this| {
+                    this.child(div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(shown_cwd)))
                 })
                 .child(
                     div()
@@ -695,6 +711,8 @@ impl States {
         let folder = match home {
             Some(home) if cwd == home => "~".to_string(),
             Some(home) if cwd.starts_with(&format!("{home}/")) => format!("~{}", &cwd[home.len()..]),
+            #[cfg(feature = "offscreen")]
+            Some(home) if cwd.starts_with(&format!("/private{home}/")) => format!("~{}", &cwd[("/private".len() + home.len())..]),
             _ => cwd.to_string(),
         };
         let reach = match (commands, self.local) {

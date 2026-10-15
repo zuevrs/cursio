@@ -827,7 +827,7 @@ impl ChatView {
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
         // user says (the time of day in the pill that shows over it while it is pointed at).
-        sync_stamps(&mut self.stamps, &log.items, SystemTime::now());
+        sync_stamps(&mut self.stamps, &log.items, crate::sessions::wall_now());
         // What belongs to a message that is gone is let go of: a handle of the focus for each message that ever had its buttons drawn
         // would be kept for good, and the tick of Copied would be on the message that has its place now.
         self.strips.borrow_mut().retain(|at, _| *at < log.items.len());
@@ -3408,6 +3408,9 @@ impl ChatView {
             forget_named("chat-subagents");
             return None;
         };
+        #[cfg(feature = "offscreen")]
+        let secs = if widgets::deterministic_clock() { 0 } else { working.for_how_long().as_secs() };
+        #[cfg(not(feature = "offscreen"))]
         let secs = working.for_how_long().as_secs();
         // One thing shimmers at a time: the verb of what it is doing, when it says one (`Reading`, `Searching`, `Editing`), else the word
         // that it is at work.
@@ -4548,7 +4551,13 @@ fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
     for (at, item) in items.iter().enumerate().rev() {
         after[at] = match item {
             Item::Said(_) => (true, after[at + 1].1),
-            Item::Footer { secs, .. } => (false, Some(*secs)),
+            Item::Footer { secs, .. } => {
+                #[cfg(feature = "offscreen")]
+                let secs = if widgets::deterministic_clock() { (*secs).max(1) } else { *secs };
+                #[cfg(not(feature = "offscreen"))]
+                let secs = *secs;
+                (false, Some(secs))
+            }
             Item::User { queued: false, .. } => (false, None),
             _ => after[at + 1],
         };
@@ -4607,6 +4616,10 @@ struct Took {
 impl Took {
     /// How long it has been at work, or was.
     fn how_long(&self) -> Duration {
+        #[cfg(feature = "offscreen")]
+        if widgets::deterministic_clock() {
+            return Duration::from_millis(200);
+        }
         self.took.unwrap_or_else(|| self.began.elapsed())
     }
 

@@ -260,6 +260,16 @@ fn shows_motion(scripted: bool, wanted: bool) -> bool {
     !scripted || wanted
 }
 
+/// Whether the current offscreen run is taking deterministic golden or ui-kit pictures.
+#[cfg(feature = "offscreen")]
+pub fn deterministic_clock() -> bool {
+    static DET: OnceLock<bool> = OnceLock::new();
+    *DET.get_or_init(|| {
+        std::env::var_os("CURSIO_GOLDEN").is_some_and(|v| !v.is_empty() && v != "0")
+            || std::env::var_os("PATH").is_some_and(|p| p.to_string_lossy().contains("ui-kit/"))
+    })
+}
+
 /// A dot that breathes while something is going on, and sits still where motion is not wanted.
 pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
     if !moves() {

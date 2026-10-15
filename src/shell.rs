@@ -2043,6 +2043,10 @@ impl Shell {
     /// ask, and a window that is not in front is not told when it is on it
     /// or leaves it, by the toolkit, in a way that can be relied on.
     fn keep_pointer_watched(&mut self, window: &Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "offscreen")]
+        if crate::widgets::deterministic_clock() {
+            return;
+        }
         if !self.rail.watches_the_pointer() {
             self.rail_watch = None;
             self.rail_pointer.set(false);

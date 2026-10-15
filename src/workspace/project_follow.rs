@@ -31,7 +31,11 @@ impl Workspace {
         }
         let front = self.tabs.get(self.active).map(|tab| tab.focused);
         let at = self.front_folder(cx);
-        let due = self.projects.at.is_none_or(|at| at.elapsed() >= PROJECTS_EVERY);
+        let missing_project = self.panes.values().any(|pane| {
+            let terminal = pane.terminal.read(cx);
+            pane.project.is_none() && terminal.cwd.is_some() && terminal.exited.is_none()
+        });
+        let due = missing_project || self.projects.at.is_none_or(|at| at.elapsed() >= PROJECTS_EVERY);
         if at == self.projects.front && !due {
             return;
         }
@@ -46,6 +50,15 @@ impl Workspace {
             })
             .collect();
         let home = crate::procinfo::home();
+        #[cfg(feature = "offscreen")]
+        if crate::widgets::deterministic_clock() && self.far.is_none() {
+            let found = asked
+                .into_iter()
+                .map(|(id, cwd)| (id, projects::find(&cwd, home.as_deref())))
+                .collect::<Vec<_>>();
+            self.note_projects(found, front, cx);
+            return;
+        }
         let far = self.far.clone();
         self.projects.reading = Some(cx.spawn(async move |this, cx| {
             let (found, far_home) = cx

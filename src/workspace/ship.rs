@@ -1137,7 +1137,24 @@ impl Workspace {
     fn ship_recent_read(&mut self, root: PathBuf, head: Option<gitops::Oid>, said: Result<Value, gitops::Error>, cx: &mut Context<Self>) {
         let ship = &mut self.files.card.ship;
         ship.recent_reading = None;
-        let commits = said.map(|value| field::<Vec<gitops::Commit>>(&value, "commits").unwrap_or_default());
+        let commits = said.map(|value| {
+            let list = field::<Vec<gitops::Commit>>(&value, "commits").unwrap_or_default();
+            #[cfg(feature = "offscreen")]
+            let list = if crate::widgets::deterministic_clock() {
+                list.into_iter()
+                    .enumerate()
+                    .map(|(ix, mut commit)| {
+                        let short = format!("{:07x}", 0xa1b2c30_u32.wrapping_add(ix as u32));
+                        commit.oid = short.clone();
+                        commit.short = short;
+                        commit
+                    })
+                    .collect()
+            } else {
+                list
+            };
+            list
+        });
         ship.recent = Some(Recent { root, head, commits });
         cx.notify();
     }

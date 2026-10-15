@@ -34,10 +34,16 @@ pub fn find(dir: &Path, home: Option<&Path>) -> Option<Found> {
 
 /// A path as it is said to a person: the home folder is `~`.
 pub fn shown(path: &Path, home: Option<&Path>) -> String {
-    if let Some(home) = home
-        && let Ok(rest) = path.strip_prefix(home)
-    {
-        return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
+    if let Some(home) = home {
+        if let Ok(rest) = path.strip_prefix(home) {
+            return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
+        }
+        #[cfg(feature = "offscreen")]
+        if let Ok(after_private) = path.strip_prefix("/private")
+            && let Ok(rest) = after_private.strip_prefix(home)
+        {
+            return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
+        }
     }
     path.display().to_string()
 }

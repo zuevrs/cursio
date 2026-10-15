@@ -191,6 +191,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         .next()
                         .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
                         .unwrap_or(0xd7dae0);
+                    settle(&window, cx).await;
                     match window.update(cx, |_, window, _| window.render_to_image()) {
                         Ok(Ok(mut image)) => {
                             over_backdrop(&mut image, backdrop);
@@ -348,10 +349,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 // A control that has a name, where it was drawn (an offscreen build).
                 #[cfg(feature = "offscreen")]
                 "ctl" | "tapctl" => {
-                    let (name, tail) = rest.trim_start().split_once(' ').unwrap_or((rest.trim(), ""));
-                    let first = is_first_mouse(tail);
-                    let held = held_keys(tail);
-                    match crate::probe::centre(name) {
+                    // `ctl NAME [NAME ...] [first] [cmd] [shift] [alt] [ctrl]`: the first of the names that is drawn is tapped.
+                    let (first, held) = (is_first_mouse(rest), held_keys(rest));
+                    let names: Vec<&str> = rest.split_whitespace().filter(|word| !matches!(*word, "first" | "cmd" | "shift" | "alt" | "ctrl")).collect();
+                    match names.iter().find_map(|name| crate::probe::centre(name)) {
                         Some((x, y)) => {
                             let at = point(px(x), px(y));
                             if command == "ctl" && plain_click() && !first {
@@ -360,7 +361,48 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 mouse_tap(&window, &shell, cx, at, held, first).await;
                             }
                         }
-                        None => eprintln!("cursio: there is no control called {name:?}"),
+                        None => {
+                            let name = rest.split_whitespace().next().unwrap_or("");
+                            eprintln!("cursio: there is no control called {name:?}");
+                        }
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "ctlhover" => {
+                    let mut words = rest.split_whitespace().peekable();
+                    let target = match words.peek().copied() {
+                        Some("pill" | "card") => {
+                            let which = words.next().unwrap_or("pill");
+                            let panels = shell.read_with(cx, |shell, _| shell.rail_windows());
+                            match (which, panels) {
+                                ("pill", Ok((Some(pill), _))) => pill,
+                                ("card", Ok((_, Some(card)))) => card,
+                                _ => window,
+                            }
+                        }
+                        _ => window,
+                    };
+                    draw_now(&target, cx);
+                    let found = words.find_map(|name| crate::probe::centre(name).map(|at| (name, at)));
+                    match found {
+                        Some((_, (x, y))) => {
+                            let position = point(px(x), px(y));
+                            let _ = target.update(cx, |_, window, cx| {
+                                window.dispatch_event(
+                                    PlatformInput::MouseMove(MouseMoveEvent {
+                                        position,
+                                        pressed_button: None,
+                                        modifiers: Modifiers::none(),
+                                    }),
+                                    cx,
+                                );
+                            });
+                            settle(&target, cx).await;
+                        }
+                        None => {
+                            let name = rest.split_whitespace().last().unwrap_or("");
+                            eprintln!("cursio: there is no control called {name:?}");
+                        }
                     }
                 }
                 // One control taken by hand to another: pressed at the middle of the first, moved to the middle of the
@@ -847,7 +889,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         };
                         match target {
                             Some(target) => {
-                                draw_now(&target, cx);
+                                settle(&target, cx).await;
                                 match target.update(cx, |_, window, _| window.render_to_image()) {
                                     Ok(Ok(mut image)) => {
                                         over_backdrop(&mut image, backdrop);
@@ -1116,6 +1158,26 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                 }
                 "theme" | "action" => {
+                    #[cfg(feature = "offscreen")]
+                    if command == "theme" && !rest.trim().is_empty() {
+                        let word = rest.trim();
+                        let id = match word {
+                            "dark" => crate::theme::schemes::CURSIO_DARK,
+                            "light" => crate::theme::schemes::CURSIO_LIGHT,
+                            other => other,
+                        };
+                        if let Some(scheme) = crate::theme::schemes::find(id) {
+                            let _ = window.update(cx, |_, window, cx| {
+                                if let Some(workspace) = front(&shell, cx) {
+                                    workspace.update(cx, |workspace, cx| workspace.keep_scheme(scheme.id, window, cx));
+                                }
+                            });
+                            settle(&window, cx).await;
+                        } else {
+                            eprintln!("cursio: no scheme {word}");
+                        }
+                        continue;
+                    }
                     let name = if command == "theme" {
                         "cursio::ToggleAppearance"
                     } else {

@@ -120,7 +120,7 @@ impl Workspace {
     }
 
     /// A scheme was chosen: it is kept, and the other machines and the file follow.
-    pub(super) fn keep_scheme(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn keep_scheme(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scheme) = schemes::find(id) else {
             return;
         };

@@ -563,7 +563,11 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.border = transparent_black();
     colors.input = ours.sunken;
     colors.ring = ours.accent;
-    colors.caret = ours.text;
+    #[cfg(feature = "offscreen")]
+    let caret = if crate::widgets::deterministic_clock() { transparent_black() } else { ours.text };
+    #[cfg(not(feature = "offscreen"))]
+    let caret = ours.text;
+    colors.caret = caret;
     colors.selection = ours.term.selection;
     colors.link = ours.accent;
     colors.link_hover = ours.accent;

@@ -5,7 +5,6 @@
 use super::*;
 use crate::palette::goto::Recent;
 use crate::sessions;
-use std::time::SystemTime;
 
 /// How long what was read of the sessions is believed, and the files that this search read for itself.
 const SESSIONS_FRESH: Duration = Duration::from_secs(30);
@@ -188,7 +187,7 @@ impl Workspace {
                         let Some(homes) = sessions::Homes::here() else {
                             return Vec::new();
                         };
-                        let now = SystemTime::now();
+                        let now = sessions::wall_now();
                         let mut heard: Vec<Heard> = Vec::new();
                         for root in &roots {
                             let project = projects::name_of(root);
@@ -218,7 +217,7 @@ impl Workspace {
         let Some((_, heard)) = &self.goto.sessions else {
             return Vec::new();
         };
-        let now = SystemTime::now();
+        let now = sessions::wall_now();
         heard
             .iter()
             .map(|found| {
