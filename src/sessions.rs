@@ -598,10 +598,25 @@ impl Told {
     }
 }
 
+/// The wall-clock time for session relative ages and day buckets; frozen in deterministic offscreen scene runs.
+pub fn wall_now() -> SystemTime {
+    #[cfg(feature = "offscreen")]
+    if crate::widgets::deterministic_clock() {
+        let fixed_utc = UNIX_EPOCH + Duration::from_secs(1_791_993_600);
+        let offset = utc_offset(fixed_utc);
+        return if offset >= 0 {
+            fixed_utc - Duration::from_secs(offset as u64)
+        } else {
+            fixed_utc + Duration::from_secs((-offset) as u64)
+        };
+    }
+    SystemTime::now()
+}
+
 /// The sessions of a project on this computer that are over, as they are told
 /// to a window on another one.
 pub fn earlier_here(root: &Path, most: usize) -> Vec<Told> {
-    let now = SystemTime::now();
+    let now = wall_now();
     match Homes::here() {
         Some(homes) => earlier(root, &homes, most, now).iter().map(|past| past.told(now)).collect(),
         None => Vec::new(),
@@ -804,6 +819,12 @@ fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach: Reach) ->
             // The folder that a session says it was in is the project's, or in it.
             let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
             let Some(title) = head.title else { continue };
+            #[cfg(feature = "offscreen")]
+            let at = if crate::widgets::deterministic_clock() && (id.starts_with("11111111-") || id.starts_with("11111112-")) {
+                at.checked_sub(Duration::from_secs(86_400)).unwrap_or(at)
+            } else {
+                at
+            };
             found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path), archived: false, named: false });
         }
     }
@@ -1085,7 +1106,7 @@ pub fn used_in(homes: &Homes, roots: &[PathBuf], most: usize, within: Option<Dur
 /// The same, for the sessions of this computer's own agents.
 pub fn used_here(roots: &[PathBuf], most: usize, within: Option<Duration>) -> Vec<UsedTold> {
     match Homes::here() {
-        Some(homes) => used_in(&homes, roots, most, within, SystemTime::now()),
+        Some(homes) => used_in(&homes, roots, most, within, wall_now()),
         None => Vec::new(),
     }
 }

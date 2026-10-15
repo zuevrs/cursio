@@ -399,7 +399,7 @@ fn count_in(far: Option<&Arc<Far>>, root: &Path, changes: &[crate::disk::Change]
 /// are read (a file that has not changed since it was is not read again), and only those written to in the
 /// days that are told of. For a thread that is not the window's.
 fn spend_read(roots: &[PathBuf]) -> sessions::Spend {
-    let now = SystemTime::now();
+    let now = sessions::wall_now();
     let Some(homes) = sessions::Homes::here() else {
         return sessions::spend(&[], now, 0, SPEND_DAYS);
     };
@@ -433,7 +433,7 @@ fn spend_in(far: Option<&Arc<Far>>, roots: &[PathBuf]) -> Result<sessions::Spend
                     days: SPEND_DAYS as u32 + 1,
                 })
                 .map_err(|why| far::explained(&why, far.host()))?;
-            let now = SystemTime::now();
+            let now = sessions::wall_now();
             let rows: Vec<sessions::Used> = told.used.iter().filter_map(|row| row.used(now)).collect();
             Ok(sessions::spend(&rows, now, sessions::utc_offset(now), SPEND_DAYS))
         }
@@ -445,15 +445,15 @@ fn spend_in(far: Option<&Arc<Far>>, roots: &[PathBuf]) -> Result<sessions::Spend
 fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<Vec<sessions::Past>, String> {
     match far {
         None => Ok(match sessions::Homes::here() {
-            Some(homes) if all => sessions::earlier_everywhere(&homes, session_rows::READ_ALL, SystemTime::now()),
-            Some(homes) => sessions::earlier(root, &homes, session_rows::READ_PROJECT, SystemTime::now()),
+            Some(homes) if all => sessions::earlier_everywhere(&homes, session_rows::READ_ALL, sessions::wall_now()),
+            Some(homes) => sessions::earlier(root, &homes, session_rows::READ_PROJECT, sessions::wall_now()),
             None => Vec::new(),
         }),
         Some(far) => {
             let told = far
                 .ask(Question::Earlier { root: far::text_of(root), most: session_rows::READ_PROJECT })
                 .map_err(|why| far::explained(&why, far.host()))?;
-            let now = SystemTime::now();
+            let now = sessions::wall_now();
             Ok(told.earlier.iter().map(|session| session.past(now)).collect())
         }
     }
@@ -1251,6 +1251,10 @@ impl Workspace {
     /// the last answer says, for the runs before this one, and what was tried in this run, for it was no answer). The
     /// ones that a package runner would fetch are not asked by themselves: a click does that.
     fn card_ask_due(&mut self, root: &Path, cx: &mut Context<Self>) {
+        #[cfg(feature = "offscreen")]
+        if crate::widgets::deterministic_clock() {
+            return;
+        }
         let now = asked::unix_now();
         // What was kept is what says who is due: it is not known for a project that is not the one that was read.
         if self.files.card.heard.as_ref().is_none_or(|heard| heard.root != root) {
@@ -1704,7 +1708,7 @@ impl Workspace {
             return None;
         }
         let theme = self.theme;
-        let (now, offset) = (limits::now(), sessions::utc_offset(SystemTime::now()));
+        let (now, offset) = (limits::now(), sessions::utc_offset(sessions::wall_now()));
         let shown = limits::shown();
         let rows: Vec<(&'static str, limits::Said)> =
             shown.each().into_iter().filter_map(|(name, told)| Some((name, limits::said(told, now, offset)?))).collect();
@@ -2009,7 +2013,7 @@ impl Workspace {
         } else if let Some(kept) = kept {
             let at = SystemTime::UNIX_EPOCH + Duration::from_secs(kept.when);
             let count = kept.sessions.len();
-            (ask, format!("Asked {} \u{b7} {count} session{}", sessions::ago(SystemTime::now(), at), if count == 1 { "" } else { "s" }))
+            (ask, format!("Asked {} \u{b7} {count} session{}", sessions::ago(sessions::wall_now(), at), if count == 1 { "" } else { "s" }))
         } else {
             (ask, "Starts it for a moment, to list its sessions of this project".to_string())
         };
@@ -2205,7 +2209,7 @@ impl Workspace {
                 }
                 // What the agents have told of their limits: a line each, as the foot of the sessions has it.
                 if self.machine.is_none() {
-                    let (now, offset) = (limits::now(), sessions::utc_offset(SystemTime::now()));
+                    let (now, offset) = (limits::now(), sessions::utc_offset(sessions::wall_now()));
                     for (name, told) in limits::shown().each() {
                         if let Some(said) = limits::said(told, now, offset) {
                             out.push_str(&format!("usage limits: {name}: {}\n", said.text()));
@@ -2274,7 +2278,7 @@ impl Workspace {
                                 .collect();
                             out.push_str(&format!("sessions earlier: {}: {}\n", earlier.len(), told.join("; ")));
                             // When the rows that agents said they had are from, as the list says it.
-                            let now = SystemTime::now();
+                            let now = sessions::wall_now();
                             let when: Vec<String> = earlier
                                 .iter()
                                 .filter_map(|row| match row {

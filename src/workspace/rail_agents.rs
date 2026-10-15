@@ -113,7 +113,13 @@ impl Workspace {
                     for_secs: terminal
                         .status_age()
                         .or_else(|| terminal.running_for())
-                        .map_or(0, |age| age.as_secs()),
+                        .map_or(0, |age| {
+                            #[cfg(feature = "offscreen")]
+                            if crate::widgets::deterministic_clock() {
+                                return 2;
+                            }
+                            age.as_secs()
+                        }),
                     guessed,
                     silence,
                     subagents: status.map(|status| status.subagents.clone()).unwrap_or_default(),

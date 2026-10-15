@@ -197,7 +197,8 @@ impl Pill {
 
     /// Whether any ring has something to show by moving.
     fn moving(&self, cx: &App) -> bool {
-        self.state.read(cx).agents.iter().any(|agent| matches!(agent.look, Look::Working | Look::Waiting))
+        crate::widgets::moves()
+            && self.state.read(cx).agents.iter().any(|agent| matches!(agent.look, Look::Working | Look::Waiting))
     }
 
     /// Starts the rings if there are some that move and they are still, and
@@ -785,7 +786,7 @@ impl Render for Pill {
         let (tucked, side) = (state.tucked, state.side);
         let (shown, more) = rail::seats(agents.len());
         let pill = self.state.clone();
-        let clock = self.since.elapsed();
+        let clock = if crate::widgets::moves() { self.since.elapsed() } else { Duration::ZERO };
 
         // Where the pointer is, the shell looks for itself: a window that is
         // not the one in front, and is redrawn all the time, is told by the
