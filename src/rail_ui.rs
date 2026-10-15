@@ -3087,13 +3087,11 @@ mod tests {
                 let blocks = rail::blocks_of(card, rail::limits_told(&card.agent));
                 let tools = rail::tools_of(&card.agent);
 
-                // One surface: the window less the margins round it, and as tall as the card was counted. What the table
-                // has of a control with a border is what is inside it.
-                let border = rail::BORDER;
+                // One surface: the window less the margins round it, and as tall as the card was counted.
                 let surface = seen.of("rail-card");
-                assert!(is(surface[0], PAD + border) && is(surface[1], PAD + border), "{name}: {surface:?}");
+                assert!(is(surface[0], PAD) && is(surface[1], PAD), "{name}: {surface:?}");
                 assert!(
-                    is(surface[2], CARD_WIDTH - 2.0 * (PAD + border)) && is(surface[3], height - 2.0 * (PAD + border)),
+                    is(surface[2], CARD_WIDTH - 2.0 * PAD) && is(surface[3], height - 2.0 * PAD),
                     "{name}: {surface:?} for {height}"
                 );
                 let inner_bottom = bottom(surface) - INSET as f32;
@@ -3126,9 +3124,9 @@ mod tests {
                     assert!(bottom(seen.of("rail-forget")) <= inner_bottom + 1.0, "{name}");
                 } else {
                     let reply = seen.of("rail-reply");
-                    assert!(is(reply[3], REPLY - 2.0 * border), "{name}: {reply:?}");
+                    assert!(is(reply[3], REPLY), "{name}: {reply:?}");
                     assert!(
-                        is(bottom(reply) + border as f32, f64::from(inner_bottom) - CAPTION_GAP - CAPTION),
+                        is(bottom(reply), f64::from(inner_bottom) - CAPTION_GAP - CAPTION),
                         "{name}: {reply:?} in {surface:?}"
                     );
                     let mut edge = reply[0];
@@ -3317,12 +3315,19 @@ mod tests {
         rail::clear_slot_controls();
     }
 
-    /// A click, as the pointer makes it, on the middle of what was drawn under `name`.
+    /// A click, as the pointer makes it, on the middle of what was drawn under `name`: it comes there first and a frame is drawn
+    /// for it, so that what shows only while the head is pointed at is there to be pressed.
     #[cfg(feature = "offscreen")]
     fn click(window: &mut Window, cx: &mut App, name: &str) {
         use gpui_kit::InputEvent as _;
+        use gpui_kit::test::TestWindowExt as _;
         let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} was not drawn"));
         let position = gpui_kit::point(px(x), px(y));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }),
+            cx,
+        );
+        window.render_frame(cx);
         window.dispatch_event(
             gpui_kit::MouseDownEvent {
                 button: MouseButton::Left,
