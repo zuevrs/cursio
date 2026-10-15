@@ -415,6 +415,22 @@ pub fn parse_known_hosts(text: &str) -> Vec<String> {
     names
 }
 
+/// The ssh doors of the git forges. `known_hosts` has them from every `git clone` over ssh, but nobody works on a forge, so one is
+/// not a computer that ssh "has been to" in the sense that the list of them is for. A name is a forge's in whatever case it is written.
+fn is_git_forge(host: &str) -> bool {
+    const FORGES: [&str; 9] = [
+        "github.com", "ssh.github.com", "gist.github.com", "gitlab.com", "bitbucket.org", "ssh.dev.azure.com",
+        "vs-ssh.visualstudio.com", "codeberg.org", "git.sr.ht",
+    ];
+    FORGES.iter().any(|forge| host.eq_ignore_ascii_case(forge))
+}
+
+/// Whether a line of `known_hosts` is a forge's. The names of a line are one computer (`github.com,140.82.121.4`: its name and its
+/// address), so when one of them is a forge's door the others are too, and the address is not offered in the place of the name.
+fn is_forge_line(line: &str) -> bool {
+    line.split_whitespace().next().is_some_and(|names| names.split(',').any(is_git_forge))
+}
+
 /// One thing that a glob asks of a name.
 #[derive(Debug, PartialEq, Eq)]
 enum Glob {
@@ -642,6 +658,9 @@ fn hosts_from(
         })
         .unwrap_or_default();
     if let Some(text) = known.and_then(read) {
+        // The forges go before the first forty are taken, so that they do not use up the places of the computers. What the config
+        // names stays, a forge or not: that is the person's own list.
+        let text = text.lines().filter(|line| !is_forge_line(line)).collect::<Vec<_>>().join("\n");
         for name in parse_known_hosts(&text).into_iter().take(40) {
             // The config knows it, by this name or by where it goes.
             if hosts.iter().any(|host| host.name == name || host.host_name.as_deref() == Some(name.as_str())) {
@@ -1026,6 +1045,47 @@ devbox.example.com ssh-rsa AAAA
         // The last of the file first, and none twice.
         assert_eq!(parse_known_hosts(known), ["ok.example.com", "devbox.example.com", "mini.local", "10.0.0.7"]);
         assert!(parse_known_hosts("").is_empty());
+    }
+
+    #[test]
+    fn the_door_of_a_git_forge_is_not_a_computer_that_ssh_has_been_to() {
+        for forge in [
+            "github.com", "ssh.github.com", "gist.github.com", "gitlab.com", "bitbucket.org", "ssh.dev.azure.com", "vs-ssh.visualstudio.com",
+            "codeberg.org", "git.sr.ht", "GitHub.com",
+        ] {
+            assert!(is_git_forge(forge), "{forge}");
+        }
+        // What is near a forge's name is not it: a company's own server, an address, nothing.
+        for other in ["devbox.example.com", "github.example.com", "mygithub.com", "github.com.example.org", "10.0.0.7", ""] {
+            assert!(!is_git_forge(other), "{other:?}");
+        }
+        // A `known_hosts` as a few clones and a few logins leave it: a forge with the address that came with its name, one without,
+        // a computer under a name and an address, and a bare address.
+        let known = "\
+devbox.example.com,10.0.0.7 ssh-ed25519 AAAA
+github.com,140.82.121.4 ssh-rsa AAAA
+gitlab.com ssh-ed25519 AAAA
+65.108.1.2 ssh-ed25519 AAAA
+bitbucket.org ecdsa-sha2-nistp256 AAAA
+GITHUB.COM ssh-ed25519 AAAA
+mini.local ssh-ed25519 AAAA
+";
+        let read = |path: &std::path::Path| match path.to_str() {
+            Some("/known") => Some(known.to_string()),
+            Some("/config") => Some("Host github.com\n  User git\nHost box\n".to_string()),
+            _ => None,
+        };
+        let hosts = hosts_from(None, Some(std::path::Path::new("/known")), None, &read);
+        // The last of the file first, as ever; neither the forges nor the address of one.
+        assert_eq!(names(&hosts), ["mini.local", "65.108.1.2", "devbox.example.com", "10.0.0.7"]);
+        assert!(hosts.iter().all(|host| host.found == Found::KnownHosts));
+        // The reader of the file is as it was: it is the list that is made from it that leaves a forge out.
+        assert!(parse_known_hosts(known).contains(&"github.com".to_string()));
+        // What the person wrote in the config is theirs, a forge's name or not.
+        let both = hosts_from(Some(std::path::Path::new("/config")), Some(std::path::Path::new("/known")), None, &read);
+        assert_eq!(names(&both)[..2], ["github.com", "box"]);
+        assert!(both[..2].iter().all(|host| host.found == Found::Config));
+        assert_eq!(both.len(), 6, "{:?}", names(&both));
     }
 
     #[test]
