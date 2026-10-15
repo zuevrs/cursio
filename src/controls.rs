@@ -1155,6 +1155,95 @@ mod state_block_tests {
             }
         }
     }
+
+    /// The block in GPUI's test context, in a frame of a size of its own: where the buttons of a failure are drawn.
+    #[cfg(feature = "offscreen")]
+    mod laid_out {
+        use super::*;
+        use gpui_kit::test::TestWindowExt as _;
+        use gpui_kit::{AppContext as _, Context, Render, TestAppContext, WindowOptions};
+        use std::collections::BTreeMap;
+
+        /// A frame of 800 by 300 points with a block of a failure in it, with one button or with two.
+        struct Stage {
+            room: Room,
+            two: bool,
+        }
+
+        impl Render for Stage {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let theme = Theme::new(crate::theme::Appearance::Dark);
+                let block = state_block(Phase::Failed, self.room, "Could not read the files", &theme)
+                    .reason("ssh: connect to host devbox port 22: Connection refused", "Menlo")
+                    .named("state-test-block");
+                let block = if self.two {
+                    block.action("state-test-first", "Update there", |_, _, _| {}).also("state-test-second", RETRY, |_, _, _| {})
+                } else {
+                    block.retry("state-test-first", |_, _, _| {})
+                };
+                div().w(px(800.0)).h(px(300.0)).flex().flex_col().child(block)
+            }
+        }
+
+        /// The controls that were drawn are known by one table for the whole process: the tests that read it take turns.
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+        /// Where the block and its buttons were drawn, as `[x, y, w, h]` by name. The window is drawn until they are all
+        /// there: a test that sweeps the table takes what was drawn away.
+        fn drawn(cx: &mut TestAppContext, room: Room, two: bool) -> BTreeMap<String, [f32; 4]> {
+            let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let (handle, _view) = cx.update(|cx| {
+                gpui_kit::init(cx);
+                gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Stage { room, two })).expect("a window")
+            });
+            let wanted: &[&str] = if two { &["state-test-block", "state-test-first", "state-test-second"] } else { &["state-test-block", "state-test-first"] };
+            crate::probe::forget_named("state-test-");
+            for _ in 0..8 {
+                cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+                let seen: BTreeMap<String, [f32; 4]> = crate::probe::all()
+                    .lines()
+                    .filter_map(|line| {
+                        let (name, rest) = line.split_once(": ")?;
+                        let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+                        (name.starts_with("state-test-") && at.len() == 4).then(|| (name.to_string(), [at[0], at[1], at[2], at[3]]))
+                    })
+                    .collect();
+                if wanted.iter().all(|name| seen.contains_key(*name)) {
+                    return seen;
+                }
+            }
+            panic!("the block of {room:?} was not drawn");
+        }
+
+        fn middle(at: [f32; 4]) -> f32 {
+            at[0] + at[2] / 2.0
+        }
+
+        #[gpui_kit::test]
+        fn the_button_of_a_failure_is_as_wide_as_its_words_where_the_room_is_wide(cx: &mut TestAppContext) {
+            for room in [Room::Panel, Room::Page] {
+                let at = drawn(cx, room, false);
+                let (block, button) = (at["state-test-block"], at["state-test-first"]);
+                assert!(block[2] >= 790.0, "{room:?}: the block is the width of its frame, {block:?}");
+                assert!(button[2] < 160.0, "{room:?}: the button {button:?} is wider than its words, in {block:?}");
+                match room {
+                    // A panel starts it at the left, under the words; a page puts it in the middle.
+                    Room::Panel => assert!(button[0] < block[0] + block[2] / 3.0, "{button:?} is not at the left of {block:?}"),
+                    Room::Page => assert!((middle(button) - middle(block)).abs() <= 2.0, "{button:?} is not in the middle of {block:?}"),
+                }
+            }
+        }
+
+        #[gpui_kit::test]
+        fn two_buttons_stand_one_over_the_other_each_as_wide_as_its_words(cx: &mut TestAppContext) {
+            for room in [Room::Panel, Room::Page] {
+                let at = drawn(cx, room, true);
+                let (first, second) = (at["state-test-first"], at["state-test-second"]);
+                assert!(first[2] < 160.0 && second[2] < 160.0, "{room:?}: {first:?} and {second:?} are wider than their words");
+                assert!(second[1] >= first[1] + first[3], "{room:?}: {second:?} is not under {first:?}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]
