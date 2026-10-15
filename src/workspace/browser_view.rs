@@ -51,6 +51,8 @@ enum Conn {
     Starting,
     /// It is not running: a page can be opened from the panel (which starts it), and so can an agent.
     Idle,
+    /// It was running and stopped or lost its connection while the card was open.
+    Disconnected,
     /// There is none to run on this computer.
     NoBrowser,
     Live(Live),
@@ -174,6 +176,8 @@ pub(super) struct Browser {
     /// The Area button: whether the next drag over `browser-page` picks a part of the picture for the active agent, and the
     /// rectangle while it is dragged.
     pick: Pick,
+    /// The cursor shape reported by the page under the pointer (`"default"`, `"pointer"`, `"text"`, ...).
+    cursor: String,
     /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
     pub(super) errors: Vec<String>,
     deliver_tx: Option<futures::channel::mpsc::UnboundedSender<(String, String)>>,
@@ -215,6 +219,7 @@ impl Browser {
             inspect_mode: false,
             inspect_hover: None,
             pick: Pick::Off,
+            cursor: "default".to_string(),
             errors: Vec::new(),
             deliver_tx: None,
             _deliver_task: None,
@@ -406,7 +411,7 @@ fn address_meets(conn: &Conn) -> Meets {
     match conn {
         Conn::Live(_) => Meets::Send,
         Conn::Starting => Meets::Keep,
-        Conn::Off | Conn::Idle | Conn::Failed(_) => Meets::KeepAndStart,
+        Conn::Off | Conn::Idle | Conn::Disconnected | Conn::Failed(_) => Meets::KeepAndStart,
         Conn::NoBrowser => Meets::Nothing,
     }
 }
@@ -764,6 +769,25 @@ impl Workspace {
         collect_remote_browser_ports(machine, &listening, &self.config.forwards)
     }
 
+    /// Listening TCP ports in local terminal panes that can be opened in the Browser card with one click.
+    pub(super) fn browser_local_ports(&self, cx: &gpui_kit::App) -> Vec<u16> {
+        if self.machine.is_some() {
+            return Vec::new();
+        }
+        let mut ports = self.tab_facts(self.active, cx).ports;
+        if ports.is_empty() {
+            ports = self
+                .panes
+                .values()
+                .flat_map(|held| held.terminal.read(cx).ports.iter().copied())
+                .filter(|&port| port != 0)
+                .collect();
+            ports.sort_unstable();
+            ports.dedup();
+        }
+        ports
+    }
+
     /// Releases any decoded frame images waiting in the open view's queue.
     fn browser_drop_queued(&mut self, cx: &mut Context<Self>) {
         let images = match &self.browser.conn {
@@ -795,6 +819,7 @@ impl Workspace {
         browser.inspect_mode = false;
         browser.inspect_hover = None;
         browser.pick = Pick::Off;
+        browser.cursor = "default".to_string();
         browser.errors.clear();
         browser.held = 0;
         browser.resizing = None;
@@ -977,13 +1002,20 @@ impl Workspace {
                     }
                     self.browser.errors = errors;
                 }
+                Header::Cursor { shape } => {
+                    self.browser.cursor = shape;
+                }
                 Header::Bye { .. } | Header::Frame { .. } => {}
             },
             Event::Gone(why) => {
                 self.browser_drop_queued(cx);
                 // The browser went away (stopped, or ended by itself when it had been idle): a page can be opened to start
                 // it again. What is not that is a trouble, and is said.
-                self.browser.conn = if why.is_empty() || why == "the browser ended" { Conn::Idle } else { Conn::Failed(why) };
+                self.browser.conn = if why.is_empty() || why == "the browser ended" {
+                    Conn::Disconnected
+                } else {
+                    Conn::Failed(why)
+                };
                 if let Some(old) = self.browser.picture.take() {
                     cx.drop_image(old.image, None);
                 }
@@ -991,6 +1023,7 @@ impl Workspace {
                 self.browser.inspect_mode = false;
                 self.browser.inspect_hover = None;
                 self.browser.pick = Pick::Off;
+                self.browser.cursor = "default".to_string();
                 self.browser.errors.clear();
                 self.browser.held = 0;
             }
@@ -1042,7 +1075,7 @@ impl Workspace {
     }
 
     /// Sends what the person did to the browser, when there is one.
-    fn browser_send(&self, cmd: Cmd) {
+    pub(super) fn browser_send(&self, cmd: Cmd) {
         if let Conn::Live(live) = &self.browser.conn {
             live.send(cmd);
         }
@@ -1119,7 +1152,7 @@ impl Workspace {
         self.browser.used = true;
         if self.browser_wanted() {
             // The card is there, and waited for a page.
-            if matches!(self.browser.conn, Conn::Idle | Conn::Failed(_)) {
+            if matches!(self.browser.conn, Conn::Idle | Conn::Disconnected | Conn::Failed(_)) {
                 self.browser_begin(false, cx);
             }
             return;
@@ -1168,6 +1201,18 @@ impl Workspace {
 
     /// A key in the address bar that is not for the text: Enter opens the page, Esc gives the keyboard back.
     fn browser_address_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.platform {
+            match event.keystroke.key.as_str() {
+                "." => self.focus_current(window, cx),
+                "r" => self.browser_send(Cmd::Reload),
+                "[" => self.browser_send(Cmd::Back),
+                "]" => self.browser_send(Cmd::Forward),
+                _ => return,
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         match event.keystroke.key.as_str() {
             "enter" => {
                 let typed = self.browser.field.as_ref().map(|field| field.read(cx).text().to_string()).unwrap_or_default();
@@ -1433,13 +1478,16 @@ impl Workspace {
             match key {
                 "." => self.focus_current(window, cx),
                 "l" => self.browser_edit_address(window, cx),
+                "r" => self.browser_send(Cmd::Reload),
+                "[" => self.browser_send(Cmd::Back),
+                "]" => self.browser_send(Cmd::Forward),
                 "v" => match cx.read_from_clipboard().and_then(|item| item.text()) {
                     Some(text) if !text.is_empty() => self.browser_send(Cmd::InputText { text }),
                     _ => {}
                 },
                 "c" | "x" => self.browser_send(Cmd::InputCopy { cut: key == "x" }),
                 // What a text field has, and a page with one.
-                "a" | "z" | "left" | "right" | "backspace" => {
+                "a" | "z" | "left" | "right" | "up" | "down" | "backspace" => {
                     self.browser_strike(&Strike {
                         key,
                         text: None,
@@ -1590,7 +1638,7 @@ impl Workspace {
                 .flex_col()
                 .child(page(
                     block(Phase::Failed, "No browser to show".to_string())
-                        .hint("Install Google Chrome, Chromium, Brave or Edge, or name one with CURSIO_BROWSER=/path/to/it.")
+                        .hint("Install Google Chrome, Chromium, Brave or Edge in /Applications, or set CURSIO_BROWSER=/path/to/browser.")
                         .reason("no Chromium-based browser was found on this computer", mono)
                         .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx))),
                 ))
@@ -1602,10 +1650,26 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
+                .children(self.browser_local_ports_bar(cx))
                 .child(page(
                     block(Phase::Failed, "The browser could not be shown".to_string())
-                        .hint("Try again, or open a page from here to start it afresh.")
+                        .hint("Click Try again to launch a fresh browser, or type an address above.")
                         .reason(why, mono)
+                        .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
+                ))
+                .child(self.browser_status(area.w, window, cx))
+                .into_any_element(),
+            Conn::Disconnected => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.browser_remote_ports_bar(cx))
+                .children(self.browser_local_ports_bar(cx))
+                .child(page(
+                    block(Phase::Failed, "The browser stopped".to_string())
+                        .hint("Click Try again to reconnect, or type an address above to open a new page.")
+                        .reason("the browser process ended or closed its connection", mono)
                         .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
                 ))
                 .child(self.browser_status(area.w, window, cx))
@@ -1615,24 +1679,33 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(page(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
+                .child(page(
+                    block(Phase::Loading, "Looking for the browser\u{2026}".to_string())
+                        .hint("Opening a clean Chromium profile for this workspace."),
+                ))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
-            Conn::Off | Conn::Idle => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .children(self.browser_remote_ports_bar(cx))
-                .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(
-                    if self.machine.is_some() {
-                        "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
-                    } else {
-                        "Type an address above, or let an agent open one: cursio browser open example.com"
-                    },
-                )))
-                .child(self.browser_status(area.w, window, cx))
-                .into_any_element(),
+            Conn::Off | Conn::Idle => {
+                let has_local_port = !self.browser_local_ports(cx).is_empty();
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .children(self.browser_remote_ports_bar(cx))
+                    .children(self.browser_local_ports_bar(cx))
+                    .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(
+                        if self.machine.is_some() {
+                            "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
+                        } else if has_local_port {
+                            "Type an address above, click a detected local port above, or let an agent open one: cursio browser open example.com"
+                        } else {
+                            "Type an address above, or let an agent open one: cursio browser open example.com"
+                        },
+                    )))
+                    .child(self.browser_status(area.w, window, cx))
+                    .into_any_element()
+            }
             Conn::Live(_) => div()
                 .flex_1()
                 .min_h_0()
@@ -1686,6 +1759,24 @@ impl Workspace {
                             cx.stop_propagation();
                             return;
                         }
+                    }
+                }
+                if event.keystroke.modifiers.platform
+                    && !this.browser_address_has_keyboard(window, cx)
+                    && this.browser_has_keyboard(window)
+                {
+                    match event.keystroke.key.as_str() {
+                        "l" => {
+                            this.browser_edit_address(window, cx);
+                            cx.stop_propagation();
+                            return;
+                        }
+                        "." => {
+                            this.focus_current(window, cx);
+                            cx.stop_propagation();
+                            return;
+                        }
+                        _ => {}
                     }
                 }
                 if !this.browser_has_keyboard(window)
@@ -1782,9 +1873,81 @@ impl Workspace {
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.browser_open_remote_port(remote, window, cx);
                             }))
-                            .child(widgets::dot(if listening { theme.accent } else { theme.text_faint }, 5.0))
-                            .child(SharedString::from(text)),
-                        move || format!("browser-open-port-{remote}"),
+                        .child(widgets::dot(if listening { theme.accent } else { theme.text_faint }, 5.0))
+                        .child(SharedString::from(text)),
+                    move || format!("browser-open-port-{remote}"),
+                )
+            })),
+        )
+    }
+
+    /// 1-click strip for local dev server ports listening in the workspace's terminal panes.
+    fn browser_local_ports_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let ports = self.browser_local_ports(cx);
+        if ports.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let first_port = ports[0];
+        Some(
+            div()
+                .flex_none()
+                .px(px(8.0))
+                .py(px(4.0))
+                .border_b_1()
+                .border_color(theme.card_border)
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(4.0))
+                .child(probe::named(
+                    div()
+                        .id("browser-open-local-port")
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .rounded(px(widgets::RADIUS))
+                        .bg(theme.accent.opacity(0.15))
+                        .text_size(px(11.0))
+                        .text_color(theme.accent)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.accent.opacity(0.24)))
+                        .tooltip(widgets::tip(
+                            "Open local dev server",
+                            Some("Opens http://localhost in this browser card"),
+                            None,
+                            theme,
+                        ))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.browser_open_url(&format!("http://localhost:{first_port}"), window, cx);
+                        }))
+                        .child(SharedString::from(format!("Open localhost:{first_port}"))),
+                    || "browser-open-local-port".to_string(),
+                ))
+                .children(ports.into_iter().map(|port| {
+                    probe::named(
+                        div()
+                            .id(("browser-open-port", port as usize))
+                            .h(px(22.0))
+                            .px(px(8.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .rounded(px(widgets::RADIUS))
+                            .bg(theme.chip)
+                            .text_size(px(11.0))
+                            .text_color(theme.text)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .tooltip(widgets::tip_with("Open in Browser".to_string(), format!("http://localhost:{port}"), theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.browser_open_url(&format!("http://localhost:{port}"), window, cx);
+                            }))
+                            .child(widgets::dot(theme.accent, 5.0))
+                            .child(SharedString::from(format!(":{port}"))),
+                        move || format!("browser-open-port-{port}"),
                     )
                 })),
         )
@@ -2095,6 +2258,7 @@ impl Workspace {
         } else {
             None
         };
+        let cursor = self.browser.cursor.as_str();
         probe::named(
             div()
                 .id("browser-page")
@@ -2103,6 +2267,9 @@ impl Workspace {
                 .relative()
                 .overflow_hidden()
                 .bg(theme.card)
+                .when(self.browser.inspect_mode || self.browser.pick.is_on() || cursor == "pointer", |page| page.cursor_pointer())
+                .when(!self.browser.inspect_mode && !self.browser.pick.is_on() && cursor == "text", |page| page.cursor_text())
+                .when(!self.browser.inspect_mode && !self.browser.pick.is_on() && cursor == "grab", |page| page.cursor_grab())
                 .track_focus(&self.browser.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_key(event, window, cx)))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| this.browser_mouse_down(event, window, cx)))
@@ -2150,9 +2317,16 @@ impl Workspace {
                 }))
                 .when(self.browser.picture.is_none() || blank, |page| {
                     if blank {
-                        page.child(state_block(Phase::Empty, Room::Panel, "Open a page \u{2014} type an address above", &theme))
+                        page.child(
+                            state_block(Phase::Empty, Room::Panel, "Open a page \u{2014} type an address above", &theme)
+                                .icon(assets::GLOBE)
+                                .hint("Or let an agent open one: cursio browser open example.com"),
+                        )
                     } else {
-                        page.child(state_block(Phase::Loading, Room::Panel, "Loading the page\u{2026}", &theme))
+                        page.child(
+                            state_block(Phase::Loading, Room::Panel, "Loading the page\u{2026}", &theme)
+                                .hint("Waiting for the first frame from the browser."),
+                        )
                     }
                 })
                 .when(self.browser.inspect_mode, |page| {
@@ -2358,6 +2532,7 @@ impl Workspace {
             (_, Conn::Off) => "off".to_string(),
             (_, Conn::Starting) => "starting".to_string(),
             (_, Conn::Idle) => "not running".to_string(),
+            (_, Conn::Disconnected) => "disconnected".to_string(),
             (_, Conn::NoBrowser) => "no browser found".to_string(),
             (_, Conn::Live(_)) => "live".to_string(),
             (_, Conn::Failed(why)) => format!("failed: {}", controls::reason_line(why)),
@@ -2408,6 +2583,7 @@ impl Workspace {
             if let Some((ring, _)) = &browser.agent.ring {
                 out.push_str(&format!("browser ring: {:.0},{:.0} (click {})\n", ring.x, ring.y, ring.n));
             }
+            out.push_str(&format!("browser cursor: {}\n", browser.cursor));
             out.push_str(&format!("browser keyboard: {}\n", if browser.keys.get() { "page" } else { "elsewhere" }));
         }
         if let Some((text, at)) = &browser.said
@@ -2629,6 +2805,7 @@ mod tests {
         assert_eq!(address_meets(&Conn::Starting), Meets::Keep, "a link of the chat opens the card and the page together");
         assert_eq!(address_meets(&Conn::Off), Meets::KeepAndStart);
         assert_eq!(address_meets(&Conn::Idle), Meets::KeepAndStart);
+        assert_eq!(address_meets(&Conn::Disconnected), Meets::KeepAndStart);
         assert_eq!(address_meets(&Conn::Failed("refused".to_string())), Meets::KeepAndStart);
         assert_eq!(address_meets(&Conn::NoBrowser), Meets::Nothing);
     }

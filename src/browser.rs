@@ -433,11 +433,30 @@ fn socket_for(profile: &str) -> PathBuf {
     data_for(profile).join("host.sock")
 }
 
+fn clean_stale_profile_lock(dir: &Path) {
+    let lock_path = dir.join("SingletonLock");
+    if let Ok(target) = std::fs::read_link(&lock_path)
+        && let Some(text) = target.to_str()
+        && let Some((_, pid_str)) = text.rsplit_once('-')
+        && let Ok(pid) = pid_str.parse::<i32>()
+        && pid > 1
+    {
+        // SAFETY: terminates an orphaned browser process that held this profile lock after its host died.
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+    }
+    for name in ["SingletonLock", "SingletonSocket", "SingletonCookie"] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+}
+
 /// Runs the browser, with pipes in place of a port: they are its file
 /// descriptors 3 (what it is told) and 4 (what it says).
 fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child, std::fs::File, std::fs::File)> {
     let dir = data_for(profile).join("profile");
     std::fs::create_dir_all(&dir)?;
+    clean_stale_profile_lock(&dir);
     // What a browser keeps (logins, cookies) is for this user alone.
     let _ = std::fs::set_permissions(data_for(profile), std::os::unix::fs::PermissionsExt::from_mode(0o700));
     // What is written to it: it reads the one end, and we keep the other.
@@ -1198,6 +1217,7 @@ impl Host {
         ] {
             self.cdp.call(Some(&session), method, params)?;
         }
+        let _ = self.cdp.call(Some(&session), "Page.setInterceptFileChooserDialog", json!({"enabled": true}));
         Ok(Tab { target: target.to_string(), session })
     }
 
@@ -1228,6 +1248,9 @@ impl Host {
         };
         let tab = self.attach(&target)?;
         let found = (tab.target.clone(), tab.session.clone());
+        if !state.seen.iter().any(|seen| seen == &tab.target) {
+            state.seen.push(tab.target.clone());
+        }
         state.tab = Some(tab);
         state.refs.clear();
         Ok(found)
@@ -1236,29 +1259,42 @@ impl Host {
     /// A page that the current one opened is the one that is used from now.
     fn follow_new_tabs(&self) {
         let Ok(pages) = self.pages() else { return };
-        let mut state = lock(&self.state);
-        let current = state.tab.as_ref().map(|tab| tab.target.clone());
+        let (current, seen) = {
+            let state = lock(&self.state);
+            (state.tab.as_ref().map(|tab| tab.target.clone()), state.seen.clone())
+        };
         let ids: Vec<String> = pages
             .iter()
             .filter_map(|page| page.get("targetId")?.as_str().map(str::to_string))
             .collect();
-        let fresh = pages.iter().find(|page| {
-            let id = page.get("targetId").and_then(Value::as_str).unwrap_or("");
-            !state.seen.iter().any(|seen| seen == id)
-                && page.get("openerId").and_then(Value::as_str).is_some()
-                && page.get("openerId").and_then(Value::as_str) == current.as_deref()
-        });
-        if let Some(page) = fresh {
+        let fresh = pages
+            .iter()
+            .find(|page| {
+                let id = page.get("targetId").and_then(Value::as_str).unwrap_or("");
+                !seen.iter().any(|seen_id| seen_id == id)
+                    && page.get("openerId").and_then(Value::as_str).is_some()
+                    && page.get("openerId").and_then(Value::as_str) == current.as_deref()
+            })
+            .or_else(|| {
+                pages.iter().find(|page| {
+                    let id = page.get("targetId").and_then(Value::as_str).unwrap_or("");
+                    !seen.iter().any(|seen_id| seen_id == id)
+                })
+            });
+        let attached = fresh.and_then(|page| {
             let id = page.get("targetId").and_then(Value::as_str).unwrap_or("").to_string();
-            if let Ok(tab) = self.attach(&id) {
-                let title = page.get("title").and_then(Value::as_str).unwrap_or("");
-                let url = page.get("url").and_then(Value::as_str).unwrap_or("");
-                state
-                    .notes
-                    .push(format!("a new tab opened, and is the one used now: \"{}\" {}", shorten(&squash(title), 80), squash(url)));
-                state.tab = Some(tab);
-                state.refs.clear();
-            }
+            let tab = self.attach(&id).ok()?;
+            let title = page.get("title").and_then(Value::as_str).unwrap_or("").to_string();
+            let url = page.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+            Some((tab, title, url))
+        });
+        let mut state = lock(&self.state);
+        if let Some((tab, title, url)) = attached {
+            state
+                .notes
+                .push(format!("a new tab opened, and is the one used now: \"{}\" {}", shorten(&squash(&title), 80), squash(&url)));
+            state.tab = Some(tab);
+            state.refs.clear();
         }
         state.seen = ids;
     }
@@ -1774,6 +1810,9 @@ impl Host {
         let session = tab.session.clone();
         {
             let mut state = lock(&self.state);
+            if !state.seen.iter().any(|seen| seen == &tab.target) {
+                state.seen.push(tab.target.clone());
+            }
             state.tab = Some(tab);
             state.refs.clear();
         }
@@ -1889,8 +1928,17 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
         }
     };
     let product = version.get("product").and_then(Value::as_str).unwrap_or("a browser").to_string();
-    // A page is not to put files on the computer.
-    let _ = cdp.call(None, "Browser.setDownloadBehavior", json!({"behavior": "deny"}));
+    // A page is not to put files on the computer or block on permission prompts.
+    let _ = cdp.call(None, "Browser.setDownloadBehavior", json!({"behavior": "deny", "eventsEnabled": true}));
+    let _ = cdp.call(None, "Target.setDiscoverTargets", json!({"discover": true}));
+    let _ = cdp.call(None, "Browser.resetPermissions", json!({}));
+    for name in ["notifications", "geolocation", "midi", "audioCapture", "videoCapture"] {
+        let _ = cdp.call(
+            None,
+            "Browser.setPermission",
+            json!({"permission": {"name": name}, "setting": "denied"}),
+        );
+    }
     let host = Arc::new(Host {
         cdp: cdp.clone(),
         state: Mutex::new(State { tab: None, refs: Vec::new(), names: Vec::new(), seen: Vec::new(), notes: Vec::new() }),
@@ -1914,6 +1962,13 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
                 && let Some(err) = viewer::parse_console_error(&event)
             {
                 lock(&watcher.log).record_error(err);
+                continue;
+            }
+            if event.method == "Page.fileChooserOpened" {
+                let _ = watcher
+                    .cdp
+                    .call(event.session.as_deref(), "Page.handleFileChooser", json!({"action": "cancel"}));
+                lock(&watcher.state).notes.push("a file chooser opened, and was dismissed".to_string());
                 continue;
             }
             if event.method != "Page.javascriptDialogOpening" {
@@ -2264,6 +2319,7 @@ fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
     if send(profile, &Cmd::Ping).is_ok() {
         return Ok(());
     }
+    let _ = std::fs::remove_file(socket_for(profile));
     if find_browser().is_none() {
         return Err(NO_BROWSER.to_string());
     }
