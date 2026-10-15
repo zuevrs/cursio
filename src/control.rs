@@ -12,7 +12,7 @@ use crate::menu;
 use crate::procinfo;
 use crate::remote;
 use crate::server::Line;
-use crate::wire::{AgentState, Launch, PaneInfo, Reply, Request};
+use crate::wire::{AgentState, Launch, PaneExplain, PaneInfo, Reply, Request};
 use serde_json::{Value, json};
 use std::io::Read as _;
 use std::sync::OnceLock;
@@ -35,22 +35,79 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               choice), one option to a line; with the number of an
                               option (or yes, no), the keys that choose it; with
                               --label, only when that option is TEXT (else exit 1)
-       cursio wait PANE [--for STATE] [--timeout SECONDS]
+       cursio wait PANE... [--for STATE] [--state STATE] [--any] [--stalled-after SECONDS] [--timeout SECONDS] [--json]
                               wait until the agent is done, waiting for you or has
-                              failed (or --for working, exit, quiet)
+                              failed (or --for working, exit, quiet; --state idle,
+                              blocked, exited, stalled)
        cursio name PANE [NAME]
                               name a pane, or take its name away
-       cursio close PANE      end a pane
+       cursio close [--subtree] PANE
+                              end a pane (with --subtree: and its child panes)
        cursio agent start [--name N] [--cwd DIR] [--prompt TEXT] [--wait] [--] COMMAND...
                               start an agent in a new pane, and give it work
        cursio agent prompt PANE [--wait] [--timeout SECONDS] [--] TEXT...
                               give the agent in a pane work
+       cursio agent explain [PANE] [--json]
+                              the signals behind the agent's current state
        cursio rig up|down|ps [NAME]
                               agents started together (the [[rig]] tables of the
                               config file)
        cursio ... --machine NAME
                               any of the above, about another computer's panes
 ";
+
+/// Structured Markdown skill document printed by `cursio --skill` (and `cursio skill`)
+/// so any outer coding agent can self-discover Cursio's CLI.
+pub const SKILL_MARKDOWN: &str = "\
+# Cursio CLI Skill (`cursio --skill`)
+
+Cursio is a terminal cockpit and session server for coding agents. Any outer coding agent can inspect, drive, wait on, and coordinate panes, subagents, browsers, git workflows, worktrees, and checkpoints via the `cursio` CLI.
+
+## 1. Pane Discovery & Reading (`list`, `ps`, `read`)
+- `cursio list [--json]` (or `cursio ps [--json]`): List all running panes, their foreground program, working directory, agent state (`working`, `waiting`, `done`, `error`), and subagents. Inside a pane, `$CURSIO_PANE` holds the current pane ID.
+- `cursio read <pane> [-n <lines>]`: Read the visible screen (or last `<lines>` of scrollback) of `<pane>` (by numeric ID or name prefix).
+
+## 2. Sending Input & Answering Prompts (`send`, `keys`, `answer`)
+- `cursio send <pane> [--no-enter] [--] <text...>`: Type text into `<pane>` and press Return (`-` reads stdin).
+- `cursio keys <pane> <key...>`: Send terminal keystrokes (`enter`, `esc`, `tab`, `up`, `down`, `ctrl-c`, etc.).
+- `cursio answer <pane> [option [--label <text>]]`: Inspect or answer an interactive menu/permission prompt on `<pane>`'s screen.
+
+## 3. Rich Waiting & Deterministic Exit Codes (`wait`)
+- `cursio wait <pane...> [--state <idle|blocked|exited|stalled>] [--any] [--stalled-after <secs>] [--timeout <secs>] [--json]`
+  - `--state <states>`: Wait for specific states (comma-separated or repeated: `idle`, `blocked`, `exited`, `stalled`).
+  - `--any`: Wait across multiple pane targets and return as soon as **any** target pane reaches a matching state.
+  - `--stalled-after <secs>`: Consider a working pane `stalled` after `<secs>` of output silence (default: `120`).
+  - `--timeout <secs>`: Maximum time to wait before returning exit code `124`.
+  - `--json`: Print a structured JSON object (`pane`, `state`, `exit_code`, `silence_secs`, `message`, `ask`).
+  - **Deterministic Exit Codes:**
+    - `0` = `idle` (agent finished turn / settled / quiet)
+    - `2` = `blocked` (agent waiting on user input, approval ask, or error)
+    - `3` = `exited` (pane process exited)
+    - `4` = `stalled` (agent working with no output for `--stalled-after` seconds)
+    - `124` = `timeout` (deadline elapsed before target state was reached)
+
+## 4. Agent & Subagent Lifecycle (`agent`, `spawn`, `close`, `kill`)
+- `cursio agent start [--name <name>] [--cwd <dir>] [--prompt <text>] [--wait] [--] <command...>`: Spawn a new agent pane. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the child transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane and surfaces the child's ask.
+- `cursio agent prompt <pane> [--wait] [--timeout <secs>] [--] <text...>`: Send a prompt to an agent pane and optionally wait.
+- `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration).
+- `cursio close --subtree <pane>` (or `cursio kill --subtree <pane>`): Cleanly terminate `<pane>` and all descendant subagent panes in its subtree.
+
+## 5. Browser Automation (`browser`)
+- `cursio browser open <url>` / `cursio browser snapshot` / `cursio browser click <ref>` / `cursio browser type <ref> <text>` / `cursio browser shot [<path>]`: Drive Cursio's built-in headless/attached agent browser.
+
+## 6. Git, Worktrees & Checkpoints (`git`, `worktree`, `checkpoint`)
+- `cursio git [--root <dir> | --pane <pane>] [--json] [--machine <name>] status|stage|unstage|commit|push|pr|checks`: Structured git operations and GitHub PR/check inspection.
+- `cursio worktree new|list|archive [--agent <cmd>] [--branch <name>] [--base <ref>] [--json]`: Create, list, and archive isolated git worktree tasks.
+- `cursio checkpoint save|list|diff|undo|prune [--scope <scope>] [--json]`: Snapshot project files under `refs/cursio/checkpoints`, inspect turn diffs, and undo agent edits with conflict guards.
+
+## 7. Remote Machines (`--machine`, `machine update`)
+- Pass `--machine <name>` to any command above to target a remote SSH host configured in `~/.config/cursio/config.toml`.
+- `cursio machine update <name> [--json]`: Compare local and remote `CURSIO_BUILD` / architecture and atomically stream and switch `~/.cursio/bin/cursio` on the remote host.
+";
+
+pub fn skill_markdown() -> &'static str {
+    SKILL_MARKDOWN
+}
 
 /// What the commands that work panes say about themselves, in the end.
 pub const NOTES: &str = "\
@@ -365,6 +422,15 @@ impl Args {
             .map(|(_, value)| value.as_str())
     }
 
+    /// All values an option was given, in order.
+    pub fn options(&self, names: &[&str]) -> Vec<&str> {
+        self.options
+            .iter()
+            .filter(|(name, _)| names.contains(&name.as_str()))
+            .map(|(_, value)| value.as_str())
+            .collect()
+    }
+
     fn number(&self, names: &[&str]) -> Result<Option<f64>, String> {
         match self.option(names) {
             None => Ok(None),
@@ -379,6 +445,251 @@ impl Args {
 }
 
 // ---- waiting -----------------------------------------------------------------------------
+
+/// Deterministic exit codes for `cursio wait`.
+pub const EXIT_IDLE: i32 = 0;
+pub const EXIT_BLOCKED: i32 = 2;
+pub const EXIT_EXITED: i32 = 3;
+pub const EXIT_STALLED: i32 = 4;
+pub const EXIT_TIMEOUT: i32 = 124;
+
+/// Default output silence threshold (in seconds) while working before a pane is considered `stalled`.
+pub const DEFAULT_STALLED_AFTER_SECS: f64 = 120.0;
+
+/// Rich predicate state for `cursio wait --state`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WaitState {
+    Idle,
+    Blocked,
+    Exited,
+    Stalled,
+}
+
+impl WaitState {
+    pub fn parse(word: &str) -> Option<WaitState> {
+        match word.trim().to_lowercase().as_str() {
+            "idle" | "done" | "quiet" | "settled" => Some(WaitState::Idle),
+            "blocked" | "waiting" | "needs-input" | "needs_input" | "error" | "failed" => Some(WaitState::Blocked),
+            "exited" | "exit" | "ended" | "end" => Some(WaitState::Exited),
+            "stalled" | "stall" | "hung" => Some(WaitState::Stalled),
+            _ => None,
+        }
+    }
+
+    pub fn parse_list(raw: &str) -> Result<Vec<WaitState>, String> {
+        let mut out = Vec::new();
+        for part in raw.split([',', '|']) {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let st = WaitState::parse(trimmed).ok_or_else(|| {
+                format!("{trimmed} is not a wait state (expected idle, blocked, exited, or stalled)")
+            })?;
+            if !out.contains(&st) {
+                out.push(st);
+            }
+        }
+        if out.is_empty() {
+            return Err("--state wants at least one of: idle, blocked, exited, stalled".into());
+        }
+        Ok(out)
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            WaitState::Idle => "idle",
+            WaitState::Blocked => "blocked",
+            WaitState::Exited => "exited",
+            WaitState::Stalled => "stalled",
+        }
+    }
+
+    pub fn exit_code(self) -> i32 {
+        match self {
+            WaitState::Idle => EXIT_IDLE,
+            WaitState::Blocked => EXIT_BLOCKED,
+            WaitState::Exited => EXIT_EXITED,
+            WaitState::Stalled => EXIT_STALLED,
+        }
+    }
+}
+
+/// Classifies a pane's current `WaitState` from its explain signals.
+pub fn classify_wait_state(
+    exited: Option<i32>,
+    state: Option<AgentState>,
+    active_ask: Option<&str>,
+    screen_prompt_match: Option<&str>,
+    silence_secs: f64,
+    stalled_after: f64,
+) -> Option<WaitState> {
+    if exited.is_some() {
+        return Some(WaitState::Exited);
+    }
+    if matches!(state, Some(AgentState::Waiting | AgentState::Error))
+        || active_ask.is_some()
+        || screen_prompt_match.is_some_and(|m| m.starts_with("menu:"))
+    {
+        return Some(WaitState::Blocked);
+    }
+    if matches!(state, Some(AgentState::Working)) {
+        if silence_secs >= stalled_after {
+            return Some(WaitState::Stalled);
+        }
+        return None;
+    }
+    if matches!(state, Some(AgentState::Done)) {
+        return Some(WaitState::Idle);
+    }
+    if screen_prompt_match.is_some_and(|m| m.starts_with("prompt:") || m == "idle") {
+        return Some(WaitState::Idle);
+    }
+    None
+}
+
+/// Evaluates whether a set of `PaneExplain` snapshots satisfies a multi-pane wait request.
+/// When `any` is true, returns the first pane whose classified state is in `wanted`.
+/// When `any` is false, returns `Some` only when every target pane has reached a state in `wanted`
+/// (choosing the most actionable matched pane: Blocked > Stalled > Exited > Idle).
+pub fn evaluate_wait_panes(
+    targets: &[u32],
+    explained: &[PaneExplain],
+    wanted: &[WaitState],
+    any: bool,
+    stalled_after: f64,
+) -> Option<(u32, WaitState, Option<PaneExplain>)> {
+    let mut matches = Vec::new();
+    for &pane_id in targets {
+        let Some(exp) = explained.iter().find(|e| e.pane == pane_id) else {
+            if wanted.contains(&WaitState::Exited) {
+                let hit = (pane_id, WaitState::Exited, None);
+                if any {
+                    return Some(hit);
+                }
+                matches.push(hit);
+                continue;
+            }
+            if !any {
+                return None;
+            }
+            continue;
+        };
+        let classified = classify_wait_state(
+            exp.exited,
+            exp.state,
+            exp.active_ask.as_deref(),
+            exp.screen_prompt_match.as_deref(),
+            exp.silence_secs,
+            stalled_after,
+        );
+        if let Some(st) = classified.filter(|st| wanted.contains(st)) {
+            let hit = (pane_id, st, Some(exp.clone()));
+            if any {
+                return Some(hit);
+            }
+            matches.push(hit);
+        } else if !any {
+            return None;
+        }
+    }
+    if matches.is_empty() {
+        return None;
+    }
+    let rank = |st: WaitState| match st {
+        WaitState::Blocked => 3,
+        WaitState::Stalled => 2,
+        WaitState::Exited => 1,
+        WaitState::Idle => 0,
+    };
+    matches.into_iter().max_by_key(|(_, st, _)| rank(*st))
+}
+
+/// Formats a `PaneExplain` as a JSON object for `cursio agent explain --json`.
+pub fn explain_json(exp: &PaneExplain, stalled_after: f64) -> Value {
+    let wait_state = classify_wait_state(
+        exp.exited,
+        exp.state,
+        exp.active_ask.as_deref(),
+        exp.screen_prompt_match.as_deref(),
+        exp.silence_secs,
+        stalled_after,
+    )
+    .map(WaitState::word)
+    .or_else(|| exp.state.map(AgentState::word));
+    json!({
+        "pane": exp.pane,
+        "name": exp.name,
+        "parent_pane": exp.parent_pane,
+        "child_panes": exp.child_panes,
+        "process": exp.process,
+        "pid": exp.pid,
+        "child_pids": exp.child_pids,
+        "exited": exp.exited,
+        "state": exp.state.map(AgentState::word),
+        "wait_state": wait_state,
+        "message": exp.message,
+        "last_hook_event": exp.last_hook_event,
+        "last_hook_age_secs": exp.last_hook_age_secs,
+        "screen_prompt_match": exp.screen_prompt_match,
+        "active_turn": exp.active_turn,
+        "active_ask": exp.active_ask,
+        "silence_secs": exp.silence_secs,
+    })
+}
+
+/// Formats a `PaneExplain` as human-readable lines for `cursio agent explain`.
+pub fn format_explain(exp: &PaneExplain, stalled_after: f64) -> String {
+    let wait_state = classify_wait_state(
+        exp.exited,
+        exp.state,
+        exp.active_ask.as_deref(),
+        exp.screen_prompt_match.as_deref(),
+        exp.silence_secs,
+        stalled_after,
+    )
+    .map(WaitState::word)
+    .or_else(|| exp.state.map(AgentState::word))
+    .unwrap_or("none");
+    let state_str = exp.state.map(AgentState::word).unwrap_or("-");
+    let hook_str = match (&exp.last_hook_event, exp.last_hook_age_secs) {
+        (Some(ev), Some(age)) => format!("{ev} ({age:.1}s ago)"),
+        (Some(ev), None) => ev.clone(),
+        _ => "none".to_string(),
+    };
+    let children = if exp.child_pids.is_empty() {
+        "none".to_string()
+    } else {
+        exp.child_pids.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
+    };
+    let mut out = String::new();
+    out.push_str(&format!(
+        "pane: {}\nname: {}\nparent_pane: {}\nstate: {} (wait_state: {})\nprocess: {} (pid {}, children: {})\n",
+        exp.pane,
+        exp.name.as_deref().unwrap_or("-"),
+        exp.parent_pane.map_or_else(|| "-".to_string(), |p| p.to_string()),
+        state_str,
+        wait_state,
+        exp.process,
+        exp.pid,
+        children,
+    ));
+    if let Some(code) = exp.exited {
+        out.push_str(&format!("exited: {code}\n"));
+    }
+    out.push_str(&format!(
+        "last_hook_event: {}\nscreen_prompt_match: {}\nactive_turn: {}\nactive_ask: {}\nsilence_secs: {:.1}\n",
+        hook_str,
+        exp.screen_prompt_match.as_deref().unwrap_or("none"),
+        exp.active_turn.as_deref().unwrap_or("none"),
+        exp.active_ask.as_deref().unwrap_or("none"),
+        exp.silence_secs,
+    ));
+    if let Some(msg) = &exp.message {
+        out.push_str(&format!("message: {msg}\n"));
+    }
+    out
+}
 
 /// What `cursio wait` waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -674,16 +985,39 @@ fn mine() -> Option<u32> {
     std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
 }
 
+/// Returns the pane ID from `CURSIO_PANE` when running inside a local Cursio pane.
+pub fn current_pane() -> Option<u32> {
+    mine()
+}
+
 /// Whether `command` is one of those that work panes.
 pub fn run_known(command: &str) -> bool {
     matches!(
         command,
-        "ps" | "spawn" | "read" | "send" | "keys" | "answer" | "wait" | "name" | "close" | "agent" | "rig"
+        "ps"
+            | "list"
+            | "spawn"
+            | "read"
+            | "send"
+            | "keys"
+            | "answer"
+            | "wait"
+            | "name"
+            | "close"
+            | "kill"
+            | "agent"
+            | "rig"
+            | "machine"
+            | "skill"
     )
 }
 
 /// Runs one of the commands that work panes; `None` if `command` is not one.
 pub fn run(command: &str, rest: &[String]) -> Option<i32> {
+    if command == "skill" {
+        print!("{}", skill_markdown());
+        return Some(0);
+    }
     let (machine, rest) = match take_machine(rest) {
         Ok(taken) => taken,
         Err(message) => {
@@ -704,7 +1038,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         }
     }
     let result = match command {
-        "ps" => ps(rest),
+        "ps" | "list" => ps(rest),
         "spawn" => spawn(rest),
         "read" => read(rest),
         "send" => send(rest),
@@ -712,9 +1046,10 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "answer" => answer(rest),
         "wait" => wait(rest),
         "name" => name(rest),
-        "close" => close(rest),
+        "close" | "kill" => close(rest),
         "agent" => agent(rest),
         "rig" => crate::rigs::rig(rest),
+        "machine" => machine_cmd(rest),
         _ => return None,
     };
     Some(match result {
@@ -763,6 +1098,7 @@ fn spawn(rest: &[String]) -> Done {
             cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
             name: args.option(&["--name"]).map(str::to_string),
             input: args.option(&["--run"]).map(|command| format!("{command}\r")),
+            parent_pane: mine(),
         },
     )?;
     println!("{launched}");
@@ -969,18 +1305,177 @@ fn answer(rest: &[String]) -> Done {
 }
 
 fn wait(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--for", "--timeout"])?;
+    let args = Args::read(
+        rest,
+        &["--any", "--json"],
+        &["--for", "--state", "--stalled-after", "--timeout"],
+    )?;
+    let state_opts = args.options(&["--state"]);
+    let has_rich_flags = !state_opts.is_empty()
+        || args.flag(&["--any"])
+        || args.flag(&["--json"])
+        || args.option(&["--stalled-after"]).is_some()
+        || args.words.len() > 1
+        || args
+            .option(&["--for"])
+            .is_some_and(|w| matches!(w.trim().to_lowercase().as_str(), "blocked" | "stalled"));
+
+    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let stalled_after = args
+        .number(&["--stalled-after"])?
+        .unwrap_or(DEFAULT_STALLED_AFTER_SECS);
+
+    if has_rich_flags {
+        let mut wanted = Vec::new();
+        for raw in state_opts {
+            for st in WaitState::parse_list(raw)? {
+                if !wanted.contains(&st) {
+                    wanted.push(st);
+                }
+            }
+        }
+        if wanted.is_empty() {
+            if let Some(for_word) = args.option(&["--for"]) {
+                if matches!(for_word.trim().to_lowercase().as_str(), "settled" | "any" | "stopped") {
+                    wanted = vec![
+                        WaitState::Idle,
+                        WaitState::Blocked,
+                        WaitState::Exited,
+                        WaitState::Stalled,
+                    ];
+                } else if let Some(st) = WaitState::parse(for_word) {
+                    wanted.push(st);
+                } else {
+                    return Err(format!(
+                        "{for_word} is not something to wait for (idle, blocked, exited, stalled)"
+                    ));
+                }
+            } else {
+                wanted = vec![
+                    WaitState::Idle,
+                    WaitState::Blocked,
+                    WaitState::Exited,
+                    WaitState::Stalled,
+                ];
+            }
+        }
+        if args.words.is_empty() {
+            return Err("which pane? (`cursio ps` lists them)".into());
+        }
+        let mut line = connect(false)?;
+        let panes = panes_of(&mut line)?;
+        let mut targets = Vec::new();
+        for word in &args.words {
+            let id = find(&panes, word)?.id;
+            if !targets.contains(&id) {
+                targets.push(id);
+            }
+        }
+        let any = args.flag(&["--any"]) || targets.len() == 1;
+        let as_json = args.flag(&["--json"]);
+        return wait_rich(&mut line, &targets, &wanted, any, stalled_after, timeout, as_json);
+    }
+
     let goal = match args.option(&["--for"]) {
         None => Goal::Settled,
         Some(word) => Goal::parse(word).ok_or_else(|| {
             format!("{word} is not something to wait for (done, waiting, working, error, exit, quiet)")
         })?,
     };
-    let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
     let wait = Wait { goal, after: 0, timeout, fall_back: false, baseline: None };
     report(&mut line, pane, &wait)
+}
+
+fn fetch_explained(line: &mut Line, single: Option<u32>) -> Result<Vec<PaneExplain>, String> {
+    match line.call(&Request::Explain { pane: single }).map_err(io)? {
+        Reply::Explained(items) => Ok(items),
+        Reply::Error { message, .. } => Err(message),
+        _ => {
+            let panes = panes_of(line)?;
+            Ok(panes
+                .into_iter()
+                .filter(|p| single.is_none_or(|id| p.id == id))
+                .map(|p| PaneExplain {
+                    pane: p.id,
+                    name: p.name,
+                    parent_pane: None,
+                    child_panes: Vec::new(),
+                    process: p.process,
+                    pid: p.pid,
+                    child_pids: Vec::new(),
+                    exited: p.exited,
+                    state: p.status.as_ref().map(|s| s.state),
+                    message: p.status.as_ref().and_then(|s| s.message.clone()),
+                    last_hook_event: None,
+                    last_hook_age_secs: None,
+                    screen_prompt_match: None,
+                    active_turn: p.status.as_ref().and_then(|s| s.task.clone()),
+                    active_ask: crate::asked::subagent_ask_for(p.id),
+                    silence_secs: 0.0,
+                })
+                .collect())
+        }
+    }
+}
+
+fn wait_rich(
+    line: &mut Line,
+    targets: &[u32],
+    wanted: &[WaitState],
+    any: bool,
+    stalled_after: f64,
+    timeout: Option<Duration>,
+    as_json: bool,
+) -> Done {
+    let started = Instant::now();
+    loop {
+        let single = (targets.len() == 1).then(|| targets[0]);
+        let explained = fetch_explained(line, single)?;
+        if let Some((pane_id, st, exp)) = evaluate_wait_panes(targets, &explained, wanted, any, stalled_after) {
+            let code = st.exit_code();
+            if as_json {
+                let body = json!({
+                    "pane": pane_id,
+                    "state": st.word(),
+                    "exit_code": code,
+                    "timed_out": false,
+                    "silence_secs": exp.as_ref().map(|e| e.silence_secs),
+                    "message": exp.as_ref().and_then(|e| e.message.as_deref()),
+                    "ask": exp.as_ref().and_then(|e| e.active_ask.as_deref()),
+                });
+                println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
+            } else {
+                let detail = exp
+                    .as_ref()
+                    .and_then(|e| e.active_ask.as_deref().or(e.message.as_deref()))
+                    .map(|m| format!(": {}", clip(m, 200)))
+                    .unwrap_or_default();
+                if targets.len() > 1 {
+                    println!("pane {pane_id} {}{detail}", st.word());
+                } else {
+                    println!("{}{detail}", st.word());
+                }
+            }
+            return Ok(code);
+        }
+        if timeout.is_some_and(|limit| started.elapsed() >= limit) {
+            if as_json {
+                let body = json!({
+                    "panes": targets,
+                    "state": "timeout",
+                    "exit_code": EXIT_TIMEOUT,
+                    "timed_out": true,
+                });
+                println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
+            } else {
+                eprintln!("cursio: timed out waiting for pane(s) {:?}", targets);
+            }
+            return Ok(EXIT_TIMEOUT);
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 /// How many lines of what is new on the screen are told.
@@ -1022,19 +1517,33 @@ fn report(line: &mut Line, pane: u32, wait: &Wait) -> Done {
                     println!("  {news}");
                 }
             }
-            0
+            if wait.goal == Goal::Settled {
+                if info.exited.is_some() {
+                    EXIT_EXITED
+                } else if info
+                    .status
+                    .as_ref()
+                    .is_some_and(|s| matches!(s.state, AgentState::Waiting | AgentState::Error))
+                {
+                    EXIT_BLOCKED
+                } else {
+                    EXIT_IDLE
+                }
+            } else {
+                EXIT_IDLE
+            }
         }
         Ended::TimedOut(info) => {
             eprintln!("cursio: not in time; it is {}", describe(&info));
-            1
+            EXIT_TIMEOUT
         }
         Ended::Exited(code) => {
             eprintln!("cursio: the program in pane {pane} ended ({code})");
-            3
+            EXIT_EXITED
         }
         Ended::Returned => {
             eprintln!("cursio: the program in pane {pane} ended; the shell is back");
-            3
+            EXIT_EXITED
         }
     })
 }
@@ -1058,10 +1567,45 @@ fn name(rest: &[String]) -> Done {
 }
 
 fn close(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &[])?;
+    let args = Args::read(rest, &["--subtree"], &[])?;
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
-    expect_ok(line.call(&Request::Close { pane }).map_err(io)?)?;
+    let req = if args.flag(&["--subtree"]) {
+        Request::CloseSubtree { pane }
+    } else {
+        Request::Close { pane }
+    };
+    expect_ok(line.call(&req).map_err(io)?)?;
+    Ok(0)
+}
+
+fn machine_cmd(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let target_name = match args.words.as_slice() {
+        [sub, name] if sub == "update" => name.as_str(),
+        [name] if name != "update" => name.as_str(),
+        _ => return Err("usage: cursio machine update <name> [--json]".into()),
+    };
+    let (config, problem) = Config::load();
+    if let Some(problem) = problem {
+        eprintln!("cursio: {problem}");
+    }
+    let machine = find_machine(&config, target_name)?;
+    let outcome = crate::remote_update::check_and_update_remote(&machine)?;
+    if args.flag(&["--json"]) {
+        let body = json!({
+            "machine": machine.name,
+            "host": machine.host,
+            "build": outcome.build,
+            "previous": outcome.previous,
+            "sent": outcome.sent,
+            "up_to_date": outcome.nothing,
+            "pruned": outcome.pruned,
+        });
+        println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
+    } else {
+        println!("{}", outcome.words(&machine.name));
+    }
     Ok(0)
 }
 
@@ -1071,8 +1615,36 @@ fn agent(rest: &[String]) -> Done {
     match rest.first().map(String::as_str) {
         Some("start") => agent_start(&rest[1..]),
         Some("prompt") => agent_prompt(&rest[1..]),
-        _ => Err("cursio agent start ... | cursio agent prompt PANE TEXT... (see `cursio --help`)".into()),
+        Some("explain") => agent_explain(&rest[1..]),
+        Some("stop" | "close" | "kill") => close(&rest[1..]),
+        _ => Err("cursio agent start ... | cursio agent prompt PANE TEXT... | cursio agent explain [PANE] [--json] (see `cursio --help`)".into()),
     }
+}
+
+fn agent_explain(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json"], &["--stalled-after"])?;
+    let stalled_after = args
+        .number(&["--stalled-after"])?
+        .unwrap_or(DEFAULT_STALLED_AFTER_SECS);
+    let mut line = connect(false)?;
+    let pane = match args.words.first() {
+        Some(wanted) => target(&mut line, Some(wanted))?,
+        None => mine().ok_or("which pane? (`cursio ps` lists them)")?,
+    };
+    let mut items = fetch_explained(&mut line, Some(pane))?;
+    let exp = items
+        .drain(..)
+        .find(|e| e.pane == pane)
+        .ok_or_else(|| format!("there is no pane {pane} (`cursio ps` lists them)"))?;
+    if args.flag(&["--json"]) {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&explain_json(&exp, stalled_after)).unwrap_or_default()
+        );
+    } else {
+        print!("{}", format_explain(&exp, stalled_after));
+    }
+    Ok(0)
 }
 
 /// How long a program that was just started has to come up: it is up once
@@ -1140,6 +1712,7 @@ fn agent_start(rest: &[String]) -> Done {
             cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
             name: args.option(&["--name"]).map(str::to_string),
             input: Some(format!("{command}\r")),
+            parent_pane: mine(),
         },
     )?;
     println!("{pane}");
@@ -1595,5 +2168,160 @@ mod tests {
         assert_eq!(describe(&info), "done: Fixed it and more");
         info.exited = Some(2);
         assert_eq!(describe(&info), "exited 2");
+    }
+
+    #[test]
+    fn cli_skill_markdown_covers_core_commands_and_exit_codes() {
+        let skill = skill_markdown();
+        for required in [
+            "cursio list",
+            "cursio read",
+            "cursio send",
+            "cursio wait",
+            "cursio agent explain",
+            "cursio browser",
+            "cursio git",
+            "cursio worktree",
+            "cursio checkpoint",
+            "cursio machine update",
+            "0` = `idle`",
+            "2` = `blocked`",
+            "3` = `exited`",
+            "4` = `stalled`",
+            "124` = `timeout`",
+            "--stalled-after",
+            "--any",
+            "--subtree",
+        ] {
+            assert!(skill.contains(required), "skill markdown missing {required:?}");
+        }
+    }
+
+    #[test]
+    fn cli_wait_states_exit_codes_any_and_stalled_after() {
+        assert_eq!(WaitState::Idle.exit_code(), 0);
+        assert_eq!(WaitState::Blocked.exit_code(), 2);
+        assert_eq!(WaitState::Exited.exit_code(), 3);
+        assert_eq!(WaitState::Stalled.exit_code(), 4);
+        assert_eq!(EXIT_TIMEOUT, 124);
+
+        let parsed = WaitState::parse_list("idle,blocked|exited,stalled").unwrap();
+        assert_eq!(
+            parsed,
+            vec![
+                WaitState::Idle,
+                WaitState::Blocked,
+                WaitState::Exited,
+                WaitState::Stalled
+            ]
+        );
+        assert!(WaitState::parse_list("invalid").is_err());
+
+        let base_exp = |pane: u32, state: Option<AgentState>, silence_secs: f64| PaneExplain {
+            pane,
+            name: Some(format!("p{pane}")),
+            parent_pane: None,
+            child_panes: Vec::new(),
+            process: "claude".into(),
+            pid: 1000 + pane,
+            child_pids: vec![2000 + pane],
+            exited: None,
+            state,
+            message: None,
+            last_hook_event: Some("SetStatus:Working".into()),
+            last_hook_age_secs: Some(silence_secs),
+            screen_prompt_match: None,
+            active_turn: None,
+            active_ask: None,
+            silence_secs,
+        };
+
+        let p1_working_fresh = base_exp(1, Some(AgentState::Working), 15.0);
+        let p2_working_stalled = base_exp(2, Some(AgentState::Working), 125.0);
+        let mut p3_blocked = base_exp(3, Some(AgentState::Waiting), 3.0);
+        p3_blocked.active_ask = Some("Approve edit?".into());
+
+        // Working for 15s is not stalled at 120s threshold.
+        assert_eq!(
+            classify_wait_state(None, Some(AgentState::Working), None, None, 15.0, 120.0),
+            None
+        );
+        // Working for 125s with no output is Stalled (exit code 4).
+        assert_eq!(
+            classify_wait_state(None, Some(AgentState::Working), None, None, 125.0, 120.0),
+            Some(WaitState::Stalled)
+        );
+        // Waiting or active ask is Blocked (exit code 2).
+        assert_eq!(
+            classify_wait_state(None, Some(AgentState::Waiting), Some("Approve?"), None, 1.0, 120.0),
+            Some(WaitState::Blocked)
+        );
+        // Exited is Exited (exit code 3).
+        assert_eq!(
+            classify_wait_state(Some(0), Some(AgentState::Done), None, None, 0.0, 120.0),
+            Some(WaitState::Exited)
+        );
+
+        let all = vec![p1_working_fresh, p2_working_stalled, p3_blocked];
+        let wanted = vec![
+            WaitState::Idle,
+            WaitState::Blocked,
+            WaitState::Exited,
+            WaitState::Stalled,
+        ];
+        // With --any across [1, 2, 3], pane 1 is still working, so pane 2 (stalled) matches first.
+        let hit_any = evaluate_wait_panes(&[1, 2, 3], &all, &wanted, true, 120.0).unwrap();
+        assert_eq!(hit_any.0, 2);
+        assert_eq!(hit_any.1, WaitState::Stalled);
+        assert_eq!(hit_any.1.exit_code(), 4);
+
+        // Without --any across [1, 2, 3], pane 1 is still working so not all panes have settled.
+        assert!(evaluate_wait_panes(&[1, 2, 3], &all, &wanted, false, 120.0).is_none());
+
+        // Without --any across [2, 3], both are in `wanted`; Blocked (pane 3) takes precedence.
+        let hit_all = evaluate_wait_panes(&[2, 3], &all, &wanted, false, 120.0).unwrap();
+        assert_eq!(hit_all.0, 3);
+        assert_eq!(hit_all.1, WaitState::Blocked);
+        assert_eq!(hit_all.1.exit_code(), 2);
+    }
+
+    #[test]
+    fn cli_agent_explain_formats_signals_as_json_and_text() {
+        let exp = PaneExplain {
+            pane: 7,
+            name: Some("worker-7".into()),
+            parent_pane: Some(1),
+            child_panes: vec![8],
+            process: "claude".into(),
+            pid: 4200,
+            child_pids: vec![4201, 4202],
+            exited: None,
+            state: Some(AgentState::Waiting),
+            message: Some("Needs approval".into()),
+            last_hook_event: Some("SetStatus:Waiting".into()),
+            last_hook_age_secs: Some(4.5),
+            screen_prompt_match: Some("menu: Allow tool?".into()),
+            active_turn: Some("fix bug".into()),
+            active_ask: Some("Allow bash?".into()),
+            silence_secs: 4.5,
+        };
+        let as_json = explain_json(&exp, 120.0);
+        assert_eq!(as_json["pane"], 7);
+        assert_eq!(as_json["parent_pane"], 1);
+        assert_eq!(as_json["wait_state"], "blocked");
+        assert_eq!(as_json["last_hook_event"], "SetStatus:Waiting");
+        assert_eq!(as_json["screen_prompt_match"], "menu: Allow tool?");
+        assert_eq!(as_json["active_turn"], "fix bug");
+        assert_eq!(as_json["active_ask"], "Allow bash?");
+        assert_eq!(as_json["child_pids"], json!([4201, 4202]));
+
+        let text = format_explain(&exp, 120.0);
+        assert!(text.contains("pane: 7"));
+        assert!(text.contains("parent_pane: 1"));
+        assert!(text.contains("state: waiting (wait_state: blocked)"));
+        assert!(text.contains("children: 4201, 4202"));
+        assert!(text.contains("last_hook_event: SetStatus:Waiting (4.5s ago)"));
+        assert!(text.contains("screen_prompt_match: menu: Allow tool?"));
+        assert!(text.contains("active_ask: Allow bash?"));
     }
 }

@@ -495,6 +495,7 @@ pub fn bring_up(
                 cwd,
                 name: Some(plan.name.clone()),
                 input: plan.run.as_ref().map(|run| format!("{run}\r")),
+                parent_pane: crate::control::current_pane(),
             },
         );
         match launched {

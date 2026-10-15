@@ -254,6 +254,9 @@ pub struct Spawn {
     /// `scrollsave`) are shown above the new shell, once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revive: Option<u32>,
+    /// The parent pane that spawned this one (when started while `CURSIO_PANE` is set or as a subagent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_pane: Option<u32>,
 }
 
 fn always() -> bool {
@@ -274,6 +277,9 @@ pub struct Launch {
     pub name: Option<String>,
     /// Typed into the shell as soon as it is up: how an agent is started.
     pub input: Option<String>,
+    /// The parent pane that launched this one (when started while `CURSIO_PANE` is set or via `agent_start`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_pane: Option<u32>,
 }
 
 /// An agent that was not started in a pane of Cursio (in iTerm, in the terminal of an IDE, over ssh), as the server
@@ -432,6 +438,78 @@ pub enum Request {
     /// Asks for what every attached session is now, told as news (`tmuxsrv::told`): for a window that has come to a server
     /// that has attachments already.
     TmuxSync,
+    /// Diagnostic explanation of the signals contributing to a pane's current agent state (none: all panes).
+    Explain {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<u32>,
+    },
+    /// Terminate a pane and all descendant panes in its subtree cleanly.
+    CloseSubtree { pane: u32 },
+}
+
+/// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct PaneExplain {
+    pub pane: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_pane: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub child_panes: Vec<u32>,
+    pub process: String,
+    pub pid: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub child_pids: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exited: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<AgentState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_hook_event: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_hook_age_secs: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_prompt_match: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_turn: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_ask: Option<String>,
+    #[serde(default)]
+    pub silence_secs: f64,
+}
+
+/// Structured notification emitted to `parent_pane` when a child pane transitions to `Waiting` (`Needs Input`)
+/// or finishes (`Done` / `Error`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SubagentWake {
+    pub parent_pane: u32,
+    pub child_pane: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_name: Option<String>,
+    pub state: AgentState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+}
+
+/// Returns all panes in the subtree rooted at `root` (`[root, ...descendants]`) in breadth-first order.
+pub fn subtree_panes(root: u32, relations: &[(u32, Option<u32>)]) -> Vec<u32> {
+    let mut order = vec![root];
+    let mut cursor = 0;
+    while cursor < order.len() {
+        let current = order[cursor];
+        cursor += 1;
+        for &(pane, parent) in relations {
+            if parent == Some(current) && !order.contains(&pane) {
+                order.push(pane);
+            }
+        }
+    }
+    order
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -511,6 +589,10 @@ pub enum Reply {
     TmuxAttached { link: u32 },
     /// The answer to `TmuxSessions`.
     TmuxSessions(Vec<crate::tmuxcc::SessionRow>),
+    /// The answer to `Explain`.
+    Explained(Vec<PaneExplain>),
+    /// Emitted when a child pane transitions to `Waiting` (Needs Input) or finishes (`Done` / `Error`).
+    SubagentWake(SubagentWake),
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -669,6 +751,7 @@ mod tests {
             shell_integration: true,
             tsp: false,
             revive: None,
+            parent_pane: None,
         };
         let mut value = serde_json::to_value(&spawn).unwrap();
         assert_eq!(value["history_at_once"], false);
@@ -692,6 +775,7 @@ mod tests {
             shell_integration: true,
             tsp: false,
             revive: Some(2),
+            parent_pane: Some(1),
         });
         let bytes = control(&request);
         let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap()
@@ -918,6 +1002,7 @@ mod tests {
                 cwd: Some("/tmp".into()),
                 name: Some("review".into()),
                 input: Some("claude\r".into()),
+                parent_pane: None,
             }),
             Request::Read { pane: 5, lines: 40, marked: false },
             Request::Read { pane: 5, lines: 0, marked: true },

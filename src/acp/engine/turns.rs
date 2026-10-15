@@ -275,6 +275,48 @@ impl Engine {
         }
     }
 
+    /// Handles a wake event from a child subagent pane (`Waiting` / `Done` / `Error`), surfacing any
+    /// child ask on the parent's `asked` entry and emitting a structured note to the parent conversation.
+    pub(super) fn on_subagent_wake(&mut self, wake: crate::wire::SubagentWake, out: &mut Vec<Out>) {
+        crate::asked::record_subagent_wake(&wake);
+        let who = wake.child_name.as_deref().unwrap_or("subagent");
+        let (note, bad) = match wake.state {
+            AgentState::Waiting => {
+                let ask = wake.ask.as_deref().or(wake.message.as_deref()).unwrap_or("Needs input");
+                (format!("Subagent pane {} ({who}) needs input: {ask}", wake.child_pane), false)
+            }
+            AgentState::Done => {
+                let msg = wake.message.as_deref().unwrap_or("Done");
+                (format!("Subagent pane {} ({who}) finished: {msg}", wake.child_pane), false)
+            }
+            AgentState::Error => {
+                let msg = wake.message.as_deref().unwrap_or("Failed");
+                (format!("Subagent pane {} ({who}) failed: {msg}", wake.child_pane), true)
+            }
+            _ => return,
+        };
+        let note = cut(note.trim(), 300);
+        self.window(out, chat::Event::Note { text: note.clone(), bad });
+        let shown = if bad {
+            self.look.red(&format!("  {note}"))
+        } else if wake.state == AgentState::Waiting {
+            self.look.yellow(&format!("  {note}"))
+        } else {
+            self.look.dim(&format!("  {note}"))
+        };
+        self.note(out, &shown);
+        if wake.state == AgentState::Waiting && self.phase == Phase::Idle {
+            self.tell(
+                Told {
+                    state: Some(AgentState::Waiting),
+                    message: Some(note),
+                    ..Told::default()
+                },
+                out,
+            );
+        }
+    }
+
     // ---- the user
 
     pub(super) fn key(&mut self, key: Key, out: &mut Vec<Out>) {
@@ -486,5 +528,41 @@ mod tests {
         assert_eq!(texts, vec!["second", "first", "third"]);
         assert!(engine.cancelling.is_some(), "active turn should be cancelling");
         assert!(!out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Unqueued { .. }))), "must not drop queued items");
+    }
+
+    #[test]
+    fn subagent_wake_surfaces_ask_and_emits_note_and_status() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-sub".into());
+        engine.enter(Phase::Idle);
+
+        let mut out = Vec::new();
+        engine.on_subagent_wake(
+            crate::wire::SubagentWake {
+                parent_pane: 901,
+                child_pane: 902,
+                child_name: Some("worker-a".into()),
+                state: AgentState::Waiting,
+                message: Some("Needs approval".into()),
+                ask: Some("Allow bash tool?".into()),
+            },
+            &mut out,
+        );
+        assert!(out.iter().any(|o| matches!(
+            o,
+            Out::Chat(chat::Event::Note { text, bad: false })
+                if text == "Subagent pane 902 (worker-a) needs input: Allow bash tool?"
+        )));
+        assert!(out.iter().any(|o| matches!(
+            o,
+            Out::Told(Told { state: Some(AgentState::Waiting), .. })
+        )));
+        assert_eq!(
+            crate::asked::subagent_ask_for(901).as_deref(),
+            Some("pane 902 (worker-a): Allow bash tool?")
+        );
+        crate::asked::clear_subagent_asks_for(901);
     }
 }

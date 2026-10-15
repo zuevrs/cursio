@@ -180,6 +180,30 @@ pub fn decode(bytes: &[u8]) -> Option<Saved> {
     })
 }
 
+/// Writes `bytes` to `target` atomically via a temporary `.part` sibling file, `sync_all` (`fsync`), and `rename`.
+pub fn write_atomic_file(target: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
+    let stem = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("state");
+    let part = parent.join(format!("{stem}.{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let _ = fs::remove_file(&part);
+    let written = (|| -> std::io::Result<()> {
+        let mut file: File = OpenOptions::new().write(true).create_new(true).mode(mode).open(&part)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&part, target)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&part);
+    }
+    written
+}
+
 /// Writes the file of a pane, whole, to a name of its own first and then into place. The files of all panes are kept
 /// under `TOTAL_CAP` afterwards (`prune`).
 pub fn write(state: &Path, pane: u32, saved: &Saved) -> std::io::Result<()> {
@@ -187,23 +211,9 @@ pub fn write(state: &Path, pane: u32, saved: &Saved) -> std::io::Result<()> {
 }
 
 fn write_capped(state: &Path, pane: u32, saved: &Saved, file_cap: u64, total_cap: u64) -> std::io::Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let folder = folder(state);
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder)?;
     let bytes = encode(saved, file_cap);
     let target = path(state, pane);
-    let part = folder.join(format!("{pane}.scroll.{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    let _ = fs::remove_file(&part);
-    let written = (|| -> std::io::Result<()> {
-        let mut file: File = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part)?;
-        file.write_all(&bytes)?;
-        fs::rename(&part, &target)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&part);
-    }
-    written?;
+    write_atomic_file(&target, &bytes, 0o600)?;
     prune(state, total_cap, MAX_AGE, Some(pane));
     Ok(())
 }

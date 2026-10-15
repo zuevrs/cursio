@@ -187,6 +187,9 @@ struct PaneInner {
     /// When the program last printed, and whether it has since the scrollback was last saved (see `scrollsave`).
     printed: Instant,
     unsaved: bool,
+    /// When the pane's agent status was last updated, and by which signal (`"hook"`, `"osc"`, `"screen"`).
+    last_status_at: Option<Instant>,
+    last_status_source: Option<&'static str>,
 }
 
 /// How many steps of an agent's turn are kept to be shown.
@@ -205,6 +208,7 @@ const UNSEEN_SIZE: Size = Size { cols: 110, rows: 32, cell_w: 8, cell_h: 17 };
 struct Pane {
     id: u32,
     pid: u32,
+    parent_pane: Option<u32>,
     inner: Mutex<PaneInner>,
     master: File,
     input: Mutex<mpsc::Sender<Vec<u8>>>,
@@ -412,6 +416,7 @@ impl Server {
         let pane = Arc::new(Pane {
             id: spec.pane,
             pid,
+            parent_pane: spec.parent_pane.filter(|&p| p != spec.pane),
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
@@ -434,6 +439,8 @@ impl Server {
                 chat_over: false,
                 printed: Instant::now(),
                 unsaved: false,
+                last_status_at: None,
+                last_status_source: None,
             }),
             master: spawned.master,
             input: Mutex::new(input_tx),
@@ -538,7 +545,9 @@ impl Server {
             });
             return;
         };
-        self.apply_said(&pane, &mut lock(&pane.inner), said);
+        let mut inner = lock(&pane.inner);
+        inner.last_status_source = Some("hook");
+        self.apply_said(&pane, &mut inner, said);
         client.reply(&Reply::Ok);
     }
 
@@ -575,6 +584,7 @@ impl Server {
             Verdict::Clear => Said::nothing(),
             Verdict::Nothing => return,
         };
+        inner.last_status_source = Some("osc");
         self.apply_said(pane, inner, said);
     }
 
@@ -650,6 +660,10 @@ impl Server {
         }
         if !repeat {
             inner.status = status;
+            inner.last_status_at = Some(Instant::now());
+            if inner.last_status_source.is_none() {
+                inner.last_status_source = Some("hook");
+            }
         } else if let (Some(before), Some(now)) = (&mut inner.status, status) {
             // Not news of the agent, and maybe of its helpers: a step that a
             // helper took says the agent is at work, and who else is.
@@ -657,11 +671,114 @@ impl Server {
                 return;
             }
             before.subagents = now.subagents;
+            inner.last_status_at = Some(Instant::now());
         } else {
             return;
         }
         let reply = pane.info_reply(inner);
         inner.broadcast_reply(&reply);
+        if !repeat {
+            self.propagate_to_parent(pane, inner);
+        }
+    }
+
+    /// When a child pane with `parent_pane` transitions state, updates its parent's subagent roster and,
+    /// on `Waiting` / `Done` / `Error`, surfaces the child's ask on the parent's `asked` entry and emits
+    /// a structured `SubagentWake` notification to the parent pane.
+    fn propagate_to_parent(&self, child: &Pane, child_inner: &PaneInner) {
+        let Some(parent_id) = child.parent_pane else {
+            return;
+        };
+        if parent_id == child.id {
+            return;
+        }
+        let Some(status) = child_inner.status.as_ref() else {
+            return;
+        };
+        let state = status.state;
+        let child_name = child_inner
+            .name
+            .clone()
+            .or_else(|| status.agent.clone())
+            .or_else(|| Some(child_inner.process.clone()));
+        let message = status.message.clone();
+        let ask = if state == AgentState::Waiting {
+            child_inner
+                .ask
+                .as_ref()
+                .map(|a| a.question.clone())
+                .or_else(|| {
+                    menu::find(&snapshot::text_marked(&child_inner.term, 0))
+                        .and_then(|m| m.question)
+                })
+                .or_else(|| message.clone())
+                .or_else(|| Some("Needs input".to_string()))
+        } else {
+            None
+        };
+        let helper_note = SubagentNote {
+            id: format!("pane-{}", child.id),
+            name: Some(child_name.clone().unwrap_or_else(|| format!("pane-{}", child.id))),
+            task: status.task.clone(),
+            activity: match state {
+                AgentState::Waiting => ask.clone().or_else(|| message.clone()),
+                _ => status.activity.clone().or_else(|| message.clone()),
+            },
+            done: matches!(state, AgentState::Done | AgentState::Error),
+        };
+        let wake = wire::SubagentWake {
+            parent_pane: parent_id,
+            child_pane: child.id,
+            child_name,
+            state,
+            message,
+            ask,
+        };
+        crate::asked::record_subagent_wake(&wake);
+        if let Some(parent) = self.pane(parent_id) {
+            let mut parent_inner = lock(&parent.inner);
+            let parent_busy = parent_inner
+                .status
+                .as_ref()
+                .is_some_and(|s| s.state == AgentState::Working);
+            self.apply_helper(&parent, &mut parent_inner, &helper_note);
+            if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) {
+                if state == AgentState::Waiting {
+                    let who = wake.child_name.as_deref().unwrap_or("subagent");
+                    let asked_words = wake.ask.as_deref().unwrap_or("Needs input");
+                    let summary = format!("Subagent pane {} ({who}) needs input: {asked_words}", wake.child_pane);
+                    if !parent_busy {
+                        let helpers = parent_inner
+                            .status
+                            .as_ref()
+                            .map(|s| s.subagents.clone())
+                            .unwrap_or_default();
+                        parent_inner.status = Some(PaneStatus {
+                            state: AgentState::Waiting,
+                            message: Some(summary),
+                            serial: self.statuses.fetch_add(1, Ordering::Relaxed) + 1,
+                            task: parent_inner.status.as_ref().and_then(|s| s.task.clone()),
+                            activity: parent_inner.status.as_ref().and_then(|s| s.activity.clone()),
+                            agent: parent_inner.status.as_ref().and_then(|s| s.agent.clone()),
+                            subagents: helpers,
+                            session: parent_inner.status.as_ref().and_then(|s| s.session.clone()),
+                        });
+                        parent_inner.last_status_at = Some(Instant::now());
+                        parent_inner.last_status_source = Some("subagent");
+                        let reply = parent.info_reply(&parent_inner);
+                        parent_inner.broadcast_reply(&reply);
+                    }
+                }
+                if parent.chat.is_some() && !parent_inner.chat_over {
+                    let cmd = crate::chat::input_command(&crate::chat::Input::SubagentWake(wake.clone()));
+                    parent.write(cmd.into_bytes());
+                }
+                parent_inner.broadcast_reply(&Reply::SubagentWake(wake.clone()));
+            }
+        }
+        if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) {
+            self.tell_everyone(&Reply::SubagentWake(wake));
+        }
     }
 
     /// A helper of the agent began, took a step, or is done. The agent is
@@ -735,11 +852,13 @@ impl Server {
                     let screen = snapshot::text(&inner.term, 0);
                     if stops_on(&screen) > before {
                         let said = Said::of(AgentState::Done, Some("Interrupted"));
+                        inner.last_status_source = Some("screen");
                         server.apply_said(&pane, &mut inner, said);
                         break;
                     }
                     if asked && menu::find(&snapshot::text_marked(&inner.term, 0)).is_none() {
                         let said = Said::of(AgentState::Working, None);
+                        inner.last_status_source = Some("screen");
                         server.apply_said(&pane, &mut inner, said);
                         break;
                     }
@@ -752,11 +871,21 @@ impl Server {
         }
     }
 
-    /// Ends a pane. Says whether there was one.
-    fn close(&self, id: u32) -> bool {
+    /// Returns the pane IDs in `root`'s subtree (`[root, ...descendants]`).
+    fn subtree_ids(&self, root: u32) -> Vec<u32> {
+        let relations: Vec<(u32, Option<u32>)> = lock(&self.panes)
+            .values()
+            .map(|pane| (pane.id, pane.parent_pane))
+            .collect();
+        wire::subtree_panes(root, &relations)
+    }
+
+    /// Ends a single pane without traversing its descendants.
+    fn close_one(&self, id: u32) -> bool {
         let Some(pane) = lock(&self.panes).remove(&id) else {
             return false;
         };
+        crate::asked::clear_subagent_asks_for(id);
         // A pane that is closed on purpose leaves no history on disk for anyone to come back to.
         if self.standalone {
             scrollsave::remove(&config::data_dir(), id);
@@ -780,8 +909,182 @@ impl Server {
         true
     }
 
+    /// Ends a pane and all descendant panes in its subtree cleanly (children first, then parent).
+    /// Returns the list of closed pane IDs.
+    fn close_subtree(&self, root: u32) -> Vec<u32> {
+        let mut ids = self.subtree_ids(root);
+        // Close descendants bottom-up before closing the parent.
+        ids.reverse();
+        let mut closed = Vec::new();
+        for id in ids {
+            if self.close_one(id) {
+                closed.push(id);
+            }
+        }
+        closed
+    }
+
+    /// Ends a pane (and any descendant subagent panes spawned under it). Says whether there was one.
+    #[allow(dead_code)]
+    fn close(&self, id: u32) -> bool {
+        !self.close_subtree(id).is_empty()
+    }
+
+    /// Builds the diagnostic `PaneExplain` signals for one pane or all panes (`target == None`).
+    fn explain(&self, target: Option<u32>) -> Result<Vec<wire::PaneExplain>, String> {
+        let panes: Vec<Arc<Pane>> = {
+            let guard = lock(&self.panes);
+            match target {
+                Some(id) => {
+                    let pane = guard.get(&id).cloned().ok_or_else(|| "no such pane".to_string())?;
+                    vec![pane]
+                }
+                None => {
+                    let mut all: Vec<Arc<Pane>> = guard.values().cloned().collect();
+                    all.sort_by_key(|p| p.id);
+                    all
+                }
+            }
+        };
+        let relations: Vec<(u32, Option<u32>)> = lock(&self.panes)
+            .values()
+            .map(|p| (p.id, p.parent_pane))
+            .collect();
+        let mut out = Vec::with_capacity(panes.len());
+        for pane in panes {
+            let inner = lock(&pane.inner);
+            let mut child_panes: Vec<u32> = relations
+                .iter()
+                .filter_map(|&(cid, parent)| (parent == Some(pane.id) && cid != pane.id).then_some(cid))
+                .collect();
+            child_panes.sort_unstable();
+            let state = inner.status.as_ref().map(|s| s.state);
+            let message = inner.status.as_ref().and_then(|s| s.message.clone());
+            let last_hook_event = inner.status.as_ref().map(|status| {
+                let src = inner.last_status_source.unwrap_or("SetStatus");
+                format!("{src}:{:?}", status.state)
+            });
+            let last_hook_age_secs = inner.last_status_at.map(|at| at.elapsed().as_secs_f64());
+            let marked = snapshot::text_marked(&inner.term, 0);
+            let screen = snapshot::text(&inner.term, 0);
+            let screen_prompt_match = if let Some(found) = menu::find(&marked) {
+                let q = found.question.unwrap_or_else(|| "choice".into());
+                Some(format!("menu: {q}"))
+            } else if stops_on(&screen) > 0 {
+                Some("interrupted prompt".to_string())
+            } else if screen.chars().any(|ch| "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(ch)) {
+                Some("spinner".to_string())
+            } else {
+                screen
+                    .lines()
+                    .rev()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .and_then(|last| {
+                        (last.starts_with('›')
+                            || last.starts_with('❯')
+                            || last.ends_with('$')
+                            || last.ends_with('%')
+                            || last.ends_with('>'))
+                        .then(|| format!("prompt: {last}"))
+                    })
+            };
+            let active_turn = inner
+                .status
+                .as_ref()
+                .and_then(|s| s.task.clone().or_else(|| s.activity.clone()))
+                .or_else(|| {
+                    (pane.chat.is_some()
+                        && !inner.chat_over
+                        && inner.status.as_ref().is_some_and(|s| s.state == AgentState::Working))
+                    .then(|| "acp:turn".to_string())
+                });
+            let active_ask = inner
+                .ask
+                .as_ref()
+                .map(|a| a.question.clone())
+                .or_else(|| crate::asked::subagent_ask_for(pane.id))
+                .or_else(|| {
+                    if inner.status.as_ref().is_some_and(|s| s.state == AgentState::Waiting) {
+                        inner
+                            .status
+                            .as_ref()
+                            .and_then(|s| s.message.clone())
+                            .or_else(|| menu::find(&marked).and_then(|m| m.question))
+                    } else {
+                        None
+                    }
+                });
+            let silence_secs = inner.printed.elapsed().as_secs_f64();
+            drop(inner);
+            let child_pids = if pane.pid != 0 {
+                procinfo::child_tree(pane.pid as i32)
+            } else {
+                Vec::new()
+            };
+            let info = pane.info();
+            out.push(wire::PaneExplain {
+                pane: pane.id,
+                name: info.name,
+                parent_pane: pane.parent_pane,
+                child_panes,
+                process: info.process,
+                pid: pane.pid,
+                child_pids,
+                exited: info.exited,
+                state,
+                message,
+                last_hook_event,
+                last_hook_age_secs,
+                screen_prompt_match,
+                active_turn,
+                active_ask,
+                silence_secs,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Atomically flushes all pane scrollbacks and the server's session state snapshot (`session.json`)
+    /// to `state_dir` via temporary `.part` files, `sync_all` (`fsync`), and `rename`.
+    pub fn flush_all_atomic(&self, state_dir: &std::path::Path) -> std::io::Result<()> {
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+        let lines = config::Config::load().0.terminal.scrollback_saved;
+        if lines > 0 {
+            for pane in &panes {
+                save_pane_in(state_dir, pane, lines, None, true);
+            }
+        }
+        let mut records = Vec::with_capacity(panes.len());
+        for pane in &panes {
+            let info = pane.info();
+            records.push(serde_json::json!({
+                "pane": info.id,
+                "parent_pane": pane.parent_pane,
+                "name": info.name,
+                "process": info.process,
+                "cwd": info.cwd,
+                "cols": info.cols,
+                "rows": info.rows,
+                "exited": info.exited,
+                "state": info.status.as_ref().map(|s| s.state.word()),
+            }));
+        }
+        records.sort_by_key(|v| v["pane"].as_u64().unwrap_or(0));
+        let payload = serde_json::json!({
+            "server_id": self.id,
+            "saved_at": scrollsave::now(),
+            "panes": records,
+        });
+        let bytes = serde_json::to_vec_pretty(&payload).unwrap_or_default();
+        scrollsave::write_atomic_file(&state_dir.join("session.json"), &bytes, 0o600)
+    }
+
     /// Ends every program and, for the standalone server, the process.
     fn shutdown(&self) {
+        if self.standalone {
+            let _ = self.flush_all_atomic(&config::data_dir());
+        }
         let panes: Vec<Arc<Pane>> = lock(&self.panes).drain().map(|(_, pane)| pane).collect();
         // What each pane has on its screen is kept before its program is hung up on, for the panes that replace them.
         if self.standalone {
@@ -962,6 +1265,7 @@ impl Server {
             shell_integration: crate::config::Config::load().0.terminal.shell_integration,
             tsp,
             revive: None,
+            parent_pane: launch.parent_pane,
         };
         self.start(None, &spec, name)?;
         if let Some(pane) = self.pane(id) {
@@ -1157,16 +1461,24 @@ impl Server {
                     resize(&pane, &mut guard, Size { cols, rows, cell_w, cell_h });
                 }
             }
-            Request::Close { pane } => {
-                let existed = self.close(pane);
-                if existed {
+            Request::Close { pane } | Request::CloseSubtree { pane } => {
+                let closed = self.close_subtree(pane);
+                for gone in closed {
                     // The other windows that show it have nothing to show.
-                    self.tell_everyone(&Reply::Gone { pane });
+                    self.tell_everyone(&Reply::Gone { pane: gone });
                 }
                 // A window that closes a pane has no use for an answer; the
                 // command line does.
                 client.reply(&Reply::Ok);
             }
+            Request::Explain { pane } => match self.explain(pane) {
+                Ok(items) => {
+                    client.reply(&Reply::Explained(items));
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane, message });
+                }
+            },
             Request::Palette { colors } => {
                 *lock(&self.palette) = colors
                     .into_iter()
@@ -1353,6 +1665,7 @@ impl tmuxsrv::Host for Server {
         let pane = Arc::new(Pane {
             id,
             pid: 0,
+            parent_pane: None,
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
@@ -1375,6 +1688,8 @@ impl tmuxsrv::Host for Server {
                 chat_over: false,
                 printed: Instant::now(),
                 unsaved: false,
+                last_status_at: None,
+                last_status_source: None,
             }),
             master,
             input: Mutex::new(input_tx),
@@ -1657,9 +1972,13 @@ const QUIET_BEFORE_SAVING: Duration = Duration::from_secs(2);
 /// `quiet` (`None`: whatever the program is doing, as the server ends). The text is made with the pane locked and
 /// written with it free again.
 fn save_pane(pane: &Pane, lines: usize, quiet: Option<Duration>) {
+    save_pane_in(&config::data_dir(), pane, lines, quiet, false);
+}
+
+fn save_pane_in(state_dir: &std::path::Path, pane: &Pane, lines: usize, quiet: Option<Duration>, force: bool) {
     let saved = {
         let mut inner = lock(&pane.inner);
-        if !inner.unsaved || quiet.is_some_and(|quiet| inner.printed.elapsed() < quiet) {
+        if (!force && !inner.unsaved) || quiet.is_some_and(|quiet| inner.printed.elapsed() < quiet) {
             return;
         }
         inner.unsaved = false;
@@ -1672,7 +1991,7 @@ fn save_pane(pane: &Pane, lines: usize, quiet: Option<Duration>) {
         })
     };
     if let Some(saved) = saved {
-        let _ = scrollsave::write(&config::data_dir(), pane.id, &saved);
+        let _ = scrollsave::write(state_dir, pane.id, &saved);
     }
 }
 
@@ -1813,6 +2132,48 @@ fn start_watching(server: &Arc<Server>) {
         .ok();
 }
 
+static SHUTDOWN_SIGNAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+static SIGNAL_PIPE_W: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+extern "C" fn on_shutdown_signal(sig: libc::c_int) {
+    SHUTDOWN_SIGNAL.store(sig, Ordering::Release);
+    let fd = SIGNAL_PIPE_W.load(Ordering::Acquire);
+    if fd >= 0 {
+        let byte = [sig as u8];
+        // SAFETY: `write` on a valid pipe fd with a 1-byte stack buffer is async-signal-safe.
+        unsafe {
+            let _ = libc::write(fd, byte.as_ptr().cast(), 1);
+        }
+    }
+}
+
+fn install_shutdown_signals(server: &Arc<Server>) {
+    let mut fds = [0 as libc::c_int; 2];
+    // SAFETY: `pipe` initializes two valid file descriptors on success.
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } == 0 {
+        SIGNAL_PIPE_W.store(fds[1], Ordering::Release);
+        for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            // SAFETY: `on_shutdown_signal` is async-signal-safe.
+            unsafe {
+                libc::signal(sig, on_shutdown_signal as *const () as libc::sighandler_t);
+            }
+        }
+        let read_fd = fds[0];
+        let server = server.clone();
+        std::thread::Builder::new()
+            .name("shutdown signals".into())
+            .spawn(move || {
+                let mut buf = [0_u8; 1];
+                // SAFETY: blocking `read` on the signal self-pipe wakes immediately when any signal arrives.
+                let n = unsafe { libc::read(read_fd, buf.as_mut_ptr().cast(), 1) };
+                if n > 0 || SHUTDOWN_SIGNAL.load(Ordering::Acquire) != 0 {
+                    server.shutdown();
+                }
+            })
+            .ok();
+    }
+}
+
 /// The standalone server: listens on the socket until there is nothing left
 /// to keep.
 pub fn run_daemon() -> std::io::Result<()> {
@@ -1833,6 +2194,7 @@ pub fn run_daemon() -> std::io::Result<()> {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
 
     let server = Server::new(true);
+    install_shutdown_signals(&server);
     start_watching(&server);
     start_saving(&server);
     // The schedules of the config are kept by this server: it is the one that runs when no window is open.
@@ -1853,6 +2215,7 @@ pub fn run_daemon() -> std::io::Result<()> {
                     let empty = !live && lock(&server.clients).is_empty() && !crate::scheduler::keeps_server();
                     idle = if empty { idle + 1 } else { 0 };
                     if idle >= 5 {
+                        let _ = server.flush_all_atomic(&config::data_dir());
                         let _ = std::fs::remove_file(config::socket_path());
                         std::process::exit(0);
                     }
@@ -2053,6 +2416,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
         (request, reply),
         (_, Reply::Error { .. })
             | (Request::List, Reply::Panes(_))
+            | (Request::Explain { .. }, Reply::Explained(_))
             | (Request::Launch(_), Reply::Launched { .. })
             | (Request::Read { .. }, Reply::Text { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
@@ -2065,6 +2429,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::Say { .. }
                     | Request::Keys { .. }
                     | Request::Close { .. }
+                    | Request::CloseSubtree { .. }
                     | Request::Status { .. }
                     | Request::ReadRuns { .. },
                 Reply::Ok,
@@ -2362,6 +2727,7 @@ mod tests {
             cwd: Some("/tmp".into()),
             name: name.map(str::to_string),
             input: input.map(str::to_string),
+            parent_pane: None,
         })
     }
 
@@ -2379,6 +2745,7 @@ mod tests {
             shell_integration: true,
             tsp: false,
             revive: None,
+            parent_pane: None,
         })
     }
 
@@ -3457,6 +3824,7 @@ sleep 6
         let pane = Arc::new(Pane {
             id: spec.pane,
             pid: 0,
+            parent_pane: spec.parent_pane.filter(|&p| p != spec.pane),
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
@@ -3479,6 +3847,8 @@ sleep 6
                 chat_over: false,
                 printed: Instant::now(),
                 unsaved: false,
+                last_status_at: None,
+                last_status_source: None,
             }),
             master: File::open("/dev/null").unwrap(),
             input: Mutex::new(input_tx),
@@ -3588,5 +3958,108 @@ sleep 6
     fn a_chat_is_typed_as_it_is_so_that_the_shell_it_began_in_stays_when_its_agent_is_gone() {
         assert_eq!(typed_to_start("'/opt/cursio' acp -- agent\r".into()), "'/opt/cursio' acp -- agent\r");
         assert_eq!(typed_to_start("FOO=1 '/opt/cursio' acp -- agent\r".into()), "FOO=1 '/opt/cursio' acp -- agent\r");
+    }
+
+    #[test]
+    fn subagent_child_status_wakes_parent_pane_and_close_subtree_stops_descendants() {
+        let dir = folder("subagent-wake");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, parent_pane: Option<u32>, input: Option<&str>| match spawn(pane, input) {
+            Request::Spawn(mut spec) => {
+                spec.parent_pane = parent_pane;
+                spec
+            }
+            _ => unreachable!(),
+        };
+        let (parent, _) = seated_without_pty(&server, &spec_of(10, None, Some("cursio acp -- agent\r")));
+        let (_child, _) = seated_without_pty(&server, &spec_of(11, Some(10), Some("claude\r")));
+        let (_grandchild, _) = seated_without_pty(&server, &spec_of(12, Some(11), Some("claude\r")));
+
+        let mut win = Window::open(&path);
+        let within = Duration::from_secs(5);
+        assert!(win.wait_for(within, |r| matches!(r, Reply::Welcome { .. }).then_some(())).is_some());
+
+        // Child transitions to Waiting with a question -> wakes parent 10.
+        win.send(&Request::Status {
+            pane: 11,
+            state: Some(AgentState::Waiting),
+            agent: Some("claude".into()),
+            message: Some("Approve command?".into()),
+            task: None,
+            activity: None,
+            subagent: None,
+            session: None,
+        });
+        let wake = win
+            .wait_for(within, |r| match r {
+                Reply::SubagentWake(w) if w.parent_pane == 10 && w.child_pane == 11 => Some(w.clone()),
+                _ => None,
+            })
+            .expect("SubagentWake reply");
+        assert_eq!(wake.state, AgentState::Waiting);
+        assert_eq!(wake.ask.as_deref(), Some("Approve command?"));
+        assert_eq!(
+            crate::asked::subagent_ask_for(10).as_deref(),
+            Some("pane 11 (claude): Approve command?")
+        );
+        {
+            let p_inner = lock(&parent.inner);
+            let p_status = p_inner.status.as_ref().expect("parent status");
+            assert_eq!(p_status.subagents.len(), 1);
+            assert_eq!(p_status.subagents[0].activity.as_deref(), Some("Approve command?"));
+            assert_eq!(p_status.state, AgentState::Waiting);
+        }
+
+        // Request::Explain returns exact signals for pane 11.
+        let items = server.explain(Some(11)).expect("explain pane 11");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].pane, 11);
+        assert_eq!(items[0].parent_pane, Some(10));
+        assert_eq!(items[0].child_panes, vec![12]);
+        assert_eq!(items[0].state, Some(AgentState::Waiting));
+        assert_eq!(items[0].last_hook_event.as_deref(), Some("hook:Waiting"));
+        assert_eq!(items[0].active_ask.as_deref(), Some("Approve command?"));
+
+        // Request::CloseSubtree on parent 10 closes 12, 11, and 10 cleanly.
+        assert_eq!(server.subtree_ids(10), vec![10, 11, 12]);
+        let closed = server.close_subtree(10);
+        assert_eq!(closed, vec![12, 11, 10]);
+        assert!(lock(&server.panes).is_empty());
+        assert!(crate::asked::subagent_ask_for(10).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn flush_all_atomic_persists_session_state_and_scrollback() {
+        let dir = folder("flush-atomic");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, parent_pane: Option<u32>| match spawn(pane, None) {
+            Request::Spawn(mut spec) => {
+                spec.parent_pane = parent_pane;
+                spec
+            }
+            _ => unreachable!(),
+        };
+        let (p1, _) = seated_without_pty(&server, &spec_of(1, None));
+        let (_p2, _) = seated_without_pty(&server, &spec_of(2, Some(1)));
+        {
+            let mut guard = lock(&p1.inner);
+            let inner = &mut *guard;
+            inner.parser.advance(&mut inner.term, b"atomic scrollback line\r\n");
+            inner.unsaved = true;
+        }
+        server.hear_output(&p1, &mut lock(&p1.inner), b"atomic scrollback line\r\n");
+
+        server.flush_all_atomic(&dir).expect("flush_all_atomic");
+
+        let state_path = dir.join("session.json");
+        assert!(state_path.exists(), "session.json must be written atomically");
+        let state_json: serde_json::Value = serde_json::from_slice(&std::fs::read(&state_path).unwrap()).unwrap();
+        assert_eq!(state_json["panes"].as_array().unwrap().len(), 2);
+        assert_eq!(state_json["panes"][1]["parent_pane"], 1);
+
+        let loaded = scrollsave::read(&dir, 1).expect("saved scrollback for pane 1");
+        assert!(String::from_utf8_lossy(&loaded.text).contains("atomic scrollback line"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

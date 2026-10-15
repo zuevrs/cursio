@@ -1030,6 +1030,7 @@ impl Engine {
                     }
                 }
             }
+            chat::Input::SubagentWake(wake) => self.on_subagent_wake(wake, out),
         }
     }
 

@@ -271,6 +271,18 @@ fn tree_of(root: libc::pid_t, children: impl Fn(libc::pid_t) -> Vec<libc::pid_t>
     seen
 }
 
+/// The descendant process IDs running under `root` (excluding `root` itself), nearest first.
+pub fn child_tree(root: libc::pid_t) -> Vec<u32> {
+    if root <= 0 {
+        return Vec::new();
+    }
+    tree_of(root, children_of)
+        .into_iter()
+        .skip(1)
+        .filter_map(|pid| u32::try_from(pid).ok())
+        .collect()
+}
+
 /// The processes that `pid` started and that are running.
 #[cfg(target_os = "macos")]
 fn children_of(pid: libc::pid_t) -> Vec<libc::pid_t> {
