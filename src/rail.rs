@@ -812,11 +812,8 @@ fn nest(agents: &mut [Agent], mode: SortMode) {
 }
 
 /// Which pane began `child`: it stands under that one while both are on the rail. The window says so each time it looks
-/// at its panes; `None` takes it back.
-///
-/// Nothing in the window knows yet which pane began which (a pane has no parent to say): the call is made where the
-/// window builds the agents (`Workspace::agents`) once it does, and until then the rail is as flat as it was.
-#[cfg_attr(not(test), allow(dead_code))]
+/// at its panes (`Workspace::agents`, from what the session was told of who began whom, which is when a pane that was begun
+/// by another first asks or ends: until then it is a slot of its own); `None` takes it back.
 pub fn set_parent(child: &Key, parent: Option<Key>) {
     SLOTS.with(|slots| {
         let mut slots = slots.borrow_mut();
