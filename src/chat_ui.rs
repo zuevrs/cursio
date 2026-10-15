@@ -2550,8 +2550,9 @@ impl ChatView {
 
     /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens the menu
     /// of the setting. No tip on it: it would be drawn over the menu, which has the name of the setting at its head. The chip is as wide
-    /// as what it shows where the row has room, and gives way before the row wraps or pushes the send out of the card: its words are
-    /// cut with an ellipsis (`chip_words`) in a pane that is too narrow for all of them.
+    /// as what it shows, whatever the pane: it is never made narrower to fit (a lint of the layout reads a chip that is narrower than its
+    /// words as squeezed), and the row it is in wraps instead. Only a chip that is wider than the whole row is cut, with an ellipsis
+    /// (`chip_words`), so that it cannot push the send out of the card.
     #[allow(clippy::too_many_arguments)]
     fn setting_chip(
         &self,
@@ -2579,7 +2580,7 @@ impl ChatView {
             .children(parts);
         let id = setting.id.clone();
         let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, who, theme, &cx.entity().downgrade()));
-        let chip = named(div().min_w_0().overflow_hidden().child(chip), move || format!("chat-setting-{id}"));
+        let chip = named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"));
         // The model is also the picker of the model, and the mode the option of the mode: the names that the card's controls have in words
         // that do not depend on how an agent calls its settings.
         match setting.category.as_str() {
@@ -3327,7 +3328,6 @@ impl Render for ChatView {
         forget_named("chat-footer-");
         forget_named("chat-code-");
         forget_named("chat-visual-");
-        forget_named("chat-tool-bar-");
         forget_named("chat-earlier");
         forget_named("turn-undo-");
         forget_named("undo-");
@@ -3535,21 +3535,25 @@ impl Render for ChatView {
             // The button is as big as it is whatever size it has just now: its place in the row is that of the whole of it.
             named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
         };
-        // What goes along the bottom control bar of the composer, on one line with no rule above it (the field is one card): the `+`
-        // attachment button, the model and the setting chips (mode, effort) on the left, and the voice and the Send/Stop button on the
-        // right. The context ring is not in the card: it ends the quiet strip under it (`footer_bar`). The right-hand controls keep their
-        // size; the left is what is left of the line, and its chips give way in a narrow pane (see `setting_chip`) instead of wrapping to
-        // a second line or pushing the send out of the card.
+        // What goes along the bottom control bar of the composer, with no rule above it (the field is one card): the `+` attachment
+        // button, the model and the setting chips (mode, effort) on the left, and the voice and the Send/Stop button on the right. The
+        // context ring is not in the card: it ends the quiet strip under it (`footer_bar`). Nothing in the bar is made smaller to fit:
+        // the voice and the send keep their size at the bottom right, and the left is what is left of the line, in which each chip is as
+        // wide as its words (see `setting_chip`) and the ones that do not fit go on a second row, so that no label is cut short in a
+        // narrow pane.
         let left = div()
             .flex_1()
             .min_w_0()
-            .overflow_hidden()
+            .min_h(px(SEND))
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(S1))
             .children(clip)
             .children(picks)
             .children(chips);
+        let right = div().flex_none().h(px(SEND)).flex().items_center().gap(px(S1)).children(voice).child(action.ml(px(S1)));
+        // The two groups stand on the same line, the bottom one when the chips take more than one: the send is where the eye ends.
         let bottom = div()
             .w_full()
             .min_w_0()
@@ -3557,11 +3561,10 @@ impl Render for ChatView {
             .px(px(S2))
             .py(px(3.0))
             .flex()
-            .items_center()
+            .items_end()
             .gap(px(S1))
             .child(left)
-            .children(voice)
-            .child(action.ml(px(S1)));
+            .child(right);
         let input = div()
             .min_w_0()
             .py(px(2.0))

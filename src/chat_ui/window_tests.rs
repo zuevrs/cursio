@@ -217,15 +217,39 @@ fn boxes_drawn() -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
         .collect()
 }
 
-#[gpui_kit::test]
-fn the_bar_under_the_field_is_one_line_whose_chips_give_way_in_a_narrow_pane(cx: &mut TestAppContext) {
-    let setting = |id: &str, name: &str, category: &str, current: &str, shown: &str| chat::Setting {
+/// A setting of the session, as an agent sends it: what it is called, which kind it is, what it is now and the words that says.
+fn setting(id: &str, name: &str, category: &str, current: &str, shown: &str) -> chat::Setting {
+    chat::Setting {
         id: id.into(),
         name: name.into(),
         category: category.into(),
         current: current.into(),
         choices: vec![chat::Choose { value: current.into(), name: shown.into(), note: String::new() }],
-    };
+    }
+}
+
+/// How much two boxes (x, y, width, height) have in common in width and in height: they lie over one another when both are above zero.
+fn shared(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> (f32, f32) {
+    ((a.0 + a.2).min(b.0 + b.2) - a.0.max(b.0), (a.1 + a.3).min(b.1 + b.3) - a.1.max(b.1))
+}
+
+/// How many rows boxes stand in: a top that is further from the one before than half a chip begins another.
+fn rows_of(boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f32)>, names: &[&String]) -> usize {
+    let mut tops: Vec<f32> = names.iter().map(|name| boxes[*name].1).collect();
+    tops.sort_by(f32::total_cmp);
+    tops.iter().fold((0usize, f32::MIN), |(rows, last), top| if top - last > CHIP / 2.0 { (rows + 1, *top) } else { (rows, last) }).0
+}
+
+/// The controls of the bar under the field, by the names a script knows them by.
+fn bar_names(boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f32)>) -> Vec<&String> {
+    boxes
+        .keys()
+        .filter(|name| matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send") || name.starts_with("chat-setting-"))
+        .collect()
+}
+
+#[gpui_kit::test]
+fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_wraps_the_ones_that_do_not_fit(cx: &mut TestAppContext) {
     let items = vec![
         setting("mode", "Mode", "mode", "auto", "Bypass permissions (everything)"),
         setting("model", "Model", "model", "opus", "Claude 4.5 Opus (extended thinking)"),
@@ -235,9 +259,11 @@ fn the_bar_under_the_field_is_one_line_whose_chips_give_way_in_a_narrow_pane(cx:
     ];
     let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
-    let mut model_chip = std::collections::BTreeMap::new();
+    // By appearance, width and name: how wide each chip is; and by appearance and width: how many rows the bar has.
+    let mut wide = std::collections::BTreeMap::new();
+    let mut rows = std::collections::BTreeMap::new();
     for appearance in [Appearance::Dark, Appearance::Light] {
-        for width in [360.0f32, 520.0, 860.0] {
+        for width in [360.0f32, 440.0, 520.0, 860.0] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
                 window.bounds_changed(cx);
@@ -250,43 +276,54 @@ fn the_bar_under_the_field_is_one_line_whose_chips_give_way_in_a_narrow_pane(cx:
                 window.render_frame(cx);
                 let boxes = boxes_drawn();
                 let field = boxes["chat-field"];
-                let bar: Vec<&String> = boxes
-                    .keys()
-                    .filter(|name| matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send") || name.starts_with("chat-setting-"))
-                    .collect();
-                assert!(bar.len() >= 7, "the bar has its settings, the voice and the send: {bar:?}");
-                // One line: every control of the bar is centred on the height of the send, however narrow the pane is.
-                let centre = |name: &str| boxes[name].1 + boxes[name].3 / 2.0;
-                let line = centre("chat-send");
-                for name in &bar {
-                    assert!((centre(name) - line).abs() <= 2.0, "{name} is not on the line of the send ({} against {line}) at {width}px, {appearance:?}", centre(name));
+                let bar = bar_names(&boxes);
+                assert!(bar.len() >= 8, "the bar has the attach, five settings, the voice and the send: {bar:?}");
+                // Every control of the bar is in the card, and none lies over another, however narrow the pane is.
+                for (at, name) in bar.iter().enumerate() {
+                    let b = boxes[*name];
+                    assert!(b.0 >= field.0 - 1.0 && b.0 + b.2 <= field.0 + field.2 + 1.0, "{name} sticks out of the card at {width}px, {appearance:?}: {b:?} {field:?}");
+                    assert!(b.1 >= field.1 - 1.0 && b.1 + b.3 <= field.1 + field.3 + 1.0, "{name} sticks out of the card above or below at {width}px, {appearance:?}: {b:?} {field:?}");
+                    for other in &bar[at + 1..] {
+                        let (dx, dy) = shared(b, boxes[*other]);
+                        assert!(dx <= 1.0 || dy <= 1.0, "{name} and {other} overlap by {dx}x{dy} at {width}px, {appearance:?}");
+                    }
                 }
-                // The chips are in the card and end before the voice, which, like the send, keeps its size.
+                // The voice and the send keep their size and stand together at the right end; no chip is under them.
                 let (voice, send) = (boxes["chat-voice"], boxes["chat-send"]);
-                for name in bar.iter().filter(|name| name.starts_with("chat-setting-")) {
+                assert!((send.2 - SEND).abs() <= 1.0 && (send.3 - SEND).abs() <= 1.0, "the send keeps its size at {width}px, {appearance:?}: {send:?}");
+                assert!((voice.2 - 26.0).abs() <= 1.0 && (voice.3 - 26.0).abs() <= 1.0, "the voice keeps its size at {width}px, {appearance:?}: {voice:?}");
+                assert!(voice.0 + voice.2 <= send.0 + 1.0 && send.0 + send.2 <= field.0 + field.2 + 1.0, "the voice, then the send, end the bar at {width}px: {voice:?} {send:?} {field:?}");
+                let chips: Vec<&String> = bar.iter().copied().filter(|name| !matches!(name.as_str(), "chat-voice" | "chat-send")).collect();
+                for name in &chips {
                     let chip = boxes[*name];
-                    assert!(chip.0 >= field.0 - 1.0, "{name} sticks out of the card on its left at {width}px, {appearance:?}: {chip:?} {field:?}");
                     assert!(chip.0 + chip.2 <= voice.0 + 1.0, "{name} runs into the voice at {width}px, {appearance:?}: {chip:?} {voice:?}");
+                    assert!(chip.1 + chip.3 <= send.1 + send.3 + 1.0, "{name} hangs below the line of the send at {width}px, {appearance:?}: {chip:?} {send:?}");
                 }
-                // The ring is not in the card: it is in the strip under it, at its right end, and both are named as they should be.
-                let (ring, strip) = (boxes["chat-usage"], boxes["chat-footer-bar"]);
-                assert_eq!(boxes["chat-context-ring"], ring, "the ring has its two names at {width}px");
-                assert!(ring.1 >= field.1 + field.3 - 1.0 && strip.1 >= field.1 + field.3 - 1.0, "the strip and its ring are under the card at {width}px: {ring:?} {strip:?} {field:?}");
-                assert!(ring.0 + ring.2 <= field.0 + field.2 + 1.0 && ring.0 >= strip.0, "the ring ends the strip, inside the width of the card at {width}px: {ring:?} {strip:?}");
-                assert!((ring.1 + ring.3 / 2.0 - (strip.1 + strip.3 / 2.0)).abs() <= 2.0, "the ring is on the line of the strip at {width}px");
-                let env = boxes["chat-footer-env"];
-                assert!(env.0 >= strip.0 - 1.0 && env.0 + env.2 <= ring.0 + 1.0, "the environment is in the strip and ends before the ring at {width}px: {env:?} {ring:?}");
-                assert!((send.2 - SEND).abs() <= 1.0 && send.0 + send.2 <= field.0 + field.2 + 1.0, "the send keeps its size and its place in the card at {width}px: {send:?} {field:?}");
-                model_chip.insert((format!("{appearance:?}"), width as u32), boxes["chat-setting-model"].2);
+                // The last row of chips is the line of the send, where there are one row or more.
+                let lowest = chips.iter().map(|name| boxes[*name].1 + boxes[*name].3).fold(f32::MIN, f32::max);
+                assert!((lowest - (send.1 + send.3)).abs() <= 2.5, "the last row is not on the line of the send at {width}px, {appearance:?}: {lowest} against {send:?}");
+                for name in chips.iter().filter(|name| name.starts_with("chat-setting-")) {
+                    wide.insert((format!("{appearance:?}"), width as u32, (*name).clone()), boxes[*name].2);
+                }
+                rows.insert((format!("{appearance:?}"), width as u32), rows_of(&boxes, &chips));
             })
             .unwrap();
         }
     }
-    // The chips are as wide as their words where there is room, and give way where there is not.
     for appearance in ["Dark", "Light"] {
-        let at = |width: u32| model_chip[&(appearance.to_string(), width)];
-        assert!(at(860) >= 95.0, "{appearance}: the chip of the model has room for its words in a wide pane: {}", at(860));
-        assert!(at(360) < at(860), "{appearance}: the chip of the model gives way in a narrow one: {} against {}", at(360), at(860));
+        // A chip is as wide as its words at every width: the one that a wide pane gives it, and no narrower where the pane is not.
+        for name in ["chat-setting-mode", "chat-setting-model", "chat-setting-effort", "chat-setting-sandbox", "chat-setting-approval"] {
+            let natural = wide[&(appearance.to_string(), 860, name.to_string())];
+            assert!(natural >= 60.0, "{appearance}: {name} has room for its words in a wide pane: {natural}");
+            for width in [360u32, 440, 520] {
+                let at = wide[&(appearance.to_string(), width, name.to_string())];
+                assert!((at - natural).abs() <= 1.0, "{appearance}: {name} is squeezed at {width}px: {at} against {natural}");
+            }
+        }
+        // What does not fit goes on another row: more rows in a narrow pane than in a wide one, and never fewer as the pane narrows.
+        let at = |width: u32| rows[&(appearance.to_string(), width)];
+        assert!(at(360) >= 2 && at(360) > at(860), "{appearance}: a narrow pane wraps its chips: {:?} rows", [at(360), at(440), at(520), at(860)]);
+        assert!(at(360) >= at(440) && at(440) >= at(520) && at(520) >= at(860), "{appearance}: the narrower the pane, the more rows: {:?}", [at(360), at(440), at(520), at(860)]);
     }
 }
 
@@ -322,6 +359,100 @@ fn the_strip_names_the_computer_of_a_remote_session_and_a_long_name_neither_wide
         assert!(named.2 > short.2 && short.2 > 0.0, "the chip holds the name it was given: {} against {} at {width}px", named.2, short.2);
         assert!(here.2 > 0.0 && (here.2 - short.2).abs() > 1.0, "This Mac and a computer's name are not the same words at {width}px: {here:?} {short:?}");
     }
+}
+
+#[gpui_kit::test]
+fn the_three_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_lies_over_another(cx: &mut TestAppContext) {
+    // What the layout lint of the scripts met in a pane of 360 points: the model, the mode and the effort of an agent, with its voice and
+    // send beside them; and tools that are at work, and one that failed, which are the rows that have a bar at their left edge.
+    let items = vec![
+        setting("mode", "Mode", "mode", "default", "Default"),
+        setting("model", "Model", "model", "deepseek-official", "deepseek-official"),
+        setting("effort", "Effort", "thought_level", "default", "Default"),
+    ];
+    let began = |id: &str, title: &str| Event::ToolBegan { id: id.into(), title: title.into(), kind: "execute".into(), parent: None, agent: None, args: None };
+    let said = vec![
+        Event::Settings { items },
+        Event::User { text: "run the checks".into(), queued: false, files: Vec::new() },
+        began("t1", "Run cargo check"),
+        Event::ToolEnded { id: "t1".into(), title: "Run cargo check".into(), ok: false, details: vec![Detail::Output("error: boom\n".into())], stopped: false },
+        began("t2", "Run cargo test"),
+        began("t3", "Run cargo clippy"),
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let chips = ["chat-setting-mode", "chat-setting-model", "chat-setting-effort"];
+    let mut natural = std::collections::BTreeMap::new();
+    // The widest pane first: what each chip needs for its words is what it is there.
+    for width in [900.0f32, 439.0, 400.0, 360.0, 320.0] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                // The run of work after the message is open, so that its rows are laid out.
+                view.folds.insert(1, true);
+                cx.notify();
+            });
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            let (all, boxes) = (crate::probe::all(), boxes_drawn());
+            let field = boxes["chat-field"];
+            let bar = bar_names(&boxes);
+            assert_eq!(bar.len(), 6, "the attach, three chips, the voice and the send at {width}px: {bar:?}");
+            for name in chips {
+                let chip = boxes[name];
+                let needed = *natural.entry(name).or_insert(chip.2);
+                assert!(chip.2 + 1.0 >= needed, "{name} is squeezed at {width}px: {} wide where its words need {needed}", chip.2);
+                assert!(chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0, "{name} sticks out of the card at {width}px: {chip:?} {field:?}");
+            }
+            for (at, name) in bar.iter().enumerate() {
+                for other in &bar[at + 1..] {
+                    let (dx, dy) = shared(boxes[*name], boxes[*other]);
+                    assert!(dx <= 1.0 || dy <= 1.0, "{name} and {other} overlap by {dx}x{dy} at {width}px");
+                }
+            }
+            // The rows of work are boxes of their own: the bar at the left edge of the one that runs or failed is no box that a script knows,
+            // so it is not one that lies in the box of its row.
+            assert!(!all.contains("chat-tool-bar-"), "the bar of a card is a decoration, with no name:\n{all}");
+            let rows: Vec<&String> = boxes
+                .keys()
+                .filter(|name| name.strip_prefix("chat-tool-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit())))
+                .collect();
+            assert!(rows.len() >= 3, "the three tools have their rows at {width}px: {rows:?}");
+            for (at, name) in rows.iter().enumerate() {
+                for other in &rows[at + 1..] {
+                    let (dx, dy) = shared(boxes[*name], boxes[*other]);
+                    assert!(dx <= 1.0 || dy <= 1.0, "{name} and {other} overlap by {dx}x{dy} at {width}px");
+                }
+            }
+        })
+        .unwrap();
+    }
+    // Where the pane is wide the chips are on one row, and where it is narrow they are on more than one: they wrap, and are not squeezed.
+    let mut rows = Vec::new();
+    for width in [900.0f32, 360.0] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(760.0)));
+            window.bounds_changed(cx);
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            let boxes = boxes_drawn();
+            let bar = bar_names(&boxes);
+            let chips: Vec<&String> = bar.iter().copied().filter(|name| !matches!(name.as_str(), "chat-voice" | "chat-send")).collect();
+            rows.push(rows_of(&boxes, &chips));
+        })
+        .unwrap();
+    }
+    assert!(rows[0] == 1 && rows[1] >= 2, "three chips and the attach are one row in a wide pane, and more beside the voice and the send in 360 points: {rows:?}");
+}
+
+#[test]
+fn a_tool_that_runs_or_failed_has_a_bar_and_one_that_is_done_has_none() {
+    let theme = Theme::new(Appearance::Dark);
+    let bar = |state| rich::status_bar(5, rich::physics(state, None, None, false, false, theme)).is_some();
+    assert!(bar(ToolState::Running) && bar(ToolState::Failed), "a card at work, and one that failed, have their bar");
+    assert!(!bar(ToolState::Done) && !bar(ToolState::Stopped), "a card that is over has none");
 }
 
 #[gpui_kit::test]

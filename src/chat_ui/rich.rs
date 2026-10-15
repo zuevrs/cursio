@@ -245,8 +245,9 @@ pub(super) fn backdrop(physics: Physics, theme: Theme) -> Option<Div> {
     })
 }
 
-/// The 2 px bar at the left edge of a card, inset from its top and bottom, over the rows. A script finds it by `chat-tool-bar-` and the
-/// row. Where it is going out it draws in towards its middle as it fades (`widgets::eased`).
+/// The 2 px bar at the left edge of a card, inset from its top and bottom, over the rows. Where it is going out it draws in towards its
+/// middle as it fades (`widgets::eased`). It is a decoration and has no name: a box that is known to a script and lies inside the box of
+/// its row is an overlap to the lint of the layout, and nothing clicks it. Its colour and when it is there are `physics`, which a test reads.
 pub(super) fn status_bar(ix: usize, physics: Physics) -> Option<AnyElement> {
     let (color, going) = match physics.stripe {
         Stripe::None => return None,
@@ -254,7 +255,6 @@ pub(super) fn status_bar(ix: usize, physics: Physics) -> Option<AnyElement> {
         Stripe::Going(color) => (color, true),
     };
     let bar = div().absolute().left_0().top(px(BAR_INSET)).bottom(px(BAR_INSET)).w(px(BAR_WIDTH)).rounded(px(1.0)).bg(color);
-    let bar = named(bar, move || format!("chat-tool-bar-{ix}"));
     Some(widgets::eased(going, bar, ("tool-bar-out", ix), RETRACT, |bar: Div, time| {
         let gone = widgets::Motion::leave(time);
         bar.opacity(1.0 - gone).top(px(BAR_INSET + BAR_DRAWS_IN * gone)).bottom(px(BAR_INSET + BAR_DRAWS_IN * gone))
