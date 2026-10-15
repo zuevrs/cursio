@@ -77,7 +77,14 @@ impl Workspace {
     pub(super) fn render_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let branch = self.files.tree.as_ref().and_then(|tree| tree.branch()).map(str::to_string);
-        let name = self.project_name("Sessions");
+        let name = match (&self.machine, self.files.tree.as_ref()) {
+            (None, Some(_)) => self
+                .focused_pane()
+                .and_then(|pane| pane.project.as_ref())
+                .map(|found| projects::name_of(&found.root))
+                .unwrap_or_else(|| projects::NO_PROJECT.to_string()),
+            _ => self.project_name("Sessions"),
+        };
         let switchable = self.machine.is_none() || self.far.is_some();
         let header = div()
             .h(px(HEADER_HEIGHT))
