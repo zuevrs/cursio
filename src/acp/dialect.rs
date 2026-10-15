@@ -1246,6 +1246,42 @@ pub(super) fn task_agents_of(update: &Value, default_call: Option<&str>) -> Opti
     Some((parent_id, agents))
 }
 
+/// Identifies which `sessions::Product` an ACP adapter command or native TUI command belongs to.
+#[allow(dead_code)]
+pub fn product_of(command: &[String]) -> Option<crate::sessions::Product> {
+    use crate::sessions::Product;
+    for word in command {
+        let base = word.rsplit('/').next().unwrap_or(word.as_str()).to_ascii_lowercase();
+        match base.as_str() {
+            "claude" | "claude-code" | "claude-agent-acp" => return Some(Product::Claude),
+            "codex" | "codex-acp" => return Some(Product::Codex),
+            "omp" => return Some(Product::Omp),
+            "pi" | "pi-acp" => return Some(Product::Pi),
+            "cursor-agent" => return Some(Product::Cursor),
+            "opencode" => return Some(Product::OpenCode),
+            _ if base.contains("claude-agent-acp") => return Some(Product::Claude),
+            _ if base.contains("codex-acp") => return Some(Product::Codex),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Maps a `NativeAction` to the native slash command or CLI invocation for the agent running `command`.
+#[allow(dead_code)]
+pub fn native_command_for(command: &[String], action: crate::sessions::NativeAction) -> Option<&'static str> {
+    product_of(command)?.native_command(action)
+}
+
+/// Extracts the user's native flags and plugin arguments from an ACP or TUI `command`.
+#[allow(dead_code)]
+pub fn native_flags_of(command: &[String]) -> Vec<String> {
+    match product_of(command) {
+        Some(product) => product.preserve_native_args(command),
+        None => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
