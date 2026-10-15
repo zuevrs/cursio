@@ -251,50 +251,54 @@ fn face_of(agent: &Agent) -> Face {
 /// How far in from the edge of its slot an agent's disc is: the width of the
 /// ring that says how it is, and a gap of the glass between the two.
 const RING: f32 = 2.0;
-const RING_GAP: f32 = 2.0;
+const RING_GAP: f32 = 1.0;
 
 /// The disc of an agent in a slot of `size`, with the ring of how it stands
 /// laid round it (the slot's own ring, so that the caller can move it).
 fn avatar(agent: &Agent, size: f32, theme: Theme) -> gpui_kit::Div {
     let inset = RING + RING_GAP;
-    // An agent that runs outside Cursio is a ring and no more: it is not Cursio's, and has no colour of its own to
-    // show. One that is at work and has been quiet for long is dimmer still.
-    // A computer that cannot be reached is the same ring, fainter still: it is no agent, and nothing is known of it.
+    let inner = size - inset * 2.0;
+    // An agent that runs outside Cursio sits in a quiet dark well with its brand glyph (no second inner border ring).
+    // A computer that cannot be reached is fainter still: it is no agent, and nothing is known of it.
     let faint = match (&agent.gone, &agent.outside) {
-        (Some(_), _) => Some(0.4),
-        (None, Some(outside)) => Some(if outside.quiet_secs.is_some() { 0.45 } else { 0.85 }),
+        (Some(_), _) => Some(0.45),
+        (None, Some(outside)) => Some(if outside.quiet_secs.is_some() { 0.58 } else { 0.92 }),
         (None, None) => None,
     };
     if let Some(opacity) = faint {
-        // The logo of the program when it is known: two letters (`CC`, `CO`) are what several programs share. A computer
-        // that cannot be reached is no program, and keeps its letters.
+        let well = crate::theme::mix(theme.card, theme.text, 0.08);
+        let brand: Hsla = gpui_kit::rgb(agent.tint().rgb).into();
+        let ink = if agent.gone.is_some() {
+            theme.text_dim
+        } else {
+            widgets::brand_ink(brand, well, theme.text)
+        };
         let face = match agent.logo().filter(|_| agent.gone.is_none()) {
-            Some(path) => glyph(path, (size - inset * 2.0) * 0.6, theme.text_dim).into_any_element(),
+            Some(path) => glyph(path, inner * 0.62, ink).into_any_element(),
             None => SharedString::from(agent.monogram()).into_any_element(),
         };
         return div()
             .absolute()
             .top(px(inset))
             .left(px(inset))
-            .size(px(size - inset * 2.0))
+            .size(px(inner))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
-            .border_1()
-            .border_color(theme.text_dim)
-            .text_size(px((size - inset * 2.0) * 0.36))
+            .bg(well)
+            .text_size(px(inner * 0.36))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme.text_dim)
+            .text_color(ink)
             .opacity(opacity)
             .child(face);
     }
-    widgets::disc(size - inset * 2.0, agent.tint(), face_of(agent), None, theme)
+    widgets::disc(inner, agent.tint(), face_of(agent), None, theme)
         .absolute()
         .top(px(inset))
         .left(px(inset))
         // An agent with nothing to say rests: its colour is a little quieter.
-        .when(agent.look == Look::Idle, |this| this.opacity(0.78))
+        .when(agent.look == Look::Idle, |this| this.opacity(0.86))
 }
 
 /// The disc of an agent at the head of its card: the one the pill has, with

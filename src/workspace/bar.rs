@@ -307,6 +307,16 @@ impl Workspace {
                                     rail::Look::Error => Some(theme.danger),
                                     _ => None,
                                 };
+                                let is_agent = badge.tint.rgb != SHELL_GREY;
+                                let brand: Hsla = gpui_kit::rgb(badge.tint.rgb).into();
+                                let disc_el = widgets::disc(DISC, badge.tint, badge.face, ring, theme)
+                                    .rounded(px(4.5))
+                                    .when(is_agent && !badge.tint.chosen, |d| {
+                                        let base = widgets::quiet_tile(theme);
+                                        d.bg(crate::theme::mix(base, brand, 0.22))
+                                            .when(ring.is_none(), |d| d.border_1().border_color(brand.opacity(0.42)))
+                                    })
+                                    .when(n + 1 < shown, |disc| disc.shadow(deck_shadow(theme)));
                                 probe::named(
                                     div()
                                         .id(("tab-disc", tab.id * 4 + n as u64))
@@ -329,11 +339,7 @@ impl Workspace {
                                                 this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
                                             }),
                                         )
-                                        .child(
-                                            widgets::disc(DISC, badge.tint, badge.face, ring, theme)
-                                                // What is in front throws a little shadow on what is behind it.
-                                                .when(n + 1 < shown, |disc| disc.shadow(deck_shadow(theme))),
-                                        ),
+                                        .child(disc_el),
                                     move || format!("tab-disc-{ix}-{n}"),
                                 )
                             })),
@@ -381,7 +387,18 @@ impl Workspace {
                 .border_color(gpui_kit::transparent_black())
                 .when(active, |this| {
                     this.bg(controls::active_fill(&theme))
-                        .border_color(theme.pill_active_border)
+                        .border_color(theme.accent.opacity(0.38))
+                        .shadow(soft_shadow(gpui_kit::black().opacity(0.18), 6.0))
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(8.0))
+                                .right(px(8.0))
+                                .h(px(1.5))
+                                .rounded_full()
+                                .bg(theme.accent.opacity(0.85)),
+                        )
                 });
             // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
             let chip = controls::lit(chip, ElementId::from(("tab", tab.id)), active, controls::RADIUS, &theme, window, cx);

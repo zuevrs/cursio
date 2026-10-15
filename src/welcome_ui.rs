@@ -1255,13 +1255,23 @@ impl WelcomeView {
                             .child(
                                 div()
                                     .mt(px(4.0))
-                                    .px(px(8.0))
-                                    .py(px(5.0))
-                                    .rounded(px(widgets::RADIUS))
-                                    .bg(theme.chip)
-                                    .text_size(px(11.5))
-                                    .text_color(theme.text)
-                                    .child(SharedString::from(line)),
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .px(px(8.0))
+                                            .py(px(5.0))
+                                            .rounded(px(widgets::RADIUS))
+                                            .bg(theme.chip)
+                                            .text_size(px(11.5))
+                                            .text_color(theme.text)
+                                            .truncate()
+                                            .child(SharedString::from(line)),
+                                    )
+                                    .children(run),
                             )
                             .child(
                                 div().pt(px(2.0)).text_size(px(11.0)).text_color(theme.text_dim).child(
@@ -1269,7 +1279,6 @@ impl WelcomeView {
                                      a new tab, where you see all of it. Then open this again.",
                                 ),
                             )
-                            .when_some(run, |column, run| column.child(div().pt(px(6.0)).flex().child(run)))
                     })
                     .when_some(would, |column, (_, lines)| {
                         column

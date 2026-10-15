@@ -111,6 +111,7 @@ impl Act {
     }
 
     /// The one button of a card that is the thing to do: one at most on a card.
+    #[cfg(test)]
     fn is_main(self) -> bool {
         matches!(self, Act::Answer | Act::Ship | Act::Resume)
     }
@@ -988,7 +989,13 @@ impl Workspace {
     /// A button of a card.
     fn board_button(&self, ix: usize, act: Act, reading: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let kind = if act.is_main() { widgets::Kind::Primary } else { widgets::Kind::Secondary };
+        // Urgent / active column actions (Answer, Ship / PR) take primary emphasis; Idle / Done's Resume stays sleek secondary
+        // so a column of idle tabs is not a wall of bright primary buttons.
+        let kind = if matches!(act, Act::Answer | Act::Ship) {
+            widgets::Kind::Primary
+        } else {
+            widgets::Kind::Secondary
+        };
         let mut button = widgets::button((act.slug(), ix), if reading { act.reading() } else { act.label() }, kind, theme)
             .flex_1()
             .min_w_0()
@@ -1121,9 +1128,10 @@ impl Workspace {
             .flex_col()
             .rounded(px(CARD_CORNER))
             .overflow_hidden()
-            .bg(theme.overlay)
+            .bg(mix(theme.overlay, theme.text, if picked { 0.04 } else { 0.02 }))
+            .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 14.0))
             .cursor_pointer()
-            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.05)))
+            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.06)))
             // What is on a card is not "anywhere else".
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_card(ix, window, cx)))
