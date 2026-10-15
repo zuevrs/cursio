@@ -185,20 +185,47 @@ pub(super) enum ViewMode {
     Board,
 }
 
+impl ViewMode {
+    /// What the layout of the window keeps of it (`State::overview`): a word for the Board, and nothing for the grid, which is
+    /// what a layout without the word is.
+    pub(super) fn saved(self) -> Option<String> {
+        (self == ViewMode::Board).then(|| "board".to_string())
+    }
+
+    /// The layout a kept word stands for. Anything else (no word, or one that a newer Cursio wrote) is the grid.
+    pub(super) fn from_saved(word: Option<&str>) -> ViewMode {
+        match word {
+            Some("board") => ViewMode::Board,
+            _ => ViewMode::Grid,
+        }
+    }
+}
+
 thread_local! {
     /// How the overview was last laid out, so that the person who picked the Board finds it there at the next opening, from
     /// the keys as from the bar. It is the person's choice and not a window's, so every window of the program shares it
-    /// (they all run on the one thread that draws); it is not written to disk.
-    static LAST_MODE: Cell<ViewMode> = const { Cell::new(ViewMode::Grid) };
+    /// (they all run on the one thread that draws). It is empty until a layout is chosen or a window that was kept reads its own
+    /// in (`seed_mode`), and what the window keeps for next time is this (`State::overview`).
+    static LAST_MODE: Cell<Option<ViewMode>> = const { Cell::new(None) };
 }
 
 /// The layout the overview opens in: the one it was last left in.
 pub(super) fn remembered_mode() -> ViewMode {
-    LAST_MODE.with(Cell::get)
+    LAST_MODE.with(Cell::get).unwrap_or_default()
 }
 
 fn remember_mode(mode: ViewMode) {
-    LAST_MODE.with(|last| last.set(mode));
+    LAST_MODE.with(|last| last.set(Some(mode)));
+}
+
+/// A window that was kept begins with the layout it was left in. The first to say wins: a second window (another computer's) that
+/// opens after the person has chosen is not to take the choice back, and a choice made since is the one that is kept.
+pub(super) fn seed_mode(saved: Option<&str>) {
+    LAST_MODE.with(|last| {
+        if last.get().is_none() {
+            last.set(Some(ViewMode::from_saved(saved)));
+        }
+    });
 }
 
 /// Which column of the agent Kanban board a tab belongs to.
@@ -428,12 +455,21 @@ impl Workspace {
         }
     }
 
+    /// `mode` is what the overview opens in from now on, and what the window keeps for the next time the program is started.
+    fn keep_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
+        let changed = remembered_mode() != mode;
+        remember_mode(mode);
+        if changed {
+            self.touch(cx);
+        }
+    }
+
     /// The overview, open in `mode`, which is also what the next opening starts from.
     fn open_overview_in(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.is_empty() {
             return;
         }
-        remember_mode(mode);
+        self.keep_mode(mode, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // The tick is the only thing that runs while it is open, and it goes with it.
@@ -502,7 +538,7 @@ impl Workspace {
 
     /// The overview is laid out another way, and stays so at the next opening. The keys stay in it.
     fn set_overview_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
-        remember_mode(mode);
+        self.keep_mode(mode, cx);
         let tabs = self.tabs.len();
         let Some(overview) = self.overview.as_mut() else {
             return;
@@ -1613,6 +1649,43 @@ mod tests {
         assert_eq!(remembered_mode(), ViewMode::Board);
         remember_mode(ViewMode::Grid);
         assert_eq!(remembered_mode(), ViewMode::Grid);
+    }
+
+    #[test]
+    fn the_board_is_kept_for_the_next_start_as_a_word_and_the_grid_as_none() {
+        assert_eq!(ViewMode::Board.saved().as_deref(), Some("board"));
+        assert_eq!(ViewMode::Grid.saved(), None, "the grid is what a layout without the word reads as");
+        for mode in [ViewMode::Grid, ViewMode::Board] {
+            assert_eq!(ViewMode::from_saved(mode.saved().as_deref()), mode, "{mode:?} comes back as it went");
+        }
+        // A word that this version does not know is the grid, not an error that loses the rest of the layout.
+        assert_eq!(ViewMode::from_saved(Some("matrix")), ViewMode::Grid);
+        assert_eq!(ViewMode::from_saved(Some("")), ViewMode::Grid);
+    }
+
+    #[test]
+    fn a_window_that_was_kept_opens_the_overview_as_it_was_left_and_the_first_to_say_wins() {
+        // Every test has a thread of its own, and so a memory of its own: nothing was chosen on it yet.
+        assert_eq!(remembered_mode(), ViewMode::Grid);
+        seed_mode(Some("board"));
+        assert_eq!(remembered_mode(), ViewMode::Board, "what the layout says is where the overview opens");
+        // A window that opens after that (another computer's) does not take the choice back.
+        seed_mode(None);
+        assert_eq!(remembered_mode(), ViewMode::Board);
+        // A choice made since is the one that is kept.
+        remember_mode(ViewMode::Grid);
+        seed_mode(Some("board"));
+        assert_eq!(remembered_mode(), ViewMode::Grid);
+        assert_eq!(remembered_mode().saved(), None);
+    }
+
+    #[test]
+    fn a_run_that_keeps_nothing_starts_at_the_grid_whatever_a_layout_says() {
+        // `Workspace::new` hides the word from `seed_mode` when the session does not persist (a script, a test).
+        seed_mode(Some("board").filter(|_| false));
+        assert_eq!(remembered_mode(), ViewMode::Grid);
+        seed_mode(Some("board"));
+        assert_eq!(remembered_mode(), ViewMode::Grid, "the grid was the first to say");
     }
 
     #[test]

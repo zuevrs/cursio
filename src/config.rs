@@ -2179,6 +2179,10 @@ pub struct State {
     /// The tabs that were closed lately, the latest first: "Reopen Closed Tab" brings the first back.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub closed_tabs: Vec<ClosedTab>,
+    /// How the overview of every tab was laid out when it was last left: "board" for the Kanban columns. The grid, which a layout
+    /// from before the Board reads as, is not written. A word that is not known (a newer Cursio wrote it) reads as the grid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overview: Option<String>,
 }
 
 impl State {
@@ -2938,9 +2942,14 @@ mod tests {
                 session: Some("5f2c".into()),
                 chat: false,
             }],
+            overview: Some("board".into()),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        // The layout of the overview is written when it is the Board; the grid is what a layout without it reads as.
+        assert!(text.contains(r#""overview":"board""#));
+        assert!(!serde_json::to_string(&State { overview: None, ..state.clone() }).unwrap().contains("overview"));
+        assert_eq!(serde_json::from_str::<State>(r#"{"tabs":[]}"#).unwrap().overview, None);
         // The panel of the sessions has its own place in the layout, apart from the files' and the changes', and is written
         // only when it is open and when it was made another width.
         assert!(text.contains(r#""sessions":true"#) && text.contains(r#""sessions_width":280.0"#));
