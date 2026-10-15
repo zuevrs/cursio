@@ -1001,10 +1001,13 @@ impl RenderOnce for StateBlock {
                 )
             })
         };
-        // One button is as it always was; two stand one over the other, each as wide as the one would be.
+        // A button is as wide as its words, whatever the room: a column that does not say where its children stand makes each
+        // as wide as the column, and in a panel that is the whole width of the window (a page centres them, a panel starts them
+        // at the left like the words over them). Two stand one over the other.
+        let column = || div().pt(px(XS)).flex().flex_col().when(page, |column| column.items_center()).when(!page, |column| column.items_start());
         let buttons = match (button(self.action), button(self.also)) {
-            (Some(first), Some(second)) => Some(div().pt(px(XS)).flex().flex_col().gap(px(SM)).child(first).child(second)),
-            (Some(only), None) | (None, Some(only)) => Some(div().pt(px(XS)).child(only)),
+            (Some(first), Some(second)) => Some(column().gap(px(SM)).child(first).child(second)),
+            (Some(only), None) | (None, Some(only)) => Some(column().child(only)),
             (None, None) => None,
         };
         let words = div()

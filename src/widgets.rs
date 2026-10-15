@@ -531,8 +531,8 @@ pub struct Tip {
 impl Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let label = SharedString::from(tip_words(&self.label, TIP_CHARS));
-        let hint = self.hint.as_deref().map(|hint| tip_words(hint, TIP_CHARS)).filter(|hint| !hint.is_empty()).map(SharedString::from);
+        let (label, hint) = tip_said(&self.label, self.hint.as_deref());
+        let (label, hint) = (SharedString::from(label), hint.map(SharedString::from));
         let most = tip_most(f32::from(crate::scale::viewport(window).width));
         // How wide it would be set on one line decides whether it has to wrap. A width that is not given is worked out
         // by the layout in passes of its own, and a word that cannot be cut short ran out of the box made for it, and the
@@ -563,10 +563,7 @@ impl Render for Tip {
                     .items_start()
                     .gap(px(10.0))
                     .child(
-                        div()
-                            .min_w_0()
-                            .line_clamp(TIP_LINES)
-                            .text_ellipsis()
+                        tip_line(wraps)
                             .text_size(px(12.0))
                             .line_height(px(17.0))
                             .font_weight(FontWeight::MEDIUM)
@@ -575,17 +572,16 @@ impl Render for Tip {
                     )
                     .children(self.key.clone().map(|key| div().flex_none().pt(px(1.0)).child(key_cap(&key, theme)))),
             )
-            .children(hint.map(|hint| {
-                div()
-                    .min_w_0()
-                    .line_clamp(TIP_LINES)
-                    .text_ellipsis()
-                    .text_size(px(11.5))
-                    .line_height(px(16.0))
-                    .text_color(tip_hint(theme))
-                    .child(hint)
-            }))
+            .children(hint.map(|hint| tip_line(wraps).text_size(px(11.5)).line_height(px(16.0)).text_color(tip_hint(theme)).child(hint)))
     }
+}
+
+/// One line of what a tooltip says, as the layout is to take it. Where it wraps it is cut at the last of `TIP_LINES` and may
+/// shrink to nothing (`min_w_0`); that is only safe in a box that has its width. A tooltip that fits on one line has no width
+/// given, the layout asks what the least width of it is, and a line that may shrink and may wrap is then laid out at
+/// width nought, a word to a line, `TIP_LINES` lines high: the box under a short tip. Such a line is kept on one line instead.
+fn tip_line(wraps: bool) -> Div {
+    if wraps { div().min_w_0().line_clamp(TIP_LINES).text_ellipsis() } else { div().whitespace_nowrap() }
 }
 
 /// The key that does what a control does, as the library's key cap when it can be told as a keystroke (`⇧⌘D`),
@@ -895,6 +891,14 @@ pub fn tip_words(text: &str, most: usize) -> String {
     cut.truncate(cut.trim_end_matches([' ', ',', ';', ':']).len());
     cut.push('\u{2026}');
     cut
+}
+
+/// What a tooltip says, as it is laid out (`tip_words`): the label, and the line under it, which is none when it is empty or
+/// is the label said again (a tab whose title is its folder's name: "tmp" over "tmp").
+fn tip_said(label: &str, hint: Option<&str>) -> (String, Option<String>) {
+    let label = tip_words(label, TIP_CHARS);
+    let hint = hint.map(|hint| tip_words(hint, TIP_CHARS)).filter(|hint| !hint.is_empty() && *hint != label);
+    (label, hint)
 }
 
 /// How wide a tooltip is at most in a window `window` points wide: the width it wraps at, and never so wide that it
