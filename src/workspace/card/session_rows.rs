@@ -203,6 +203,14 @@ pub(super) fn chips_of(items: &[Item], on: &BTreeSet<String>) -> Vec<Chip> {
     chips
 }
 
+/// The chips the head draws: `chips_of`, less the agents that have no session in the list and are not chosen (drawn, they wrapped
+/// the row onto a second and a third line of chips that lead to nothing). "All", an agent that has a session and one that is
+/// chosen (so that it can be let go of) stay. While nothing is listed (it is still being read, or there is none) every chip is
+/// drawn, so that the row is not left with a lone "All".
+fn shown_chips(items: &[Item], on: &BTreeSet<String>) -> Vec<Chip> {
+    chips_of(items, on).into_iter().filter(|chip| items.is_empty() || chip.key.is_none() || chip.count > 0 || chip.on).collect()
+}
+
 /// The agents that are chosen after a click on a chip: "All" (no key) lets go of them, an agent is chosen when it was not, and let
 /// go of when it was (so the chips add up, and letting go of the last one is "All" again).
 pub(super) fn after_click(on: &BTreeSet<String>, key: Option<&str>) -> BTreeSet<String> {
@@ -434,7 +442,7 @@ impl Workspace {
                 .rounded(px(widgets::RADIUS))
                 .bg(theme.chip)
                 .border_1()
-                .border_color(if focused { theme.accent } else { gpui_kit::transparent_black() })
+                .border_color(if focused { theme.text_faint } else { theme.card_border })
                 .cursor_text()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -500,8 +508,8 @@ impl Workspace {
             })));
         }
         // "All" and an agent each: one click on an agent shows only its sessions, one on "All" shows every agent's. An agent that has
-        // no session in the list is quieter, and still there to be chosen (the row of chips does not change as the list is read).
-        head = head.child(div().flex().flex_wrap().gap(px(4.0)).children(chips_of(items, &card.chips).into_iter().enumerate().map(
+        // no session in the list is not drawn (`shown_chips`) unless it is chosen, and until something is listed all of them are, quieter.
+        head = head.child(div().flex().flex_wrap().gap(px(4.0)).children(shown_chips(items, &card.chips).into_iter().enumerate().map(
             |(ix, chip)| {
                 let on = chip.on;
                 let quiet = chip.count == 0 && chip.key.is_some();
@@ -729,8 +737,8 @@ impl Workspace {
     /// A session of an agent that is over: its mark, what was asked first (or the name it was given), and under it which agent
     /// and when (and the folder, when the list is of all of them, and how much it used when its file has been read: `badge_of`).
     /// The whole row goes back to it; while it is pointed at, the
-    /// second line is the buttons that do that, as a terminal or as a chat, and the pencil that names it, and in the corner are the
-    /// pin and the menu. What it used and how it ended is in the tooltip, with the whole of the title.
+    /// second line is the buttons that do that, as a terminal or as a chat, and in the corner are the pin, the pencil that names it
+    /// and the menu. What it used and how it ended is in the tooltip, with the whole of the title.
     fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
@@ -864,39 +872,12 @@ impl Workspace {
                         })),
                     move || format!("session-chat-{ix}"),
                 ))
-            })
-            .child(div().flex_1())
-            .child(probe::named(
-                round_button(("session-rename", ix), assets::PENCIL, theme, 20.0)
-                    .tooltip(widgets::tip(
-                        "Name it",
-                        Some("What it is called here; what the agent calls it stays in its tooltip"),
-                        None,
-                        theme,
-                    ))
-                    .on_click({
-                        let target = target.clone();
-                        let current = current.clone();
-                        cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.start_naming(target.clone(), &current, window, cx);
-                        })
-                    }),
-                move || format!("session-rename-{ix}"),
-            ));
-        // In the corner, over the end of the first line: the pin, and the menu.
-        let corner = |id: &'static str, icon: &'static str, right: f32| {
-            round_button((id, ix), icon, theme, 20.0)
-                .absolute()
-                .top(px(4.0))
-                .right(px(right))
-                .bg(theme.chip)
-                .opacity(0.0)
-                .group_hover(group.clone(), |style| style.opacity(1.0))
-        };
+            });
+        // In the corner, over the end of the first line: the pin, the pencil that names it and the menu, on a ground of their own so
+        // that no word of the title shows between them, and none of them under the buttons of the second line.
         let (pin_key, menu_item, menu_seen) = (item.key.clone(), item.clone(), seen.clone());
         let pin = probe::named(
-            corner("session-pin", assets::PIN, 30.0)
+            round_button(("session-pin", ix), assets::PIN, theme, 20.0)
                 .tooltip(widgets::tip(if pinned { "Unpin" } else { "Pin to the top" }, Some("Pinned sessions are listed first"), None, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
@@ -905,8 +886,26 @@ impl Workspace {
                 })),
             move || format!("session-pin-{ix}"),
         );
+        let rename = probe::named(
+            round_button(("session-rename", ix), assets::PENCIL, theme, 20.0)
+                .tooltip(widgets::tip(
+                    "Name it",
+                    Some("What it is called here; what the agent calls it stays in its tooltip"),
+                    None,
+                    theme,
+                ))
+                .on_click({
+                    let target = target.clone();
+                    let current = current.clone();
+                    cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.start_naming(target.clone(), &current, window, cx);
+                    })
+                }),
+            move || format!("session-rename-{ix}"),
+        );
         let menu = probe::named(
-            corner("session-menu", assets::MORE, 6.0)
+            round_button(("session-menu", ix), assets::MORE, theme, 20.0)
                 .tooltip(widgets::tip("More", Some("Resume, rename, pin, hide, copy"), None, theme))
                 .on_click({
                     let (item, seen) = (menu_item.clone(), menu_seen.clone());
@@ -917,6 +916,20 @@ impl Workspace {
                 }),
             move || format!("session-menu-{ix}"),
         );
+        let actions = div()
+            .absolute()
+            .top(px(4.0))
+            .right(px(6.0))
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .rounded_full()
+            .bg(theme.card)
+            .opacity(0.0)
+            .group_hover(group.clone(), |style| style.opacity(1.0))
+            .child(pin)
+            .child(rename)
+            .child(menu);
         let row = row(("session-earlier", ix), theme)
             .relative()
             .group(group.clone())
@@ -925,8 +938,7 @@ impl Workspace {
             .child(lines)
             .when(!naming, |row| {
                 row.child(buttons)
-                    .child(pin)
-                    .child(menu)
+                    .child(actions)
                     .tooltip(widgets::tip_with(tip, hint.clone(), theme))
                     .on_mouse_down(
                         MouseButton::Right,
@@ -1133,7 +1145,8 @@ impl Workspace {
         ));
         let Some(rows) = self.earlier_all(&root, cx) else { return };
         let items: Vec<Item> = rows.iter().map(Item::of).collect();
-        // The chips as the head draws them: a star after the ones that are chosen, and how many sessions each has.
+        // Every chip there is, also those the head leaves out while their agent has no session (`shown_chips`): a star after the
+        // ones that are chosen, and how many sessions each has.
         let chips = chips_of(&items, &card.chips)
             .iter()
             .map(|chip| format!("{}{} {}", chip.word, if chip.on { "*" } else { "" }, chip.count))
@@ -1351,6 +1364,28 @@ mod tests {
         assert_eq!(seen(&stale)[7..], [("gemini cli", 0, true)]);
         assert!(!stale[0].on);
         assert_eq!(chips_of(&items[..4], &chosen(&[])).len(), 7);
+    }
+
+    #[test]
+    fn the_head_draws_all_and_the_agents_that_have_a_session_or_are_chosen_and_all_of_them_while_nothing_is_listed() {
+        let words = |chips: Vec<Chip>| chips.into_iter().map(|chip| chip.word).collect::<Vec<_>>();
+        // Four sessions of three agents: one row of chips, and not seven that wrap onto three lines.
+        let listed = items();
+        assert_eq!(words(shown_chips(&listed, &chosen(&[]))), ["All", "Claude", "Codex", "omp"]);
+        // The counts and the choice are the ones of `chips_of`.
+        assert_eq!(seen(&shown_chips(&listed, &chosen(&["codex"]))), [("All", 4, false), ("Claude", 2, false), ("Codex", 1, true), ("omp", 1, false)]);
+        // An agent that is chosen stays though it has no session, so that it can be let go of.
+        assert_eq!(words(shown_chips(&listed, &chosen(&["pi"]))), ["All", "Claude", "Codex", "omp", "pi"]);
+        // One of another agent that has a row is after them, and a chosen one that has none any more is there too.
+        let mut more = items();
+        more.push(item("Gemini CLI", "g1", "Plan the release", "/work/api", 500));
+        assert_eq!(words(shown_chips(&more, &chosen(&[]))), ["All", "Claude", "Codex", "omp", "Gemini CLI"]);
+        assert_eq!(words(shown_chips(&listed, &chosen(&["gemini cli"]))), ["All", "Claude", "Codex", "omp", "gemini cli"]);
+        // Nothing listed (it is still being read, or there is none): every chip, as `chips_of` makes them.
+        assert_eq!(words(shown_chips(&[], &chosen(&[]))), ["All", "Claude", "Codex", "Cursor", "omp", "pi", "OpenCode"]);
+        assert_eq!(seen(&shown_chips(&[], &chosen(&["pi"])))[5], ("pi", 0, true));
+        // `chips_of` itself is not cut: the harness and the scripts read all of them.
+        assert_eq!(chips_of(&listed, &chosen(&[])).len(), 7);
     }
 
     #[test]
