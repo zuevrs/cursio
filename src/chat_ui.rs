@@ -57,8 +57,10 @@ mod cursor;
 mod find;
 mod govern;
 mod handoff_bar;
+mod mermaid;
 mod rich;
 mod undo;
+mod visual;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
@@ -3316,6 +3318,7 @@ impl Render for ChatView {
         forget_named("chat-copy-");
         forget_named("chat-footer-");
         forget_named("chat-code-");
+        forget_named("chat-visual-");
         forget_named("chat-tool-bar-");
         forget_named("chat-earlier");
         forget_named("turn-undo-");
@@ -5412,7 +5415,11 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 let place = queued.then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(0, |log| log.queue_place(ix))).unwrap_or(0));
                 user_row(text, files, place, ix, theme, view)
             }
-            Item::Said(text) => said_row(text, ix, theme, mono, view, cx),
+            Item::Said(text) => {
+                // What the agent is saying now, as the last thing of a turn that goes on, may end in a block that is not closed: it is shown as written.
+                let writing = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len())).unwrap_or(false);
+                said_row(text, ix, writing, theme, mono, view, cx)
+            }
             Item::Thought(text) => thought_row(text, ix, theme, view, cx),
             Item::Tool(tool) => tool_row(tool, ix, ix, theme, mono, view, cx),
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
@@ -6205,9 +6212,11 @@ fn item_id(list: usize, at: usize) -> usize {
 }
 
 /// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
-/// (see `footer_row`); a block of code has a way to copy itself.
-fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// (see `footer_row`); a block of code has a way to copy itself, and a block of a diagram, a picture or a table is a card with the
+/// drawing of it (see `visual`). `writing` is the agent still saying it: a block that is not closed yet is shown as its source.
+fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let parts = blocks(text);
+    let open_at = (writing && visual::ends_open(text)).then(|| parts.len().saturating_sub(1));
     div()
         .w_full()
         .flex()
@@ -6237,7 +6246,10 @@ fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString, view: &Wea
                     .child(prose_view(("said-quote", id), words, theme))
                     .into_any_element(),
                 Block::List(bullets) => list_view(bullets, id, theme),
-                Block::Code { lang, code } => code_view(&lang, &code, id, theme, mono, view, cx),
+                Block::Code { lang, code } => match visual::Visual::of_fence(&lang) {
+                    Some(kind) => visual::card(kind, &lang, &code, id, open_at == Some(at), theme, mono, view, cx),
+                    None => code_view(&lang, &code, id, theme, mono, view, cx),
+                },
             }
         }))
         .into_any_element()
@@ -6443,10 +6455,18 @@ fn code_lines(plan: &CodePlan) -> Vec<Div> {
         .collect()
 }
 
-/// A block of code: a head with the language on the left and the way to copy on the right, then the lines, which do not wrap but
-/// scroll along when they are longer than the room. The words are in the colours of `highlight`, and a block of more than `CODE_FIRST`
-/// lines shows that many, with a control under them for more (and for fewer again).
-fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// What a block of code is under its head: the lines, which do not wrap but scroll along when they are longer than the room, and the
+/// strip with the way to more lines (and to fewer again) when there are more than are shown. A card that sets code under a head of its
+/// own (a picture or a table in its source: see `visual`) has it too.
+struct CodeInside {
+    lines: AnyElement,
+    foot: Option<AnyElement>,
+    ground: gpui_kit::Hsla,
+}
+
+/// The lines of a block of code and the way to more of them. The words are in the colours of `highlight`, and a block of more than
+/// `CODE_FIRST` lines shows that many, with a control under them for more (and for fewer again).
+fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> CodeInside {
     let dim = dim(theme);
     let row = row_of_part(id);
     // How many steps of more are open: `code-ID-1`, `code-ID-2` ... a step is open only if the one before it is.
@@ -6502,15 +6522,53 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
     if fewer.is_none() {
         forget_named(&format!("chat-code-less-{id}"));
     }
-    let ground = plan.palette.ground;
     let text = plan.palette.text;
     let foot = more.is_some() || fewer.is_some();
+    let lines = div()
+        .id(("code-lines", id))
+        .w_full()
+        .overflow_x_scroll()
+        .child(
+            div()
+                .min_w_full()
+                .flex_none()
+                .px(px(S3))
+                .py(px(S2))
+                .font_family(mono.clone())
+                .text_size(px(CODE))
+                .text_color(text)
+                .whitespace_nowrap()
+                .children(code_lines(&plan)),
+        )
+        .into_any_element();
+    let foot = foot.then(|| {
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .px(px(S2))
+            .py(px(S1))
+            .border_t_1()
+            .border_color(theme.card_border)
+            .text_size(px(META))
+            .children(more)
+            .children(fewer)
+            .into_any_element()
+    });
+    CodeInside { lines, foot, ground: plan.palette.ground }
+}
+
+/// A block of code: a head with the language on the left and the way to copy on the right, then the lines (see `code_inside`).
+fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
+    let inside = code_inside(lang, code, id, theme, mono, view, cx);
     let card = div()
         .w_full()
         .flex()
         .flex_col()
         .rounded(px(CARD))
-        .bg(ground)
+        .bg(inside.ground)
         .border_1()
         .border_color(theme.card_border)
         .overflow_hidden()
@@ -6532,36 +6590,8 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
                         .tooltip("Copy the code"),
                 ),
         )
-        .child(
-            div().id(("code-lines", id)).w_full().overflow_x_scroll().child(
-                div()
-                    .min_w_full()
-                    .flex_none()
-                    .px(px(S3))
-                    .py(px(S2))
-                    .font_family(mono.clone())
-                    .text_size(px(CODE))
-                    .text_color(text)
-                    .whitespace_nowrap()
-                    .children(code_lines(&plan)),
-            ),
-        )
-        .when(foot, |this| {
-            this.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .px(px(S2))
-                    .py(px(S1))
-                    .border_t_1()
-                    .border_color(theme.card_border)
-                    .text_size(px(META))
-                    .children(more)
-                    .children(fewer),
-            )
-        });
+        .child(inside.lines)
+        .children(inside.foot);
     // A script finds the block, to look at its colours, by this name.
     named(card, move || format!("chat-code-{id}")).into_any_element()
 }
