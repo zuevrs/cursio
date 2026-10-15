@@ -201,7 +201,7 @@ fn the_look_is_the_second_of_four_steps_whether_or_not_another_terminal_left_set
     };
     go(cx, handle2, &view2, Step::Look);
     let said = describe(cx, &view2);
-    assert!(said.contains("step: 2 of 4 (Look & workflow)"), "{said}");
+    assert!(said.contains("step: 2 of 4 (Bring your look along)"), "it keeps the name it had when that was all it was for: {said}");
     assert!(said.contains("  terminal: Ghostty (") && said.contains("[Look at it]") && said.contains("  nothing of them has been read\n"), "{said}");
 }
 
