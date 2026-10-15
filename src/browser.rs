@@ -441,6 +441,9 @@ fn socket_for(profile: &str) -> PathBuf {
     data_for(profile).join("host.sock")
 }
 
+/// A browser left running when its host died keeps the profile locked: `SingletonLock` is a link named `host-pid`. Chromium never
+/// ends the process named in it, and neither does this unless that process was started for this very profile: process numbers are
+/// reused within minutes, and a lock can be days old, so the number alone is not proof of anything.
 fn clean_stale_profile_lock(dir: &Path) {
     let lock_path = dir.join("SingletonLock");
     if let Ok(target) = std::fs::read_link(&lock_path)
@@ -448,14 +451,66 @@ fn clean_stale_profile_lock(dir: &Path) {
         && let Some((_, pid_str)) = text.rsplit_once('-')
         && let Ok(pid) = pid_str.parse::<i32>()
         && pid > 1
+        && was_started_for(pid, dir)
     {
-        // SAFETY: terminates an orphaned browser process that held this profile lock after its host died.
+        // SAFETY: asks an orphaned browser that is known to hold this profile to end, and ends it if it does not.
         unsafe {
-            libc::kill(pid, libc::SIGKILL);
+            libc::kill(pid, libc::SIGTERM);
+            for _ in 0..20 {
+                if libc::kill(pid, 0) != 0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if libc::kill(pid, 0) == 0 {
+                libc::kill(pid, libc::SIGKILL);
+            }
         }
     }
     for name in ["SingletonLock", "SingletonSocket", "SingletonCookie"] {
         let _ = std::fs::remove_file(dir.join(name));
+    }
+}
+
+/// Whether the process `pid` runs with this profile folder as its `--user-data-dir`: the flag is one of its arguments, exactly as
+/// `launch` gives it. A process whose arguments cannot be read (it is gone, or is another user's, or this process is confined)
+/// is not taken for it.
+fn was_started_for(pid: i32, dir: &Path) -> bool {
+    let flag = format!("--user-data-dir={}", dir.display());
+    arguments_of(pid).is_some_and(|words| words.contains(&flag))
+}
+
+/// The program name and arguments of the process `pid`, as the kernel keeps them: asked of the kernel itself, not of `ps`, which a
+/// confined process (the gate's sandbox, a sandboxed coding agent) is not allowed to run, and which cuts its lines at 80 columns.
+fn arguments_of(pid: i32) -> Option<Vec<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+        let mut size: libc::size_t = 0;
+        // SAFETY: asks the kernel how large the arguments of the process are, and then for them, into a buffer of that size.
+        let bytes = unsafe {
+            if libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) != 0 || size < 8 {
+                return None;
+            }
+            let mut bytes = vec![0u8; size];
+            if libc::sysctl(mib.as_mut_ptr(), 3, bytes.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) != 0 {
+                return None;
+            }
+            bytes.truncate(size);
+            bytes
+        };
+        // What it holds: the count of arguments (an int), the path of the program, padding of zeros, then the arguments, zero-ended.
+        let count = i32::from_ne_bytes(bytes.get(..4)?.try_into().ok()?).max(0) as usize;
+        let rest = &bytes[4..];
+        let after_path = rest.iter().position(|byte| *byte == 0)?;
+        let rest = &rest[after_path..];
+        let start = rest.iter().position(|byte| *byte != 0)?;
+        Some(rest[start..].split(|byte| *byte == 0).take(count).map(|word| String::from_utf8_lossy(word).into_owned()).collect())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let bytes = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        Some(bytes.split(|byte| *byte == 0).filter(|word| !word.is_empty()).map(|word| String::from_utf8_lossy(word).into_owned()).collect())
     }
 }
 
@@ -2486,6 +2541,31 @@ mod tests {
         assert_eq!(got, vec![b"{\"id\":1}".to_vec(), b"{\"id\":2}".to_vec()]);
         let got = splitter.feed(b"\":3}\0\0");
         assert_eq!(got, vec![b"{\"id\":3}".to_vec()], "empty messages are nothing");
+    }
+
+    #[test]
+    fn a_stale_lock_never_ends_a_process_that_is_not_the_browser_of_that_profile() {
+        // A long name, as the real folder of a profile is: its flag is far past the 80 columns that `ps` cuts a line at.
+        let dir = Path::new("/tmp/cursio-browser-profile-that-does-not-exist-with-a-name-long-enough-to-run-past-eighty-columns");
+        // This test's own process has nothing to do with the profile, and a process number that is not in use is no process at all.
+        assert!(!was_started_for(std::process::id() as i32, dir), "an unrelated process is left alone");
+        assert!(!was_started_for(i32::MAX - 1, dir), "a number nobody has is not a browser");
+        // A process that does carry the profile's `--user-data-dir` is the one the lock is about. It waits for a line on its input, which
+        // stays open, and has a command after the wait so that the shell does not turn itself into another program and lose its words.
+        let mut child = Command::new("sh")
+            .args(["-c", "read line; true", "browser"])
+            .arg(format!("--user-data-dir={}", dir.display()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("a shell");
+        let found = was_started_for(child.id() as i32, dir);
+        let other = was_started_for(child.id() as i32, Path::new("/tmp/cursio-browser-profile-of-someone-else"));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(found, "the process started for the profile is found by its folder");
+        assert!(!other, "the folder of another profile does not match it");
     }
 
     /// A browser that is not one: it answers what it is asked on a pair of pipes.
