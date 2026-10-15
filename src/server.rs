@@ -256,6 +256,8 @@ impl Pane {
             status: inner.status.clone(),
             ports: inner.ports.clone(),
             chat: (!inner.chat_over).then(|| self.chat.clone()).flatten(),
+            pid: Some(self.pid).filter(|&pid| pid > 0),
+            parent: self.parent_pane,
         }
     }
 }
@@ -4043,8 +4045,12 @@ sleep 6
             _ => unreachable!(),
         };
         let (parent, _) = seated_without_pty(&server, &spec_of(10, None, Some("cursio acp -- agent\r")));
-        let (_child, _) = seated_without_pty(&server, &spec_of(11, Some(10), Some("claude\r")));
+        let (child, _) = seated_without_pty(&server, &spec_of(11, Some(10), Some("claude\r")));
         let (_grandchild, _) = seated_without_pty(&server, &spec_of(12, Some(11), Some("claude\r")));
+        // What a window is told of a pane when it first looks at it says which pane began it, as it does not otherwise
+        // until the pane first asks or ends.
+        assert!(matches!(child.info_reply(&lock(&child.inner)), Reply::Info { pane: 11, parent: Some(10), .. }));
+        assert!(matches!(parent.info_reply(&lock(&parent.inner)), Reply::Info { pane: 10, parent: None, .. }));
 
         let mut win = Window::open(&path);
         let within = Duration::from_secs(5);

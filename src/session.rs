@@ -501,6 +501,9 @@ struct Shared {
     chat_tokens: AtomicBool,
     /// Maps a child pane to its `parent_pane` when spawned as a subagent.
     parent_panes: Mutex<HashMap<u32, u32>>,
+    /// The pid of each pane's own program, as the server said it when this window first looked at the pane (`Reply::Info`):
+    /// `panes` has it only for the panes that were there when the window connected.
+    shell_pids: Mutex<HashMap<u32, u32>>,
     /// Subagent wake notifications received from the server.
     subagent_wakes: Mutex<Vec<crate::wire::SubagentWake>>,
 }
@@ -645,6 +648,7 @@ impl Session {
                     .filter(|&(c, p)| c != p)
                     .collect(),
             ),
+            shell_pids: Mutex::new(HashMap::new()),
             subagent_wakes: Mutex::new(Vec::new()),
         });
         Session::listen(&shared, open.reader)?;
@@ -758,6 +762,12 @@ impl Session {
     #[allow(dead_code)]
     pub fn parent_pane(&self, child: u32) -> Option<u32> {
         lock(&self.shared.parent_panes).get(&child).copied()
+    }
+
+    /// The pid of the pane's own program on the computer of the server, once the server has said it (when this window
+    /// first looked at the pane): the way to it for a pane that this window made, which `panes` does not list.
+    pub fn shell_pid(&self, pane: u32) -> Option<u32> {
+        lock(&self.shared.shell_pids).get(&pane).copied()
     }
 
     /// Returns all pane IDs in `root`'s subtree (`[root, ...descendants]`).
@@ -1174,7 +1184,14 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent }) => {
+                // What the window cannot know of a pane that it made, and `Welcome` told only of the panes that were there then.
+                if let Some(pid) = pid.filter(|&pid| pid > 0) {
+                    lock(&shared.shell_pids).insert(pane, pid);
+                }
+                if let Some(parent) = parent.filter(|&parent| parent != pane) {
+                    lock(&shared.parent_panes).insert(pane, parent);
+                }
                 if let Some(sink) = sink(pane) {
                     // The key of a chat pane, from the server itself: what its conversation is heard by.
                     if let Some(key) = chat {
@@ -1198,6 +1215,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Gone { pane }) => {
                 lock(&shared.parent_panes).retain(|&c, &mut p| c != pane && p != pane);
                 lock(&shared.subagent_wakes).retain(|w| w.child_pane != pane && w.parent_pane != pane);
+                lock(&shared.shell_pids).remove(&pane);
                 crate::asked::clear_subagent_asks_for(pane);
                 bring_news(shared, News::Gone(pane));
             }
@@ -1978,7 +1996,16 @@ mod tests {
 
     /// What the server says to a window of a pane's program, with the key of the pane when it has one.
     fn info_with(pane: u32, key: Option<&str>) -> Reply {
-        Reply::Info { pane, process: "cursio".into(), cwd: None, status: None, ports: Vec::new(), chat: key.and_then(chat::Token::parse) }
+        Reply::Info {
+            pane,
+            process: "cursio".into(),
+            cwd: None,
+            status: None,
+            ports: Vec::new(),
+            chat: key.and_then(chat::Token::parse),
+            pid: None,
+            parent: None,
+        }
     }
 
     /// Waits for the news of the program in the pane: the key of the pane comes with it, and is held by then.
@@ -2060,7 +2087,16 @@ mod tests {
         assert_eq!(passed_on(&mut first_rx), (vec![HELLO.to_string()], vec![]));
         // What a server says that is no key does not give one: the old word is a key on no path.
         let (third, mut third_rx) = looked_at(&session, 3);
-        server.say(&Reply::Info { pane: 3, process: "x".into(), cwd: None, status: None, ports: Vec::new(), chat: serde_json::from_str("\"1\"").ok() });
+        server.say(&Reply::Info {
+            pane: 3,
+            process: "x".into(),
+            cwd: None,
+            status: None,
+            ports: Vec::new(),
+            chat: serde_json::from_str("\"1\"").ok(),
+            pid: None,
+            parent: None,
+        });
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
         assert_eq!(passed_on(&mut third_rx), (vec![], vec![]));
@@ -2210,7 +2246,45 @@ sleep 30
     }
 
     #[test]
+    fn a_window_has_the_pid_and_the_parent_of_a_pane_it_made_from_the_first_word_about_it_and_loses_them_with_the_pane() {
+        let server = fake(9);
+        let session = server.session(Duration::from_secs(2));
+        let said = |pane: u32, pid: Option<u32>, parent: Option<u32>| Reply::Info {
+            pane,
+            process: "zsh".into(),
+            cwd: None,
+            status: None,
+            ports: Vec::new(),
+            chat: None,
+            pid,
+            parent,
+        };
+        let (_first, mut first_rx) = looked_at(&session, 21);
+        let (_second, mut second_rx) = looked_at(&session, 22);
+        assert_eq!((session.shell_pid(21), session.parent_pane(21)), (None, None), "nothing is known of a pane before it is looked at");
+        server.say(&said(21, Some(4242), Some(20)));
+        until_told(&mut first_rx);
+        assert_eq!((session.shell_pid(21), session.parent_pane(21)), (Some(4242), Some(20)));
+        // A pid of 0 is none, a pane is not its own parent, and a server from before says neither: nothing is made up.
+        server.say(&said(22, Some(0), Some(22)));
+        until_told(&mut second_rx);
+        assert_eq!((session.shell_pid(22), session.parent_pane(22)), (None, None));
+        server.say(&said(21, None, None));
+        until_told(&mut first_rx);
+        assert_eq!((session.shell_pid(21), session.parent_pane(21)), (Some(4242), Some(20)), "a later word without them does not take them back");
+        // The pane goes: so does what was known of it.
+        server.say(&Reply::Gone { pane: 21 });
+        let until = Instant::now() + Duration::from_secs(5);
+        while session.shell_pid(21).is_some() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!((session.shell_pid(21), session.parent_pane(21)), (None, None));
+    }
+
+    #[test]
     fn subagent_wake_notifies_parent_pane_and_surfaces_ask_and_close_subtree_stops_descendants() {
+        // The asks of the parents are kept for the whole process (`asked`), and the server's test of the same names its panes 10
+        // to 12: these have panes of their own, so that the two tests do not clear each other's asks when they run together.
         let server = fake(42);
         let session = server.session(Duration::from_secs(2));
         let (_parent_sink, mut parent_rx) = looked_at(&session, 110);

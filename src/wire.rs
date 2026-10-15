@@ -566,6 +566,14 @@ pub enum Reply {
         /// windows over this connection only, and to no list or report.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chat: Option<crate::chat::Token>,
+        /// The pid of the pane's own program, which `PaneInfo` says too but only for the panes that were there when a
+        /// window connected: the window learns it here for a pane that it made. A server from before says none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pid: Option<u32>,
+        /// The pane that began this one (`Launch.parent_pane`, `Spawn.parent_pane`), told at the first look at it, which is
+        /// before the server has any wake to send for it. A server from before says none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<u32>,
     },
     /// The Ask dialog that the program in a pane has open over the Tern Surface Protocol, or that it has none now.
     Ask { pane: u32, ask: Option<crate::tsp::Ask> },
@@ -929,6 +937,8 @@ mod tests {
             status: Some(status.clone()),
             ports: vec![3000, 5173],
             chat: None,
+            pid: Some(4242),
+            parent: Some(2),
         };
         let bytes = control(&reply);
         let Outgoing::Reply(read) = read_raw(&mut &bytes[..]).unwrap().into_outgoing().unwrap() else {
@@ -938,20 +948,33 @@ mod tests {
         assert!(String::from_utf8_lossy(&bytes).contains(r#""state":"waiting""#));
         // A pane that runs no chat has no key to say, and says none.
         assert!(!String::from_utf8_lossy(&bytes).contains("chat"));
+        assert!(String::from_utf8_lossy(&bytes).contains(r#""pid":4242"#) && String::from_utf8_lossy(&bytes).contains(r#""parent":2"#));
+        // A pane that nobody began has no parent to say, and one that was told of no pid says none.
+        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None });
+        assert!(!String::from_utf8_lossy(&bare).contains("pid") && !String::from_utf8_lossy(&bare).contains("parent"));
 
-        // What a server of the build before this one sends: no key, and no word that it gives them.
+        // What a server of the build before this one sends: no key, and no word that it gives them, no pid and no parent.
         let old = br#"{"Info":{"pane":3,"process":"zsh","cwd":null}}"#;
         let read: Reply = serde_json::from_slice(old).unwrap();
         assert_eq!(
             read,
-            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None }
+            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None }
         );
         let old = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[]}}"#;
         let Reply::Welcome { chat_tokens, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
         assert!(!chat_tokens, "a server from before the keys does not give them");
         // The key of a chat pane goes in a reply as the word it is, and what a reply says that is no key does not break the reading.
         let key = crate::chat::Token::parse("00112233445566778899aabbccddeeff");
-        let said = control(&Reply::Info { pane: 3, process: "cursio".into(), cwd: None, status: None, ports: Vec::new(), chat: key.clone() });
+        let said = control(&Reply::Info {
+            pane: 3,
+            process: "cursio".into(),
+            cwd: None,
+            status: None,
+            ports: Vec::new(),
+            chat: key.clone(),
+            pid: None,
+            parent: None,
+        });
         assert!(String::from_utf8_lossy(&said).contains(r#""chat":"00112233445566778899aabbccddeeff""#));
         let Outgoing::Reply(Reply::Info { chat, .. }) = read_raw(&mut &said[..]).unwrap().into_outgoing().unwrap() else { panic!("not an info") };
         assert_eq!(chat, key);
