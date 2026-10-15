@@ -105,6 +105,12 @@ pub(super) fn folded_narration(items: &[Item]) -> Vec<bool> {
     folds
 }
 
+/// Whether a run of work is set as its row alone, with no line over it: it is one row, open of itself (the turn goes on, so nothing
+/// has shut it) and has no time to tell. A line over it would say what the row says: `Thought` over `Thinking`.
+pub(super) fn is_bare(count: usize, open: bool, shut_of_itself: bool, worked: Option<u64>) -> bool {
+    count == 1 && open && !shut_of_itself && worked.is_none()
+}
+
 /// What shows of a command under its row while the row is shut: the last `PREVIEW` lines that it printed (without the escapes of a
 /// terminal, and with no empty lines at the end), and how many came before them.
 pub(super) fn command_preview(details: &[Detail]) -> (Vec<String>, usize) {
@@ -302,6 +308,15 @@ mod tests {
         assert_eq!(open_target(cwd, ":12"), None);
         assert_eq!(open_target(Path::new(""), "src/main.rs"), None, "a relative path with no folder to be relative to");
         assert_eq!(open_target(Path::new(""), "/abs/a.rs"), Some((PathBuf::from("/abs/a.rs"), None)));
+    }
+
+    #[test]
+    fn a_run_of_one_that_is_open_of_itself_has_no_line_over_it() {
+        assert!(is_bare(1, true, false, None), "a thought that is being thought is its row");
+        assert!(!is_bare(1, false, true, None), "shut: the line is all there is of it");
+        assert!(!is_bare(1, true, true, None), "opened by a press: the line is the way to shut it again");
+        assert!(!is_bare(1, true, false, Some(4)), "the line says how long the turn took");
+        assert!(!is_bare(2, true, false, None), "two rows have a line that says what they are");
     }
 
     #[test]

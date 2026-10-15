@@ -5872,6 +5872,9 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little (no
     // rule down its edge: the room it is set in says it is inside).
     let body: AnyElement = match slot.shown {
+        // A run of one that is open of itself (a turn that goes on, no line of how long it took) is its row and nothing over it: a line
+        // that says what the row says would say it twice (a thought that is being thought would be `Thought` over `Thinking`).
+        Shown::Run(count) if turn::is_bare(count, open_run, slot.shut, slot.worked) => own(cx),
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, slot.worked, theme, view, cx);
             let inner = open_run.then(|| fade_in(div().relative().w_full().pl(px(S4)).child(own(cx)), opening, "chat-open", true));
