@@ -420,11 +420,12 @@ pub fn sign_in_note(agent: Agent) -> &'static str {
 }
 
 /// What is typed into a new tab to start an agent: the command the palette would start it with, which is the agent's own screen,
-/// or its chat where it has no screen (dsh).
+/// or its chat where it has no screen (dsh) or where the config asks for one. A chat that runs through an adapter (`npx`, for Claude
+/// Code, Codex and pi) is found by the program of the agent's own screen it has as its twin, for the adapter is what it needs.
 pub fn start_line(agent: Agent, config: &Config) -> String {
     agents::candidates(config)
         .into_iter()
-        .find(|candidate| candidate.needs() == Some(agent.word()))
+        .find(|candidate| candidate.needs() == Some(agent.word()) || candidate.binaries().contains(&agent.word()))
         .map_or_else(|| agent.word().to_string(), |candidate| candidate.command)
 }
 
@@ -475,6 +476,14 @@ pub fn folders_now() -> Vec<Folder> {
 pub fn default_agent(rows: &[Row]) -> Option<Agent> {
     let by = |phase: Phase| rows.iter().find(|row| row.phase() == phase).map(|row| row.agent);
     by(Phase::Ready).or_else(|| by(Phase::Found)).or_else(|| by(Phase::NeedsSignIn))
+}
+
+// ---- all of them at once, and how they start ---------------------------------------------------------------------------
+
+/// The agents that "Set up all found agents" is about: the ones that are here and whose hooks a click could set up or finish. Whether
+/// one is signed in does not matter to its hooks, so an agent that needs to sign in is among them (its own button stays Sign in).
+pub fn bulk_targets(rows: &[Row]) -> Vec<Agent> {
+    rows.iter().filter(|row| row.here && row.hooks.can_set_up()).map(|row| row.agent).collect()
 }
 
 #[cfg(test)]
@@ -765,6 +774,45 @@ mod tests {
         assert_eq!(start_line(Agent::Cursor, &config), "cursor-agent");
         // One with no screen of its own is a chat.
         assert!(start_line(Agent::Dsh, &config).contains("acp"), "{}", start_line(Agent::Dsh, &config));
+    }
+
+    #[test]
+    fn an_agent_that_is_asked_to_be_a_chat_is_started_as_one_even_when_an_adapter_runs_it() {
+        let chats = Config { acp_agents: vec!["Claude Code".into(), "Cursor Agent".into(), "pi".into()], ..Config::default() };
+        // The adapter of Claude Code and pi is `npx`, which is not the program of the agent: the agent is found by its own screen.
+        let claude = start_line(Agent::Claude, &chats);
+        assert!(claude.contains("acp") && claude.contains("claude-agent-acp"), "{claude}");
+        let pi = start_line(Agent::Pi, &chats);
+        assert!(pi.contains("acp") && pi.contains("pi-acp"), "{pi}");
+        // One that runs its own program as the chat needed no help, and still does not.
+        assert!(start_line(Agent::Cursor, &chats).contains("cursor-agent acp"), "{}", start_line(Agent::Cursor, &chats));
+        // The ones that were not asked stay as they were.
+        assert_eq!(start_line(Agent::Codex, &chats), "codex");
+        assert_eq!(start_line(Agent::OpenCode, &chats), "opencode");
+    }
+
+    fn row_of(agent: Agent, here: bool, hooks: Standing, probe: Probe) -> Row {
+        Row { agent, here, program: here.then(|| PathBuf::from("/x")), probe, hooks, place: String::new() }
+    }
+
+    #[test]
+    fn every_agent_that_is_here_and_whose_hooks_a_click_could_set_up_is_set_up_by_the_one_button() {
+        let rows = vec![
+            row_of(Agent::Claude, true, Standing::Open, answered(Some(true))),
+            // Not signed in is no reason to leave its hooks: they are the same, and its own button stays Sign in.
+            row_of(Agent::Codex, true, Standing::Untrusted, answered(Some(false))),
+            row_of(Agent::Pi, true, Standing::Some(2, 5), Probe::Pending),
+            // Done, or nothing to do, or not readable: nothing for it to do.
+            row_of(Agent::Gemini, true, Standing::Done, Probe::Pending),
+            row_of(Agent::Omp, true, Standing::Itself, Probe::Pending),
+            row_of(Agent::Cursor, true, Standing::Trouble("unreadable".into()), Probe::Pending),
+            // Not on this Mac: the hooks of an agent that is not there are not for it to write.
+            row_of(Agent::OpenCode, false, Standing::Open, Probe::Pending),
+            row_of(Agent::Grok, false, Standing::Old, Probe::Pending),
+        ];
+        assert_eq!(bulk_targets(&rows), [Agent::Claude, Agent::Codex, Agent::Pi]);
+        assert!(bulk_targets(&rows[3..]).is_empty());
+        assert!(bulk_targets(&[]).is_empty());
     }
 
     #[test]

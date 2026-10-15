@@ -1,9 +1,12 @@
-//! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). Three steps, each of which
-//! can be skipped: the agents on this Mac and how each one stands, with one button each (install it, sign in, set up its hooks);
-//! a first tab, in a folder, with an agent; and the keys that work from anywhere and what dictation will ask for.
+//! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). Four steps, each of which
+//! can be skipped: the agents on this Mac and how each one stands, with one button each (install it, sign in, set up its hooks) and
+//! one for all of them; the look and the way of working (a colour scheme, where the tabs are, how agents start, what chats are given);
+//! a first tab, in a folder, with an agent; and the keys that work from anywhere, which can be tried and changed here.
 //!
-//! Nothing is changed before a click, and a click on "Set up hooks" shows what would change before it asks to go on. What the
-//! agents' programs say of themselves is asked in the background: the window never waits for one.
+//! Nothing is changed before a click, and a click on "Set up hooks" (or on the one for every agent) shows what would change before
+//! it asks to go on. The choices of the look and the keys are settings: each is written when it is clicked, as the settings window
+//! writes it, and the settings have them all later. What the agents' programs say of themselves is asked in the background: the
+//! window never waits for one.
 
 use crate::assets;
 use crate::config::Config;
@@ -48,6 +51,32 @@ impl Settling {
     /// for the second of a double click.
     fn takes(&self, now: Instant, clicks: usize) -> bool {
         clicks <= 1 && self.0.is_none_or(|at| now.saturating_duration_since(at) >= Self::FOR)
+    }
+}
+
+/// What the banner above the agents offers: the one button for every agent that is here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Everyone {
+    /// No agent that is here has anything to set up.
+    Nothing,
+    /// A click shows what would change in each of these.
+    Offer(Vec<Agent>),
+    /// What would change is shown for this many: a click sets them up, and Cancel leaves them as they were.
+    Agree(usize),
+}
+
+/// How many agents, in words.
+fn agents_count(count: usize) -> String {
+    if count == 1 { "1 agent".to_string() } else { format!("{count} agents") }
+}
+
+/// What the banner says once the one button was pressed: how many agents were set up, and how many had trouble.
+fn finished_words(set_up: usize, trouble: usize) -> String {
+    match (set_up, trouble) {
+        (0, 0) => "Nothing was set up".to_string(),
+        (set_up, 0) => format!("{} set up", agents_count(set_up)),
+        (0, trouble) => format!("{} had trouble", agents_count(trouble)),
+        (set_up, trouble) => format!("{} set up, {} had trouble", agents_count(set_up), agents_count(trouble)),
     }
 }
 
@@ -126,6 +155,11 @@ pub struct WelcomeView {
     shown: Vec<(Agent, Vec<String>)>,
     /// When that was last done: the second click is not taken as a part of the first (see `Settling`).
     settling: Settling,
+    /// Whether the one button for every agent has shown what would change in each (their lines are in `shown`, and the same button
+    /// now applies them).
+    everything: bool,
+    /// How the one button for every agent ended: how many were set up, and how many had trouble.
+    finished: Option<(usize, usize)>,
     /// The agents whose install command is shown, and was copied.
     installing: Vec<Agent>,
     /// The folders for the first tab, and which of them is chosen.
@@ -157,6 +191,8 @@ impl WelcomeView {
             said: Vec::new(),
             shown: Vec::new(),
             settling: Settling::default(),
+            everything: false,
+            finished: None,
             installing: Vec::new(),
             folders: firstrun::folders_now(),
             folder: 0,
@@ -286,6 +322,19 @@ impl WelcomeView {
     }
 
     fn describe_agents(&self, out: &mut String) {
+        if let Some((set_up, trouble)) = self.finished {
+            out.push_str(&format!("  all found agents: {}\n", finished_words(set_up, trouble)));
+        }
+        match self.everyone() {
+            Everyone::Nothing => {}
+            Everyone::Offer(agents) => {
+                out.push_str(&format!("  all found agents: {} can be set up [Set up all found agents]\n", agents_count(agents.len())))
+            }
+            Everyone::Agree(count) => out.push_str(&format!(
+                "  all found agents: nothing written yet, {} would be set up [Cancel] [Apply to all]\n",
+                agents_count(count)
+            )),
+        }
         for row in &self.rows {
             let hooks = match &row.hooks {
                 Standing::Absent => "not on this Mac".to_string(),
@@ -313,6 +362,7 @@ impl WelcomeView {
             }
             if self.installing.contains(&row.agent) {
                 out.push_str(&format!("    install: {}\n", firstrun::install_line(row.agent).unwrap_or("")));
+                out.push_str("    [Open in Terminal] runs it in a new tab\n");
             }
             if let Some((_, lines)) = self.shown.iter().find(|(agent, _)| *agent == row.agent) {
                 for line in lines {
@@ -421,22 +471,37 @@ impl WelcomeView {
             self.shown.remove(at);
             self.change(agent, false);
             self.look_again();
-        } else {
-            let (mut lines, problem) = welcome::would_set_up(agent);
-            self.said.retain(|(said_of, ..)| *said_of != agent);
-            match problem {
-                // What cannot be read is told, and nothing is offered to be done to it.
-                Some(problem) => {
-                    lines.push(problem);
-                    self.said.push((agent, lines, true));
-                }
-                None => {
-                    self.shown.push((agent, lines));
-                    self.settling.begin(now);
-                }
+        } else if self.preview(agent) {
+            self.settling.begin(now);
+        }
+        self.tidy();
+        cx.notify();
+    }
+
+    /// Puts what setting an agent up would change in front of the person (nothing is written), in place of what was shown or said
+    /// of it before. What cannot be read is told, and nothing is offered to be done to it. Whether there is something to agree to.
+    fn preview(&mut self, agent: Agent) -> bool {
+        let (mut lines, problem) = welcome::would_set_up(agent);
+        self.said.retain(|(said_of, ..)| *said_of != agent);
+        self.shown.retain(|(shown, _)| *shown != agent);
+        match problem {
+            Some(problem) => {
+                lines.push(problem);
+                self.said.push((agent, lines, true));
+                false
+            }
+            None => {
+                self.shown.push((agent, lines));
+                true
             }
         }
-        cx.notify();
+    }
+
+    /// What is shown for the one button for every agent is over when nothing is shown any more, however it came to be so.
+    fn tidy(&mut self) {
+        if self.shown.is_empty() {
+            self.everything = false;
+        }
     }
 
     /// A click on Cancel, under what would change: not one that is the second of the click that showed it (see `Settling`).
@@ -445,19 +510,77 @@ impl WelcomeView {
             return;
         }
         self.shown.retain(|(shown, _)| *shown != agent);
+        self.tidy();
         cx.notify();
     }
 
     /// A click on Take out: what was set up is put back.
     fn take_out(&mut self, agent: Agent, cx: &mut Context<Self>) {
         self.shown.retain(|(shown, _)| *shown != agent);
+        self.tidy();
         self.change(agent, true);
         self.look_again();
         cx.notify();
     }
 
-    /// Sets an agent up, or takes it out, and keeps what was said of it.
-    fn change(&mut self, agent: Agent, take_out: bool) {
+    /// What the one button for every agent offers now.
+    fn everyone(&self) -> Everyone {
+        let shown = if self.everything { self.shown.len() } else { 0 };
+        if shown > 0 {
+            return Everyone::Agree(shown);
+        }
+        let targets = firstrun::bulk_targets(&self.rows);
+        if targets.is_empty() { Everyone::Nothing } else { Everyone::Offer(targets) }
+    }
+
+    /// A click on the button for every agent: the first shows what would change in each one that is here and can be set up (what
+    /// the agents' own buttons show, for all of them, and nothing is written), the second sets up the ones that are still shown,
+    /// each with its file kept beside it. `clicks` is the place of the click in its gesture (see `Settling`).
+    fn set_up_all(&mut self, clicks: usize, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        if self.everything && !self.shown.is_empty() {
+            if !self.settling.takes(now, clicks) {
+                return;
+            }
+            let agents: Vec<Agent> = self.shown.drain(..).map(|(agent, _)| agent).collect();
+            let set_up = agents.iter().filter(|agent| self.change(**agent, false)).count();
+            self.look_again();
+            self.everything = false;
+            self.finished = Some((set_up, agents.len() - set_up));
+        } else {
+            let mut offered = false;
+            for agent in firstrun::bulk_targets(&self.rows) {
+                offered |= self.preview(agent);
+            }
+            self.everything = offered;
+            self.finished = None;
+            if offered {
+                self.settling.begin(now);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A click on Cancel in the banner: nothing was written, and what was shown goes away.
+    fn cancel_all(&mut self, clicks: usize, cx: &mut Context<Self>) {
+        if !self.settling.takes(Instant::now(), clicks) {
+            return;
+        }
+        self.shown.clear();
+        self.tidy();
+        cx.notify();
+    }
+
+    /// A click on Open in Terminal, under the command that installs an agent: the command is typed into a new tab and run there,
+    /// where it is all to be seen (the welcome goes away for it, as it covers the window). Only this click runs it.
+    fn install_run(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        if let Some(line) = firstrun::install_line(agent) {
+            cx.emit(WelcomeEvent::Start { folder: None, command: Some(line.to_string()) });
+        }
+    }
+
+    /// Sets an agent up, or takes it out, and keeps what was said of it. Whether it went well.
+    fn change(&mut self, agent: Agent, take_out: bool) -> bool {
         let (lines, problem) = if take_out { welcome::take_out(agent) } else { welcome::set_up(agent) };
         self.said.retain(|(said_of, ..)| *said_of != agent);
         match problem {
@@ -465,8 +588,12 @@ impl WelcomeView {
                 let mut lines = lines;
                 lines.push(problem);
                 self.said.push((agent, lines, true));
+                false
             }
-            None => self.said.push((agent, lines, false)),
+            None => {
+                self.said.push((agent, lines, false));
+                true
+            }
         }
     }
 
@@ -632,6 +759,15 @@ impl WelcomeView {
         let would = self.shown.iter().find(|(shown, _)| *shown == agent);
         let install = self.installing.contains(&agent).then(|| firstrun::install_line(agent)).flatten();
         let button = self.button(ix, row, cx);
+        // Under the command that installs it: the click that runs it, in a tab of a terminal where it is all to be seen.
+        let run = install.is_some().then(|| {
+            let slug = probe::slug(agent.title(), String::new);
+            named(
+                widgets::button(("install-run", ix), "Open in Terminal", Kind::Secondary, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.install_run(agent, cx))),
+                move || format!("welcome-install-run-{slug}"),
+            )
+        });
         // Which program it is, by its logo.
         let face = match crate::mark::auto_logo(agent.title()) {
             Some(path) => widgets::Face::Logo(path),
@@ -697,12 +833,12 @@ impl WelcomeView {
                                     .child(SharedString::from(line)),
                             )
                             .child(
-                                div()
-                                    .pt(px(2.0))
-                                    .text_size(px(11.0))
-                                    .text_color(theme.text_dim)
-                                    .child("Copied. Cursio does not run it: paste it in a terminal, then open this again."),
+                                div().pt(px(2.0)).text_size(px(11.0)).text_color(theme.text_dim).child(
+                                    "Copied. Cursio does not run it by itself: paste it in a terminal, or let Open in Terminal run it in \
+                                     a new tab, where you see all of it. Then open this again.",
+                                ),
                             )
+                            .when_some(run, |column, run| column.child(div().pt(px(6.0)).flex().child(run)))
                     })
                     .when_some(would, |column, (_, lines)| {
                         column
@@ -790,6 +926,93 @@ impl WelcomeView {
 
     // ---- the steps -----------------------------------------------------------
 
+    /// The banner above the agents: one button for every agent that is here and has hooks to set up, what it shows before it goes
+    /// on, and how it ended. None where there is nothing to say.
+    fn everyone_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let theme = self.theme;
+        let result = self.finished.map(|(set_up, trouble)| (finished_words(set_up, trouble), trouble > 0));
+        let (title, detail, agreeing) = match self.everyone() {
+            Everyone::Nothing => {
+                let (words, trouble) = result.clone()?;
+                let detail = if trouble {
+                    "What went wrong is under the agent. Take out puts back what was set up."
+                } else {
+                    "A copy of each file as it was is beside it, and Take out puts things back."
+                };
+                (words, detail.to_string(), None)
+            }
+            Everyone::Offer(agents) => {
+                let names: Vec<&str> = agents.iter().map(|agent| agent.title()).collect();
+                (
+                    "Set up every agent found here".to_string(),
+                    format!(
+                        "{}: hooks that tell Cursio when each one works, waits or is done. What would change is shown first, in each \
+                         one; nothing is written until you Apply.",
+                        names.join(", ")
+                    ),
+                    Some(false),
+                )
+            }
+            Everyone::Agree(count) => (
+                "Nothing is written yet".to_string(),
+                format!(
+                    "{} would be set up: what changes is under each one. Apply writes them, and keeps each file as it was beside it.",
+                    agents_count(count)
+                ),
+                Some(true),
+            ),
+        };
+        // What the last press ended in stays under an offer that is made again (an agent that had trouble is still to be set up).
+        let before = result.filter(|_| agreeing == Some(false)).map(|(words, _)| words);
+        let buttons = agreeing.map(|agree| {
+            let apply = named(
+                widgets::button("welcome-setup-all", if agree { "Apply to all" } else { "Set up all found agents" }, Kind::Primary, theme)
+                    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.set_up_all(event.click_count(), cx))),
+                || "welcome-setup-all".to_string(),
+            );
+            let cancel = agree.then(|| {
+                named(
+                    widgets::button("welcome-setup-all-cancel", "Cancel", Kind::Quiet, theme)
+                        .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.cancel_all(event.click_count(), cx))),
+                    || "welcome-setup-all-cancel".to_string(),
+                )
+            });
+            div().flex_none().flex().items_center().gap(px(6.0)).children(cancel).child(apply)
+        });
+        Some(
+            div()
+                .flex_none()
+                .mt(px(12.0))
+                .px(px(14.0))
+                .py(px(12.0))
+                .rounded(px(widgets::RADIUS))
+                .bg(theme.chip)
+                .flex()
+                .items_center()
+                .gap(px(14.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(if agreeing.is_none() { theme.accent } else { theme.text })
+                                .child(SharedString::from(title)),
+                        )
+                        .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(detail)))
+                        .when_some(before, |column, words| {
+                            column.child(div().text_size(px(12.0)).text_color(theme.warn).child(SharedString::from(words)))
+                        }),
+                )
+                .when_some(buttons, |banner, buttons| banner.child(buttons)),
+        )
+    }
+
     /// Step 1: every agent, the ones that are here first.
     fn agents_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = self.rows.clone();
@@ -801,7 +1024,9 @@ impl WelcomeView {
             agent_rows.push(self.agent_row(ix, row, cx));
         }
         let none_here = rows.iter().all(|row| !row.here);
+        let banner = self.everyone_banner(cx);
         self.body()
+            .children(banner)
             .child(self.note(
                 "What is added goes into an agent's own settings: what would change is shown first, the file as it was is \
                  kept beside it, and Take out puts things back. Nothing is installed by Cursio.",
@@ -1131,6 +1356,21 @@ mod tests {
         // The second click of a double click is not an answer, however late it is read.
         assert!(!settling.takes(at + Duration::from_secs(5), 2));
         assert!(!Settling::default().takes(at, 2));
+    }
+
+    #[test]
+    fn what_the_one_button_did_is_told_in_how_many_agents_were_set_up_and_how_many_had_trouble() {
+        let table = [
+            ((3, 0), "3 agents set up"),
+            ((1, 0), "1 agent set up"),
+            ((2, 1), "2 agents set up, 1 agent had trouble"),
+            ((0, 2), "2 agents had trouble"),
+            ((0, 1), "1 agent had trouble"),
+            ((0, 0), "Nothing was set up"),
+        ];
+        for ((set_up, trouble), words) in table {
+            assert_eq!(finished_words(set_up, trouble), words, "{set_up} and {trouble}");
+        }
     }
 
     #[test]
