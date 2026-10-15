@@ -287,13 +287,19 @@ fn resolve_shot_out(out: Option<String>, cwd: Option<&Path>) -> Option<String> {
 
 /// Where a Chromium may be, in the order it is looked for.
 fn candidates() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    candidates_in(std::env::var_os("CURSIO_BROWSER"), home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos"))
+}
+
+/// `candidates` for the environment it is given (what `CURSIO_BROWSER`, `HOME` and `PATH` say, and whether this is a Mac), so
+/// that the order can be tested without changing the environment of a process that other tests are running in.
+fn candidates_in(named: Option<std::ffi::OsString>, home: Option<&Path>, path: Option<&std::ffi::OsStr>, mac: bool) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    if let Some(path) = std::env::var_os("CURSIO_BROWSER").filter(|path| !path.is_empty()) {
-        paths.push(PathBuf::from(path));
+    if let Some(named) = named.filter(|named| !named.is_empty()) {
+        paths.push(PathBuf::from(named));
         return paths;
     }
-    if cfg!(target_os = "macos") {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+    if mac {
         for app in [
             "Google Chrome",
             "Google Chrome Canary",
@@ -309,7 +315,7 @@ fn candidates() -> Vec<PathBuf> {
         ] {
             let relative = format!("{app}.app/Contents/MacOS/{app}");
             paths.push(Path::new("/Applications").join(&relative));
-            if let Some(home) = &home {
+            if let Some(home) = home {
                 paths.push(home.join("Applications").join(&relative));
             }
         }
@@ -322,13 +328,56 @@ fn candidates() -> Vec<PathBuf> {
         "microsoft-edge",
         "brave-browser",
     ] {
-        if let Some(path) = std::env::var_os("PATH") {
-            for dir in std::env::split_paths(&path) {
+        if let Some(path) = path {
+            for dir in std::env::split_paths(path) {
                 paths.push(dir.join(name));
             }
         }
     }
+    // Last, what a tool downloaded for itself: a Mac that has no browser in its Applications and none by name may still have
+    // the one that Puppeteer or Playwright fetched.
+    if let Some(home) = home.filter(|_| mac) {
+        paths.extend(downloaded_browsers(home));
+    }
     paths
+}
+
+/// The Chromiums that Puppeteer and Playwright keep in `home`, newest first. They keep one folder for each version and one
+/// for the platform in it (`chrome/mac_arm-131.0.6778.204/chrome-mac-arm64/...`), so a program is at
+/// `<root>/<version>/<platform>/<program>`; a download that did not finish has no program there and is passed over.
+fn downloaded_browsers(home: &Path) -> Vec<PathBuf> {
+    const TESTING: &str = "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+    let mut found = Vec::new();
+    for (root, begins, program) in [
+        (".cache/puppeteer/chrome", "", TESTING),
+        (".cache/puppeteer/chrome-headless-shell", "", "chrome-headless-shell"),
+        ("Library/Caches/ms-playwright", "chromium-", TESTING),
+    ] {
+        let root = home.join(root);
+        for version in names_newest_first(&root).into_iter().filter(|name| name.starts_with(begins)) {
+            for platform in names_newest_first(&root.join(&version)) {
+                let program = root.join(&version).join(platform).join(program);
+                if program.is_file() {
+                    found.push(program);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// What is in the folder `dir`, newest version first. A version is the numbers in a name (`mac_arm-131.0.6778.204` is 131, 0,
+/// 6778, 204): as words, 9 would come after 131.
+fn names_newest_first(dir: &Path) -> Vec<String> {
+    fn version(name: &str) -> Vec<u64> {
+        name.split(|ch: char| !ch.is_ascii_digit()).filter(|run| !run.is_empty()).map(|run| run.parse().unwrap_or(u64::MAX)).collect()
+    }
+    let mut names: Vec<String> = match std::fs::read_dir(dir) {
+        Ok(entries) => entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect(),
+        Err(_) => Vec::new(),
+    };
+    names.sort_by(|a, b| version(b).cmp(&version(a)).then_with(|| b.cmp(a)));
+    names
 }
 
 /// The browser to run, if there is one.
@@ -2794,5 +2843,90 @@ mod tests {
 
         let scrubbed = scrub_terminal_text("line 1\x1b[31m\x07\nline 2\tok");
         assert_eq!(scrubbed, "line 1\u{FFFD}[31m\u{FFFD}\nline 2\tok");
+    }
+
+    // ---- where a browser is looked for
+
+    /// A home that has the caches of Puppeteer and Playwright: a program (an empty file) at each of `programs`, under it.
+    fn home_with(name: &str, programs: &[&str]) -> PathBuf {
+        let home = std::env::temp_dir().join(format!("cursio-browser-home-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for program in programs {
+            let file = home.join(program);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("made");
+            std::fs::write(&file, "").expect("written");
+        }
+        home
+    }
+
+    const TESTING: &str = "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+
+    #[test]
+    fn the_browsers_that_puppeteer_and_playwright_downloaded_are_found_newest_first() {
+        let puppeteer = ".cache/puppeteer/chrome";
+        let shell = ".cache/puppeteer/chrome-headless-shell";
+        let playwright = "Library/Caches/ms-playwright";
+        let programs = [
+            // 9 is older than 131 though it sorts after it as a word.
+            format!("{puppeteer}/mac_arm-9.0.1/chrome-mac-arm64/{TESTING}"),
+            format!("{puppeteer}/mac_arm-131.0.6778.204/chrome-mac-arm64/{TESTING}"),
+            format!("{shell}/mac_arm-131.0.6778.204/chrome-headless-shell-mac-arm64/chrome-headless-shell"),
+            format!("{playwright}/chromium-999/chrome-mac/{TESTING}"),
+            format!("{playwright}/chromium-1155/chrome-mac/{TESTING}"),
+            // Not Chromium to run: another tool's download, Playwright's headless shell, a download that did not finish.
+            format!("{playwright}/ffmpeg-1011/ffmpeg-mac"),
+            format!("{playwright}/chromium_headless_shell-1155/chrome-mac/headless_shell"),
+            format!("{puppeteer}/mac_arm-140.0.1/chrome-mac-arm64/Readme"),
+        ];
+        let home = home_with("found", &programs.iter().map(String::as_str).collect::<Vec<_>>());
+        let found: Vec<String> =
+            downloaded_browsers(&home).iter().map(|path| path.strip_prefix(&home).expect("under home").to_string_lossy().into_owned()).collect();
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(
+            found,
+            [
+                format!("{puppeteer}/mac_arm-131.0.6778.204/chrome-mac-arm64/{TESTING}"),
+                format!("{puppeteer}/mac_arm-9.0.1/chrome-mac-arm64/{TESTING}"),
+                format!("{shell}/mac_arm-131.0.6778.204/chrome-headless-shell-mac-arm64/chrome-headless-shell"),
+                format!("{playwright}/chromium-1155/chrome-mac/{TESTING}"),
+                format!("{playwright}/chromium-999/chrome-mac/{TESTING}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_home_with_no_downloads_has_no_browsers_and_a_plain_file_is_not_a_version() {
+        let home = home_with("none", &[".cache/puppeteer/chrome/.DS_Store", "Library/Caches/ms-playwright/chromium-1155"]);
+        assert!(downloaded_browsers(&home).is_empty(), "files where folders should be, and no programs");
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(downloaded_browsers(&home).is_empty(), "a home with no caches at all");
+    }
+
+    #[test]
+    fn what_is_downloaded_is_looked_for_last_and_on_a_mac_only_and_a_named_browser_is_the_only_one() {
+        let home = home_with("order", &[&format!(".cache/puppeteer/chrome/mac_arm-131.0.1/chrome-mac-arm64/{TESTING}")]);
+        let path = std::ffi::OsString::from("/opt/a:/opt/b");
+        let downloaded = home.join(format!(".cache/puppeteer/chrome/mac_arm-131.0.1/chrome-mac-arm64/{TESTING}"));
+        let all = candidates_in(None, Some(&home), Some(&path), true);
+        // The apps are first, then what is on the PATH, and then what was downloaded; each once.
+        let at = |wanted: &Path| all.iter().position(|path| path == wanted);
+        let (app, user_app, named, last) = (
+            at(Path::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")),
+            at(&home.join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome")),
+            at(Path::new("/opt/b/brave-browser")),
+            at(&downloaded),
+        );
+        assert!(app.is_some() && user_app.is_some() && named.is_some() && last.is_some(), "{all:?}");
+        assert!(app < named && user_app < named && named < last, "{all:?}");
+        assert_eq!(last, Some(all.len() - 1), "nothing comes after what was downloaded: {all:?}");
+        // Not a Mac: no app, and no folder of a Mac's cache is looked at.
+        let elsewhere = candidates_in(None, Some(&home), Some(&path), false);
+        assert!(!elsewhere.contains(&downloaded) && elsewhere.iter().all(|path| !path.starts_with("/Applications")), "{elsewhere:?}");
+        assert_eq!(elsewhere.len(), 6 * 2, "the six names in each of the two folders of the PATH");
+        // One that was named is the one, and nothing is looked for besides it (an empty name is no name).
+        let named = std::ffi::OsString::from("/mine/chromium");
+        assert_eq!(candidates_in(Some(named), Some(&home), Some(&path), true), [PathBuf::from("/mine/chromium")]);
+        assert_eq!(candidates_in(Some(std::ffi::OsString::new()), Some(&home), Some(&path), true), all);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
