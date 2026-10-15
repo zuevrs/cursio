@@ -461,9 +461,8 @@ impl CheckpointsView {
         }
     }
 
-    /// What the popover shows, in words, for a test.
-    #[cfg(all(test, feature = "offscreen"))]
-    fn describe(&self) -> String {
+    /// What the popover shows, in words, for a test and for a script (`Workspace::describe` has it while the popover is open).
+    pub(super) fn describe(&self) -> String {
         let mut said = String::new();
         match &self.list {
             Listing::Reading => said.push_str("list: reading\n"),
@@ -476,8 +475,33 @@ impl CheckpointsView {
                 }
             }
         }
-        said.push_str(&format!("patch: {:?}\nrestore: {:?}\nbusy: {}\nkeeps: {}\n", self.patch, self.restore, self.busy, self.keeps));
+        said.push_str(&format!("patch: {}\nrestore: {}\nbusy: {}\nkeeps: {}\n", patch_word(&self.patch), restore_word(&self.restore), self.busy, self.keeps));
         said
+    }
+}
+
+/// What is being done about the change of a file, in a line that a test or a script can look for.
+fn patch_word(patch: &Patch) -> String {
+    match patch {
+        Patch::None => "none".to_string(),
+        Patch::Reading(key, at) => format!("reading {}#{} file {}", key.0, key.1, at + 1),
+        Patch::Ready(key, at, change) => {
+            let (added, removed) = change.counts();
+            format!("ready {}#{} file {} +{added} -{removed}", key.0, key.1, at + 1)
+        }
+        Patch::Failed(key, at, why) => format!("failed {}#{} file {} ({why})", key.0, key.1, at + 1),
+    }
+}
+
+/// How putting a turn back is going, in a line that a test or a script can look for.
+fn restore_word(restore: &Restore) -> String {
+    match restore {
+        Restore::Idle => "idle".to_string(),
+        Restore::Reading(key) => format!("reading {}#{}", key.0, key.1),
+        Restore::Asked(key, reading) => format!("asked {}#{}: {}", key.0, key.1, plan_lines(reading).join(" / ")),
+        Restore::Writing(key) => format!("writing {}#{}", key.0, key.1),
+        Restore::Done(key, said, back) => format!("done {}#{}: {said}{}", key.0, key.1, if back.is_some() { " (can be undone)" } else { "" }),
+        Restore::Failed(key, why) => format!("failed {}#{}: {why}", key.0, key.1),
     }
 }
 
@@ -1333,6 +1357,8 @@ mod tests {
                 other => panic!("{other:?}"),
             }
             drawn_all(cx, handle, &["checkpoint-restore-confirm", "checkpoint-restore-cancel"]);
+            let said = cx.update(|cx| view.read(cx).describe());
+            assert!(said.contains("restore: asked pane-7#2: "), "a script can see that the question is open: {said}");
             assert!(asked().contains(&"plan pane-7#2".to_string()));
             assert!(!asked().contains(&"restore".to_string()), "to ask is not to do: {:?}", asked());
 
@@ -1356,6 +1382,8 @@ mod tests {
             }
             drawn_all(cx, handle, &["checkpoint-restore-undo"]);
             assert!(!names(cx, handle).contains(&"checkpoint-restore-confirm".to_string()));
+            let said = cx.update(|cx| view.read(cx).describe());
+            assert!(said.contains("restore: done pane-7#2: Put back 2 files, kept 1 you changed (can be undone)\n"), "{said}");
 
             // And the way back takes it back.
             click(cx, handle, "checkpoint-restore-undo");
