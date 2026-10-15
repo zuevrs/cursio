@@ -11,8 +11,10 @@
 use crate::agents;
 use crate::assets;
 use crate::config::{ChatTools, Config, TabsLayout, ThemeChoice};
-use crate::config_edit::Pick;
+use crate::config_edit::{Pick, Shortcut};
+use crate::controls;
 use crate::firstrun::{self, Experience, Found, Next, Phase, Probe, Row};
+use crate::hotkey;
 use crate::import::Source;
 use crate::probe::{self, named};
 use crate::settings_ui::describe_key;
@@ -26,9 +28,9 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    ClickEvent, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Task, Window, div, relative,
+    AnyElement, ClickEvent, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Render, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Task, Window, div, relative,
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -106,6 +108,14 @@ pub enum WelcomeEvent {
     /// Settings that were picked here (a colour scheme, where the tabs are, how agents start, what chats are given): they are
     /// written and taken up at once, as the settings window's own picks are, in one write.
     Picks(Vec<Pick>),
+    /// A shortcut is being recorded (or no longer is): the shortcuts that work from anywhere are put aside for as long as it is, so
+    /// that a key that is one already reaches the welcome and is not taken by what it does.
+    Recording(bool),
+    /// The picture of a part of the screen is to be taken now, as the key for it would (the welcome goes away for it, as it covers
+    /// the window).
+    PointAtScreen,
+    /// The dictation key went down, or came up: the pointer on the button that tries dictation is that key.
+    VoiceKey(bool),
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -270,6 +280,45 @@ fn cockpit_words(config: &Config) -> (&'static str, &'static str) {
     (tools, checkpoints)
 }
 
+/// What a shortcut is called in the words of `describe`.
+fn shortcut_word(which: Shortcut) -> &'static str {
+    match which {
+        Shortcut::Window => "window",
+        Shortcut::Agents => "agents",
+        Shortcut::Dictation => "dictation",
+        Shortcut::Region => "screen",
+        Shortcut::NextWaiting => "next agent",
+    }
+}
+
+/// What another shortcut that is on already is, when it is this key: two cannot be the same, as the one that was set first would
+/// never be heard again. The settings window says the same of the same keys.
+fn clash(config: &Config, which: Shortcut, spec: &str) -> Option<&'static str> {
+    let asked = hotkey::parse(spec).ok()?;
+    [
+        (Shortcut::Window, "Show Cursio", config.hotkey.enabled, &config.hotkey.key),
+        (Shortcut::Dictation, "Dictation", config.voice.enabled, &config.voice.key),
+        (Shortcut::Agents, "Answering agents", !config.rail.key.trim().is_empty(), &config.rail.key),
+        (Shortcut::Region, "Pointing at the screen", config.region.enabled, &config.region.key),
+        (Shortcut::NextWaiting, "Next agent that waits", !config.next_waiting.trim().is_empty(), &config.next_waiting),
+    ]
+    .into_iter()
+    .find(|(other, _, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
+    .map(|(_, name, ..)| name)
+}
+
+/// One of the keys that work from anywhere, as the step lists them.
+struct Key<'a> {
+    which: Shortcut,
+    /// What the scripts call it: `welcome-key-window`, `-rail`, `-voice`, `-region`.
+    name: &'static str,
+    /// Its place in the list, for the ids of its controls.
+    ix: usize,
+    title: &'static str,
+    on: bool,
+    spec: &'a str,
+}
+
 /// The steps: four, the one about the look being the second (it is where the settings of another terminal are offered, when one
 /// left some on this Mac).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,6 +391,13 @@ pub struct WelcomeView {
     chat_found: HashSet<String>,
     /// What went wrong when a choice was written, until the next choice.
     trouble: Option<String>,
+    /// The shortcut whose keys are being recorded, and why the keys last pressed cannot be it.
+    recording: Option<Shortcut>,
+    refused: Option<String>,
+    /// What was said into the microphone while the welcome was open.
+    heard: Option<String>,
+    /// Whether the pointer is down on the button that tries dictation.
+    testing: bool,
 }
 
 /// What the welcome shows of this Mac, looked at once when it opens: the agents and how each stands, the folders for a first tab,
@@ -399,6 +455,10 @@ impl WelcomeView {
             looks: facts.looks,
             chat_found: facts.chat_found,
             trouble: None,
+            recording: None,
+            refused: None,
+            heard: None,
+            testing: false,
         };
         window.focus(&view.focus, cx);
         view
@@ -638,11 +698,29 @@ impl WelcomeView {
             describe_key(config.voice.enabled, &config.voice.key),
             describe_key(config.region.enabled, &config.region.key),
         ));
+        if let Some(which) = self.recording {
+            let refused = self.refused.as_ref().map(|why| format!(" (refused: {why})")).unwrap_or_default();
+            out.push_str(&format!("  recording: {}{refused}\n", shortcut_word(which)));
+        }
+        if let Some(problem) = &self.trouble {
+            out.push_str(&format!("  trouble: {problem}\n"));
+        }
+        if config.voice.enabled && self.access == Access::Ready {
+            out.push_str(&format!("  dictation can be tried [Test Voice]{}\n", if self.testing { " (listening)" } else { "" }));
+        }
+        out.push_str("  the screen can be tried [Try Region Capture]\n");
+        if let Some(words) = &self.heard {
+            out.push_str(&format!("  heard: \"{words}\"\n"));
+        }
     }
 
     // ---- what a click does ---------------------------------------------------
 
     fn go(&mut self, step: Step, cx: &mut Context<Self>) {
+        // A key that was being recorded is left as it was: the keys of the next step are not for it.
+        self.stop_recording(cx);
+        // What went wrong with a choice is said where it was made.
+        self.trouble = None;
         self.step = step;
         // Each step is read from its top.
         self.scroll = ScrollHandle::new();
@@ -869,6 +947,92 @@ impl WelcomeView {
     fn cockpit(&mut self, on: bool, cx: &mut Context<Self>) {
         let picks = cockpit_picks(&self.config, on);
         self.pick(picks, cx);
+    }
+
+    // ---- the keys ------------------------------------------------------------
+
+    /// A click on a key: the next keys pressed are the shortcut. A second click on it leaves it as it was.
+    fn record(&mut self, which: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.recording == Some(which) {
+            self.stop_recording(cx);
+            return;
+        }
+        let begun = self.recording.is_none();
+        self.recording = Some(which);
+        self.refused = None;
+        self.trouble = None;
+        // The keys are for the welcome: not for anything else that may have had the keyboard.
+        window.focus(&self.focus, cx);
+        if begun {
+            cx.emit(WelcomeEvent::Recording(true));
+        }
+        cx.notify();
+    }
+
+    fn stop_recording(&mut self, cx: &mut Context<Self>) {
+        if self.recording.take().is_some() {
+            self.refused = None;
+            cx.emit(WelcomeEvent::Recording(false));
+            cx.notify();
+        }
+    }
+
+    /// A key was pressed while a shortcut is being recorded: Esc leaves it as it was, Backspace turns it off, and any other that can
+    /// be a shortcut, and is not another one's already, is the new one.
+    fn record_key(&mut self, which: Shortcut, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        let held = &stroke.modifiers;
+        let bare = !held.control && !held.alt && !held.shift && !held.platform;
+        match stroke.key.as_str() {
+            "escape" if bare => self.stop_recording(cx),
+            "backspace" | "delete" if bare => {
+                self.stop_recording(cx);
+                self.pick(vec![Pick::Shortcut(which, None)], cx);
+            }
+            key => match hotkey::spec_for(key, held.control, held.alt, held.shift, held.platform) {
+                Err(why) => {
+                    self.refused = Some(why);
+                    cx.notify();
+                }
+                Ok(spec) => {
+                    if let Some(other) = clash(&self.config, which, &spec) {
+                        self.refused = Some(format!("{other} uses that already"));
+                        cx.notify();
+                        return;
+                    }
+                    // Put right again before the pick is heard, so that the new key is the one that is taken up.
+                    self.stop_recording(cx);
+                    self.pick(vec![Pick::Shortcut(which, Some(spec))], cx);
+                }
+            },
+        }
+    }
+
+    /// The pointer went down on the button that tries dictation, or came up (on it or off it): that is the dictation key going down
+    /// and up, as a key that is held does. An up with no down before it is not heard.
+    fn test_voice(&mut self, down: bool, cx: &mut Context<Self>) {
+        if self.testing == down {
+            return;
+        }
+        self.testing = down;
+        cx.emit(WelcomeEvent::VoiceKey(down));
+        cx.notify();
+    }
+
+    /// A click on the button that tries pointing at the screen.
+    fn try_region(&mut self, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
+        cx.emit(WelcomeEvent::PointAtScreen);
+    }
+
+    /// What was said into the microphone (the key was held, or the button for it): it is shown here, where the welcome is, and not typed
+    /// into the pane that is under it.
+    pub fn dictated(&mut self, words: &str, cx: &mut Context<Self>) {
+        let words = words.trim();
+        if !words.is_empty() {
+            self.heard = Some(words.to_string());
+            cx.notify();
+        }
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -1134,18 +1298,76 @@ impl WelcomeView {
             .when_some(button, |row, button| row.child(button))
     }
 
-    /// A key that works from anywhere, and what it does; a button, if there is
-    /// something to be done about it.
+    /// A key that works from anywhere, and what it does: the key is a button (a click, and the next keys pressed are the shortcut)
+    /// with a cross beside it to turn it off, and there is one more button, if there is something to be tried or asked.
     fn key_row(
         &self,
-        title: &'static str,
+        key: Key,
         detail: impl Into<SharedString>,
-        detail_color: gpui_kit::Hsla,
-        on: bool,
-        spec: &str,
-        button: Option<gpui_kit::AnyElement>,
+        detail_color: Hsla,
+        button: Option<AnyElement>,
+        cx: &mut Context<Self>,
     ) -> Div {
         let theme = self.theme;
+        let Key { which, name, ix, title, on, spec } = key;
+        let recording = self.recording == Some(which);
+        // While its keys are recorded the words under the title say what to press, or why what was pressed cannot be it.
+        let (detail, detail_color): (SharedString, Hsla) = match (recording, &self.refused) {
+            (true, Some(why)) => (why.clone().into(), theme.danger),
+            (true, None) => ("Press the keys you want. Esc leaves it as it is, Backspace turns it off".into(), theme.accent),
+            (false, _) => (detail.into(), detail_color),
+        };
+        let shown = if recording {
+            "Press the keys\u{2026}".to_string()
+        } else if on {
+            describe_key(true, spec)
+        } else {
+            "Off".to_string()
+        };
+        let badge = named(
+            div()
+                .id(("welcome-key", ix))
+                .flex_none()
+                .h(px(26.0))
+                .min_w(px(84.0))
+                .px(px(12.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(widgets::RADIUS))
+                .cursor_pointer()
+                .bg(theme.chip)
+                .border_1()
+                .border_color(if recording {
+                    theme.accent
+                } else if on && hotkey::parse(spec).is_err() {
+                    theme.danger
+                } else {
+                    gpui_kit::transparent_black()
+                })
+                .text_size(px(13.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(if recording {
+                    theme.accent
+                } else if on {
+                    theme.text
+                } else {
+                    theme.text_faint
+                })
+                .hover(|style| style.bg(theme.pill_hover))
+                .active(|style| style.bg(theme.pill_active))
+                .child(SharedString::from(shown))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
+            move || format!("welcome-key-{name}"),
+        );
+        let off = (on && !recording).then(|| {
+            named(
+                controls::icon_button(("welcome-key-off", ix), assets::CLOSE, theme).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| this.pick(vec![Pick::Shortcut(which, None)], cx),
+                )),
+                move || format!("welcome-key-off-{name}"),
+            )
+        });
         div()
             .flex_none()
             .min_h(px(38.0))
@@ -1167,25 +1389,42 @@ impl WelcomeView {
                             .text_color(theme.text)
                             .child(title),
                     )
-                    .child(div().text_size(px(12.0)).text_color(detail_color).child(detail.into())),
+                    .child(div().text_size(px(12.0)).text_color(detail_color).child(detail))
+                    // Under the words, so that they keep the width they need: the key and its cross are at the far end.
+                    .when_some(button, |column, button| column.child(div().pt(px(6.0)).flex().child(button))),
             )
-            .when_some(button, |row, button| row.child(button))
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(26.0))
-                    .min_w(px(84.0))
-                    .px(px(12.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(widgets::RADIUS))
-                    .bg(theme.chip)
-                    .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(if on { theme.text } else { theme.text_faint })
-                    .child(SharedString::from(if on { describe_key(true, spec) } else { "Off".to_string() })),
-            )
+            .child(div().flex_none().flex().items_center().gap(px(6.0)).child(badge).children(off))
+    }
+
+    /// The button that tries dictation: held, it is the dictation key held (and let go of, the key let go of), so what it does is
+    /// what the key does, and the words said come back here.
+    fn voice_test_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        named(
+            div()
+                .id("welcome-voice-test")
+                .flex_none()
+                .h(px(28.0))
+                .px(px(14.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(widgets::RADIUS))
+                .cursor_pointer()
+                .border_1()
+                .border_color(if self.testing { theme.accent } else { theme.card_border })
+                .bg(if self.testing { theme.pill_active } else { theme.chip })
+                .text_size(px(12.5))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(if self.testing { theme.accent } else { theme.text })
+                .hover(|style| style.bg(theme.pill_hover))
+                .child(if self.testing { "Listening\u{2026}" } else { "Test Voice" })
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.test_voice(true, cx)))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.test_voice(false, cx)))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.test_voice(false, cx))),
+            || "welcome-voice-test".to_string(),
+        )
+        .into_any_element()
     }
 
     // ---- the steps -----------------------------------------------------------
@@ -1604,17 +1843,20 @@ impl WelcomeView {
             .child(switch)
     }
 
+    /// What went wrong when a choice was written, at the top of the step it was made in.
+    fn trouble_note(&self) -> Option<Div> {
+        let problem = self.trouble.clone()?;
+        Some(div().flex_none().pt(px(10.0)).text_size(px(12.0)).text_color(self.theme.danger).child(SharedString::from(problem)))
+    }
+
     /// The step about the look and the way of working: a colour scheme, where the tabs are, how agents start, what chats are given;
     /// and, where another terminal left settings, the way to bring them along. Every choice is a setting that is written when it is
     /// clicked.
     fn look_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let theme = self.theme;
         let rows = self.look_rows(cx);
         let others = !rows.is_empty();
         self.body()
-            .when_some(self.trouble.clone(), |body, problem| {
-                body.child(div().flex_none().pt(px(10.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(problem)))
-            })
+            .children(self.trouble_note())
             .child(self.section("Colour scheme"))
             .child(self.theme_choice(cx))
             .child(self.section("Tabs"))
@@ -1635,7 +1877,8 @@ impl WelcomeView {
             .child(self.note("Each of these is a setting: Settings has them, and more, whenever you want to change one."))
     }
 
-    /// Step 3: the keys that work from anywhere, and dictation.
+    /// Step 4: the keys that work from anywhere, and dictation. Each key is a button to change it by, and dictation and the screen
+    /// can be tried from here.
     fn hints_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = self.theme;
         let config = self.config.clone();
@@ -1645,51 +1888,76 @@ impl WelcomeView {
             (Access::Refused(why), true) => (why.clone(), theme.danger),
             _ => ("Hold it and say it: the words are typed where the cursor is".to_string(), theme.text_dim),
         };
+        let allow = asking.then(|| {
+            named(
+                widgets::button("welcome-allow", "Allow\u{2026}", Kind::Primary, theme)
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::AllowVoice))),
+                || "welcome-allow".to_string(),
+            )
+            .into_any_element()
+        });
+        // It can be tried once macOS lets it listen: before that Allow is the button, and a try would only ask.
+        let test = (config.voice.enabled && self.access == Access::Ready).then(|| self.voice_test_button(cx));
+        let dictation_buttons = (allow.is_some() || test.is_some())
+            .then(|| div().flex_none().flex().items_center().gap(px(6.0)).children(allow).children(test).into_any_element());
         let dictation = self.key_row(
-            "Dictation",
+            Key { which: Shortcut::Dictation, name: "voice", ix: 2, title: "Dictation", on: config.voice.enabled, spec: &config.voice.key },
             dictation_detail,
             dictation_color,
-            config.voice.enabled,
-            &config.voice.key,
-            asking.then(|| {
-                named(
-                    widgets::button("welcome-allow", "Allow\u{2026}", Kind::Primary, theme)
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::AllowVoice))),
-                    || "welcome-allow".to_string(),
-                )
-                .into_any_element()
-            }),
+            dictation_buttons,
+            cx,
         );
         let voice_note = asking.then_some("Allow asks macOS for the microphone and speech recognition now.");
+        let heard = self.heard.clone().map(|words| {
+            div()
+                .flex_none()
+                .py(px(4.0))
+                .text_size(px(12.0))
+                .text_color(theme.accent)
+                .child(SharedString::from(format!("You said: \u{201c}{words}\u{201d}. That is what is typed where the cursor is.")))
+        });
+        let region = named(
+            widgets::button("welcome-region-try", "Try Region Capture", Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.try_region(cx))),
+            || "welcome-region-try".to_string(),
+        )
+        .into_any_element();
         self.body()
+            .children(self.trouble_note())
+            .child(self.note("Click a key to change it, then press the keys you want instead. The cross turns it off."))
             .child(self.key_row(
-                "Show Cursio",
+                Key { which: Shortcut::Window, name: "window", ix: 0, title: "Show Cursio", on: config.hotkey.enabled, spec: &config.hotkey.key },
                 "Brings the window up, and sends it away again",
                 theme.text_dim,
-                config.hotkey.enabled,
-                &config.hotkey.key,
                 None,
+                cx,
             ))
             .child(self.rule())
             .child(self.key_row(
-                "Answer agents",
+                Key {
+                    which: Shortcut::Agents,
+                    name: "rail",
+                    ix: 1,
+                    title: "Answer agents",
+                    on: !config.rail.key.trim().is_empty(),
+                    spec: &config.rail.key,
+                },
                 "Opens the card of the agent that waits for you most",
                 theme.text_dim,
-                !config.rail.key.trim().is_empty(),
-                &config.rail.key,
                 None,
+                cx,
             ))
             .child(self.rule())
             .child(dictation)
             .when_some(voice_note, |body, note| body.child(self.note(note)))
+            .children(heard)
             .child(self.rule())
             .child(self.key_row(
-                "Point at the screen",
+                Key { which: Shortcut::Region, name: "region", ix: 3, title: "Point at the screen", on: config.region.enabled, spec: &config.region.key },
                 "Draw a frame round something: its picture goes on the line, for the agent to see",
                 theme.text_dim,
-                config.region.enabled,
-                &config.region.key,
-                None,
+                Some(region),
+                cx,
             ))
     }
 }
@@ -1735,6 +2003,13 @@ impl Render for WelcomeView {
             .pt(px((f32::from(viewport.height) * 0.05).max(24.0)))
             .bg(theme.scrim)
             .track_focus(&self.focus)
+            // While a shortcut is recorded every key is for it, and no action of the app takes the key before it is seen.
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if let Some(which) = this.recording {
+                    this.record_key(which, event, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .on_key_down(cx.listener(Self::key_down))
             // The click that is not on the card does nothing: the first thing
             // a person sees is not to be lost by a stray click.
@@ -1955,6 +2230,46 @@ mod tests {
         let (tools, checkpoints) = cockpit_words(&config);
         assert!(tools.contains("look at"), "{tools}");
         assert!(checkpoints.starts_with("A checkpoint"), "{checkpoints}");
+    }
+
+    #[test]
+    fn a_key_is_refused_when_another_shortcut_that_is_on_has_it_and_free_when_that_one_is_off() {
+        let mut config = Config::default();
+        config.hotkey.enabled = true;
+        config.hotkey.key = "ctrl-alt-a".into();
+        config.voice.enabled = true;
+        config.voice.key = "ctrl-alt-b".into();
+        config.rail.key = "ctrl-alt-c".into();
+        config.region.enabled = true;
+        config.region.key = "ctrl-alt-d".into();
+        config.next_waiting = "ctrl-alt-e".into();
+        let table = [
+            (Shortcut::Agents, "ctrl-alt-a", Some("Show Cursio")),
+            (Shortcut::Region, "ctrl-alt-b", Some("Dictation")),
+            (Shortcut::Window, "ctrl-alt-c", Some("Answering agents")),
+            (Shortcut::Window, "ctrl-alt-d", Some("Pointing at the screen")),
+            (Shortcut::Window, "ctrl-alt-e", Some("Next agent that waits")),
+            // Its own key is free for it, and so is one that nothing has.
+            (Shortcut::Window, "ctrl-alt-a", None),
+            (Shortcut::Dictation, "ctrl-alt-f", None),
+            // Written another way, it is the same key.
+            (Shortcut::Agents, "ctrl+alt+A", Some("Show Cursio")),
+            // What is not a key is not asked about.
+            (Shortcut::Window, "not a key", None),
+        ];
+        for (which, spec, by) in table {
+            assert_eq!(clash(&config, which, spec), by, "{which:?} asked for {spec}");
+        }
+        // A shortcut that is off holds no key: dictation off, the one for the agents emptied.
+        config.voice.enabled = false;
+        config.rail.key = String::new();
+        assert_eq!(clash(&config, Shortcut::Window, "ctrl-alt-b"), None);
+        assert_eq!(clash(&config, Shortcut::Window, "ctrl-alt-c"), None);
+        assert_eq!(clash(&config, Shortcut::Window, "ctrl-alt-d"), Some("Pointing at the screen"));
+        // Every shortcut has a word of its own in what the welcome says.
+        let words: HashSet<&str> =
+            [Shortcut::Window, Shortcut::Dictation, Shortcut::Agents, Shortcut::Region, Shortcut::NextWaiting].map(shortcut_word).into();
+        assert_eq!(words.len(), 5);
     }
 
     #[test]

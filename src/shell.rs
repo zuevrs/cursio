@@ -883,6 +883,8 @@ impl Shell {
             return;
         }
         self._welcome_events = None;
+        // A shortcut that was being recorded is not any more.
+        self.pause_shortcuts(false, cx);
         // It was shown, and read: it comes by itself no more.
         welcome::mark_seen();
         // The keyboard goes back to the pane that had it.
@@ -920,6 +922,12 @@ impl Shell {
             }
             WelcomeEvent::Import(source) => self.open_import(Some(*source), window, cx),
             WelcomeEvent::Picks(picks) => self.picks(picks, window, cx),
+            WelcomeEvent::Recording(on) => self.pause_shortcuts(*on, cx),
+            WelcomeEvent::PointAtScreen => {
+                self.close_welcome(window, cx);
+                self.point_at_screen(window, cx);
+            }
+            WelcomeEvent::VoiceKey(down) => self.voice_key(*down, window, cx),
         }
     }
 
@@ -3274,6 +3282,14 @@ impl Shell {
     /// Types what was said into the pane the keyboard is in, on the machine in
     /// front, whether the window is there or not.
     fn type_dictated(&mut self, words: &str, cx: &mut Context<Self>) {
+        // The welcome covers the panes, and dictation can be tried in it: what is said while it is in front is shown there, and is not
+        // typed into a pane that nobody can see (with the window away, it is typed where the cursor is, as ever).
+        if self.visible
+            && let Some(welcome) = &self.welcome
+        {
+            welcome.update(cx, |welcome, cx| welcome.dictated(words, cx));
+            return;
+        }
         let Some(workspace) = self.workspace() else {
             return;
         };

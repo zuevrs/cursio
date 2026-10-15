@@ -6,6 +6,7 @@ use crate::theme::Appearance;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAppContext, WindowOptions};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// The controls of a window are known to one registry for the whole process: one window at a time reads it.
@@ -55,7 +56,7 @@ fn welcome_window(
     (guard, handle, view)
 }
 
-/// What the window was asked for, in the order it was asked.
+/// What the window was asked for: each pick that was written, and in what order everything else was said (a pick is `picked` there).
 #[derive(Default)]
 struct Heard {
     picks: Vec<Vec<Pick>>,
@@ -68,12 +69,22 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<He
     let listening = cx.update(|cx| {
         cx.subscribe(view, move |_, event: &WelcomeEvent, _| {
             let mut heard = told.borrow_mut();
-            match event {
-                WelcomeEvent::Picks(picks) => heard.picks.push(picks.clone()),
-                WelcomeEvent::Start { command, .. } => heard.others.push(format!("start {}", command.clone().unwrap_or_default())),
-                WelcomeEvent::AllowVoice => heard.others.push("allow voice".into()),
-                _ => heard.others.push("something else".into()),
-            }
+            let said = match event {
+                WelcomeEvent::Picks(picks) => {
+                    heard.picks.push(picks.clone());
+                    "picked".to_string()
+                }
+                WelcomeEvent::Start { command, .. } => format!("start {}", command.clone().unwrap_or_default()),
+                WelcomeEvent::AllowVoice => "allow voice".to_string(),
+                WelcomeEvent::Done => "done".to_string(),
+                WelcomeEvent::Settings => "settings".to_string(),
+                WelcomeEvent::SignIn(_) => "sign in".to_string(),
+                WelcomeEvent::Import(_) => "import".to_string(),
+                WelcomeEvent::Recording(on) => format!("recording {}", if *on { "on" } else { "off" }),
+                WelcomeEvent::PointAtScreen => "point at the screen".to_string(),
+                WelcomeEvent::VoiceKey(down) => format!("voice key {}", if *down { "down" } else { "up" }),
+            };
+            heard.others.push(said);
         })
     });
     (heard, listening)
@@ -87,15 +98,28 @@ fn describe(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> String {
     cx.update(|cx| view.read(cx).describe())
 }
 
-/// A frame is drawn twice (a scrolled body knows its length one frame late), and the names of the controls it drew are read.
-fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+/// A frame is drawn twice (a scrolled body knows its length one frame late), and the controls it drew are read: where each is, as its
+/// left and top edge, its width and its height.
+fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         crate::probe::forget();
         window.render_frame(cx);
     })
     .expect("the window is open");
-    crate::probe::all().lines().filter_map(|line| line.split_once(": ").map(|(name, _)| name.to_string())).collect()
+    crate::probe::all()
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.split_once(": ")?;
+            let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+            Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
+        })
+        .collect()
+}
+
+/// The names of the controls a frame drew.
+fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+    spots(cx, handle).into_keys().collect()
 }
 
 /// Takes the body to where the control is in the middle of what is seen, so that a click on it lands on it and not on the footer or
@@ -212,7 +236,7 @@ fn the_look_step_draws_a_card_for_every_choice_and_a_click_on_one_is_the_pick_it
         ],
         "one write for each click, and the chats of both agents in one"
     );
-    assert!(heard.others.is_empty(), "{:?}", heard.others);
+    assert_eq!(heard.others, ["picked"; 5], "and nothing else was asked of the window");
 }
 
 #[gpui_kit::test]
@@ -292,4 +316,231 @@ fn an_install_command_is_run_in_a_tab_only_by_the_button_under_it(cx: &mut TestA
     // Open in Terminal is the click that runs it, in a tab with no folder of its own.
     click(cx, handle, &view, "welcome-install-run-cursor-agent");
     assert_eq!(heard.borrow().others, ["start curl https://cursor.com/install -fsS | bash"]);
+}
+
+/// The pointer goes down on a control and stays there, or comes up over it: the two halves of a click, for what is done by each.
+fn pointer(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &'static str, down: bool) {
+    bring_into_view(cx, handle, view, name);
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+    cx.update_window(handle, |_, window, cx| {
+        let input = if down {
+            gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input()
+        } else {
+            gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+            }
+            .to_platform_input()
+        };
+        window.dispatch_event(input, cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// Four keys of their own, all on: a window key, one for the agents, one for dictation and one for the screen.
+fn keys_config() -> Config {
+    let mut config = Config::default();
+    config.hotkey.enabled = true;
+    config.hotkey.key = "ctrl-alt-j".into();
+    config.rail.key = "ctrl-alt-k".into();
+    config.voice.enabled = true;
+    config.voice.key = "ctrl-alt-v".into();
+    config.region.enabled = true;
+    config.region.key = "ctrl-alt-r".into();
+    config.next_waiting = String::new();
+    config
+}
+
+#[gpui_kit::test]
+fn every_key_is_a_button_with_a_cross_and_dictation_and_the_screen_can_be_tried(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
+    go(cx, handle, &view, Step::Hints);
+    let names = drawn(cx, handle);
+    for name in [
+        "welcome-key-window",
+        "welcome-key-rail",
+        "welcome-key-voice",
+        "welcome-key-region",
+        "welcome-key-off-window",
+        "welcome-key-off-rail",
+        "welcome-key-off-voice",
+        "welcome-key-off-region",
+        "welcome-region-try",
+        "welcome-voice-test",
+    ] {
+        assert!(names.iter().any(|drawn| drawn == name), "{name} is not drawn; what is: {names:?}");
+    }
+    // What the step said before is still said, and now it says what can be tried.
+    let said = describe(cx, &view);
+    let key = |spec: &str| crate::settings_ui::describe_key(true, spec);
+    let keys = format!(
+        "  keys: window {}, agents {}, dictation {}, screen {}\n",
+        key("ctrl-alt-j"),
+        key("ctrl-alt-k"),
+        key("ctrl-alt-v"),
+        key("ctrl-alt-r")
+    );
+    assert!(said.contains(&keys), "{keys}{said}");
+    assert!(said.contains("  dictation: allowed\n") && said.contains("[Test Voice]") && said.contains("[Try Region Capture]"), "{said}");
+    assert!(!said.contains("recording:") && !said.contains("heard:"), "{said}");
+    drop(view);
+
+    // A key that is off has no cross, and says so. Dictation that macOS has not allowed yet is asked for and not tried.
+    let mut off = keys_config();
+    off.hotkey.enabled = false;
+    off.rail.key = String::new();
+    let mut undecided = facts();
+    undecided.access = Access::Undecided;
+    let (_guard2, handle2, view2) = {
+        drop(_guard);
+        welcome_window(cx, &off, undecided)
+    };
+    go(cx, handle2, &view2, Step::Hints);
+    let names = drawn(cx, handle2);
+    for name in ["welcome-key-window", "welcome-key-rail", "welcome-allow", "welcome-region-try"] {
+        assert!(names.iter().any(|drawn| drawn == name), "{name}");
+    }
+    for name in ["welcome-key-off-window", "welcome-key-off-rail", "welcome-voice-test"] {
+        assert!(!names.iter().any(|drawn| drawn == name), "{name} is drawn");
+    }
+    assert!(describe(cx, &view2).contains("  keys: window off, agents off, "), "{}", describe(cx, &view2));
+}
+
+#[gpui_kit::test]
+fn a_click_on_a_key_and_then_the_keys_to_have_is_one_pick_and_the_other_shortcuts_are_put_aside_meanwhile(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
+    let (heard, _listening) = listen(cx, &view);
+    go(cx, handle, &view, Step::Hints);
+    click(cx, handle, &view, "welcome-key-window");
+    assert!(describe(cx, &view).contains("  recording: window\n"), "{}", describe(cx, &view));
+    assert_eq!(heard.borrow().others, ["recording on"], "the shortcuts that work from anywhere are put aside first");
+    cx.simulate_keystrokes(handle, "ctrl-alt-m");
+    assert_eq!(
+        heard.borrow().picks,
+        [vec![Pick::Shortcut(Shortcut::Window, Some("ctrl-alt-m".into()))]],
+        "the keys pressed are the key"
+    );
+    // The shortcuts are given back before the pick is heard, so that the key is taken up with the rest.
+    assert_eq!(heard.borrow().others, ["recording on", "recording off", "picked"]);
+    assert!(!describe(cx, &view).contains("recording:"), "{}", describe(cx, &view));
+}
+
+#[gpui_kit::test]
+fn escape_leaves_a_key_as_it_was_and_backspace_turns_it_off_and_neither_ends_the_welcome(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
+    let (heard, _listening) = listen(cx, &view);
+    go(cx, handle, &view, Step::Hints);
+    click(cx, handle, &view, "welcome-key-rail");
+    cx.simulate_keystrokes(handle, "escape");
+    assert!(heard.borrow().picks.is_empty());
+    assert_eq!(heard.borrow().others, ["recording on", "recording off"], "escape was for the recording, not for the welcome");
+    assert!(!describe(cx, &view).contains("recording:"));
+
+    click(cx, handle, &view, "welcome-key-rail");
+    cx.simulate_keystrokes(handle, "backspace");
+    assert_eq!(heard.borrow().picks, [vec![Pick::Shortcut(Shortcut::Agents, None)]]);
+    assert_eq!(heard.borrow().others, ["recording on", "recording off", "recording on", "recording off", "picked"]);
+
+    // Escape with nothing recorded is what it was: the welcome is read.
+    cx.simulate_keystrokes(handle, "escape");
+    assert_eq!(heard.borrow().others.last().map(String::as_str), Some("done"));
+}
+
+#[gpui_kit::test]
+fn a_key_that_is_another_shortcuts_is_refused_with_the_reason_and_the_recording_goes_on(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
+    let (heard, _listening) = listen(cx, &view);
+    go(cx, handle, &view, Step::Hints);
+    click(cx, handle, &view, "welcome-key-voice");
+    // The window's own key, and one that cannot be a shortcut at all.
+    cx.simulate_keystrokes(handle, "ctrl-alt-j");
+    let said = describe(cx, &view);
+    assert!(said.contains("  recording: dictation (refused: Show Cursio uses that already)\n"), "{said}");
+    cx.simulate_keystrokes(handle, "shift-tab");
+    assert!(describe(cx, &view).contains("  recording: dictation (refused: "), "{}", describe(cx, &view));
+    assert!(heard.borrow().picks.is_empty(), "{:?}", heard.borrow().picks);
+    // Its own key is its own to take again, and a free key ends the recording in a pick.
+    cx.simulate_keystrokes(handle, "ctrl-alt-n");
+    assert_eq!(heard.borrow().picks, [vec![Pick::Shortcut(Shortcut::Dictation, Some("ctrl-alt-n".into()))]]);
+    assert!(!describe(cx, &view).contains("recording:"));
+}
+
+#[gpui_kit::test]
+fn the_cross_turns_a_key_off_and_leaving_the_step_leaves_a_key_that_was_being_recorded_as_it_was(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
+    let (heard, _listening) = listen(cx, &view);
+    go(cx, handle, &view, Step::Hints);
+    click(cx, handle, &view, "welcome-key-off-region");
+    assert_eq!(heard.borrow().picks, [vec![Pick::Shortcut(Shortcut::Region, None)]]);
+    // A click on a key while another is recorded moves the recording; the shortcuts are put aside once.
+    click(cx, handle, &view, "welcome-key-window");
+    click(cx, handle, &view, "welcome-key-voice");
+    assert!(describe(cx, &view).contains("  recording: dictation\n"), "{}", describe(cx, &view));
+    // And one more click on the key that is recorded leaves it.
+    click(cx, handle, &view, "welcome-key-voice");
+    assert!(!describe(cx, &view).contains("recording:"));
+    click(cx, handle, &view, "welcome-key-window");
+    go(cx, handle, &view, Step::FirstTab);
+    assert_eq!(
+        heard.borrow().others,
+        ["picked", "recording on", "recording off", "recording on", "recording off"],
+        "the shortcuts are given back when the step is left"
+    );
+}
+
+#[gpui_kit::test]
+fn the_button_for_dictation_is_the_dictation_key_held_and_what_is_said_is_shown_in_the_welcome(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &keys_config(), facts());
+    let (heard, _listening) = listen(cx, &view);
+    go(cx, handle, &view, Step::Hints);
+    pointer(cx, handle, &view, "welcome-voice-test", true);
+    assert!(describe(cx, &view).contains("[Test Voice] (listening)"), "{}", describe(cx, &view));
+    pointer(cx, handle, &view, "welcome-voice-test", false);
+    assert_eq!(heard.borrow().others, ["voice key down", "voice key up"]);
+    // A release that comes without a press (a click that was not on the button, anywhere in the card) is not the key.
+    click(cx, handle, &view, "welcome-region-try");
+    assert_eq!(heard.borrow().others, ["voice key down", "voice key up", "point at the screen"]);
+
+    cx.update(|cx| view.update(cx, |view, cx| view.dictated("  open the browser  ", cx)));
+    let said = describe(cx, &view);
+    assert!(said.contains("  heard: \"open the browser\"\n"), "{said}");
+    // Nothing that was not said is shown.
+    cx.update(|cx| view.update(cx, |view, cx| view.dictated("   ", cx)));
+    assert!(describe(cx, &view).contains("  heard: \"open the browser\"\n"));
+}
+
+#[gpui_kit::test]
+fn no_control_of_a_step_is_over_another_or_beyond_the_side_of_the_card(cx: &mut TestAppContext) {
+    let mut with = facts();
+    with.looks = vec![crate::import::Found { source: crate::import::Source::Ghostty, path: PathBuf::from("/stand-in-home/ghostty") }];
+    let (_guard, handle, view) = welcome_window(cx, &keys_config(), with);
+    // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be.
+    let card = ["welcome-close", "welcome-back", "welcome-skip", "welcome-next", "welcome-start", "welcome-done", "welcome-settings"];
+    for step in [Step::Agents, Step::Look, Step::FirstTab, Step::Hints] {
+        go(cx, handle, &view, step);
+        let spots = spots(cx, handle);
+        let [x, _, w, _] = spots["welcome-close"];
+        let side = x + w;
+        let body: Vec<(&String, &[f32; 4])> = spots.iter().filter(|(name, _)| !card.contains(&name.as_str())).collect();
+        assert!(body.len() > 3, "{step:?}: {:?}", spots.keys().collect::<Vec<_>>());
+        for (ix, (a, [ax, ay, aw, ah])) in body.iter().enumerate() {
+            assert!(ax + aw <= side + 1.0, "{step:?}: {a} reaches {} and the card ends at {side}", ax + aw);
+            for (b, [bx, by, bw, bh]) in &body[ix + 1..] {
+                let across = (ax + aw).min(bx + bw) - ax.max(*bx);
+                let down = (ay + ah).min(by + bh) - ay.max(*by);
+                assert!(!(across > 1.0 && down > 1.0), "{step:?}: {a} and {b} are one over the other");
+            }
+        }
+    }
 }
