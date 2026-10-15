@@ -1313,7 +1313,7 @@ impl Render for Workspace {
             root = root.child(self.render_browser_window(area, window, cx));
         }
         if self.overview.is_some() {
-            root = root.child(self.render_overview((f32::from(viewport.width), f32::from(viewport.height)), cx));
+            root = root.child(self.render_overview((f32::from(viewport.width), f32::from(viewport.height)), window, cx));
         }
         if let Some(menu) = &self.mark_menu
             && let Some(card) = self.render_mark_menu(menu, f32::from(viewport.width), cx)
