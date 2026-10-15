@@ -18,6 +18,7 @@ mod preview;
 mod session_marks;
 mod session_rows;
 mod ship_view;
+mod review_ask;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
@@ -2331,6 +2332,7 @@ impl Workspace {
                     }
                 }
                 self.ship_describe(out, cx);
+                self.review_ask_describe(out);
             }
             View::Files => self.choice_describe(out),
             View::Browser => self.browser_describe(out),
