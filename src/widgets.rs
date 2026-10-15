@@ -1441,9 +1441,12 @@ mod tests {
 
         #[gpui_kit::test]
         fn a_tooltip_with_a_key_that_fits_on_a_line_has_one_line_and_the_key_beside_it(cx: &mut TestAppContext) {
-            let (width, high) = size_of(cx, "Close browser window", None, Some("Esc"));
-            assert!(high < ONE + 8.0, "{high}");
+            let (width, high) = size_of(cx, "Close browser window", Some("Back to the panes"), Some("Esc"));
+            assert!(is(high, ONE + 3.0 + 16.0), "a label with its key and a line of four words under it are {high} high");
             assert!(width < 320.0, "{width}");
+            // The key does not take a line of its own: with none, it is as high.
+            let (_, without) = size_of(cx, "Close browser window", Some("Back to the panes"), None);
+            assert!(is(high, without), "{high} with the key, {without} without");
         }
 
         #[gpui_kit::test]
