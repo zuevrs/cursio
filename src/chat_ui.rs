@@ -84,6 +84,13 @@ const CARD: f32 = 10.0;
 const PILL: f32 = 24.0;
 /// The height of a chip in the row under the field.
 const CHIP: f32 = 26.0;
+/// How many characters a chip shows of what it says (`short` cuts the rest with an ellipsis): a few chips make a row, and a long name
+/// of a model or a mode would take the room of the others.
+const CHIP_WORDS: usize = 22;
+/// How many characters of the session id the menu of the environment shows (a click copies all of it).
+const ENV_ID_WORDS: usize = 12;
+/// How many characters of the note under a value the menu of a setting shows: it is one line in a menu that is 320 points wide at most.
+const MENU_NOTE_WORDS: usize = 42;
 /// The height of the bar of the find (Command-F) that is set over the conversation.
 const FIND_BAR: f32 = 34.0;
 /// The shield that says how freely the agent acts (one of the pictures a mark can have).
@@ -2266,11 +2273,11 @@ impl ChatView {
                 let (ink, fill, hover) = mode_chip_look(mode_tone_of(&setting.current, setting.current_name()), theme);
                 let parts = vec![
                     glyph(SHIELD, 13.0, ink).into_any_element(),
-                    div().text_color(ink).child(SharedString::from(short(setting.current_name(), 28))).into_any_element(),
+                    chip_words(short(setting.current_name(), CHIP_WORDS)).text_color(ink).into_any_element(),
                 ];
                 left.push(self.setting_chip(cx, at, setting, &who, parts, true, fill, hover));
             } else {
-                let parts = vec![div().child(SharedString::from(chip_label(setting))).into_any_element()];
+                let parts = vec![chip_words(chip_label(setting)).into_any_element()];
                 left.push(self.setting_chip(cx, at, setting, &who, parts, true, bare, theme.pill_hover));
             }
         }
@@ -2280,7 +2287,7 @@ impl ChatView {
             let whose = model_mark(&who, setting);
             let parts = vec![
                 widgets::disc(14.0, crate::mark::auto_rgb(whose), agent_face(whose), None, theme).into_any_element(),
-                div().text_color(theme.text).child(SharedString::from(short(setting.current_name(), 34))).into_any_element(),
+                chip_words(short(setting.current_name(), CHIP_WORDS)).text_color(theme.text).into_any_element(),
             ];
             right.push(self.setting_chip(cx, at, setting, &who, parts, effort.is_none(), bare, theme.pill_hover));
         } else if !who.is_empty() {
@@ -2293,14 +2300,14 @@ impl ChatView {
             };
             let parts = vec![
                 widgets::disc(14.0, crate::mark::auto_rgb(&who), agent_face(&who), None, theme).into_any_element(),
-                div().text_color(theme.text).child(SharedString::from(short(&who, 34))).into_any_element(),
+                chip_words(short(&who, CHIP_WORDS)).text_color(theme.text).into_any_element(),
             ];
             right.push(self.setting_chip(cx, settings.len(), &synth, &who, parts, effort.is_none(), bare, theme.pill_hover));
         }
         if let Some(at) = effort {
             // How much it thinks is said in the muted words that follow the model, and is a menu of its own.
             let setting = &settings[at];
-            let parts = vec![div().text_color(theme.text_faint).child(SharedString::from(short(setting.current_name(), 20))).into_any_element()];
+            let parts = vec![chip_words(short(setting.current_name(), 20)).text_color(theme.text_faint).into_any_element()];
             right.push(self.setting_chip(cx, at, setting, &who, parts, true, bare, theme.pill_hover));
         }
         if left.is_empty() && right.is_empty() {
@@ -2310,7 +2317,9 @@ impl ChatView {
     }
 
     /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens the menu
-    /// of the setting. No tip on it: it would be drawn over the menu, which has the name of the setting at its head.
+    /// of the setting. No tip on it: it would be drawn over the menu, which has the name of the setting at its head. The chip is as wide
+    /// as what it shows where the row has room, and gives way before the row wraps or pushes the send out of the card: its words are
+    /// cut with an ellipsis (`chip_words`) in a pane that is too narrow for all of them.
     #[allow(clippy::too_many_arguments)]
     fn setting_chip(
         &self,
@@ -2338,7 +2347,7 @@ impl ChatView {
             .children(parts);
         let id = setting.id.clone();
         let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, who, theme, &cx.entity().downgrade()));
-        named(div().flex_none().child(chip), move || format!("chat-setting-{id}")).into_any_element()
+        named(div().min_w_0().child(chip), move || format!("chat-setting-{id}")).into_any_element()
     }
 
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
@@ -3095,6 +3104,8 @@ impl Render for ChatView {
         forget_named("chat-find-");
         forget_named("chat-retry");
         forget_named("msg-");
+        forget_named("chat-copy-");
+        forget_named("chat-footer-");
         forget_named("chat-code-");
         forget_named("chat-tool-bar-");
         forget_named("chat-earlier");
@@ -3285,9 +3296,20 @@ impl Render for ChatView {
             // The button is as big as it is whatever size it has just now: its place in the row is that of the whole of it.
             named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
         };
-        // What goes along the bottom control bar of the composer: the `+` attachment button and the setting chips (mode, model, effort) on
-        // the left, and the context usage and Send/Stop button on the right. On one line where there is room; in a narrow pane a chip wraps
-        // to the next line instead of squeezing its neighbours or pushing the right-hand controls out of the card.
+        // What goes along the bottom control bar of the composer, on one line with no rule above it (the field is one card): the `+`
+        // attachment button and the setting chips (mode, model, effort) on the left, and the context usage and Send/Stop button on the
+        // right. The right-hand controls keep their size; the left is what is left of the line, and its chips give way in a narrow pane
+        // (see `setting_chip`) instead of wrapping to a second line or pushing the send out of the card.
+        let left = div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .children(clip)
+            .children(chips)
+            .children(picks);
         let bottom = div()
             .w_full()
             .min_w_0()
@@ -3295,15 +3317,9 @@ impl Render for ChatView {
             .px(px(S2))
             .py(px(3.0))
             .flex()
-            .flex_wrap()
             .items_center()
             .gap(px(S1))
-            .border_t_1()
-            .border_color(theme.card_border)
-            .children(clip)
-            .children(chips)
-            .children(picks)
-            .child(div().flex_1())
+            .child(left)
             .children(usage)
             .child(action.ml(px(S1)));
         let input = div()
@@ -3497,9 +3513,7 @@ impl Render for ChatView {
                         .flex_col()
                         // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
                         .when(!hides, |this| {
-                            // The foot of the list dissolves into the card under it, where a row that runs on would be cut hard.
-                            let soft = list_fade(theme).map(|ground| widgets::soft_edge(ground, widgets::SOFT_EDGE));
-                            this.children(pins).children(finding).child(div().flex_1().min_h_0().relative().child(rows).children(soft))
+                            this.children(pins).children(finding).child(div().flex_1().min_h_0().relative().child(rows))
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
@@ -3600,9 +3614,15 @@ fn starting_view(who: &str, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
+/// The words on a chip. They give way before the chip is pushed out of its row: where it has become narrower than they are they are cut
+/// with an ellipsis, on the one line that they are on.
+fn chip_words(text: impl Into<SharedString>) -> Div {
+    div().min_w_0().truncate().child(text.into())
+}
+
 /// What a chip says of a setting that has no chip of its own: its value, with what it is when that is not plain from the value.
 fn chip_label(setting: &chat::Setting) -> String {
-    let value = short(setting.current_name(), 34);
+    let value = short(setting.current_name(), CHIP_WORDS);
     match setting.category.as_str() {
         "model" => value,
         "thought_level" => format!("Thinking: {value}"),
@@ -3830,17 +3850,19 @@ fn setting_menu(
     let current_product = crate::sessions::Product::named(who);
     let view = view.clone();
     move |mut menu, _, _| {
-        menu = menu.min_w(px(250.0)).max_h(px(360.0)).scrollable(true);
+        menu = menu.min_w(px(260.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
         if !choices.is_empty() {
             menu = menu.item(PopupMenuItem::label(SharedString::from(name.clone())));
             for choice in &choices {
                 let (view, id, value) = (view.clone(), id.clone(), choice.value.clone());
                 let (title, note) = (choice.name.clone(), choice.note.clone());
                 let key = format!("chat-setting-{}-{}", id, crate::probe::slug(&choice.value, || "value".to_string()));
-                // The values of a mode are each given the colour of their kind, as a dot before the words (see `ModeTone`).
-                let tone = (category == "mode").then(|| mode_tone_of(&choice.value, &choice.name).hue(theme)).flatten();
+                // The values of a mode are each given the colour of their kind, as a dot before the words (see `ModeTone`); a quiet one has
+                // a dot too, in the faint colour, so that the words of every value begin at one place.
+                let tone = (category == "mode").then(|| mode_tone_of(&choice.value, &choice.name).hue(theme).unwrap_or(theme.text_faint));
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
+                        // A note is one line, cut short where it is long: it never runs against the edge of the menu.
                         let column = div()
                             .w_full()
                             .flex()
@@ -3848,10 +3870,10 @@ fn setting_menu(
                             .gap(px(1.0))
                             .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
                             .when(!note.is_empty() && note != title, |this| {
-                                this.child(div().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(note.clone())))
+                                this.child(div().w_full().min_w_0().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(short(&note, MENU_NOTE_WORDS))))
                             });
                         let row = match tone {
-                            Some(hue) => div().w_full().flex().items_center().gap(px(S2)).child(widgets::dot(hue, 7.0)).child(div().flex_1().min_w_0().child(column)),
+                            Some(hue) => div().w_full().flex().items_center().gap(px(S2)).child(widgets::dot(hue, 6.0)).child(div().flex_1().min_w_0().child(column)),
                             None => column,
                         };
                         named(row, {
@@ -3885,6 +3907,7 @@ fn setting_menu(
                 let key = format!("chat-setting-agent-{slug}");
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
+                        // The agent's own mark leads its name, as the chip of the model has it, so that the agents are told apart at a glance.
                         named(
                             div()
                                 .w_full()
@@ -3892,9 +3915,17 @@ fn setting_menu(
                                 .items_center()
                                 .justify_between()
                                 .gap(px(S2))
-                                .child(div().text_size(px(12.5)).truncate().child(SharedString::from(label.clone())))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(S2))
+                                        .child(widgets::disc(16.0, crate::mark::auto_rgb(&label), agent_face(&label), None, theme))
+                                        .child(div().min_w_0().text_size(px(12.5)).truncate().child(SharedString::from(label.clone()))),
+                                )
                                 .when(!is_current, |this| {
-                                    this.child(div().text_size(px(11.0)).opacity(0.55).child("Hand off"))
+                                    this.child(div().flex_none().text_size(px(11.0)).opacity(0.55).child("Hand off"))
                                 }),
                             {
                                 let key = key.clone();
@@ -4363,24 +4394,12 @@ fn contrast(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> f32 {
     (ink.max(ground) + 0.05) / (ink.min(ground) + 0.05)
 }
 
-/// What the words of the conversation are read on, as one colour: the card of a pane lets the window through, so this is what
-/// it comes to in the pictures that the offscreen build draws.
+/// What the words of the conversation are read on, as one colour: the background of the pane that the chat lies in, which is the
+/// terminal's in every scheme (`Theme::derive` lays the card in it). Cursio's own two looks used to have a grey of their own here,
+/// and that grey was not the colour of the pane around it: what was filled with it (the field, a block, the foot of the list) showed
+/// as a band against the rest of the conversation.
 fn pane(theme: Theme) -> gpui_kit::Hsla {
-    // Cursio's own two looks were measured in pictures. Any other scheme lays its card in its own background (`Theme::derive`), and
-    // that is what its words are read on: the grey that fits the two would be the wrong ground for a cream or a navy one.
-    if crate::theme::schemes::default_for(theme.appearance).id != theme.scheme {
-        return crate::theme::to_hsla(theme.term.bg);
-    }
-    match theme.appearance {
-        Appearance::Dark => gpui_kit::rgb(0x23232a).into(),
-        Appearance::Light => gpui_kit::rgb(0xe0e0e1).into(),
-    }
-}
-
-/// The colour that the foot of the list of messages dissolves into: the pane that it lies on. None where the window lets the desktop
-/// show through (`Theme::glass`): a fade to a colour that is not what is behind it would be a band.
-fn list_fade(theme: Theme) -> Option<gpui_kit::Hsla> {
-    (!theme.glass).then(|| pane(theme))
+    crate::theme::to_hsla(theme.term.bg)
 }
 
 /// What a block of code is filled with: a little of the text over the pane.
@@ -4388,14 +4407,10 @@ fn block_ground(theme: Theme) -> gpui_kit::Hsla {
     mix(pane(theme), theme.text, 0.05)
 }
 
-/// The colours of the code in a block. Cursio's own two looks keep the palette that was measured in their pictures (`highlight::ground`
-/// is the same grey as `block_ground` there); any other scheme lays its block on its own card, so the colours are fitted to that.
+/// The colours of the code in a block, fitted to the ground that the block is filled with, in every scheme: that ground is the pane's,
+/// whose colour is the scheme's own, so no palette that was measured on a grey of its own can be right for it.
 fn code_palette(theme: Theme) -> highlight::Palette {
-    if crate::theme::schemes::default_for(theme.appearance).id == theme.scheme {
-        highlight::palette(&theme)
-    } else {
-        highlight::palette_on(&theme, block_ground(theme))
-    }
+    highlight::palette_on(&theme, block_ground(theme))
 }
 
 /// The colours that what is drawn about going back to a session (`chat_states`) is set in.
@@ -4605,28 +4620,38 @@ const STRIP: f32 = 24.0;
 const SEND: f32 = 28.0;
 const SEND_FROM: f32 = 0.92;
 
-/// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it are shown there
-/// all the time, as the copy and the time of day are at the end of that turn, where they are most wanted.
-fn closes_last_turn(items: &[Item], ix: usize) -> bool {
+/// The place of the footer that ends the turn which the message at `ix` is the last answer of: the first footer after it, with no
+/// other answer and no message that was sent in between. None for what is not an answer, for an answer that the agent goes on from, and
+/// for one whose turn is not over.
+fn turn_end(items: &[Item], ix: usize) -> Option<usize> {
     if !matches!(items.get(ix), Some(Item::Said(_))) {
-        return false;
+        return None;
     }
-    let last = items.iter().rposition(|item| matches!(item, Item::Footer { .. }));
     for (at, item) in items.iter().enumerate().skip(ix + 1) {
         match item {
-            Item::Footer { .. } => return Some(at) == last,
-            Item::Said(_) | Item::User { queued: false, .. } => return false,
+            Item::Footer { .. } => return Some(at),
+            Item::Said(_) | Item::User { queued: false, .. } => return None,
             _ => {}
         }
     }
-    false
+    None
+}
+
+/// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it are shown there
+/// all the time, as the copy and the time of day are at the end of that turn, where they are most wanted.
+fn closes_last_turn(items: &[Item], ix: usize) -> bool {
+    turn_end(items, ix).is_some_and(|end| items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(end))
 }
 
 /// The buttons under a message: copy, quote, pin and, for what the user said, edit and say again (`chat_msgs::actions` says which a
 /// message has now). They are in the row all the time, so that nothing moves when they show: they are faded in while the pointer is over
 /// the message (`group` is its column) or the keyboard is among them, and are there for good under the last answer of a turn that is
-/// over. A script knows each as `msg-NAME-N`, N being the place of the message among the items.
+/// over. A script knows each as `msg-NAME-N`, N being the place of the message among the items; the copy under what the agent said is
+/// also `chat-copy-N`, the name that the copy at the end of a turn had. The copy is the first of the buttons and the strip starts at the
+/// column, so that the buttons of every message stand at one x; the time that the message was said (for the agent's: that its turn
+/// ended) is quiet at the other end.
 fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
+    let by_user = matches!(item, Item::User { .. });
     let (actions, pinned, copied, last, focus, confirm_conflicts, stamp, asking) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
@@ -4641,7 +4666,9 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                 .revert_confirm
                 .as_ref()
                 .and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
-            let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
+            // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
+            let stamped = if by_user { Some(ix) } else { turn_end(&log.items, ix) };
+            let stamp = stamped.and_then(|at| this.stamps.get(&at)).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
             let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
             Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus, confirm, stamp, asking))
         })
@@ -4650,7 +4677,6 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
     if actions.is_empty() {
         return None;
     }
-    let by_user = matches!(item, Item::User { .. });
     let buttons: Vec<AnyElement> = actions
         .into_iter()
         .enumerate()
@@ -4683,6 +4709,8 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                     .ok();
                 });
             let button = named(button, move || format!("msg-{name}-{ix}"));
+            // The copy under an answer is the one copy that there is for it now, and has the name of the one at the end of the turn.
+            let button = if action == Action::Copy && !by_user { named(button, move || format!("chat-copy-{ix}")) } else { button };
             // A message that is pinned has its pin lit, and what was copied has its tick, for a moment.
             let lit = (action == Action::Pin && pinned) || (action == Action::Copy && copied);
             let one = div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button);
@@ -4706,29 +4734,14 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
             div().flex_none().flex().items_center().child(one).child(caret).into_any_element()
         })
         .collect();
-    // What the user said has its buttons in a floating pill, the time it was said before them. The pill is taller than the row by its
-    // hairline and no more, and the row is as tall as it was: nothing moves when it shows. Every button keeps its name and its size.
-    let buttons: Vec<AnyElement> = if by_user {
-        let ink = legible_on(dim(theme), theme.overlay, theme);
-        vec![div()
-            .flex_none()
-            .h(px(STRIP + 2.0))
-            .pl(px(if stamp.is_some() { S3 } else { 1.0 }))
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .rounded(px(999.0))
-            .bg(theme.overlay)
-            .border_1()
-            .border_color(theme.card_border)
-            .children(stamp.map(|stamp| {
-                named(div().flex_none().mr(px(S1)).text_size(px(META)).text_color(ink).child(SharedString::from(stamp)), move || format!("msg-time-{ix}"))
-            }))
-            .children(buttons)
-            .into_any_element()]
-    } else {
-        buttons
-    };
+    // The time is quiet words, and no button: what the user said has it before its buttons (at the right, under the bubble, with no
+    // capsule around them that would be wider than a short message), what the agent said has it at the far end of the strip.
+    let time = stamp.map(|stamp| {
+        let at = div().flex_none().text_size(px(META)).child(SharedString::from(stamp));
+        let at = if by_user { at.mr(px(S1)).text_color(dim(theme)) } else { at.ml_auto().text_color(theme.text_faint) };
+        named(at, move || format!("msg-time-{ix}")).into_any_element()
+    });
+    let (before, after) = if by_user { (time, None) } else { (None, time) };
     // While a question is under the message, its buttons stay in sight.
     let has_confirm = confirm_conflicts.is_some() || asking.is_some();
     let bar = asking.map(|preview| revert_bar(ix, &preview, theme, view));
@@ -4743,8 +4756,10 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
         .gap(px(2.0))
         .when(by_user, |this| this.justify_end())
         .when(!last && !has_confirm, |this| this.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)))
+        .children(before)
         .children(buttons)
-        .when(copied, |this| this.child(div().px(px(S1)).text_size(px(META)).text_color(theme.text_faint).child("Copied")));
+        .when(copied, |this| this.child(div().px(px(S1)).text_size(px(META)).text_color(theme.text_faint).child("Copied")))
+        .children(after);
     if let Some(conflicts) = confirm_conflicts {
         let on_confirm = view.clone();
         let on_cancel = view.clone();
@@ -4974,7 +4989,9 @@ fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, view: &WeakEnt
 }
 
 /// Compact popover menu for the `Env` header pill (`chat-env-pill`), showing the session's active working directory,
-/// git branch/worktree, active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status.
+/// git branch/worktree, active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status. Each is one line, between
+/// 280 and 320 points wide: what it is on the left, quiet, and what it says on the right, cut with an ellipsis where it is long. A click
+/// copies what it says whole, so the session id, which is a long run of characters, is shown cut short and copied in full.
 fn env_menu(
     cwd: String,
     branch: String,
@@ -4984,41 +5001,31 @@ fn env_menu(
     theme: Theme,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, _| {
-        menu = menu.min_w(px(290.0)).max_h(px(360.0)).scrollable(true);
+        menu = menu.min_w(px(280.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
         menu = menu.item(PopupMenuItem::label("Session Environment"));
-        let rows: Vec<(&'static str, String, &'static str)> = vec![
-            (
-                "Working directory",
-                if cwd.is_empty() { "~".to_string() } else { cwd.clone() },
-                "chat-env-cwd",
-            ),
-            ("Git branch / worktree", branch.clone(), "chat-env-branch"),
-            ("Active MCP servers", mcp_servers.join(", "), "chat-env-mcp"),
-            ("Connection status", status.clone(), "chat-env-status"),
-            (
-                "Session ID",
-                session_id.clone().unwrap_or_else(|| "active".to_string()),
-                "chat-env-session",
-            ),
+        // What each line is, what it shows, what a click copies, and the name that a script knows it by.
+        let session = session_id.clone().unwrap_or_else(|| "active".to_string());
+        let rows: Vec<(&'static str, String, String, &'static str)> = vec![
+            ("Working directory", if cwd.is_empty() { "~".to_string() } else { cwd.clone() }, String::new(), "chat-env-cwd"),
+            ("Git branch / worktree", branch.clone(), String::new(), "chat-env-branch"),
+            ("Active MCP servers", mcp_servers.join(", "), String::new(), "chat-env-mcp"),
+            ("Connection status", status.clone(), String::new(), "chat-env-status"),
+            ("Session ID", short(&session, ENV_ID_WORDS), session, "chat-env-session"),
         ];
-        for (label, value, key) in rows {
-            let copy_val = value.clone();
+        for (label, shown, copied, key) in rows {
+            // A line that shows all of what it says copies what it shows.
+            let copy_val = if copied.is_empty() { shown.clone() } else { copied };
             menu = menu.item(
                 PopupMenuItem::element(move |_, _| {
                     named(
                         div()
                             .w_full()
                             .flex()
-                            .flex_col()
-                            .gap(px(1.0))
-                            .child(div().text_size(px(11.0)).text_color(dim(theme)).child(label))
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(theme.text)
-                                    .truncate()
-                                    .child(SharedString::from(value.clone())),
-                            ),
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.0))
+                            .child(div().flex_none().text_size(px(11.5)).text_color(dim(theme)).child(label))
+                            .child(div().min_w_0().text_size(px(11.5)).text_color(theme.text).truncate().child(SharedString::from(shown.clone()))),
                         move || key.to_string(),
                     )
                 })
@@ -5277,7 +5284,9 @@ fn fade_in(element: Div, key: Option<usize>, name: &'static str, drift: bool) ->
 
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
 /// copy what the agent said in the turn and the time of day it was said. Those two show when the pointer is on the line, and always
-/// on the last answer, where they are most wanted.
+/// on the last answer, where they are most wanted. A turn that ended well and is not to be tried again has neither: the buttons under its
+/// last answer have the copy and the time (`message_strip`), and a second pair here would only say it twice. What is left of it is the
+/// card of what it changed, or a row with no height when it changed nothing. A script knows the row as `chat-footer-N`.
 #[allow(clippy::too_many_arguments)]
 fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
@@ -5291,6 +5300,15 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
             (log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix), log.and_then(|log| turn_answer(&log.items, ix)), last, stamp, edits)
         })
         .unwrap_or_default();
+    // What the turn changed is a card above the line, when it changed files.
+    let card = (!edits.is_empty()).then(|| edits_card(ix, &edits, theme, mono, view, cx));
+    if how == How::Fine && !again {
+        let row = match card {
+            Some(card) => div().w_full().child(card),
+            None => div().w_full().h(px(0.0)),
+        };
+        return named(row, move || format!("chat-footer-{ix}")).into_any_element();
+    }
     let group: SharedString = format!("footer-{ix}").into();
     let actions = div()
         .flex()
@@ -5318,9 +5336,7 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
         })
         .when(again, |this| this.child(retry_button(theme, view)))
         .child(if last { actions.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions).into_any_element() });
-    // What the turn changed is a card above the line, when it changed files.
-    let card = (!edits.is_empty()).then(|| edits_card(ix, &edits, theme, mono, view, cx));
-    div().w_full().flex().flex_col().gap(px(S2)).children(card).child(line).into_any_element()
+    named(div().w_full().flex().flex_col().gap(px(S2)).children(card).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
 
 /// The card at the end of a turn that changed files: how many files, how many lines went in and came out, the way to review the
@@ -8348,10 +8364,6 @@ mod tests {
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             let ground = block_ground(theme);
-            // Cursio's own two looks keep what was measured in their pictures; any other scheme's block lies on its own card.
-            if crate::theme::schemes::default_for(theme.appearance).id == theme.scheme {
-                assert_eq!(highlight::palette(&theme).ground, ground, "{}", scheme.id);
-            }
             let palette = code_palette(theme);
             assert_eq!(palette.ground, ground, "{}", scheme.id);
             for (what, ink) in [("text", palette.text), ("keyword", palette.keyword), ("string", palette.string), ("number", palette.number)] {
@@ -8376,7 +8388,7 @@ mod tests {
     #[test]
     fn a_line_of_code_is_made_ready_with_the_colours_of_its_words_and_its_tabs_spread() {
         let theme = Theme::new(Appearance::Dark);
-        let palette = highlight::palette(&theme);
+        let palette = code_palette(theme);
         let make = |lang, text: &str| code_line(text, &highlight::spans(lang, text), &palette);
         let words = |line: &CodeLine| -> Vec<String> { line.runs.iter().map(|(range, _)| line.text[range.clone()].to_string()).collect() };
         let line = make(highlight::Lang::Rust, "\tlet x = \"a\";");
@@ -8404,7 +8416,7 @@ mod tests {
     #[test]
     fn the_words_of_a_line_with_many_tabs_are_where_they_were_once_the_tabs_are_spread() {
         let theme = Theme::new(Appearance::Dark);
-        let palette = highlight::palette(&theme);
+        let palette = code_palette(theme);
         let text = "\tlet\tx = \"\u{e9}\\t\";\t\t// \u{65e5}\u{672c}\t";
         let spans = highlight::spans(highlight::Lang::Rust, text);
         let line = code_line(text, &spans, &palette);
@@ -8436,9 +8448,9 @@ mod tests {
         let colour = |plan: &CodePlan| plan.lines[0].runs[0].1.color;
         let in_dark = code_plan("rust", code, 20_001, dark, 0);
         assert_eq!(in_dark.total, 1);
-        assert_eq!(colour(&in_dark), Some(highlight::palette(&dark).keyword));
+        assert_eq!(colour(&in_dark), Some(code_palette(dark).keyword));
         let in_light = code_plan("rust", code, 20_001, light, 0);
-        assert_eq!(colour(&in_light), Some(highlight::palette(&light).keyword));
+        assert_eq!(colour(&in_light), Some(code_palette(light).keyword));
         assert_ne!(colour(&in_dark), colour(&in_light));
         assert_eq!(colour(&code_plan("rust", code, 20_001, dark, 0)), colour(&in_dark));
     }
@@ -8802,14 +8814,64 @@ mod tests {
     }
 
     #[test]
-    fn the_list_dissolves_into_the_pane_and_not_into_a_window_that_shows_the_desktop() {
+    fn the_pane_is_the_terminals_background_in_every_scheme_and_no_grey_of_its_own() {
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
-            assert_eq!(list_fade(theme), if theme.glass { None } else { Some(pane(theme)) }, "{}", scheme.name);
+            assert_eq!(pane(theme), crate::theme::to_hsla(theme.term.bg), "{}", scheme.id);
         }
-        let theme = Theme::new(Appearance::Dark);
-        assert_eq!(list_fade(Theme { glass: true, ..theme }), None);
-        assert_eq!(list_fade(Theme { glass: false, ..theme }), Some(pane(theme)));
+        // Cursio's own two looks had a grey of their own (0x23232a, 0xe0e0e1) that was no colour of the pane around the conversation.
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let theme = Theme::new(appearance);
+            assert_eq!(pane(theme), crate::theme::to_hsla(theme.term.bg), "{appearance:?}");
+            for old in [0x23232a, 0xe0e0e1] {
+                let grey: gpui_kit::Hsla = gpui_kit::rgb(old).into();
+                assert_ne!(pane(theme), grey, "{appearance:?}: the pane is not the old grey {old:06x}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_footer_that_ends_the_turn_of_an_answer_is_the_first_after_it_with_nothing_said_between() {
+        let user = |text: &str, queued: bool| Item::User { text: text.into(), files: Vec::new(), queued };
+        let said = |text: &str| Item::Said(text.into());
+        let fine = || Item::Footer { how: How::Fine, words: String::new(), secs: 1 };
+        // 0 the user, 1 a first answer, 2 a thought, 3 a second answer, 4 the end, 5 the user again, 6 an answer whose turn goes on.
+        let thought = Item::Thought("hmm".into());
+        let items = vec![user("a", false), said("one"), thought, said("two"), fine(), user("b", false), said("three")];
+        assert_eq!(turn_end(&items, 1), None, "the agent goes on from the first answer");
+        assert_eq!(turn_end(&items, 3), Some(4), "a thought or a tool between does not end the turn, the footer does");
+        assert_eq!(turn_end(&items, 0), None, "what the user said is not an answer");
+        assert_eq!(turn_end(&items, 4), None, "an end is not an answer");
+        assert_eq!(turn_end(&items, 6), None, "its turn is not over");
+        assert_eq!(turn_end(&items, 99), None, "there is no such item");
+        // A message that waits its turn does not end the one that goes on; one that was sent does.
+        let queued = vec![said("one"), user("later", true), fine()];
+        assert_eq!(turn_end(&queued, 0), Some(2));
+        let sent = vec![said("one"), user("now", false), fine()];
+        assert_eq!(turn_end(&sent, 0), None);
+        // Only the end of the last turn that is over keeps the buttons in sight.
+        let two = vec![user("a", false), said("x"), fine(), user("b", false), said("y"), fine()];
+        assert!(!closes_last_turn(&two, 1) && closes_last_turn(&two, 4));
+        assert!(closes_last_turn(&items, 3), "the only end there is is the last");
+        assert!(!closes_last_turn(&items, 1) && !closes_last_turn(&items, 6), "an answer that the agent goes on from, or whose turn goes on");
+    }
+
+    #[test]
+    fn what_a_chip_says_is_cut_to_two_and_twenty_characters() {
+        let long = "a very long name of a value that goes on and on";
+        let setting = chat::Setting {
+            id: "sandbox".into(),
+            name: "Sandbox".into(),
+            category: "other".into(),
+            current: "a".into(),
+            choices: vec![chat::Choose { value: "a".into(), name: long.into(), note: String::new() }],
+        };
+        let label = chip_label(&setting);
+        assert_eq!(label, format!("Sandbox: {}", short(long, CHIP_WORDS)));
+        assert_eq!(label.chars().count(), "Sandbox: ".len() + CHIP_WORDS);
+        assert!(label.ends_with('\u{2026}'));
+        assert_eq!(CHIP_WORDS, 22);
+        assert_eq!(short("Opus 4.5", CHIP_WORDS), "Opus 4.5", "a short name is as it is");
     }
 
     #[test]
