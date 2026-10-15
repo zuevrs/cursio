@@ -3,6 +3,7 @@
 //! clicks, drags and menu ask.
 
 use super::*;
+use crate::design::{self, Surface, Tone};
 use crate::sidebar as model;
 use model::Row;
 
@@ -12,8 +13,7 @@ const ROW_FACTS: f32 = 15.0;
 /// The heading of a project, and the heading of a machine.
 const HEADING: f32 = 28.0;
 const MACHINE: f32 = 32.0;
-/// How big the mark of a tab is, and how much of the column is left clear on each side of the rows (Rex's, from the model).
-const FACE: f32 = 22.0;
+/// How much of the column is left clear on each side of the rows (from the model).
 const SIDE: f32 = model::INSET;
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
@@ -24,6 +24,8 @@ const AGES_EVERY: Duration = Duration::from_secs(60);
 /// a `+`), which is no tab's and so does not go when a tab does.
 pub(super) struct TabMenu {
     tab: Option<u64>,
+    /// What the layer it is drawn in is called: the menu of a tab, the list of the closed ones, the bar's own menu.
+    pub(super) layer: &'static str,
     /// Where, across the window and down it.
     at: (f32, f32),
     popup: Entity<PopupMenu>,
@@ -44,6 +46,8 @@ enum TabDo {
     LetGo,
     CloseOthers,
     CloseAfter,
+    /// Fold the tabs of its project into one chip (the strip's; a sidebar groups by itself).
+    Fold,
 }
 
 /// What the window keeps of the sidebar.
@@ -70,40 +74,6 @@ pub(super) struct SidebarState {
     swayed: u64,
     /// Asks for the last frame of a sway, which no animation would ask for once it is over.
     end: Option<Task<()>>,
-    /// Which tabs ask for the user, so that a row lights once as its tab begins to. It is changed while the sidebar is
-    /// drawn, which only reads the rest of the window.
-    asking: std::cell::RefCell<Asking>,
-}
-
-/// Which tabs were asking for the user when the sidebar was last drawn, and since when: a row lights once as its tab begins
-/// to ask, and is not lit again for as long as it goes on asking, nor by a frame in which nothing changed.
-#[derive(Default)]
-pub(super) struct Asking {
-    /// Each tab that asks, and when it began; `None` for one that was asking when it was first looked at, which is not news.
-    since: std::collections::HashMap<u64, Option<Instant>>,
-    /// Whether it was looked at before.
-    seen: bool,
-}
-
-impl Asking {
-    /// Takes the tabs that ask now: the first time only to know them; after that a tab that was not asking and is has
-    /// begun, and one that is not asking is forgotten, so that it lights again when it asks again.
-    pub(super) fn look(&mut self, asking: &[u64], at: Instant) {
-        if !self.seen {
-            self.seen = true;
-            self.since = asking.iter().map(|tab| (*tab, None)).collect();
-            return;
-        }
-        self.since.retain(|tab, _| asking.contains(tab));
-        for tab in asking {
-            self.since.entry(*tab).or_insert(Some(at));
-        }
-    }
-
-    /// How long ago the tab began to ask, if it is one that began since it was first looked at.
-    pub(super) fn began(&self, tab: u64, at: Instant) -> Option<Duration> {
-        self.since.get(&tab).copied().flatten().map(|since| at.saturating_duration_since(since))
-    }
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -146,7 +116,6 @@ impl SidebarState {
             laid: None,
             swayed: 0,
             end: None,
-            asking: Default::default(),
         }
     }
 }
@@ -158,7 +127,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Rename => assets::PENCIL,
         TabDo::Mark => assets::BOT,
         TabDo::Pin | TabDo::Unpin => assets::PIN,
-        TabDo::Keep | TabDo::LetGo => assets::FOLDER,
+        TabDo::Keep | TabDo::LetGo | TabDo::Fold => assets::FOLDER,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
     }
 }
@@ -184,6 +153,10 @@ fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertical: bool) ->
         items.push(("Let Go of Project", "let-go", TabDo::LetGo));
     } else if in_project {
         items.push(("Keep with Project", "keep", TabDo::Keep));
+    }
+    // The strip folds the tabs of a project into one chip; the pill on every tab's label that did it is gone, and it is here and in the palette.
+    if in_project && !vertical {
+        items.push(("Fold Project\u{2019}s Tabs", "fold", TabDo::Fold));
     }
     items.push((if pinned { "Close Pinned Tab\u{2026}" } else { "Close Tab" }, "close", TabDo::Close));
     items.push(("Close Other Tabs", "close-others", TabDo::CloseOthers));
@@ -222,27 +195,23 @@ impl Workspace {
         row_height(self.sidebar.activity, with_facts)
     }
 
-    /// The picture of a tab that was closed a moment ago, as its row was: it narrows to nothing in height and fades, and
-    /// the rows under it come up as it goes. It takes no click.
+    /// The picture of a tab that was closed a moment ago, as its row was: it narrows to nothing in height, and the rows under it
+    /// come up as it goes. It takes no click.
     pub(super) fn side_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (height, serial, row) = (ghost.height, ghost.serial, &ghost.row);
-        let lit = model::picked(&theme);
-        // The row is its full height inside a box that shortens: a border would keep the box from reaching nothing.
+        // The row is its full height inside a box that shortens, so that the rows under it come up as it is cut away.
         let inside = div()
             .mx(px(SIDE))
-            .pl(px(10.0))
-            .pr(px(6.0))
+            .px(px(controls::MD))
             .h(px(height))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(model::ROW_RADIUS))
-            .border_1()
-            .border_color(if row.front { lit.line } else { gpui_kit::transparent_black() })
-            .when(row.front, |this| this.bg(lit.fill))
-            .child(self.side_face(row))
+            .rounded(px(design::R_CONTROL))
+            .when(row.front, |this| this.tone(&theme, Tone::Raised))
+            .child(self.side_face_small(row))
             .child(
                 div()
                     .flex_1()
@@ -253,9 +222,9 @@ impl Workspace {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(13.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
+                            .text_size(px(13.0))
+                            .font_weight(if row.front { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
+                            .text_color(if row.front { theme.text } else { theme.text_dim })
                             .child(SharedString::from(row.title.clone())),
                     )
                     .when(self.sidebar.activity, |this| {
@@ -271,8 +240,8 @@ impl Workspace {
             );
         let outside = div().h(px(height)).flex_none().overflow_hidden().child(inside);
         widgets::eased(true, outside, ("side-leaves", serial), tabs::CLOSING, move |outside: gpui_kit::Div, done| {
-            let (left, clear) = tabs::closing_look(done);
-            outside.h(px(height * left)).opacity(clear)
+            let (left, _) = tabs::closing_look(done);
+            outside.h(px(height * left))
         })
     }
 
@@ -464,44 +433,11 @@ impl Workspace {
             .collect()
     }
 
-    /// The mark of a tab: its colour, with a ring when it works, asks or failed, and a dot when something is news.
-    fn side_face(&self, row: &Row) -> gpui_kit::Div {
-        let theme = self.theme;
-        let ring = match row.look {
-            rail::Look::Working => Some(theme.accent),
-            rail::Look::Waiting => Some(theme.waiting),
-            rail::Look::Error => Some(theme.danger),
-            _ => None,
-        };
-        let is_agent = row.tint.rgb != SHELL_GREY;
-        let brand: Hsla = gpui_kit::rgb(row.tint.rgb).into();
-        let tile = widgets::disc(FACE, row.tint, row.face.clone(), ring, theme)
-            .rounded(px(6.5))
-            .when(is_agent && !row.tint.chosen, |d| {
-                let base = widgets::quiet_tile(theme);
-                d.bg(crate::theme::mix(base, brand, 0.22))
-                    .when(ring.is_none(), |d| d.border_1().border_color(brand.opacity(0.42)))
-            });
-        div()
-            .relative()
-            .flex_none()
-            // A square with round corners, as the marks of Rex are: a tab is a place, and not a person.
-            .child(tile)
-            .when(row.unread, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top(px(-3.0))
-                        .right(px(-3.0))
-                        .size(px(9.0))
-                        .rounded_full()
-                        .bg(theme.accent),
-                )
-            })
-    }
-
-    /// One tab: its mark, its title, and under it what the agent does; at the right the "..." button and how long ago.
-    fn side_row(&self, row: &Row, two: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// One tab, as a row of the foundation's lists is: 36 high, flat on the window at rest, a tone under the pointer and a raised
+    /// pill when it is the tab in front. Its tile carries the one mark of how its agent is. At the right how long it has been so
+    /// gives way to the close while the pointer is on the row; all the rest a tab can do is in its menu (a right click) and in the
+    /// palette. `twin` is that another tab has its name, and then the row says where it is.
+    fn side_row(&self, row: &Row, two: bool, twin: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, ix, picked) = (row.tab, row.place, row.front);
         let group = SharedString::from(format!("side-row-{id}"));
@@ -515,11 +451,13 @@ impl Workspace {
         };
         let with_facts = !facts_pieces.is_empty();
         let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
-        let tone = match row.look {
-            rail::Look::Waiting => theme.warn,
-            rail::Look::Error => theme.danger,
+        let status = mark::Status::of(row.look, row.unread);
+        // What asks for the person or failed says so in its own colour on the second line; the rest is quiet.
+        let tone = match status {
+            Some(status @ (mark::Status::Needs | mark::Status::Failed)) => status.colour(theme),
             _ => theme.text_dim,
         };
+        let on = if picked { Tone::Raised } else { Tone::Ground };
         let title = match field {
             Some(field) => div()
                 .flex_1()
@@ -540,7 +478,7 @@ impl Workspace {
             None => div()
                 .flex()
                 .items_baseline()
-                .gap(px(7.0))
+                .gap(px(controls::SM))
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -550,18 +488,16 @@ impl Workspace {
                         .flex_shrink(1.0)
                         .overflow_hidden()
                         .text_ellipsis()
-                        .text_size(px(13.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        // A tab that has an agent in it is what the list is for; a shell is a little further back.
-                        .text_color(if picked || row.agents > 0 || row.look != rail::Look::Idle {
-                            theme.text
-                        } else {
-                            theme.text_dim
-                        })
+                        .text_size(px(13.0))
+                        .font_weight(if picked { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
+                        // What is in front, and what asks for a look, is read; the rest is a little further back.
+                        .text_color(if picked || status.is_some() { theme.text } else { theme.text_dim })
                         .child(SharedString::from(row.title.clone())),
                 )
-                .when(!two, |this| {
-                    this.when_some(row.folder.clone(), |this, folder| {
+                // Only where another tab has the same name: which of them this is.
+                .when(twin, |this| {
+                    let place = row.folder.clone().or_else(|| row.project.as_deref().map(crate::projects::name_of));
+                    this.when_some(place, |this, place| {
                         this.child(
                             div()
                                 .min_w_0()
@@ -570,113 +506,82 @@ impl Workspace {
                                 .text_ellipsis()
                                 .text_size(px(11.5))
                                 .text_color(theme.text_faint)
-                                .child(SharedString::from(folder)),
+                                .child(SharedString::from(place)),
                         )
                     })
                 })
                 .into_any_element(),
         };
-        let more = probe::named(
-            div()
-                .id(("side-more", id))
-                .size(px(22.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .cursor_pointer()
-                .opacity(0.0)
-                .when(picked, |this| this.opacity(0.85))
-                .group_hover(group.clone(), |style| style.opacity(0.85))
-                .hover(|style| style.bg(theme.pill_hover).opacity(1.0))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+        // The pin, where it can be seen without resting on the row.
+        let pin = row.pinned.then(|| {
+            probe::named(div().flex_none().child(glyph(assets::PIN, 11.0, theme.text_faint)), move || format!("side-pin-{ix}"))
+        });
+        // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer.
+        let age = row.held.filter(|secs| *secs >= 60).map(model::ago);
+        let slot = div().relative().flex_none().w(px(32.0)).h_full().when(!renaming, |this| {
+            let close = controls::small_button(("side-close", id), assets::CLOSE, theme).on(on);
+            let close = if picked { close } else { close.lifted() };
+            this.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_faint)
+                    .visible()
+                    .group_hover(group.clone(), |style| style.invisible())
+                    .child(SharedString::from(age.unwrap_or_default())),
+            )
+            .child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
+                close.invisible().group_hover(group.clone(), |style| style.visible()).on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_tab_menu(id, event.position, window, cx);
-                    }),
-                )
-                .child(glyph(assets::MORE, controls::ICON, theme.text_dim)),
-            move || format!("side-more-{ix}"),
-        );
-        let age = row.held.filter(|_| two).map(model::ago);
-        // The title shares a line with the "...", and the second line with the age: each pair is level, and the right edges
-        // of the two lines are one.
+                        this.request_close_tab(ix, window, cx);
+                    },
+                )),
+                move || format!("side-close-{ix}"),
+            )))
+        });
         let words = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .justify_center()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .child(div().flex_1().min_w_0().child(title))
-                    // A pinned tab says so, where it can be seen without resting on it.
-                    .children(row.pinned.then(|| {
-                        probe::named(
-                            div().flex_none().child(glyph(assets::PIN, 11.0, theme.text_faint)),
-                            move || format!("side-pin-{ix}"),
-                        )
-                    }))
-                    .child(more),
-            )
+            .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin))
             .when(two && !renaming, |this| {
                 this.child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(11.5))
-                                .line_height(px(15.0))
-                                .text_color(tone)
-                                .child(SharedString::from(row.second.clone())),
-                        )
-                        // Level with the dots of the button above it, which have a little room round them.
-                        .child(
-                            div()
-                                .flex_none()
-                                .mr(px(4.0))
-                                .text_size(px(11.0))
-                                .line_height(px(15.0))
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(age.unwrap_or_default())),
-                        ),
+                        .truncate()
+                        .text_size(px(11.5))
+                        .line_height(px(15.0))
+                        .text_color(tone)
+                        .child(SharedString::from(row.second.clone())),
                 )
             })
-            .when(with_facts, |this| this.child(super::tab_facts::facts_line(facts_pieces, theme, 11.0).mr(px(4.0))));
-        // A title that is cut says what it is, and how the agent is, when it is rested on; a tab that knows something about
-        // itself has a card for that instead, which has all of it.
+            .when(with_facts, |this| this.child(super::tab_facts::facts_line(facts_pieces, theme, 11.0)));
+        // A tab that knows something about itself has a card for that when it is rested on, which has all of it.
         let card = (!renaming).then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx)).flatten();
-        let tip = widgets::tip_with(row.title.clone(), row.second.clone(), theme);
-        // The one in front is a faint lift with a hairline round it (Rex's); a press shows what the row is about to be.
-        let lit = model::picked(&theme);
         let body = div()
             .id(("side-tab", id))
             .group(group)
             .relative()
             .mx(px(SIDE))
-            .pl(px(10.0))
-            .pr(px(6.0))
+            .pl(px(controls::MD))
+            .pr(px(controls::SM))
             .h(px(row_height(two, with_facts)))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(model::ROW_RADIUS))
-            .border_1()
-            .border_color(gpui_kit::transparent_black())
+            .rounded(px(design::R_CONTROL))
             .cursor_pointer()
-            .when(picked, |this| this.bg(lit.fill).border_color(lit.line))
-            .when(!picked, |this| this.hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(lit.fill)))
+            .when(picked, |this| this.tone(&theme, Tone::Raised));
+        // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under).
+        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), picked, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        let body = body
             .when(!renaming, |this| {
                 this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if event.click_count() >= 2 {
@@ -704,31 +609,23 @@ impl Workspace {
             })
             // Where a carried tab would land: on this one, taking its project if it is of another.
             .drag_over::<DraggedTab>(move |style, carried, _, _| {
-                if carried.from == ix { style } else { style.bg(theme.pill_hover).border_color(theme.accent) }
+                if carried.from == ix { style } else { style.bg(design::selected(&theme, Tone::Ground)) }
             })
             .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
                 cx.stop_propagation();
                 this.drop_tab_on(carried.id, ix, cx);
             }))
             // A pane carried here goes into this tab, beside the one that has the keyboard there.
-            .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(theme.pill_hover).border_color(theme.accent))
+            .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
             .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
                 cx.stop_propagation();
                 this.drop_pane_on_tab(carried.id, ix, window, cx);
             }))
             .when(layout::keep_zoom(self.tabs[ix].zoomed, &self.tabs[ix].root).is_some(), |this| this.child(self.zoom_dot(ix)))
-            .when(!renaming && card.is_none(), |this| this.tooltip(tip))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
-            // The row of a tab that has just begun to ask lights once and fades, as a pane does when the bell rings.
-            .children(widgets::lit(
-                widgets::moves(),
-                self.sidebar.asking.borrow().began(id, Instant::now()),
-                theme.accent.opacity(0.18),
-                10.0,
-                ("side-asks", id),
-            ))
-            .child(self.side_face(row))
-            .child(words);
+            .child(mark::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", id)))
+            .child(words)
+            .child(slot);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
         let body = probe::named(body, move || format!("drop-tab-{ix}"));
         if widgets::moves() && self.arrived == Some(id) {
@@ -763,17 +660,17 @@ impl Workspace {
                 .id(("side-machine", ix))
                 .mx(px(SIDE))
                 .mt(px(if first { 2.0 } else { 14.0 }))
-                .px(px(10.0))
+                .px(px(controls::MD))
                 .h(px(MACHINE))
                 .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(9.0))
-                .rounded(px(model::ROW_RADIUS))
+                .rounded(px(design::R_CONTROL))
                 .when(!front, |this| {
                     this.cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
+                        .hover_tone(&theme, Tone::Ground)
+                        .pressed_tone(&theme, Tone::Ground)
                         .on_click(move |_: &ClickEvent, _, cx| machines.update(cx, |machines, cx| machines.select(ix, cx)))
                 })
                 .child(glyph(if chip.is_remote() { assets::SERVER } else { assets::LAPTOP }, controls::ICON, theme.text_dim))
@@ -798,8 +695,8 @@ impl Workspace {
         probe::named(
             div()
                 .mx(px(SIDE))
-                // One more than the rows' 10: their hairline is a point wide, and the name starts where their marks do.
-                .px(px(11.0))
+                // The name starts where the marks of the rows do.
+                .px(px(controls::MD))
                 .h(px(HEADING))
                 .pt(px(8.0))
                 .flex_none()
@@ -816,13 +713,11 @@ impl Workspace {
 
     /// The sidebar: the eye over a list of the machines and their tabs, and the way to a new tab under it. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
-    pub(super) fn render_sidebar(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let rows = self.sidebar_rows(cx);
-        if widgets::moves() {
-            let asking: Vec<u64> = rows.iter().filter(|row| row.look == rail::Look::Waiting).map(|row| row.tab).collect();
-            self.sidebar.asking.borrow_mut().look(&asking, Instant::now());
-        }
+        // Which tabs have a name that another has: those say where they are.
+        let twins = tabs::shared_names(&rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>());
         let activity = self.sidebar.activity;
         let news = model::unread(&rows);
         let (count, front) = {
@@ -833,7 +728,10 @@ impl Workspace {
         let mut list: Vec<gpui_kit::AnyElement> = Vec::new();
         let mut heading = 0;
         for machine in 0..count {
-            list.push(self.side_machine(machine, machine == 0, cx));
+            // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing.
+            if count > 1 {
+                list.push(self.side_machine(machine, machine == 0, cx));
+            }
             if machine != front {
                 continue;
             }
@@ -867,7 +765,7 @@ impl Workspace {
                     };
                     list.extend(pictures(None));
                     for at in &group.rows {
-                        list.push(self.side_row(&rows[*at], activity, cx));
+                        list.push(self.side_row(&rows[*at], activity, twins[*at], window, cx));
                         list.extend(pictures(Some(rows[*at].tab)));
                     }
                 }
@@ -879,6 +777,7 @@ impl Workspace {
             .flex_none()
             .child(probe::named(
                 controls::icon_button("side-eye", assets::EYE, theme)
+                    .on(Tone::Ground)
                     .selected(activity)
                     .tooltip(widgets::tip(
                         if activity { "Every tab" } else { "Only what the agents do" },
@@ -921,6 +820,7 @@ impl Workspace {
             .child(eye);
         let foot = div().flex_none().h(px(46.0)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)
+                .on(Tone::Ground)
                 .tooltip(widgets::tip("New tab", Some("Right click: the tabs closed lately"), Some("\u{2318}T".to_string()), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     let cwd = this.current_directory(cx);
@@ -935,13 +835,13 @@ impl Workspace {
                     }),
                 )
                 // Dropped here, a tab goes to the end.
-                .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
+                .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                 .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                     let last = this.tabs.len().saturating_sub(1);
                     this.move_tab(carried.id, last, cx);
                 }))
                 // A pane carried here has a tab of its own.
-                .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
+                .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                 .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                     this.break_pane_out(carried.id, window, cx);
                 })),
@@ -983,7 +883,7 @@ impl Workspace {
                         .h_full()
                         .rounded_full()
                         .bg(gpui_kit::transparent_black())
-                        .group_hover(edge_group, |style| style.bg(theme.text_faint.opacity(0.5))),
+                        .group_hover(edge_group, |style| style.bg(design::selected(&theme, Tone::Ground))),
                 ),
             || "side-edge".to_string(),
         );
@@ -1073,44 +973,20 @@ impl Workspace {
             )
             .when(with_list, |this| {
                 this.child(probe::named(
-                    div()
-                        .id("tabs-all")
-                        .h(px(tabs::HEIGHT))
-                        .px(px(8.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .rounded(px(widgets::RADIUS))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
+                    controls::chip("tabs-all", count.to_string(), theme)
+                        .on(Tone::Ground)
+                        .chevron()
                         .tooltip(widgets::tip("All tabs", Some("Go to a tab by its name"), None, theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(theme.text_dim)
-                                .child(SharedString::from(count.to_string())),
-                        )
-                        .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint)),
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx))),
                     || "tabs-all".to_string(),
                 ))
             })
             .into_any_element()
     }
 
-    /// The same mark, as small as the discs of the strip.
+    /// The tile of a tab as the strip draws it, without a mark: the picture of a tab that is going.
     pub(super) fn side_face_small(&self, row: &Row) -> gpui_kit::Div {
-        let theme = self.theme;
-        let ring = match row.look {
-            rail::Look::Working => Some(theme.accent),
-            rail::Look::Waiting => Some(theme.waiting),
-            rail::Look::Error => Some(theme.danger),
-            _ => None,
-        };
-        div().flex_none().child(widgets::disc(tabs::DISC, row.tint, row.face.clone(), ring, theme).rounded(px(5.0)))
+        div().flex_none().child(mark::tile(tabs::DISC, row.tint, row.face.clone(), None, self.theme, ("tab-mark-gone", row.tab)))
     }
 
     // ---- the menu of a tab -------------------------------------------------
@@ -1152,7 +1028,7 @@ impl Workspace {
             }
             menu
         });
-        self.show_tab_menu(Some(tab), at, popup, window, cx);
+        self.show_tab_menu("tab-menu", Some(tab), at, popup, window, cx);
     }
 
     /// Opens the list of the tabs that were closed lately where it was asked for (a right click on a `+`, in the strip or in the
@@ -1181,17 +1057,25 @@ impl Workspace {
             }
             menu
         });
-        self.show_tab_menu(None, at, popup, window, cx);
+        self.show_tab_menu("closed-menu", None, at, popup, window, cx);
     }
 
     /// Puts a menu that was made in the place of the menu of a tab: the keyboard goes to it, to be given back when it is closed, and
     /// no other menu of the window stays open beside it.
-    fn show_tab_menu(&mut self, tab: Option<u64>, at: gpui_kit::Point<gpui_kit::Pixels>, popup: Entity<PopupMenu>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_tab_menu(
+        &mut self,
+        layer: &'static str,
+        tab: Option<u64>,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        popup: Entity<PopupMenu>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_tab_menu(window, cx));
         let focus = popup.focus_handle(cx);
         window.focus(&focus, cx);
         self.sidebar.menu_focus = Some(focus);
-        self.sidebar.menu = Some(TabMenu { tab, at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
+        self.sidebar.menu = Some(TabMenu { tab, layer, at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
         self.pane_menu = None;
         self.files_menu = None;
         self.mark_menu = None;
@@ -1240,6 +1124,11 @@ impl Workspace {
                 }
             }
             TabDo::LetGo => self.set_kept_with(tab, None, cx),
+            TabDo::Fold => {
+                if let Some(root) = self.tab_root_at(ix) {
+                    self.fold_project(&root, window, cx);
+                }
+            }
             TabDo::Close => self.request_close_tab(ix, window, cx),
             TabDo::CloseOthers => self.close_tabs_but(tab, false, window, cx),
             TabDo::CloseAfter => self.close_tabs_but(tab, true, window, cx),
@@ -1253,7 +1142,7 @@ impl Workspace {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_tab_menu(window, cx));
         });
-        popover_kit::layer(if menu.tab.is_some() { "tab-menu" } else { "closed-menu" }, &menu.popup, menu.at, away)
+        controls::popup_layer(menu.layer, &menu.popup, menu.at, away)
     }
 
     /// Takes the keyboard out of the menu when it is not there any more, and drops what the tabs that are gone had.
@@ -1327,9 +1216,9 @@ mod tests {
         let tail = ["close", "close-others", "close-after"];
         let with = |head: &[&'static str]| -> Vec<&'static str> { head.iter().chain(tail.iter()).copied().collect() };
         // A tab can be pinned, and kept with the project it is in.
-        assert_eq!(keys(false, false, true), with(&["rename", "mark", "pin", "keep"]));
+        assert_eq!(keys(false, false, true), with(&["rename", "mark", "pin", "keep", "fold"]));
         // Pinned, it can be unpinned; kept with a project, let go of it, even when its shell is in none.
-        assert_eq!(keys(true, true, true), with(&["rename", "mark", "unpin", "let-go"]));
+        assert_eq!(keys(true, true, true), with(&["rename", "mark", "unpin", "let-go", "fold"]));
         assert_eq!(keys(false, true, false), with(&["rename", "mark", "pin", "let-go"]));
         // No project, nothing to keep it with; the pin is there all the same.
         assert_eq!(keys(false, false, false), with(&["rename", "mark", "pin"]));
@@ -1362,31 +1251,6 @@ mod tests {
         for closing in ["close", "close-others", "close-after"] {
             assert!(seen.contains(&closing), "{closing}");
         }
-    }
-
-    #[test]
-    fn a_row_lights_when_its_tab_begins_to_ask_and_not_again_while_it_goes_on() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let mut asking = Asking::default();
-        // What was asking when it was first looked at is not news: tab 7 does not light.
-        asking.look(&[7], at(0));
-        assert_eq!(asking.began(7, at(10)), None);
-        // Tab 9 begins to ask: it lights, and says how long ago.
-        asking.look(&[7, 9], at(100));
-        assert_eq!(asking.began(9, at(150)), Some(Duration::from_millis(50)));
-        assert_eq!(asking.began(7, at(150)), None);
-        // A frame in which nothing changed does not begin it again.
-        asking.look(&[7, 9], at(400));
-        asking.look(&[7, 9], at(900));
-        assert_eq!(asking.began(9, at(900)), Some(Duration::from_millis(800)));
-        // It stops asking, and asks again: that is a new beginning.
-        asking.look(&[7], at(1000));
-        assert_eq!(asking.began(9, at(1000)), None);
-        asking.look(&[7, 9], at(2000));
-        assert_eq!(asking.began(9, at(2100)), Some(Duration::from_millis(100)));
-        // A tab nobody knows has not begun.
-        assert_eq!(asking.began(42, at(2100)), None);
     }
 
     #[test]
