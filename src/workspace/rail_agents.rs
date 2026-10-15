@@ -67,6 +67,9 @@ impl Workspace {
                     _ => None,
                 };
                 let key = (self.machine.clone(), id);
+                // Which pane began this one, as far as the session knows: asked at every look, since the server says it when the pane
+                // first asks or ends, which is after the pane was taken up.
+                rail::set_parent(&key, self.session.parent_pane(id).map(|parent| (self.machine.clone(), parent)));
                 let cost_usd = terminal
                     .chat()
                     .and_then(|chat| chat.usage.as_ref())
