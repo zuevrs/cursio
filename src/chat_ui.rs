@@ -3617,8 +3617,9 @@ impl Render for ChatView {
         };
 
         let sending = (!self.empty || !self.files.is_empty()) && usable;
-        // While the agent works and there is nothing to send, the button is the way to stop it, as Escape is.
-        let stopping = working && !sending;
+        // While the agent works or waits to be answered and there is nothing to send, the button is the way to stop it, as Escape is.
+        let busy = working || terminal.read(cx).chat().is_some_and(|log| log.asked().is_some());
+        let stopping = busy && !sending;
         let clip = (self.local && usable).then(|| {
             named(
                 round_button("chat-attach", assets::PLUS, theme, 26.0)
@@ -3649,60 +3650,37 @@ impl Render for ChatView {
             // A lit button is the colour of the words with the ground of the pane for its arrow; pointed at and pressed it goes away from the
             // arrow, not towards it, so that the arrow is read on every fill it has.
             let (lit_hover, lit_press) = crate::controls::deep_states(theme.text, pane(theme));
-            let colours_of = |lit: bool| widgets::Colours {
-                fill: if lit { theme.text } else { mix(theme.chip, theme.text, 0.07) },
-                text: if lit { pane(theme) } else { dim(theme) },
-                hover: if lit { lit_hover } else { theme.pill_hover },
-                press: if lit { lit_press } else { theme.pill_active },
+            let colours_of = |lit: bool, stopping: bool| {
+                if stopping {
+                    widgets::Colours {
+                        fill: crate::design::fill(&theme, crate::design::Tone::Raised),
+                        text: theme.text,
+                        hover: theme.pill_hover,
+                        press: theme.pill_active,
+                    }
+                } else {
+                    widgets::Colours {
+                        fill: if lit { theme.text } else { mix(theme.chip, theme.text, 0.07) },
+                        text: if lit { pane(theme) } else { dim(theme) },
+                        hover: if lit { lit_hover } else { theme.pill_hover },
+                        press: if lit { lit_press } else { theme.pill_active },
+                    }
+                }
             };
-            let colours = colours_of(lit);
-            let (id, other, icon) = if stopping {
-                ("chat-stop", "chat-send", assets::SQUARE)
+            let colours = colours_of(lit, stopping);
+            let (id, other, icon, target) = if stopping {
+                ("chat-stop", "chat-send", assets::SQUARE, STOP_TARGET)
             } else {
-                ("chat-send", "chat-stop", assets::SEND)
+                ("chat-send", "chat-stop", assets::SEND, SEND)
             };
             forget_named(other);
-            // Not the library's button: its fill is mixed with what is behind it, and this one says what it does by its colour.
-            let icon_size = if stopping { 10.0 } else { 14.0 };
-            let spin_ring = working.then(|| {
-                let arc_color = colours.text.opacity(0.88);
-                let arc = if widgets::moves() {
-                    gpui_kit::AnimationExt::with_animation(
-                        gpui_kit::svg()
-                            .path(assets::ARC)
-                            .size(px(24.0))
-                            .flex_none()
-                            .text_color(arc_color),
-                        "chat-stop-arc",
-                        gpui_kit::Animation::new(widgets::Motion::PULSE).repeat(),
-                        |svg, delta| svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(delta))),
-                    )
-                    .into_any_element()
-                } else {
-                    gpui_kit::svg()
-                        .path(assets::ARC)
-                        .size(px(24.0))
-                        .flex_none()
-                        .text_color(arc_color)
-                        .into_any_element()
-                };
-                named(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(arc),
-                    || "chat-stop-spinner".to_string(),
-                )
-            });
+            forget_named("chat-stop-spinner");
+            // Stop is a 24 pt target with a quiet filled square (no second spinner on the button: the transcript edge has the working indicator).
+            let icon_size = if stopping { 9.0 } else { 14.0 };
             let button = div()
                 .id(id)
                 .relative()
-                .size(px(SEND))
+                .size(px(target))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -3716,7 +3694,6 @@ impl Render for ChatView {
                     window.prevent_default();
                     gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                 })
-                .children(spin_ring)
                 .child(glyph(icon, icon_size, colours.text));
             let button = if stopping {
                 button
@@ -3728,16 +3705,16 @@ impl Render for ChatView {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
             };
             // Only a button that changed fades; the first one is as it is.
-            let from = colours_of(self.morph.from_lit);
+            let from = colours_of(self.morph.from_lit, stopping);
             let faded = if epoch == 0 {
                 button.into_any_element()
             } else {
                 widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::FADE, move |button, time| {
-                    button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(SEND, SEND_FROM, time)))
+                    button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(target, SEND_FROM, time)))
                 })
             };
-            // The button is as big as it is whatever size it has just now: its place in the row is that of the whole of it.
-            named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
+            // The button is as big as its target (24 pt for Stop, 28 pt for Send).
+            named(div().flex_none().size(px(target)).flex().items_center().justify_center().child(faded), move || id.to_string())
         };
         // What goes along the bottom control bar of the composer, with no rule above it (the field is one card): the `+` attachment
         // button, the model and the setting chips (mode, effort) on the left, and the voice and the Send/Stop button on the right. The
@@ -3929,7 +3906,10 @@ impl Render for ChatView {
                     let keys = &event.keystroke;
                     let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
                     // Escape stops it too, when there is nothing written that it would be taken for.
-                    let escape = keys.key == "escape" && plain && this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some());
+                    let escape = keys.key == "escape"
+                        && plain
+                        && this.empty
+                        && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
                     let interrupt = keys.key == "c" && keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt;
                     if escape || interrupt {
                         this.stop(cx);
@@ -5263,6 +5243,7 @@ const COPIED: Duration = Duration::from_millis(1600);
 const STRIP: f32 = 24.0;
 /// How big the button that sends or stops is, and how much of that it is at the moment that it becomes the other.
 const SEND: f32 = 28.0;
+const STOP_TARGET: f32 = 24.0;
 const SEND_FROM: f32 = 0.92;
 
 /// The place of the footer that ends the turn which the message at `ix` is the last answer of: the first footer after it, with no
@@ -6002,6 +5983,25 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
     };
     let line = if how == How::Failed {
         div().group(group).child(turn_error_line(ix, words, again, &who, model_setting, expanded, actions, theme, view, cx)).into_any_element()
+    } else if how == How::Stopped {
+        let stop_words = chat_states::stopped_line_words(words);
+        named(
+            div()
+                .w_full()
+                .min_h(px(24.0))
+                .group(group)
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .text_size(px(META))
+                .text_color(dim(theme))
+                .child(glyph(icon, 12.0, color))
+                .child(div().min_w_0().child(SharedString::from(stop_words)))
+                .when(again, |this| this.child(retry_button(theme, view, cx)))
+                .child(actions),
+            move || format!("chat-stopped-line-{ix}"),
+        )
+        .into_any_element()
     } else {
         div()
             .w_full()
@@ -7665,7 +7665,7 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
         (false, Some(_)) => (assets::CLOSE, theme.danger),
         (false, None) => (assets::CLOSE, dim),
     };
-    let said = answer.label.clone().unwrap_or_else(|| "Left unanswered".to_string());
+    let said = answer.label.clone().unwrap_or_else(|| "Not answered".to_string());
     // An ask that was answered on the rail says so where its buttons were.
     let said = match view.read_with(cx, |this, cx| this.answered_from(ask.id, cx)).ok().flatten() {
         Some(from) => format!("{said} \u{b7} answered from {from}"),

@@ -1036,7 +1036,7 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
         assert!(all.contains("chat-suggest-file-1:"), "missing chat-suggest-file-1 in:\n{all}");
         assert!(all.contains("chat-suggest-error:"), "missing chat-suggest-error in:\n{all}");
         assert!(all.contains("chat-stop:"), "missing chat-stop in:\n{all}");
-        assert!(all.contains("chat-stop-spinner:"), "missing chat-stop-spinner on active working stop button in:\n{all}");
+        assert!(!all.contains("chat-stop-spinner:"), "working stop button has no second spinner in:\n{all}");
 
         let boxes: std::collections::BTreeMap<String, (f32, f32, f32, f32)> = all
             .lines()
@@ -1047,7 +1047,7 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
             })
             .collect();
         let stop_box = boxes.get("chat-stop").expect("chat-stop bounds");
-        assert!((stop_box.2 - 28.0).abs() <= 1.0 && (stop_box.3 - 28.0).abs() <= 1.0, "expected 28x28 circular stop button, got {stop_box:?}");
+        assert!((stop_box.2 - 24.0).abs() <= 1.0 && (stop_box.3 - 24.0).abs() <= 1.0, "expected 24x24 circular stop button, got {stop_box:?}");
 
         // Clicking `chat-suggest-file-0` attaches `src/chat_ui.rs` into `self.files` and turns it into `chat-file-0`.
         let (x, y) = crate::probe::centre("chat-suggest-file-0").expect("chat-suggest-file-0 position");
@@ -2158,4 +2158,72 @@ fn a_chat_on_another_computer_does_not_read_a_folder_of_this_one_for_its_changes
         assert_eq!((mode, extras.diff), (HandoffMode::SummaryAndDiff, None), "the brief says that they could not be read, and says nothing of another folder");
     });
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn stop_resolves_open_ask_as_not_answered_and_ends_with_stopped_and_try_again_keeps_recall(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s-stop".into()) },
+        Event::User { text: "run the migration".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Ask {
+            id: 42,
+            what: chat::AskKind::Permission,
+            title: "Run migration".into(),
+            details: vec![Detail::Output("sqlx migrate run".into())],
+            offers: vec!["Allow once".into(), "Reject".into()],
+            shape: chat::Shape::default(),
+        },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        // Initial prompt from replay is in Recall.
+        view.update(cx, |view, _| {
+            assert_eq!(view.recall.said, ["run the migration"]);
+        });
+        // Stopping the turn resolves the open ask with `label: None, ok: false` and renders `chat-stopped-line-2`.
+        let stopped = [Event::Done { how: How::Stopped, words: "cancelled".into(), secs: 2 }];
+        terminal.update(cx, |terminal, cx| terminal.hears(&stopped, cx));
+        view.update(cx, |view, cx| {
+            view.sync(cx);
+            let log = view.terminal.read(cx).chat().unwrap();
+            match &log.items[1] {
+                Item::Ask(ask) => assert_eq!(ask.answer, Some(chat::Answer { label: None, ok: false })),
+                other => panic!("expected Item::Ask, got {other:?}"),
+            }
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-stopped-line-2:"), "missing chat-stopped-line-2 in:\n{all}");
+        assert!(all.contains("chat-retry:"), "stopped turn offers Try again in:\n{all}");
+
+        // Now fail a turn with a long error and verify `chat-error-more-4` and `Try again` preserving `Recall`.
+        let failed = [
+            Event::User { text: "deploy to staging".into(), queued: false, files: Vec::new() },
+            Event::Started,
+            Event::Done {
+                how: How::Failed,
+                words: format!("it failed: Connection reset by peer [request_id: req_019abcdef01] {}", "detail ".repeat(40)),
+                secs: 1,
+            },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&failed, cx));
+        view.update(cx, |view, cx| {
+            view.sync(cx);
+            assert_eq!(view.recall.said, ["run the migration", "deploy to staging"]);
+            assert_eq!(view.recall.older("", 0).as_deref(), Some("deploy to staging"));
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-error-line-4:"), "missing chat-error-line-4 in:\n{all}");
+        assert!(all.contains("chat-error-more-4:"), "missing chat-error-more-4 in:\n{all}");
+        assert!(all.contains("chat-retry:"), "missing chat-retry in:\n{all}");
+        assert!(all.contains("chat-error-copy-request-id:"), "missing chat-error-copy-request-id in:\n{all}");
+    })
+    .unwrap();
 }
