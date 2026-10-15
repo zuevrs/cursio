@@ -749,6 +749,18 @@ fn limits_row(ix: usize, name: &'static str, said: &limits::Said, theme: Theme) 
     probe::named(line, move || format!("card-limits-{}", probe::slug(name, || "agent".to_string()))).into_any_element()
 }
 
+/// The chart of what the agents used in the last days (`spend_foot`) is this high all told, with the letter of the day under each bar.
+const USAGE_CHART: f32 = 32.0;
+/// The line the letter of a day takes, and the gap between it and its bar: what the chart has left is the room of the bars.
+const USAGE_LETTER: f32 = 11.0;
+const USAGE_GAP: f32 = 1.0;
+
+/// How tall the bar of a day is: the day that used the most reaches the top of the room the chart has for bars (so that it never
+/// rises into the head above the chart), and a day that used nothing is still a stub, so that it is a day in the row.
+fn usage_bar(total: u64, most: u64) -> f32 {
+    (total as f32 / most.max(1) as f32 * (USAGE_CHART - USAGE_LETTER - USAGE_GAP)).max(2.0)
+}
+
 /// A row of a panel that is clicked.
 fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
     // As a row of the sidebar is: 10 points of corner, a hairline that is clear until the row is picked, and the same
@@ -1785,16 +1797,11 @@ impl Workspace {
             .border_color(theme.card_border)
             .child(head);
         if open {
-            let most = spend.days.iter().map(sessions::Kinds::total).max().unwrap_or(0).max(1);
+            let most = spend.days.iter().map(sessions::Kinds::total).max().unwrap_or(0);
             const LETTERS: [&str; 7] = ["S", "M", "T", "W", "T", "F", "S"];
-            // The chart is this high all told: the bars have what is left under the letter of the day and the gap over it, so a bar
-            // as tall as the most spent never rises into the head above.
-            const CHART: f32 = 32.0;
-            const LETTER: f32 = 11.0;
-            const GAP: f32 = 1.0;
             let bars = spend.days.iter().enumerate().rev().map(|(ago, kinds)| {
                 let total = kinds.total();
-                let height = (total as f32 / most as f32 * (CHART - LETTER - GAP)).max(2.0);
+                let height = usage_bar(total, most);
                 let letter = LETTERS[spend.weekday(ago)];
                 let when = match ago {
                     0 => "Today".to_string(),
@@ -1811,7 +1818,7 @@ impl Workspace {
                         .flex_col()
                         .items_center()
                         .justify_end()
-                        .gap(px(GAP))
+                        .gap(px(USAGE_GAP))
                         .tooltip(widgets::tip_with(when, said, theme))
                         .child(
                             div()
@@ -1820,11 +1827,11 @@ impl Workspace {
                                 .rounded(px(3.0))
                                 .bg(if ago == 0 { theme.accent } else { theme.text_faint.opacity(if total == 0 { 0.25 } else { 0.6 }) }),
                         )
-                        .child(div().text_size(px(9.5)).line_height(px(LETTER)).text_color(theme.text_faint).child(letter)),
+                        .child(div().text_size(px(9.5)).line_height(px(USAGE_LETTER)).text_color(theme.text_faint).child(letter)),
                     move || format!("card-usage-day-{ago}"),
                 )
             });
-            foot = foot.child(div().w_full().h(px(CHART)).flex().items_end().gap(px(4.0)).children(bars));
+            foot = foot.child(div().w_full().h(px(USAGE_CHART)).flex().items_end().gap(px(4.0)).children(bars));
             for (root, kinds) in spend.projects.iter().take(4) {
                 foot = foot.child(
                     div()
@@ -2356,6 +2363,20 @@ mod tests {
         assert_eq!(View::from_saved(Some("rigs")), View::Files);
         assert_eq!(View::from_saved(Some("sessions")), View::Files);
         assert_eq!(View::from_saved(None), View::Files);
+    }
+
+    #[test]
+    fn a_bar_of_the_usage_chart_with_its_letter_never_comes_to_more_than_the_chart() {
+        // The day that used the most, with the gap and the letter under it, is the whole chart and not a point more.
+        assert_eq!(usage_bar(900, 900) + USAGE_GAP + USAGE_LETTER, USAGE_CHART);
+        assert_eq!(usage_bar(450, 900), 10.0);
+        // A day that used nothing, or next to nothing, is a stub of two points: still a day in the row.
+        assert_eq!(usage_bar(0, 900), 2.0);
+        assert_eq!(usage_bar(1, 900), 2.0);
+        // No day used anything: nothing is divided by nothing.
+        assert_eq!(usage_bar(0, 0), 2.0);
+        // No total is taller than the room, whatever the most was said to be.
+        assert!((0..=1000).all(|total| usage_bar(total, 1000) + USAGE_GAP + USAGE_LETTER <= USAGE_CHART));
     }
 
     #[test]
