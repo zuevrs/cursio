@@ -8,13 +8,13 @@
 //! items, made again whenever what they show is not what it was.
 
 use crate::assets;
+use crate::design::{self, Tone};
 use crate::files::{Mark, Row, Tree as Files};
 use crate::probe;
 use crate::theme::Theme;
 use crate::widgets;
 use crate::workspace::glyph;
 use gpui_kit::base::Tree as Rows;
-use gpui_kit::component::Selectable as _;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tree::{TreeEntry, TreeItem, TreeState};
@@ -257,10 +257,9 @@ pub fn view(state: &Entity<TreeState>, shown: Shown, cx: &App) -> impl IntoEleme
         .child(
             Rows::new(state)
                 .item(move |ix, entry, picked, _window, _cx| {
-                    row(ix, entry, picked.is_selected(), &shown)
+                    row(ix, entry, picked.is_selected(), picked.is_right_clicked(), &shown)
                         .disabled(entry.is_disabled())
                         .selected(picked.is_selected())
-                        .secondary_selected(picked.is_right_clicked())
                         .into_any_element()
                 })
                 .list_style(StyleRefinement::default().flex_grow_1().size_full())
@@ -270,20 +269,25 @@ pub fn view(state: &Entity<TreeState>, shown: Shown, cx: &App) -> impl IntoEleme
         .vertical_scrollbar(&scroll)
 }
 
-/// One line of the files: a folder, which opens and closes, or a file.
-fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
+/// How tall a row of the files is: a tone's height, not a hairline's. The rows of the panels at the left and the right are as
+/// tall as each other, and the density asks for one or the other.
+pub fn row_height() -> f32 {
+    if crate::scale::density() == crate::config::Density::Compact { 26.0 } else { 30.0 }
+}
+
+/// One line of the files: a folder, which opens and closes, or a file. It is a tone and its words: the pointer lights it, the pick
+/// (and the file that was pressed with the right button) is a step lighter, and no line is drawn round it or between it and the next.
+fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown) -> ListItem {
     let theme = shown.theme;
     let id = entry.item().id.clone();
-    let indent = 6.0 + entry.depth() as f32 * 14.0;
-    // As a row of the sidebar is: a hairline that is clear until the row is the one picked.
+    let indent = design::SM + entry.depth() as f32 * 14.0;
     let line = ListItem::new(("file", ix))
-        .h(px(crate::scale::row_height(crate::scale::Row::File)))
+        .h(px(row_height()))
         .py(px(0.0))
         .pl(px(indent))
-        .pr(px(6.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(if picked { theme.card_border } else { gpui_kit::transparent_black() });
+        .pr(px(design::SM))
+        .rounded(px(design::R_CONTROL))
+        .when(pressed && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)));
     // What stands where a row would be: it says so, and is not a thing to click.
     if !is_path(&id) {
         return line.child(
@@ -296,9 +300,9 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
     }
     let path = PathBuf::from(id.as_ref());
     let (dir, open) = (entry.is_folder(), entry.is_expanded());
-    // A file that is picked to be sent with others: tinted, with a tick where the arrow of a folder would be.
+    // A file that is picked to be sent with others: lit as the pick is, with a tick where the arrow of a folder would be.
     let chosen = !dir && shown.chosen.contains(&path);
-    let line = line.when(chosen, |line| line.bg(theme.accent.opacity(0.12)).border_color(theme.accent.opacity(0.4)));
+    let line = line.when(chosen && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)));
     let look = shown.looks.borrow().get(&id).copied().unwrap_or_default();
     let (mark, below) = (look.mark, look.below);
     let relative = path.strip_prefix(&shown.root).unwrap_or(&path).to_string_lossy().into_owned();
@@ -321,30 +325,18 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
     } else {
         (String::new(), label.clone())
     };
-    // A line for each folder the row is in, down the middle of the arrow of that folder: the rows are all as tall, so the lines
-    // join, and reach over the hairline of the row to do it.
-    let guides = (0..entry.depth()).map(|level| {
-        div()
-            .absolute()
-            .top(px(-1.0))
-            .bottom(px(-1.0))
-            .left(px((level as f32 - entry.depth() as f32) * 14.0 + 5.0))
-            .w(px(1.0))
-            .bg(theme.card_border.opacity(0.6))
-    });
     let content = div()
         .relative()
         .w_full()
-        .h(px(crate::scale::row_height(crate::scale::Row::File) - 2.0))
+        .h(px(row_height()))
         .flex()
         .items_center()
-        .gap(px(4.0))
-        .children(guides)
+        .gap(px(design::XS))
         .child(if dir {
             glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, crate::controls::ICON_SMALL, theme.text_faint).into_any_element()
         } else {
             div()
-                .size(px(11.0))
+                .size(px(crate::controls::ICON_SMALL))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -362,14 +354,14 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
                 (true, true) => assets::FOLDER_OPEN,
                 (true, false) => assets::FOLDER,
             },
-            14.0,
-            if dir { theme.accent.opacity(0.8) } else if Kind::of(&label) == Kind::Lock { theme.text_faint.opacity(0.7) } else { theme.text_faint },
+            crate::controls::ICON,
+            if dir { theme.text_dim } else { theme.text_faint },
         ))
         .child(
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .when(listed, |this| this.flex_none().max_w(px(150.0)))
                 .when(!listed, |this| this.flex_1())
                 .text_color(match tint {
@@ -392,6 +384,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
             )
         })
         .when_some(mark, |this, mark| {
+            // What git says of the file: one quiet letter, in the colour of what it means. Not a tile.
             this.child(
                 div()
                     .id(("mark", ix))
@@ -399,19 +392,17 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
                     .w(px(14.0))
                     .flex()
                     .justify_center()
-                    .text_size(px(10.5))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_size(px(11.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(tint.unwrap_or(theme.warn))
                     .tooltip(widgets::tip(mark.title(), None, None, theme))
                     .child(mark.letter()),
             )
         })
-        .when(mark.is_none() && below > 0, |this| {
-            this.child(div().flex_none().size(px(6.0)).mr(px(4.0)).rounded_full().bg(theme.warn.opacity(0.85)))
-        });
+        .when(mark.is_none() && below > 0, |this| this.child(div().flex_none().size(px(6.0)).mr(px(design::XS)).rounded_full().bg(theme.warn)));
     let line = line
         .cursor_pointer()
-        .active(|style| style.bg(theme.pill_active))
+        .active(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
         .child(content)
         .on_mouse_down(MouseButton::Right, {
             let (menu, path) = (shown.menu.clone(), path.clone());

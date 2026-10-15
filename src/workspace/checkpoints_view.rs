@@ -896,7 +896,7 @@ impl Render for CheckpointsView {
         let rows = vec![self.head(cx), self.body(now, room, cx), self.foot(cx)];
         let this = cx.entity();
         let dismiss: widgets::MenuDismiss = Rc::new(move |_, cx| this.update(cx, |_, cx| cx.emit(CheckpointsEvent::Close)));
-        widgets::menu_overlay("checkpoints", &self.focus, (size.0 - WIDTH - 10.0, self.top), size, WIDTH, room + 120.0, rows, None, dismiss, theme)
+        popover_kit::overlay("checkpoints", &self.focus, (size.0 - WIDTH - 10.0, self.top), size, WIDTH, room + 120.0, rows, None, dismiss, theme)
     }
 }
 

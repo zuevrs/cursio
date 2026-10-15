@@ -41,7 +41,6 @@ mod tmux;
 mod files_choice;
 mod checkpoints_view;
 mod schedules_view;
-#[cfg(all(test, feature = "offscreen"))]
 mod popover_kit;
 pub mod prompt_bar;
 
@@ -905,7 +904,7 @@ impl Workspace {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_pane_menu(window, cx));
         });
-        controls::popup_layer("pane-menu", &menu.popup, menu.at, away)
+        popover_kit::layer("pane-menu", &menu.popup, menu.at, away)
     }
 
     /// The menu of a file or a folder of the files.
@@ -914,7 +913,7 @@ impl Workspace {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_files_menu(window, cx));
         });
-        controls::popup_layer("files-menu", &menu.popup, menu.at, away)
+        popover_kit::layer("files-menu", &menu.popup, menu.at, away)
     }
 
     /// The list of agents that something is to be sent to one of: each with its
@@ -971,7 +970,7 @@ impl Workspace {
         });
         let keys: widgets::MenuKeys =
             Rc::new(move |event, window, cx| this.update(cx, |this, cx| this.pick_key(event, window, cx)));
-        widgets::menu_overlay("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(keys), dismiss, theme)
+        popover_kit::overlay("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(keys), dismiss, theme)
     }
 
     fn render_divider(

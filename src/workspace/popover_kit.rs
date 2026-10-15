@@ -1,95 +1,158 @@
-//! What the tests of the popovers that hang from the bar share: a window of GPUI's test platform with one view in it, the controls it
-//! drew (by the names that the scripts know them by), and clicks that go through the real input path. The controls of a window are
-//! known to one registry for the whole process, so these tests take turns (`WINDOW_LOCK`) and only read the names of their own.
+//! The one way a popover or a menu of the window is made. It floats: an opaque tone of its own, the corners of a control, six points
+//! of room inside and no line round it, and it arrives (fades in and rises a little into its place, unless motion is not wanted).
+//! A menu of rows of our own, a menu of the component library (`PopupMenu`) and a popover that a view draws in its own place all
+//! take their surface from here, so that what floats looks like one thing and is changed in one place. Under `test` it also holds
+//! what the tests of the popovers that hang from the bar share (`harness`).
 
-use crate::theme::{Appearance, Theme};
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Entity, InputEvent as _, Render, TestAppContext, Window, WindowOptions};
-use std::collections::BTreeMap;
+use super::*;
+use crate::design::{self, Surface as _, Tone};
+use gpui_kit::{AnyElement, Div};
 
-pub(super) static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The room kept inside a popover or a menu, between its edge and its rows.
+pub(in crate::workspace) const PAD: f32 = 6.0;
 
-pub(super) fn theme() -> Theme {
-    Theme::new(Appearance::Dark)
+/// The surface of a popover or a menu: a floating tone, the corners of a control, the room inside it. Nothing is drawn round it.
+pub(in crate::workspace) fn surface(theme: Theme) -> Div {
+    widgets::card(theme).rounded(px(design::R_CONTROL)).p(px(PAD))
 }
 
-/// A window with the view that `make` builds in it, and the lock that keeps the other tests out of the registry while it is open.
-pub(super) fn window<V: Render + 'static>(
-    cx: &mut TestAppContext,
-    make: impl FnOnce(&mut Window, &mut Context<V>) -> V,
-) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<V>) {
-    let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (handle, view) = cx.update(|cx| {
-        gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| cx.new(|cx| make(window, cx))).expect("a window")
-    });
-    (guard, handle, view)
+/// A surface that comes up in its place: it fades in and rises a little. Where motion is not wanted it is the surface as it is.
+/// `id` tells it from what else arrives.
+pub(in crate::workspace) fn arrive(sheet: Div, id: &'static str) -> AnyElement {
+    controls::arrive(sheet, id)
 }
 
-/// A frame is drawn twice (what is drawn now is what is left of the names that start with `prefix`), and the controls with such a name
-/// are read: where each is, as its left and top edge, its width and its height.
-pub(super) fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> BTreeMap<String, [f32; 4]> {
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        crate::probe::forget_named(prefix);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    crate::probe::all()
-        .lines()
-        .filter_map(|line| {
-            let (name, rest) = line.split_once(": ")?;
-            if !name.starts_with(prefix) {
-                return None;
-            }
-            let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
-            Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
-        })
-        .collect()
+/// A menu of the component library (`PopupMenu`) where it was asked for, over the whole window; `away` is told of a click beside it.
+pub(in crate::workspace) use crate::controls::popup_layer as layer;
+
+/// A menu of rows of our own over the whole window, kept inside it, that takes the keyboard and lets it go when it is dismissed.
+pub(in crate::workspace) use crate::widgets::menu_overlay as overlay;
+
+/// A row of a popover that can be chosen: a menu row tall, lit when pointed at, and one step more when it is the one the keys are on.
+pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Theme) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .w_full()
+        .h(px(controls::MENU_ROW))
+        .px(px(design::SM))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .hover_tone(&theme, Tone::Floating)
+        .pressed_tone(&theme, Tone::Floating)
+        .when(on, |row| row.selected_tone(&theme, Tone::Floating))
 }
 
-/// The names of the controls that a frame drew, of those that start with `prefix`.
-pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> Vec<String> {
-    spots(cx, handle, prefix).into_keys().collect()
+/// The well a popover is asked a line in: sunken in the surface, with no line round it. The field goes in it bare.
+pub(in crate::workspace) fn well(theme: Theme) -> Div {
+    div().flex_none().px(px(design::SM)).py(px(design::XS)).rounded(px(design::R_SMALL)).tone(&theme, Tone::Sunken)
 }
 
-/// A click on the middle of the control of this name, as the mouse would make it. Another test that clears the whole registry between
-/// two frames can take a name away: the frame is drawn again a few times before it is said that the control is not there.
-pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str, name: &str) {
-    let mut at = None;
-    for _ in 0..6 {
-        spots(cx, handle, prefix);
-        at = crate::probe::centre(name);
-        if at.is_some() {
-            break;
-        }
+/// A quiet heading inside a popover: a few words in the faintest ink.
+pub(in crate::workspace) fn caption(text: impl Into<SharedString>, theme: Theme) -> Div {
+    div().flex_none().px(px(design::SM)).pt(px(design::XS)).text_size(px(11.0)).text_color(theme.text_faint).child(text.into())
+}
+
+/// What the tests of the popovers that hang from the bar share: a window of GPUI's test platform with one view in it, the controls it
+/// drew (by the names that the scripts know them by), and clicks that go through the real input path. The controls of a window are
+/// known to one registry for the whole process, so these tests take turns (`WINDOW_LOCK`) and only read the names of their own.
+#[cfg(all(test, feature = "offscreen"))]
+mod harness {
+    use crate::theme::{Appearance, Theme};
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Entity, InputEvent as _, Render, TestAppContext, Window, WindowOptions};
+    use std::collections::BTreeMap;
+
+    pub(in crate::workspace) static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    pub(in crate::workspace) fn theme() -> Theme {
+        Theme::new(Appearance::Dark)
     }
-    let (x, y) = at.unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", drawn(cx, handle, prefix)));
-    click_at(cx, handle, x, y);
+
+    /// A window with the view that `make` builds in it, and the lock that keeps the other tests out of the registry while it is open.
+    pub(in crate::workspace) fn window<V: Render + 'static>(
+        cx: &mut TestAppContext,
+        make: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+    ) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<V>) {
+        let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (handle, view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| cx.new(|cx| make(window, cx))).expect("a window")
+        });
+        (guard, handle, view)
+    }
+
+    /// A frame is drawn twice (what is drawn now is what is left of the names that start with `prefix`), and the controls with such a name
+    /// are read: where each is, as its left and top edge, its width and its height.
+    pub(in crate::workspace) fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> BTreeMap<String, [f32; 4]> {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            crate::probe::forget_named(prefix);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        crate::probe::all()
+            .lines()
+            .filter_map(|line| {
+                let (name, rest) = line.split_once(": ")?;
+                if !name.starts_with(prefix) {
+                    return None;
+                }
+                let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+                Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
+            })
+            .collect()
+    }
+
+    /// The names of the controls that a frame drew, of those that start with `prefix`.
+    pub(in crate::workspace) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> Vec<String> {
+        spots(cx, handle, prefix).into_keys().collect()
+    }
+
+    /// A click on the middle of the control of this name, as the mouse would make it. Another test that clears the whole registry between
+    /// two frames can take a name away: the frame is drawn again a few times before it is said that the control is not there.
+    pub(in crate::workspace) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str, name: &str) {
+        let mut at = None;
+        for _ in 0..6 {
+            spots(cx, handle, prefix);
+            at = crate::probe::centre(name);
+            if at.is_some() {
+                break;
+            }
+        }
+        let (x, y) = at.unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", drawn(cx, handle, prefix)));
+        click_at(cx, handle, x, y);
+    }
+
+    /// A click on this point of the window, in points.
+    pub(in crate::workspace) fn click_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
+        let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                gpui_kit::MouseDownEvent {
+                    button: gpui_kit::MouseButton::Left,
+                    position,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        // What was asked of git (or of the stand-in for it) away from the window comes back.
+        cx.run_until_parked();
+    }
 }
 
-/// A click on this point of the window, in points.
-pub(super) fn click_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
-    let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
-    cx.update_window(handle, |_, window, cx| {
-        window.dispatch_event(
-            gpui_kit::MouseDownEvent {
-                button: gpui_kit::MouseButton::Left,
-                position,
-                modifiers: Default::default(),
-                click_count: 1,
-                first_mouse: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.dispatch_event(
-            gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    // What was asked of git (or of the stand-in for it) away from the window comes back.
-    cx.run_until_parked();
-}
+#[cfg(all(test, feature = "offscreen"))]
+pub(in crate::workspace) use harness::*;
