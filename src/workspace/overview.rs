@@ -792,18 +792,60 @@ impl Workspace {
                 if last < members.len() {
                     cards.push(div().h(px((members.len() - last) as f32 * row_h - 10.0)).flex_none().into_any_element());
                 }
+                if members.is_empty() {
+                    let empty_hint = match col {
+                        Column::NeedsInput => "No agents waiting on you",
+                        Column::Working => "No agents running right now",
+                        Column::ReviewReady => "No changes waiting for review",
+                        Column::IdleDone => "No idle tabs",
+                    };
+                    cards.push(
+                        div()
+                            .flex_1()
+                            .min_h(px(150.0))
+                            .w_full()
+                            .rounded(px(8.0))
+                            .bg(to_hsla(theme.term.bg).opacity(0.32))
+                            .border_1()
+                            .border_color(theme.card_border.opacity(0.45))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(6.0))
+                            .px(px(12.0))
+                            .child(div().size(px(8.0)).rounded_full().bg(dot_colour.opacity(0.35)))
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(theme.text_faint)
+                                    .child(empty_hint),
+                            )
+                            .into_any_element(),
+                    );
+                }
+                let col_min_h = (room - 120.0).clamp(240.0, 500.0);
                 let column_box = div()
                     .id(col.probe_name())
                     .w(px(col_w))
+                    .min_h(px(col_min_h))
                     .flex_none()
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
                     .p(px(8.0))
-                    .rounded(px(CARD_CORNER))
-                    .bg(theme.overlay.opacity(0.65))
+                    .rounded(px(12.0))
+                    .bg(mix(to_hsla(theme.term.bg), theme.card, 0.58).opacity(0.88))
                     .border_1()
-                    .border_color(theme.overlay_border)
+                    .border_color(theme.card_border.opacity(0.85))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(2.0))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(dot_colour.opacity(if members.is_empty() { 0.28 } else { 0.85 })),
+                    )
                     .child(
                         div()
                             .h(px(24.0))
@@ -816,7 +858,7 @@ impl Workspace {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(6.0))
+                                    .gap(px(6.5))
                                     .child(div().size(px(7.0)).rounded_full().bg(dot_colour))
                                     .child(
                                         div()
@@ -828,13 +870,13 @@ impl Workspace {
                             )
                             .child(
                                 div()
-                                    .px(px(6.0))
+                                    .px(px(6.5))
                                     .py(px(1.0))
                                     .rounded_full()
-                                    .bg(theme.pill_active)
+                                    .bg(if members.is_empty() { theme.pill_hover } else { dot_colour.opacity(0.18) })
                                     .text_size(px(10.5))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(theme.text_dim)
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .text_color(if members.is_empty() { theme.text_faint } else { dot_colour })
                                     .child(SharedString::from(members.len().to_string())),
                             ),
                     )
@@ -1029,14 +1071,25 @@ impl Workspace {
             .left_0()
             .size_full()
             .rounded(px(CARD_CORNER))
-            .border(px(if picked || asks { 2.0 } else { 1.0 }))
+            .border(px(if picked || asks { 1.5 } else { 1.0 }))
             .border_color(if picked {
                 theme.accent
             } else if asks {
                 theme.waiting.opacity(0.85)
             } else {
-                theme.overlay_border
+                mix(theme.overlay_border, theme.text, 0.08)
             })
+            .child(
+                div()
+                    .w_full()
+                    .h(px(1.0))
+                    .rounded_t(px(CARD_CORNER))
+                    .bg(if picked {
+                        theme.accent.opacity(0.45)
+                    } else {
+                        mix(theme.overlay_border, theme.text, 0.14).opacity(0.55)
+                    }),
+            )
     }
 
     /// How the tab at `ix` stands, as the list of tabs puts it: what asks, else what failed, else what is at work. Both the card
@@ -1066,7 +1119,7 @@ impl Workspace {
                 rail::Look::Error => Some(theme.danger),
                 _ => None,
             };
-            widgets::disc(18.0, badge.tint, badge.face, ring, theme)
+            widgets::brand_tile(20.0, 5.5, badge.tint, badge.face, ring, theme)
         });
         Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting) }
     }
@@ -1205,9 +1258,10 @@ impl Workspace {
             .flex_col()
             .rounded(px(CARD_CORNER))
             .overflow_hidden()
-            .bg(theme.overlay)
+            .bg(mix(theme.overlay, theme.text, if picked { 0.04 } else { 0.015 }))
+            .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 14.0))
             .cursor_pointer()
-            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.05)))
+            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.06)))
             // What is on a card is not "anywhere else".
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_card(ix, window, cx)))

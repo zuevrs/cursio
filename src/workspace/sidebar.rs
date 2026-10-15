@@ -473,11 +473,20 @@ impl Workspace {
             rail::Look::Error => Some(theme.danger),
             _ => None,
         };
+        let is_agent = row.tint.rgb != SHELL_GREY;
+        let brand: Hsla = gpui_kit::rgb(row.tint.rgb).into();
+        let tile = widgets::disc(FACE, row.tint, row.face.clone(), ring, theme)
+            .rounded(px(6.5))
+            .when(is_agent && !row.tint.chosen, |d| {
+                let base = widgets::quiet_tile(theme);
+                d.bg(crate::theme::mix(base, brand, 0.22))
+                    .when(ring.is_none(), |d| d.border_1().border_color(brand.opacity(0.42)))
+            });
         div()
             .relative()
             .flex_none()
             // A square with round corners, as the marks of Rex are: a tab is a place, and not a person.
-            .child(widgets::disc(FACE, row.tint, row.face.clone(), ring, theme).rounded(px(7.0)))
+            .child(tile)
             .when(row.unread, |this| {
                 this.child(
                     div()

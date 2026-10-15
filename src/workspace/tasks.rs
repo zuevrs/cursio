@@ -16,8 +16,8 @@ const TASK_WIDTH: f32 = 540.0;
 
 /// What is asked of the person over the window: one thing at a time.
 pub(super) enum Dialog {
-    New(NewTask),
-    Archive(ArchiveTask),
+    New(Box<NewTask>),
+    Archive(Box<ArchiveTask>),
 }
 
 /// How far the making of a task has come, which is what Cancel does.
@@ -32,6 +32,9 @@ enum Step {
 /// The form of a new task.
 pub(super) struct NewTask {
     name: Entity<Field>,
+    /// Known git repositories the person can create the task in (current tab's repo, recent projects, scanned projects).
+    repos: Vec<PathBuf>,
+    repo: Option<usize>,
     /// What the project is, once git has said (it is asked away from the window); why it is none, if it is none.
     project: Option<Result<worktree::Project, String>>,
     /// The folder of the config that holds the tasks of every project, or what is wrong with it.
@@ -166,12 +169,39 @@ impl Workspace {
         };
         let agents = agents::available(&self.candidates, &self.found);
         let agent = if agents.is_empty() { None } else { Some(0) };
+        let current_repo = projects::find(&from, home.as_deref()).map(|found| found.root);
+        let mut repos: Vec<PathBuf> = Vec::new();
+        if let Some(root) = &current_repo {
+            repos.push(root.clone());
+        }
+        for recent in self.projects.recents.list() {
+            if !repos.contains(recent) && recent.is_dir() {
+                repos.push(recent.clone());
+            }
+        }
+        for scanned in &self.projects.scanned {
+            if !repos.contains(scanned) && scanned.is_dir() {
+                repos.push(scanned.clone());
+            }
+        }
+        repos.truncate(8);
+        // When opened from a non-git folder (like /tmp) in interactive use, fall back to the most recent git repository
+        // so the person can create a task immediately without switching folders first.
+        let (look_from, repo) = if current_repo.is_some() {
+            (from, Some(0))
+        } else if std::env::var_os("CURSIO_SCRIPT").is_none() && let Some(first) = repos.first().cloned() {
+            (first, Some(0))
+        } else {
+            (from, None)
+        };
         let work = cx.spawn(async move |this, cx| {
-            let project = cx.background_executor().spawn(async move { worktree::look(&from) }).await;
+            let project = cx.background_executor().spawn(async move { worktree::look(&look_from) }).await;
             let _ = this.update(cx, |this, cx| this.task_looked(project, cx));
         });
-        self.task = Some(Dialog::New(NewTask {
+        self.task = Some(Dialog::New(Box::new(NewTask {
             name,
+            repos,
+            repo,
             project: None,
             dir,
             agents,
@@ -184,6 +214,27 @@ impl Workspace {
             problem: None,
             work: Some(work),
             _typing: typing,
+        })));
+        cx.notify();
+    }
+
+    fn task_pick_repo(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(Dialog::New(form)) = &mut self.task else {
+            return;
+        };
+        if form.making.is_some() || ix >= form.repos.len() || form.repo == Some(ix) {
+            return;
+        }
+        let from = form.repos[ix].clone();
+        form.repo = Some(ix);
+        form.project = None;
+        form.bases.clear();
+        form.base = 0;
+        form.problem = None;
+        probe::forget_named("task-base-");
+        form.work = Some(cx.spawn(async move |this, cx| {
+            let project = cx.background_executor().spawn(async move { worktree::look(&from) }).await;
+            let _ = this.update(cx, |this, cx| this.task_looked(project, cx));
         }));
         cx.notify();
     }
@@ -416,7 +467,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| this.task_standing(standing, cx));
         });
-        self.task = Some(Dialog::Archive(ArchiveTask { here, standing: None, working: false, problem: None, focus, work: Some(work) }));
+        self.task = Some(Dialog::Archive(Box::new(ArchiveTask { here, standing: None, working: false, problem: None, focus, work: Some(work) })));
         cx.notify();
     }
 
@@ -749,6 +800,37 @@ impl Workspace {
                 .child(div().flex_1().min_w_0().child(form.name.clone())),
             || "task-name".to_string(),
         );
+        let repos = (!form.repos.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(controls::SM))
+                .children(form.repos.iter().enumerate().map(|(ix, root)| {
+                    let active = form.repo == Some(ix);
+                    let label = root.file_name().and_then(|n| n.to_str()).unwrap_or("repo").to_string();
+                    let pill = div()
+                        .id(("task-repo", ix))
+                        .h(px(28.0))
+                        .px(px(controls::MD))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .rounded(px(controls::RADIUS))
+                        .bg(if active { crate::theme::mix(theme.chip, theme.accent, 0.16) } else { theme.chip })
+                        .border_1()
+                        .border_color(if active { theme.accent.opacity(0.65) } else { theme.overlay_border })
+                        .cursor_pointer()
+                        .hover(|s| s.bg(if active { crate::theme::mix(theme.chip, theme.accent, 0.22) } else { theme.pill_hover }))
+                        .text_size(px(12.0))
+                        .font_weight(if active { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM })
+                        .text_color(if active { theme.text } else { theme.text_dim })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_repo(ix, cx)))
+                        .child(glyph(assets::FOLDER, controls::ICON_SMALL, if active { theme.accent } else { theme.text_faint }))
+                        .child(SharedString::from(label.clone()));
+                    probe::named(pill, move || format!("task-repo-{}", probe::slug(&label, || ix.to_string())))
+                }))
+                .into_any_element()
+        });
         let agents = if form.agents.is_empty() {
             self.task_line("No agent was found: the task opens as a shell.".to_string(), Line::Plain)
         } else {
@@ -757,12 +839,35 @@ impl Workspace {
                 .flex_wrap()
                 .gap(px(controls::SM))
                 .children(form.agents.iter().enumerate().map(|(ix, agent)| {
+                    let active = form.agent == Some(ix);
                     let name = agent.name.clone();
-                    probe::named(
-                        widgets::chip(("task-agent", ix), name.clone(), form.agent == Some(ix), theme)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_agent(ix, cx))),
-                        move || format!("task-agent-{}", probe::slug(&name, || ix.to_string())),
-                    )
+                    let face = mark::auto_logo(&agent.name)
+                        .or_else(|| mark::auto_logo(&agent.command))
+                        .map_or(widgets::Face::Glyph(assets::BOT), widgets::Face::Logo);
+                    let rgb = crate::mark::auto_rgb(&name);
+                    let brand: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
+                    let tile = widgets::brand_tile(18.0, 4.5, rgb, face, None, theme);
+                    let chip = div()
+                        .id(("task-agent", ix))
+                        .h(px(30.0))
+                        .pl(px(6.0))
+                        .pr(px(10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(7.0))
+                        .rounded(px(controls::RADIUS))
+                        .bg(if active { crate::theme::mix(theme.chip, brand, 0.16) } else { theme.chip })
+                        .border_1()
+                        .border_color(if active { brand.opacity(0.65) } else { theme.overlay_border })
+                        .cursor_pointer()
+                        .hover(|s| s.bg(if active { crate::theme::mix(theme.chip, brand, 0.22) } else { theme.pill_hover }))
+                        .text_size(px(12.0))
+                        .font_weight(if active { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM })
+                        .text_color(if active { theme.text } else { theme.text_dim })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_agent(ix, cx)))
+                        .child(tile)
+                        .child(SharedString::from(name.clone()));
+                    probe::named(chip, move || format!("task-agent-{}", probe::slug(&name, || ix.to_string())))
                 }))
                 .into_any_element()
         };
@@ -771,12 +876,28 @@ impl Workspace {
             .flex_wrap()
             .gap(px(controls::SM))
             .children(form.bases.iter().enumerate().map(|(ix, branch)| {
+                let active = form.base == ix;
                 let name = branch.clone();
-                probe::named(
-                    widgets::chip(("task-base", ix), name.clone(), form.base == ix, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_base(ix, cx))),
-                    move || format!("task-base-{}", probe::slug(&name, || ix.to_string())),
-                )
+                let chip = div()
+                    .id(("task-base", ix))
+                    .h(px(28.0))
+                    .px(px(controls::MD))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .rounded(px(controls::RADIUS))
+                    .bg(if active { crate::theme::mix(theme.chip, theme.accent, 0.16) } else { theme.chip })
+                    .border_1()
+                    .border_color(if active { theme.accent.opacity(0.65) } else { theme.overlay_border })
+                    .cursor_pointer()
+                    .hover(|s| s.bg(if active { crate::theme::mix(theme.chip, theme.accent, 0.22) } else { theme.pill_hover }))
+                    .text_size(px(12.0))
+                    .font_weight(if active { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM })
+                    .text_color(if active { theme.text } else { theme.text_dim })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_base(ix, cx)))
+                    .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, if active { theme.accent } else { theme.text_faint }))
+                    .child(SharedString::from(name.clone()));
+                probe::named(chip, move || format!("task-base-{}", probe::slug(&name, || ix.to_string())))
             }));
         // Cancel works while the task is made, and its tooltip says what it does there: it dims once it has been pressed.
         let mut cancel = widgets::button("task-cancel", "Cancel", widgets::Kind::Secondary, theme)
@@ -817,6 +938,7 @@ impl Workspace {
             .gap(px(controls::MD))
             .p(px(controls::XL))
             .child(self.task_head("New Task".to_string(), "A git worktree of its own and an agent in it, in one step."))
+            .when_some(repos, |body, repos| body.child(self.task_label("Repository")).child(repos))
             .child(self.task_label("Name"))
             .child(field)
             .child(self.task_label("Agent"))
@@ -824,6 +946,12 @@ impl Workspace {
             .when(!form.bases.is_empty(), |body| body.child(self.task_label("Start from")).child(bases))
             .child(
                 div()
+                    .px(px(10.0))
+                    .py(px(8.0))
+                    .rounded(px(8.0))
+                    .bg(crate::theme::to_hsla(theme.term.bg).opacity(0.42))
+                    .border_1()
+                    .border_color(theme.card_border.opacity(0.65))
                     .flex()
                     .flex_col()
                     .gap(px(controls::XS))

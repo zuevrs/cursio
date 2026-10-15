@@ -770,6 +770,47 @@ pub fn disc(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit:
     disc_as(crate::mark::drawn(agent_icons(), tint.chosen), size, tint.rgb, face, ring, theme)
 }
 
+/// A Rex-style rounded-square brand tile for an agent or shell badge.
+pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
+    use crate::theme::mix;
+    let tint = tint.into();
+    let look = crate::mark::drawn(agent_icons(), tint.chosen);
+    let brand: gpui_kit::Hsla = gpui_kit::rgb(tint.rgb).into();
+    let quiet = quiet_tile(theme);
+    let is_shell = matches!(face, Face::Glyph(path) if path == crate::assets::PROMPT);
+    let (fill, on, border_col): (gpui_kit::Background, gpui_kit::Hsla, gpui_kit::Hsla) = match look {
+        AgentIcons::Colour => (tile(brand), on_tint(brand), brand.opacity(0.6)),
+        AgentIcons::Plain => (quiet.into(), theme.text, theme.card_border.opacity(0.75)),
+        AgentIcons::Brand if is_shell => (quiet.into(), theme.text_dim, theme.card_border.opacity(0.75)),
+        AgentIcons::Brand => {
+            let ink = brand_ink(brand, quiet, theme.text);
+            (mix(quiet, brand, 0.22).into(), ink, brand.opacity(0.42))
+        }
+    };
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius))
+        .bg(fill)
+        .map(|box_div| match ring {
+            Some(ring_col) => box_div.border(px(1.5)).border_color(ring_col),
+            None => box_div.border_1().border_color(border_col),
+        })
+        .child(match face {
+            Face::Initials(letters) => div()
+                .text_size(px(initials_size(size, letters.chars().count())))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(on)
+                .child(SharedString::from(letters))
+                .into_any_element(),
+            Face::Glyph(path) => crate::workspace::glyph(path, size * 0.56, on).into_any_element(),
+            Face::Logo(path) => crate::workspace::glyph(path, size * 0.6, on).into_any_element(),
+        })
+}
+
 /// What a disc is filled with and what is drawn on it, for one of the three looks and an agent's colour.
 fn paint(look: AgentIcons, rgb: u32, theme: Theme) -> (gpui_kit::Background, gpui_kit::Hsla) {
     let tint: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
@@ -787,8 +828,8 @@ fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_
     let (fill, on) = paint(look, rgb, theme);
     // The rim that sets a disc off from what is under it.
     let rim = match theme.appearance {
-        Appearance::Dark => gpui_kit::white().opacity(0.22),
-        Appearance::Light => gpui_kit::black().opacity(0.12),
+        Appearance::Dark => gpui_kit::white().opacity(0.08),
+        Appearance::Light => gpui_kit::black().opacity(0.08),
     };
     div()
         .size(px(size))

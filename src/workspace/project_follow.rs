@@ -96,8 +96,19 @@ impl Workspace {
             return;
         }
         let home = crate::procinfo::home();
-        let roots: Vec<PathBuf> =
+        let mut roots: Vec<PathBuf> =
             self.config.project_roots.iter().filter_map(|named| projects::expand_root(named, home.as_deref())).collect();
+        if roots.is_empty()
+            && std::env::var_os("CURSIO_SCRIPT").is_none()
+            && let Some(home_dir) = home.as_deref()
+        {
+            for candidate in ["Projects", "Developer", "Code", "repos", "src", "work"] {
+                let dir = home_dir.join(candidate);
+                if dir.is_dir() {
+                    roots.push(dir);
+                }
+            }
+        }
         self.projects.scanned_at = Some(Instant::now());
         if roots.is_empty() {
             self.projects.scanned.clear();

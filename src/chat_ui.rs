@@ -336,6 +336,8 @@ pub enum ChatEvent {
     SwitchAgent(crate::sessions::Product),
     /// The strip under the field asked for the checkpoints of the project the session works in (the window lists them).
     Checkpoints,
+    /// Open a localhost / preview URL in the built-in Browser dock.
+    OpenBrowser(String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -3329,6 +3331,9 @@ impl Render for ChatView {
         forget_named("chat-copy-");
         forget_named("chat-footer-");
         forget_named("chat-code-");
+        forget_named("chat-tool-");
+        forget_named("chat-fold-");
+        forget_named("chat-thought-");
         forget_named("chat-visual-");
         forget_named("chat-earlier");
         forget_named("turn-undo-");

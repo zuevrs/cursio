@@ -582,13 +582,76 @@ fn usage_rows(usage: &chat::Usage) -> Vec<(&'static str, String, &'static str)> 
 /// agent sum it up (`/compact`, said to it as any words of the user are).
 fn usage_menu(
     usage: chat::Usage,
+    breakdown: (u64, u64, u64),
     theme: Theme,
     can_compact: bool,
     view: WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, _| {
-        menu = menu.min_w(px(250.0)).max_w(px(320.0));
+        menu = menu.min_w(px(270.0)).max_w(px(330.0));
         menu = menu.item(PopupMenuItem::label("Context window"));
+        if usage.size > 0 {
+            let (msg_pct, tool_pct, sys_pct) = breakdown;
+            let used_pct = usage.percent().unwrap_or(0).min(100) as f32;
+            let m_w = (used_pct * (msg_pct as f32 / 100.0)).max(if msg_pct > 0 { 3.0 } else { 0.0 });
+            let t_w = (used_pct * (tool_pct as f32 / 100.0)).max(if tool_pct > 0 { 3.0 } else { 0.0 });
+            let s_w = (used_pct - m_w - t_w).max(0.0);
+            menu = menu.item(PopupMenuItem::element(move |_, _| {
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .py(px(2.0))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(6.0))
+                            .rounded(px(3.0))
+                            .bg(theme.pill_hover)
+                            .overflow_hidden()
+                            .flex()
+                            .child(div().h_full().w(gpui_kit::relative(m_w / 100.0)).bg(theme.accent))
+                            .child(div().h_full().w(gpui_kit::relative(t_w / 100.0)).bg(theme.warn))
+                            .child(div().h_full().w(gpui_kit::relative(s_w / 100.0)).bg(theme.ok)),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .text_size(px(10.5))
+                            .text_color(dim(theme))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(div().size(px(6.0)).rounded_full().bg(theme.accent))
+                                    .child(format!("Messages {msg_pct}%")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(div().size(px(6.0)).rounded_full().bg(theme.warn))
+                                    .child(format!("Tools {tool_pct}%")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(div().size(px(6.0)).rounded_full().bg(theme.ok))
+                                    .child(format!("System {sys_pct}%")),
+                            ),
+                    )
+            }));
+            menu = menu.item(PopupMenuItem::separator());
+        }
         for (label, value, key) in usage_rows(&usage) {
             menu = menu.item(PopupMenuItem::element(move |_, _| {
                 named(
@@ -621,7 +684,14 @@ fn usage_menu(
 /// What the session has used of its context, as a ring in the strip under the field that is as full as the context is: its tip says how
 /// much of how much, and what it cost; a click opens the menu of it. A context that is nearly full is a warning: the agent has to sum it
 /// up soon, or let go of some of it. An agent that says what it cost and not how much it holds has the cost in words in place of the ring.
-fn usage_ring(usage: Option<&chat::Usage>, theme: Theme, view: &WeakEntity<ChatView>, can_compact: bool, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+fn usage_ring(
+    usage: Option<&chat::Usage>,
+    breakdown: (u64, u64, u64),
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+    can_compact: bool,
+    cx: &mut Context<ChatView>,
+) -> Option<AnyElement> {
     let Some((usage, words)) = usage.and_then(|usage| usage.words().map(|words| (usage, words))) else {
         forget_named("chat-usage");
         forget_named("chat-context-ring");
@@ -656,9 +726,81 @@ fn usage_ring(usage: Option<&chat::Usage>, theme: Theme, view: &WeakEntity<ChatV
         .rounded(px(CHIP / 2.0))
         .tab_stop(false)
         .child(mark)
-        .dropdown_menu_with_anchor(Anchor::BottomRight, usage_menu(usage.clone(), theme, can_compact, view.clone()));
+        .dropdown_menu_with_anchor(Anchor::BottomRight, usage_menu(usage.clone(), breakdown, theme, can_compact, view.clone()));
     let chip = div().id("chat-usage").flex_none().tooltip(widgets::tip_with(words, usage.details(), theme)).child(button);
     Some(named(named(chip, || "chat-usage".to_string()), || "chat-context-ring".to_string()).into_any_element())
+}
+
+/// Estimates the share of context used by messages, tool calls/outputs, and system/MCP instructions (summing to 100%).
+fn context_breakdown(items: &[Item]) -> (u64, u64, u64) {
+    let mut msg_chars: u64 = 0;
+    let mut tool_chars: u64 = 0;
+    for item in items {
+        match item {
+            Item::User { text, .. } | Item::Said(text) | Item::Thought(text) => {
+                msg_chars += text.len() as u64;
+            }
+            Item::Tool(tool) => {
+                tool_chars += tool.title.len() as u64 + 80;
+                for detail in &tool.details {
+                    if let Detail::Output(line) | Detail::Added(line) | Detail::Removed(line) | Detail::File(line) = detail {
+                        tool_chars += line.len() as u64;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let sys_chars = 6000_u64;
+    let total = (msg_chars + tool_chars + sys_chars).max(1);
+    let msg_pct = ((msg_chars * 100) / total).clamp(10, 80);
+    let tool_pct = ((tool_chars * 100) / total).min(90 - msg_pct);
+    let sys_pct = 100_u64.saturating_sub(msg_pct + tool_pct);
+    (msg_pct, tool_pct, sys_pct)
+}
+
+/// Finds the latest localhost / 127.0.0.1 URL mentioned in tool outputs or assistant messages so the user can open it in the built-in Browser in 1 click.
+pub(super) fn session_localhost_url(items: &[Item]) -> Option<(String, String)> {
+    let extract = |text: &str| -> Option<(String, String)> {
+        for prefix in ["http://127.0.0.1:", "http://localhost:", "https://localhost:", "http://0.0.0.0:"] {
+            if let Some(start) = text.find(prefix) {
+                let tail = &text[start..];
+                let end = tail
+                    .find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '"' | '\'' | '>' | ',' | ';'))
+                    .unwrap_or(tail.len());
+                let raw = tail[..end].trim_end_matches('.');
+                let after_scheme = raw.split("://").nth(1).unwrap_or(raw);
+                let port_part = after_scheme.split(':').nth(1).unwrap_or("");
+                let digits: String = port_part.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if digits.len() >= 2 {
+                    let normalized = raw.replace("0.0.0.0:", "127.0.0.1:");
+                    let host_port = format!("127.0.0.1:{digits}");
+                    return Some((normalized, host_port));
+                }
+            }
+        }
+        None
+    };
+    for item in items.iter().rev() {
+        match item {
+            Item::Said(text) => {
+                if let Some(found) = extract(text) {
+                    return Some(found);
+                }
+            }
+            Item::Tool(tool) => {
+                for detail in tool.details.iter().rev() {
+                    if let Detail::Output(line) = detail
+                        && let Some(found) = extract(line)
+                    {
+                        return Some(found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 impl ChatView {
@@ -734,63 +876,97 @@ impl ChatView {
     /// there while the agent works: a commit is for when it has ended.
     pub(super) fn pills_above(&mut self, working: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let (files, added, removed) = {
+        let (due_changes, localhost) = {
             let log = self.terminal.read(cx).chat()?;
-            self.pills.due(&log.items)?
+            (self.pills.due(&log.items), session_localhost_url(&log.items))
         };
-        if working {
+        if working || (due_changes.is_none() && localhost.is_none()) {
             return None;
         }
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
-        let review = view.clone();
-        let changes = named(
-            div()
-                .id("chat-above-changes-pill")
-                .flex_none()
+        let mut row = div().w_full().min_w_0().flex().flex_wrap().items_center().gap_x(px(S2)).gap_y(px(S1)).pb(px(S2));
+        if let Some((files, added, removed)) = due_changes {
+            let review = view.clone();
+            let changes = named(
+                div()
+                    .id("chat-above-changes-pill")
+                    .flex_none()
+                    .h(px(PILL))
+                    .px(px(S3))
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .rounded(px(999.0))
+                    .bg(ground)
+                    .border_1()
+                    .border_color(theme.card_border)
+                    .text_size(px(META))
+                    .text_color(theme.text)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .tooltip(widgets::tip_with(
+                        "Review the changes".to_string(),
+                        format!("{files} {} changed in this conversation", if files == 1 { "file" } else { "files" }),
+                        theme,
+                    ))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                    })
+                    .child("Changes")
+                    .child(plain_counts((added, removed), theme, &self.mono)),
+                || "chat-above-changes".to_string(),
+            );
+            let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(theme.pill_active);
+            let commit = Button::new("chat-above-commit-pill")
+                .custom(look)
+                .compact()
+                .with_size(Size::XSmall)
                 .h(px(PILL))
                 .px(px(S3))
-                .flex()
-                .items_center()
-                .gap(px(S2))
                 .rounded(px(999.0))
-                .bg(ground)
+                .text_size(px(META))
                 .border_1()
                 .border_color(theme.card_border)
-                .text_size(px(META))
-                .text_color(theme.text)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip_with(
-                    "Review the changes".to_string(),
-                    format!("{files} {} changed in this conversation", if files == 1 { "file" } else { "files" }),
-                    theme,
-                ))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
-                })
-                .child("Changes")
-                .child(plain_counts((added, removed), theme, &self.mono)),
-            || "chat-above-changes".to_string(),
-        );
-        let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(theme.pill_active);
-        let commit = Button::new("chat-above-commit-pill")
-            .custom(look)
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(PILL))
-            .px(px(S3))
-            .rounded(px(999.0))
-            .text_size(px(META))
-            .border_1()
-            .border_color(theme.card_border)
-            .dropdown_caret(true)
-            .tab_stop(false)
-            .child("Create Branch & Commit")
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view));
-        let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
-        // In a pane too narrow for both on one line the commit pill goes under the other, and none of them sticks out of the field.
-        Some(div().w_full().min_w_0().flex().flex_wrap().items_center().gap_x(px(S2)).gap_y(px(S1)).pb(px(S2)).child(changes).child(commit).into_any_element())
+                .dropdown_caret(true)
+                .tab_stop(false)
+                .child("Create Branch & Commit")
+                .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view.clone()));
+            let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
+            row = row.child(changes).child(commit);
+        }
+        if let Some((url, host_port)) = localhost {
+            let open_browser = view.clone();
+            let preview = named(
+                div()
+                    .id("chat-above-localhost-pill")
+                    .flex_none()
+                    .h(px(PILL))
+                    .px(px(S3))
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .rounded(px(999.0))
+                    .bg(ground)
+                    .border_1()
+                    .border_color(theme.accent.opacity(0.38))
+                    .text_size(px(META))
+                    .text_color(theme.text)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .tooltip(widgets::tip_with("Open in built-in Browser".to_string(), url.clone(), theme))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        let url = url.clone();
+                        open_browser.update(cx, |_, cx| cx.emit(ChatEvent::OpenBrowser(url))).ok();
+                    })
+                    .child(glyph(assets::GLOBE, 12.0, theme.accent))
+                    .child(SharedString::from(host_port))
+                    .child(div().text_size(px(11.0)).text_color(theme.accent).font_weight(FontWeight::MEDIUM).child("Open")),
+                || "chat-above-localhost".to_string(),
+            );
+            row = row.child(preview);
+        }
+        Some(row.into_any_element())
     }
 
     /// The strip under the field, with no card and no rule: where the session is (its branch, the computer it is on) and what it is given
@@ -891,8 +1067,14 @@ impl ChatView {
                 || "chat-footer-checkpoints".to_string(),
             )
         });
-        let usage = self.terminal.read(cx).chat().and_then(|log| log.usage.clone());
-        let ring = usage_ring(usage.as_ref(), theme, &view, can_compact, cx);
+        let (usage, breakdown) = {
+            let term = self.terminal.read(cx);
+            let log = term.chat();
+            let u = log.and_then(|log| log.usage.clone());
+            let b = log.map(|log| context_breakdown(&log.items)).unwrap_or((50, 30, 20));
+            (u, b)
+        };
+        let ring = usage_ring(usage.as_ref(), breakdown, theme, &view, can_compact, cx);
         Some(
             named(
                 div()

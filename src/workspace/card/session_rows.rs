@@ -485,7 +485,18 @@ impl Workspace {
                 }),
             || "session-filter".to_string(),
         );
-        let mut head = div().flex_none().w_full().px(px(10.0)).pt(px(2.0)).pb(px(6.0)).flex().flex_col().gap(px(6.0)).child(search);
+        let mut head = div()
+            .flex_none()
+            .w_full()
+            .px(px(10.0))
+            .pt(px(4.0))
+            .pb(px(8.0))
+            .border_b_1()
+            .border_color(theme.card_border.opacity(0.65))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(search);
         // On another computer the list is of its project: it has no question for the other folders.
         if self.machine.is_none() {
             let all = self.session_all();
@@ -518,27 +529,43 @@ impl Workspace {
                     format!("sessions-filter-{}", chip.slug),
                     chip.key.as_deref().map(|key| format!("session-chip-{}", probe::slug(key, || "agent".to_string()))),
                 );
+                let brand = chip.key.as_deref().map(|k| {
+                    let rgb: gpui_kit::Hsla = gpui_kit::rgb(crate::mark::auto_rgb(k)).into();
+                    widgets::brand_ink(rgb, widgets::quiet_tile(theme), theme.text)
+                });
+                let active_color = brand.unwrap_or(theme.accent);
                 let element = probe::named(
                     div()
                         .id(("session-chip", ix))
-                        .h(px(20.0))
-                        .px(px(8.0))
+                        .h(px(21.0))
+                        .px(px(7.5))
                         .flex()
                         .items_center()
-                        .gap(px(4.0))
-                        .rounded_full()
+                        .gap(px(4.5))
+                        .rounded(px(6.0))
+                        .border_1()
                         .cursor_pointer()
                         .text_size(px(11.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .when(on, |chip| chip.bg(theme.accent.opacity(0.16)).text_color(theme.accent))
-                        .when(!on, |chip| {
-                            chip.bg(theme.chip)
+                        .font_weight(if on { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM })
+                        .when(on, |chip_div| {
+                            chip_div
+                                .bg(active_color.opacity(0.16))
+                                .border_color(active_color.opacity(0.45))
+                                .text_color(active_color)
+                        })
+                        .when(!on, |chip_div| {
+                            chip_div
+                                .bg(theme.chip)
+                                .border_color(theme.card_border.opacity(0.55))
                                 .text_color(if quiet { theme.text_faint } else { theme.text_dim })
                                 .hover(|style| style.bg(theme.pill_hover))
                         })
+                        .when_some(brand, |chip_div, dot| {
+                            chip_div.child(div().size(px(5.0)).rounded_full().bg(dot.opacity(if quiet { 0.45 } else { 0.9 })))
+                        })
                         .child(SharedString::from(chip.word.clone()))
                         .when(chip.count > 0, |this| {
-                            this.child(div().text_color(if on { theme.accent } else { theme.text_faint }).child(chip.count.to_string()))
+                            this.child(div().text_color(if on { active_color } else { theme.text_faint }).child(chip.count.to_string()))
                         })
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_session_agent(key.as_deref(), cx))),
                     move || name,
@@ -934,7 +961,7 @@ impl Workspace {
             .relative()
             .group(group.clone())
             .when(hidden, |row| row.opacity(0.55))
-            .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme).rounded(px(7.0)))
+            .child(super::session_badge(crate::mark::auto_rgb(name), face, None, theme))
             .child(lines)
             .when(!naming, |row| {
                 row.child(buttons)
