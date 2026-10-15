@@ -3032,10 +3032,6 @@ impl ChatView {
     pub(crate) fn cancel_subagent(&mut self, id: String, agent: String, cx: &mut Context<Self>) {
         self.cancelled_subagents.insert(id.clone());
         let _ = self.terminal.read(cx).send_chat(&chat::Input::CancelSubagent { id: id.clone() });
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::Say {
-            text: format!("Cancel subagent {agent}#{id}"),
-            files: Vec::new(),
-        });
         self.terminal.update(cx, |terminal, cx| {
             terminal.note(&format!("Cancelled subagent {agent}#{id}"), cx);
         });
@@ -6921,7 +6917,6 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
                     .child("Steering conversation")
                     .child(named(
                         round_button(("chat-send-now", ix), assets::PLAY, theme, 20.0)
-                            .tooltip(widgets::tip("Send Now", Some("Steer the running turn immediately"), None, theme))
                             .on_click(move |_: &ClickEvent, _, cx| {
                                 v_send
                                     .update(cx, |this, cx| this.queue_send_now(place, said_send.clone(), files_send.clone(), cx))

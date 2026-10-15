@@ -2149,6 +2149,7 @@ pub struct OmpRpcBridge {
     pending_thinking: Option<ThinkingLevel>,
     pending_model: Option<String>,
     pending_fork_acp_id: Option<Value>,
+    pending_goal_acp_id: Option<Value>,
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
     pending_promote: HashMap<String, String>,
     req_commands: HashMap<String, String>,
@@ -2182,6 +2183,7 @@ impl OmpRpcBridge {
             pending_thinking: None,
             pending_model: None,
             pending_fork_acp_id: None,
+            pending_goal_acp_id: None,
             pending_elicit: HashMap::new(),
             pending_promote: HashMap::new(),
             req_commands: HashMap::new(),
@@ -2353,6 +2355,10 @@ impl OmpRpcBridge {
                             }
                             RpcCommand::Fork { .. } | RpcCommand::SetSessionName { .. } => {
                                 self.pending_prompt_acp_id = Some(id.clone());
+                                self.send_cmd(cmd, &mut to_rpc);
+                            }
+                            RpcCommand::Goal { .. } => {
+                                self.pending_goal_acp_id = Some(id.clone());
                                 self.send_cmd(cmd, &mut to_rpc);
                             }
                             _ => {
@@ -2595,13 +2601,23 @@ impl OmpRpcBridge {
                 to_engine.extend(translate_event_to_acp(&self.session_id, &event, self.next_elicit_id));
             }
             RpcStdoutFrame::Subagent(val) => {
-                if self.roster.frame(&val) {
-                    let parent_call = val
-                        .get("payload")
-                        .and_then(|p| p.get("parentToolCallId"))
-                        .and_then(Value::as_str)
-                        .or_else(|| self.roster.agents().iter().find_map(|a| a.parent_call.as_deref()))
-                        .unwrap_or("subagent_rpc");
+                let parent_call = val
+                    .get("payload")
+                    .and_then(|p| p.get("parentToolCallId"))
+                    .and_then(Value::as_str)
+                    .or_else(|| self.roster.agents().iter().find_map(|a| a.parent_call.as_deref()))
+                    .unwrap_or("subagent_rpc")
+                    .to_string();
+                let mut changed = self.roster.frame(&val);
+                if !changed
+                    && val.get("type").and_then(Value::as_str) == Some("subagent_progress")
+                    && let Some(payload) = val.get("payload")
+                    && let Some(progress) = payload.get("progress")
+                    && let Some(agents) = plan::agents_of_progress(progress)
+                {
+                    changed = self.roster.told_by_task(&parent_call, agents);
+                }
+                if changed {
                     let mut update = json!({
                         "sessionUpdate": "subagent_progress",
                         "toolCallId": parent_call,
@@ -2613,22 +2629,34 @@ impl OmpRpcBridge {
                         update["parentToolCallId"] = json!(parent);
                     }
                     to_engine.push(session_update_notice(&self.session_id, update));
-                    if val.get("type").and_then(Value::as_str) == Some("subagent_event")
-                        && let (Some(sub_id), Some(ev)) = (val.get("subagentId").and_then(Value::as_str), val.get("event"))
-                        && let Ok(sub_rpc_ev) = serde_json::from_value::<RpcEvent>(ev.clone())
-                    {
-                        let sub_parent = format!("{parent_call}:{sub_id}");
-                        for mut msg in translate_event_to_acp(&self.session_id, &sub_rpc_ev, self.next_elicit_id) {
-                            if let Message::Notice { params, .. } = &mut msg
-                                && let Some(upd) = params.get_mut("update").and_then(Value::as_object_mut)
-                                && matches!(upd.get("sessionUpdate").and_then(Value::as_str), Some("tool_call" | "tool_call_update"))
-                            {
-                                if let Some(tc_id) = upd.get("toolCallId").and_then(Value::as_str).map(str::to_string) {
-                                    upd.insert("toolCallId".to_string(), json!(format!("{sub_id}:{tc_id}")));
-                                }
-                                upd.insert("parentToolCallId".to_string(), json!(sub_parent));
-                                to_engine.push(msg);
+                }
+                if val.get("type").and_then(Value::as_str) == Some("subagent_event")
+                    && let (Some(sub_id), Some(ev)) = (
+                        val.get("subagentId")
+                            .and_then(Value::as_str)
+                            .or_else(|| val.get("payload").and_then(|p| p.get("id")).and_then(Value::as_str)),
+                        val.get("event").or_else(|| val.get("payload").and_then(|p| p.get("event"))),
+                    )
+                    && let Ok(sub_rpc_ev) = serde_json::from_value::<RpcEvent>(ev.clone())
+                {
+                    let sub_parent = self
+                        .roster
+                        .agents()
+                        .iter()
+                        .find(|a| a.id == sub_id)
+                        .and_then(|a| a.parent_call.as_deref())
+                        .unwrap_or(parent_call.as_str());
+                    let sub_parent = format!("{sub_parent}:{sub_id}");
+                    for mut msg in translate_event_to_acp(&self.session_id, &sub_rpc_ev, self.next_elicit_id) {
+                        if let Message::Notice { params, .. } = &mut msg
+                            && let Some(upd) = params.get_mut("update").and_then(Value::as_object_mut)
+                            && matches!(upd.get("sessionUpdate").and_then(Value::as_str), Some("tool_call" | "tool_call_update"))
+                        {
+                            if let Some(tc_id) = upd.get("toolCallId").and_then(Value::as_str).map(str::to_string) {
+                                upd.insert("toolCallId".to_string(), json!(format!("{sub_id}:{tc_id}")));
                             }
+                            upd.insert("parentToolCallId".to_string(), json!(sub_parent));
+                            to_engine.push(msg);
                         }
                     }
                 }
@@ -3067,7 +3095,7 @@ impl OmpRpcBridge {
                         &self.session_id,
                         json!({"sessionUpdate": "goal_updated", "goal": parsed}),
                     ));
-                    if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                    if let Some(acp_id) = self.pending_goal_acp_id.take() {
                         let summary = match &parsed {
                             Some(g) => format!("Goal ({}): {}", g.status, g.objective),
                             None => "Goal cleared.".to_string(),
@@ -3078,7 +3106,7 @@ impl OmpRpcBridge {
                         ));
                         to_engine.push(Message::Response { id: acp_id, result: Ok(json!({"stopReason": "end_turn"})) });
                     }
-                } else if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                } else if let Some(acp_id) = self.pending_goal_acp_id.take() {
                     to_engine.push(Message::Response {
                         id: acp_id,
                         result: Err(Failure {
