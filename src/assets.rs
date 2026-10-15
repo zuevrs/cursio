@@ -107,8 +107,11 @@ pub const KANBAN: &str = "cursio/kanban.svg";
 pub const HISTORY: &str = "cursio/history.svg";
 /// The schedules, in the bar (Lucide's calendar-clock: a day with a clock on it).
 pub const CALENDAR_CLOCK: &str = "cursio/calendar-clock.svg";
+/// What narrows a list to a few (Lucide's filter: a funnel): the menu of agents in the head of the Sessions panel.
+pub const FILTER: &str = "cursio/filter.svg";
 
 const ICONS: &[(&str, &str)] = &[
+    icon!("filter", r#"<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>"#),
     icon!(
         "kanban",
         r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>"#

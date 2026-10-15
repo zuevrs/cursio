@@ -10,10 +10,12 @@
 use super::peek::{Peek, Review};
 use super::*;
 use crate::controls::{Phase, Room, StateBlock, state_block};
+use crate::design::{self, Surface as _, Tone};
 use crate::{asked, diff, gitops, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
+pub(super) mod calm;
 mod preview;
 mod session_marks;
 mod session_rows;
@@ -488,7 +490,7 @@ pub(super) fn counts_text(count: Option<&diff::Count>, theme: Theme) -> Option<g
                 div().w(px(4.0)).h(px(9.0)).rounded(px(1.0)).bg(match cell {
                     Cell::Added => theme.ok,
                     Cell::Removed => theme.danger,
-                    Cell::Plain => theme.text_faint.opacity(0.28),
+                    Cell::Plain => design::pressed(&theme, Tone::Raised),
                 })
             })),
         );
@@ -593,10 +595,10 @@ pub(super) fn head_fit(width: f32, digits: usize, chip: bool) -> HeadFit {
     HeadFit { count, chip: chip && width >= bare + chip_room }
 }
 
-/// How high the words over a group of rows are: as the sidebar's headings are.
-const GROUP: f32 = 28.0;
+/// How high the words over a group of rows are, with the space over them that sets the group apart (no line does).
+const GROUP: f32 = 34.0;
 
-/// The words over a group of rows: small and quiet, level with the marks of the rows under them.
+/// The words over a group of rows: a quiet caption, level with the tiles of the rows under it.
 pub(super) fn heading(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     heading_with(None, text, theme)
 }
@@ -604,15 +606,15 @@ pub(super) fn heading(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::
 /// The same with a dot before the words that says the group is live: it is lit while something is going on in it. It
 /// does not breathe: a window that is idle stays idle.
 fn heading_live(text: &'static str, live: bool, theme: Theme) -> gpui_kit::Div {
-    heading_with(Some(widgets::dot(if live { theme.accent } else { theme.text_faint.opacity(0.4) }, 6.0)), text, theme)
+    heading_with(Some(widgets::dot(if live { theme.accent } else { theme.text_faint }, 6.0)), text, theme)
 }
 
 fn heading_with(lead: Option<gpui_kit::Div>, text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
         .flex_none()
         .h(px(GROUP))
-        .pt(px(8.0))
-        .px(px(11.0))
+        .pt(px(design::MD))
+        .px(px(design::SM))
         .flex()
         .items_center()
         .gap(px(6.0))
@@ -709,7 +711,7 @@ fn limit_bar(fill: f32, percent: u32, theme: Theme) -> gpui_kit::Div {
         .w(px(WIDTH))
         .h(px(4.0))
         .rounded(px(2.0))
-        .bg(theme.text_faint.opacity(0.25))
+        .tone(&theme, Tone::Sunken)
         .child(div().h_full().w(px(WIDTH * fill.clamp(0.0, 1.0))).rounded(px(2.0)).bg(colour))
 }
 
@@ -743,7 +745,6 @@ fn limits_row(ix: usize, name: &'static str, said: &limits::Said, theme: Theme) 
         .items_center()
         .gap(px(8.0))
         .text_size(px(11.0))
-        .when(said.old.is_some(), |this| this.opacity(0.6))
         .tooltip(widgets::tip_with(format!("{name}: limits"), said.text(), theme))
         .child(widgets::disc(14.0, crate::mark::auto_rgb(name), face, None, theme))
         .children(window("5h", &said.five))
@@ -764,37 +765,14 @@ fn usage_bar(total: u64, most: u64) -> f32 {
     (total as f32 / most.max(1) as f32 * (USAGE_CHART - USAGE_LETTER - USAGE_GAP)).max(2.0)
 }
 
-/// A row of a panel that is clicked.
-fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
-    // As a row of the sidebar is: 8 points of corner, a hairline that is clear until the row is picked, and the same
-    // fills when it is pointed at and pressed.
-    div()
-        .id(id)
-        .w_full()
-        .flex_none()
-        .min_h(px(crate::scale::row_height(crate::scale::Row::Session)))
-        .pl(px(8.0))
-        .pr(px(8.0))
-        .py(px(5.0))
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover).border_color(theme.card_border.opacity(0.55)))
-        .active(|style| style.bg(theme.pill_active))
-}
-
-/// A Rex-style rounded-square brand tile for an agent in the Sessions panel.
+/// The tile of an agent at the head of a row of the Sessions panel: a small rounded square, the same wherever an agent is shown.
 pub(super) fn session_badge(
     tint: impl Into<widgets::Tint>,
     face: widgets::Face,
     ring: Option<Hsla>,
     theme: Theme,
 ) -> gpui_kit::Div {
-    widgets::brand_tile(24.0, 6.5, tint, face, ring, theme)
+    widgets::brand_tile(calm::TILE, design::R_SMALL, tint, face, ring, theme)
 }
 
 /// What the tooltip of an earlier session says: the whole of its title (or of the name it was given), and under it what there
@@ -824,87 +802,39 @@ fn earlier_tip(title: &str, first: &str, named: bool, recap: Option<&str>, used:
     (title.to_string(), told.join(" "))
 }
 
-/// A row that is the one in front: the soft fill with the hairline that the sidebar gives the tab that is in front.
+/// A row that is the one in front: a tone, the one the sidebar gives the tab that is in front.
 fn picked_row(row: Stateful<gpui_kit::Div>, theme: Theme) -> Stateful<gpui_kit::Div> {
-    row.bg(theme.pill_active).border_color(theme.card_border)
+    row.selected_tone(&theme, Tone::Raised)
 }
 
-/// A small button with a picture and a word, in the line of a row: what a row can be asked to do besides its click.
+/// A small button with a picture and a word, in the line of a row: what a row can be asked to do besides its click. It is a
+/// quiet tone with no stroke, a step lit more than a row that is picked.
 fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<SharedString>, theme: Theme) -> Stateful<gpui_kit::Div> {
+    let quiet = design::quiet(&theme);
     div()
         .id(id)
         .h(px(20.0))
-        .px(px(7.0))
+        .px(px(design::SM))
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(4.0))
-        .rounded(px(6.0))
+        .gap(px(design::XS))
+        .rounded(px(design::R_SMALL))
         .cursor_pointer()
-        .bg(theme.chip)
+        .bg(quiet.fill)
         .text_size(px(11.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .text_color(theme.text_dim)
-        .hover(|style| style.bg(theme.pill_active).text_color(theme.text))
-        .child(glyph(icon, controls::ICON_SMALL, theme.text_dim))
+        .text_color(quiet.ink)
+        .hover(move |style| style.bg(quiet.hover))
+        .active(move |style| style.bg(quiet.pressed))
+        .child(glyph(icon, controls::ICON_SMALL, quiet.ink))
         .child(label.into())
 }
 
-/// The pencil at the end of a row, which is there while the row is pointed at: it is for naming.
-fn pencil(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> widgets::RoundButton {
-    // Not hidden, only clear of nothing: it is still a thing that is drawn, and is where a click on it lands.
-    // It lies over the end of the row, half way down, where the state of the row is said; the row hides that while it is pointed
-    // at (`running_row`), so that the pencil is not drawn over words, and it takes no room from the words while it is not wanted.
-    round_button(id, assets::PENCIL, theme, 22.0)
-        .absolute()
-        .top(px(10.0))
-        .right(px(8.0))
-        .bg(theme.chip)
-        .opacity(0.0)
-        .group_hover(group, |style| style.opacity(1.0))
-}
-
-/// Two lines in a row: what it is, and a word more.
-fn two_lines(top: String, below: String, theme: Theme) -> gpui_kit::Div {
-    two_lines_and(top, below, None, theme)
-}
-
-/// Two lines in a row; the second gives way to the row's buttons while the group that is named is pointed at.
-fn two_lines_and(top: String, below: String, hidden_on: Option<SharedString>, theme: Theme) -> gpui_kit::Div {
-    two_lines_with(top_line(top, theme).into_any_element(), below, hidden_on, theme)
-}
-
-/// What is said on the first line of a row: one line, 13 points, medium, as the title of a tab is.
-fn top_line(text: String, theme: Theme) -> gpui_kit::Div {
-    div()
-        .truncate()
-        .text_size(px(13.0))
-        .line_height(px(18.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .text_color(theme.text)
-        .child(SharedString::from(text))
-}
-
-/// The same with the first line as the caller made it: a name that is being typed is there.
-fn two_lines_with(top: gpui_kit::AnyElement, below: String, hidden_on: Option<SharedString>, theme: Theme) -> gpui_kit::Div {
-    // The second line is what a row says about itself; where a row has buttons for when it is pointed at, they take its place.
-    div().flex_1().min_w_0().flex().flex_col().child(top).child(
-        div().h(px(18.0)).flex().items_center().child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(11.5))
-                .text_color(theme.text_dim)
-                .when_some(hidden_on, |this, group| this.group_hover(group, |style| style.opacity(0.0)))
-                .child(SharedString::from(below)),
-        ),
-    )
-}
-
-/// A small button with words in it: the one that does the thing, or the one that does not.
+/// A small button with words in it: the one that does the thing (Primary: the one fill of the place), or the one that does not
+/// (Ghost: words, and a tone when it is pointed at).
 pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
-    div()
+    let button = div()
         .id(id)
         .h(px(22.0))
         .px(px(9.0))
@@ -914,12 +844,13 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
         .rounded_full()
         .cursor_pointer()
         .text_size(px(11.5))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .when(primary, |button| {
-            button.bg(theme.accent.opacity(0.14)).text_color(theme.accent).hover(|style| style.bg(theme.accent.opacity(0.26))).active(|style| style.bg(theme.accent.opacity(0.4)))
-        })
-        .when(!primary, |button| button.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
-        .child(label.into())
+        .font_weight(gpui_kit::FontWeight::MEDIUM);
+    if primary {
+        let primary = design::primary(&theme);
+        button.bg(primary.fill).text_color(primary.ink).hover(move |style| style.bg(primary.hover)).active(move |style| style.bg(primary.pressed)).child(label.into())
+    } else {
+        button.text_color(theme.text_dim).hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised).child(label.into())
+    }
 }
 
 impl Workspace {
@@ -1625,7 +1556,9 @@ impl Workspace {
             .collect()
     }
 
-    pub(super) fn card_sessions(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The sessions panel's body: the head (the filter, the scope), the list under it, and the foot of what was used. `rect` is
+    /// where the panel is, which says how much room a title has before it is cut short.
+    pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
             return state_block(Phase::Empty, Room::Panel, "No folder is open", &theme)
@@ -1660,21 +1593,12 @@ impl Workspace {
                     .hint("Add it again under Settings, Computers, to read its sessions."),
             );
         } else {
-            (list, items) = self.earlier_section(list, &root, cx);
+            (list, items) = self.earlier_section(list, &root, rect, window, cx);
         }
+        // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
         let head = self.sessions_head(&items, window, cx);
-        // The way to a new one stays where it is: under the list, and not at the end of it, with a hairline between them so that
-        // a row of the list is not cut in half against it.
-        let new = div()
-            .flex_none()
-            .px(px(6.0))
-            .pt(px(4.0))
-            .pb(px(6.0))
-            .border_t_1()
-            .border_color(theme.card_border)
-            .child(self.new_session_row(cx));
         let list = widgets::scrolling(list, &self.files.card.scroll_sessions);
-        let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list).child(new);
+        let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list);
         if let Some(foot) = self.usage_foot(cx) {
             column = column.child(foot);
         }
@@ -1720,13 +1644,11 @@ impl Workspace {
                 .flex_none()
                 .w_full()
                 .px(px(14.0))
-                .pt(px(6.0))
+                .pt(px(design::MD))
                 .pb(px(4.0))
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
-                .border_t_1()
-                .border_color(theme.card_border)
                 .children(rows.iter().enumerate().map(|(ix, (name, said))| limits_row(ix, name, said, theme)))
                 .into_any_element(),
         )
@@ -1747,10 +1669,8 @@ impl Workspace {
                     .flex_none()
                     .w_full()
                     .px(px(3.0))
-                    .pt(px(6.0))
+                    .pt(px(design::MD))
                     .pb(px(8.0))
-                    .border_t_1()
-                    .border_color(theme.card_border)
                     .child(said(trouble.clone(), theme))
                     .into_any_element(),
             );
@@ -1770,10 +1690,10 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .rounded(px(6.0))
+                .rounded(px(design::R_SMALL))
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .active(|style| style.bg(theme.pill_active))
+                .hover_tone(&theme, Tone::Raised)
+                .pressed_tone(&theme, Tone::Raised)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.files.card.spend_open = !this.files.card.spend_open;
                     cx.notify();
@@ -1800,13 +1720,11 @@ impl Workspace {
             .flex_none()
             .w_full()
             .px(px(14.0))
-            .pt(px(3.0))
+            .pt(px(design::SM))
             .pb(px(6.0))
             .flex()
             .flex_col()
             .gap(px(3.0))
-            .border_t_1()
-            .border_color(theme.card_border)
             .child(head);
         if open {
             let most = spend.days.iter().map(sessions::Kinds::total).max().unwrap_or(0);
@@ -1837,7 +1755,13 @@ impl Workspace {
                                 .w(px(14.0))
                                 .h(px(height))
                                 .rounded(px(3.0))
-                                .bg(if ago == 0 { theme.accent } else { theme.text_faint.opacity(if total == 0 { 0.25 } else { 0.6 }) }),
+                                .bg(if ago == 0 {
+                                    theme.accent
+                                } else if total == 0 {
+                                    design::pressed(&theme, Tone::Raised)
+                                } else {
+                                    theme.text_faint
+                                }),
                         )
                         .child(div().text_size(px(9.5)).line_height(px(USAGE_LETTER)).text_color(theme.text_faint).child(letter)),
                     move || format!("card-usage-day-{ago}"),
@@ -1861,6 +1785,9 @@ impl Workspace {
         Some(foot.into_any_element())
     }
 
+    /// An agent at work in this project: its tile (ringed while it works or waits), what it is doing in one line, and, at the end,
+    /// the state and how long it has been in it. A click goes to its pane. While the row is pointed at, the slot of the state is
+    /// the pencil that names its tab.
     fn running_row(&self, ix: usize, agent: &rail::Agent, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let pane = agent.key.1;
@@ -1874,13 +1801,7 @@ impl Workspace {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(agent.monogram()),
         };
-        let below = agent
-            .message
-            .clone()
-            .or_else(|| agent.task.clone())
-            .or_else(|| agent.activity.clone())
-            .or_else(|| agent.place.clone())
-            .unwrap_or_default();
+        let doing = agent.message.clone().or_else(|| agent.task.clone()).or_else(|| agent.activity.clone()).or_else(|| agent.place.clone());
         let mut state = agent.look.word().to_string();
         if matches!(agent.look, rail::Look::Working | rail::Look::Waiting) && agent.for_secs >= 5 {
             state = format!("{state} {}", short(agent.for_secs));
@@ -1891,53 +1812,58 @@ impl Workspace {
             rail::Look::Working => theme.accent,
             _ => theme.text_faint,
         };
-        // The tab it is in, when the user named it: that name is what the session is called, and what the
-        // agent is is said in the line under it.
+        // The tab it is in, when the user named it: that name is what the session is called. Otherwise it is called by what it is
+        // doing, and by the agent's own name when it is doing nothing that it says.
         let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
         let tab_id = tab.map(|tab| tab.id);
         let named = tab.and_then(|tab| tab.name.clone());
-        let (top, below) = match &named {
-            Some(name) => (name.clone(), format!("{} \u{b7} {below}", agent.title())),
-            None => (agent.title().to_string(), below),
-        };
+        let title = named.clone().or(doing).unwrap_or_else(|| agent.title().to_string());
         let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));
         let naming = field.is_some();
         let group: SharedString = format!("running-row-{ix}").into();
-        let lines = match field {
-            Some(field) => two_lines_with(field, below, None, theme),
-            None => two_lines(top, below, theme),
+        let words = match field {
+            Some(field) => field,
+            None => div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(SharedString::from(title))
+                .into_any_element(),
         };
+        let meta = div()
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .child(widgets::dot(color, 5.0))
+            .child(calm::meta_words(state, color))
+            .into_any_element();
+        let actions: Vec<gpui_kit::AnyElement> = tab_id
+            .filter(|_| !naming)
+            .map(|id| {
+                let current = named.clone().unwrap_or_default();
+                probe::named(
+                    controls::icon_button(("session-running-rename", ix), assets::PENCIL, theme)
+                        .lifted()
+                        .tooltip(widgets::tip_for_icon("Name this tab", None, theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.start_naming(NameFor::Tab(id), &current, window, cx);
+                        })),
+                    move || format!("session-running-rename-{ix}"),
+                )
+                .into_any_element()
+            })
+            .into_iter()
+            .collect();
         let shown = probe::named(
-            row(("session-running", ix), theme)
-                .relative()
+            calm::list_row(("session-running", ix), calm::session_row_height(), theme)
                 .group(group.clone())
                 .child(session_badge(agent.tint(), face, ring, theme))
-                .child(lines)
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(5.0))
-                        .text_size(px(11.0))
-                        .text_color(color)
-                        // The pencil that names the row takes the place of the state while the row is pointed at.
-                        .when(tab_id.is_some() && !naming, |this| this.group_hover(group.clone(), |style| style.opacity(0.0)))
-                        .child(widgets::dot(color, 5.0))
-                        .child(SharedString::from(state)),
-                )
-                .when_some(tab_id.filter(|_| !naming), |this, id| {
-                    let current = named.clone().unwrap_or_default();
-                    this.child(probe::named(
-                        pencil(("session-running-rename", ix), group, theme).on_click(cx.listener(
-                            move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.start_naming(NameFor::Tab(id), &current, window, cx);
-                            },
-                        )),
-                        move || format!("session-running-rename-{ix}"),
-                    ))
-                })
+                .child(words)
+                .child(calm::slot(meta, actions, group))
                 .when(!naming, |this| {
                     this.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.reveal(pane, window, cx);
@@ -1980,16 +1906,30 @@ impl Workspace {
         }
         let unsaid = |name: &str| card.unsaid.get(&(name.to_string(), root.to_path_buf()));
         if let Some((name, why)) = by_themselves().find_map(|asker| unsaid(&asker.name).map(|why| (asker.name.as_str(), why))) {
-            let (again, mono) = (name.to_string(), SharedString::from(self.config.font.family.clone()));
+            let again = name.to_string();
+            let slug = probe::slug(name, || "agent".to_string());
+            let action = probe::named(
+                controls::chip(format!("sessions-ask-again-{slug}"), "Retry", theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&again, cx))),
+                move || format!("sessions-ask-again-{slug}"),
+            );
             notes.push(
-                state_block(Phase::Failed, Room::Panel, format!("{name} did not list its sessions"), &theme)
-                    .hint("Check that it starts in a terminal, then try again.")
-                    .reason(why, mono)
-                    .retry(
-                        format!("sessions-ask-again-{}", probe::slug(name, || "agent".to_string())),
-                        cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&again, cx)),
+                probe::named(
+                    calm::note_line(
+                        glyph(assets::ALERT, controls::ICON, theme.danger).into_any_element(),
+                        format!("Couldn\u{2019}t load {name} sessions"),
+                        Some(action.into_any_element()),
+                        theme,
                     )
-                    .into_any_element(),
+                    .id("sessions-ask-failed")
+                    .tooltip(widgets::tip_with(
+                        format!("{name} did not list its sessions"),
+                        format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)),
+                        theme,
+                    )),
+                    || "state-sessions-ask-failed".to_string(),
+                )
+                .into_any_element(),
             );
         }
         for (ix, asker) in askers.iter().filter(|asker| asker.on_click).enumerate() {
@@ -1998,38 +1938,72 @@ impl Workspace {
         notes
     }
 
-    /// The row of an agent that is asked when it is clicked (its program is fetched by a package runner, which is not done
-    /// unless it is wanted): it says that it is being asked, and afterwards how it went.
+    /// The line of an agent that is asked when it is clicked (its program is fetched by a package runner, which is not done unless
+    /// it is wanted): one line, and one thing to do. Before it was asked the line offers to show its sessions; while it is asked it
+    /// says so; after, it offers to ask again (what it told is in the list above, as rows); if it did not say, it says that.
     fn ask_row(&self, ix: usize, asker: &asked::Asker, root: &Path, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let name = asker.name.as_str();
         let kept = card.heard.as_ref().filter(|heard| heard.root == root).and_then(|heard| heard.caches.iter().find(|cache| cache.agent == name));
-        let ask = format!("Ask {name} (ACP)\u{2026}");
-        let (top, below) = if card.asking.iter().any(|asking| asking.name == name && asking.root == root) {
-            (format!("Asking {name}\u{2026}"), "It can take a minute: its program may be fetched first".to_string())
-        } else if let Some(why) = card.unsaid.get(&(name.to_string(), root.to_path_buf())) {
-            (ask, format!("It did not say: {why}"))
-        } else if let Some(kept) = kept {
-            let at = SystemTime::UNIX_EPOCH + Duration::from_secs(kept.when);
-            let count = kept.sessions.len();
-            (ask, format!("Asked {} \u{b7} {count} session{}", sessions::ago(sessions::wall_now(), at), if count == 1 { "" } else { "s" }))
-        } else {
-            (ask, "Starts it for a moment, to list its sessions of this project".to_string())
-        };
+        let asking = card.asking.iter().any(|asking| asking.name == name && asking.root == root);
+        let failed = card.unsaid.get(&(name.to_string(), root.to_path_buf()));
         let face = match crate::mark::auto_logo(name) {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(rail::monogram(name)),
         };
+        let slug = probe::slug(name, || "agent".to_string());
+        // The words of the line, what it offers, and what its tooltip adds: the reason of a failure, how long ago it was asked.
+        let (words, offer, tip) = if asking {
+            (format!("{name} sessions"), None, Some(("It can take a minute".to_string(), "Its program may be fetched first.".to_string())))
+        } else if let Some(why) = failed {
+            (
+                format!("Couldn\u{2019}t load {name} sessions"),
+                Some("Retry"),
+                Some((format!("{name} did not list its sessions"), format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)))),
+            )
+        } else if let Some(kept) = kept {
+            let at = SystemTime::UNIX_EPOCH + Duration::from_secs(kept.when);
+            let count = kept.sessions.len();
+            (
+                format!("{name} sessions"),
+                Some("Refresh"),
+                Some((
+                    format!("Asked {} ago", calm::ago_short(sessions::wall_now(), at)),
+                    format!("{count} session{} in this project.", if count == 1 { "" } else { "s" }),
+                )),
+            )
+        } else {
+            (
+                format!("{name} sessions"),
+                Some("Show"),
+                Some((format!("Show the sessions of {name}"), "Starts it for a moment to list the sessions of this project.".to_string())),
+            )
+        };
+        let lead = if failed.is_some() && !asking {
+            glyph(assets::ALERT, controls::ICON, theme.danger).into_any_element()
+        } else {
+            session_badge(crate::mark::auto_rgb(name), face, None, theme).into_any_element()
+        };
+        let end = match offer {
+            Some(label) => Some(div().flex_none().px(px(design::SM)).text_size(px(11.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(label).into_any_element()),
+            None => Some(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Asking\u{2026}").into_any_element()),
+        };
         let asked_name = asker.name.clone();
-        probe::named(
-            row(("session-ask", ix), theme)
-                .child(session_badge(crate::mark::auto_rgb(name), face, None, theme))
-                .child(two_lines(top, below, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&asked_name, cx))),
-            move || format!("session-ask-{ix}"),
-        )
-        .into_any_element()
+        let line = calm::note_line(lead, words, end, theme);
+        let line = match tip {
+            Some((label, hint)) => line.id(("session-ask", ix)).tooltip(widgets::tip_with(label, hint, theme)),
+            None => line.id(("session-ask", ix)),
+        };
+        let line = line
+            .rounded(px(design::R_CONTROL))
+            .when(!asking, |line| {
+                line.cursor_pointer()
+                    .hover_tone(&theme, Tone::Raised)
+                    .pressed_tone(&theme, Tone::Raised)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&asked_name, cx)))
+            });
+        probe::named(probe::named(line, move || format!("session-ask-{ix}")), move || format!("sessions-ask-again-{slug}")).into_any_element()
     }
 
     /// What the harness says of the agents that are asked which sessions they have: how each is asked, and how it went.
@@ -2061,36 +2035,6 @@ impl Workspace {
             out.push_str(&format!("sessions asked: {}\n", told.join("; ")));
         }
         out
-    }
-
-    fn new_session_row(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let names: Vec<String> = agents::available(&self.candidates, &self.found)
-            .into_iter()
-            .map(|agent| agent.name)
-            .take(4)
-            .collect();
-        let below = if names.is_empty() { "Start an agent in a new tab".to_string() } else { names.join(" \u{b7} ") };
-        probe::named(
-            row("session-new", theme)
-                .child(
-                    div()
-                        .size(px(24.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(6.5))
-                        .bg(crate::theme::mix(theme.card, theme.accent, 0.16))
-                        .border_1()
-                        .border_color(theme.accent.opacity(0.38))
-                        .child(glyph(assets::PLUS, controls::ICON, theme.accent)),
-                )
-                .child(two_lines("New session".to_string(), below, theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
-            || "session-new".to_string(),
-        )
-        .into_any_element()
     }
 
     // ---- changes -----------------------------------------------------------
@@ -2170,24 +2114,22 @@ impl Workspace {
         let theme = self.theme;
         let current = self.files.card.view;
         let changed = self.files.tree.as_ref().map_or(0, |tree| tree.changed());
-        widgets::segments()
-            .bg(theme.chip)
-            .children(View::RIGHT.into_iter().map(|view| {
-                let count = (view == View::Changes && changed > 0 && counted).then_some(changed);
-                // The switch of the pane between Chat and Terminal (see `widgets::segment`), made to fit a head.
-                probe::named(
-                    widgets::segment(("card-view", view as usize), view.label(), view == current, theme)
-                        .h(px(22.0))
-                        .px(px(10.0))
-                        .justify_center()
-                        .gap(px(4.0))
-                        .when_some(count, |segment, count| {
-                            segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
-                    move || format!("card-{}", view.slug()),
-                )
-            }))
+        controls::segmented(theme).children(View::RIGHT.into_iter().map(|view| {
+            let count = (view == View::Changes && changed > 0 && counted).then_some(changed);
+            // The choice of the pane between Chat and Terminal, made to fit a head.
+            probe::named(
+                controls::segment(("card-view", view as usize), view.label(), view == current, theme)
+                    .px(px(10.0))
+                    .justify_center()
+                    .gap(px(design::XS))
+                    .text_size(px(12.0))
+                    .when_some(count, |segment, count| {
+                        segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
+                    })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
+                move || format!("card-{}", view.slug()),
+            )
+        }))
     }
 
     // ---- for the scripted runs ---------------------------------------------

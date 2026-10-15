@@ -226,11 +226,34 @@ pub(super) fn after_click(on: &BTreeSet<String>, key: Option<&str>) -> BTreeSet<
     on
 }
 
-/// What a row says of how much there was to a session, in a few letters, from what was read of its file (`sessions::digest`): the
-/// tokens it used. Nothing when the file was not read yet, when it used none, or when the agent keeps no file of its own to read.
-pub(super) fn badge_of(digest: Option<&sessions::Digest>) -> Option<String> {
-    let usage = digest?.usage.filter(|usage| usage.total() > 0)?;
-    Some(format!("{} tok", sessions::tokens_said(usage.total())))
+/// Whether the head has a menu of the agents: the list holds sessions of more than one agent, or a choice is made and is to be let
+/// go of. With one agent and no choice there is nothing to choose.
+pub(super) fn filter_visible(items: &[Item], on: &BTreeSet<String>) -> bool {
+    !on.is_empty() || agents_of(items).len() > 1
+}
+
+/// A line of the agents' menu: a tick where the agent is chosen (its place is kept where it is not, so that the names line up), its
+/// name, and how many rows it has.
+fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .h(px(controls::MENU_ROW))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .text_size(px(12.5))
+        .text_color(theme.text)
+        .child(
+            div()
+                .size(px(controls::ICON))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON, theme.accent))),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(word.to_string())))
+        .when(count > 0, |line| line.child(div().text_size(px(11.5)).text_color(theme.text_faint).child(count.to_string())))
 }
 
 /// What the menu of a session offers: the label, the name the probes know it by, and what it does.
@@ -283,9 +306,9 @@ pub(super) fn menu_lines(
 
 /// The menu of a session, open where it was asked for.
 pub(super) struct SessionMenu {
-    at: (f32, f32),
-    popup: Entity<PopupMenu>,
-    _let_go: Subscription,
+    pub(super) at: (f32, f32),
+    pub(super) popup: Entity<PopupMenu>,
+    pub(super) _let_go: Subscription,
 }
 
 /// Where a click on a row goes.
@@ -422,8 +445,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The head of the list: the place to filter, the choice between this project and all folders, and the chips of the agents
-    /// (`chips_of`: "All" and each agent that Cursio lists sessions of).
+    /// The head of the list: the place to filter, a well with no label, and under it the choice between this project and all
+    /// folders, with the menu of the agents beside it when the list has more than one to choose from (`filter_visible`).
     pub(super) fn sessions_head(&self, items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
@@ -431,18 +454,9 @@ impl Workspace {
         let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
         let typed = !self.session_query(cx).is_empty();
         let search = probe::named(
-            div()
+            controls::field_well(&theme, if focused { controls::FieldState::Focused } else { controls::FieldState::Rest })
                 .id("session-filter")
-                .h(px(controls::CONTROL))
-                .px(px(9.0))
                 .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .rounded(px(widgets::RADIUS))
-                .bg(theme.chip)
-                .border_1()
-                .border_color(if focused { theme.text_faint } else { theme.card_border })
                 .cursor_text()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -451,7 +465,7 @@ impl Workspace {
                         cx.stop_propagation();
                     }),
                 )
-                .child(glyph(assets::SEARCH, controls::ICON, theme.text_dim))
+                .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
                 .child(match field {
                     Some(field) => div()
                         .flex_1()
@@ -478,7 +492,7 @@ impl Workspace {
                 })
                 .when(typed, |row| {
                     row.child(probe::named(
-                        round_button("session-filter-clear", assets::CLOSE, theme, 18.0)
+                        controls::small_button("session-filter-clear", assets::CLOSE, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.session_filter_clear(window, cx))),
                         || "session-filter-clear".to_string(),
                     ))
@@ -488,95 +502,47 @@ impl Workspace {
         let mut head = div()
             .flex_none()
             .w_full()
-            .px(px(10.0))
-            .pt(px(4.0))
-            .pb(px(8.0))
-            .border_b_1()
-            .border_color(theme.card_border.opacity(0.65))
+            .px(px(design::SM))
+            .pt(px(design::XS))
+            .pb(px(design::SM))
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(design::SM))
             .child(search);
         // On another computer the list is of its project: it has no question for the other folders.
-        if self.machine.is_none() {
+        let scope = self.machine.is_none().then(|| {
             let all = self.session_all();
-            head = head.child(widgets::segments().bg(theme.chip).children([false, true].map(|every| {
+            controls::segmented(theme).flex_1().children([false, true].map(|every| {
                 probe::named(
-                    widgets::segment(
+                    controls::segment(
                         ("session-scope", usize::from(every)),
                         if every { "All folders" } else { "This project" },
                         all == every,
                         theme,
                     )
-                    .h(px(22.0))
-                    .px(px(10.0))
                     .flex_1()
                     .justify_center()
+                    .px(px(design::SM))
                     .text_size(px(11.5))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(every, cx))),
                     move || if every { "session-scope-all" } else { "session-scope-project" }.to_string(),
                 )
-            })));
+            }))
+        });
+        // One click on the agents' menu shows only the sessions of one agent (or of some). It is there when there is a choice to make,
+        // or one is made and is to be let go of; the menu's lines are the old chips (`shown_chips`) and keep their names.
+        let agents = filter_visible(items, &card.chips).then(|| {
+            probe::named(
+                controls::icon_button("sessions-filter", assets::FILTER, theme)
+                    .selected(!card.chips.is_empty())
+                    .tooltip(widgets::tip_for_icon("Filter by agent", None, theme))
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
+                || "sessions-filter".to_string(),
+            )
+        });
+        if scope.is_some() || agents.is_some() {
+            head = head.child(div().flex().items_center().gap(px(design::XS)).children(scope).children(agents));
         }
-        // "All" and an agent each: one click on an agent shows only its sessions, one on "All" shows every agent's. An agent that has
-        // no session in the list is not drawn (`shown_chips`) unless it is chosen, and until something is listed all of them are, quieter.
-        head = head.child(div().flex().flex_wrap().gap(px(4.0)).children(shown_chips(items, &card.chips).into_iter().enumerate().map(
-            |(ix, chip)| {
-                let on = chip.on;
-                let quiet = chip.count == 0 && chip.key.is_some();
-                let key = chip.key.clone();
-                let (name, old) = (
-                    format!("sessions-filter-{}", chip.slug),
-                    chip.key.as_deref().map(|key| format!("session-chip-{}", probe::slug(key, || "agent".to_string()))),
-                );
-                let brand = chip.key.as_deref().map(|k| {
-                    let rgb: gpui_kit::Hsla = gpui_kit::rgb(crate::mark::auto_rgb(k)).into();
-                    widgets::brand_ink(rgb, widgets::quiet_tile(theme), theme.text)
-                });
-                let active_color = brand.unwrap_or(theme.accent);
-                let element = probe::named(
-                    div()
-                        .id(("session-chip", ix))
-                        .h(px(21.0))
-                        .px(px(7.5))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.5))
-                        .rounded(px(6.0))
-                        .border_1()
-                        .cursor_pointer()
-                        .text_size(px(11.0))
-                        .font_weight(if on { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM })
-                        .when(on, |chip_div| {
-                            chip_div
-                                .bg(active_color.opacity(0.16))
-                                .border_color(active_color.opacity(0.45))
-                                .text_color(active_color)
-                        })
-                        .when(!on, |chip_div| {
-                            chip_div
-                                .bg(theme.chip)
-                                .border_color(theme.card_border.opacity(0.55))
-                                .text_color(if quiet { theme.text_faint } else { theme.text_dim })
-                                .hover(|style| style.bg(theme.pill_hover))
-                        })
-                        .when_some(brand, |chip_div, dot| {
-                            chip_div.child(div().size(px(5.0)).rounded_full().bg(dot.opacity(if quiet { 0.45 } else { 0.9 })))
-                        })
-                        .child(SharedString::from(chip.word.clone()))
-                        .when(chip.count > 0, |this| {
-                            this.child(div().text_color(if on { active_color } else { theme.text_faint }).child(chip.count.to_string()))
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_session_agent(key.as_deref(), cx))),
-                    move || name,
-                );
-                // The name that the scripts knew an agent's chip by (`session-chip-claude`) is kept, next to the new one.
-                match old {
-                    Some(old) => probe::named(element, move || old).into_any_element(),
-                    None => element.into_any_element(),
-                }
-            },
-        )));
         if self.machine.is_none() && crate::accounts::any_configured() {
             let account_chips: Vec<_> = crate::accounts::PRODUCTS
                 .into_iter()
@@ -595,35 +561,66 @@ impl Workspace {
                     };
                     let probe_name = format!("account-switch-{slug}");
                     Some(probe::named(
-                        div()
-                            .id(SharedString::from(probe_name.clone()))
-                            .h(px(20.0))
-                            .px(px(8.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
-                            .rounded_full()
-                            .cursor_pointer()
-                            .bg(theme.chip)
-                            .hover(|style| style.bg(theme.pill_hover))
-                            .text_size(px(11.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(tone)
-                            .child(SharedString::from(label))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        controls::chip(SharedString::from(probe_name.clone()), SharedString::from(label), theme).tint(tone).on_click(cx.listener(
+                            move |this, _: &ClickEvent, _, cx| {
                                 let _ = crate::accounts::cycle_profile(product);
                                 this.files.card.earlier = None;
                                 cx.notify();
-                            })),
+                            },
+                        )),
                         move || probe_name,
                     ))
                 })
                 .collect();
             if !account_chips.is_empty() {
-                head = head.child(div().flex().flex_wrap().gap(px(4.0)).children(account_chips));
+                head = head.child(div().flex().flex_wrap().gap(px(design::XS)).children(account_chips));
             }
         }
         head.into_any_element()
+    }
+
+    /// Opens the menu of the agents where it was asked for: "All", and each agent that has a row or is chosen (`shown_chips`), with a
+    /// tick before those that are chosen and how many rows each has. A line chooses the agent, or lets go of it, and closes the menu.
+    fn open_filter_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
+        let items: Vec<Item> = self.earlier_all(&root, cx).map(|rows| rows.iter().map(Item::of).collect()).unwrap_or_default();
+        let chips = shown_chips(&items, &self.files.card.chips);
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(176.0));
+            for chip in chips {
+                let this = this.clone();
+                let key = chip.key.clone();
+                let (word, count, on, slug) = (chip.word.clone(), chip.count, chip.on, chip.slug.clone());
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let slug = slug.clone();
+                        probe::named(filter_line(&word, count, on, theme), move || format!("sessions-filter-{slug}"))
+                    })
+                    .on_click(move |_, window, cx| {
+                        let key = key.clone();
+                        this.update(cx, |this, cx| {
+                            this.files.card.menu = None;
+                            this.focus_current(window, cx);
+                            this.choose_session_agent(key.as_deref(), cx);
+                        })
+                        .ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_session_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        window.defer(cx, {
+            let focus = focus.clone();
+            move |window, cx| window.focus(&focus, cx)
+        });
+        let card = &mut self.files.card;
+        card.menu_focus = Some(focus);
+        card.menu = Some(SessionMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
+        self.files_menu = None;
+        cx.notify();
     }
 
     // ---- the section: the rows under "Earlier" ---------------------------------------------------------------------------
@@ -634,6 +631,8 @@ impl Workspace {
         &self,
         mut list: Stateful<gpui_kit::Div>,
         root: &Path,
+        rect: Rect,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> (Stateful<gpui_kit::Div>, Vec<Item>) {
         let theme = self.theme;
@@ -650,7 +649,6 @@ impl Workspace {
             let mono = SharedString::from(self.config.font.family.clone());
             list = list.child(heading("Earlier", theme)).child(
                 state_block(Phase::Failed, Room::Panel, "Could not read the earlier sessions", &theme)
-                    .hint("Check that they can be read, then try again.")
                     .reason(&trouble, mono)
                     .retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)))
                     .named("state-sessions-failed"),
@@ -679,7 +677,7 @@ impl Workspace {
         if !arranged.pinned.is_empty() {
             list = list.child(heading_with(Some(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))), "Pinned", theme));
             for &at in &arranged.pinned {
-                list = list.child(self.session_row(ix, &items[at], &rows[at], now, cx));
+                list = list.child(self.session_row(ix, &items[at], &rows[at], now, rect, window, cx));
                 ix += 1;
             }
         }
@@ -693,7 +691,7 @@ impl Workspace {
                 list = list.child(heading(day.label(), theme));
                 under = Some(day);
             }
-            list = list.child(self.session_row(ix, &items[at], &rows[at], now, cx));
+            list = list.child(self.session_row(ix, &items[at], &rows[at], now, rect, window, cx));
             ix += 1;
         }
         if arranged.rest.len() > most {
@@ -713,8 +711,8 @@ impl Workspace {
             div()
                 .id("session-more")
                 .cursor_pointer()
-                .rounded(px(10.0))
-                .hover(|style| style.bg(theme.pill_hover))
+                .rounded(px(design::R_CONTROL))
+                .hover_tone(&theme, Tone::Raised)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.files.card.more = true;
                     cx.notify();
@@ -734,8 +732,8 @@ impl Workspace {
             div()
                 .id("session-hidden")
                 .cursor_pointer()
-                .rounded(px(10.0))
-                .hover(|style| style.bg(theme.pill_hover))
+                .rounded(px(design::R_CONTROL))
+                .hover_tone(&theme, Tone::Raised)
                 .tooltip(widgets::tip(
                     "Hidden sessions",
                     Some("Hiding takes a session out of this list. It is not deleted: the agent keeps it, and it comes back from here"),
@@ -761,12 +759,13 @@ impl Workspace {
 
     // ---- a row -------------------------------------------------------------------------------------------------------------
 
-    /// A session of an agent that is over: its mark, what was asked first (or the name it was given), and under it which agent
-    /// and when (and the folder, when the list is of all of them, and how much it used when its file has been read: `badge_of`).
-    /// The whole row goes back to it; while it is pointed at, the
-    /// second line is the buttons that do that, as a terminal or as a chat, and in the corner are the pin, the pencil that names it
-    /// and the menu. What it used and how it ended is in the tooltip, with the whole of the title.
-    fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// A session of an agent that is over: its tile, its title in one line (or the name it was given), and, at the end, one meta: how
+    /// long ago it was, or, in the list of all folders, which folder it was in. The whole row goes back to it. While it is pointed at,
+    /// the slot of the meta is up to two icon buttons, as a chat and the menu (the three dots, which the right button opens too); the
+    /// pin, the name and the rest are in that menu. No tooltip lies on the row unless its title was cut short: then it says the title
+    /// whole, beside the panel, with what else there is to tell of the session.
+    #[allow(clippy::too_many_arguments)]
+    fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let name = item.agent.as_str();
@@ -781,22 +780,19 @@ impl Workspace {
         let naming = field.is_some();
         let title = given.clone().unwrap_or_else(|| item.title.clone());
         let home = crate::procinfo::home();
-        let folder = projects::name_of(&item.cwd);
         // What was read of the session's file, when it has been: it comes a little after the list, and an agent that keeps no
         // file of its own (Cursor Agent, OpenCode) has none.
         let digest = match seen {
             Seen::File(past) => card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)),
             Seen::Said(_) => None,
         };
-        let mut below = Vec::new();
-        if self.session_all() {
-            below.push(folder);
-        }
-        below.push(name.to_string());
-        below.extend(item.at.map(|at| sessions::ago(now, at)));
-        below.extend(badge_of(digest));
-        let below = below.join(" \u{b7} ");
-        // What a click does, and what the other buttons do: from the file, a terminal or a chat; from an agent's answer, a chat
+        // The one thing besides the title: when, or in the list of all folders where (the day is the heading over the row).
+        let meta = if self.session_all() {
+            projects::name_of(&item.cwd)
+        } else {
+            item.at.map(|at| calm::ago_short(now, at)).unwrap_or_default()
+        };
+        // What a click does, and what the chat button does: from the file, a terminal or a chat; from an agent's answer, a chat
         // (or the agent's own screen, where it has one).
         let (go, chat) = match seen {
             Seen::File(past) => {
@@ -808,6 +804,7 @@ impl Workspace {
                 None => (Go::Asked(told.clone()), None),
             },
         };
+        // What the tooltip of a cut title says, and under it what there is more to tell.
         let (tip, hint) = match seen {
             Seen::File(past) => {
                 let used = digest.and_then(|digest| digest.usage).filter(|usage| usage.total() > 0);
@@ -824,149 +821,72 @@ impl Workspace {
             }
         };
         let hint = format!("{hint}. In {}.", projects::shown(&item.cwd, home.as_deref()));
+        let room = calm::title_room(rect.w, calm::slot_width(window, &meta), if pinned { controls::ICON_SMALL + design::XS } else { 0.0 });
+        let cut = calm::text_width(window, &title, 13.0, gpui_kit::FontWeight::MEDIUM) > room;
         let group: SharedString = format!("session-row-{ix}").into();
-        let top = match field {
+        let words = match field {
             Some(field) => field,
             None => div()
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .items_center()
-                .gap(px(5.0))
-                .when(pinned, |line| line.child(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.accent))))
-                .child(top_line(title, theme).flex_1().min_w_0())
+                .gap(px(design::XS))
+                .when(pinned, |line| line.child(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(13.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(if hidden { theme.text_faint } else { theme.text })
+                        .child(SharedString::from(title.clone())),
+                )
                 .into_any_element(),
         };
-        let lines = two_lines_with(top, below, (!naming).then(|| group.clone()), theme);
         let current = given.clone().unwrap_or_default();
         let key = item.key.clone();
-        // The second line becomes these while the row is pointed at: where the words were, the buttons are.
-        let buttons = div()
-            .absolute()
-            .left(px(42.0))
-            .right(px(6.0))
-            .bottom(px(4.0))
-            .h(px(20.0))
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .opacity(0.0)
-            .group_hover(group.clone(), |style| style.opacity(1.0))
-            .child(match &go {
-                Go::Past(..) => {
-                    let go = go.clone();
-                    probe::named(
-                        small_action(("session-resume", ix), assets::PLAY, "Resume", theme)
-                            .tooltip(widgets::tip(
-                                "Resume",
-                                Some("A new tab in its folder, where the agent carries on from it"),
-                                None,
-                                theme,
-                            ))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.session_go(&go, window, cx);
-                            })),
-                        move || format!("session-resume-{ix}"),
-                    )
-                    .into_any_element()
-                }
-                Go::Asked(_) => div()
-                    .h(px(20.0))
-                    .px(px(7.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .rounded(px(6.0))
-                    .bg(theme.chip)
-                    .text_size(px(11.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text_dim)
-                    .child(glyph(assets::CHAT, controls::ICON_SMALL, theme.text_dim))
-                    .child("Resume as chat")
-                    .into_any_element(),
-            })
-            .when_some(chat, |this, chat| {
-                this.child(probe::named(
-                    small_action(("session-chat", ix), assets::CHAT, "As chat", theme)
-                        .tooltip(widgets::tip(
-                            "Resume as a chat",
-                            Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
-                            None,
-                            theme,
-                        ))
+        let (menu_item, menu_seen) = (item.clone(), seen.clone());
+        // In the slot of the meta, while the row is pointed at: the chat (when the session can go back as one) and the menu.
+        let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
+        if let Some(chat) = chat {
+            actions.push(
+                probe::named(
+                    controls::icon_button(("session-chat", ix), assets::CHAT, theme)
+                        .lifted()
+                        .tooltip(widgets::tip_for_icon("Resume as chat", None, theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.session_go(&chat, window, cx);
                         })),
                     move || format!("session-chat-{ix}"),
-                ))
-            });
-        // In the corner, over the end of the first line: the pin, the pencil that names it and the menu, on a ground of their own so
-        // that no word of the title shows between them, and none of them under the buttons of the second line.
-        let (pin_key, menu_item, menu_seen) = (item.key.clone(), item.clone(), seen.clone());
-        let pin = probe::named(
-            round_button(("session-pin", ix), assets::PIN, theme, 20.0)
-                .tooltip(widgets::tip(if pinned { "Unpin" } else { "Pin to the top" }, Some("Pinned sessions are listed first"), None, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    let pinned = this.files.card.marks.pinned(&pin_key);
-                    this.mark_session(&pin_key, Edit::Pin(!pinned), cx);
-                })),
-            move || format!("session-pin-{ix}"),
+                )
+                .into_any_element(),
+            );
+        }
+        actions.push(
+            probe::named(
+                controls::icon_button(("session-menu", ix), assets::MORE, theme)
+                    .lifted()
+                    .tooltip(widgets::tip_for_icon("More", None, theme))
+                    .on_click({
+                        let (item, seen) = (menu_item.clone(), menu_seen.clone());
+                        cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_session_menu(item.clone(), seen.clone(), event.position(), window, cx);
+                        })
+                    }),
+                move || format!("session-menu-{ix}"),
+            )
+            .into_any_element(),
         );
-        let rename = probe::named(
-            round_button(("session-rename", ix), assets::PENCIL, theme, 20.0)
-                .tooltip(widgets::tip(
-                    "Name it",
-                    Some("What it is called here; what the agent calls it stays in its tooltip"),
-                    None,
-                    theme,
-                ))
-                .on_click({
-                    let target = target.clone();
-                    let current = current.clone();
-                    cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.start_naming(target.clone(), &current, window, cx);
-                    })
-                }),
-            move || format!("session-rename-{ix}"),
-        );
-        let menu = probe::named(
-            round_button(("session-menu", ix), assets::MORE, theme, 20.0)
-                .tooltip(widgets::tip("More", Some("Resume, rename, pin, hide, copy"), None, theme))
-                .on_click({
-                    let (item, seen) = (menu_item.clone(), menu_seen.clone());
-                    cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.open_session_menu(item.clone(), seen.clone(), event.position(), window, cx);
-                    })
-                }),
-            move || format!("session-menu-{ix}"),
-        );
-        let actions = div()
-            .absolute()
-            .top(px(4.0))
-            .right(px(6.0))
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .rounded_full()
-            .bg(theme.card)
-            .opacity(0.0)
-            .group_hover(group.clone(), |style| style.opacity(1.0))
-            .child(pin)
-            .child(rename)
-            .child(menu);
-        let row = row(("session-earlier", ix), theme)
-            .relative()
+        let row = calm::list_row(("session-earlier", ix), calm::session_row_height(), theme)
             .group(group.clone())
-            .when(hidden, |row| row.opacity(0.55))
             .child(super::session_badge(crate::mark::auto_rgb(name), face, None, theme))
-            .child(lines)
+            .child(words)
             .when(!naming, |row| {
-                row.child(buttons)
-                    .child(actions)
-                    .tooltip(widgets::tip_with(tip, hint.clone(), theme))
+                let row = row
+                    .child(calm::slot(calm::meta_words(meta.clone(), theme.text_faint), actions, group.clone()))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -982,7 +902,8 @@ impl Workspace {
                         } else {
                             this.session_go_soon(go.clone(), window, cx);
                         }
-                    }))
+                    }));
+                if cut { row.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with(tip, hint, theme))) } else { row }
             });
         probe::named(probe::named(row, move || format!("session-earlier-{ix}")), move || format!("session-row-{ix}")).into_any_element()
     }
@@ -1086,7 +1007,7 @@ impl Workspace {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_session_menu(window, cx));
         });
-        Some(controls::popup_layer("session-menu", &menu.popup, menu.at, away))
+        Some(popover_kit::layer("session-menu", &menu.popup, menu.at, away))
     }
 
     /// Does what was picked in the menu of a session, and closes the menu.
@@ -1237,6 +1158,17 @@ mod tests {
 
     fn ids(items: &[Item], at: &[usize]) -> Vec<String> {
         at.iter().map(|&at| items[at].title.clone()).collect()
+    }
+
+    #[test]
+    fn the_menu_of_agents_is_there_when_there_is_a_choice_to_make_or_one_to_let_go_of() {
+        let items = items();
+        let none = BTreeSet::new();
+        assert!(filter_visible(&items, &none), "three agents have rows: there is a choice");
+        assert!(!filter_visible(&items[..1], &none), "one agent has nothing to choose");
+        assert!(!filter_visible(&[], &none), "nor has an empty list");
+        let chosen: BTreeSet<String> = ["codex".to_string()].into();
+        assert!(filter_visible(&items[..1], &chosen), "a choice that was made can be let go of, whatever the list shows now");
     }
 
     #[test]
@@ -1450,17 +1382,6 @@ mod tests {
         assert!(!Filter { agents: on, ..Filter::default() }.narrows());
     }
 
-    #[test]
-    fn a_row_has_a_badge_of_what_the_session_used_when_its_file_has_been_read_and_nothing_else() {
-        let digest = |fresh, out, cached| sessions::Digest { usage: Some(sessions::Usage { fresh, out, cached }), recap: None };
-        assert_eq!(badge_of(Some(&digest(9_000, 900, 5_000_000))).as_deref(), Some("9.9k tok"), "what it cost: not what the cache gave back");
-        assert_eq!(badge_of(Some(&digest(812, 0, 0))).as_deref(), Some("812 tok"));
-        assert_eq!(badge_of(Some(&digest(120_000, 3_400, 0))).as_deref(), Some("123k tok"));
-        assert_eq!(badge_of(Some(&digest(0, 0, 400))), None, "a session that only read its cache used nothing worth a badge");
-        assert_eq!(badge_of(Some(&sessions::Digest { usage: None, recap: Some("Done.".to_string()) })), None);
-        assert_eq!(badge_of(Some(&sessions::Digest::default())), None);
-        assert_eq!(badge_of(None), None, "the file has not been read yet, or the agent keeps none");
-    }
 
     #[test]
     fn a_folder_is_looked_through_as_the_row_shows_it() {

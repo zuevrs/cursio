@@ -1,10 +1,11 @@
 use super::*;
 use crate::controls::{Phase, Room, state_block};
+use crate::design::{self, Surface as _, Tone};
 
 /// How tall the head of the panel at the right is: it holds the switch between the files and the changes.
 const DOCK_HEAD: f32 = 36.0;
 
-/// The small pill that names the branch the project is on.
+/// The small chip that names the branch the project is on: a tone, no line.
 fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_kit::Div> {
     probe::named(
         div()
@@ -14,12 +15,12 @@ fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_
             .min_w(px(36.0))
             .max_w(px(112.0))
             .h(px(20.0))
-            .px(px(7.0))
+            .px(px(design::SM))
             .flex()
             .items_center()
-            .gap(px(4.0))
-            .rounded_full()
-            .bg(theme.chip)
+            .gap(px(design::XS))
+            .rounded(px(design::R_SMALL))
+            .bg(design::hover(&theme, Tone::Raised))
             .text_size(px(11.0))
             .text_color(theme.text_dim)
             .tooltip(widgets::tip_of(branch.clone(), Some("The branch the project is on"), theme))
@@ -54,7 +55,7 @@ impl Workspace {
         }
     }
 
-    /// The frame of a panel: a card on the glass, where `rect` is, to be given its head and what it shows.
+    /// The frame of a panel: a raised tone on the ground, where `rect` is, to be given its head and what it shows.
     fn dock_card(&self, id: &'static str, rect: Rect) -> Stateful<gpui_kit::Div> {
         let theme = self.theme;
         div()
@@ -68,10 +69,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .rounded(px(CARD_RADIUS))
-            .bg(theme.card)
-            .border_1()
-            .border_color(theme.card_border)
-            .shadow(soft_shadow(theme.card_shadow, 18.0))
+            .tone(&theme, Tone::Raised)
     }
 
     /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is the
@@ -84,51 +82,40 @@ impl Workspace {
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
-            .pl(px(8.0))
-            .pr(px(8.0))
+            .pl(px(design::SM))
+            .pr(px(design::SM))
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(design::XS))
             .child(probe::named(
-                div()
-                    .id("sessions-project")
+                controls::chip("sessions-project", SharedString::from(name), theme)
+                    .icon(assets::FOLDER)
+                    .bright(true)
                     .min_w_0()
-                    .h(px(24.0))
-                    .px(px(6.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .rounded(px(widgets::RADIUS))
-                    .when(switchable, |this| {
-                        this.cursor_pointer()
-                            .hover(|style| style.bg(theme.chip))
-                            .active(|style| style.bg(theme.pill_active))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                    })
-                    .child(glyph(assets::FOLDER, controls::ICON, theme.text_dim))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(name)),
-                    )
-                    .when(switchable, |this| this.child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))),
+                    .flex_shrink(1.0)
+                    .when(switchable, |chip| {
+                        chip.chevron().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                    }),
                 || "sessions-project".to_string(),
             ))
             .children(branch.map(|branch| branch_chip("sessions-branch", branch, theme)))
             .child(div().flex_1())
+            // The way to a new session: it is the one fill of the panel.
             .child(probe::named(
-                round_button("sessions-close", assets::CLOSE, theme, 22.0)
+                card::calm::primary_icon("session-new", assets::PLUS, theme)
+                    .tooltip(widgets::tip_for_icon("New session", None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
+                || "session-new".to_string(),
+            ))
+            .child(probe::named(
+                controls::icon_button("sessions-close", assets::CLOSE, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
                 || "sessions-close".to_string(),
             ));
         let card = self
             .dock_card("sessions", rect)
             .child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(window, cx)));
+            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(rect, window, cx)));
         widgets::eased(
             widgets::moves() && !self.files.sessions.resizing,
             card,
@@ -155,23 +142,8 @@ impl Workspace {
         let only = self.files.changed_only && changed > 0;
         let changes_chip = (changed > 0 && view == card::View::Files).then(|| {
             probe::named(
-                widgets::pill(
-                    "files-changes",
-                    22.0,
-                    widgets::Colours {
-                        fill: if only { theme.warn.opacity(0.16) } else { theme.chip },
-                        text: if only { theme.text } else { theme.text_dim },
-                        hover: if only { theme.warn.opacity(0.26) } else { theme.pill_hover },
-                        press: if only { theme.warn.opacity(0.34) } else { theme.pill_active },
-                    },
-                )
-                    .px(px(8.0))
-                    .border_1()
-                    .border_color(if only { theme.warn.opacity(0.45) } else { gpui_kit::transparent_black() })
-                    .text_size(px(11.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .child(div().size(px(6.0)).rounded_full().bg(theme.warn))
-                    .child(SharedString::from(changed.to_string()))
+                controls::chip("files-changes", SharedString::from(format!("{changed} changed")), theme)
+                    .selected(only)
                     .tooltip(widgets::tip(
                         "Changed since the last commit",
                         Some(if only { "Click to see all the files again" } else { "Click to see only these files" }),
@@ -193,8 +165,8 @@ impl Workspace {
         let header = div()
             .h(px(DOCK_HEAD))
             .flex_none()
-            .pl(px(8.0))
-            .pr(px(8.0))
+            .pl(px(design::SM))
+            .pr(px(design::SM))
             .flex()
             .items_center()
             .child(self.card_switch(fit.count, cx))
@@ -212,8 +184,8 @@ impl Workspace {
             )))
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
-            .child(div().flex_none().ml(px(8.0)).child(probe::named(
-                round_button("files-close", assets::CLOSE, theme, 22.0)
+            .child(div().flex_none().ml(px(design::SM)).child(probe::named(
+                controls::icon_button("files-close", assets::CLOSE, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
                 || "files-close".to_string(),
             )));
@@ -221,12 +193,12 @@ impl Workspace {
         let status = (branch.is_some() || changes_chip.is_some()).then(|| {
             div()
                 .flex_none()
-                .h(px(24.0))
-                .mx(px(10.0))
-                .mb(px(4.0))
+                .h(px(controls::ICON_BUTTON))
+                .mx(px(design::SM))
+                .mb(px(design::XS))
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(design::XS))
                 .children(branch.map(|branch| branch_chip("files-branch", branch, theme)))
                 .child(div().flex_1())
                 .children(changes_chip)
@@ -238,20 +210,11 @@ impl Workspace {
             let field = self.files.search.clone();
             let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
             probe::named(
-                div()
+                controls::field_well(&theme, if focused { controls::FieldState::Focused } else { controls::FieldState::Rest })
                     .id("files-search")
-                    .mx(px(10.0))
-                    .mb(px(6.0))
-                    .h(px(28.0))
-                    .px(px(9.0))
+                    .mx(px(design::SM))
+                    .mb(px(design::SM))
                     .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .rounded(px(widgets::RADIUS))
-                    .bg(theme.chip)
-                    .border_1()
-                    .border_color(if focused { theme.accent } else { gpui_kit::transparent_black() })
                     .cursor_text()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -260,7 +223,7 @@ impl Workspace {
                             cx.stop_propagation();
                         }),
                     )
-                    .child(glyph(assets::SEARCH, controls::ICON, theme.text_dim))
+                    .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
                     .child(match field {
                         Some(field) => div()
                             .flex_1()
@@ -280,7 +243,7 @@ impl Workspace {
                     })
                     .when(searching, |row| {
                         row.child(probe::named(
-                            round_button("files-search-clear", assets::CLOSE, theme, 18.0)
+                            controls::small_button("files-search-clear", assets::CLOSE, theme)
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.end_search(window, cx))),
                             || "files-search-clear".to_string(),
                         ))
@@ -293,10 +256,8 @@ impl Workspace {
         let footer = move |text: &'static str| {
             div()
                 .flex_none()
-                .px(px(14.0))
-                .py(px(8.0))
-                .border_t_1()
-                .border_color(theme.card_border)
+                .px(px(design::LG))
+                .py(px(design::SM))
                 .text_size(px(11.0))
                 .text_color(theme.text_faint)
                 .child(SharedString::from(match &machine_said {
@@ -327,7 +288,7 @@ impl Workspace {
             }
         });
         let body = match tree {
-            _ if view == card::View::Changes => self.card_changes(rect.w, cx),
+            _ if view == card::View::Changes => self.card_changes(rect.w, window, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => {
                     block(Phase::Loading, format!("Looking at {machine}\u{2026}")).into_any_element()
@@ -535,7 +496,7 @@ impl Workspace {
                         .h(px((rect.h - 2.0 * CARD_RADIUS).max(0.0)))
                         .rounded_full()
                         .bg(if resizing { theme.text_faint } else { gpui_kit::transparent_black() })
-                        .group_hover(group, |style| style.w(px(3.0)).bg(theme.text_faint.opacity(0.8))),
+                        .group_hover(group, |style| style.w(px(3.0)).bg(theme.text_faint)),
                 ),
             move || name.to_string(),
         )
@@ -563,18 +524,17 @@ impl Workspace {
         let line = div()
             .id(("found", index))
             .w_full()
-            .h(px(24.0))
+            .h(px(files_list::row_height()))
             .flex_none()
-            .px(px(8.0))
+            .px(px(design::SM))
             .flex()
             .items_center()
-            .gap(px(6.0))
-            .rounded(px(7.0))
+            .gap(px(design::SM))
+            .rounded(px(design::R_CONTROL))
             .cursor_pointer()
-            .when(index == self.files.pick, |this| this.bg(theme.row_selected))
-            .when(chosen, |this| this.bg(theme.accent.opacity(0.12)))
-            .hover(|style| style.bg(theme.pill_hover))
-            .active(|style| style.bg(theme.pill_active))
+            .hover_tone(&theme, Tone::Raised)
+            .pressed_tone(&theme, Tone::Raised)
+            .when(index == self.files.pick || chosen, |this| this.selected_tone(&theme, Tone::Raised))
             .child(if chosen {
                 glyph(assets::CHECK, controls::ICON, theme.accent)
             } else {

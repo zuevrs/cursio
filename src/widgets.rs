@@ -4,7 +4,6 @@
 use crate::config::AgentIcons;
 use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
-use crate::workspace::soft_shadow;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Size, Sizable as _};
@@ -573,37 +572,6 @@ pub fn menu_overlay(
             id,
         ))
         .into_any_element()
-}
-
-/// The pill that holds a row of choices (see `segment`). The caller fills it; `controls::segmented` is the well that is
-/// filled already.
-pub fn segments() -> Div {
-    div().flex_none().flex().items_center().gap(px(2.0)).p(px(2.0)).rounded_full()
-}
-
-/// One choice in the row: the one that is chosen is raised. Colours are the
-/// theme's, and what a click does is for the caller to add.
-pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool, theme: Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(26.0))
-        .px(px(12.0))
-        // The room a line of one point was.
-        .mx(px(1.0))
-        .flex()
-        .items_center()
-        .rounded_full()
-        .cursor_pointer()
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .when(active, |segment| segment.bg(theme.pill_active).text_color(theme.text).shadow(soft_shadow(theme.card_shadow, 4.0)))
-        .when(!active, |segment| {
-            segment
-                .text_color(theme.text_dim)
-                .hover(|style| style.bg(theme.pill_hover))
-                .active(|style| style.bg(theme.pill_active))
-        })
-        .child(label.into())
 }
 
 /// What GPUI waits on its own before it builds a tooltip (its `DEFAULT_TOOLTIP_SHOW_DELAY`). The delay of the policy is counted from

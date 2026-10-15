@@ -1253,7 +1253,7 @@ impl Workspace {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_tab_menu(window, cx));
         });
-        controls::popup_layer(if menu.tab.is_some() { "tab-menu" } else { "closed-menu" }, &menu.popup, menu.at, away)
+        popover_kit::layer(if menu.tab.is_some() { "tab-menu" } else { "closed-menu" }, &menu.popup, menu.at, away)
     }
 
     /// Takes the keyboard out of the menu when it is not there any more, and drops what the tabs that are gone had.

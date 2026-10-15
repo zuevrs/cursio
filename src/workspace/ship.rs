@@ -1626,19 +1626,6 @@ impl Workspace {
         self.ship_run(Do::Force, window, cx);
     }
 
-    /// The "..." of the push row: the one thing in it is the push that goes over what the remote has.
-    pub(super) fn ship_toggle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ship = &mut self.files.card.ship;
-        ship.menu = !ship.menu;
-        ship.force = false;
-        if ship.menu {
-            self.ship_ask_focus(window, cx);
-        } else {
-            self.focus_current(window, cx);
-        }
-        cx.notify();
-    }
-
     // ---- one piece of a change ------------------------------------------------------------
 
     /// Puts one piece of the change that is looked at in the next commit, or takes it out of it.
