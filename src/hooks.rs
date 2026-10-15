@@ -397,14 +397,27 @@ pub fn warp(report: &Value) -> Verdict {
     };
     match event {
         // The user asked for something.
-        "prompt_submit" => say(AgentState::Working, None, text(report, "query"), None),
+        "prompt_submit" | "user_prompt_submit" => say(
+            AgentState::Working,
+            None,
+            text(report, "query").or_else(|| text(report, "prompt")),
+            None,
+        ),
+        "pre_tool_use" => say(AgentState::Working, None, None, None),
         // A tool is done, so the agent is back at work: either it was let
         // run by the user, or it needed no one's say.
-        "tool_complete" => say(
+        "tool_complete" | "post_tool_use" => say(
             AgentState::Working,
             None,
             None,
-            text(report, "tool_name").and_then(|tool| step(tool, &Value::Null)),
+            text(report, "tool_name").and_then(|tool| {
+                let input = report.get("tool_input").or_else(|| report.get("args")).unwrap_or(&Value::Null);
+                if input.is_object() {
+                    other_step(tool, input).or_else(|| step(tool, input))
+                } else {
+                    step(tool, &Value::Null)
+                }
+            }),
         ),
         "permission_replied" => say(AgentState::Working, None, None, None),
         "permission_request" => {
@@ -417,6 +430,18 @@ pub fn warp(report: &Value) -> Verdict {
             )
         }
         "question_asked" => say(AgentState::Waiting, Some(text(report, "summary").unwrap_or("Has a question")), None, None),
+        "notification" => {
+            if text(report, "notification_type") == Some("idle_prompt") {
+                Verdict::Nothing
+            } else {
+                say(
+                    AgentState::Waiting,
+                    Some(text(report, "summary").or_else(|| text(report, "message")).unwrap_or("Waiting")),
+                    None,
+                    None,
+                )
+            }
+        }
         // A helper of the agent's, which is a session of its own: told by
         // that session's number, as it begins, as it takes a step, and as it
         // ends. The agent is as it was.
@@ -2106,6 +2131,27 @@ mod tests {
         assert_eq!(
             warp(&json!({"event": "stop"})),
             Verdict::Say(Told { state: Some(AgentState::Done), ..Told::default() })
+        );
+        // Extended warp aliases (user_prompt_submit, pre_tool_use, post_tool_use with args, notification).
+        assert_eq!(
+            said("user_prompt_submit", json!({"prompt": "run tests"})),
+            told(AgentState::Working, None, Some("run tests"), None)
+        );
+        assert_eq!(
+            said("pre_tool_use", json!({"tool_name": "bash"})),
+            told(AgentState::Working, None, None, None)
+        );
+        assert_eq!(
+            said("post_tool_use", json!({"tool_name": "bash", "tool_input": {"command": "cargo test"}})),
+            told(AgentState::Working, None, None, Some("Ran cargo test"))
+        );
+        assert_eq!(
+            said("notification", json!({"summary": "Approve deploy?"})),
+            told(AgentState::Waiting, Some("Approve deploy?"), None, None)
+        );
+        assert_eq!(
+            said("notification", json!({"notification_type": "idle_prompt"})),
+            Verdict::Nothing
         );
     }
 
