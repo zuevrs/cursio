@@ -321,6 +321,7 @@ impl Workspace {
         let palette = self.theme.term;
         let terminal = cx.new(|cx| Terminal::attach(&session, info, palette, cx));
         let id = self.add_pane(info.id, terminal, window, cx);
+        note_pane_shell_pid(id, info.pid);
         // What an agent said while there was no window to hear it is still
         // news.
         if info.status.is_some()
@@ -506,6 +507,7 @@ impl Workspace {
 
     /// Ends a pane's program and forgets the pane.
     pub(super) fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
+        forget_pane_hud(id);
         if let Some(pane) = self.panes.remove(&id) {
             pane.terminal.read(cx).close();
         }
@@ -675,4 +677,1196 @@ impl Workspace {
         self.touch(cx);
         cx.notify();
     }
+
+    // ---- pane header services launcher, process monitor, and selection HUD -
+
+    /// Renders the compact `Services ⌄` pill (`pane-services-{id}`) and active
+    /// child-process chip (`pane-proc-{id}`) in the pane header bar.
+    pub(super) fn render_pane_header_hud(
+        &self,
+        id: PaneId,
+        pane_width: f32,
+        shows_chat: bool,
+        dead: bool,
+        cx: &Context<Self>,
+    ) -> Vec<gpui_kit::AnyElement> {
+        if dead || pane_width < 220.0 {
+            return Vec::new();
+        }
+        let Some(pane) = self.panes.get(&id) else {
+            return Vec::new();
+        };
+        let theme = self.theme;
+        let mut items: Vec<gpui_kit::AnyElement> = Vec::new();
+
+        // Process monitor chip (`pane-proc-{id}`) when child processes are active.
+        if self.machine.is_none() && pane_width >= 240.0 {
+            let procs = self.cached_pane_procs(id, false);
+            if let Some((label, total_rss, _)) = summarize_pane_procs(&procs) {
+                let open = pane_hud_popover() == Some(PaneHudPopover::Processes(id));
+                let high_mem = total_rss >= 1024 * 1024 * 1024;
+                let dot_color = if high_mem { theme.warn } else { theme.accent };
+                let text_color = if open {
+                    theme.text
+                } else if high_mem {
+                    theme.warn
+                } else {
+                    theme.text_dim
+                };
+                let chip = probe::named(
+                    div()
+                        .id(("pane-proc-chip", id))
+                        .relative()
+                        .flex_none()
+                        .h(px(20.0))
+                        .px(px(6.5))
+                        .rounded(px(5.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.5))
+                        .cursor_pointer()
+                        .border_1()
+                        .border_color(if open {
+                            theme.accent.opacity(0.45)
+                        } else {
+                            theme.card_border.opacity(0.75)
+                        })
+                        .bg(if open {
+                            theme.pill_active
+                        } else {
+                            theme.pill_hover.opacity(0.55)
+                        })
+                        .hover(move |s| s.bg(theme.pill_hover).text_color(theme.text))
+                        .text_size(px(11.0))
+                        .text_color(text_color)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_pane_proc_popover(id, cx);
+                            }),
+                        )
+                        .child(
+                            div()
+                                .w(px(5.5))
+                                .h(px(5.5))
+                                .rounded(px(3.0))
+                                .bg(dot_color),
+                        )
+                        .child(SharedString::from(label)),
+                    move || format!("pane-proc-{id}"),
+                );
+                items.push(chip.into_any_element());
+            }
+        }
+
+        // Dev-services launcher pill (`pane-services-{id}`) on shell/terminal panes.
+        if !shows_chat && self.machine.is_none() {
+            let cwd = pane.terminal.read(cx).cwd.clone();
+            let project_root = pane.project.as_ref().map(|p| p.root.clone());
+            let services = cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), false);
+            if !services.is_empty() {
+                let open = pane_hud_popover() == Some(PaneHudPopover::Services(id));
+                let pill = probe::named(
+                    div()
+                        .id(("pane-services-pill", id))
+                        .relative()
+                        .flex_none()
+                        .h(px(20.0))
+                        .px(px(7.0))
+                        .rounded(px(5.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(3.5))
+                        .cursor_pointer()
+                        .border_1()
+                        .border_color(if open {
+                            theme.accent.opacity(0.45)
+                        } else {
+                            theme.card_border.opacity(0.75)
+                        })
+                        .bg(if open {
+                            theme.pill_active
+                        } else {
+                            theme.pill_hover.opacity(0.55)
+                        })
+                        .hover(move |s| s.bg(theme.pill_hover).text_color(theme.text))
+                        .text_size(px(11.0))
+                        .text_color(if open { theme.text } else { theme.text_dim })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_pane_services_popover(id, cx);
+                            }),
+                        )
+                        .child("Services \u{2304}"),
+                    move || format!("pane-services-{id}"),
+                );
+                items.push(pill.into_any_element());
+            }
+        }
+
+        items
+    }
+
+    /// Renders floating HUD overlays inside a pane's body: the open Services
+    /// or Process Monitor popover, and the terminal selection floating action
+    /// pill (`pane-selection-actions`).
+    pub(super) fn render_pane_hud_overlays(
+        &self,
+        id: PaneId,
+        rect: Rect,
+        focused: bool,
+        shows_chat: bool,
+        dead: bool,
+        cx: &Context<Self>,
+    ) -> Vec<gpui_kit::AnyElement> {
+        let mut overlays: Vec<gpui_kit::AnyElement> = Vec::new();
+        if dead {
+            return overlays;
+        }
+        let Some(pane) = self.panes.get(&id) else {
+            return overlays;
+        };
+
+        match pane_hud_popover() {
+            Some(PaneHudPopover::Services(open_id)) if open_id == id && !shows_chat => {
+                if let Some(pop) = self.render_services_popover(id, pane, cx) {
+                    overlays.push(pop);
+                }
+            }
+            Some(PaneHudPopover::Processes(open_id)) if open_id == id => {
+                if let Some(pop) = self.render_processes_popover(id, cx) {
+                    overlays.push(pop);
+                }
+            }
+            _ => {}
+        }
+
+        if !shows_chat
+            && let Some(selected) = pane.terminal.read(cx).selection_text().filter(|s| !s.trim().is_empty())
+            && self.should_show_selection_pill_on_pane(id, focused, cx)
+        {
+            overlays.push(self.render_selection_action_pill(id, rect, &selected, cx));
+        }
+
+        overlays
+    }
+
+    fn should_show_selection_pill_on_pane(&self, id: PaneId, focused: bool, cx: &gpui_kit::App) -> bool {
+        if focused {
+            return true;
+        }
+        let Some(tab) = self.tabs.get(self.active) else {
+            return false;
+        };
+        let focused_has_selection = self
+            .panes
+            .get(&tab.focused)
+            .filter(|p| !p.shows_chat())
+            .and_then(|p| p.terminal.read(cx).selection_text())
+            .is_some_and(|s| !s.trim().is_empty());
+        if focused_has_selection {
+            return false;
+        }
+        tab.root
+            .leaves()
+            .into_iter()
+            .find(|leaf| {
+                self.panes
+                    .get(leaf)
+                    .filter(|p| !p.shows_chat())
+                    .and_then(|p| p.terminal.read(cx).selection_text())
+                    .is_some_and(|s| !s.trim().is_empty())
+            })
+            == Some(id)
+    }
+
+    fn render_services_popover(
+        &self,
+        id: PaneId,
+        pane: &Pane,
+        cx: &Context<Self>,
+    ) -> Option<gpui_kit::AnyElement> {
+        let cwd = pane.terminal.read(cx).cwd.clone();
+        let project_root = pane.project.as_ref().map(|p| p.root.clone());
+        let services = cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), false);
+        if services.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let rows: Vec<gpui_kit::AnyElement> = services
+            .into_iter()
+            .enumerate()
+            .map(|(ix, svc)| {
+                let slug = probe::slug(&svc.name, || format!("svc-{ix}"));
+                let run_service = svc.clone();
+                let tab_service = svc.clone();
+                let badge = svc.source.label();
+                let row = probe::named(
+                    div()
+                        .id(("pane-service-row", id * 1000 + ix as u32))
+                        .relative()
+                        .w_full()
+                        .px(px(8.0))
+                        .py(px(5.0))
+                        .rounded(px(5.0))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(theme.pill_hover))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                let in_bg_tab = event.modifiers.platform || event.modifiers.alt;
+                                this.launch_pane_service(id, &run_service, in_bg_tab, window, cx);
+                            }),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(5.0))
+                                        .child(
+                                            div()
+                                                .text_size(px(12.0))
+                                                .text_color(theme.text)
+                                                .child(SharedString::from(svc.name.clone())),
+                                        )
+                                        .child(
+                                            div()
+                                                .px(px(4.5))
+                                                .py(px(1.0))
+                                                .rounded(px(3.5))
+                                                .bg(theme.pill_active)
+                                                .text_size(px(9.5))
+                                                .text_color(theme.text_faint)
+                                                .child(badge),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_size(px(10.5))
+                                        .text_color(theme.text_dim)
+                                        .child(SharedString::from(svc.command.clone())),
+                                ),
+                        )
+                        .child(
+                            probe::named(
+                                div()
+                                    .id(("pane-service-tab-btn", id * 1000 + ix as u32))
+                                    .relative()
+                                    .flex_none()
+                                    .px(px(6.0))
+                                    .py(px(2.0))
+                                    .rounded(px(4.0))
+                                    .border_1()
+                                    .border_color(theme.card_border)
+                                    .bg(theme.card)
+                                    .hover(move |s| s.bg(theme.pill_active).text_color(theme.text))
+                                    .text_size(px(10.0))
+                                    .text_color(theme.text_dim)
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                            cx.stop_propagation();
+                                            this.launch_pane_service(id, &tab_service, true, window, cx);
+                                        }),
+                                    )
+                                    .child("Tab"),
+                                {
+                                    let slug = slug.clone();
+                                    move || format!("pane-service-tab-{id}-{slug}")
+                                },
+                            ),
+                        ),
+                    move || format!("pane-service-run-{id}-{slug}"),
+                );
+                row.into_any_element()
+            })
+            .collect();
+
+        Some(
+            probe::named(
+                div()
+                    .id(("pane-services-popover", id))
+                    .absolute()
+                    .top(px(4.0))
+                    .right(px(10.0))
+                    .w(px(268.0))
+                    .max_h(px(260.0))
+                    .overflow_y_scroll()
+                    .p(px(6.0))
+                    .rounded(px(8.0))
+                    .bg(theme.overlay)
+                    .border_1()
+                    .border_color(theme.overlay_border)
+                    .shadow(soft_shadow(theme.card_shadow, 18.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(3.0))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_size(px(10.5))
+                            .text_color(theme.text_faint)
+                            .child("PROJECT SERVICES")
+                            .child("Click \u{b7} Tab"),
+                    )
+                    .children(rows),
+                move || format!("pane-services-popover-{id}"),
+            )
+            .into_any_element(),
+        )
+    }
+
+    fn render_processes_popover(&self, id: PaneId, cx: &Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let procs = self.cached_pane_procs(id, false);
+        if procs.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let rows: Vec<gpui_kit::AnyElement> = procs
+            .into_iter()
+            .map(|proc_stat| {
+                let target_pid = proc_stat.pid;
+                let proc_name = proc_stat.name.clone();
+                let rss = proc_stat.rss_human();
+                let row = div()
+                    .id(("pane-proc-row", id * 10_000 + (target_pid % 10_000)))
+                    .w_full()
+                    .px(px(8.0))
+                    .py(px(5.0))
+                    .rounded(px(5.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .hover(move |s| s.bg(theme.pill_hover))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(px(12.0))
+                                    .text_color(theme.text)
+                                    .child(SharedString::from(proc_stat.name)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(theme.text_faint)
+                                    .child(SharedString::from(format!("PID {target_pid}"))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(theme.text_dim)
+                                    .child(SharedString::from(rss)),
+                            )
+                            .child(
+                                probe::named(
+                                    div()
+                                        .id(("pane-proc-stop", id * 10_000 + (target_pid % 10_000)))
+                                        .relative()
+                                        .px(px(6.5))
+                                        .py(px(2.0))
+                                        .rounded(px(4.0))
+                                        .cursor_pointer()
+                                        .border_1()
+                                        .border_color(theme.danger.opacity(0.4))
+                                        .bg(theme.danger.opacity(0.12))
+                                        .hover(move |s| s.bg(theme.danger.opacity(0.24)))
+                                        .text_size(px(10.5))
+                                        .text_color(theme.danger)
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                                cx.stop_propagation();
+                                                this.stop_pane_child_process(id, target_pid, &proc_name, cx);
+                                            }),
+                                        )
+                                        .child("Stop"),
+                                    move || format!("pane-proc-stop-{id}-{target_pid}"),
+                                ),
+                            ),
+                    );
+                row.into_any_element()
+            })
+            .collect();
+
+        Some(
+            probe::named(
+                div()
+                    .id(("pane-proc-popover", id))
+                    .absolute()
+                    .top(px(4.0))
+                    .right(px(10.0))
+                    .w(px(264.0))
+                    .max_h(px(240.0))
+                    .overflow_y_scroll()
+                    .p(px(6.0))
+                    .rounded(px(8.0))
+                    .bg(theme.overlay)
+                    .border_1()
+                    .border_color(theme.overlay_border)
+                    .shadow(soft_shadow(theme.card_shadow, 18.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(3.0))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_size(px(10.5))
+                            .text_color(theme.text_faint)
+                            .child("ACTIVE PROCESSES")
+                            .child("RSS \u{b7} Stop"),
+                    )
+                    .children(rows),
+                move || format!("pane-proc-popover-{id}"),
+            )
+            .into_any_element(),
+        )
+    }
+
+    fn render_selection_action_pill(
+        &self,
+        id: PaneId,
+        rect: Rect,
+        selected: &str,
+        cx: &Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let line_count = selected.lines().count().max(1);
+        let top_y = selection_pill_top(line_count, rect.h - HEADER_HEIGHT);
+        let action_btn = |btn_id: (&'static str, PaneId), label: &'static str, probe_name: &'static str, accent: bool| {
+            probe::named(
+                div()
+                    .id(btn_id)
+                    .relative()
+                    .px(px(8.0))
+                    .py(px(3.5))
+                    .rounded(px(5.0))
+                    .cursor_pointer()
+                    .bg(if accent {
+                        theme.accent.opacity(0.16)
+                    } else {
+                        gpui_kit:: Hsla::transparent_black()
+                    })
+                    .hover(move |s| {
+                        s.bg(if accent {
+                            theme.accent.opacity(0.28)
+                        } else {
+                            theme.pill_hover
+                        })
+                    })
+                    .text_size(px(11.5))
+                    .text_color(if accent { theme.accent } else { theme.text })
+                    .child(label),
+                move || probe_name.to_string(),
+            )
+        };
+
+        probe::named(
+            div()
+                .id(("pane-selection-actions", id))
+                .absolute()
+                .top(px(top_y))
+                .right(px(14.0))
+                .px(px(4.0))
+                .py(px(3.0))
+                .rounded(px(7.0))
+                .bg(theme.overlay)
+                .border_1()
+                .border_color(theme.overlay_border)
+                .shadow(soft_shadow(theme.card_shadow, 14.0))
+                .flex()
+                .items_center()
+                .gap(px(3.0))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    action_btn(("pane-sel-send", id), "Send to Agent", "pane-sel-send", true).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.send_terminal_selection(id, false, window, cx);
+                        }),
+                    ),
+                )
+                .child(
+                    action_btn(("pane-sel-fix", id), "Fix Error", "pane-sel-fix", false).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.send_terminal_selection(id, true, window, cx);
+                        }),
+                    ),
+                )
+                .child(
+                    action_btn(("pane-sel-copy", id), "Copy", "pane-sel-copy", false).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(pane) = this.panes.get(&id) {
+                                pane.view.update(cx, |view, cx| {
+                                    view.copy_selection(cx);
+                                });
+                            }
+                        }),
+                    ),
+                ),
+            || "pane-selection-actions".to_string(),
+        )
+        .into_any_element()
+    }
+
+    pub(super) fn toggle_pane_services_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let next = if pane_hud_popover() == Some(PaneHudPopover::Services(id)) {
+            None
+        } else {
+            if let Some(pane) = self.panes.get(&id) {
+                let cwd = pane.terminal.read(cx).cwd.clone();
+                let root = pane.project.as_ref().map(|p| p.root.clone());
+                let _ = cached_pane_services(id, cwd.as_deref(), root.as_deref(), true);
+            }
+            Some(PaneHudPopover::Services(id))
+        };
+        set_pane_hud_popover(next);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_pane_proc_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let next = if pane_hud_popover() == Some(PaneHudPopover::Processes(id)) {
+            None
+        } else {
+            let _ = self.cached_pane_procs(id, true);
+            Some(PaneHudPopover::Processes(id))
+        };
+        set_pane_hud_popover(next);
+        cx.notify();
+    }
+
+    fn cached_pane_procs(&self, id: PaneId, force: bool) -> Vec<crate::project::ProcStat> {
+        PANE_HUD.with(|hud| {
+            let mut hud = hud.borrow_mut();
+            let now = Instant::now();
+            if let Some(cached) = hud.procs.get(&id)
+                && (cached.pinned_for_test || !should_sample_procs(Some(cached.at), now, force))
+            {
+                return cached.list.clone();
+            }
+            let mut shell_pid = hud.shell_pids.get(&id).copied().unwrap_or(0);
+            if shell_pid == 0
+                && self.machine.is_none()
+                && should_sample_procs(hud.last_session_lookup, now, force)
+            {
+                hud.last_session_lookup = Some(now);
+                for info in self.session.panes() {
+                    hud.shell_pids.insert(info.id, info.pid);
+                    if info.id == id {
+                        shell_pid = info.pid;
+                    }
+                }
+            }
+            let list = if shell_pid > 0 {
+                crate::project::pane_process_stats(shell_pid)
+            } else {
+                Vec::new()
+            };
+            hud.procs.insert(
+                id,
+                CachedProcs {
+                    shell_pid,
+                    at: now,
+                    list: list.clone(),
+                    pinned_for_test: false,
+                },
+            );
+            list
+        })
+    }
+
+    pub(super) fn launch_pane_service(
+        &mut self,
+        id: PaneId,
+        service: &crate::project::ProjectService,
+        in_background_tab: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        set_pane_hud_popover(None);
+        let cwd = self
+            .panes
+            .get(&id)
+            .and_then(|p| p.terminal.read(cx).cwd.clone().or_else(|| p.project.as_ref().map(|proj| proj.root.clone())))
+            .or_else(|| self.current_directory(cx));
+
+        let proc_name = self
+            .panes
+            .get(&id)
+            .and_then(|p| p.terminal.read(cx).process.clone());
+        let open_in_tab = in_background_tab
+            || proc_name.as_deref().is_some_and(|proc| self.is_agent(proc))
+            || self.panes.get(&id).is_none_or(|p| p.shows_chat());
+        if open_in_tab {
+            self.open_background_service_tab(cwd, service, window, cx);
+            self.say_for(id, format!("Started {} in background tab", service.name), false, SETTLED, cx);
+            return;
+        }
+
+        let has_running_child = proc_name.as_deref().is_some_and(|fg| !is_shell(fg))
+            || !self.cached_pane_procs(id, false).is_empty();
+        let payload = format_service_launch_input(&service.command, has_running_child).into_bytes();
+        if let Some(pane) = self.panes.get(&id) {
+            pane.terminal.update(cx, |terminal, _| {
+                terminal.input(payload);
+            });
+        }
+        self.focus_pane(id, window, cx);
+        let action = if has_running_child { "Restarted" } else { "Started" };
+        self.say_for(id, format!("{action} {}", service.name), false, SETTLED, cx);
+    }
+
+    fn open_background_service_tab(
+        &mut self,
+        cwd: Option<PathBuf>,
+        service: &crate::project::ProjectService,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = match (&cwd, &self.machine) {
+            (Some(dir), None) => projects::find(dir, crate::procinfo::home().as_deref()),
+            _ => None,
+        };
+        let at = {
+            let others: Vec<Option<&Path>> = self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
+            let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+            tabs::place_new(&pinned, &others, project.as_ref().map(|found| found.root.as_path()))
+        };
+        let input = format_service_launch_input(&service.command, false);
+        let pane = self.spawn_pane(cwd, Some(input), window, cx);
+        if let Some(created) = self.panes.get_mut(&pane) {
+            created.project = project;
+        }
+        let tab_id = self.next_tab;
+        self.next_tab += 1;
+        let prev_active = self.active;
+        self.tabs.insert(
+            at,
+            Tab {
+                id: tab_id,
+                root: Node::Leaf(pane),
+                focused: pane,
+                name: tabs::clean_name(&service.name),
+                kept_with: None,
+                pinned: false,
+                zoomed: None,
+            },
+        );
+        if !self.tabs.is_empty() {
+            self.active = if at <= prev_active {
+                (prev_active + 1).min(self.tabs.len() - 1)
+            } else {
+                prev_active
+            };
+        }
+        self.touch(cx);
+        cx.notify();
+    }
+
+    pub(super) fn stop_pane_child_process(
+        &mut self,
+        id: PaneId,
+        target_pid: u32,
+        proc_name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let shell_pid = PANE_HUD.with(|hud| hud.borrow().shell_pids.get(&id).copied().unwrap_or(0));
+        let outcome = if shell_pid > 0 {
+            crate::project::stop_child_process(shell_pid, target_pid)
+        } else {
+            Err("Pane shell PID is unknown".to_string())
+        };
+        PANE_HUD.with(|hud| {
+            let mut hud = hud.borrow_mut();
+            if let Some(cached) = hud.procs.get_mut(&id) {
+                cached.list.retain(|p| p.pid != target_pid);
+                if cached.list.is_empty() && hud.open_popover == Some(PaneHudPopover::Processes(id)) {
+                    hud.open_popover = None;
+                }
+            }
+        });
+        match outcome {
+            Ok(()) => self.say_for(id, format!("Stopped {proc_name} (PID {target_pid})"), false, SETTLED, cx),
+            Err(err) => self.say_for(id, err, true, SETTLED, cx),
+        }
+        cx.notify();
+    }
+
+    /// Delivers the selected terminal text in `from_pane` to the nearest active
+    /// agent or chat pane in the current tab (or falls back to workspace-wide
+    /// agent / chat delivery).
+    pub(super) fn send_terminal_selection(
+        &mut self,
+        from_pane: PaneId,
+        fix_error: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(selected) = self
+            .panes
+            .get(&from_pane)
+            .and_then(|pane| pane.terminal.read(cx).selection_text())
+        else {
+            self.say_here(ask::NOTHING_SELECTED.to_string(), true, cx);
+            return false;
+        };
+        let Some(prompt) = build_selection_prompt(&selected, fix_error) else {
+            self.say_here(ask::NOTHING_SELECTED.to_string(), true, cx);
+            return false;
+        };
+
+        let tab_leaves = self
+            .tabs
+            .get(self.active)
+            .map(|tab| tab.root.leaves())
+            .unwrap_or_default();
+        let mut candidates: Vec<PaneId> = self.agents(cx).into_iter().map(|a| a.key.1).collect();
+        for (&pid, pane) in &self.panes {
+            if pane.chat.is_some() && !candidates.contains(&pid) {
+                candidates.push(pid);
+            }
+        }
+        if let Some(target) = nearest_agent_pane_in_tab(from_pane, &tab_leaves, &candidates)
+            && (!prompt.contains('\n') || self.keeps_pastes(target, cx))
+        {
+            self.reveal(target, window, cx);
+            let text = if prompt.ends_with('\n') {
+                prompt
+            } else {
+                format!("{prompt} ")
+            };
+            if let Some(chat) = self.panes.get(&target).filter(|p| p.shows_chat()).and_then(|p| p.chat.clone()) {
+                chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+            } else if let Some(found) = self.panes.get(&target) {
+                found.terminal.update(cx, |terminal, _| terminal.paste(&text));
+            }
+            self.say_for(target, Send::Ask(String::new()).said().to_string(), false, SETTLED, cx);
+            return true;
+        }
+
+        if fix_error {
+            self.fix_in_chat(from_pane, prompt, window, cx);
+            true
+        } else if self.send_to_agent(Send::Ask(prompt.clone()), window, cx) {
+            true
+        } else {
+            self.fix_in_chat(from_pane, prompt, window, cx);
+            true
+        }
+    }
 }
+
+/// Minimum interval between automatic in-process child-process samples for a pane.
+pub(crate) const PROC_SAMPLE_EVERY: Duration = Duration::from_secs(10);
+/// Minimum interval between automatic project service discoveries for the same directory.
+const SERVICES_CACHE_TTL: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaneHudPopover {
+    Services(PaneId),
+    Processes(PaneId),
+}
+
+struct CachedServices {
+    dir: PathBuf,
+    project_root: Option<PathBuf>,
+    at: Instant,
+    list: Vec<crate::project::ProjectService>,
+}
+
+struct CachedProcs {
+    #[allow(dead_code)]
+    shell_pid: u32,
+    at: Instant,
+    list: Vec<crate::project::ProcStat>,
+    pinned_for_test: bool,
+}
+
+#[derive(Default)]
+struct PaneHudState {
+    services: HashMap<PaneId, CachedServices>,
+    procs: HashMap<PaneId, CachedProcs>,
+    shell_pids: HashMap<PaneId, u32>,
+    last_session_lookup: Option<Instant>,
+    open_popover: Option<PaneHudPopover>,
+}
+
+thread_local! {
+    static PANE_HUD: std::cell::RefCell<PaneHudState> = std::cell::RefCell::new(PaneHudState::default());
+}
+
+fn note_pane_shell_pid(id: PaneId, pid: u32) {
+    if pid > 0 {
+        PANE_HUD.with(|hud| {
+            hud.borrow_mut().shell_pids.insert(id, pid);
+        });
+    }
+}
+
+fn forget_pane_hud(id: PaneId) {
+    PANE_HUD.with(|hud| {
+        let mut hud = hud.borrow_mut();
+        hud.services.remove(&id);
+        hud.procs.remove(&id);
+        hud.shell_pids.remove(&id);
+        if matches!(
+            hud.open_popover,
+            Some(PaneHudPopover::Services(open_id) | PaneHudPopover::Processes(open_id)) if open_id == id
+        ) {
+            hud.open_popover = None;
+        }
+    });
+    probe::forget_named(&format!("pane-services-{id}"));
+    probe::forget_named(&format!("pane-proc-{id}"));
+}
+
+pub(crate) fn pane_hud_popover() -> Option<PaneHudPopover> {
+    PANE_HUD.with(|hud| hud.borrow().open_popover)
+}
+
+pub(crate) fn set_pane_hud_popover(popover: Option<PaneHudPopover>) {
+    PANE_HUD.with(|hud| {
+        hud.borrow_mut().open_popover = popover;
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn set_pane_procs_for_test(id: PaneId, shell_pid: u32, procs: Vec<crate::project::ProcStat>) {
+    PANE_HUD.with(|hud| {
+        let mut hud = hud.borrow_mut();
+        if shell_pid > 0 {
+            hud.shell_pids.insert(id, shell_pid);
+        }
+        hud.procs.insert(
+            id,
+            CachedProcs {
+                shell_pid,
+                at: Instant::now(),
+                list: procs,
+                pinned_for_test: true,
+            },
+        );
+    });
+}
+
+fn cached_pane_services(
+    id: PaneId,
+    cwd: Option<&Path>,
+    project_root: Option<&Path>,
+    force: bool,
+) -> Vec<crate::project::ProjectService> {
+    let Some(dir) = cwd.or(project_root) else {
+        return Vec::new();
+    };
+    PANE_HUD.with(|hud| {
+        let mut hud = hud.borrow_mut();
+        let now = Instant::now();
+        if !force
+            && let Some(cached) = hud.services.get(&id)
+            && cached.dir == dir
+            && cached.project_root.as_deref() == project_root
+            && now.saturating_duration_since(cached.at) < SERVICES_CACHE_TTL
+        {
+            return cached.list.clone();
+        }
+        let list = resolve_services_for_dir(cwd, project_root);
+        hud.services.insert(
+            id,
+            CachedServices {
+                dir: dir.to_path_buf(),
+                project_root: project_root.map(Path::to_path_buf),
+                at: now,
+                list: list.clone(),
+            },
+        );
+        list
+    })
+}
+
+/// Discovers services for a pane's working directory, merging project-root
+/// services when the pane is inside a subdirectory of the project.
+pub(crate) fn resolve_services_for_dir(
+    cwd: Option<&Path>,
+    project_root: Option<&Path>,
+) -> Vec<crate::project::ProjectService> {
+    let mut out = cwd.map(crate::project::discover_services).unwrap_or_default();
+    if let Some(root) = project_root
+        && cwd != Some(root)
+    {
+        for svc in crate::project::discover_services(root) {
+            if !out.iter().any(|existing| existing.name == svc.name && existing.source == svc.source) {
+                out.push(svc);
+            }
+        }
+    }
+    out
+}
+
+/// Returns whether a pane's process stats should be sampled now: only when
+/// forced by user click/popover open or when at least `PROC_SAMPLE_EVERY`
+/// (10 seconds) has elapsed since the previous sample.
+pub(crate) fn should_sample_procs(last_sampled: Option<Instant>, now: Instant, force: bool) -> bool {
+    force || last_sampled.is_none_or(|at| now.saturating_duration_since(at) >= PROC_SAMPLE_EVERY)
+}
+
+/// Summarises active child processes for the pane header chip: returns
+/// `(chip_label, total_rss_bytes, lead_process_name)`.
+pub(crate) fn summarize_pane_procs(procs: &[crate::project::ProcStat]) -> Option<(String, u64, String)> {
+    let lead = procs.last()?;
+    let total_rss: u64 = procs.iter().map(|p| p.rss_bytes).sum();
+    let extra = procs.len().saturating_sub(1);
+    let name_part = if extra > 0 {
+        format!("{}+{}", lead.name, extra)
+    } else {
+        lead.name.clone()
+    };
+    let label = format!("{name_part} \u{b7} {}", crate::project::format_rss(total_rss));
+    Some((label, total_rss, lead.name.clone()))
+}
+
+/// Builds the terminal input bytes to start or restart a project service.
+pub(crate) fn format_service_launch_input(command: &str, restart_running: bool) -> String {
+    let trimmed = command.trim();
+    if restart_running {
+        format!("\x03{trimmed}\r")
+    } else {
+        format!("{trimmed}\r")
+    }
+}
+
+/// Computes the vertical offset for the floating selection action pill inside a pane body.
+pub(crate) fn selection_pill_top(selection_lines: usize, body_height: f32) -> f32 {
+    let preferred: f32 = if selection_lines <= 2 { 8.0 } else { 10.0 };
+    preferred.min((body_height - 36.0).max(4.0))
+}
+
+/// Formats a terminal selection into a snippet for `"Send to Agent"` or a
+/// fenced error-fix request for `"Fix Error"`.
+pub(crate) fn build_selection_prompt(selected: &str, fix_error: bool) -> Option<String> {
+    let formatted = ask::for_agent(selected)?;
+    if fix_error {
+        if formatted.starts_with("```") {
+            Some(format!("Fix this terminal error:\n{formatted}"))
+        } else {
+            Some(format!("Fix this terminal error:\n```\n{formatted}\n```\n"))
+        }
+    } else {
+        Some(formatted)
+    }
+}
+
+/// Finds the nearest active agent or chat pane in the same tab as `from_pane`.
+pub(crate) fn nearest_agent_pane_in_tab(
+    from_pane: PaneId,
+    tab_leaves: &[PaneId],
+    candidate_panes: &[PaneId],
+) -> Option<PaneId> {
+    if tab_leaves.is_empty() || candidate_panes.is_empty() {
+        return None;
+    }
+    let from_ix = tab_leaves.iter().position(|&id| id == from_pane);
+    tab_leaves
+        .iter()
+        .enumerate()
+        .filter(|&(_, &leaf)| leaf != from_pane && candidate_panes.contains(&leaf))
+        .min_by_key(|&(ix, _)| match from_ix {
+            Some(origin) => (origin.abs_diff(ix), usize::from(ix < origin), ix),
+            None => (0, 0, ix),
+        })
+        .map(|(_, &leaf)| leaf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::{ProcStat, ProjectService, ServiceSource};
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "cursio-panes-test-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp test dir");
+        dir
+    }
+
+    #[test]
+    fn panes_summarize_procs_and_rate_limit_guard_respect_ten_second_floor() {
+        assert_eq!(summarize_pane_procs(&[]), None);
+
+        let single = vec![ProcStat {
+            pid: 4100,
+            ppid: 4000,
+            name: "node".to_string(),
+            rss_bytes: 120 * 1024 * 1024,
+            cpu_ms: 15,
+        }];
+        let (label, total, lead) = summarize_pane_procs(&single).expect("summary");
+        assert_eq!(label, "node \u{b7} 120 MB");
+        assert_eq!(total, 120 * 1024 * 1024);
+        assert_eq!(lead, "node");
+
+        let multi = vec![
+            ProcStat {
+                pid: 4100,
+                ppid: 4000,
+                name: "npm".to_string(),
+                rss_bytes: 40 * 1024 * 1024,
+                cpu_ms: 10,
+            },
+            ProcStat {
+                pid: 4101,
+                ppid: 4100,
+                name: "vite".to_string(),
+                rss_bytes: 160 * 1024 * 1024,
+                cpu_ms: 85,
+            },
+        ];
+        let (label2, total2, lead2) = summarize_pane_procs(&multi).expect("multi summary");
+        assert_eq!(label2, "vite+1 \u{b7} 200 MB");
+        assert_eq!(total2, 200 * 1024 * 1024);
+        assert_eq!(lead2, "vite");
+
+        let t0 = Instant::now();
+        assert!(should_sample_procs(None, t0, false));
+        assert!(!should_sample_procs(Some(t0), t0 + Duration::from_secs(3), false));
+        assert!(!should_sample_procs(Some(t0), t0 + Duration::from_secs(9), false));
+        assert!(should_sample_procs(Some(t0), t0 + Duration::from_secs(10), false));
+        assert!(should_sample_procs(Some(t0), t0 + Duration::from_secs(1), true));
+    }
+
+    #[test]
+    fn panes_service_launch_input_and_dir_resolution_merge_project_root() {
+        assert_eq!(format_service_launch_input("pnpm run dev", false), "pnpm run dev\r");
+        assert_eq!(format_service_launch_input("pnpm run dev", true), "\x03pnpm run dev\r");
+
+        let root = temp_test_dir("services-merge");
+        let sub = root.join("packages/web");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"workspace-app\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            sub.join("package.json"),
+            r#"{"scripts": {"dev": "vite"}}"#,
+        )
+        .unwrap();
+
+        let merged = resolve_services_for_dir(Some(&sub), Some(&root));
+        assert!(merged.iter().any(|s| s == &ProjectService {
+            name: "dev".to_string(),
+            command: "npm run dev".to_string(),
+            source: ServiceSource::PackageJson,
+        }));
+        assert!(merged.iter().any(|s| s.source == ServiceSource::CargoToml && s.name == "cargo check"));
+
+        let cached = cached_pane_services(777, Some(&sub), Some(&root), true);
+        assert_eq!(cached, merged);
+        forget_pane_hud(777);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn panes_selection_prompt_and_nearest_agent_in_tab_select_closest_pane() {
+        let send_prompt = build_selection_prompt("error[E0308]: mismatched types", false).expect("send prompt");
+        assert!(send_prompt.contains("error[E0308]: mismatched types"));
+        assert!(!send_prompt.starts_with("Fix this terminal error:"));
+
+        let fix_prompt = build_selection_prompt("error[E0308]: mismatched types", true).expect("fix prompt");
+        assert!(fix_prompt.starts_with("Fix this terminal error:\n```"));
+        assert!(fix_prompt.contains("error[E0308]: mismatched types"));
+        assert_eq!(build_selection_prompt("   \n  ", false), None);
+
+        let leaves = vec![10, 20, 30, 40];
+        let candidates = vec![10, 40];
+        assert_eq!(nearest_agent_pane_in_tab(20, &leaves, &candidates), Some(10));
+        assert_eq!(nearest_agent_pane_in_tab(30, &leaves, &candidates), Some(40));
+
+        // Tie-breaker prefers the right/next neighbour in split order.
+        let leaves_tie = vec![10, 20, 30];
+        let both_sides = vec![10, 30];
+        assert_eq!(nearest_agent_pane_in_tab(20, &leaves_tie, &both_sides), Some(30));
+
+        assert_eq!(selection_pill_top(1, 300.0), 8.0);
+        assert_eq!(selection_pill_top(5, 300.0), 10.0);
+        assert_eq!(selection_pill_top(5, 20.0), 4.0);
+    }
+
+    #[test]
+    fn panes_hud_state_tracks_popovers_and_cleans_up_on_drop() {
+        let pane_id = 888;
+        set_pane_procs_for_test(
+            pane_id,
+            55000,
+            vec![ProcStat {
+                pid: 55001,
+                ppid: 55000,
+                name: "cargo".to_string(),
+                rss_bytes: 256 * 1024 * 1024,
+                cpu_ms: 200,
+            }],
+        );
+        set_pane_hud_popover(Some(PaneHudPopover::Processes(pane_id)));
+        assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes(pane_id)));
+
+        forget_pane_hud(pane_id);
+        assert_eq!(pane_hud_popover(), None);
+    }
+}
+
