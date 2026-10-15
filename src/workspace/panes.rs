@@ -322,6 +322,9 @@ impl Workspace {
         let terminal = cx.new(|cx| Terminal::attach(&session, info, palette, cx));
         let id = self.add_pane(info.id, terminal, window, cx);
         note_pane_shell_pid(id, info.pid);
+        if let Some(parent) = self.session.parent_pane(id) {
+            rail::set_parent(&(self.machine.clone(), id), Some((self.machine.clone(), parent)));
+        }
         // What an agent said while there was no window to hear it is still
         // news.
         if info.status.is_some()
