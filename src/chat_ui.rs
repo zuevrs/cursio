@@ -85,8 +85,8 @@ const PILL: f32 = 24.0;
 /// The height of a chip in the row under the field.
 const CHIP: f32 = 26.0;
 /// How many characters a chip shows of what it says (`short` cuts the rest with an ellipsis): a few chips make a row, and a long name
-/// of a model or a mode would take the room of the others.
-const CHIP_WORDS: usize = 22;
+/// of a mode or setting would take the room of the others.
+const CHIP_WORDS: usize = 28;
 /// How many characters of the session id the menu of the environment shows (a click copies all of it).
 const ENV_ID_WORDS: usize = 12;
 /// How many characters of the note under a value the menu of a setting shows: it is one line in a menu that is 320 points wide at most.
@@ -2287,7 +2287,7 @@ impl ChatView {
             let whose = model_mark(&who, setting);
             let parts = vec![
                 widgets::disc(14.0, crate::mark::auto_rgb(whose), agent_face(whose), None, theme).into_any_element(),
-                chip_words(short(setting.current_name(), CHIP_WORDS)).text_color(theme.text).into_any_element(),
+                chip_words(model_chip_label(setting.current_name())).text_color(theme.text).into_any_element(),
             ];
             right.push(self.setting_chip(cx, at, setting, &who, parts, effort.is_none(), bare, theme.pill_hover));
         } else if !who.is_empty() {
@@ -2300,7 +2300,7 @@ impl ChatView {
             };
             let parts = vec![
                 widgets::disc(14.0, crate::mark::auto_rgb(&who), agent_face(&who), None, theme).into_any_element(),
-                chip_words(short(&who, CHIP_WORDS)).text_color(theme.text).into_any_element(),
+                chip_words(model_chip_label(&who)).text_color(theme.text).into_any_element(),
             ];
             right.push(self.setting_chip(cx, settings.len(), &synth, &who, parts, effort.is_none(), bare, theme.pill_hover));
         }
@@ -2347,7 +2347,7 @@ impl ChatView {
             .children(parts);
         let id = setting.id.clone();
         let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, who, theme, &cx.entity().downgrade()));
-        named(div().min_w_0().child(chip), move || format!("chat-setting-{id}")).into_any_element()
+        named(div().flex_none().child(chip), move || format!("chat-setting-{id}")).into_any_element()
     }
 
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
@@ -3296,20 +3296,9 @@ impl Render for ChatView {
             // The button is as big as it is whatever size it has just now: its place in the row is that of the whole of it.
             named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
         };
-        // What goes along the bottom control bar of the composer, on one line with no rule above it (the field is one card): the `+`
+        // What goes along the bottom control bar of the composer, with no rule above it (the field is one card): the `+`
         // attachment button and the setting chips (mode, model, effort) on the left, and the context usage and Send/Stop button on the
-        // right. The right-hand controls keep their size; the left is what is left of the line, and its chips give way in a narrow pane
-        // (see `setting_chip`) instead of wrapping to a second line or pushing the send out of the card.
-        let left = div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            .children(clip)
-            .children(chips)
-            .children(picks);
+        // right. On one line where there is room; when five settings are shown in a narrow pane, chips wrap cleanly without squeezing.
         let bottom = div()
             .w_full()
             .min_w_0()
@@ -3317,9 +3306,13 @@ impl Render for ChatView {
             .px(px(S2))
             .py(px(3.0))
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(S1))
-            .child(left)
+            .children(clip)
+            .children(chips)
+            .children(picks)
+            .child(div().flex_1())
             .children(usage)
             .child(action.ml(px(S1)));
         let input = div()
@@ -3614,10 +3607,23 @@ fn starting_view(who: &str, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// The words on a chip. They give way before the chip is pushed out of its row: where it has become narrower than they are they are cut
-/// with an ellipsis, on the one line that they are on.
+/// The words on a chip.
 fn chip_words(text: impl Into<SharedString>) -> Div {
-    div().min_w_0().truncate().child(text.into())
+    div().child(text.into())
+}
+
+/// The label on the model chip: strips a trailing parenthetical qualifier like `" (auto, off-peak)"` when the full label is long
+/// (the menu shows the full qualifier on its row), then caps at 34 characters so the standard 3-chip bar fits on one line.
+fn model_chip_label(name: &str) -> String {
+    let trimmed = if name.chars().count() > 24 && name.ends_with(')') {
+        match name.find(" (") {
+            Some(idx) if name[..idx].chars().count() >= 4 => name[..idx].trim_end(),
+            _ => name,
+        }
+    } else {
+        name
+    };
+    short(trimmed, 34)
 }
 
 /// What a chip says of a setting that has no chip of its own: its value, with what it is when that is not plain from the value.
@@ -8857,7 +8863,7 @@ mod tests {
     }
 
     #[test]
-    fn what_a_chip_says_is_cut_to_two_and_twenty_characters() {
+    fn what_a_chip_says_is_cut_and_model_parentheticals_are_compacted() {
         let long = "a very long name of a value that goes on and on";
         let setting = chat::Setting {
             id: "sandbox".into(),
@@ -8870,8 +8876,13 @@ mod tests {
         assert_eq!(label, format!("Sandbox: {}", short(long, CHIP_WORDS)));
         assert_eq!(label.chars().count(), "Sandbox: ".len() + CHIP_WORDS);
         assert!(label.ends_with('\u{2026}'));
-        assert_eq!(CHIP_WORDS, 22);
+        assert_eq!(CHIP_WORDS, 28);
         assert_eq!(short("Opus 4.5", CHIP_WORDS), "Opus 4.5", "a short name is as it is");
+        assert_eq!(model_chip_label("DeepSeek-V4.1-Flash (auto, off-peak)"), "DeepSeek-V4.1-Flash");
+        assert_eq!(
+            model_chip_label("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking"),
+            short("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking", 34)
+        );
     }
 
     #[test]
