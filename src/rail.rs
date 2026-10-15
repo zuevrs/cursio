@@ -330,6 +330,15 @@ struct SlotControls {
     muted: std::collections::HashSet<Key>,
     cost_usd: std::collections::HashMap<Key, f64>,
     last_reply: std::collections::HashMap<Key, String>,
+    /// How the slots are put in order: the person's to choose, in the head of a card.
+    sort: SortMode,
+    /// The pane that began each pane, where one did: the window says so whenever it looks at its panes.
+    parents: std::collections::HashMap<Key, Key>,
+    /// The slots whose card lists the panes that stand under them.
+    open: std::collections::HashSet<Key>,
+    /// The panes that stand under each slot, as the last `set_family` found them: the card lists them, and the circle
+    /// shows a dot for each.
+    kids: std::collections::HashMap<Key, Vec<Agent>>,
 }
 
 thread_local! {
@@ -471,6 +480,8 @@ pub fn reset_slot(key: &Key) {
         slots.muted.remove(key);
         slots.cost_usd.remove(key);
         slots.last_reply.remove(key);
+        slots.parents.remove(key);
+        slots.open.remove(key);
     });
 }
 
@@ -483,6 +494,10 @@ pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::Hash
         slots.muted.retain(keep);
         slots.cost_usd.retain(|key, _| keep(key));
         slots.last_reply.retain(|key, _| keep(key));
+        // A pane that began another and is closed leaves the other without a parent: it is a slot of its own again.
+        slots.parents.retain(|child, parent| keep(child) && keep(parent));
+        slots.open.retain(keep);
+        slots.kids.retain(|head, _| keep(head));
     });
 }
 
@@ -692,10 +707,247 @@ pub fn slot_rank(agent: &Agent) -> (u8, u8) {
     (2, agent.look.urgency())
 }
 
-/// The agents in the order the rail shows them: what wants the user first,
-/// then pinned slots, working, done/idle, and muted slots last.
+/// How the rail puts its slots in order. The person picks it in the head of a card (`rail-sort-mode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SortMode {
+    /// What wants the user first, as `Look::urgency` says: what asks, what failed, what is ready to be looked at, what is
+    /// at work, and what rests.
+    #[default]
+    Priority,
+    /// The order of the panes in the window: a slot stays where it is while its agent goes from one state to another.
+    Order,
+}
+
+impl SortMode {
+    /// What the toggle calls it.
+    pub fn word(self) -> &'static str {
+        match self {
+            SortMode::Priority => "Priority",
+            SortMode::Order => "Order",
+        }
+    }
+
+    /// The other one: what a click on the toggle goes to.
+    pub fn other(self) -> SortMode {
+        match self {
+            SortMode::Priority => SortMode::Order,
+            SortMode::Order => SortMode::Priority,
+        }
+    }
+
+    /// What the tooltip of the toggle says: how the rail is ordered now, and what a click does.
+    pub fn about(self) -> &'static str {
+        match self {
+            SortMode::Priority => "What needs you comes first. Click to keep the order of the panes instead",
+            SortMode::Order => "The order of the panes. Click to put what needs you first instead",
+        }
+    }
+}
+
+/// How the rail is ordered now.
+pub fn sort_mode() -> SortMode {
+    SLOTS.with(|slots| slots.borrow().sort)
+}
+
+/// Orders the rail by `mode`; it takes effect the next time the slots are put in order (`arrange`).
+pub fn set_sort_mode(mode: SortMode) {
+    SLOTS.with(|slots| slots.borrow_mut().sort = mode);
+}
+
+/// Goes to the other order, and says which it is now.
+pub fn toggle_sort_mode() -> SortMode {
+    let next = sort_mode().other();
+    set_sort_mode(next);
+    next
+}
+
+/// Where an agent stands in the order `mode` asks for, the lower the nearer the top. By `Order` only what the person did
+/// with the slot counts (pinned first, muted last): the rest keeps the place it had.
+fn rank_by(mode: SortMode, agent: &Agent) -> (u8, u8) {
+    match mode {
+        SortMode::Priority => slot_rank(agent),
+        SortMode::Order => (if agent.is_muted() { 2 } else { u8::from(!agent.is_pinned()) }, 0),
+    }
+}
+
+/// The agents in the order the rail shows them. By `Priority`: what wants the user first, then pinned slots, working,
+/// done/idle, and muted slots last. By `Order`: as they came (the order of the window), pinned slots first and muted
+/// ones last.
+///
+/// A pane that another one began stands under it, with the panes of that family, wherever its own rank would have put
+/// it: the family goes where its most pressing member would, so that a pane that asks is not hidden by the one above it.
 pub fn arrange(agents: &mut [Agent]) {
-    agents.sort_by_key(slot_rank);
+    let mode = sort_mode();
+    agents.sort_by_key(|agent| rank_by(mode, agent));
+    nest(agents, mode);
+}
+
+/// Puts each pane that stands under another one right after it (see `arrange`), the rest as they were.
+fn nest(agents: &mut [Agent], mode: SortMode) {
+    let len = agents.len();
+    let heads: Vec<usize> = (0..len).map(|at| head_index(agents, at)).collect();
+    if heads.iter().enumerate().all(|(at, head)| at == *head) {
+        return;
+    }
+    let rank: Vec<(u8, u8)> = agents.iter().map(|agent| rank_by(mode, agent)).collect();
+    let family_rank = |head: usize| match mode {
+        SortMode::Priority => (0..len).filter(|&at| heads[at] == head).map(|at| rank[at]).min().unwrap_or(rank[head]),
+        // What the person put in order by hand is the head's own: a pane under it does not move it.
+        SortMode::Order => rank[head],
+    };
+    // The sort is stable: families of the same rank keep the order their heads had.
+    let mut order: Vec<usize> = (0..len).filter(|&at| heads[at] == at).collect();
+    order.sort_by_key(|&head| family_rank(head));
+    let heads = &heads;
+    let order: Vec<usize> = order
+        .into_iter()
+        .flat_map(|head| std::iter::once(head).chain((0..len).filter(move |&at| at != head && heads[at] == head)))
+        .collect();
+    let mut taken: Vec<Option<Agent>> = agents.iter().cloned().map(Some).collect();
+    for (slot, from) in agents.iter_mut().zip(order) {
+        if let Some(agent) = taken[from].take() {
+            *slot = agent;
+        }
+    }
+}
+
+/// Which pane began `child`: it stands under that one while both are on the rail. The window says so each time it looks
+/// at its panes; `None` takes it back.
+///
+/// Nothing in the window knows yet which pane began which (a pane has no parent to say): the call is made where the
+/// window builds the agents (`Workspace::agents`) once it does, and until then the rail is as flat as it was.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn set_parent(child: &Key, parent: Option<Key>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        match parent.filter(|parent| parent != child) {
+            Some(parent) => {
+                slots.parents.insert(child.clone(), parent);
+            }
+            None => {
+                slots.parents.remove(child);
+            }
+        }
+    });
+}
+
+/// The pane that began `child`, when the window said so.
+pub fn parent_of(child: &Key) -> Option<Key> {
+    SLOTS.with(|slots| slots.borrow().parents.get(child).cloned())
+}
+
+/// Whether the card of the slot at `head` lists the panes that stand under it. They are folded until it is asked.
+pub fn is_expanded(head: &Key) -> bool {
+    SLOTS.with(|slots| slots.borrow().open.contains(head))
+}
+
+/// Opens or folds that list, and says whether it is open now.
+pub fn toggle_expanded(head: &Key) -> bool {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        if slots.open.remove(head) {
+            false
+        } else {
+            slots.open.insert(head.clone());
+            true
+        }
+    })
+}
+
+/// Where in `agents` the slot is that the pane at `at` stands in: its own, unless the pane that began it is on the rail
+/// too, and then that pane's (or the one above that, for the head of the line is what has the slot). A line that goes
+/// round has no head: nothing stands under anything in it.
+fn head_index(agents: &[Agent], at: usize) -> usize {
+    let mut here = at;
+    for _ in 0..agents.len() {
+        let above = parent_of(&agents[here].key).and_then(|parent| agents.iter().position(|agent| agent.key == parent));
+        match above {
+            Some(above) if above != here => here = above,
+            _ => return here,
+        }
+    }
+    at
+}
+
+/// The key of the slot that `key` stands in on the pill: its own, or the one of the pane that began it.
+pub fn head_of(agents: &[Agent], key: &Key) -> Key {
+    match agents.iter().position(|agent| &agent.key == key) {
+        Some(at) => agents[head_index(agents, at)].key.clone(),
+        None => key.clone(),
+    }
+}
+
+/// The agents that have a slot of their own on the pill, in order: those that no other pane's slot holds.
+pub fn heads(agents: &[Agent]) -> Vec<Agent> {
+    (0..agents.len()).filter(|&at| head_index(agents, at) == at).map(|at| agents[at].clone()).collect()
+}
+
+/// How many slots the pill has. The pill and the notch are as tall as that, and not as the number of agents.
+pub fn slot_count(agents: &[Agent]) -> usize {
+    (0..agents.len()).filter(|&at| head_index(agents, at) == at).count()
+}
+
+/// Which slot of the pill (counting from 0) `key` stands in: its own, or the one of the pane that began it.
+pub fn slot_of(agents: &[Agent], key: &Key) -> Option<usize> {
+    let at = agents.iter().position(|agent| &agent.key == key)?;
+    let head = head_index(agents, at);
+    Some((0..head).filter(|&before| head_index(agents, before) == before).count())
+}
+
+/// Notes which panes stand under which slot, from the agents as they are now (under the head of each, in the order of
+/// `agents`): the card lists them, and the circle has a dot for each. The rail's window calls it whenever it is given the
+/// agents.
+pub fn set_family(agents: &[Agent]) {
+    let mut kids: std::collections::HashMap<Key, Vec<Agent>> = std::collections::HashMap::new();
+    for (at, agent) in agents.iter().enumerate() {
+        let head = head_index(agents, at);
+        if head != at {
+            kids.entry(agents[head].key.clone()).or_default().push(agent.clone());
+        }
+    }
+    SLOTS.with(|slots| slots.borrow_mut().kids = kids);
+}
+
+/// The panes under the slot at `head`, as the last `set_family` found them.
+pub fn kid_rows(head: &Key) -> Vec<Agent> {
+    SLOTS.with(|slots| slots.borrow().kids.get(head).cloned().unwrap_or_default())
+}
+
+/// How many panes stand under the slot at `head`.
+pub fn kid_count(head: &Key) -> usize {
+    SLOTS.with(|slots| slots.borrow().kids.get(head).map_or(0, Vec::len))
+}
+
+/// A row of the list of the panes under a slot, and how many of them the card lists when it is open.
+pub const KID_ROW: f64 = 26.0;
+pub const KIDS_SHOWN: usize = 5;
+
+/// How tall what the card says of the panes under its agent is: one line (how many, and how they stand), which is the
+/// toggle, and when it is open a line for each pane it lists and for the ones it does not.
+pub fn kids_height(head: &Key) -> f64 {
+    let all = kid_count(head);
+    if all == 0 {
+        return 0.0;
+    }
+    if !is_expanded(head) {
+        return KID_ROW;
+    }
+    let shown = all.min(KIDS_SHOWN);
+    KID_ROW * (1 + shown + usize::from(all > shown)) as f64
+}
+
+/// What the line over the panes under a slot says: how many there are, and how many of them want the user or failed.
+pub fn kids_words(kids: &[Agent]) -> String {
+    let count = if kids.len() == 1 { "1 pane".to_string() } else { format!("{} panes", kids.len()) };
+    let asking = kids.iter().filter(|kid| kid.look == Look::Waiting).count();
+    let failed = kids.iter().filter(|kid| kid.look == Look::Error).count();
+    match (asking, failed) {
+        (0, 0) => count,
+        (1, 0) => format!("{count} \u{b7} 1 needs you"),
+        (many, 0) => format!("{count} \u{b7} {many} need you"),
+        (0, failed) => format!("{count} \u{b7} {failed} failed"),
+        (asking, failed) => format!("{count} \u{b7} {asking} asking, {failed} failed"),
+    }
 }
 
 /// What the agents say all together.
@@ -1310,6 +1562,8 @@ pub enum Block {
     Screen(Vec<String>),
     /// The other asks that wait for the user.
     Stack,
+    /// The panes that the agent's pane began, under it on the rail.
+    Kids,
 }
 
 impl Block {
@@ -1326,6 +1580,7 @@ impl Block {
             Block::Options => "options",
             Block::Screen(_) => "screen",
             Block::Stack => "stack",
+            Block::Kids => "kids",
         }
     }
 
@@ -1342,6 +1597,7 @@ impl Block {
             Block::Options => options_height(card.menu.as_ref().map_or(0, |menu| menu.options.len())),
             Block::Screen(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
             Block::Stack => stack_height(&card.stack),
+            Block::Kids => kids_height(&card.agent.key),
         }
     }
 }
@@ -1417,6 +1673,9 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     }
     if !card.stack.others.is_empty() {
         blocks.push(Block::Stack);
+    }
+    if kid_count(&agent.key) > 0 {
+        blocks.push(Block::Kids);
     }
     blocks
 }
@@ -1886,6 +2145,215 @@ mod tests {
         arrange(&mut agents);
         let order: Vec<u32> = agents.iter().map(|agent| agent.key.1).collect();
         assert_eq!(order, [3, 7, 5, 2, 1, 6, 4]);
+    }
+
+    /// Puts the order, the families and the pins of the slots back as a test found them, however it ends.
+    struct Tidy;
+
+    impl Drop for Tidy {
+        fn drop(&mut self) {
+            clear_slot_controls();
+        }
+    }
+
+    fn numbers(agents: &[Agent]) -> Vec<u32> {
+        agents.iter().map(|agent| agent.key.1).collect()
+    }
+
+    #[test]
+    fn by_priority_what_asks_comes_first_then_what_failed_what_is_ready_what_works_and_what_rests() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        let mut agents = vec![
+            agent(1, Look::Idle),
+            agent(2, Look::Working),
+            agent(3, Look::Done),
+            agent(4, Look::Error),
+            agent(5, Look::Waiting),
+        ];
+        assert_eq!(sort_mode(), SortMode::Priority);
+        arrange(&mut agents);
+        assert_eq!(numbers(&agents), [5, 4, 3, 2, 1]);
+    }
+
+    #[test]
+    fn by_order_the_slots_keep_their_places_while_pinned_ones_go_first_and_muted_ones_last() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        set_sort_mode(SortMode::Order);
+        let mut agents = vec![
+            agent(1, Look::Idle),
+            agent(2, Look::Waiting).muted(true),
+            agent(3, Look::Working),
+            agent(4, Look::Done).pinned(true),
+            agent(5, Look::Waiting),
+        ];
+        arrange(&mut agents);
+        // Nothing asks its way to the front: the pinned one goes first, the muted one last, and the rest is as it came.
+        assert_eq!(numbers(&agents), [4, 1, 3, 5, 2]);
+        // However often they are put in order, and whatever their states do, they stay.
+        agents[1].look = Look::Waiting;
+        agents[2].look = Look::Error;
+        arrange(&mut agents);
+        assert_eq!(numbers(&agents), [4, 1, 3, 5, 2]);
+    }
+
+    #[test]
+    fn the_toggle_goes_from_one_order_to_the_other_and_back() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        assert_eq!(sort_mode(), SortMode::Priority);
+        assert_eq!(toggle_sort_mode(), SortMode::Order);
+        assert_eq!(sort_mode(), SortMode::Order);
+        assert_eq!(toggle_sort_mode(), SortMode::Priority);
+        assert_eq!((SortMode::Priority.word(), SortMode::Order.word()), ("Priority", "Order"));
+        assert_ne!(SortMode::Priority.about(), SortMode::Order.about());
+    }
+
+    #[test]
+    fn a_pane_that_another_began_stands_right_under_it() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        let mut agents = vec![agent(1, Look::Working), agent(2, Look::Idle), agent(3, Look::Working), agent(4, Look::Working)];
+        set_parent(&(None, 3), Some((None, 1)));
+        set_parent(&(None, 4), Some((None, 2)));
+        arrange(&mut agents);
+        // Both families are as pressing as each other, so they keep their order: each head with its pane after it.
+        assert_eq!(numbers(&agents), [1, 3, 2, 4]);
+        // Without parents the same panes are in the order of how they are.
+        clear_slot_controls();
+        let mut alone = vec![agent(1, Look::Working), agent(2, Look::Idle), agent(3, Look::Working), agent(4, Look::Working)];
+        arrange(&mut alone);
+        assert_eq!(numbers(&alone), [1, 3, 4, 2]);
+    }
+
+    #[test]
+    fn a_family_goes_where_its_most_pressing_pane_would_by_priority_and_where_its_head_is_by_order() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        let build = || vec![agent(1, Look::Working), agent(2, Look::Idle), agent(3, Look::Waiting)];
+        // 3 asks and was begun by 2, which rests: the family of the two asks.
+        let mut agents = build();
+        set_parent(&(None, 3), Some((None, 2)));
+        arrange(&mut agents);
+        assert_eq!(numbers(&agents), [2, 3, 1]);
+        // Put in order by hand, nothing under a pane moves it.
+        set_sort_mode(SortMode::Order);
+        let mut agents = build();
+        set_parent(&(None, 3), Some((None, 2)));
+        arrange(&mut agents);
+        assert_eq!(numbers(&agents), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_pane_whose_parent_is_not_on_the_rail_has_a_slot_of_its_own_and_a_line_that_goes_round_has_no_head() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        let agents = vec![agent(1, Look::Idle), agent(2, Look::Idle), agent(3, Look::Idle)];
+        // 9 is not on the rail (it was closed, or is on a computer that is not open).
+        set_parent(&(None, 2), Some((None, 9)));
+        assert_eq!(slot_count(&agents), 3);
+        // 1 and 3 each began the other: neither stands under the other, and nothing is lost to the loop.
+        set_parent(&(None, 1), Some((None, 3)));
+        set_parent(&(None, 3), Some((None, 1)));
+        assert_eq!(slot_count(&agents), 3);
+        let mut arranged = agents.clone();
+        arrange(&mut arranged);
+        assert_eq!(numbers(&arranged), [1, 2, 3]);
+        // A pane is not its own parent.
+        set_parent(&(None, 2), Some((None, 2)));
+        assert_eq!(parent_of(&(None, 2)), None);
+        // A parent taken back is taken back.
+        set_parent(&(None, 1), None);
+        assert_eq!(parent_of(&(None, 1)), None);
+    }
+
+    #[test]
+    fn the_slots_of_the_pill_are_the_panes_that_no_other_pane_holds_and_a_line_of_descent_is_one_family() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        let mut agents = vec![agent(1, Look::Working), agent(2, Look::Idle), agent(3, Look::Done), agent(4, Look::Waiting)];
+        // 3 was begun by 1, and 4 by 3: both stand in the slot of 1.
+        set_parent(&(None, 3), Some((None, 1)));
+        set_parent(&(None, 4), Some((None, 3)));
+        arrange(&mut agents);
+        // The family asks (4 does), so it comes first; under its head the panes keep the order of how pressing they are.
+        assert_eq!(numbers(&agents), [1, 4, 3, 2]);
+        assert_eq!(slot_count(&agents), 2);
+        assert_eq!(numbers(&heads(&agents)), [1, 2]);
+        assert_eq!(slot_of(&agents, &(None, 1)), Some(0));
+        assert_eq!(slot_of(&agents, &(None, 4)), Some(0));
+        assert_eq!(slot_of(&agents, &(None, 3)), Some(0));
+        assert_eq!(slot_of(&agents, &(None, 2)), Some(1));
+        assert_eq!(slot_of(&agents, &(None, 99)), None);
+        assert_eq!(head_of(&agents, &(None, 4)), (None, 1));
+        assert_eq!(head_of(&agents, &(None, 2)), (None, 2));
+        set_family(&agents);
+        assert_eq!(numbers(&kid_rows(&(None, 1))), [4, 3]);
+        assert!(kid_rows(&(None, 2)).is_empty());
+        assert!(kid_rows(&(None, 3)).is_empty(), "what stands under a pane that is itself under another is the head's");
+    }
+
+    #[test]
+    fn what_stands_under_a_slot_is_counted_in_its_card_and_the_list_is_one_line_until_it_is_opened() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        let mut agents = vec![agent(1, Look::Working)];
+        agents.extend((2..9).map(|pane| agent(pane, if pane == 3 { Look::Waiting } else { Look::Idle })));
+        for pane in 2..9 {
+            set_parent(&(None, pane), Some((None, 1)));
+        }
+        let card = |agent: &Agent| Card { agent: agent.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
+        // Before the window has said which panes stand where, the card has nothing of the kind to say.
+        let head = card(&agents[0]);
+        assert!(!names(&blocks_of(&head, false)).contains(&"kids"));
+        arrange(&mut agents);
+        set_family(&agents);
+        assert_eq!(kid_count(&(None, 1)), 7);
+        assert_eq!(numbers(&kid_rows(&(None, 1))), [3, 2, 4, 5, 6, 7, 8], "the one that asks first, the rest as they were");
+        assert_eq!(names(&blocks_of(&head, false)), ["kids"]);
+        // Folded: one line. Opened: that line, and a line for each pane it lists and one for those it does not.
+        let bare = Card { agent: agent(20, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
+        assert_eq!(kids_height(&(None, 1)), KID_ROW);
+        // A body of its own: its block, a hairline under it and the two gaps they bring.
+        let folded = card_height(&bare) + body_height(&[Block::Kids], &head) + HAIRLINE + SECTION * 2.0;
+        assert_eq!(card_height(&head), folded);
+        assert!(toggle_expanded(&(None, 1)));
+        assert!(is_expanded(&(None, 1)));
+        assert_eq!(kids_height(&(None, 1)), KID_ROW * (1 + KIDS_SHOWN + 1) as f64);
+        assert_eq!(card_height(&head), folded + KID_ROW * (KIDS_SHOWN + 1) as f64);
+        assert!(!toggle_expanded(&(None, 1)));
+        assert_eq!(kids_height(&(None, 1)), KID_ROW);
+        // A pane that is under another has no list of its own, and a slot that has nothing under it has no line.
+        assert_eq!(kids_height(&(None, 3)), 0.0);
+        assert!(!names(&blocks_of(&card(&agents[1]), false)).contains(&"kids"));
+    }
+
+    #[test]
+    fn the_line_over_the_panes_under_a_slot_says_how_many_and_how_many_need_the_user() {
+        let kids = |looks: &[Look]| -> Vec<Agent> { looks.iter().enumerate().map(|(at, look)| agent(10 + at as u32, *look)).collect() };
+        assert_eq!(kids_words(&kids(&[Look::Working])), "1 pane");
+        assert_eq!(kids_words(&kids(&[Look::Working, Look::Idle])), "2 panes");
+        assert_eq!(kids_words(&kids(&[Look::Working, Look::Waiting])), "2 panes \u{b7} 1 needs you");
+        assert_eq!(kids_words(&kids(&[Look::Waiting, Look::Waiting, Look::Done])), "3 panes \u{b7} 2 need you");
+        assert_eq!(kids_words(&kids(&[Look::Error, Look::Done])), "2 panes \u{b7} 1 failed");
+        assert_eq!(kids_words(&kids(&[Look::Error, Look::Waiting])), "2 panes \u{b7} 1 asking, 1 failed");
+    }
+
+    #[test]
+    fn closing_the_pane_that_began_another_gives_the_other_a_slot_of_its_own() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        set_parent(&(None, 2), Some((None, 1)));
+        set_parent(&(Some("far".to_string()), 2), Some((Some("far".to_string()), 1)));
+        toggle_expanded(&(None, 1));
+        // Pane 1 of this Mac is closed (2 is still there): the link is gone, and so is the open list.
+        let live: std::collections::HashSet<u32> = [2u32].into_iter().collect();
+        retain_machine_slots(None, &live);
+        assert_eq!(parent_of(&(None, 2)), None);
+        assert!(!is_expanded(&(None, 1)));
+        // What is on another computer is not for this one to say.
+        assert_eq!(parent_of(&(Some("far".to_string()), 2)), Some((Some("far".to_string()), 1)));
     }
 
     #[test]

@@ -133,6 +133,14 @@ impl RailState {
         rail::arrange(&mut self.agents);
         muted
     }
+
+    /// Goes to the other order of the slots (`Priority`, `Order`) and puts `self.agents` in it. The shell builds the list
+    /// again from the window right after (`RailEvent::Step(0)`), which is what gives `Order` the order of the panes.
+    pub fn toggle_sort(&mut self) -> rail::SortMode {
+        let mode = rail::toggle_sort_mode();
+        rail::arrange(&mut self.agents);
+        mode
+    }
 }
 
 fn emit(state: &Entity<RailState>, event: RailEvent, cx: &mut App) {
@@ -339,11 +347,14 @@ fn limit_tone(part: &crate::limits::Part, theme: &Theme) -> Hsla {
 /// The circle of an agent. A ring says how it is: one that turns for work,
 /// one that breathes for a question, a still one for what is over, and a
 /// radial gauge when the agent has told of its limits (`said`). It is lit when
-/// the pointer is on its slot (`group`), and not only when it is on the circle.
+/// the pointer is on its slot (`group`), and not only when it is on the circle. `kids` is how the panes that stand under
+/// it are (see `rail::arrange`): a dot on its lower left for each.
+#[allow(clippy::too_many_arguments)]
 fn circle(
     agent: &Agent,
     chip: Option<&str>,
     said: Option<&crate::limits::Said>,
+    kids: &[Look],
     selected: bool,
     group: &SharedString,
     theme: Theme,
@@ -529,7 +540,42 @@ fn circle(
                 .child(SharedString::from(helpers.min(99).to_string())),
         );
     }
+    for dot in satellites(kids, size, group, &theme) {
+        circle = circle.child(dot);
+    }
     circle
+}
+
+/// How many dots a circle shows for the panes that stand under it: the rest are in its card.
+const SATELLITES: usize = 3;
+
+/// A dot on the lower left of a circle for each pane that stands under it (up to `SATELLITES`), in the colour of how it
+/// stands. They lie along the rim, from the bottom round to the left; the corners of the circle that other things use
+/// (the computer's chip above, the helpers below on the right) stay free. Each is named after its slot, `rail-slot-0-dot-1`.
+fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> Vec<gpui_kit::Div> {
+    const RADIUS: f32 = 4.0;
+    let middle = size / 2.0;
+    kids.iter()
+        .take(SATELLITES)
+        .enumerate()
+        .map(|(at, look)| {
+            let angle = (112.0 + 27.0 * at as f32).to_radians();
+            let (x, y) = (middle + (middle + 1.0) * angle.cos(), middle + (middle + 1.0) * angle.sin());
+            let name = format!("{group}-dot-{}", at + 1);
+            crate::probe::named(
+                div()
+                    .absolute()
+                    .left(px(x - RADIUS))
+                    .top(px(y - RADIUS))
+                    .size(px(RADIUS * 2.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(theme.card)
+                    .bg(tone(*look, theme)),
+                move || name.clone(),
+            )
+        })
+        .collect()
 }
 
 /// The words under a circle: what tells it from its neighbours, in one line.
@@ -560,6 +606,7 @@ fn slot(
     chip: Option<&str>,
     said: Option<&crate::limits::Said>,
     sub: Option<&rail::Sublabel>,
+    kids: &[Look],
     selected: bool,
     theme: Theme,
     clock: Duration,
@@ -586,7 +633,7 @@ fn slot(
             .items_center()
             .cursor_pointer()
             .active(|style| style.opacity(0.85))
-            .child(circle(agent, chip, said, selected, &group, theme, clock))
+            .child(circle(agent, chip, said, kids, selected, &group, theme, clock))
             .children(words),
         move || format!("rail-slot-{}", ix + 1),
     )
@@ -712,6 +759,8 @@ fn forget_card_probes() {
         "rail-flip",
         "rail-pin",
         "rail-mute",
+        "rail-sort",
+        "rail-kid",
         "rail-undo",
         "rail-send-now",
         "inbox-",
@@ -725,8 +774,10 @@ impl Render for Pill {
         forget_pill_probes();
         let state = self.state.read(cx);
         let theme = state.theme;
-        let agents = state.agents.clone();
-        let open = state.card.as_ref().map(|card| card.agent.key.clone());
+        // A pane that another one began has no circle: it is a dot on its parent's, and a line in its parent's card. The
+        // circle of the one whose card is open is the one it stands under.
+        let agents = rail::heads(&state.agents);
+        let open = state.card.as_ref().map(|card| rail::head_of(&state.agents, &card.agent.key));
         let (tucked, side) = (state.tucked, state.side);
         let (shown, more) = rail::seats(agents.len());
         let pill = self.state.clone();
@@ -758,7 +809,8 @@ impl Render for Pill {
             let pill = pill.clone();
             let hover_pill = pill.clone();
             let hover_key = key.clone();
-            slot(ix, agent, chips[ix].as_deref(), told[ix].as_ref(), subs[ix].as_ref(), selected, theme, clock)
+            let kids: Vec<Look> = rail::kid_rows(&key).iter().map(|kid| kid.look).collect();
+            slot(ix, agent, chips[ix].as_deref(), told[ix].as_ref(), subs[ix].as_ref(), &kids, selected, theme, clock)
                 .on_hover(move |&hovered, _, cx| {
                     if hovered {
                         emit(&hover_pill, RailEvent::Peek(hover_key.clone()), cx);
@@ -1602,7 +1654,118 @@ fn block_view(
             crate::probe::named(screen_view(lines, mono.clone(), theme), || "rail-card-screen".into()).into_any_element()
         }
         Block::Stack => stack_view(&card.stack, pill, theme).into_any_element(),
+        Block::Kids => kids_view(&agent.key, pill, theme).into_any_element(),
     }
+}
+
+/// The panes that the agent's pane began, which stand under its circle: one line that says how many and how they stand,
+/// and is the toggle that opens the list; and, when it is open, a line for each pane that is indented under it, with a
+/// click that opens that pane's card.
+fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
+    let kids = rail::kid_rows(head);
+    let open = rail::is_expanded(head);
+    let shown = kids.len().min(rail::KIDS_SHOWN);
+    let left = kids.len() - shown;
+    let asking = kids.iter().any(|kid| kid.look == Look::Waiting);
+    let toggle = {
+        let (pill, head) = (pill.clone(), head.clone());
+        crate::probe::named(
+            div()
+                .id("rail-kids-toggle")
+                .h(px(rail::KID_ROW as f32))
+                .w_full()
+                .flex_none()
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(8.0))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    rail::toggle_expanded(&head);
+                    // The card is taller or shorter by it: the shell puts the windows in order again, as it does for a pin.
+                    pill.update(cx, |_, cx| {
+                        cx.emit(RailEvent::Step(0));
+                        cx.notify();
+                    });
+                })
+                .child(glyph(
+                    if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT },
+                    crate::controls::ICON_SMALL,
+                    theme.text_dim,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if asking { theme.waiting } else { theme.text_dim })
+                        .child(SharedString::from(rail::kids_words(&kids))),
+                ),
+            || "rail-kids-toggle".into(),
+        )
+    };
+    let rows = kids.iter().take(shown).enumerate().map(|(ix, kid)| {
+        let (pill, to) = (pill.clone(), kid.key.clone());
+        let tone = tone(kid.look, &theme);
+        crate::probe::named(
+            div()
+                .id(("kid", ix))
+                .h(px(rail::KID_ROW as f32))
+                .flex_none()
+                // Under the words of the line above, not under its arrow: the list hangs from it.
+                .pl(px(26.0))
+                .pr(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(8.0))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
+                .child(
+                    div()
+                        .relative()
+                        .size(px(20.0))
+                        .flex_none()
+                        .child(widgets::disc(14.0, kid.tint(), face_of(kid), None, theme).absolute().top(px(3.0)).left(px(3.0)))
+                        .child(div().absolute().top_0().left_0().size(px(20.0)).rounded_full().border_2().border_color(tone.opacity(0.9))),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(SharedString::from(kid.title().to_string())),
+                )
+                .child(div().flex_none().text_size(px(11.5)).text_color(tone).child(kid.word())),
+            move || format!("rail-kid-{}", ix + 1),
+        )
+    });
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .child(toggle)
+        .when(open, |this| this.children(rows))
+        .when(open && left > 0, |this| {
+            this.child(
+                div()
+                    .h(px(rail::KID_ROW as f32))
+                    .pl(px(26.0))
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.5))
+                    .text_color(theme.text_faint)
+                    .child(SharedString::from(format!("+{left} more"))),
+            )
+        })
 }
 
 /// A button inside the capsule the reply is written in: a round picture, as big as the capsule leaves room for.
@@ -1769,6 +1932,40 @@ impl CardView {
                 || "rail-card-mute".into(),
             )
         };
+        // How the whole rail is ordered, in a word that is the toggle: `Priority` puts what needs the user first, `Order`
+        // keeps the order of the panes. It stands in the head of every card, as the pin and the mute do.
+        let sort = {
+            let mode = rail::sort_mode();
+            let pill = pill.clone();
+            crate::probe::named(
+                div()
+                    .id("rail-sort-mode")
+                    .h(px(24.0))
+                    .px(px(8.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.text_dim)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .active(|style| style.bg(theme.pill_active))
+                    .tooltip(widgets::tip("Order of the rail", Some(mode.about()), None, theme))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        pill.update(cx, |state, cx| {
+                            state.toggle_sort();
+                            cx.emit(RailEvent::Step(0));
+                            cx.notify();
+                        });
+                        cx.notify();
+                    }))
+                    .child(mode.word()),
+                || "rail-sort-mode".into(),
+            )
+        };
         let close = crate::probe::named(
             crate::probe::named(
                 round_button("rail-card-close", assets::CLOSE, theme, 24.0).on_click({
@@ -1806,7 +2003,7 @@ impl CardView {
                     .child(subtitle),
                 || "rail-card-title".into(),
             ))
-            .child(div().flex_none().flex().items_center().gap(px(2.0)).child(pin).child(mute).child(close))
+            .child(div().flex_none().flex().items_center().gap(px(2.0)).child(sort).child(pin).child(mute).child(close))
     }
 
     /// What is under the body. An agent has a capsule to write its answer in, with what belongs to it inside (to open
@@ -2180,19 +2377,18 @@ pub fn looks(
     card: Option<&Card>,
     tucked: bool,
 ) -> (PanelLook, Option<PanelLook>) {
+    // The pill has a slot for each pane that no other pane holds (see `rail::arrange`), and is as tall as that.
+    let slots = rail::slot_count(agents);
     if tucked {
-        let notch =
-            PanelLook { frame: rail::notch_frame(area, side, agents.len(), at), shapes: notch_shapes(side, agents.len()) };
+        let notch = PanelLook { frame: rail::notch_frame(area, side, slots, at), shapes: notch_shapes(side, slots) };
         return (notch, None);
     }
-    let size = rail::rail_size(agents.len());
+    let size = rail::rail_size(slots);
     let frame = rail::rail_frame(area, size, side, at);
-    let pill = PanelLook { frame, shapes: pill_shapes(agents.len()) };
+    let pill = PanelLook { frame, shapes: pill_shapes(slots) };
     let card = card.map(|card| {
-        let at = agents
-            .iter()
-            .position(|agent| agent.key == card.agent.key)
-            .map_or(0, |at| at.min(rail::seats(agents.len()).0.saturating_sub(1)));
+        // The card of a pane that stands under another opens level with the circle of the one it stands under.
+        let at = rail::slot_of(agents, &card.agent.key).map_or(0, |at| at.min(rail::seats(slots).0.saturating_sub(1)));
         let size = (CARD_WIDTH, rail::card_height(card));
         let frame = rail::card_frame(area, frame, size, side, rail::dot_level(frame, at));
         PanelLook { frame, shapes: card_shapes((frame.w, frame.h)) }
@@ -2359,6 +2555,8 @@ impl Host {
     ) {
         let card = card.filter(|_| wanted);
         let side = self.side;
+        // Which panes stand under which slot: the card of a slot lists them, and its height counts them.
+        rail::set_family(&agents);
         // The limits of the agents, for the card of an agent, are read now and then out of the way of the window: not
         // when the rail is turned off, and (see `limits::wanted`) not while Cursio is not in front, nor more than once
         // a minute. What it finds is there for the next time the card is put in order.
@@ -3297,6 +3495,237 @@ mod tests {
             assert!(crate::probe::centre("rail-forget").is_some(), "rail-forget drawn on outside card");
         })
         .unwrap();
+        rail::clear_slot_controls();
+    }
+
+    /// A click, as the pointer makes it, on the middle of what was drawn under `name`.
+    #[cfg(feature = "offscreen")]
+    fn click(window: &mut Window, cx: &mut App, name: &str) {
+        use gpui_kit::InputEvent as _;
+        let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} was not drawn"));
+        let position = gpui_kit::point(px(x), px(y));
+        window.dispatch_event(
+            gpui_kit::MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::MouseUpEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }
+                .to_platform_input(),
+            cx,
+        );
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_head_of_a_card_has_the_toggle_of_the_order_of_the_rail_and_a_click_goes_to_the_other_order(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        rail::clear_slot_controls();
+        let (working, asking) = (agent(1, Look::Working), agent(2, Look::Waiting));
+        let card = plain_card(working.clone());
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: vec![working.clone(), asking.clone()],
+            card: Some(card.clone()),
+            side: Side::Right,
+            tucked: false,
+        });
+        let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
+        let handle = cx.update(|cx| {
+            gpui_kit::init(cx);
+            let events = events.clone();
+            cx.subscribe(&state, move |_, event: &RailEvent, _| events.borrow_mut().push(event.clone())).detach();
+            let (handle, _view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| CardView::new(state.clone(), window, cx))
+            })
+            .expect("a window");
+            handle
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&card) as f32)));
+            window.bounds_changed(cx);
+            crate::probe::forget_named("rail-");
+            window.render_frame(cx);
+            let seen = drawn(window, cx, &["rail-card-title", "rail-sort-mode", "rail-card-pin"]);
+            // It stands in the head between the name and the pin, and the head is not crowded by it.
+            let (title, sort, pin) = (seen.of("rail-card-title"), seen.of("rail-sort-mode"), seen.of("rail-card-pin"));
+            assert!(right(title) <= sort[0] + 1.0 && right(sort) <= pin[0] + 1.0, "{title:?} {sort:?} {pin:?}");
+            assert!(is(sort[3], 24.0), "{sort:?}");
+            assert_eq!(rail::sort_mode(), rail::SortMode::Priority);
+            // One click: the order of the panes.
+            click(window, cx, "rail-sort-mode");
+        })
+        .unwrap();
+        assert_eq!(rail::sort_mode(), rail::SortMode::Order);
+        // The shell is asked to put the rail in order again, which is what builds the list from the window.
+        assert!(events.borrow().iter().any(|event| matches!(event, RailEvent::Step(0))), "{:?}", events.borrow());
+        let order = |cx: &mut gpui_kit::TestAppContext| -> Vec<u32> {
+            state.read_with(cx, |state, _| state.agents.iter().map(|agent| agent.key.1).collect())
+        };
+        assert_eq!(order(cx), [1, 2], "the one that asks does not go first by order");
+
+        // Another: what needs the user comes first again.
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            click(window, cx, "rail-sort-mode");
+        })
+        .unwrap();
+        assert_eq!(rail::sort_mode(), rail::SortMode::Priority);
+        assert_eq!(order(cx), [2, 1], "the one that asks goes first by priority");
+        rail::clear_slot_controls();
+    }
+
+    /// Four panes on the rail, of which two (2 and 3) were begun by the first, arranged and noted as the window does it.
+    #[cfg(feature = "offscreen")]
+    fn a_family() -> Vec<Agent> {
+        let mut agents = vec![agent(1, Look::Working), agent(2, Look::Idle), agent(3, Look::Waiting), agent(4, Look::Idle)];
+        rail::set_parent(&(None, 2), Some((None, 1)));
+        rail::set_parent(&(None, 3), Some((None, 1)));
+        rail::arrange(&mut agents);
+        rail::set_family(&agents);
+        agents
+    }
+
+    #[test]
+    fn the_pill_is_as_tall_as_it_has_slots_and_a_card_that_stands_under_another_opens_by_that_slot() {
+        rail::clear_slot_controls();
+        let mut agents = vec![agent(1, Look::Working), agent(2, Look::Idle), agent(3, Look::Waiting), agent(4, Look::Idle)];
+        let flat = looks(screen(), Side::Right, rail::MIDDLE, &agents, None, false).0;
+        rail::set_parent(&(None, 2), Some((None, 1)));
+        rail::set_parent(&(None, 3), Some((None, 1)));
+        rail::arrange(&mut agents);
+        // The family asks (3 does), so it is first: its head, then the two under it, then the one on its own.
+        assert_eq!(agents.iter().map(|agent| agent.key.1).collect::<Vec<_>>(), [1, 3, 2, 4]);
+        let nested = looks(screen(), Side::Right, rail::MIDDLE, &agents, None, false).0;
+        let heads = rail::heads(&agents);
+        assert_eq!(heads.len(), 2);
+        // Two slots, and not four: the pill is as tall as it is for two agents, and the shapes of its glass with it.
+        assert_eq!(nested.frame, looks(screen(), Side::Right, rail::MIDDLE, &heads, None, false).0.frame);
+        assert!(nested.frame.h < flat.frame.h, "{nested:?} against {flat:?}");
+        assert_eq!(nested.shapes.len(), 1);
+        assert_eq!(nested.shapes[0].h, rail::pill_height(2));
+        // The card of a pane under another opens level with the circle of the one above, where the card of that one does
+        // (the cards are as tall as each other here, and the one of the pane on its own is by the second slot).
+        let card_at = |pane: u32| {
+            let card = Card { agent: agents.iter().find(|agent| agent.key.1 == pane).unwrap().clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
+            looks(screen(), Side::Right, rail::MIDDLE, &agents, Some(&card), false).1.expect("a card").frame
+        };
+        let (head, kid, alone) = (card_at(1), card_at(3), card_at(4));
+        assert_eq!(head, kid, "the card of a pane under another is by the slot of the one above");
+        assert_ne!(alone.y, head.y, "the pane on its own has the second slot: {alone:?} against {head:?}");
+        rail::clear_slot_controls();
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_pane_that_another_began_is_a_dot_on_its_parents_circle_and_a_line_in_its_card(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        rail::clear_slot_controls();
+        let agents = a_family();
+        let heads = rail::heads(&agents);
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: agents.clone(),
+            card: None,
+            side: Side::Right,
+            tucked: false,
+        });
+        let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
+        let (pill_handle, card_handle) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            let events = events.clone();
+            cx.subscribe(&state, move |_, event: &RailEvent, _| events.borrow_mut().push(event.clone())).detach();
+            let (pill, _) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| Pill::new(state.clone(), cx))
+            })
+            .expect("a window");
+            let (card, _) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| CardView::new(state.clone(), window, cx))
+            })
+            .expect("a window");
+            (pill, card)
+        });
+
+        // The pill: a circle for each of the two heads, and a dot on the first for each of the two panes under it.
+        cx.update_window(pill_handle, |_, window, cx| {
+            let (w, h) = rail::rail_size(heads.len());
+            window.resize(gpui_kit::size(px(w as f32), px(h as f32)));
+            window.bounds_changed(cx);
+            crate::probe::forget_named("rail-");
+            window.render_frame(cx);
+            let seen = drawn(window, cx, &["rail-slot-1", "rail-slot-2", "rail-slot-0-dot-2"]);
+            assert!(!seen.has("rail-slot-3"), "a pane that another began has no circle: {:?}", seen.0.keys().collect::<Vec<_>>());
+            let (first, second) = (seen.of("rail-slot-1"), seen.of("rail-slot-2"));
+            assert!(is(second[1] - first[1], DOT + rail::DOT_GAP), "{first:?} {second:?}");
+            assert!(seen.has("rail-slot-0-dot-1") && !seen.has("rail-slot-0-dot-3") && !seen.has("rail-slot-1-dot-1"));
+            // The dots lie on the first circle, at its lower left, and not outside the slot.
+            for name in ["rail-slot-0-dot-1", "rail-slot-0-dot-2"] {
+                let dot = seen.of(name);
+                assert!(dot[0] >= first[0] - 6.0 && right(dot) <= right(first) + 1.0, "{name}: {dot:?} in {first:?}");
+                assert!(dot[1] >= first[1] && bottom(dot) <= first[1] + DOT as f32 + 6.0, "{name}: {dot:?} in {first:?}");
+                assert!(dot[0] + dot[2] / 2.0 < first[0] + first[2] / 2.0, "{name}: the dots are on the left: {dot:?} {first:?}");
+            }
+        })
+        .unwrap();
+
+        // The card of the head: one line for the panes under it, folded.
+        let head = plain_card(agents[0].clone());
+        assert_eq!(agents[0].key.1, 1);
+        state.update(cx, |state, cx| {
+            state.card = Some(head.clone());
+            cx.notify();
+        });
+        let draw_card = |cx: &mut gpui_kit::TestAppContext| {
+            let card = head.clone();
+            cx.update_window(card_handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&card) as f32)));
+                window.bounds_changed(cx);
+                crate::probe::forget_named("rail-");
+                window.render_frame(cx);
+                let seen = drawn(window, cx, &["rail-card-body", "rail-kids-toggle"]);
+                let blocks = rail::blocks_of(&card, rail::limits_told(&card.agent));
+                assert_eq!(blocks, [rail::Block::Kids]);
+                // What was counted is what was drawn: the body is as tall as the block says.
+                let counted = rail::body_height(&blocks, &card);
+                assert!(is(seen.of("rail-card-body")[3], counted), "{:?} for {counted}", seen.of("rail-card-body"));
+                seen
+            })
+            .unwrap()
+        };
+        let seen = draw_card(cx);
+        assert!(!seen.has("rail-kid-1"), "folded, there is the line and no list");
+        assert!(is(seen.of("rail-kids-toggle")[3], rail::KID_ROW), "{:?}", seen.of("rail-kids-toggle"));
+
+        // A click on the line opens the list: the shell is asked to put the windows in order again (the card is taller).
+        events.borrow_mut().clear();
+        cx.update_window(card_handle, |_, window, cx| click(window, cx, "rail-kids-toggle")).unwrap();
+        assert!(rail::is_expanded(&(None, 1)));
+        assert!(events.borrow().iter().any(|event| matches!(event, RailEvent::Step(0))), "{:?}", events.borrow());
+        let seen = draw_card(cx);
+        assert!(seen.has("rail-kid-1") && seen.has("rail-kid-2") && !seen.has("rail-kid-3"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+        // The list hangs from the line: its rows are indented under it, and each is a row of the one height.
+        let (line, first, second) = (seen.of("rail-kids-toggle"), seen.of("rail-kid-1"), seen.of("rail-kid-2"));
+        assert!(is(first[3], rail::KID_ROW) && is(second[1] - first[1], rail::KID_ROW), "{first:?} {second:?}");
+        assert!(is(first[1] - line[1], rail::KID_ROW), "{line:?} {first:?}");
+
+        // A click on a row opens the card of that pane: the one that asks is the first.
+        events.borrow_mut().clear();
+        cx.update_window(card_handle, |_, window, cx| click(window, cx, "rail-kid-1")).unwrap();
+        assert!(events.borrow().iter().any(|event| matches!(event, RailEvent::Pick(key) if *key == (None, 3))), "{:?}", events.borrow());
+
+        // And one on the line again folds it.
+        cx.update_window(card_handle, |_, window, cx| click(window, cx, "rail-kids-toggle")).unwrap();
+        assert!(!rail::is_expanded(&(None, 1)));
         rail::clear_slot_controls();
     }
 }
