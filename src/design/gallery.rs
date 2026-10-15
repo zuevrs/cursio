@@ -714,7 +714,7 @@ fn tooltips(theme: &Theme) -> Div {
                     .flex()
                     .items_center()
                     .gap(px(controls::LG))
-                    .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(controls::icon_button("gallery-tip-icon", assets::SPLIT_RIGHT, *theme).tooltip(widgets::tip_for_icon("Split right", Some("\u{2318}D"), *theme))))
+                    .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(named(controls::icon_button("gallery-tip-icon", assets::SPLIT_RIGHT, *theme).tip("Split right", Some("\u{2318}D")), "gallery-tip-icon")))
                     .child(tip("Split right", Some("\u{2318}D"))),
             )
             .child(small(theme, "For an icon with no words, or a cut title. 600 ms; beside it, 12 points away.")),

@@ -25,7 +25,7 @@ use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, BoxShadow, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
+    Animation, AnimationExt as _, AnyElement, AnyView, App, BoxShadow, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
     Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, anchored, div, point, };
 use std::sync::Arc;
@@ -239,6 +239,10 @@ pub struct IconButton {
     radius: f32,
     on: Tone,
     lifted: bool,
+    /// Where it was drawn, for its tooltip (`widgets::Anchor`): the card stands beside the button and not at the pointer.
+    anchor: widgets::Anchor,
+    /// It has a tooltip: only then does it draw the mark that says where it is.
+    tipped: bool,
 }
 
 /// An icon button with this picture (a path of the assets).
@@ -254,7 +258,20 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         .justify_center()
         .rounded(px(RADIUS))
         .cursor_pointer();
-    IconButton { el, id, icon, theme, selected: false, disabled: false, size: ICON, radius: RADIUS, on: Tone::Raised, lifted: false }
+    IconButton {
+        el,
+        id,
+        icon,
+        theme,
+        selected: false,
+        disabled: false,
+        size: ICON,
+        radius: RADIUS,
+        on: Tone::Raised,
+        lifted: false,
+        anchor: widgets::Anchor::default(),
+        tipped: false,
+    }
 }
 
 /// The small icon button: 16 points, the picture 10, the corners of a key cap. For what sits inside something else.
@@ -296,6 +313,20 @@ impl IconButton {
         self.lifted = true;
         self
     }
+
+    /// What it says when it is rested on: its name, and the key that does the same (`widgets::tip_for_icon`). It has no words of
+    /// its own, so its name is all the words there are.
+    pub fn tip(self, label: &'static str, shortcut: Option<&str>) -> Self {
+        let theme = self.theme;
+        self.hung(widgets::tip_for_icon(label, shortcut, theme))
+    }
+
+    /// Has the tooltip that `build` makes stand beside it, and draws the mark that says where it is.
+    fn hung(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        self.anchor.hang(self.el.interactivity(), build);
+        self.tipped = true;
+        self
+    }
 }
 
 impl Styled for IconButton {
@@ -310,7 +341,13 @@ impl InteractiveElement for IconButton {
     }
 }
 
-impl StatefulInteractiveElement for IconButton {}
+impl StatefulInteractiveElement for IconButton {
+    /// Its tooltip is set by where the button was drawn (`widgets::Anchor`) and not 12 points from the pointer, which is on the button:
+    /// a card set from there would cover the button's neighbours, or the button itself.
+    fn tooltip(self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        self.hung(build)
+    }
+}
 
 impl ParentElement for IconButton {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
@@ -335,7 +372,8 @@ impl RenderOnce for IconButton {
             (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
         };
         let el = lit_with(self.el, self.id, self.selected || self.disabled, self.radius, fills, window, cx);
-        el.when(self.selected, |el| el.selected_tone(&theme, self.on)).child(glyph(self.icon, self.size, colour))
+        let mark = self.tipped.then(|| self.anchor.mark());
+        el.when(self.selected, |el| el.selected_tone(&theme, self.on)).child(glyph(self.icon, self.size, colour)).children(mark)
     }
 }
 
@@ -415,6 +453,9 @@ pub struct Chip {
     tint: Option<Hsla>,
     after: Vec<AnyElement>,
     on: Tone,
+    /// Where it was drawn, for its tooltip, and the words it shows (`widgets::Anchor`); the mark is drawn only when it has one.
+    anchor: widgets::Anchor,
+    tipped: bool,
 }
 
 /// A chip with these words on it.
@@ -443,6 +484,8 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         tint: None,
         after: Vec::new(),
         on: Tone::Raised,
+        anchor: widgets::Anchor::default(),
+        tipped: false,
     }
 }
 
@@ -497,7 +540,14 @@ impl InteractiveElement for Chip {
     }
 }
 
-impl StatefulInteractiveElement for Chip {}
+impl StatefulInteractiveElement for Chip {
+    /// Its tooltip stands beside it (`widgets::Anchor`), and leaves out what repeats the words on the chip.
+    fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        self.anchor.clone().shows(self.label.clone()).hang(self.el.interactivity(), build);
+        self.tipped = true;
+        self
+    }
+}
 
 impl ParentElement for Chip {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
@@ -525,6 +575,7 @@ impl RenderOnce for Chip {
             )
             .children(self.after)
             .when(self.chevron, |el| el.child(glyph(crate::assets::CHEVRON_DOWN, ICON_SMALL, theme.text_faint)))
+            .children(self.tipped.then(|| self.anchor.mark()))
     }
 }
 
