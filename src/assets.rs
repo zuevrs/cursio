@@ -109,9 +109,21 @@ pub const HISTORY: &str = "cursio/history.svg";
 pub const CALENDAR_CLOCK: &str = "cursio/calendar-clock.svg";
 /// What narrows a list to a few (Lucide's filter: a funnel): the menu of agents in the head of the Sessions panel.
 pub const FILTER: &str = "cursio/filter.svg";
+/// A file to make (Lucide's file-plus): the foot of the Files panel.
+pub const FILE_PLUS: &str = "cursio/file-plus.svg";
+/// A folder to make (Lucide's folder-plus): the foot of the Files panel.
+pub const FOLDER_PLUS: &str = "cursio/folder-plus.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!("filter", r#"<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>"#),
+    icon!(
+        "file-plus",
+        r#"<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/>"#
+    ),
+    icon!(
+        "folder-plus",
+        r#"<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
+    ),
     icon!(
         "kanban",
         r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>"#
