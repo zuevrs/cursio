@@ -432,6 +432,15 @@ impl Workspace {
 
     /// Toggles DOM element inspect mode (`"browser-inspect"`).
     pub(super) fn toggle_browser_inspect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.browser.conn, Conn::Live(_))
+            || self.browser.picture.is_none()
+            || (!self.browser.at.loading && (self.browser.at.url.is_empty() || self.browser.at.url == "about:blank"))
+        {
+            self.browser.inspect_mode = false;
+            self.browser_edit_address(window, cx);
+            self.browser_say("Open a page first, then click Inspect to pick an element".to_string(), cx);
+            return;
+        }
         self.browser.inspect_mode = !self.browser.inspect_mode;
         if self.browser.inspect_mode {
             let focus = self.browser.focus.clone();
@@ -469,6 +478,12 @@ impl Workspace {
         if text.trim().is_empty() {
             return;
         }
+        if window.is_none()
+            && let Some(tx) = &self.browser.deliver_tx
+            && tx.unbounded_send((text.clone(), notice.to_string())).is_ok()
+        {
+            return;
+        }
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
         let Some(tab) = self.tabs.get(self.active) else {
             self.browser_say(format!("{notice} (copied to clipboard)"), cx);
@@ -486,18 +501,38 @@ impl Workspace {
                     && held.shows_chat()
                     && let Some(chat) = held.chat.clone()
                 {
+                    let pane_id = *id;
+                    if self.browser.window_open {
+                        self.close_browser_window(window, cx);
+                    }
+                    self.reveal(pane_id, window, cx);
                     chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
                     self.browser_say(notice.to_string(), cx);
+                    self.say_for(pane_id, format!("{notice} (copied to clipboard)"), false, SETTLED, cx);
                     return;
                 }
             }
-        } else if let Some(tx) = &self.browser.deliver_tx {
-            let has_chat = order
-                .iter()
-                .any(|id| self.panes.get(id).is_some_and(|held| held.shows_chat() && held.chat.is_some()));
-            if has_chat && tx.unbounded_send((text.clone(), notice.to_string())).is_ok() {
-                return;
+            for id in &order {
+                if self.keeps_pastes(*id, cx)
+                    && let Some(held) = self.panes.get(id)
+                {
+                    let pane_id = *id;
+                    let pasted = format!("{text}\n");
+                    held.terminal.update(cx, |terminal, _| terminal.paste(&pasted));
+                    if self.browser.window_open {
+                        self.close_browser_window(window, cx);
+                    }
+                    self.reveal(pane_id, window, cx);
+                    self.browser_say(notice.to_string(), cx);
+                    self.say_for(pane_id, format!("{notice} (copied to clipboard)"), false, SETTLED, cx);
+                    return;
+                }
             }
+            if self.browser.window_open {
+                self.close_browser_window(window, cx);
+            }
+            self.say_here(format!("{notice} (copied to clipboard \u{2014} paste with \u{2318}V)"), false, cx);
+            return;
         }
         for id in &order {
             if self.keeps_pastes(*id, cx)
@@ -512,23 +547,18 @@ impl Workspace {
         self.browser_say(format!("{notice} (copied to clipboard)"), cx);
     }
 
-    /// Whether the Browser choice in the right panel's switch is shown: once the browser has been opened or used, when it is
-    /// the current view, or when a remote computer has port forwards configured or active.
+    /// Whether the Browser choice in the right panel's switch is shown: only in legacy scripted runs that explicitly open
+    /// `card::View::Browser`. In the interactive window the browser opens as its own full pane card.
     pub(super) fn browser_shown_in_switch(&self) -> bool {
-        self.browser.used
-            || self.files.card.view == card::View::Browser
-            || self.machine.as_deref().is_some_and(|machine| {
-                self.config
-                    .forwards
-                    .iter()
-                    .any(|forward| forward.on && forward.machine.trim().eq_ignore_ascii_case(machine.trim()))
-                    || !crate::forward::active_for_machine(machine).is_empty()
-            })
+        std::env::var_os("CURSIO_SCRIPT").is_some() && self.files.card.view == card::View::Browser
     }
 
     /// Opens a view of the browser while the panel shows it, and lets go of it when it does not: a browser nobody watches is
     /// not sent a picture. Called with every frame; it does something only when something is different.
     pub(super) fn browser_follow(&mut self, cx: &mut Context<Self>) {
+        if std::env::var_os("CURSIO_SCRIPT").is_none() && self.files.card.view == card::View::Browser {
+            self.files.card.view = card::View::Files;
+        }
         if self.files.card.view == card::View::Browser
             || (self.machine.is_some()
                 && !self.browser.used
@@ -882,7 +912,9 @@ impl Workspace {
         if self.config.browser_panel != BrowserPanel::Auto || self.files.open || !self.browser_has_room(window) {
             return;
         }
-        self.card_open(card::View::Browser, window, cx);
+        if std::env::var_os("CURSIO_SCRIPT").is_some() {
+            self.card_open(card::View::Browser, window, cx);
+        }
     }
 
     /// Whether the panel at the right would be drawn if it were opened now.
@@ -976,11 +1008,15 @@ impl Workspace {
     }
 
     /// 1-click `Open in Browser Panel` action: ensures an SSH local port forward (`-L local_port:127.0.0.1:remote_port`)
-    /// is active for `remote_port` on a remote workspace and opens `http://127.0.0.1:local_port` inside the Browser dock panel.
+    /// is active for `remote_port` on a remote workspace and opens `http://127.0.0.1:local_port` inside the Browser.
     pub(super) fn browser_open_remote_port(&mut self, remote_port: u16, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.used = true;
-        if !self.files.open || self.files.card.view != card::View::Browser {
-            self.card_open(card::View::Browser, window, cx);
+        if std::env::var_os("CURSIO_SCRIPT").is_some() {
+            if !self.files.open || self.files.card.view != card::View::Browser {
+                self.card_open(card::View::Browser, window, cx);
+            }
+        } else if !self.browser.window_open {
+            self.open_browser_window(window, cx);
         }
         let url = match self.machine.as_deref() {
             Some(name) => match self.config.machine(name) {
@@ -995,12 +1031,16 @@ impl Workspace {
         }
     }
 
-    /// Opens `raw_url` in the built-in Browser dock panel, auto-forwarding any remote `localhost:PORT` URL.
+    /// Opens `raw_url` in the built-in Browser, auto-forwarding any remote `localhost:PORT` URL.
     #[allow(dead_code)]
     pub(super) fn browser_open_url(&mut self, raw_url: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.used = true;
-        if !self.files.open || self.files.card.view != card::View::Browser {
-            self.card_open(card::View::Browser, window, cx);
+        if std::env::var_os("CURSIO_SCRIPT").is_some() {
+            if !self.files.open || self.files.card.view != card::View::Browser {
+                self.card_open(card::View::Browser, window, cx);
+            }
+        } else if !self.browser.window_open {
+            self.open_browser_window(window, cx);
         }
         self.browser_go(raw_url, window, cx);
     }
@@ -1020,7 +1060,7 @@ impl Workspace {
         window.focus(&focus, cx);
         cx.stop_propagation();
         if self.browser.inspect_mode {
-            let Some((x, y)) = self.browser_point(event.position, false) else { return };
+            let Some((x, y)) = self.browser_point(event.position, true) else { return };
             self.browser.inspect_mode = false;
             self.browser_send(Cmd::InspectAt { x, y });
             self.browser_say("Inspecting element\u{2026}".to_string(), cx);
@@ -1762,8 +1802,9 @@ impl Workspace {
         let theme = self.theme;
         let focused = self.browser.focus.is_focused(window);
         let area = self.browser.area.clone();
+        let blank = !self.browser.at.loading && (self.browser.at.url.is_empty() || self.browser.at.url == "about:blank");
         let (viewport, shot) = match &self.browser.picture {
-            Some(picture) => (Some((picture.vw, picture.vh)), Some(picture.image.clone())),
+            Some(picture) => (Some((picture.vw, picture.vh)), (!blank).then(|| picture.image.clone())),
             None => (None, None),
         };
         let ring = self.browser.agent.ring.as_ref().and_then(|(ring, at)| {
@@ -1828,8 +1869,35 @@ impl Workspace {
                 .children(shot.map(|image| {
                     img(ImageSource::Render(image)).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Contain)
                 }))
-                .when(self.browser.picture.is_none(), |page| {
-                    page.child(state_block(Phase::Loading, Room::Panel, "Loading the page\u{2026}", &theme))
+                .when(self.browser.picture.is_none() || blank, |page| {
+                    if blank {
+                        page.child(state_block(Phase::Empty, Room::Panel, "Open a page \u{2014} type an address above", &theme))
+                    } else {
+                        page.child(state_block(Phase::Loading, Room::Panel, "Loading the page\u{2026}", &theme))
+                    }
+                })
+                .when(self.browser.inspect_mode, |page| {
+                    page.child(
+                        div()
+                            .id("browser-inspect-banner")
+                            .absolute()
+                            .top(px(10.0))
+                            .left(px(12.0))
+                            .right(px(12.0))
+                            .px(px(12.0))
+                            .py(px(7.0))
+                            .rounded(px(widgets::RADIUS))
+                            .bg(window_fill(&theme))
+                            .border_1()
+                            .border_color(theme.accent)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .text_size(px(12.0))
+                            .text_color(theme.accent)
+                            .child("Inspect mode: click any element on the page to send its DOM selector, bounds, styles & HTML to the agent (Esc to cancel)"),
+                    )
                 })
                 .children(ring)
                 .children(line.map(|color| {
@@ -1906,6 +1974,12 @@ impl Workspace {
         } else {
             format!("{error_count} errors")
         };
+        let is_info_notice = said.as_deref().is_some_and(|text| {
+            text.starts_with("Click any element")
+                || text.starts_with("Inspect")
+                || text.starts_with("Sent ")
+                || text.starts_with("Open a page first")
+        });
         div()
             .flex_none()
             .h(px(STATUS_HEIGHT))
@@ -1922,7 +1996,11 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_color(if said.is_some() { theme.danger } else { theme.text_faint })
+                    .text_color(if said.is_some() {
+                        if is_info_notice { theme.accent } else { theme.danger }
+                    } else {
+                        theme.text_faint
+                    })
                     .child(SharedString::from(standing)),
                 || "browser-status".to_string(),
             ))
