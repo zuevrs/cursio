@@ -22,8 +22,9 @@ impl Workspace {
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             // What `@terminal` in this chat reads: the terminal beside it (the window knows the panes; the chat does not).
             let workspace = cx.entity().downgrade();
-            chat.update(cx, |chat, _| {
-                chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)))
+            chat.update(cx, |chat, cx| {
+                chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
+                chat.set_machine(self.machine.clone(), cx);
             });
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),

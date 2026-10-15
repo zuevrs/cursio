@@ -511,6 +511,24 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
 
 // ---- what the session stands in ----------------------------------------------------------------------------------------------
 
+/// What the chip of the computer in the strip says: This Mac for a session here, the name of the computer (as the settings call it) for
+/// one on another, and Remote where the name is not known.
+pub(super) fn computer_words(local: bool, machine: Option<&str>) -> String {
+    if local {
+        return "This Mac".to_string();
+    }
+    machine.map(str::trim).filter(|name| !name.is_empty()).unwrap_or("Remote").to_string()
+}
+
+/// How the link to the session is put in its status: a session here is on no wire; one on another computer is over SSH, to that computer.
+fn link_words(local: bool, machine: Option<&str>) -> String {
+    match (local, machine.map(str::trim).filter(|name| !name.is_empty())) {
+        (true, _) => "<1ms local".to_string(),
+        (false, Some(name)) => format!("{name} over SSH"),
+        (false, None) => "Remote SSH".to_string(),
+    }
+}
+
 /// Where the session works and how it is doing: what the pill of the header and the strip under the field both say.
 pub(super) struct Surroundings {
     pub cwd: String,
@@ -518,7 +536,7 @@ pub(super) struct Surroundings {
     pub branch: Option<String>,
     /// The servers of tools that the session has used, `cursio mcp` first.
     pub mcp_servers: Vec<String>,
-    pub status: &'static str,
+    pub status: String,
     pub dot: gpui_kit::Hsla,
     pub session: Option<String>,
 }
@@ -656,18 +674,19 @@ impl ChatView {
             } else {
                 term.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
             };
+            let link = link_words(self.local, self.machine.as_deref());
             let status = if term.lost {
-                "Disconnected"
+                "Disconnected".to_string()
             } else if term.reconnecting {
-                "Reconnecting\u{2026}"
+                "Reconnecting\u{2026}".to_string()
             } else if log.over {
-                "Ended"
+                "Ended".to_string()
             } else if log.working.is_some() {
-                "Connected \u{b7} Working (<1ms local)"
+                format!("Connected \u{b7} Working ({link})")
             } else if log.ready {
-                if self.local { "Connected \u{b7} <1ms local" } else { "Connected \u{b7} Remote SSH" }
+                format!("Connected \u{b7} {link}")
             } else {
-                "Starting\u{2026}"
+                "Starting\u{2026}".to_string()
             };
             let dot = if term.lost || log.over {
                 theme.text_faint
@@ -782,6 +801,7 @@ impl ChatView {
         let dim = dim(theme);
         let bare = theme.pill_hover.opacity(0.0);
         let view = cx.entity().downgrade();
+        let computer = computer_words(self.local, self.machine.as_deref());
         let branch_chip = branch.clone().map(|name| {
             named(
                 div()
@@ -813,10 +833,11 @@ impl ChatView {
             .dropdown_caret(true)
             .tab_stop(false)
             .child(glyph(if self.local { assets::LAPTOP } else { assets::SERVER }, 12.0, dim))
-            .child(if self.local { "This Mac" } else { "Remote" })
+            // The name of a computer can be long: it is cut where the chip would be too wide for the strip.
+            .child(div().max_w(px(COMPUTER_MAX)).truncate().child(SharedString::from(computer.clone())))
             .dropdown_menu_with_anchor(
                 Anchor::BottomLeft,
-                env_menu(cwd, branch.unwrap_or_else(|| "main".to_string()), mcp_servers, status.to_string(), session, theme),
+                env_menu(cwd, branch.unwrap_or_else(|| "main".to_string()), mcp_servers, status, session, computer, theme),
             );
         let env_chip = named(div().flex_none().child(env_button), || "chat-footer-env".to_string());
         let tools_chip = self.tools.clone().map(|words| {
@@ -904,6 +925,19 @@ mod tests {
 
     fn footer() -> Item {
         Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 }
+    }
+
+    #[test]
+    fn the_strip_names_this_mac_or_the_computer_the_agent_is_on_and_says_the_link_to_it() {
+        assert_eq!(computer_words(true, None), "This Mac");
+        assert_eq!(computer_words(true, Some("devbox")), "This Mac", "a session here is here, whatever the window is called");
+        assert_eq!(computer_words(false, Some("devbox")), "devbox");
+        assert_eq!(computer_words(false, Some("  build box  ")), "build box", "the blanks round a name are not part of it");
+        assert_eq!(computer_words(false, None), "Remote", "a computer that is not named is not given a name");
+        assert_eq!(computer_words(false, Some("   ")), "Remote");
+        assert_eq!(link_words(true, None), "<1ms local");
+        assert_eq!(link_words(false, Some("devbox")), "devbox over SSH");
+        assert_eq!(link_words(false, None), "Remote SSH");
     }
 
     #[test]
