@@ -828,11 +828,12 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<S
 /// The pencil at the end of a row, which is there while the row is pointed at: it is for naming.
 fn pencil(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> widgets::RoundButton {
     // Not hidden, only clear of nothing: it is still a thing that is drawn, and is where a click on it lands.
-    // It lies over the end of the first line, so that it takes no room from the words while it is not wanted.
+    // It lies over the end of the row, half way down, where the state of the row is said; the row hides that while it is pointed
+    // at (`running_row`), so that the pencil is not drawn over words, and it takes no room from the words while it is not wanted.
     round_button(id, assets::PENCIL, theme, 22.0)
         .absolute()
-        .top(px(4.0))
-        .right(px(6.0))
+        .top(px(10.0))
+        .right(px(8.0))
         .bg(theme.chip)
         .opacity(0.0)
         .group_hover(group, |style| style.opacity(1.0))
@@ -1638,8 +1639,16 @@ impl Workspace {
             (list, items) = self.earlier_section(list, &root, cx);
         }
         let head = self.sessions_head(&items, window, cx);
-        // The way to a new one stays where it is: under the list, and not at the end of it.
-        let new = div().flex_none().px(px(6.0)).pt(px(4.0)).pb(px(6.0)).child(self.new_session_row(cx));
+        // The way to a new one stays where it is: under the list, and not at the end of it, with a hairline between them so that
+        // a row of the list is not cut in half against it.
+        let new = div()
+            .flex_none()
+            .px(px(6.0))
+            .pt(px(4.0))
+            .pb(px(6.0))
+            .border_t_1()
+            .border_color(theme.card_border)
+            .child(self.new_session_row(cx));
         let list = widgets::scrolling(list, &self.files.card.scroll_sessions);
         let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list).child(new);
         if let Some(foot) = self.usage_foot(cx) {
@@ -1771,16 +1780,21 @@ impl Workspace {
             .pb(px(6.0))
             .flex()
             .flex_col()
-            .gap(px(5.0))
+            .gap(px(3.0))
             .border_t_1()
             .border_color(theme.card_border)
             .child(head);
         if open {
             let most = spend.days.iter().map(sessions::Kinds::total).max().unwrap_or(0).max(1);
             const LETTERS: [&str; 7] = ["S", "M", "T", "W", "T", "F", "S"];
+            // The chart is this high all told: the bars have what is left under the letter of the day and the gap over it, so a bar
+            // as tall as the most spent never rises into the head above.
+            const CHART: f32 = 32.0;
+            const LETTER: f32 = 11.0;
+            const GAP: f32 = 1.0;
             let bars = spend.days.iter().enumerate().rev().map(|(ago, kinds)| {
                 let total = kinds.total();
-                let height = 3.0 + 30.0 * (total as f32 / most as f32);
+                let height = (total as f32 / most as f32 * (CHART - LETTER - GAP)).max(2.0);
                 let letter = LETTERS[spend.weekday(ago)];
                 let when = match ago {
                     0 => "Today".to_string(),
@@ -1797,7 +1811,7 @@ impl Workspace {
                         .flex_col()
                         .items_center()
                         .justify_end()
-                        .gap(px(2.0))
+                        .gap(px(GAP))
                         .tooltip(widgets::tip_with(when, said, theme))
                         .child(
                             div()
@@ -1806,11 +1820,11 @@ impl Workspace {
                                 .rounded(px(3.0))
                                 .bg(if ago == 0 { theme.accent } else { theme.text_faint.opacity(if total == 0 { 0.25 } else { 0.6 }) }),
                         )
-                        .child(div().text_size(px(9.5)).text_color(theme.text_faint).child(letter)),
+                        .child(div().text_size(px(9.5)).line_height(px(LETTER)).text_color(theme.text_faint).child(letter)),
                     move || format!("card-usage-day-{ago}"),
                 )
             });
-            foot = foot.child(div().w_full().h(px(48.0)).flex().items_end().gap(px(4.0)).children(bars));
+            foot = foot.child(div().w_full().h(px(CHART)).flex().items_end().gap(px(4.0)).children(bars));
             for (root, kinds) in spend.projects.iter().take(4) {
                 foot = foot.child(
                     div()
@@ -1888,6 +1902,8 @@ impl Workspace {
                         .gap(px(5.0))
                         .text_size(px(11.0))
                         .text_color(color)
+                        // The pencil that names the row takes the place of the state while the row is pointed at.
+                        .when(tab_id.is_some() && !naming, |this| this.group_hover(group.clone(), |style| style.opacity(0.0)))
                         .child(widgets::dot(color, 5.0))
                         .child(SharedString::from(state)),
                 )
@@ -2032,7 +2048,7 @@ impl Workspace {
         let theme = self.theme;
         let names: Vec<String> = agents::available(&self.candidates, &self.found)
             .into_iter()
-            .map(|agent| agent.name.to_lowercase())
+            .map(|agent| agent.name)
             .take(4)
             .collect();
         let below = if names.is_empty() { "Start an agent in a new tab".to_string() } else { names.join(" \u{b7} ") };
