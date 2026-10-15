@@ -731,6 +731,17 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
     {
         roots.push(real);
     }
+    for copy in crate::projects::copies_of(root) {
+        if let Ok(real) = copy.root.canonicalize()
+            && real != copy.root
+            && !roots.contains(&real)
+        {
+            roots.push(real);
+        }
+        if !roots.contains(&copy.root) {
+            roots.push(copy.root);
+        }
+    }
     let mut all = claude_sessions(&roots, &homes.claude, false, Reach::ALL);
     all.extend(codex_sessions(&roots, &homes.codex, now, false, Reach::ALL));
     all.extend(omp_sessions(Product::Omp, &roots, &homes.omp, now, false, Reach::ALL));
@@ -1605,6 +1616,8 @@ fn within(roots: &[PathBuf], cwd: &Path) -> bool {
     let Some(cwd) = collapsed(cwd) else { return false };
     roots.iter().any(|root| cwd.starts_with(root))
         || cwd.canonicalize().is_ok_and(|real| roots.iter().any(|root| real.starts_with(root)))
+        || crate::projects::infer_copy_root(&cwd)
+            .is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)))
 }
 
 /// A path with its `.` and `..` read out, without asking the disk: `/proj/a/../b` is `/proj/b`. None where it climbs out of
@@ -3222,5 +3235,56 @@ mod tests {
             Product::Codex.preserve_native_args(&codex_argv),
             vec!["-s".to_string(), "workspace-write".to_string(), "-m".to_string(), "o3".to_string()]
         );
+    }
+
+    #[test]
+    fn earlier_includes_live_and_archived_copies_of_a_project() {
+        let dir = folder("copies");
+        let now = SystemTime::now();
+        let homes = Homes {
+            claude: dir.join(".claude"),
+            codex: dir.join(".codex"),
+            omp: dir.join(".omp/agent"),
+            pi: dir.join(".pi/agent"),
+            cursor: dir.join(".cursor"),
+            opencode: dir.join(".local/share/opencode"),
+        };
+        let repo = dir.join("app");
+        let live_copy = dir.join("worktrees/app/feat-a");
+        std::fs::create_dir_all(repo.join(".git/worktrees/feat-a")).unwrap();
+        std::fs::create_dir_all(&live_copy).unwrap();
+        std::fs::write(live_copy.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/feat-a").display())).unwrap();
+        std::fs::write(repo.join(".git/worktrees/feat-a/gitdir"), format!("{}\n", live_copy.join(".git").display())).unwrap();
+        std::fs::write(repo.join(".git/worktrees/feat-a/commondir"), "../..\n").unwrap();
+        std::fs::write(repo.join(".git/worktrees/feat-a/HEAD"), "ref: refs/heads/feat-a\n").unwrap();
+
+        let archived_copy = dir.join("app-worktrees/old-task");
+        let main_s = repo.to_string_lossy();
+        let live_s = live_copy.to_string_lossy();
+        let arch_s = archived_copy.to_string_lossy();
+
+        write(
+            &homes.claude.join("projects").join(claude_folder(&repo)).join("c-main.jsonl"),
+            &[&claude_user(&main_s, "in main")],
+            3000,
+            now,
+        );
+        write(
+            &homes.claude.join("projects").join(claude_folder(&live_copy)).join("c-live.jsonl"),
+            &[&claude_user(&live_s, "in live copy")],
+            2000,
+            now,
+        );
+        write(
+            &homes.claude.join("projects").join(claude_folder(&archived_copy)).join("c-arch.jsonl"),
+            &[&claude_user(&arch_s, "in archived copy")],
+            1000,
+            now,
+        );
+
+        let found = earlier(&repo, &homes, 20, now);
+        let ids: Vec<&str> = found.iter().map(|past| past.id.as_str()).collect();
+        assert_eq!(ids, ["c-arch", "c-live", "c-main"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
