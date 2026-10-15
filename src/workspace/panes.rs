@@ -152,6 +152,8 @@ impl Workspace {
             elsewhere: elsewhere::Elsewhere::default(),
             runs: schedules::Runs::default(),
             remote_history: None,
+            checkpoints_open: None,
+            schedules_open: None,
             browser: browser_view::Browser::new(cx),
             carrying: None,
             _subscriptions: subscriptions,

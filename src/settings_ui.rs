@@ -48,6 +48,12 @@ mod terminal_page;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 
+/// The schedules that a page with none offers to start from, as the bar's popover offers them too: the id, the word over it, when it
+/// comes and what it is for. The place of one in this list is what `SettingsView::show_schedules` opens the form of.
+pub fn schedule_templates() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+    schedule_form::TEMPLATES.iter().map(|template| (template.id, template.title, template.when, template.about)).collect()
+}
+
 /// What the settings ask of the window.
 pub enum SettingsEvent {
     /// A setting was changed: it is to be written, and put into effect.
@@ -721,6 +727,23 @@ impl SettingsView {
     /// The page of the tools that agents are given.
     pub fn show_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Tools, window, cx);
+        cx.notify();
+    }
+
+    /// The page of the schedules (the bar's popover goes here for what it cannot do): with the form of a template open when one is
+    /// named, by its place in `schedule_templates`.
+    pub fn show_schedules(&mut self, template: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Schedules, window, cx);
+        if let Some(ix) = template {
+            self.schedule_from_template(ix, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Where checkpoints are switched on: the end of the Agents page, which is long, so the search is given the word that finds it.
+    pub fn show_checkpoints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Agents, window, cx);
+        self.type_search("checkpoints", window, cx);
         cx.notify();
     }
 

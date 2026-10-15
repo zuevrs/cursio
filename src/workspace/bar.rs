@@ -865,7 +865,8 @@ impl Workspace {
     }
 
     /// The cockpit at the right of the bar: the Board of what the agents are doing, with a number on it when something waits for the
-    /// person; a new task (a worktree of its own, and an agent started in it); and the browser.
+    /// person; a new task (a worktree of its own, and an agent started in it); the browser; the checkpoints of the project in front;
+    /// and the schedules, with a number on them when their runs have news.
     fn cockpit_strip(&self, alerts: Alerts, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let remote = self.machine.is_some();
@@ -877,29 +878,27 @@ impl Workspace {
             || "bar-board".to_string(),
         );
         // The number sits over the corner of the button: it is drawn after it, in the box that holds both.
-        let badge = alerts.badge().map(|text| {
-            let fill = if alerts.urgent() { theme.waiting } else { theme.warn };
-            probe::named(
-                div()
-                    .absolute()
-                    .top(px(-3.0))
-                    .right(px(-3.0))
-                    .min_w(px(14.0))
-                    .h(px(14.0))
-                    .px(px(3.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(fill)
-                    .text_size(px(9.5))
-                    .line_height(px(14.0))
-                    .font_weight(gpui_kit::FontWeight::BOLD)
-                    .text_color(widgets::on_tint(fill))
-                    .child(SharedString::from(text)),
-                || "bar-board-badge".to_string(),
-            )
-        });
+        let badge = alerts
+            .badge()
+            .map(|text| corner_badge(text, if alerts.urgent() { theme.waiting } else { theme.warn }, "bar-board-badge"));
+        let checkpoints = probe::named(
+            controls::icon_button("bar-checkpoints", CHECKPOINTS_ICON, theme)
+                // The checkpoints are read from the folders of this Mac: the click says why when the tab is on another computer.
+                .disabled(remote)
+                .selected(self.checkpoints_open.is_some())
+                .tooltip(widgets::tip_with("Checkpoints".to_string(), checkpoints_hint(self.config.checkpoints, remote), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_checkpoints(window, cx))),
+            || "bar-checkpoints".to_string(),
+        );
+        let news = self.run_news();
+        let schedules = probe::named(
+            controls::icon_button("bar-schedules", SCHEDULES_ICON, theme)
+                .selected(self.schedules_open.is_some())
+                .tooltip(widgets::tip_with("Schedules".to_string(), schedules_view::bar_words(self.config.schedules.list.len(), news), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_schedules(window, cx))),
+            || "bar-schedules".to_string(),
+        );
+        let news_badge = (!news.is_empty()).then(|| corner_badge(news.len().to_string(), schedules_view::news_fill(theme, news), "bar-schedules-badge"));
         div()
             .flex_none()
             .flex()
@@ -930,6 +929,8 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_browser_window(window, cx))),
                 || "bar-browser".to_string(),
             ))
+            .child(checkpoints)
+            .child(div().relative().flex_none().child(schedules).children(news_badge))
     }
 
     /// The project a tab is in: that of the pane in front of it, or else of
@@ -1248,10 +1249,48 @@ impl Workspace {
 /// it is drawn in `assets`). A new task has the branch, for a task is a branch of its own.
 const BOARD_ICON: &str = assets::KANBAN;
 const NEW_TASK_ICON: &str = assets::GIT_BRANCH;
+/// The checkpoints are a clock going back, the schedules a day with a clock on it.
+const CHECKPOINTS_ICON: &str = assets::HISTORY;
+const SCHEDULES_ICON: &str = assets::CALENDAR_CLOCK;
 
 /// What the Board button says when it is rested on: what waits for the person, or else what the Board is.
 fn board_hint(alerts: Alerts) -> String {
     if alerts.total() == 0 { "Every tab as a card, by what its agent is doing".to_string() } else { alerts.words() }
+}
+
+/// What the checkpoints button says when it is rested on: what it opens, or why it cannot, or that checkpoints are off.
+fn checkpoints_hint(keeps: bool, remote: bool) -> String {
+    match (remote, keeps) {
+        (true, _) => "Checkpoints are of the folders of this Mac, and this tab is on another computer".to_string(),
+        (false, true) => "Each turn an agent took in this project, and its files: put them back".to_string(),
+        (false, false) => "Off: with Keep checkpoints on in Settings, each turn an agent takes is saved here".to_string(),
+    }
+}
+
+/// The number over the corner of a button of the bar, in the colour of what it counts. It is drawn after the button, in the box that
+/// holds both.
+fn corner_badge(text: String, fill: Hsla, name: &'static str) -> gpui_kit::AnyElement {
+    probe::named(
+        div()
+            .absolute()
+            .top(px(-3.0))
+            .right(px(-3.0))
+            .min_w(px(14.0))
+            .h(px(14.0))
+            .px(px(3.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(fill)
+            .text_size(px(9.5))
+            .line_height(px(14.0))
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .text_color(widgets::on_tint(fill))
+            .child(SharedString::from(text)),
+        || name.to_string(),
+    )
+    .into_any_element()
 }
 
 /// Height of the expanded Rex-style horizontal thumbnail gallery strip (`116pt`).
@@ -1327,12 +1366,25 @@ mod tests {
 
     #[test]
     fn the_cockpit_buttons_have_their_pictures_in_the_kits_set() {
-        for path in [BOARD_ICON, NEW_TASK_ICON] {
+        let icons = [BOARD_ICON, NEW_TASK_ICON, CHECKPOINTS_ICON, SCHEDULES_ICON];
+        for path in icons {
             let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
             let svg = std::str::from_utf8(&svg).unwrap();
             assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{path}");
         }
         assert_eq!(BOARD_ICON, assets::KANBAN, "the Board has its own glyph, not the kit's four panels");
+        let distinct: HashSet<&str> = icons.into_iter().collect();
+        assert_eq!(distinct.len(), icons.len(), "no two of the buttons share a picture");
+    }
+
+    #[test]
+    fn the_checkpoints_button_says_what_it_opens_or_why_it_cannot_or_that_checkpoints_are_off() {
+        assert!(checkpoints_hint(true, false).starts_with("Each turn an agent took"));
+        assert!(checkpoints_hint(false, false).starts_with("Off: with Keep checkpoints on in Settings"));
+        // Another computer's folders are not read from here, whether or not they are kept there.
+        for keeps in [true, false] {
+            assert!(checkpoints_hint(keeps, true).contains("another computer"), "{keeps}");
+        }
     }
 
     #[test]

@@ -44,6 +44,8 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.card_open(card::View::Changes, window, cx);
                 }
+                // The strip under the field names the pane, so that the project listed is the one this conversation works in.
+                ChatEvent::Checkpoints => this.open_checkpoints(Some(id), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

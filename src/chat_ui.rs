@@ -334,6 +334,8 @@ pub enum ChatEvent {
     ForkFrom(usize),
     /// Switch the session to another agent product in-place from the composer chip.
     SwitchAgent(crate::sessions::Product),
+    /// The strip under the field asked for the checkpoints of the project the session works in (the window lists them).
+    Checkpoints,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

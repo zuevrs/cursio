@@ -829,6 +829,18 @@ impl Shell {
             }
             WorkspaceEvent::NextWaiting => self.go_to_next_waiting(window, cx),
             WorkspaceEvent::RailOverFullScreen => self.switch_over_fullscreen(window, cx),
+            WorkspaceEvent::Schedules(template) => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_schedules(*template, window, cx));
+                }
+            }
+            WorkspaceEvent::CheckpointSettings => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_checkpoints(window, cx));
+                }
+            }
         }
     }
 
