@@ -7,6 +7,7 @@ use crate::runs_inbox::{MORE, MOST_ROWS, ROW, ROW_GAP, Row};
 
 /// A small button for a row: the name it is known by to the scripts, what it shows, what it says.
 fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+    let quiet = design::quiet(&theme);
     div()
         .id(id)
         .h(px(24.0))
@@ -16,17 +17,15 @@ fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, them
         .items_center()
         .justify_center()
         .gap(px(5.0))
-        .rounded_full()
-        .bg(theme.chip)
-        .border_1()
-        .border_color(theme.card_border)
+        .rounded(px(design::R_CONTROL))
+        .bg(quiet.fill)
         .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .active(|style| style.bg(theme.pill_active))
+        .hover(move |style| style.bg(quiet.hover))
+        .active(move |style| style.bg(quiet.pressed))
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.text_dim)
-        .child(glyph(icon, crate::controls::ICON_SMALL, theme.text_dim))
+        .text_color(quiet.ink)
+        .child(glyph(icon, crate::controls::ICON_SMALL, quiet.ink))
         .child(text)
 }
 
@@ -64,10 +63,8 @@ fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: The
             .items_center()
             .gap(px(10.0))
             .px(px(12.0))
-            .rounded(px(14.0))
-            .border_1()
-            .border_color(theme.card_border)
-            .bg(theme.chip),
+            .rounded(px(design::R_PANEL))
+            .tone(&theme, Tone::Sunken),
         || format!("inbox-run-{n}"),
     )
     .child(
@@ -103,7 +100,7 @@ fn run_row(ix: usize, row: &Row, key: &Key, pill: &Entity<RailState>, theme: The
                             .items_center()
                             .gap(px(4.0))
                             .rounded_full()
-                            .bg(tone.opacity(0.16))
+                            .selected_tone(&theme, Tone::Sunken)
                             .text_size(px(10.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(tone)
@@ -123,7 +120,6 @@ impl CardView {
         let theme = self.state.read(cx).theme;
         let agent = &card.agent;
         let key = agent.key.clone();
-        let tone = tone(agent.look, &theme);
         let pill = self.state.clone();
         // The rows are drawn again, and a row that is gone must not be found where it was.
         crate::probe::forget_named("inbox-");
@@ -136,7 +132,7 @@ impl CardView {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(badge(agent, tone, theme))
+            .child(badge(agent, theme))
             .child(
                 div()
                     .flex_1()
@@ -224,11 +220,9 @@ impl CardView {
                     .gap(px(SECTION as f32))
                     .p(px(INSET as f32))
                     .rounded(px(RADIUS as f32))
-                    .border_1()
-                    .border_color(theme.card_border)
-                    .bg(theme.card)
+                    .bg(design::fill(&theme, Tone::Floating))
+                    .shadow(cast(&theme))
                     .text_color(theme.text)
-                    .child(wash(tone, theme))
                     .child(header)
                     .child(body)
                     .child(footer),
