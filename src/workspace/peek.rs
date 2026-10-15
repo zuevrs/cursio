@@ -826,12 +826,17 @@ impl Workspace {
         let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
+        let mut marks: Option<gpui_kit::Div> = None;
         let body: gpui_kit::AnyElement = match (&peek.state, kit) {
             (Looked::Reading, _) => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
             (Looked::Said(text), _) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             (Looked::Shown(shown), Some(kit)) => self.render_kit(peek, kit, shown, &here, cx),
             (Looked::Shown(shown), None) => {
                 let split = self.config.diff_view == crate::config::DiffView::Split;
+                // Where along the change the lines that were put in and taken out are: a track at its edge shows it at a glance.
+                marks = Some(ticks(&row_marks(&shown.hunks, split))).filter(|along| !along.is_empty()).map(|along| {
+                    probe::named(marker_track(&along, theme), || "peek-diff-markers".to_string())
+                });
                 let mut left = MOST_DRAWN;
                 let mut flat = 0;
                 let mut put = vec![false; here.len()];
@@ -907,19 +912,27 @@ impl Workspace {
                     .child(if kit.is_some() {
                         body
                     } else {
+                        // The track of marks lies under the scrollbar, which is added after what it holds.
                         widgets::scrolling(
-                            probe::named(
-                                div()
-                                    .id("peek-body")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .flex()
-                                    .flex_col()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&peek.scroll)
-                                    .child(body),
-                                || "peek-body".to_string(),
-                            ),
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
+                                .child(probe::named(
+                                    div()
+                                        .id("peek-body")
+                                        .flex_1()
+                                        .min_h_0()
+                                        .flex()
+                                        .flex_col()
+                                        .overflow_y_scroll()
+                                        .track_scroll(&peek.scroll)
+                                        .child(body),
+                                    || "peek-body".to_string(),
+                                ))
+                                .children(marks),
                             &peek.scroll,
                         )
                         .into_any_element()
@@ -1430,6 +1443,14 @@ impl Workspace {
                     )
                 }
             });
+            // The marks along the edge of the change: how many runs of lines put in and taken out they stand for.
+            if let (Looked::Shown(shown), None) = (&peek.state, &peek.kit) {
+                let along = ticks(&row_marks(&shown.hunks, self.config.diff_view == crate::config::DiffView::Split));
+                if !along.is_empty() {
+                    let added = along.iter().filter(|tick| tick.added).count();
+                    out.push_str(&format!("peek markers: {added} added, {} removed\n", along.len() - added));
+                }
+            }
             match peek.scope {
                 Some(gitops::Scope::Staged) => out.push_str("peek part: staged\n"),
                 Some(gitops::Scope::Unstaged) => out.push_str("peek part: not staged\n"),
@@ -1491,9 +1512,209 @@ pub(super) fn split_pairs(lines: &[diff::Line]) -> Vec<SplitPair<'_>> {
     out
 }
 
+/// How wide the track of marks along the right edge of the change is.
+const MARKS: f32 = 4.0;
+
+/// What a row of the change holds, for the track of marks: a line that was put in, one that was taken out, or neither (the head
+/// of a piece, a line that did not change, a note). In the split view a row holds both when a line is paired with another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RowMark {
+    added: bool,
+    removed: bool,
+}
+
+/// The rows of the change as `render_peek` draws them, one mark to a row: the head of each piece, then its lines (in the split
+/// view its pairs of lines), as many as are drawn (`MOST_DRAWN`), and the one line that says the rest is not drawn. The track is
+/// by these rows, so that a mark is where the lines it stands for are along the length of what scrolls.
+fn row_marks(hunks: &[diff::Hunk], split: bool) -> Vec<RowMark> {
+    let mut rows = Vec::new();
+    let mut left = MOST_DRAWN;
+    for hunk in hunks {
+        rows.push(RowMark::default());
+        if left == 0 {
+            break;
+        }
+        if split {
+            for (old, new) in split_pairs(&hunk.lines).into_iter().take(left) {
+                rows.push(RowMark {
+                    removed: old.is_some_and(|(_, line)| line.side == diff::Side::Removed),
+                    added: new.is_some_and(|(_, line)| line.side == diff::Side::Added),
+                });
+            }
+        } else {
+            rows.extend(
+                hunk.lines
+                    .iter()
+                    .take(left)
+                    .map(|line| RowMark { added: line.side == diff::Side::Added, removed: line.side == diff::Side::Removed }),
+            );
+        }
+        left = left.saturating_sub(hunk.lines.len());
+    }
+    rows
+}
+
+/// A run of lines put in or taken out, as a mark on the track.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Tick {
+    added: bool,
+    /// Where it begins along the track, and how long it is, as parts of the whole.
+    from: f32,
+    len: f32,
+    /// A run of the other kind is on some of the same rows (a line that was changed, in the split view): each of the two has half
+    /// of the width of the track.
+    shared: bool,
+}
+
+/// The marks of the track: one for each run of rows that have lines put in, and one for each run that have lines taken out, at
+/// the place of the run among all the rows.
+fn ticks(rows: &[RowMark]) -> Vec<Tick> {
+    let total = rows.len();
+    let mut runs: Vec<(bool, usize, usize)> = Vec::new();
+    for added in [false, true] {
+        let mut began: Option<usize> = None;
+        for (ix, row) in rows.iter().enumerate() {
+            let on = if added { row.added } else { row.removed };
+            match (on, began) {
+                (true, None) => began = Some(ix),
+                (false, Some(from)) => {
+                    runs.push((added, from, ix));
+                    began = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(from) = began {
+            runs.push((added, from, total));
+        }
+    }
+    runs.iter()
+        .map(|&(added, start, end)| Tick {
+            added,
+            from: start as f32 / total as f32,
+            len: (end - start) as f32 / total as f32,
+            shared: runs.iter().any(|&(other, from, to)| other != added && from < end && start < to),
+        })
+        .collect()
+}
+
+/// The track along the right edge of the change, `MARKS` wide: green where lines were put in and red where they were taken out,
+/// each at its place along the whole change, which is seen at a glance where it scrolls too far to show. It takes no click: the
+/// scrollbar at the same edge is the one that is taken.
+fn marker_track(ticks: &[Tick], theme: Theme) -> gpui_kit::Div {
+    let mut track = div()
+        .absolute()
+        .top(px(0.0))
+        .bottom(px(0.0))
+        .right(px(1.0))
+        .w(px(MARKS))
+        .rounded_full()
+        .bg(theme.text_faint.opacity(0.10));
+    for tick in ticks {
+        let (left, width) = match (tick.shared, tick.added) {
+            (false, _) => (0.0, MARKS),
+            (true, false) => (0.0, MARKS / 2.0),
+            (true, true) => (MARKS / 2.0, MARKS / 2.0),
+        };
+        track = track.child(
+            div()
+                .absolute()
+                .left(px(left))
+                .w(px(width))
+                .top(gpui_kit::relative(tick.from))
+                .h(gpui_kit::relative(tick.len))
+                .min_h(px(2.0))
+                .bg(if tick.added { theme.ok.opacity(0.9) } else { theme.danger.opacity(0.9) }),
+        );
+    }
+    track
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A piece of a change from the signs at the head of its lines: a space, a plus, a minus.
+    fn piece(signs: &str) -> diff::Hunk {
+        let lines = signs
+            .chars()
+            .map(|sign| diff::Line {
+                side: match sign {
+                    '+' => diff::Side::Added,
+                    '-' => diff::Side::Removed,
+                    _ => diff::Side::Context,
+                },
+                text: String::new(),
+                old: None,
+                new: None,
+            })
+            .collect();
+        diff::Hunk { head: "@@ -1 +1 @@".to_string(), lines }
+    }
+
+    #[test]
+    fn the_track_of_marks_has_a_mark_for_each_run_of_lines_where_the_run_is_among_the_rows() {
+        // One head and eleven lines: a run of two taken out at rows 3 and 4, then one put in at row 9.
+        let rows = row_marks(&[piece("  --    +  ")], false);
+        assert_eq!(rows.len(), 12, "a head, and a row for each line");
+        let found = ticks(&rows);
+        assert_eq!(found.len(), 2);
+        let (red, green) = (found.iter().find(|tick| !tick.added).unwrap(), found.iter().find(|tick| tick.added).unwrap());
+        assert!((red.from - 3.0 / 12.0).abs() < 1e-6 && (red.len - 2.0 / 12.0).abs() < 1e-6, "{red:?}");
+        assert!((green.from - 9.0 / 12.0).abs() < 1e-6 && (green.len - 1.0 / 12.0).abs() < 1e-6, "{green:?}");
+        assert!(!red.shared && !green.shared, "they are on rows of their own");
+        // Nothing changed, nothing to mark.
+        assert!(ticks(&row_marks(&[piece("    ")], false)).is_empty());
+        assert!(ticks(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_head_of_each_piece_is_a_row_and_a_run_stops_at_the_end_of_its_piece() {
+        // Two pieces: the last line of the first and the first line of the second are both put in, with a head between them.
+        let rows = row_marks(&[piece(" +"), piece("+ ")], false);
+        assert_eq!(rows.len(), 6, "two heads, and two lines each");
+        let found = ticks(&rows);
+        assert_eq!(found.len(), 2, "the head between them is a row that holds neither: they are two runs, not one");
+        assert!(found.iter().all(|tick| tick.added));
+    }
+
+    #[test]
+    fn a_run_that_reaches_the_last_row_has_its_mark_to_the_end_of_the_track() {
+        let found = ticks(&row_marks(&[piece("  ++")], false));
+        assert_eq!(found.len(), 1);
+        assert!((found[0].from + found[0].len - 1.0).abs() < 1e-6, "{:?}", found[0]);
+    }
+
+    #[test]
+    fn in_the_split_view_a_line_changed_is_a_row_with_both_and_the_two_marks_share_the_track() {
+        // Two lines taken out and four put in: the first two of those put in are on the rows of the lines taken out, side by side,
+        // and the other two have rows to themselves.
+        let rows = row_marks(&[piece(" --++++ ")], true);
+        // A head, one context row, four paired rows (two with both), and one context row.
+        assert_eq!(rows.len(), 1 + 1 + 4 + 1);
+        assert_eq!(rows[2], RowMark { added: true, removed: true });
+        assert_eq!(rows[3], RowMark { added: true, removed: true });
+        assert_eq!(rows[4], RowMark { added: true, removed: false });
+        let found = ticks(&rows);
+        let (red, green) = (found.iter().find(|tick| !tick.added).unwrap(), found.iter().find(|tick| tick.added).unwrap());
+        assert!(red.shared && green.shared, "the run taken out and the run put in are on the same rows");
+        assert!(green.len > red.len, "the run put in goes on past the one taken out");
+        // The same change in the unified view has no row that holds both.
+        let unified = ticks(&row_marks(&[piece(" --++++ ")], false));
+        assert!(unified.iter().all(|tick| !tick.shared));
+    }
+
+    #[test]
+    fn the_rows_of_a_change_that_is_cut_are_as_many_as_are_drawn_and_one_line_that_says_so() {
+        let long = piece(&"+".repeat(MOST_DRAWN + 40));
+        let rows = row_marks(&[long.clone(), piece("-")], false);
+        // The first piece: its head and `MOST_DRAWN` lines; the second is where the cut is said, as one row.
+        assert_eq!(rows.len(), 1 + MOST_DRAWN + 1);
+        assert!(!rows.last().unwrap().removed, "the second piece is not drawn, so its lines have no mark");
+        let found = ticks(&rows);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].from > 0.0 && found[0].from < 0.01);
+    }
 
     #[test]
     fn a_piece_of_a_change_is_not_put_where_the_pane_does_not_keep_a_paste_in_one_piece() {
