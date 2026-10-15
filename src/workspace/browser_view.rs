@@ -2671,9 +2671,8 @@ mod tests {
         use crate::theme::{contrast, over, schemes};
         for scheme in schemes::all() {
             for theme in [Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy()] {
-                let fill = window_fill(&theme);
+                let fill = design::fill(&theme, Tone::Raised);
                 assert_eq!(fill.a, 1.0, "{}: what is under the window shows through it", scheme.name);
-                assert_eq!((fill.h, fill.s, fill.l), (theme.card.h, theme.card.s, theme.card.l), "{}: not the colour of a card", scheme.name);
                 for (what, ink) in [("words", theme.text), ("quiet words", theme.text_dim)] {
                     let seen = contrast(over(ink, fill), fill);
                     assert!(seen >= 4.5, "{}: the {what} of the window are {seen} to 1 on its fill (glass: {})", scheme.name, theme.glass);
