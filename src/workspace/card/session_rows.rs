@@ -660,9 +660,9 @@ impl Workspace {
             list = list.child(heading("Earlier", theme)).child(quiet(
                 assets::CHAT,
                 match (self.session_all(), others) {
-                    (true, _) => "No earlier sessions in any folder",
-                    (false, true) => "No earlier sessions in this project",
-                    (false, false) => "No earlier sessions here",
+                    (true, _) => "No sessions in any folder",
+                    (false, true) => "No sessions in this project",
+                    (false, false) => "No sessions here",
                 },
                 theme,
             ));
