@@ -885,6 +885,7 @@ impl Terminal {
             shell_integration: self.shell_integration,
             tsp: self.tsp,
             revive: self.revive.take(),
+            parent_pane: None,
         });
         self.link = Link::Live;
         self.sent = Some(wanted);

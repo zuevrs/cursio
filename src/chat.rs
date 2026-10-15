@@ -507,6 +507,8 @@ pub enum Input {
     Truncate { keep: usize },
     /// Move a queued message from queue index `from` to `to`.
     QueueMove { from: usize, to: usize },
+    /// A child pane spawned under this parent pane transitioned to `Needs Input` (`Waiting`) or finished (`Done` / `Error`).
+    SubagentWake(crate::wire::SubagentWake),
 }
 
 /// An event as it is written on the screen, where only a window that knows of

@@ -254,6 +254,7 @@ usage: cursio                 open the window
        cursio --version
        cursio --build         which build this is (the commit it was made from): what
                               tells whether the Cursio on another computer is this one
+       cursio --skill         print the Markdown skill guide for coding agents
        cursio status working|waiting|done|error [message]
                               say how the agent in this pane is (see `cursio hooks`)
        cursio hooks [install|uninstall|status|look] [claude|codex|gemini|cursor|grok|pi|opencode]
@@ -448,6 +449,7 @@ fn main() {
         }
         Some("--version" | "-V") => println!("cursio {}", env!("CARGO_PKG_VERSION")),
         Some("--build") => println!("{BUILD}"),
+        Some("--skill" | "skill") => print!("{}", control::skill_markdown()),
         Some("--help" | "-h") => print!("{}", help()),
         Some(other) => {
             eprintln!("cursio: unknown option {other}\n\n{}", help());

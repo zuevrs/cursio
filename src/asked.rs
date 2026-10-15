@@ -762,6 +762,123 @@ pub fn stand_in_cursio(name: &str, script: &str) -> PathBuf {
     path
 }
 
+// ---- subagent asks surfaced on parent panes -------------------------------------------------------
+
+/// A child pane's ask or completion event surfaced on its `parent_pane` entry so waking or answering
+/// the parent is immediate.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubagentAskEntry {
+    pub parent_pane: u32,
+    pub child_pane: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_name: Option<String>,
+    pub state: crate::wire::AgentState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    pub at: u64,
+}
+
+/// Tracks child subagent asks and wake events indexed by `parent_pane`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SubagentAskStore {
+    entries: Vec<SubagentAskEntry>,
+}
+
+impl SubagentAskStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records a child pane transition (`Waiting` / `Done` / `Error` / `Working`) against its `parent_pane`.
+    /// When the child transitions to `Waiting`, its ask is surfaced on the parent's entry; when it transitions
+    /// away from `Waiting`, any stale ask for that child is cleared while recording the completion state.
+    pub fn record(&mut self, wake: &crate::wire::SubagentWake, now: u64) {
+        let ask = if wake.state == crate::wire::AgentState::Waiting {
+            wake.ask.clone().or_else(|| wake.message.clone()).or_else(|| Some("Needs input".to_string()))
+        } else {
+            None
+        };
+        let entry = SubagentAskEntry {
+            parent_pane: wake.parent_pane,
+            child_pane: wake.child_pane,
+            child_name: wake.child_name.clone(),
+            state: wake.state,
+            message: wake.message.clone(),
+            ask,
+            at: now,
+        };
+        if let Some(existing) = self
+            .entries
+            .iter_mut()
+            .find(|item| item.parent_pane == wake.parent_pane && item.child_pane == wake.child_pane)
+        {
+            *existing = entry;
+        } else {
+            self.entries.push(entry);
+        }
+    }
+
+    /// Returns the first active child ask (`AgentState::Waiting`) surfaced on `parent_pane`.
+    pub fn ask_for_parent(&self, parent_pane: u32) -> Option<&SubagentAskEntry> {
+        self.entries
+            .iter()
+            .find(|item| item.parent_pane == parent_pane && item.state == crate::wire::AgentState::Waiting && item.ask.is_some())
+    }
+
+    /// Returns all active child asks (`AgentState::Waiting`) surfaced on `parent_pane`.
+    #[allow(dead_code)]
+    pub fn asks_for_parent(&self, parent_pane: u32) -> Vec<&SubagentAskEntry> {
+        self.entries
+            .iter()
+            .filter(|item| item.parent_pane == parent_pane && item.state == crate::wire::AgentState::Waiting && item.ask.is_some())
+            .collect()
+    }
+
+    /// Returns all recorded child wake entries for `parent_pane`.
+    #[allow(dead_code)]
+    pub fn wakes_for_parent(&self, parent_pane: u32) -> Vec<&SubagentAskEntry> {
+        self.entries.iter().filter(|item| item.parent_pane == parent_pane).collect()
+    }
+
+    /// Clears all entries where `pane` is either the `parent_pane` or the `child_pane`.
+    pub fn clear_pane(&mut self, pane: u32) {
+        self.entries.retain(|item| item.parent_pane != pane && item.child_pane != pane);
+    }
+}
+
+static SUBAGENT_ASKS: std::sync::OnceLock<std::sync::Mutex<SubagentAskStore>> = std::sync::OnceLock::new();
+
+fn global_subagent_asks() -> &'static std::sync::Mutex<SubagentAskStore> {
+    SUBAGENT_ASKS.get_or_init(|| std::sync::Mutex::new(SubagentAskStore::new()))
+}
+
+pub fn record_subagent_wake(wake: &crate::wire::SubagentWake) {
+    let mut guard = global_subagent_asks().lock().unwrap_or_else(|e| e.into_inner());
+    guard.record(wake, unix_now());
+}
+
+pub fn subagent_ask_for(parent_pane: u32) -> Option<String> {
+    let guard = global_subagent_asks().lock().unwrap_or_else(|e| e.into_inner());
+    guard.ask_for_parent(parent_pane).map(|entry| {
+        let who = entry.child_name.as_deref().unwrap_or("subagent");
+        let ask = entry.ask.as_deref().unwrap_or("Needs input");
+        format!("pane {} ({who}): {ask}", entry.child_pane)
+    })
+}
+
+#[allow(dead_code)]
+pub fn subagent_entry_for(parent_pane: u32) -> Option<SubagentAskEntry> {
+    let guard = global_subagent_asks().lock().unwrap_or_else(|e| e.into_inner());
+    guard.ask_for_parent(parent_pane).cloned()
+}
+
+pub fn clear_subagent_asks_for(pane: u32) {
+    let mut guard = global_subagent_asks().lock().unwrap_or_else(|e| e.into_inner());
+    guard.clear_pane(pane);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1428,5 +1545,41 @@ mod tests {
         // What a file told of already is not shown, and so not counted as folded either.
         let told: HashSet<&str> = ["dsh-u00", "dsh-u01"].into_iter().collect();
         assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 10))], &roots, &told, 100).folded, 0);
+    }
+
+    #[test]
+    fn subagent_wake_surfaces_child_ask_on_parent_entry_and_clears_on_done_or_close() {
+        use crate::wire::{AgentState, SubagentWake};
+        let mut store = SubagentAskStore::new();
+        let wake_ask = SubagentWake {
+            parent_pane: 10,
+            child_pane: 11,
+            child_name: Some("worker-a".into()),
+            state: AgentState::Waiting,
+            message: Some("Permission: Run npm test".into()),
+            ask: Some("Allow `npm test`?".into()),
+        };
+        store.record(&wake_ask, 100);
+        let surfaced = store.ask_for_parent(10).expect("child ask surfaced on parent");
+        assert_eq!(surfaced.child_pane, 11);
+        assert_eq!(surfaced.ask.as_deref(), Some("Allow `npm test`?"));
+
+        // When the child finishes, the ask is cleared while the completion wake stays recorded.
+        let wake_done = SubagentWake {
+            parent_pane: 10,
+            child_pane: 11,
+            child_name: Some("worker-a".into()),
+            state: AgentState::Done,
+            message: Some("All tests passed".into()),
+            ask: None,
+        };
+        store.record(&wake_done, 110);
+        assert!(store.ask_for_parent(10).is_none());
+        assert_eq!(store.wakes_for_parent(10).len(), 1);
+        assert_eq!(store.wakes_for_parent(10)[0].state, AgentState::Done);
+
+        // Clearing the parent or child removes the entries.
+        store.clear_pane(10);
+        assert!(store.wakes_for_parent(10).is_empty());
     }
 }

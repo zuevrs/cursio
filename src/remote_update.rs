@@ -455,6 +455,66 @@ pub fn program_for(host: &str, theirs: &Platform, ours: &Platform, exe: &Path, d
     }
 }
 
+/// Script that streams an updated headless `cursio` binary into `$dir/cursio.new`, verifies its byte count
+/// and `--build` stamp, and atomically renames `$dir/cursio.new` -> `$dir/cursio` (and `$dir/cursio-<build>` + `current`).
+#[allow(dead_code)]
+pub fn atomic_install_script(dir: &str, build: &str, size: u64) -> String {
+    let (build_q, file_q) = (quote(build), quote(&format!("cursio-{build}")));
+    format!(
+        "set -e; dir={dir}; mkdir -p \"$dir\"; tmp=\"$dir/cursio.new\"; \
+         trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; \
+         cat > \"$tmp\"; \
+         got=$(wc -c < \"$tmp\" | tr -d ' '); \
+         if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
+         chmod 755 \"$tmp\"; \
+         said=$(\"$tmp\" --build 2>&1 | tail -n 1 || true); \
+         if [ \"$said\" != {build_q} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi; \
+         cp -f \"$tmp\" \"$dir/\"{file_q}; \
+         mv -f \"$tmp\" \"$dir/cursio\"; \
+         (cd \"$dir\" && rm -f .current.new && ln -s {file_q} .current.new && mv -f .current.new current)"
+    )
+}
+
+/// Compares local and remote `CURSIO_BUILD` / architecture over `ssh` and streams/installs the updated
+/// headless `cursio` binary atomically when needed.
+#[allow(clippy::too_many_arguments)]
+pub fn check_and_update_remote_with(
+    ssh: &dyn Ssh,
+    host: &str,
+    ours: &Platform,
+    exe: &Path,
+    helpers: &[PathBuf],
+    build: &str,
+    dir: &str,
+    tell: &mut dyn FnMut(Step),
+) -> Result<Outcome, String> {
+    let job = Job { ssh, host, dir };
+    update(&job, ours, exe, helpers, build, tell)
+}
+
+/// Compares local `CURSIO_BUILD` and platform with `machine` over SSH, and streams/installs the updated
+/// headless `cursio` binary atomically when the remote build differs.
+pub fn check_and_update_remote(machine: &crate::config::MachineConfig) -> Result<Outcome, String> {
+    let exe = std::env::current_exe().map_err(|error| format!("cannot tell which program this is: {error}"))?;
+    let helpers = crate::remote::helper_dirs(&exe);
+    let ours = Platform::own();
+    let over = crate::remote::over(machine);
+    let dir = std::env::var("CURSIO_REMOTE_DIR")
+        .ok()
+        .filter(|d| !d.trim().is_empty())
+        .map_or_else(|| HOME_DIR.to_string(), |d| quote(&d));
+    check_and_update_remote_with(
+        &over,
+        &machine.host,
+        &ours,
+        &exe,
+        &helpers,
+        env!("CURSIO_BUILD"),
+        &dir,
+        &mut |_| {},
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -894,5 +954,28 @@ mod tests {
         assert_eq!(standin.link("current").as_deref(), Some("cursio-good1"));
         assert_eq!(standin.builds(), ["current", "cursio-good1"]);
         std::fs::remove_dir_all(good.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn computers_check_and_update_remote_and_atomic_install_script_stage_cursio_new_before_mv() {
+        let script = atomic_install_script("\"$HOME/.cursio/bin\"", "9d8b40f12", 512);
+        let at = |needle: &str| script.find(needle).unwrap_or_else(|| panic!("{needle} missing in {script}"));
+        assert!(script.contains("tmp=\"$dir/cursio.new\""), "{script}");
+        assert!(at("cat > \"$tmp\"") < at("chmod 755 \"$tmp\""));
+        assert!(at("chmod 755 \"$tmp\"") < at("--build"));
+        assert!(at("--build") < at("mv -f \"$tmp\" \"$dir/cursio\""));
+
+        let standin = Standin::new("check-update");
+        let over = standin.over();
+        let here = Platform::own();
+        let exe = program("check-update-bin", "#!/bin/sh\necho b99\n");
+        let outcome = check_and_update_remote_with(&over, "me@devbox", &here, &exe, &[], "b99", HOME_DIR, &mut |_| {}).unwrap();
+        assert!(outcome.sent && !outcome.nothing && outcome.build == "b99");
+        assert_eq!(standin.link("current").as_deref(), Some("cursio-b99"));
+
+        // Second check with same build is a no-op.
+        let outcome2 = check_and_update_remote_with(&over, "me@devbox", &here, &exe, &[], "b99", HOME_DIR, &mut |_| {}).unwrap();
+        assert!(outcome2.nothing && !outcome2.sent);
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 }
