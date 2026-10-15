@@ -99,6 +99,8 @@ pub enum Header {
     },
     /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
     Errors { errors: Vec<String> },
+    /// The CSS cursor shape under the pointer (`default`, `pointer`, `text`, ...).
+    Cursor { shape: String },
     /// The browser is going away.
     Bye { text: String },
 }

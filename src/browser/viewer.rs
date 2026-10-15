@@ -690,6 +690,31 @@ impl Host {
         parse_inspect_box(&said, x, y)
     }
 
+    fn cursor_at(&self, x: f64, y: f64) -> Option<String> {
+        let session = self.session_in_use().ok()?;
+        let x = if x.is_finite() { x } else { 0.0 };
+        let y = if y.is_finite() { y } else { 0.0 };
+        let js = format!(
+            r#"(() => {{
+  const el = document.elementFromPoint({x}, {y});
+  if (!el) return 'default';
+  const c = (window.getComputedStyle(el).cursor || 'auto').toLowerCase();
+  if (c && c !== 'auto' && c !== 'default') return c;
+  if (el.closest('a[href], button, [role="button"], summary, select, input[type="button"], input[type="submit"], input[type="reset"], input[type="checkbox"], input[type="radio"]')) return 'pointer';
+  const tag = (el.tagName || '').toLowerCase();
+  if (tag === 'textarea' || el.isContentEditable) return 'text';
+  if (tag === 'input') {{
+    const type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (!['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'hidden'].includes(type)) return 'text';
+  }}
+  return 'default';
+}})()"#
+        );
+        let said = self.evaluate(&session, &js).ok()?;
+        let shape = said.as_str()?.trim().to_ascii_lowercase();
+        (!shape.is_empty()).then_some(shape)
+    }
+
     // ---- the view
 
     /// Looks at the browser's tabs: a list for the chips, and what the tab in use is called and where it is. A page that the
@@ -713,15 +738,22 @@ impl Host {
     }
 
     fn aim(&self, session: &str, size: (u32, u32), quality: u8) -> Result<(), String> {
+        const RETINA_SCALE: u32 = 2;
         self.cdp.call(
             Some(session),
             "Emulation.setDeviceMetricsOverride",
-            json!({"width": size.0, "height": size.1, "deviceScaleFactor": 1, "mobile": false}),
+            json!({"width": size.0, "height": size.1, "deviceScaleFactor": RETINA_SCALE, "mobile": false}),
         )?;
         self.cdp.call(
             Some(session),
             "Page.startScreencast",
-            json!({"format": "jpeg", "quality": quality, "maxWidth": size.0, "maxHeight": size.1, "everyNthFrame": 1}),
+            json!({
+                "format": "jpeg",
+                "quality": quality,
+                "maxWidth": size.0.saturating_mul(RETINA_SCALE),
+                "maxHeight": size.1.saturating_mul(RETINA_SCALE),
+                "everyNthFrame": 1,
+            }),
         )?;
         Ok(())
     }
@@ -837,11 +869,20 @@ impl Host {
             | Cmd::InputText { .. }
             | Cmd::Navigate { .. }
             | Cmd::InputStop => {
-                let navigated = matches!(cmd, Cmd::Navigate { .. });
+                let hover_at = match &cmd {
+                    Cmd::InputMouse { kind, x, y, button, .. } if kind == "moved" && button == "none" => Some((*x, *y)),
+                    _ => None,
+                };
+                let look_after = matches!(cmd, Cmd::Navigate { .. })
+                    || matches!(&cmd, Cmd::InputMouse { kind, .. } if kind == "released");
                 if let Err(error) = self.input(cmd) {
                     let _ = tell(out, &Header::Said { ok: false, text: error });
+                } else if let Some((x, y)) = hover_at
+                    && let Some(shape) = self.cursor_at(x, y)
+                {
+                    let _ = tell(out, &Header::Cursor { shape });
                 }
-                if navigated {
+                if look_after {
                     let _ = wake.send(Wake::Look);
                 }
                 self.touch();
@@ -1000,6 +1041,28 @@ impl Host {
                             look_now = true;
                             Ok(())
                         }
+                        "Page.javascriptDialogOpening" => {
+                            let kind = event.params.get("type").and_then(Value::as_str).unwrap_or("alert");
+                            let msg = event.params.get("message").and_then(Value::as_str).unwrap_or("");
+                            let accept = matches!(kind, "alert" | "beforeunload");
+                            let _ = self.cdp.call(Some(&session), "Page.handleJavaScriptDialog", json!({"accept": accept}));
+                            let notice = if msg.is_empty() {
+                                format!("{kind} dialog was dismissed")
+                            } else {
+                                format!("{kind}: {}", cut(msg, 120))
+                            };
+                            let _ = tell(out, &Header::Said { ok: false, text: notice });
+                            Ok(())
+                        }
+                        "Page.fileChooserOpened" => {
+                            let _ = self.cdp.call(Some(&session), "Page.handleFileChooser", json!({"action": "cancel"}));
+                            let _ = tell(out, &Header::Said { ok: false, text: "file chooser was dismissed".to_string() });
+                            Ok(())
+                        }
+                        "Browser.downloadWillBegin" | "Page.downloadWillBegin" => {
+                            let _ = tell(out, &Header::Said { ok: false, text: "download was refused".to_string() });
+                            Ok(())
+                        }
                         _ => {
                             if let Some(err) = parse_console_error(&event) {
                                 lock(&self.log).record_error(err);
@@ -1007,7 +1070,38 @@ impl Host {
                             Ok(())
                         }
                     },
-                    Wake::Event(_) => Ok(()),
+                    Wake::Event(event) => {
+                        match event.method.as_str() {
+                            "Page.javascriptDialogOpening" => {
+                                let kind = event.params.get("type").and_then(Value::as_str).unwrap_or("alert");
+                                let msg = event.params.get("message").and_then(Value::as_str).unwrap_or("");
+                                let accept = matches!(kind, "alert" | "beforeunload");
+                                if let Some(sess) = event.session.as_deref() {
+                                    let _ = self.cdp.call(Some(sess), "Page.handleJavaScriptDialog", json!({"accept": accept}));
+                                }
+                                let notice = if msg.is_empty() {
+                                    format!("{kind} dialog was dismissed")
+                                } else {
+                                    format!("{kind}: {}", cut(msg, 120))
+                                };
+                                let _ = tell(out, &Header::Said { ok: false, text: notice });
+                            }
+                            "Page.fileChooserOpened" => {
+                                if let Some(sess) = event.session.as_deref() {
+                                    let _ = self.cdp.call(Some(sess), "Page.handleFileChooser", json!({"action": "cancel"}));
+                                }
+                                let _ = tell(out, &Header::Said { ok: false, text: "file chooser was dismissed".to_string() });
+                            }
+                            "Browser.downloadWillBegin" | "Page.downloadWillBegin" => {
+                                let _ = tell(out, &Header::Said { ok: false, text: "download was refused".to_string() });
+                            }
+                            method if method.starts_with("Target.") => {
+                                look_now = true;
+                            }
+                            _ => {}
+                        }
+                        Ok(())
+                    }
                     Wake::Ack => match gate.ack(Instant::now()) {
                         Some(shot) => self.deliver(out, &session, shot, &mut sent, size, &now_at),
                         None => Ok(()),
@@ -1394,8 +1488,9 @@ mod tests {
         let started = calls_of(&calls, "Page.startScreencast");
         assert_eq!(started.len(), 1);
         assert_eq!(started[0]["params"]["format"], "jpeg");
-        assert_eq!(started[0]["params"]["maxWidth"], 640);
+        assert_eq!(started[0]["params"]["maxWidth"], 1280);
         let override_ = calls_of(&calls, "Emulation.setDeviceMetricsOverride");
+        assert_eq!(override_[0]["params"]["deviceScaleFactor"], 2);
         assert_eq!((override_[0]["params"]["width"].as_i64(), override_[0]["params"]["height"].as_i64()), (Some(640), Some(400)));
         // The browser is told it is done with the first frame once the frame is sent, and not before the next is wanted.
         wait_for("the first frame was let go of", || calls_of(&calls, "Page.screencastFrameAck").len() == 1);
@@ -1822,6 +1917,104 @@ mod tests {
 
         let errors = got_errors.expect("errors header arrived");
         assert_eq!(errors, vec!["Boom in module (https://example.com/app.js:9)".to_string()]);
+
+        window.link.close();
+        served.join().expect("over");
+    }
+
+    #[test]
+    fn dialogs_file_choosers_downloads_cursor_hover_and_noopener_tabs_are_handled_live() {
+        let calls: Calls = Arc::default();
+        let recorded = calls.clone();
+        let opened_second = Arc::new( std::sync::atomic::AtomicBool::new(false));
+        let opened_second_for_cdp = opened_second.clone();
+        let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+            lock(&recorded).push(asked.clone());
+            let id = asked["id"].clone();
+            let session = asked["sessionId"].clone();
+            match asked["method"].as_str() {
+                Some("Target.getTargets") => {
+                    let mut infos = vec![json!({"targetId": "T1", "type": "page", "title": "First", "url": "https://example.com/1"})];
+                    if opened_second_for_cdp.load(Ordering::SeqCst) {
+                        infos.push(json!({"targetId": "T2", "type": "page", "title": "Second", "url": "https://example.com/2"}));
+                    }
+                    vec![json!({"id": id, "result": {"targetInfos": infos}})]
+                }
+                Some("Target.attachToTarget") => {
+                    let target = asked["params"]["targetId"].as_str().unwrap_or("T1");
+                    let sess = if target == "T2" { "S2" } else { "S1" };
+                    vec![json!({"id": id, "result": {"sessionId": sess}})]
+                }
+                Some("Page.startScreencast") => vec![
+                    json!({"id": id, "result": {}}),
+                    json!({"method": "Page.screencastFrame", "sessionId": session,
+                           "params": {"data": base64(&jpeg(160, 100)), "sessionId": 1, "metadata": {"deviceWidth": 640, "deviceHeight": 400}}}),
+                    json!({"method": "Page.javascriptDialogOpening", "sessionId": session,
+                           "params": {"type": "confirm", "message": "Leave now?"}}),
+                    json!({"method": "Page.fileChooserOpened", "sessionId": session,
+                           "params": {"mode": "selectSingle"}}),
+                    json!({"method": "Browser.downloadWillBegin", "sessionId": session,
+                           "params": {"url": "https://example.com/file.bin"}}),
+                ],
+                Some("Runtime.evaluate") => vec![json!({
+                    "id": id,
+                    "result": { "result": { "type": "string", "value": "pointer" } }
+                })],
+                _ => vec![json!({"id": id, "result": {}})],
+            }
+        });
+        let host = host_of(cdp);
+        let (window, served) = open(&host, (640, 400));
+        let _ = next_frame(&window);
+
+        window
+            .link
+            .send(&Cmd::InputMouse {
+                kind: "moved".into(),
+                x: 20.0,
+                y: 30.0,
+                button: "none".into(),
+                buttons: 0,
+                clicks: 0,
+                modifiers: 0,
+            })
+            .expect("send hover");
+
+        opened_second.store(true, Ordering::SeqCst);
+        window
+            .link
+            .send(&Cmd::InputMouse {
+                kind: "released".into(),
+                x: 20.0,
+                y: 30.0,
+                button: "left".into(),
+                buttons: 0,
+                clicks: 1,
+                modifiers: 0,
+            })
+            .expect("send release");
+
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut said_notices = Vec::new();
+        let mut cursor_shape = None;
+        let mut switched_to_second = false;
+        while Instant::now() < until && (said_notices.len() < 3 || cursor_shape.is_none() || !switched_to_second) {
+            if let Ok(msg) = window.messages.recv_timeout(Duration::from_millis(100)) {
+                match msg.header {
+                    Header::Said { ok: false, text } => said_notices.push(text),
+                    Header::Cursor { shape } => cursor_shape = Some(shape),
+                    Header::Tabs { tabs } if tabs.len() == 2 && tabs[1].current => switched_to_second = true,
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(cursor_shape.as_deref(), Some("pointer"));
+        assert!(said_notices.iter().any(|s| s.contains("confirm: Leave now?")), "{said_notices:?}");
+        assert!(said_notices.iter().any(|s| s.contains("file chooser was dismissed")), "{said_notices:?}");
+        assert!(said_notices.iter().any(|s| s.contains("download was refused")), "{said_notices:?}");
+        assert!(switched_to_second, "unseen page target without openerId should be followed");
+        assert!(!calls_of(&calls, "Page.handleJavaScriptDialog").is_empty());
+        assert!(!calls_of(&calls, "Page.handleFileChooser").is_empty());
 
         window.link.close();
         served.join().expect("over");

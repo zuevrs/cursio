@@ -245,6 +245,10 @@ impl Workspace {
     }
 
     pub(super) fn on_next_pane(&mut self, _: &FocusNextPane, window: &mut Window, cx: &mut Context<Self>) {
+        if self.browser.window_open && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
+            self.browser_send(crate::browser::Cmd::Forward);
+            return;
+        }
         self.run_command(Command::NextPane, window, cx);
     }
 
@@ -254,6 +258,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.browser.window_open && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
+            self.browser_send(crate::browser::Cmd::Back);
+            return;
+        }
         self.run_command(Command::PreviousPane, window, cx);
     }
 
@@ -319,6 +327,10 @@ impl Workspace {
     }
 
     pub(super) fn on_open_history(&mut self, _: &OpenHistory, window: &mut Window, cx: &mut Context<Self>) {
+        if self.browser.window_open && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
+            self.browser_send(crate::browser::Cmd::Reload);
+            return;
+        }
         self.run_command(Command::History, window, cx);
     }
 
