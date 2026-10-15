@@ -1,24 +1,26 @@
 //! The frame's one design system: the title bar, its tabs and buttons, the palette, the settings and the menus are all
 //! made of what is here, so that a control is the same thing wherever it is.
 //!
-//! The scale. Spacing is 4, 8, 12, 16 and 24 points (`XS` to `XL`), and nothing in the frame is spaced by another number;
-//! the one exception is `HAIR`, the 2 points a raised choice is inset in its track. Corners are 6 for what is clicked or
-//! typed in (`RADIUS`), 10 for a card, a menu or a row that is lit in a list (`RADIUS_CARD`), 12 for the sheet that comes
-//! down over the window (`RADIUS_SHEET`, the palette's, as Rex has it), 14 for the biggest thing there is (`RADIUS_BIG`,
-//! the settings card, which `widgets::card` draws), and full for a pill. A key cap is a control scaled to its height (`RADIUS_CAP`). An icon button is
-//! 24 points with its picture 14; a control in a form is 28; a row of a list is 32 and a row of a menu 28.
+//! The scale (`design.rs` has it, and these are its names). Spacing is 4, 8, 12, 16 and 24 points (`XS` to `XL`), and nothing in
+//! the frame is spaced by another number; the one exception is `HAIR`, the 2 points a raised choice is inset in its track.
+//! Corners are 6 for what is small (`RADIUS`: an icon button, a chip, a key), 10 for what is clicked or typed in or lit in a
+//! list (`RADIUS_CARD`: a button, a row, a field, a menu), 14 for a panel or the sheet that comes down over the window
+//! (`RADIUS_SHEET`, `RADIUS_BIG`), and full for a pill. An icon button is 24 points with its picture 14; a control in a form is
+//! 28; a row of a list is 32 and a row of a menu 28.
 //!
-//! The states. One fill for what is pointed at (`hover_fill`), one for what is pressed (`pressed_fill`, the same colour
-//! twice as strong), one for what is picked or open (`active_fill`), one ring for where the keyboard is (`focus_ring`) and
-//! one look for what cannot be used (`DISABLED`). All of them are made of the colours `Theme` has.
+//! The states. One fill for what is pointed at (`hover_fill`), one for what is pressed (`pressed_fill`), one for what is picked
+//! or open (`active_fill`): each is the tone the thing stands on taken a few per cent towards the text (`design::hover`), solid,
+//! so that a control is told what it is on (`on`) where that is not a pane. One ring for where the keyboard is (`focus_ring`)
+//! and one look for what cannot be used (`DISABLED`). No control here has a stroke of its own.
 //!
 //! Where motion is wanted (`widgets::moves`) the fill of what is pointed at fades in and out over `FADE_HOVER` (`lit`), and
 //! a sheet or a menu fades in over `FADE_SHEET` and rises `RISE_SHEET` points into its place (`arrive`). Where it is not, the fill is the
 //! plain hover style of the element, and nothing here asks for a frame of its own.
 
-use crate::theme::{Theme, luminance, over};
+use crate::design::{self, Surface as _, Tone};
+use crate::theme::Theme;
 use crate::widgets::{self, MenuDismiss};
-use crate::workspace::{glyph, soft_shadow};
+use crate::workspace::glyph;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
@@ -32,27 +34,20 @@ use std::time::{Duration, Instant};
 // ---- the scale --------------------------------------------------------------------------------------------------------
 
 /// The spacing, from the tightest to the widest. Gaps, paddings and margins of the frame are these.
-pub const XS: f32 = 4.0;
-pub const SM: f32 = 8.0;
-pub const MD: f32 = 12.0;
-pub const LG: f32 = 16.0;
-pub const XL: f32 = 24.0;
-/// All of them, to check a number against.
+pub use crate::design::{LG, MD, SM, XL, XS};
 /// How far a raised choice is inset in the track it is raised in.
 pub const HAIR: f32 = 2.0;
 
-/// The corners of what is clicked or typed in: an icon button, a chip, a tab, a field, a choice.
-pub const RADIUS: f32 = 6.0;
-/// The corners of a choice inside its track: the track's, less what it is inset by, so that the two are concentric.
-pub const RADIUS_INNER: f32 = RADIUS - HAIR;
+/// The corners of what is small: an icon button, a chip, a key.
+pub const RADIUS: f32 = design::R_SMALL;
 /// The corners of a key cap.
-pub const RADIUS_CAP: f32 = 4.0;
-/// The corners of a card, a menu, a popover, and of a row that is lit in a list.
-pub const RADIUS_CARD: f32 = 10.0;
+pub const RADIUS_CAP: f32 = design::R_SMALL;
+/// The corners of a card, a menu, a popover, a button, a field, and of a row that is lit in a list.
+pub const RADIUS_CARD: f32 = design::R_CONTROL;
 /// The corners of the sheet that comes down over the window: the palette.
-pub const RADIUS_SHEET: f32 = 12.0;
+pub const RADIUS_SHEET: f32 = design::R_PANEL;
 /// The corners of the biggest thing: the settings card.
-pub const RADIUS_BIG: f32 = 14.0;
+pub const RADIUS_BIG: f32 = design::R_PANEL;
 
 /// How big an icon button is, and its picture.
 pub const ICON_BUTTON: f32 = 24.0;
@@ -96,29 +91,28 @@ pub enum State {
     Disabled,
 }
 
-/// The fill of what is pointed at.
+/// The fill of what is pointed at, on a pane.
 pub fn hover_fill(theme: &Theme) -> Hsla {
-    theme.pill_hover
+    design::hover(theme, Tone::Raised)
 }
 
-/// The fill of what is pressed: the hover fill, twice as strong.
+/// The fill of what is pressed, on a pane.
 pub fn pressed_fill(theme: &Theme) -> Hsla {
-    let hover = hover_fill(theme);
-    Hsla { a: (hover.a * 2.0).min(1.0), ..hover }
+    design::pressed(theme, Tone::Raised)
 }
 
-/// The fill of what is picked.
+/// The fill of what is picked, on a pane.
 pub fn active_fill(theme: &Theme) -> Hsla {
-    theme.pill_active
+    design::selected(theme, Tone::Raised)
 }
 
-/// What an element is filled with in a state: nothing at rest and when it cannot be used.
-pub fn fill(state: State, theme: &Theme) -> Hsla {
+/// What an element is filled with in a state, on the tone it stands on: nothing at rest and when it cannot be used.
+pub fn fill_on(state: State, theme: &Theme, on: Tone) -> Hsla {
     match state {
         State::Rest | State::Disabled => gpui_kit::transparent_black(),
-        State::Hover => hover_fill(theme),
-        State::Pressed => pressed_fill(theme),
-        State::Active => active_fill(theme),
+        State::Hover => design::hover(theme, on),
+        State::Pressed => design::pressed(theme, on),
+        State::Active => design::selected(theme, on),
     }
 }
 
@@ -131,20 +125,14 @@ pub fn ink(state: State, theme: &Theme) -> Hsla {
     }
 }
 
-/// The ring that says where the keyboard is: the accent, not quite whole.
+/// The ring that says where the keyboard is: the accent.
 pub fn ring(theme: &Theme) -> Hsla {
-    theme.accent.opacity(0.55)
+    theme.accent
 }
 
 /// The ring as a shadow, which takes no room: two points round the element.
 pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: ring(theme),
-        offset: point(px(0.0), px(0.0)),
-        blur_radius: px(0.0),
-        spread_radius: px(2.0),
-        inset: false,
-    }]
+    design::focus_ring(theme)
 }
 
 // ---- the fade of what is pointed at ------------------------------------------------------------------------------------
@@ -185,6 +173,21 @@ pub fn fade_opacity(on: bool, done: f32) -> f32 {
 /// `el` with the fill of what is pointed at, and the fill of what is pressed. Where motion is wanted the first fades; an element
 /// that is `still` (picked, or not to be used) takes neither. `key` is what tells its fade from every other.
 pub fn lit(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, theme: &Theme, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    lit_on(el, key, still, radius, Tone::Raised, theme, window, cx)
+}
+
+/// The same for an element that stands on another tone than a pane (a tab on the ground, a row of a menu).
+#[allow(clippy::too_many_arguments)]
+pub fn lit_on(
+    el: Stateful<Div>,
+    key: ElementId,
+    still: bool,
+    radius: f32,
+    on: Tone,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     let el = el.on_mouse_down(MouseButton::Left, |_, window, cx| {
         window.prevent_default();
         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
@@ -192,7 +195,7 @@ pub fn lit(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, theme: &
     if still {
         return el;
     }
-    let (hovered, pressed) = (fill(State::Hover, theme), fill(State::Pressed, theme));
+    let (hovered, pressed) = (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on));
     if !widgets::moves() {
         return el.hover(move |style| style.bg(hovered)).active(move |style| style.bg(pressed));
     }
@@ -211,7 +214,7 @@ pub fn lit(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, theme: &
     });
     if fading {
         let id = ElementId::NamedInteger(SharedString::from(format!("{key}-lit")), serial);
-        el.child(wash.with_animation(id, Animation::new(FADE_HOVER), move |wash, done| wash.opacity(fade_opacity(on, done))))
+        el.child(wash.with_animation(id, Animation::new(FADE_HOVER), move |wash, done| wash.bg(design::fade(hovered, fade_opacity(on, done)))))
     } else if on {
         el.child(wash)
     } else {
@@ -234,6 +237,7 @@ pub struct IconButton {
     disabled: bool,
     size: f32,
     radius: f32,
+    on: Tone,
 }
 
 /// An icon button with this picture (a path of the assets).
@@ -249,7 +253,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         .justify_center()
         .rounded(px(RADIUS))
         .cursor_pointer();
-    IconButton { el, id, icon, theme, selected: false, disabled: false, size: ICON, radius: RADIUS }
+    IconButton { el, id, icon, theme, selected: false, disabled: false, size: ICON, radius: RADIUS, on: Tone::Raised }
 }
 
 /// The small icon button: 16 points, the picture 10, the corners of a key cap. For what sits inside something else.
@@ -276,6 +280,12 @@ impl IconButton {
     /// A picture of another size than the usual 14 (a button that is not of the bar's size).
     pub fn icon_size(mut self, size: f32) -> Self {
         self.size = size;
+        self
+    }
+
+    /// The tone it stands on, which its fill is a step of: a pane unless it is said (the ground for a bar, `Floating` in a menu).
+    pub fn on(mut self, tone: Tone) -> Self {
+        self.on = tone;
         self
     }
 }
@@ -311,16 +321,14 @@ impl RenderOnce for IconButton {
             State::Rest
         };
         let colour = ink(state, &theme);
-        let el = lit(self.el, self.id, self.selected || self.disabled, self.radius, &theme, window, cx);
-        el.when(self.selected, |el| el.bg(fill(State::Active, &theme)).border_1().border_color(theme.pill_active_border))
-            .when(self.disabled, |el| el.opacity(DISABLED))
-            .child(glyph(self.icon, self.size, colour))
+        let el = lit_on(self.el, self.id, self.selected || self.disabled, self.radius, self.on, &theme, window, cx);
+        el.when(self.selected, |el| el.selected_tone(&theme, self.on)).child(glyph(self.icon, self.size, colour))
     }
 }
 
-/// A hairline, as tall as an icon, between groups of a row.
+/// A line of one point, as tall as an icon, between groups of a row: one of the three strokes there are (`design::line`).
 pub fn separator(theme: &Theme) -> Div {
-    div().w(px(1.0)).h(px(LG)).flex_none().bg(theme.card_border)
+    div().w(px(1.0)).h(px(LG)).flex_none().bg(design::line(theme, Tone::Raised))
 }
 
 // ---- the settings card -------------------------------------------------------------------------------------------------
@@ -331,24 +339,15 @@ pub fn separator(theme: &Theme) -> Div {
 pub const CARD_PAD: f32 = 14.0;
 pub const CARD_GAP: f32 = 14.0;
 
-/// A group of settings that belong together: one rounded surface with a hairline round it, whose rows are kept apart by
+/// A group of settings that belong together: one raised surface with no line round it, whose rows are kept apart by
 /// `settings_divider`s and are clipped to its corners.
 pub fn settings_card(theme: &Theme) -> Div {
-    div()
-        .w_full()
-        .flex_none()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .rounded(px(RADIUS_CARD))
-        .bg(theme.card)
-        .border_1()
-        .border_color(theme.card_border)
+    div().w_full().flex_none().flex().flex_col().overflow_hidden().rounded(px(RADIUS_CARD)).tone(theme, Tone::Raised)
 }
 
 /// The line between one row of a settings card and the next.
 pub fn settings_divider(theme: &Theme) -> Div {
-    div().flex_none().w_full().h(px(1.0)).bg(theme.card_border)
+    design::divider(theme, Tone::Raised)
 }
 
 /// What stands over a card: its name, and in a quiet line under it what the group is for (none when `about` is empty).
@@ -402,6 +401,7 @@ pub struct Chip {
     bright: bool,
     tint: Option<Hsla>,
     after: Vec<AnyElement>,
+    on: Tone,
 }
 
 /// A chip with these words on it.
@@ -429,6 +429,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         bright: false,
         tint: None,
         after: Vec::new(),
+        on: Tone::Raised,
     }
 }
 
@@ -463,6 +464,12 @@ impl Chip {
         self.tint = Some(colour);
         self
     }
+
+    /// The tone it stands on, which its fill is a step of: a pane unless it is said.
+    pub fn on(mut self, tone: Tone) -> Self {
+        self.on = tone;
+        self
+    }
 }
 
 impl Styled for Chip {
@@ -491,8 +498,8 @@ impl RenderOnce for Chip {
         let state = if self.selected { State::Active } else { State::Rest };
         let colour = self.tint.unwrap_or_else(|| ink(state, &theme));
         let words = self.tint.unwrap_or(if self.selected || self.bright { theme.text } else { theme.text_dim });
-        let el = lit(self.el, self.id, self.selected, RADIUS, &theme, window, cx);
-        el.when(self.selected, |el| el.bg(fill(State::Active, &theme)).border_1().border_color(theme.pill_active_border))
+        let el = lit_on(self.el, self.id, self.selected, RADIUS, self.on, &theme, window, cx);
+        el.when(self.selected, |el| el.selected_tone(&theme, self.on))
             .children(self.icon.map(|icon| glyph(icon, ICON, colour)))
             .child(
                 div()
@@ -510,37 +517,31 @@ impl RenderOnce for Chip {
 
 // ---- the choice of a few -----------------------------------------------------------------------------------------------
 
-/// The track that holds a row of choices (see `segment`): 28 points tall with its choices, in the chip's fill.
+/// The track that holds a row of choices (see `segment`): 28 points tall with its choices, a well.
 pub fn segmented(theme: Theme) -> Div {
-    div().flex_none().flex().items_center().gap(px(HAIR)).p(px(HAIR)).rounded(px(RADIUS)).bg(theme.chip)
+    div().flex_none().flex().items_center().gap(px(HAIR)).p(px(HAIR)).rounded_full().tone(&theme, Tone::Sunken)
 }
 
-/// One choice in the row: the one that is chosen is raised. What a click does is for the caller to add.
+/// One choice in the row: the one that is chosen is a raised pill in the track. What a click does is for the caller to add.
 pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool, theme: Theme) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(ICON_BUTTON))
         .px(px(MD))
+        // The room a line of one point was: the choice is as wide as it was when it had one.
+        .mx(px(1.0))
         .flex()
         .items_center()
-        .rounded(px(RADIUS_INNER))
+        .rounded_full()
         .cursor_pointer()
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
-        .border_1()
-        .when(active, |segment| {
-            segment
-                .bg(fill(State::Active, &theme))
-                .border_color(theme.pill_active_border)
-                .text_color(ink(State::Active, &theme))
-                .shadow(soft_shadow(theme.card_shadow, 4.0))
-        })
+        .when(active, |segment| segment.tone(&theme, Tone::Raised).text_color(ink(State::Active, &theme)))
         .when(!active, |segment| {
             segment
-                .border_color(gpui_kit::transparent_black())
                 .text_color(ink(State::Rest, &theme))
-                .hover(move |style| style.bg(hover_fill(&theme)))
-                .active(move |style| style.bg(pressed_fill(&theme)))
+                .hover_tone(&theme, Tone::Sunken)
+                .pressed_tone(&theme, Tone::Sunken)
         })
         .child(label.into())
 }
@@ -568,9 +569,9 @@ pub fn key_caps(keys: &str) -> Vec<String> {
     caps
 }
 
-/// A key cap: what one key is written as, in a small chip.
+/// A key cap: what one key is written as, in a small tone of its own (a step lit on what floats), in the faintest words.
 pub fn key_cap(text: impl Into<SharedString>, theme: &Theme) -> Div {
-    key_cap_over(text, theme.text_dim, theme.chip)
+    key_cap_over(text, theme.text_faint, design::hover(theme, Tone::Floating))
 }
 
 /// A key cap in the colours it is given, for where it stands on a fill of its own (the chosen row of the palette).
@@ -593,7 +594,7 @@ pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div
 
 /// The keys of a shortcut as key caps, side by side.
 pub fn keys(shortcut: &str, theme: &Theme) -> Div {
-    keys_over(shortcut, theme.text_dim, theme.chip)
+    keys_over(shortcut, theme.text_faint, design::hover(theme, Tone::Floating))
 }
 
 /// The keys of a shortcut as key caps in the colours they are given.
@@ -657,60 +658,64 @@ pub fn arrive(card: Div, id: &'static str) -> AnyElement {
 }
 
 /// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a click on the
-/// layer is a click "anywhere else" (`away`). It floats as a card does (10 points of corner, a soft shadow), arrives as a sheet
-/// does, and is kept inside the window.
+/// layer is a click "anywhere else" (`away`). It floats as a card does (10 points of corner, the shadow of what floats, no
+/// line), arrives as a sheet does, and is kept inside the window.
 pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), away: MenuDismiss) -> AnyElement {
-    let (away_left, away_right) = (away.clone(), away);
-    div()
-        .id(id)
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .occlude()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
-        .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
-        .child(arrive(
-            div().child(
-                anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(
-                    // The library draws its menu flat (see `theme::apply_component_theme`): this one floats like the rest.
-                    div().rounded(px(RADIUS_CARD)).shadow(soft_shadow(gpui_kit::black().opacity(0.2), 24.0)).child(menu.clone()),
+    PopupLayer { id, menu: menu.clone(), at, away }.into_any_element()
+}
+
+/// What `popup_layer` is made of when it is drawn, which is when the family of the window is known (the shadow of what floats
+/// is the deeper on a dark one).
+#[derive(IntoElement)]
+struct PopupLayer {
+    id: &'static str,
+    menu: Entity<PopupMenu>,
+    at: (f32, f32),
+    away: MenuDismiss,
+}
+
+impl RenderOnce for PopupLayer {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let shadow = design::shadow_in(gpui_kit::component::Theme::global(cx).mode.is_dark(), Tone::Floating);
+        let (away_left, away_right) = (self.away.clone(), self.away);
+        let (id, at, menu) = (self.id, self.at, self.menu);
+        div()
+            .id(id)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
+            .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
+            .child(arrive(
+                div().child(
+                    anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(
+                        // The library draws its menu flat (see `theme::apply_component_theme`): this one floats like the rest.
+                        div().rounded(px(RADIUS_CARD)).shadow(shadow).child(menu),
+                    ),
                 ),
-            ),
-            id,
-        ))
-        .into_any_element()
+                id,
+            ))
+    }
 }
 
-/// The fill of the one thing to do (a primary button, a switch that is on) when it is pointed at and when it is pressed, from
-/// its fill at rest and the colour of what is drawn on it. The deep `Theme::pick` is the lightest fill that has 4.5 to 1
-/// against its words, so a state that lights it to show the pointer would lose them: both states go away from the ink
-/// instead (darker under white words), the pressed one twice as far.
-pub fn deep_states(rest: Hsla, ink: Hsla) -> (Hsla, Hsla) {
-    let away = if luminance(ink) > luminance(rest) { gpui_kit::black() } else { gpui_kit::white() };
-    (over(away.opacity(0.10), rest), over(away.opacity(0.20), rest))
-}
+/// The fill of the one thing to do when it is pointed at and when it is pressed (`design::pressable`).
+pub use crate::design::pressable as deep_states;
 
-/// Has the component library draw to the scale: its controls take the corners of a control and its menus and cards those of a
-/// card, and its primary button keeps its words readable pointed at and pressed (`deep_states`). Called after the library's
-/// colours are painted (`theme::apply_component_theme`), which sets its own corners and lifts the primary fill.
+/// Has the component library draw to the scale: a control takes the corners of a button, a menu and a card those of a panel.
+/// Called after the library's colours are painted (`theme::apply_component_theme`).
 pub fn tune(cx: &mut App) {
     gpui_kit::component::Theme::update(cx, |theme| {
-        theme.radius = px(RADIUS);
-        theme.radius_lg = px(RADIUS_CARD);
-        let colors = &mut theme.colors;
-        let (hover, pressed) = deep_states(colors.primary, colors.primary_foreground);
-        colors.primary_hover = hover;
-        colors.primary_active = pressed;
-        colors.button_primary_hover = hover;
-        colors.button_primary_active = pressed;
+        theme.radius = px(RADIUS_CARD);
+        theme.radius_lg = px(RADIUS_BIG);
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{Appearance, Theme, schemes};
+    use crate::theme::{Theme, schemes};
 
     fn themes() -> Vec<Theme> {
         schemes::all().iter().map(Theme::from_scheme).collect()
@@ -730,9 +735,8 @@ mod tests {
     fn the_corners_grow_with_the_thing_they_are_on() {
         assert_eq!((RADIUS, RADIUS_CARD, RADIUS_BIG), (6.0, 10.0, 14.0));
         assert_eq!(RADIUS_BIG, widgets::CARD_RADIUS, "the biggest corner is the one the cards of the window have");
-        const { assert!(RADIUS_CAP < RADIUS && RADIUS < RADIUS_CARD && RADIUS_CARD < RADIUS_SHEET && RADIUS_SHEET <= RADIUS_BIG) };
+        const { assert!(RADIUS_CAP <= RADIUS && RADIUS < RADIUS_CARD && RADIUS_CARD < RADIUS_SHEET && RADIUS_SHEET <= RADIUS_BIG) };
         // A choice in its track is concentric with it.
-        assert_eq!(RADIUS_INNER + HAIR, RADIUS);
     }
 
     #[test]
@@ -752,23 +756,25 @@ mod tests {
     #[test]
     fn what_is_pointed_at_is_lit_less_than_what_is_pressed_and_what_is_picked_stands_apart() {
         for theme in themes() {
-            let (rest, hover, pressed, active) =
-                (fill(State::Rest, &theme), fill(State::Hover, &theme), fill(State::Pressed, &theme), fill(State::Active, &theme));
-            assert_eq!(rest.a, 0.0, "{}: nothing at rest", theme.scheme);
-            assert_eq!(fill(State::Disabled, &theme).a, 0.0, "{}: nothing when it cannot be used", theme.scheme);
-            assert_eq!(hover, theme.pill_hover, "{}: the one hover fill", theme.scheme);
-            assert_eq!(active, theme.pill_active, "{}: the picked fill", theme.scheme);
-            assert!(pressed.a > hover.a && hover.a > 0.04, "{}: {} then {}", theme.scheme, hover.a, pressed.a);
-            // The same colour, only more of it.
-            assert_eq!((pressed.h, pressed.s, pressed.l), (hover.h, hover.s, hover.l), "{}", theme.scheme);
+            for on in [Tone::Ground, Tone::Raised, Tone::Sunken, Tone::Floating] {
+                let (rest, hover, pressed, active) = (
+                    fill_on(State::Rest, &theme, on),
+                    fill_on(State::Hover, &theme, on),
+                    fill_on(State::Pressed, &theme, on),
+                    fill_on(State::Active, &theme, on),
+                );
+                assert_eq!(rest.a, 0.0, "{}: nothing at rest", theme.scheme);
+                assert_eq!(fill_on(State::Disabled, &theme, on).a, 0.0, "{}: nothing when it cannot be used", theme.scheme);
+                assert_eq!(hover, design::hover(&theme, on), "{}: the one hover fill", theme.scheme);
+                assert_eq!(active, design::selected(&theme, on), "{}: the picked fill", theme.scheme);
+                assert!([hover, pressed, active].iter().all(|fill| fill.a == 1.0), "{}: a state is solid", theme.scheme);
+                // Further from the tone they stand on each time: pointed at, picked, pressed.
+                let away = |fill: Hsla| crate::theme::contrast(fill, design::fill(&theme, on));
+                assert!(away(hover) < away(active) && away(active) < away(pressed), "{}", theme.scheme);
+            }
+            // What the old names say is the same on a pane.
+            assert_eq!((hover_fill(&theme), pressed_fill(&theme), active_fill(&theme)), (fill_on(State::Hover, &theme, Tone::Raised), fill_on(State::Pressed, &theme, Tone::Raised), fill_on(State::Active, &theme, Tone::Raised)));
         }
-    }
-
-    #[test]
-    fn a_pressed_fill_never_goes_past_whole() {
-        let mut theme = Theme::from_scheme(schemes::default_for(Appearance::Dark));
-        theme.pill_hover = gpui_kit::white().opacity(0.8);
-        assert_eq!(pressed_fill(&theme).a, 1.0);
     }
 
     #[test]
@@ -791,7 +797,7 @@ mod tests {
             let ring_shadow = &shadow[0];
             assert!(!ring_shadow.inset && ring_shadow.blur_radius == px(0.0) && ring_shadow.spread_radius == px(2.0));
             assert_eq!((ring_shadow.color.h, ring_shadow.color.s, ring_shadow.color.l), (theme.accent.h, theme.accent.s, theme.accent.l));
-            assert!(ring_shadow.color.a > 0.3 && ring_shadow.color.a < 1.0);
+            assert_eq!(ring_shadow.color, theme.accent, "whole, not a ghost of it");
         }
     }
 
@@ -1075,16 +1081,16 @@ impl RenderOnce for StateBlock {
 #[cfg(test)]
 mod deep_tests {
     use super::*;
-    use crate::theme::{contrast, schemes};
+    use crate::theme::{contrast, luminance, schemes};
 
     #[test]
-    fn the_one_thing_to_do_keeps_its_words_readable_at_rest_pointed_at_and_pressed_in_every_scheme() {
+    fn the_deep_fill_keeps_its_words_readable_at_rest_pointed_at_and_pressed_in_every_scheme() {
         for scheme in schemes::all() {
             let theme = Theme::from_scheme(scheme);
             let (hover, pressed) = deep_states(theme.pick, theme.on_pick);
             for (state, fill) in [("at rest", theme.pick), ("pointed at", hover), ("pressed", pressed)] {
                 let seen = contrast(theme.on_pick, fill);
-                assert!(seen >= 4.5, "{}: the words of a primary button {state} are {seen} to 1", scheme.id);
+                assert!(seen >= 4.5, "{}: the words on a picked row {state} are {seen} to 1", scheme.id);
             }
             // The thumb of a switch that is on is white on that same fill.
             let thumb = contrast(gpui_kit::white(), theme.pick);
@@ -1102,14 +1108,6 @@ mod deep_tests {
             assert!(contrast(theme.pick, hover) > 1.02, "{}: rest and pointed at look the same", scheme.id);
             assert!(contrast(hover, pressed) > 1.02, "{}: pointed at and pressed look the same", scheme.id);
         }
-    }
-
-    #[test]
-    fn dark_words_on_a_light_fill_are_given_states_that_go_the_other_way() {
-        let (rest, ink) = (gpui_kit::hsla(0.6, 0.5, 0.75, 1.0), gpui_kit::black());
-        let (hover, pressed) = deep_states(rest, ink);
-        assert!(luminance(pressed) > luminance(hover) && luminance(hover) > luminance(rest));
-        assert!(contrast(ink, hover) >= 4.5 && contrast(ink, pressed) >= 4.5);
     }
 }
 

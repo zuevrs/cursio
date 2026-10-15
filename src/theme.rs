@@ -96,6 +96,13 @@ pub struct Theme {
     /// What the system's glass behind the whole window is tinted with, as red, green, blue and alpha.
     pub tint: [f32; 4],
 
+    // The tones of the Calm design (`design.rs` says how they are used): solid, one step apart. Raised is a pane, Ground the
+    // window it lies on (the one that takes an alpha when the desktop shows through: `glassy`), Sunken a well in either.
+    // What floats is `overlay`. Hover, selected and pressed are not fields: they are a tone taken towards `text`.
+    pub ground: Hsla,
+    pub raised: Hsla,
+    pub sunken: Hsla,
+
     // Window chrome.
     pub card: Hsla,
     pub card_border: Hsla,
@@ -164,12 +171,16 @@ impl Theme {
     }
 
     fn light() -> Self {
+        let (ground, raised, sunken) = tones(white(), false);
         Theme {
             appearance: Appearance::Light,
             scheme: schemes::CURSIO_LIGHT,
             glass: false,
             bar: transparent_black(),
             tint: [1.0, 1.0, 1.0, 0.26],
+            ground,
+            raised,
+            sunken,
             card: white().opacity(0.74),
             card_border: black().opacity(0.06),
             card_focus_border: rgba(0x0a84ff66).into(),
@@ -189,7 +200,8 @@ impl Theme {
             done: hsla(145.0 / 360.0, 0.62, 0.42, 1.0),
             warn: rgb(0x9e5c00).into(),
             ok: rgb(0x1a7a42).into(),
-            overlay: rgb(0xfdfdfe).into(),
+            // What floats is as white as the pane it floats over, and the shadow says it is above: it was a hair under (fdfdfe).
+            overlay: white(),
             overlay_border: black().opacity(0.10),
             sidebar: rgb(0xf2f3f6).into(),
             scrim: black().opacity(0.10),
@@ -228,12 +240,16 @@ impl Theme {
     }
 
     fn dark() -> Self {
+        let (ground, raised, sunken) = tones(to_hsla(c(0x131313)), true);
         Theme {
             appearance: Appearance::Dark,
             scheme: schemes::CURSIO_DARK,
             glass: false,
             bar: transparent_black(),
             tint: [0.04, 0.04, 0.04, 0.34],
+            ground,
+            raised,
+            sunken,
             // One neutral grey for the window, the cards and the terminal, told apart by their outlines and not by
             // their fills (r = g = b: no hue). Mostly solid, so that the desktop is a hint and not a tint.
             card: hsla(0.0, 0.0, 0.075, 0.78),
@@ -318,8 +334,23 @@ impl Theme {
         let pill_active = if dark { fg.opacity(0.15) } else { white().opacity(0.92) };
         let pill_hover = fg.opacity(if dark { 0.08 } else { 0.055 });
         let row_selected = accent.opacity(if dark { 0.19 } else { 0.12 });
-        // Words lie on what is picked, pointed at and chosen in a list as well: the quieter ones are held to those too.
-        let surfaces = [bg, overlay, sidebar, over(pill_active, bg), over(pill_hover, bg), over(row_selected, overlay)];
+        let (ground, raised, sunken) = tones(bg, dark);
+        // The pressed fill of a tone is the tone taken towards the text; the words are held to it as if the text were pure.
+        let extreme = if dark { white() } else { black() };
+        // Words lie on what is picked, pointed at and chosen in a list as well: the quieter ones are held to those too. And on
+        // the tones of the Calm design, at their dimmest and brightest: the well, the window, and what floats once it is pressed.
+        let surfaces = [
+            bg,
+            overlay,
+            sidebar,
+            over(pill_active, bg),
+            over(pill_hover, bg),
+            over(row_selected, overlay),
+            ground,
+            sunken,
+            mix(sunken, extreme, PRESSED_STEP),
+            mix(overlay, extreme, PRESSED_STEP),
+        ];
         let text = readable(if dark { mix(fg, white(), 0.30) } else { mix(fg, black(), 0.25) }, &surfaces, 7.0);
         let text_dim = firm(text, &surfaces, if dark { 0.62 } else { 0.60 }, 4.6);
         let text_faint = firm(text, &surfaces, 0.44, 3.1);
@@ -352,6 +383,9 @@ impl Theme {
             glass: false,
             bar: transparent_black(),
             tint: [tint.r, tint.g, tint.b, if dark { 0.34 } else { 0.26 }],
+            ground,
+            raised,
+            sunken,
             card: bg.opacity(if dark { 0.78 } else { 0.74 }),
             card_border: fg.opacity(if dark { 0.055 } else { 0.06 }),
             card_focus_border: accent.opacity(if dark { 0.60 } else { 0.40 }),
@@ -395,6 +429,8 @@ impl Theme {
         let mut theme = self;
         theme.card = Hsla { a: if dark { GLASS_DARK } else { GLASS_LIGHT }, ..self.card };
         theme.bar = theme.card;
+        // The window of the Calm design is the one tone that lets the desktop through, as much as a card does.
+        theme.ground = Hsla { a: theme.card.a, ..self.ground };
         theme.glass = true;
         let worst = [over(theme.card, if dark { white() } else { black() })];
         theme.text = readable(self.text, &worst, 7.0);
@@ -406,6 +442,26 @@ impl Theme {
         theme.text_dim = fit(self.text_dim, 4.6);
         theme.text_faint = fit(self.text_faint, 3.1);
         theme
+    }
+}
+
+/// How far a tone is taken towards the text's colour to be pointed at, to be picked, and to be pressed: about 6, 10 and 15 per
+/// cent of it. Each step is one the eye can tell from the last on every scheme (`design::tests`), and none is so far that
+/// the words on it lose their contrast.
+pub const HOVER_STEP: f32 = 0.06;
+pub const SELECTED_STEP: f32 = 0.10;
+pub const PRESSED_STEP: f32 = 0.15;
+
+/// The three solid tones of a scheme, from the colour of its panes (`bg`, the terminal's): the ground the panes lie on, the
+/// pane itself, and a well sunk into either. A dark pane is lit, so the ground it lies on and the wells in it are darker
+/// than it (and what floats is lighter again: `overlay`). A light pane is paper: the ground is a grey of it and a well is a
+/// deeper one, and what floats is as light as the pane and is told apart by its shadow.
+fn tones(bg: Hsla, dark: bool) -> (Hsla, Hsla, Hsla) {
+    let solid = Hsla { a: 1.0, ..bg };
+    if dark {
+        (mix(solid, black(), 0.38), solid, mix(solid, black(), 0.66))
+    } else {
+        (mix(solid, black(), 0.05), solid, mix(solid, black(), 0.09))
     }
 }
 
@@ -488,25 +544,24 @@ pub fn apply_component_theme(ours: &Theme, cx: &mut gpui_kit::App) {
     });
 }
 
-/// What the library paints with, said in the colours of Cursio's theme: the text
-/// and its dimmer kinds, the chip a button or a field is made of, the accent for
-/// what is the one thing to do, the overlay for what floats.
+/// What the library paints with, said in the colours of Cursio's theme: the text and its dimmer kinds, the tones of the Calm
+/// design (`design.rs`: a well, a pane, what floats), the accent for what is the one thing to do. The library draws no stroke of
+/// its own here (`border` is nothing); the ring that says where the keyboard is stays.
 fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
+    use crate::design::{self, Tone};
     use gpui_kit::{px, transparent_black};
     let dark = ours.appearance == Appearance::Dark;
-    // Something a little more or less lit than a chip: what a chip is when it is pointed at, and pressed.
-    let lit = |amount: f32| if dark { white().opacity(0.08 + amount) } else { black().opacity(0.05 + amount) };
-    let (hover, press) = (lit(0.05), lit(0.10));
+    let (primary, quiet) = (design::primary(ours), design::quiet(ours));
+    let (danger_hover, danger_active) = design::pressable(ours.danger, ours.on_fill);
     let colors = &mut theme.colors;
-    // What the library calls the background is a surface it paints on top of what is
-    // there (the raised choice of a row of choices, the cap of a key): a little more lit
-    // than the card that floats. The window is see-through all the same: see `open_window`.
-    colors.background = mix(ours.overlay, white(), if dark { 0.14 } else { 1.0 });
+    // What the library calls the background is a surface it paints on top of what is there (the raised choice of a row of
+    // choices, the cap of a key): a pane. The window is see-through all the same: see `open_window`.
+    colors.background = ours.raised;
     colors.foreground = ours.text;
-    colors.muted = ours.chip;
+    colors.muted = ours.sunken;
     colors.muted_foreground = ours.text_dim;
-    colors.border = ours.card_border;
-    colors.input = ours.chip;
+    colors.border = transparent_black();
+    colors.input = ours.sunken;
     colors.ring = ours.accent;
     colors.caret = ours.text;
     colors.selection = ours.term.selection;
@@ -516,73 +571,73 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.overlay = ours.scrim;
     colors.popover = ours.overlay;
     colors.popover_foreground = ours.text;
-    // What is pointed at in a menu or a list.
-    colors.accent = ours.pill_hover;
+    // What is pointed at in a menu (it floats), and in a list (it is on a pane).
+    colors.accent = design::hover(ours, Tone::Floating);
     colors.accent_foreground = ours.text;
     colors.list = transparent_black();
-    colors.list_hover = ours.pill_hover;
-    colors.list_active = ours.row_selected;
+    colors.list_hover = design::hover(ours, Tone::Raised);
+    colors.list_active = design::selected(ours, Tone::Raised);
     colors.list_active_border = transparent_black();
     colors.list_even = transparent_black();
     colors.list_head = transparent_black();
-    // The one thing to do: a deep fill with white on it, as a picked row has (the pale accent is for lines and words).
-    let (lift, sink) = (over(white().opacity(0.1), ours.pick), over(black().opacity(0.14), ours.pick));
+    // The one thing to do: the primary button's fill (see `design::primary`). What is on, a switch, is the accent made deep
+    // enough for white to be read on it, as a picked row has.
     colors.primary = ours.pick;
-    colors.primary_hover = lift;
-    colors.primary_active = sink;
+    colors.primary_hover = primary.hover;
+    colors.primary_active = primary.pressed;
     colors.primary_foreground = ours.on_pick;
-    colors.button_primary = ours.pick;
-    colors.button_primary_hover = lift;
-    colors.button_primary_active = sink;
-    colors.button_primary_foreground = ours.on_pick;
-    // Something else that can be done: a chip.
-    colors.secondary = ours.chip;
-    colors.secondary_hover = hover;
-    colors.secondary_active = press;
-    colors.secondary_foreground = ours.text;
-    colors.button = ours.chip;
-    colors.button_hover = hover;
-    colors.button_active = press;
-    colors.button_foreground = ours.text;
-    colors.button_secondary = ours.chip;
-    colors.button_secondary_hover = hover;
-    colors.button_secondary_active = press;
-    colors.button_secondary_foreground = ours.text;
+    colors.button_primary = primary.fill;
+    colors.button_primary_hover = primary.hover;
+    colors.button_primary_active = primary.pressed;
+    colors.button_primary_foreground = primary.ink;
+    // Something else that can be done: a tone, no stroke (`design::quiet`).
+    colors.secondary = quiet.fill;
+    colors.secondary_hover = quiet.hover;
+    colors.secondary_active = quiet.pressed;
+    colors.secondary_foreground = quiet.ink;
+    colors.button = quiet.fill;
+    colors.button_hover = quiet.hover;
+    colors.button_active = quiet.pressed;
+    colors.button_foreground = quiet.ink;
+    colors.button_secondary = quiet.fill;
+    colors.button_secondary_hover = quiet.hover;
+    colors.button_secondary_active = quiet.pressed;
+    colors.button_secondary_foreground = quiet.ink;
     // What is dangerous, and what went well or needs a look.
     colors.danger = ours.danger;
-    colors.danger_hover = ours.danger.opacity(0.88);
-    colors.danger_active = ours.danger.opacity(0.74);
+    colors.danger_hover = danger_hover;
+    colors.danger_active = danger_active;
     colors.danger_foreground = ours.on_fill;
     colors.button_danger = ours.danger;
-    colors.button_danger_hover = ours.danger.opacity(0.88);
-    colors.button_danger_active = ours.danger.opacity(0.74);
+    colors.button_danger_hover = danger_hover;
+    colors.button_danger_active = danger_active;
     colors.button_danger_foreground = ours.on_fill;
     colors.success = ours.done;
     colors.success_foreground = ours.on_fill;
     colors.warning = ours.waiting;
     colors.warning_foreground = ours.on_fill;
-    // A switch is the accent when it is on, and a grey when it is not.
-    colors.switch = ours.text_faint;
-    colors.switch_thumb = white();
+    // A switch is a well when it is off, with a thumb that is lit; the accent when it is on.
+    colors.switch = ours.sunken;
+    colors.switch_thumb = if dark { ours.text } else { ours.raised };
     colors.scrollbar = transparent_black();
     colors.scrollbar_thumb = ours.text_faint;
     colors.scrollbar_thumb_hover = ours.text_dim;
-    // The row of choices: a pill, and the choice that is chosen is raised in it.
+    // The row of choices: a well, and the choice that is chosen is raised in it.
     colors.tab_bar = transparent_black();
-    colors.tab_bar_segmented = ours.chip;
+    colors.tab_bar_segmented = ours.sunken;
     colors.tab = transparent_black();
-    colors.tab_active = ours.pill_active;
+    colors.tab_active = ours.raised;
     colors.tab_active_foreground = ours.text;
     colors.tab_foreground = ours.text_dim;
     colors.sidebar = ours.sidebar;
     colors.sidebar_foreground = ours.text;
-    colors.sidebar_border = ours.card_border;
-    colors.sidebar_accent = ours.row_selected;
+    colors.sidebar_border = transparent_black();
+    colors.sidebar_accent = design::selected(ours, Tone::Raised);
     colors.sidebar_accent_foreground = ours.text;
     colors.sidebar_primary = ours.pick;
     colors.sidebar_primary_foreground = ours.on_pick;
-    theme.radius = px(crate::widgets::RADIUS);
-    theme.radius_lg = px(crate::widgets::CARD_RADIUS);
+    theme.radius = px(design::R_CONTROL);
+    theme.radius_lg = px(design::R_PANEL);
     theme.shadow = false;
 }
 

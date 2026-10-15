@@ -1,0 +1,439 @@
+//! What a surface is, said once. A call site says `Tone::Raised` and never writes a stroke or an alpha: surfaces are told
+//! apart by one step of tone, and the vocabulary is this small on purpose.
+//!
+//! Four tones, all solid. `Ground` is the window (the one tone that lets the desktop through, and only when the window is
+//! glass), `Raised` a pane or a panel on it, `Sunken` a well in either (an input, a track, a column) and `Floating` what
+//! comes over the rest (a menu, a popover, the palette), which has a shadow and no outline. What sits in a pane has no
+//! fill at rest: `hover`, `selected` and `pressed` give it the tone taken a few per cent towards the text.
+//!
+//! The scale. Spacing is 4, 8, 12, 16 and 24 points and nothing in the frame is spaced by another number; corners are
+//! 6 for what is small (a chip, a tile, a key), 10 for what is clicked or typed in (a row, a button, a field, a menu), 14 for a
+//! panel or a card, and full for a pill. Controls re-export these (`controls::XS`, `controls::RADIUS`).
+//!
+//! Strokes. Only three are allowed anywhere: the ring of the control that has the keyboard (`focus_ring`), a divider of one
+//! point between two groups of one surface when space cannot do it (`divider`), and the line round the focused pane
+//! (`Theme::pane_focus`). A shadow is the one colour that is see-through, being a shadow.
+
+use crate::scale::px;
+use crate::theme::{
+    Appearance, Chrome, HOVER_STEP, PRESSED_STEP, SELECTED_STEP, Theme, contrast, luminance, mix, schemes,
+};
+use gpui_kit::{
+    BoxShadow, Div, Hsla, InteractiveElement, StatefulInteractiveElement, Styled, black, div, hsla, point, white,
+};
+
+// ---- the scale --------------------------------------------------------------------------------------------------------
+
+/// The spacing, from the tightest to the widest. Gaps, paddings and margins of the frame are these.
+pub const XS: f32 = 4.0;
+pub const SM: f32 = 8.0;
+pub const MD: f32 = 12.0;
+pub const LG: f32 = 16.0;
+pub const XL: f32 = 24.0;
+
+/// The corners of what is small: a chip, a glyph tile, a key.
+pub const R_SMALL: f32 = 6.0;
+/// The corners of what is clicked or typed in: a row, a button, a field, a menu.
+pub const R_CONTROL: f32 = 10.0;
+/// The corners of a panel, a card, the sheet that comes down over the window.
+pub const R_PANEL: f32 = 14.0;
+/// The corners of a pill: more than half of any height there is.
+pub const R_FULL: f32 = 999.0;
+
+// ---- the tones --------------------------------------------------------------------------------------------------------
+
+/// What a surface is. The four of them make the whole ladder: Sunken, Ground, Raised and Floating, darkest to lightest on
+/// a dark scheme, and on a light one the same with Raised and Floating both paper and the shadow telling them apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// The window, and the strip with the tabs in it.
+    Ground,
+    /// A pane or a panel; a card on a board.
+    Raised,
+    /// A well: an input, the track of a switch or a row of choices, a column of a board.
+    Sunken,
+    /// What comes over everything: a menu, a popover, the palette.
+    Floating,
+}
+
+impl Tone {
+    /// All four, from the one that is lowest.
+    #[cfg(test)]
+    pub const LADDER: [Tone; 4] = [Tone::Sunken, Tone::Ground, Tone::Raised, Tone::Floating];
+}
+
+/// What a tone is filled with. Solid, except the ground of a glass window, which has the alpha the glass was given.
+pub fn fill(theme: &Theme, tone: Tone) -> Hsla {
+    match tone {
+        Tone::Ground => theme.ground,
+        Tone::Raised => theme.raised,
+        Tone::Sunken => theme.sunken,
+        Tone::Floating => theme.overlay,
+    }
+}
+
+/// A tone taken `step` of the way towards the text's colour: what a thing standing on the tone is filled with in a state.
+/// Solid, even over a glass ground: a pill that is lit is not see-through.
+fn lit(theme: &Theme, tone: Tone, step: f32) -> Hsla {
+    mix(Hsla { a: 1.0, ..fill(theme, tone) }, theme.text, step)
+}
+
+/// What a thing on this tone is filled with while the pointer is on it.
+pub fn hover(theme: &Theme, tone: Tone) -> Hsla {
+    lit(theme, tone, HOVER_STEP)
+}
+
+/// What a thing on this tone is filled with when it is the one that is picked.
+pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
+    lit(theme, tone, SELECTED_STEP)
+}
+
+/// What a thing on this tone is filled with while the button is down on it.
+pub fn pressed(theme: &Theme, tone: Tone) -> Hsla {
+    lit(theme, tone, PRESSED_STEP)
+}
+
+/// A shadow of black: the one colour that is see-through, being a shadow. `down` points below the thing, `blur` is how soft.
+fn cast(down: f32, blur: f32, alpha: f32) -> BoxShadow {
+    BoxShadow {
+        color: hsla(0.0, 0.0, 0.0, alpha),
+        offset: point(px(0.0), px(down)),
+        blur_radius: px(blur),
+        spread_radius: px(0.0),
+        inset: false,
+    }
+}
+
+/// What a tone casts. The window and the wells cast nothing; a pane is lit on a dark scheme and so casts nothing there,
+/// and on a paper one a point of blur of 4 per cent black lifts it off the grey; what floats casts a soft one, a close
+/// shadow and a far one, as a menu does on a Mac.
+pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
+    shadow_in(theme.appearance == Appearance::Dark, tone)
+}
+
+/// The same for a place that knows only whether the window is dark (the library's menus).
+pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
+    match tone {
+        Tone::Ground | Tone::Sunken => Vec::new(),
+        Tone::Raised if dark => Vec::new(),
+        Tone::Raised => vec![cast(1.0, 1.0, 0.04), cast(2.0, 10.0, 0.04)],
+        Tone::Floating if dark => vec![cast(1.0, 3.0, 0.30), cast(10.0, 28.0, 0.44)],
+        Tone::Floating => vec![cast(1.0, 3.0, 0.06), cast(8.0, 24.0, 0.18)],
+    }
+}
+
+/// What a call site says of a surface: its tone. It never writes a stroke and never an alpha.
+pub trait Surface: Styled + Sized {
+    /// Filled with the tone, and with what the tone casts.
+    fn tone(self, theme: &Theme, tone: Tone) -> Self {
+        let shadow = shadow(theme, tone);
+        let this = self.bg(fill(theme, tone));
+        if shadow.is_empty() { this } else { this.shadow(shadow) }
+    }
+
+    /// Filled with the tone it takes when the pointer is on it (a thing that stands on `tone`).
+    fn hover_tone(self, theme: &Theme, tone: Tone) -> Self
+    where
+        Self: InteractiveElement,
+    {
+        let on = hover(theme, tone);
+        self.hover(move |style| style.bg(on))
+    }
+
+    /// Filled with the tone it takes while the button is down on it.
+    fn pressed_tone(self, theme: &Theme, tone: Tone) -> Self
+    where
+        Self: StatefulInteractiveElement,
+    {
+        let on = pressed(theme, tone);
+        self.active(move |style| style.bg(on))
+    }
+
+    /// Filled with the tone of what is picked: call it when it is.
+    fn selected_tone(self, theme: &Theme, tone: Tone) -> Self {
+        self.bg(selected(theme, tone))
+    }
+}
+
+impl<T: Styled + Sized> Surface for T {}
+
+/// A colour that is `done` of the way in: the one place a colour is made less than whole, for the time a fill takes to
+/// come or to go (`controls::lit`). Nothing rests like this.
+pub fn fade(color: Hsla, done: f32) -> Hsla {
+    Hsla { a: color.a * done.clamp(0.0, 1.0), ..color }
+}
+
+// ---- the buttons ------------------------------------------------------------------------------------------------------
+
+/// What a button is filled with at rest, pointed at and pressed, and what is drawn on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fills {
+    pub fill: Hsla,
+    pub hover: Hsla,
+    pub pressed: Hsla,
+    pub ink: Hsla,
+}
+
+/// Whether a theme is one of Cursio's own two, which have no colour to speak of: their primary is the text's own colour,
+/// near black on the light one and near white on the dark one, and the accent is for the switch that is on.
+fn neutral(theme: &Theme) -> bool {
+    schemes::find(theme.scheme).is_some_and(|scheme| matches!(scheme.chrome, Chrome::Hand))
+}
+
+/// The primary button, the one thing to do here: the accent with what is written on the accent in a scheme that has a colour,
+/// the text's colour with the pane's on it in one that has not.
+pub fn primary(theme: &Theme) -> Fills {
+    let (fill, ink) = if neutral(theme) { (theme.text, theme.raised) } else { (theme.accent, theme.on_fill) };
+    let (hover, pressed) = pressable(fill, ink);
+    Fills { fill, hover, pressed, ink }
+}
+
+/// The quiet button, something else that can be done: a tone with no stroke, a step lit more than a row that is picked, so
+/// that one fill does for a pane and for what floats (a button has one colour, whatever it stands on).
+pub fn quiet(theme: &Theme) -> Fills {
+    Fills { fill: selected(theme, Tone::Raised), hover: pressed(theme, Tone::Raised), pressed: lit(theme, Tone::Raised, 0.20), ink: theme.text }
+}
+
+/// The fill of the one thing to do when it is pointed at and when it is pressed, from its fill at rest and the colour of what
+/// is drawn on it. Where the words have a good deal to spare (a near-white fill with near-black words) the states go
+/// towards them; where they have not (a deep fill with white words is the lightest that has 4.5 to 1) they go away from them,
+/// so that a state that shows the pointer does not lose the words. The pressed one is twice as far as the hovered.
+pub fn pressable(fill: Hsla, ink: Hsla) -> (Hsla, Hsla) {
+    let towards = if contrast(fill, ink) >= 9.0 {
+        ink
+    } else if luminance(ink) > luminance(fill) {
+        black()
+    } else {
+        white()
+    };
+    (mix(fill, towards, 0.10), mix(fill, towards, 0.20))
+}
+
+// ---- the strokes that are allowed -------------------------------------------------------------------------------------
+
+/// The ring that says where the keyboard is: the accent, two points round the control, drawn only while it has the keyboard
+/// and never for the mouse. It takes no room.
+pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: theme.accent,
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: px(0.0),
+        spread_radius: px(2.0),
+        inset: false,
+    }]
+}
+
+/// The colour of a divider on a tone: 6 per cent of the text's colour, the most a line may be.
+pub fn line(theme: &Theme, on: Tone) -> Hsla {
+    lit(theme, on, 0.06)
+}
+
+/// A divider between two groups of one surface when space cannot do it: one point of `line`.
+pub fn divider(theme: &Theme, on: Tone) -> Div {
+    div().flex_none().w_full().h(px(1.0)).bg(line(theme, on))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::over;
+
+    fn themes() -> Vec<(&'static str, Theme)> {
+        schemes::all().iter().map(|scheme| (scheme.name, Theme::from_scheme(scheme))).collect()
+    }
+
+    /// What a colour reads as on a surface: the web's contrast of the two, the colour laid on the surface first.
+    fn reads(color: Hsla, on: Hsla) -> f32 {
+        contrast(over(color, on), on)
+    }
+
+    fn light(color: Hsla) -> f32 {
+        luminance(color)
+    }
+
+    /// How far apart two tones that are next to each other are, at the least, and how far a well is from a pane it is in.
+    const ADJACENT: f32 = 1.03;
+    const WELL: f32 = 1.05;
+
+    #[test]
+    fn the_scales_are_what_the_design_says() {
+        assert_eq!([XS, SM, MD, LG, XL], [4.0, 8.0, 12.0, 16.0, 24.0]);
+        assert_eq!([R_SMALL, R_CONTROL, R_PANEL], [6.0, 10.0, 14.0]);
+        assert!(R_PANEL < R_FULL);
+    }
+
+    #[test]
+    fn the_tones_climb_one_step_at_a_time_in_every_scheme() {
+        for (name, theme) in themes() {
+            let [sunken, ground, raised, floating] = Tone::LADDER.map(|tone| light(fill(&theme, tone)));
+            assert!(sunken < ground && ground < raised, "{name}: sunken {sunken}, ground {ground}, raised {raised}");
+            match theme.appearance {
+                Appearance::Dark => assert!(raised < floating, "{name}: what floats is lighter than a pane on a dark scheme"),
+                Appearance::Light => assert!(raised <= floating, "{name}: what floats is as light as a pane on a light one"),
+            }
+            // Each step is one the eye finds. Contrast is not even near black, where Cursio Dark lives (a pane of 131313 has 19
+            // levels of dark to spare): 1.03 to 1 is the least two tones that are next to each other make, there.
+            for pair in [(Tone::Sunken, Tone::Ground), (Tone::Ground, Tone::Raised)] {
+                let got = contrast(fill(&theme, pair.0), fill(&theme, pair.1));
+                assert!(got >= ADJACENT, "{name}: {:?} and {:?} are {got:.3} apart", pair.0, pair.1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_well_is_darker_than_whatever_it_is_sunk_in_on_light_and_on_dark() {
+        for (name, theme) in themes() {
+            for parent in [Tone::Ground, Tone::Raised, Tone::Floating] {
+                let (well, held) = (fill(&theme, Tone::Sunken), fill(&theme, parent));
+                assert!(light(well) < light(held), "{name}: a well in {parent:?}");
+                let got = contrast(well, held);
+                let least = if parent == Tone::Ground { ADJACENT } else { WELL };
+                assert!(got >= least, "{name}: a well in {parent:?} is {got:.3} from it (least {least})");
+            }
+        }
+    }
+
+    /// The floors, as the web counts contrast (the colour laid on the tone, then the ratio of the two): words 7 to 1, the
+    /// quieter words 4.5 and the faintest 3, which are captions and hints that never carry what is only said there. What a
+    /// thing is filled with in a state is the tone taken towards the text, so there the floors are the ones that stay
+    /// when the fill has moved a few per cent towards the words: 4.5 for the text and the dim words, 2.9 for the faintest
+    /// (Cursio Light's, black at 44 per cent, is 2.97 on a well that is being pressed; no one reads a caption through a press).
+    const TEXT: f32 = 7.0;
+    const DIM: f32 = 4.5;
+    const FAINT: f32 = 3.0;
+    const TEXT_IN_A_STATE: f32 = 4.5;
+    const FAINT_IN_A_STATE: f32 = 2.9;
+
+    #[test]
+    fn the_words_read_on_every_tone_and_in_every_state_of_it_in_every_scheme() {
+        let mut misses = String::new();
+        for (name, theme) in themes() {
+            for tone in Tone::LADDER {
+                // A glass ground is held to the worst desktop by `glassy`: here the fill the alpha is of.
+                let rest = Hsla { a: 1.0, ..fill(&theme, tone) };
+                let mut check = |what: &str, on: Hsla, floors: [f32; 3]| {
+                    for (words, colour, least) in
+                        [("text", theme.text, floors[0]), ("dim", theme.text_dim, floors[1]), ("faint", theme.text_faint, floors[2])]
+                    {
+                        let got = reads(colour, on);
+                        if got < least {
+                            misses.push_str(&format!("{name:<18} {words:<5} on {tone:?} {what:<8} {got:5.2} (least {least})\n"));
+                        }
+                    }
+                };
+                check("at rest", rest, [TEXT, DIM, FAINT]);
+                check("hovered", hover(&theme, tone), [TEXT_IN_A_STATE, DIM, FAINT_IN_A_STATE]);
+                check("picked", selected(&theme, tone), [TEXT_IN_A_STATE, DIM, FAINT_IN_A_STATE]);
+                check("pressed", pressed(&theme, tone), [TEXT_IN_A_STATE, DIM, FAINT_IN_A_STATE]);
+            }
+        }
+        assert!(misses.is_empty(), "words that cannot be read (scheme, words, tone, state, contrast):\n{misses}");
+    }
+
+    #[test]
+    fn hover_and_selected_are_told_from_rest_and_from_each_other_in_every_scheme() {
+        for (name, theme) in themes() {
+            for tone in Tone::LADDER {
+                let rest = Hsla { a: 1.0, ..fill(&theme, tone) };
+                let steps = [rest, hover(&theme, tone), selected(&theme, tone), pressed(&theme, tone)];
+                for (at, pair) in steps.windows(2).enumerate() {
+                    let got = contrast(pair[0], pair[1]);
+                    assert!(got >= 1.04, "{name}: {tone:?} step {at} to {} is {got:.3}", at + 1);
+                }
+                // Further from rest each time: the order is the order of how much is meant.
+                let away: Vec<f32> = steps.iter().map(|step| contrast(rest, *step)).collect();
+                assert!(away.windows(2).all(|pair| pair[0] < pair[1]), "{name}: {tone:?} {away:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_ground_of_a_glass_window_lets_the_desktop_through() {
+        for (name, theme) in themes() {
+            for tone in Tone::LADDER {
+                assert_eq!(fill(&theme, tone).a, 1.0, "{name}: {tone:?} is solid without the glass");
+            }
+            let glass = theme.glassy();
+            for tone in Tone::LADDER {
+                let alpha = fill(&glass, tone).a;
+                match tone {
+                    Tone::Ground => assert!(alpha < 1.0 && alpha == glass.card.a, "{name}: the ground has the alpha of the glass"),
+                    _ => assert_eq!(alpha, 1.0, "{name}: {tone:?} is solid on the glass too"),
+                }
+                // A state of a thing on the ground is solid as well.
+                assert_eq!(hover(&glass, tone).a, 1.0, "{name}: hover on {tone:?}");
+                assert_eq!(selected(&glass, tone).a, 1.0, "{name}: selected on {tone:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_floats_has_a_shadow_a_pane_has_one_on_paper_only_and_a_well_and_the_ground_have_none() {
+        for (name, theme) in themes() {
+            assert!(shadow(&theme, Tone::Ground).is_empty() && shadow(&theme, Tone::Sunken).is_empty(), "{name}");
+            assert!(!shadow(&theme, Tone::Floating).is_empty(), "{name}");
+            assert_eq!(!shadow(&theme, Tone::Raised).is_empty(), theme.appearance == Appearance::Light, "{name}");
+            // The far shadow of what floats is soft: 16 to 32 points of blur, and no darker than it takes.
+            let far = shadow(&theme, Tone::Floating).pop().expect("a shadow");
+            let blur = f32::from(far.blur_radius) / f32::from(px(1.0));
+            assert!((16.0..=32.0).contains(&blur), "{name}: a blur of {blur}");
+            assert!(far.color.a <= 0.5, "{name}: {}", far.color.a);
+        }
+    }
+
+    #[test]
+    fn the_one_thing_to_do_keeps_its_words_at_rest_pointed_at_and_pressed_in_every_scheme() {
+        for (name, theme) in themes() {
+            let primary = primary(&theme);
+            for (what, fill) in [("at rest", primary.fill), ("pointed at", primary.hover), ("pressed", primary.pressed)] {
+                let got = contrast(primary.ink, fill);
+                assert!(got >= 4.5, "{name}: the words of the primary {what} are {got:.2}");
+            }
+            let quiet = quiet(&theme);
+            for (what, fill) in [("at rest", quiet.fill), ("pointed at", quiet.hover), ("pressed", quiet.pressed)] {
+                let got = reads(quiet.ink, fill);
+                assert!(got >= 4.5, "{name}: the words of a quiet button {what} are {got:.2}");
+            }
+            assert!(contrast(quiet.fill, quiet.hover) >= 1.04 && contrast(quiet.hover, quiet.pressed) >= 1.03, "{name}: quiet");
+            // A quiet button is found on a pane and on what floats over it.
+            for on in [Tone::Raised, Tone::Floating] {
+                assert!(contrast(quiet.fill, fill(&theme, on)) >= 1.07, "{name}: a quiet button on {on:?}");
+            }
+            // The three are told apart.
+            assert!(contrast(primary.fill, primary.hover) >= 1.05, "{name}: hover");
+            assert!(contrast(primary.hover, primary.pressed) >= 1.05, "{name}: pressed");
+            // And it stands out of the pane it is on.
+            assert!(contrast(primary.fill, theme.raised) >= 3.0, "{name}: the primary on a pane");
+        }
+    }
+
+    #[test]
+    fn the_two_neutral_schemes_have_a_primary_of_the_text_and_the_others_of_the_accent() {
+        for (name, theme) in themes() {
+            let primary = primary(&theme);
+            let own = matches!(schemes::find(theme.scheme).map(|scheme| scheme.chrome), Some(Chrome::Hand));
+            assert_eq!(primary.fill == theme.text, own, "{name}");
+            assert_eq!(primary.fill == theme.accent, !own, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_fade_goes_from_nothing_to_the_whole_colour_and_no_further() {
+        let colour = hsla(0.5, 0.5, 0.5, 0.8);
+        assert_eq!(fade(colour, 0.0).a, 0.0);
+        assert!((fade(colour, 0.5).a - 0.4).abs() < 1e-6);
+        assert_eq!(fade(colour, 1.0), colour);
+        assert_eq!(fade(colour, 3.0), colour);
+    }
+
+    #[test]
+    fn a_divider_is_six_per_cent_of_the_text_and_no_more() {
+        for (name, theme) in themes() {
+            for tone in [Tone::Raised, Tone::Floating, Tone::Sunken] {
+                let line = line(&theme, tone);
+                let got = contrast(line, Hsla { a: 1.0, ..fill(&theme, tone) });
+                assert!((1.02..=1.25).contains(&got), "{name}: a divider on {tone:?} is {got:.3}");
+            }
+        }
+    }
+}
