@@ -1,3 +1,4 @@
+use super::overview::Alerts;
 use super::*;
 
 impl Workspace {
@@ -674,6 +675,7 @@ impl Workspace {
         } else {
             Vec::new()
         };
+        let alerts = self.board_alerts(&agents, cx);
 
         div()
             .absolute()
@@ -793,13 +795,16 @@ impl Workspace {
             })
             // With the sessions beside the panes, the project is told there, at the head of their panel.
             .when(!self.dock_drawn(files_panel::Side::Left, window), |this| this.child(self.render_project_chip(cx)))
-            // The buttons are one cluster, all of a size and of a fill.
+            // The buttons are one cluster, all of a size and of a fill: the cockpit first (the board of the agents, a new task,
+            // the browser), a hairline, then the panels, the commands and the settings.
             .child(
                 div()
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(controls::XS))
+                    .child(self.cockpit_strip(alerts, cx))
+                    .child(controls::separator(&theme))
                     .child(probe::named(
                         controls::icon_button("files", assets::PANEL_RIGHT, theme)
                             .selected(self.files.open)
@@ -811,18 +816,6 @@ impl Workspace {
                             ))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
                         || "files".to_string(),
-                    ))
-                    .child(probe::named(
-                        controls::icon_button("bar-browser", assets::GLOBE, theme)
-                            .selected(self.browser.window_open)
-                            .tooltip(widgets::tip(
-                                "Browser",
-                                Some("Open the browser as a full pane card"),
-                                None,
-                                theme,
-                            ))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_browser_window(window, cx))),
-                        || "bar-browser".to_string(),
                     ))
                     .child(probe::named(
                         controls::icon_button("palette", assets::COMMAND, theme)
@@ -869,6 +862,74 @@ impl Workspace {
                         || "settings".to_string(),
                     )),
             )
+    }
+
+    /// The cockpit at the right of the bar: the Board of what the agents are doing, with a number on it when something waits for the
+    /// person; a new task (a worktree of its own, and an agent started in it); and the browser.
+    fn cockpit_strip(&self, alerts: Alerts, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        let remote = self.machine.is_some();
+        let board = probe::named(
+            controls::icon_button("bar-board", BOARD_ICON, theme)
+                .selected(self.board_is_open())
+                .tooltip(widgets::tip_with("Board".to_string(), board_hint(alerts), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx))),
+            || "bar-board".to_string(),
+        );
+        // The number sits over the corner of the button: it is drawn after it, in the box that holds both.
+        let badge = alerts.badge().map(|text| {
+            let fill = if alerts.urgent() { theme.waiting } else { theme.warn };
+            probe::named(
+                div()
+                    .absolute()
+                    .top(px(-3.0))
+                    .right(px(-3.0))
+                    .min_w(px(14.0))
+                    .h(px(14.0))
+                    .px(px(3.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(fill)
+                    .text_size(px(9.5))
+                    .line_height(px(14.0))
+                    .font_weight(gpui_kit::FontWeight::BOLD)
+                    .text_color(widgets::on_tint(fill))
+                    .child(SharedString::from(text)),
+                || "bar-board-badge".to_string(),
+            )
+        });
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::XS))
+            .child(div().relative().flex_none().child(board).children(badge))
+            .child(probe::named(
+                controls::icon_button("bar-new-task", NEW_TASK_ICON, theme)
+                    // The click says why when it is on another computer: a task is made on this Mac.
+                    .disabled(remote)
+                    .tooltip(widgets::tip(
+                        "New task",
+                        Some(if remote {
+                            "A task is made on this Mac, from a tab of this Mac"
+                        } else {
+                            "A worktree of its own, with an agent started in it"
+                        }),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx))),
+                || "bar-new-task".to_string(),
+            ))
+            .child(probe::named(
+                controls::icon_button("bar-browser", assets::GLOBE, theme)
+                    .selected(self.browser.window_open)
+                    .tooltip(widgets::tip("Browser", Some("Open the browser as a full pane card"), None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_browser_window(window, cx))),
+                || "bar-browser".to_string(),
+            ))
     }
 
     /// The project a tab is in: that of the pane in front of it, or else of
@@ -1183,6 +1244,16 @@ impl Workspace {
     }
 }
 
+/// The picture of the Board button: the kit's four panels (`assets::Assets` hands over what it has under `icons/`; the kit embeds
+/// only its default set, which has no kanban glyph). A new task has the branch, for a task is a branch of its own.
+const BOARD_ICON: &str = "icons/layout-dashboard.svg";
+const NEW_TASK_ICON: &str = assets::GIT_BRANCH;
+
+/// What the Board button says when it is rested on: what waits for the person, or else what the Board is.
+fn board_hint(alerts: Alerts) -> String {
+    if alerts.total() == 0 { "Every tab as a card, by what its agent is doing".to_string() } else { alerts.words() }
+}
+
 /// Height of the expanded Rex-style horizontal thumbnail gallery strip (`116pt`).
 pub const STRIP_EXPANDED_HEIGHT: f32 = 116.0;
 /// Width of each live thumbnail card in the expanded horizontal strip (`168pt`).
@@ -1252,6 +1323,23 @@ pub(super) struct StripThumbCard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::AssetSource;
+
+    #[test]
+    fn the_cockpit_buttons_have_their_pictures_in_the_kits_set() {
+        for path in [BOARD_ICON, NEW_TASK_ICON] {
+            let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_board_button_says_what_waits_for_the_person_or_else_what_the_board_is() {
+        assert_eq!(board_hint(Alerts::default()), "Every tab as a card, by what its agent is doing");
+        assert_eq!(board_hint(Alerts { asking: 2, review: 0 }), "2 tabs ask for you");
+        assert_eq!(board_hint(Alerts { asking: 0, review: 3 }), "3 to review");
+    }
 
     #[test]
     fn strip_bar_height_expands_from_38pt_compact_to_116pt_gallery_of_168x96_cards() {

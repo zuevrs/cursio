@@ -182,6 +182,22 @@ pub(super) enum ViewMode {
     Board,
 }
 
+thread_local! {
+    /// How the overview was last laid out, so that the person who picked the Board finds it there at the next opening, from
+    /// the keys as from the bar. It is the person's choice and not a window's, so every window of the program shares it
+    /// (they all run on the one thread that draws); it is not written to disk.
+    static LAST_MODE: Cell<ViewMode> = const { Cell::new(ViewMode::Grid) };
+}
+
+/// The layout the overview opens in: the one it was last left in.
+pub(super) fn remembered_mode() -> ViewMode {
+    LAST_MODE.with(Cell::get)
+}
+
+fn remember_mode(mode: ViewMode) {
+    LAST_MODE.with(|last| last.set(mode));
+}
+
 /// Which column of the agent Kanban board a tab belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Column {
@@ -229,6 +245,59 @@ pub(super) fn classify_tab(looks: &[rail::Look], attention: bool, dirty_files: u
         Column::ReviewReady
     } else {
         Column::IdleDone
+    }
+}
+
+/// What the Board button of the bar counts: how many tabs wait for the person (an agent asks, or failed) and how many have
+/// work to look over (the agent is done and the folder has changes), so that the bar says without the Board being open
+/// whether anything wants a person.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Alerts {
+    pub(super) asking: usize,
+    pub(super) review: usize,
+}
+
+impl Alerts {
+    /// The tabs, counted by the column each is in.
+    pub(super) fn of(columns: impl IntoIterator<Item = Column>) -> Alerts {
+        columns.into_iter().fold(Alerts::default(), |mut found, column| {
+            match column {
+                Column::NeedsInput => found.asking += 1,
+                Column::ReviewReady => found.review += 1,
+                Column::Working | Column::IdleDone => {}
+            }
+            found
+        })
+    }
+
+    pub(super) fn total(self) -> usize {
+        self.asking + self.review
+    }
+
+    /// Whether one of them is a question: that is a louder badge than work that waits to be looked at.
+    pub(super) fn urgent(self) -> bool {
+        self.asking > 0
+    }
+
+    /// The number on the badge: none when nothing waits, `99+` when it is a great many.
+    pub(super) fn badge(self) -> Option<String> {
+        (self.total() > 0).then(|| notify::badge_text(self.total()))
+    }
+
+    /// What the button says of them when it is rested on.
+    pub(super) fn words(self) -> String {
+        let asks = match self.asking {
+            0 => None,
+            1 => Some("1 tab asks for you".to_string()),
+            many => Some(format!("{many} tabs ask for you")),
+        };
+        let looks = (self.review > 0).then(|| format!("{} to review", self.review));
+        match (asks, looks) {
+            (None, None) => "Nothing waits for you".to_string(),
+            (Some(asks), None) => asks,
+            (None, Some(looks)) => looks,
+            (Some(asks), Some(looks)) => format!("{asks}, {looks}"),
+        }
     }
 }
 
@@ -327,9 +396,25 @@ impl Workspace {
     }
 
     fn open_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_overview_in(remembered_mode(), window, cx);
+    }
+
+    /// The Board button of the bar: the overview opens as the Board; when it is open as the grid it becomes the Board, and when
+    /// it is the Board already the button puts it away, as the key does.
+    pub(super) fn open_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.overview.as_ref().filter(|overview| overview.closing.is_none()).map(|overview| overview.mode) {
+            Some(ViewMode::Board) => self.close_overview(window, cx),
+            Some(ViewMode::Grid) => self.set_overview_mode(ViewMode::Board, window, cx),
+            None => self.open_overview_in(ViewMode::Board, window, cx),
+        }
+    }
+
+    /// The overview, open in `mode`, which is also what the next opening starts from.
+    fn open_overview_in(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.is_empty() {
             return;
         }
+        remember_mode(mode);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // The tick is the only thing that runs while it is open, and it goes with it.
@@ -349,7 +434,7 @@ impl Workspace {
             }
         });
         self.overview = Some(Overview {
-            mode: ViewMode::Grid,
+            mode,
             cursor: self.active,
             front: self.active,
             focus,
@@ -393,6 +478,23 @@ impl Workspace {
             self.focus_current(window, cx);
             cx.notify();
         }
+    }
+
+    /// The overview is laid out another way, and stays so at the next opening. The keys stay in it.
+    fn set_overview_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
+        remember_mode(mode);
+        let tabs = self.tabs.len();
+        let Some(overview) = self.overview.as_mut() else {
+            return;
+        };
+        overview.mode = mode;
+        if mode == ViewMode::Board {
+            // The board has no card after the tabs for a new one.
+            overview.cursor = overview.cursor.min(tabs.saturating_sub(1));
+        }
+        let focus = overview.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
     }
 
     /// A card is taken: its tab comes to the front, or the "+" card makes a new one; and the overview is over.
@@ -560,6 +662,16 @@ impl Workspace {
             dirty = self.files.card.ship.read.as_ref().map_or(0, |s| s.status.files.len());
         }
         classify_tab(&looks, attention, dirty)
+    }
+
+    /// Whether the Board is on the screen: the bar's button for it stays lit while it is.
+    pub(super) fn board_is_open(&self) -> bool {
+        self.overview.as_ref().is_some_and(|overview| overview.closing.is_none() && overview.mode == ViewMode::Board)
+    }
+
+    /// What waits for the person among the tabs, counted as the Board's columns put them: the number on the bar's button.
+    pub(super) fn board_alerts(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Alerts {
+        Alerts::of((0..self.tabs.len()).map(|ix| self.tab_column(ix, agents, cx)))
     }
 
     /// Groups tab indices into the four Kanban board columns (`NeedsInput`, `Working`, `ReviewReady`, `IdleDone`).
@@ -787,16 +899,7 @@ impl Workspace {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        let tabs_len = this.tabs.len();
-                        if let Some(ov) = this.overview.as_mut() {
-                            ov.mode = target;
-                            if target == ViewMode::Board {
-                                ov.cursor = ov.cursor.min(tabs_len.saturating_sub(1));
-                            }
-                            let focus = ov.focus.clone();
-                            window.focus(&focus, cx);
-                            cx.notify();
-                        }
+                        this.set_overview_mode(target, window, cx);
                     }))
                     .child(label),
                 move || name.to_string(),
@@ -1444,5 +1547,44 @@ mod tests {
         assert_eq!(step_board(&by_col, 2, Way::Left), 0, "wraps left from NeedsInput row 0 to IdleDone row 0");
         // Out-of-bounds cursor (e.g. tabs.len() from Grid '+' card) snaps into the first non-empty column.
         assert_eq!(step_board(&by_col, 6, Way::Down), 5);
+    }
+
+    #[test]
+    fn the_overview_opens_in_the_layout_it_was_last_left_in() {
+        // Every test has a thread of its own, and so a memory of its own.
+        assert_eq!(remembered_mode(), ViewMode::Grid, "the grid is where it begins");
+        remember_mode(ViewMode::Board);
+        assert_eq!(remembered_mode(), ViewMode::Board);
+        remember_mode(ViewMode::Grid);
+        assert_eq!(remembered_mode(), ViewMode::Grid);
+    }
+
+    #[test]
+    fn the_bar_counts_the_tabs_that_ask_and_the_ones_with_work_to_look_over() {
+        use Column::*;
+        let none = Alerts::of([Working, IdleDone, IdleDone]);
+        assert_eq!(none, Alerts::default());
+        assert_eq!((none.total(), none.badge(), none.urgent()), (0, None, false));
+        assert_eq!(none.words(), "Nothing waits for you");
+
+        let review = Alerts::of([ReviewReady, Working, ReviewReady]);
+        assert_eq!(review, Alerts { asking: 0, review: 2 });
+        assert_eq!((review.badge().as_deref(), review.urgent()), (Some("2"), false));
+        assert_eq!(review.words(), "2 to review");
+
+        let asks = Alerts::of([NeedsInput, IdleDone]);
+        assert_eq!((asks.badge().as_deref(), asks.urgent()), (Some("1"), true));
+        assert_eq!(asks.words(), "1 tab asks for you");
+
+        let both = Alerts::of([NeedsInput, ReviewReady, NeedsInput, Working]);
+        assert_eq!(both, Alerts { asking: 2, review: 1 });
+        assert_eq!(both.badge().as_deref(), Some("3"));
+        assert_eq!(both.words(), "2 tabs ask for you, 1 to review");
+    }
+
+    #[test]
+    fn the_badge_of_the_bar_does_not_grow_past_two_digits() {
+        let many = Alerts { asking: 70, review: 40 };
+        assert_eq!(many.badge().as_deref(), Some("99+"));
     }
 }
