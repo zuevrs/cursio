@@ -12,6 +12,7 @@
 //!
 //! Nothing here touches a window, so the session server that runs on a computer with no screen compiles it too.
 
+use crate::acp::plan::{Phase, TodoStatus};
 use crate::acp::{Step, StepStatus};
 use crate::chat::{Item, ToolState};
 use crate::sessions::Product;
@@ -93,6 +94,69 @@ pub struct Brief {
     pub last: String,
     pub last_len: usize,
 }
+
+// ---- how much of a session goes along ------------------------------------------------------------------------------
+
+/// How much of a session a hand-off or a fork takes to the next agent. The person chooses it in the chat (the bar over its field); the
+/// brief is made from the choice here, where nothing needs a window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum HandoffMode {
+    /// What a brief has always had: the goal, what was asked after it, the files, the plan and where it stopped.
+    #[default]
+    Full,
+    /// The goal, the plan, where it stopped and the files, with the changes themselves as a git diff.
+    SummaryAndDiff,
+    /// The goal, the plan and the to-dos, and nothing of what was said.
+    PlanOnly,
+}
+
+impl HandoffMode {
+    pub const ALL: [HandoffMode; 3] = [HandoffMode::Full, HandoffMode::SummaryAndDiff, HandoffMode::PlanOnly];
+
+    /// The word that names the mode in the names of controls: `chat-handoff-mode-full`.
+    pub fn key(self) -> &'static str {
+        match self {
+            HandoffMode::Full => "full",
+            HandoffMode::SummaryAndDiff => "summary",
+            HandoffMode::PlanOnly => "plan",
+        }
+    }
+
+    /// What the pill of the mode says.
+    pub fn label(self) -> &'static str {
+        match self {
+            HandoffMode::Full => "Full Context",
+            HandoffMode::SummaryAndDiff => "Summary + Git Diff",
+            HandoffMode::PlanOnly => "Plan & To-dos Only",
+        }
+    }
+
+    /// What goes along, for the tip of the pill.
+    pub fn note(self) -> &'static str {
+        match self {
+            HandoffMode::Full => "The goal, what was asked, the files, the plan and where it stopped",
+            HandoffMode::SummaryAndDiff => "The goal, the plan and where it stopped, with the uncommitted changes as a git diff",
+            HandoffMode::PlanOnly => "The goal, the plan and the to-dos, and nothing of what was said",
+        }
+    }
+
+    /// Whether the changes of the folder are read for it.
+    pub fn carries_diff(self) -> bool {
+        self == HandoffMode::SummaryAndDiff
+    }
+}
+
+/// What a brief can carry that the items of a conversation do not hold: the changes of the folder as git says them, which a window reads,
+/// and the agent's to-do list, which is kept apart from the conversation.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extras {
+    /// The uncommitted changes of the folder, as a patch (empty where there are none); none where they could not be read.
+    pub diff: Option<String>,
+    pub todos: Vec<Phase>,
+}
+
+/// The most of a diff that a brief keeps, in bytes: more than this is for the next agent to read with `git diff` itself.
+pub const MOST_DIFF: usize = 40_000;
 
 /// A text as it is kept of what was said: control characters (an escape that moves a terminal, a stray byte) are not words, a
 /// line has no space at its end, and more than one empty line in a row is one. A text that is too long is cut where it is read.
@@ -286,35 +350,50 @@ fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
+/// The text that `render` makes at the first level of detail that is in `limit` characters. Where not even the least fits, the head of
+/// the least that there is, and the cut said.
+fn fit(limit: usize, render: impl Fn(&Level) -> String) -> String {
+    for level in &LEVELS {
+        let text = render(level);
+        if text.chars().count() <= limit {
+            return text;
+        }
+    }
+    let text = render(&LEVELS[LEVELS.len() - 1]);
+    let mark = format!("\n\n[cut: the rest of the brief did not fit in {limit} characters]");
+    let room = limit.saturating_sub(mark.chars().count());
+    let head: String = text.chars().take(room).collect();
+    let mut text = format!("{head}{mark}");
+    if text.chars().count() > limit {
+        text = text.chars().take(limit).collect();
+    }
+    text
+}
+
 impl Brief {
     /// The brief as Markdown, in at most `limit` characters. What does not fit is cut, the oldest and the least first, and the
     /// foot of the brief says what.
     pub fn to_markdown(&self, limit: usize) -> String {
-        for level in &LEVELS {
-            let text = self.render(level);
-            if text.chars().count() <= limit {
-                return text;
-            }
-        }
-        // Not even the least fits: the head of the least that there is, and the cut said.
-        let text = self.render(&LEVELS[LEVELS.len() - 1]);
-        let mark = format!("\n\n[cut: the rest of the brief did not fit in {limit} characters]");
-        let room = limit.saturating_sub(mark.chars().count());
-        let head: String = text.chars().take(room).collect();
-        let mut text = format!("{head}{mark}");
-        if text.chars().count() > limit {
-            text = text.chars().take(limit).collect();
-        }
-        text
+        fit(limit, |level| self.render(level))
     }
 
-    fn render(&self, level: &Level) -> String {
+    /// The brief for a hand-off of this `mode`: the whole of it as `to_markdown` makes it, or less of the talk and the changes themselves,
+    /// or the plan and the to-dos alone. The words are in at most `limit` characters; the diff of `SummaryAndDiff` has room of its own
+    /// (`MOST_DIFF`) after them, as it is what the mode is for.
+    pub fn to_markdown_for(&self, mode: HandoffMode, extras: &Extras, limit: usize) -> String {
+        if mode == HandoffMode::Full {
+            return self.to_markdown(limit);
+        }
+        let body = fit(limit, |level| self.render_lean(mode, extras, level));
+        if mode.carries_diff() { format!("{body}{}", changes_block(extras.diff.as_deref())) } else { body }
+    }
+
+    /// What every brief says first: whom it is from and where.
+    fn push_head(&self, out: &mut String, what: &str) {
         let origin = &self.origin;
-        let mut left: Vec<String> = Vec::new();
-        let mut out = String::new();
         out.push_str("# Handoff brief\n\n");
         out.push_str(&format!(
-            "You are picking up work that was started in {}. This is a brief and not a transcript: look at the files yourself before you rely on it.\n\n",
+            "You are picking up work that was started in {}. This is {what} and not a transcript: look at the files yourself before you rely on it.\n\n",
             origin.product
         ));
         out.push_str(&format!("- Folder: {}\n", origin.folder));
@@ -325,7 +404,9 @@ impl Brief {
             Some(session) => out.push_str(&format!("- Came from: {}, session {session}\n", origin.product)),
             None => out.push_str(&format!("- Came from: {}\n", origin.product)),
         }
+    }
 
+    fn push_goal(&self, out: &mut String, level: &Level, left: &mut Vec<String>) {
         out.push_str("\n## Goal\n\n");
         if self.goal.is_empty() {
             out.push_str("Nothing was asked in the session.\n");
@@ -337,6 +418,65 @@ impl Brief {
                 left.push("the first message was cut".to_string());
             }
         }
+    }
+
+    fn push_files(&self, out: &mut String, level: &Level, left: &mut Vec<String>) {
+        out.push_str("\n## Files touched\n\n");
+        if self.touched.is_empty() {
+            out.push_str("None were seen.\n");
+        } else {
+            for path in self.touched.iter().take(level.files) {
+                out.push_str(&format!("- {}\n", cut(path, 120).0));
+            }
+            if self.touched.len() > level.files {
+                let more = self.touched.len() - level.files;
+                out.push_str(&format!("- and {} more\n", count(more, "file", "files")));
+                left.push(format!("{} not listed", count(more, "file", "files")));
+            }
+        }
+    }
+
+    fn push_plan(&self, out: &mut String, level: &Level, left: &mut Vec<String>) {
+        out.push_str("\n## Plan\n\n");
+        if self.plan.is_empty() {
+            out.push_str("No plan was kept.\n");
+        } else {
+            for step in self.plan.iter().take(level.steps) {
+                let mark = match step.status {
+                    StepStatus::Done => "[x]",
+                    StepStatus::Doing => "[~]",
+                    StepStatus::Pending => "[ ]",
+                };
+                let note = if step.status == StepStatus::Doing { " (in progress)" } else { "" };
+                out.push_str(&format!("- {mark} {}{note}\n", step.what));
+            }
+            if self.plan.len() > level.steps {
+                let more = self.plan.len() - level.steps;
+                out.push_str(&format!("- and {} more\n", count(more, "step", "steps")));
+                left.push(format!("{} of the plan not listed", count(more, "step", "steps")));
+            }
+        }
+    }
+
+    fn push_last(&self, out: &mut String, level: &Level, left: &mut Vec<String>) {
+        out.push_str(&format!("\n## Where it stopped\n\nThe last thing {} said:\n\n", self.origin.product));
+        if self.last.is_empty() {
+            out.push_str("> (it said nothing)\n");
+        } else {
+            let (last, was_cut) = cut(&self.last, level.last);
+            out.push_str(&quote(&last));
+            out.push('\n');
+            if was_cut || self.last_len > self.last.chars().count() {
+                left.push(format!("the last message is cut ({} characters in all)", crate::chat::grouped(self.last_len as u64)));
+            }
+        }
+    }
+
+    fn render(&self, level: &Level) -> String {
+        let mut left: Vec<String> = Vec::new();
+        let mut out = String::new();
+        self.push_head(&mut out, "a brief");
+        self.push_goal(&mut out, level, &mut left);
 
         if self.asks > 1 {
             out.push_str("\n## What was asked after that, in order\n\n");
@@ -361,61 +501,121 @@ impl Brief {
         }
 
         out.push_str("\n## Decisions\n\nNone recorded: nobody wrote them down, and they are not guessed here.\n");
-
-        out.push_str("\n## Files touched\n\n");
-        if self.touched.is_empty() {
-            out.push_str("None were seen.\n");
-        } else {
-            for path in self.touched.iter().take(level.files) {
-                out.push_str(&format!("- {}\n", cut(path, 120).0));
-            }
-            if self.touched.len() > level.files {
-                let more = self.touched.len() - level.files;
-                out.push_str(&format!("- and {} more\n", count(more, "file", "files")));
-                left.push(format!("{} not listed", count(more, "file", "files")));
-            }
-        }
-
-        out.push_str("\n## Plan\n\n");
-        if self.plan.is_empty() {
-            out.push_str("No plan was kept.\n");
-        } else {
-            for step in self.plan.iter().take(level.steps) {
-                let mark = match step.status {
-                    StepStatus::Done => "[x]",
-                    StepStatus::Doing => "[~]",
-                    StepStatus::Pending => "[ ]",
-                };
-                let note = if step.status == StepStatus::Doing { " (in progress)" } else { "" };
-                out.push_str(&format!("- {mark} {}{note}\n", step.what));
-            }
-            if self.plan.len() > level.steps {
-                let more = self.plan.len() - level.steps;
-                out.push_str(&format!("- and {} more\n", count(more, "step", "steps")));
-                left.push(format!("{} of the plan not listed", count(more, "step", "steps")));
-            }
-        }
-
-        out.push_str(&format!("\n## Where it stopped\n\nThe last thing {} said:\n\n", origin.product));
-        if self.last.is_empty() {
-            out.push_str("> (it said nothing)\n");
-        } else {
-            let (last, was_cut) = cut(&self.last, level.last);
-            out.push_str(&quote(&last));
-            out.push('\n');
-            if was_cut || self.last_len > self.last.chars().count() {
-                left.push(format!("the last message is cut ({} characters in all)", crate::chat::grouped(self.last_len as u64)));
-            }
-        }
-
-        if !left.is_empty() {
-            out.push_str("\n## Left out to fit\n\n");
-            for note in &left {
-                out.push_str(&format!("- {note}\n"));
-            }
-        }
+        self.push_files(&mut out, level, &mut left);
+        self.push_plan(&mut out, level, &mut left);
+        self.push_last(&mut out, level, &mut left);
+        push_left(&mut out, &left);
         out
     }
+
+    /// The brief of the two lean modes: the goal and the plan in both; with the to-dos, which the plan only has by itself, and with where it
+    /// stopped and the files, which the summary has (its changes come after, in `changes_block`).
+    fn render_lean(&self, mode: HandoffMode, extras: &Extras, level: &Level) -> String {
+        let mut left: Vec<String> = Vec::new();
+        let mut out = String::new();
+        let what = if mode.carries_diff() { "a summary of it, with the changes it made" } else { "the plan of it and its to-dos" };
+        self.push_head(&mut out, what);
+        out.push_str(&format!("- Carries: {}\n", mode.label()));
+        self.push_goal(&mut out, level, &mut left);
+        self.push_plan(&mut out, level, &mut left);
+        push_todos(&mut out, &extras.todos, level, !mode.carries_diff(), &mut left);
+        if mode.carries_diff() {
+            self.push_last(&mut out, level, &mut left);
+            self.push_files(&mut out, level, &mut left);
+        } else {
+            out.push_str("\nWhat was said in the session is not in this brief, and neither are the changes it made.\n");
+        }
+        push_left(&mut out, &left);
+        out
+    }
+}
+
+/// The foot of a brief that had to leave something out.
+fn push_left(out: &mut String, left: &[String]) {
+    if left.is_empty() {
+        return;
+    }
+    out.push_str("\n## Left out to fit\n\n");
+    for note in left {
+        out.push_str(&format!("- {note}\n"));
+    }
+}
+
+/// The agent's to-do list, phase by phase, as far as the level of detail has room: `always` says it even where there is none.
+fn push_todos(out: &mut String, todos: &[Phase], level: &Level, always: bool, left: &mut Vec<String>) {
+    let total: usize = todos.iter().map(|phase| phase.tasks.len()).sum();
+    if total == 0 {
+        if always {
+            out.push_str("\n## To-dos\n\nNo to-dos were kept.\n");
+        }
+        return;
+    }
+    out.push_str("\n## To-dos\n");
+    let mut room = level.steps.max(1);
+    for phase in todos {
+        if room == 0 {
+            break;
+        }
+        out.push_str(&format!("\n### {}\n\n", crate::report::redact(&cut(&plain(&phase.name), 120).0)));
+        for task in phase.tasks.iter().take(room) {
+            let (mark, note) = match task.status {
+                TodoStatus::Completed => ("[x]", String::new()),
+                TodoStatus::InProgress => ("[~]", " (in progress)".to_string()),
+                TodoStatus::Pending => ("[ ]", String::new()),
+                TodoStatus::Abandoned => ("[-]", " (given up)".to_string()),
+                TodoStatus::Blocked => ("[!]", task.blocker.as_ref().map_or(" (blocked)".to_string(), |why| format!(" (blocked: {})", cut(&plain(why), 80).0))),
+            };
+            out.push_str(&format!("- {mark} {}{note}\n", crate::report::redact(&cut(&plain(&task.content), 200).0)));
+        }
+        room = room.saturating_sub(phase.tasks.len());
+    }
+    let shown = level.steps.max(1).min(total);
+    if total > shown {
+        let more = total - shown;
+        out.push_str(&format!("- and {} more\n", count(more, "to-do", "to-dos")));
+        left.push(format!("{more} of the to-dos not listed"));
+    }
+}
+
+/// How the changes of the folder come into a brief: as a git diff, secrets taken out, in a fence that no line of it can end, cut at a line
+/// where it is longer than `MOST_DIFF`. Where they could not be read, or there are none, it says so.
+fn changes_block(diff: Option<&str>) -> String {
+    let mut out = String::from("\n## Changes (git diff)\n\n");
+    match diff {
+        None => out.push_str("The changes could not be read here: run `git diff` in the folder to see them.\n"),
+        Some(patch) if patch.trim().is_empty() => out.push_str("Nothing is uncommitted in the folder.\n"),
+        Some(patch) => {
+            let (kept, more) = clip_lines(&crate::report::redact(patch), MOST_DIFF);
+            let longest = kept.split(|ch| ch != '`').map(str::len).max().unwrap_or(0);
+            let fence = "`".repeat(longest.max(2) + 1);
+            out.push_str(&format!("{fence}diff\n{}\n{fence}\n", kept.trim_end()));
+            if more > 0 {
+                out.push_str(&format!("\n[the diff goes on: {} left out to fit]\n", count(more, "more line", "more lines")));
+            }
+        }
+    }
+    out
+}
+
+/// The first lines of a text that are in `most` bytes, and how many lines are left out after them. Bytes, so that a patch of text
+/// that is not Latin cannot be four times as long as its limit says in the message that carries it (a chat refuses a long one).
+fn clip_lines(text: &str, most: usize) -> (String, usize) {
+    if text.len() <= most {
+        return (text.to_string(), 0);
+    }
+    let mut kept = String::new();
+    let mut used = 0;
+    let mut lines = text.lines();
+    for line in lines.by_ref() {
+        let width = line.len() + 1;
+        if used + width > most && !kept.is_empty() {
+            return (kept, 1 + lines.count());
+        }
+        kept.push_str(line);
+        kept.push('\n');
+        used += width;
+    }
+    (kept, 0)
 }
 
 // ---- the first thing the next agent is told ------------------------------------------------------------------------
@@ -1171,5 +1371,152 @@ mod tests {
         assert!(Route::AcpFork.is_chat() && !Route::Subcommand(Vec::new()).is_chat());
         assert_eq!(forked_name("Fix the build"), "Fix the build (fork)");
         assert_eq!(forked_name("  "), "Fork");
+    }
+
+    fn a_session() -> Vec<Item> {
+        vec![
+            user("Make the parser keep going after an error"),
+            Item::Said("Looking at it".into()),
+            Item::Plan(vec![
+                Step { what: "Read the parser".into(), status: StepStatus::Done },
+                Step { what: "Change the loop".into(), status: StepStatus::Doing },
+                Step { what: "Add a test".into(), status: StepStatus::Pending },
+            ]),
+            edit("/work/proj/src/parser.rs", ToolState::Done),
+            user("Also keep the line number"),
+            Item::Said("Done with the loop; the test is next.".into()),
+        ]
+    }
+
+    fn a_todo_list() -> Vec<Phase> {
+        use crate::acp::plan::Todo;
+        let task = |content: &str, status, blocker: Option<&str>| Todo { content: content.into(), status, blocker: blocker.map(str::to_string), notes: Vec::new(), details: None };
+        vec![Phase {
+            name: "Parser".into(),
+            tasks: vec![
+                task("Keep going after an error", TodoStatus::Completed, None),
+                task("Keep the line number", TodoStatus::InProgress, None),
+                task("Wait for the owner", TodoStatus::Blocked, Some("needs a decision")),
+                task("Try the old way", TodoStatus::Abandoned, None),
+            ],
+        }]
+    }
+
+    const A_DIFF: &str = "diff --git a/src/parser.rs b/src/parser.rs\n--- a/src/parser.rs\n+++ b/src/parser.rs\n@@ -1 +1 @@\n-old\n+new\n";
+
+    #[test]
+    fn the_full_mode_is_the_brief_that_there_always_was() {
+        let items = a_session();
+        let brief = Brief::from(&view(&items, &[]));
+        let extras = Extras { diff: Some(A_DIFF.into()), todos: a_todo_list() };
+        assert_eq!(brief.to_markdown_for(HandoffMode::Full, &extras, DEFAULT_LIMIT), brief.to_markdown(DEFAULT_LIMIT));
+        assert_eq!(HandoffMode::default(), HandoffMode::Full);
+        assert_eq!(HandoffMode::ALL.map(HandoffMode::key), ["full", "summary", "plan"]);
+        assert_eq!(HandoffMode::ALL.map(HandoffMode::label), ["Full Context", "Summary + Git Diff", "Plan & To-dos Only"]);
+        assert!(HandoffMode::ALL.iter().all(|mode| !mode.note().is_empty()));
+        assert_eq!(HandoffMode::ALL.map(HandoffMode::carries_diff), [false, true, false]);
+    }
+
+    #[test]
+    fn the_summary_has_the_goal_the_plan_where_it_stopped_and_the_changes_and_none_of_the_talk() {
+        let items = a_session();
+        let brief = Brief::from(&view(&items, &[]));
+        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(A_DIFF.into()), todos: Vec::new() }, DEFAULT_LIMIT);
+        for wanted in [
+            "# Handoff brief",
+            "This is a summary of it, with the changes it made and not a transcript",
+            "- Carries: Summary + Git Diff",
+            "- Folder: /work/proj",
+            "> Make the parser keep going after an error",
+            "- [~] Change the loop (in progress)",
+            "## Where it stopped",
+            "> Done with the loop; the test is next.",
+            "- src/parser.rs",
+            "## Changes (git diff)\n\n```diff\ndiff --git a/src/parser.rs b/src/parser.rs",
+            "+new\n```\n",
+        ] {
+            assert!(text.contains(wanted), "{wanted:?} is not in\n{text}");
+        }
+        assert!(!text.contains("What was asked after that") && !text.contains("Also keep the line number") && !text.contains("## To-dos"), "{text}");
+        // Where git could not be asked, and where there is nothing to say, the brief says so and does not guess.
+        let unread = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras::default(), DEFAULT_LIMIT);
+        assert!(unread.contains("could not be read here") && !unread.contains("```diff"), "{unread}");
+        let clean = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some("  \n".into()), todos: Vec::new() }, DEFAULT_LIMIT);
+        assert!(clean.contains("Nothing is uncommitted") && !clean.contains("```diff"), "{clean}");
+    }
+
+    #[test]
+    fn the_plan_mode_has_the_goal_the_plan_and_the_todos_and_nothing_of_the_talk_or_the_changes() {
+        let items = a_session();
+        let brief = Brief::from(&view(&items, &[]));
+        let text = brief.to_markdown_for(HandoffMode::PlanOnly, &Extras { diff: Some(A_DIFF.into()), todos: a_todo_list() }, DEFAULT_LIMIT);
+        for wanted in [
+            "This is the plan of it and its to-dos and not a transcript",
+            "- Carries: Plan & To-dos Only",
+            "> Make the parser keep going after an error",
+            "- [x] Read the parser",
+            "- [ ] Add a test",
+            "## To-dos",
+            "### Parser",
+            "- [x] Keep going after an error",
+            "- [~] Keep the line number (in progress)",
+            "- [!] Wait for the owner (blocked: needs a decision)",
+            "- [-] Try the old way (given up)",
+            "What was said in the session is not in this brief",
+        ] {
+            assert!(text.contains(wanted), "{wanted:?} is not in\n{text}");
+        }
+        for unwanted in ["Where it stopped", "Files touched", "Changes (git diff)", "Also keep the line number", "Done with the loop", "src/parser.rs", "+new"] {
+            assert!(!text.contains(unwanted), "{unwanted:?} is in\n{text}");
+        }
+        // A session with no to-dos says that none were kept.
+        let bare = brief.to_markdown_for(HandoffMode::PlanOnly, &Extras::default(), DEFAULT_LIMIT);
+        assert!(bare.contains("No to-dos were kept."), "{bare}");
+    }
+
+    #[test]
+    fn a_diff_is_fenced_so_that_no_line_of_it_ends_the_fence_and_has_its_secrets_taken_out() {
+        let items = a_session();
+        let brief = Brief::from(&view(&items, &[]));
+        let diff = "+```rust\n+let key = \"sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789\";\n+```\n";
+        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(diff.into()), todos: Vec::new() }, DEFAULT_LIMIT);
+        assert!(text.contains("````diff\n+```rust"), "the fence is longer than the longest run of backticks in the diff:\n{text}");
+        assert!(text.trim_end().ends_with("````"), "{text}");
+        assert!(!text.contains("sk-ant-api03"), "{text}");
+    }
+
+    #[test]
+    fn a_diff_that_is_too_long_is_cut_at_a_line_and_the_brief_says_how_much_is_left_out() {
+        let items = a_session();
+        let brief = Brief::from(&view(&items, &[]));
+        let long: String = (0..5000).map(|n| format!("+line number {n} of a very long change\n")).collect();
+        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(long), todos: Vec::new() }, DEFAULT_LIMIT);
+        assert!(text.chars().count() <= DEFAULT_LIMIT + MOST_DIFF + 400, "{} characters", text.chars().count());
+        assert!(text.contains("[the diff goes on: "), "{}", &text[text.len() - 300..]);
+        assert!(text.contains("more lines left out to fit]"));
+        // Every line that is kept is whole.
+        let kept: Vec<&str> = text.lines().filter(|line| line.starts_with("+line number ")).collect();
+        assert!(kept.len() > 100 && kept.iter().all(|line| line.ends_with(" of a very long change")), "{}", kept.len());
+    }
+
+    #[test]
+    fn a_lean_brief_is_in_its_limit_by_leaving_out_the_least_first_and_says_what() {
+        let items = a_session();
+        let brief = Brief::from(&view(&items, &[]));
+        let many: Vec<Phase> = (0..4)
+            .map(|phase| {
+                let mut list = a_todo_list();
+                list[0].name = format!("Phase {phase}");
+                list.remove(0)
+            })
+            .collect();
+        let extras = Extras { diff: None, todos: many };
+        let roomy = brief.to_markdown_for(HandoffMode::PlanOnly, &extras, DEFAULT_LIMIT);
+        assert!(roomy.contains("### Phase 3") && !roomy.contains("Left out to fit"), "{roomy}");
+        let tight = brief.to_markdown_for(HandoffMode::PlanOnly, &extras, 900);
+        assert!(tight.chars().count() <= 900, "{} characters", tight.chars().count());
+        assert!(tight.contains("> Make the parser") && tight.contains("- [x] Read the parser"), "the goal and the plan are the last to go:\n{tight}");
+        assert!(tight.contains("- and ") && tight.contains(" to-dos more\n"), "the to-dos that are not listed are counted where they would be:\n{tight}");
+        assert!(tight.contains("## Left out to fit\n\n- ") && tight.contains(" of the to-dos not listed"), "and the brief says so:\n{tight}");
     }
 }

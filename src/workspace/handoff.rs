@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::chat;
-use crate::handoff::{self, Brief, Capabilities, Origin, Route, Where};
+use crate::handoff::{self, Brief, Capabilities, Extras, HandoffMode, Origin, Route, Where};
 use crate::sessions::{self, Product};
 
 /// What a line of a menu that carries a session on does.
@@ -133,6 +133,12 @@ impl Workspace {
         }
     }
 
+    /// How much of the conversation the chat in a pane was told to carry when it is handed off or forked (the bar over its field), and what
+    /// goes with it. A pane that is not a chat, or whose bar was never used, carries all of it, as a hand-off always did.
+    fn handoff_choice(&self, id: PaneId, cx: &gpui_kit::App) -> (HandoffMode, Extras) {
+        self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| chat.read(cx).handoff_choice(cx)).unwrap_or_default()
+    }
+
     // ---- fork ----------------------------------------------------------------------------------------------------------------
 
     /// The agent in a pane goes on in a session of its own that begins as a copy of this one: a tab beside it, in the same folder.
@@ -158,6 +164,7 @@ impl Workspace {
             self.say(id, working_notice(source.product), true, cx);
             return;
         }
+        let (mode, extras) = self.handoff_choice(id, cx);
         let turn_info = self.panes.get(&id).and_then(|pane| {
             let log = pane.terminal.read(cx).chat()?;
             let end = crate::chat_ui::ChatView::turn_end_after(&log.items, ix);
@@ -179,7 +186,9 @@ impl Workspace {
                 .collect();
             Some((is_end, brief, seeded))
         });
+        // The agent's own fork is a copy of the whole session: where less was chosen to go along, the new tab is seeded with a brief.
         if let Some((true, _, _)) = &turn_info
+            && mode == HandoffMode::Full
             && let Some(route) = self.pane_fork_route(id, &source, cx)
         {
             self.fork_from(source, route, window, cx);
@@ -198,7 +207,7 @@ impl Workspace {
                 .find(|t| t.product == source.product)
                 .map(|t| t.command)
         });
-        let markdown = brief.to_markdown(handoff::DEFAULT_LIMIT);
+        let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
         let folder = source.cwd.as_deref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let prompt = handoff::first_prompt(source.product.name(), &folder, Where::Inline(&markdown));
         self.open_tab(source.cwd.clone(), command.map(|cmd| format!("{cmd}\r")), window, cx);
@@ -217,7 +226,8 @@ impl Workspace {
                 self.say_when_up(new_pane, prompt, None, window, cx);
             }
         }
-        cx.emit(WorkspaceEvent::Tell(format!("Forked {} into a new tab from turn {}", source.product.name(), ix + 1)));
+        let carried = if mode == HandoffMode::Full { String::new() } else { format!(", with {}", mode.label()) };
+        cx.emit(WorkspaceEvent::Tell(format!("Forked {} into a new tab from turn {}{carried}", source.product.name(), ix + 1)));
     }
 
     /// Switches the agent product in `id` in-place (mid-session agent switch from the composer chip), preserving the pane and handing
@@ -242,6 +252,7 @@ impl Workspace {
             return;
         };
         let folder = source.cwd.clone().unwrap_or_default();
+        let (mode, extras) = self.handoff_choice(id, cx);
         let brief_and_items = self.panes.get(&id).and_then(|pane| {
             let log = pane.terminal.read(cx).chat()?;
             let origin = Origin {
@@ -279,7 +290,7 @@ impl Workspace {
                 });
             }
             if brief.asks > 0 || !brief.last.is_empty() {
-                let markdown = brief.to_markdown(handoff::DEFAULT_LIMIT);
+                let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
                 let folder_str = folder.to_string_lossy().into_owned();
                 let prompt = handoff::first_prompt(source.product.name(), &folder_str, Where::Inline(&markdown));
                 self.say_when_up(new_pane, prompt, None, window, cx);
@@ -327,6 +338,7 @@ impl Workspace {
             self.say(id, format!("{} cannot be started here", to.name()), true, cx);
             return;
         };
+        let carry = self.handoff_choice(id, cx);
         let folder = source.cwd.clone().unwrap_or_default();
         let origin = |session: Option<String>| Origin {
             product: source.product.name().to_string(),
@@ -343,7 +355,7 @@ impl Workspace {
             Some(brief) if brief.asks == 0 && brief.last.is_empty() => {
                 self.say(id, "Nothing was said in this session yet: there is nothing to hand off".to_string(), true, cx);
             }
-            Some(brief) => self.hand_off_now(source, brief, true, target, window, cx),
+            Some(brief) => self.hand_off_now(source, brief, true, carry, target, window, cx),
             None => match source.session.clone().and_then(|session| self.listed_session(source.product, &session)) {
                 Some(past) => self.hand_off_file(source, past, target, window, cx),
                 None => self.say(id, "This session is not in the list of sessions yet, so there is nothing to read: say something to it first".to_string(), true, cx),
@@ -383,7 +395,7 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match brief {
-                Some(brief) => this.hand_off_now(source, brief, false, target, window, cx),
+                Some(brief) => this.hand_off_now(source, brief, false, (HandoffMode::Full, Extras::default()), target, window, cx),
                 None => cx.emit(WorkspaceEvent::Tell("That session could not be read: nothing was handed off".to_string())),
             });
         })
@@ -393,8 +405,19 @@ impl Workspace {
     /// The brief is there: it is kept in a file, a new tab starts the other agent in the same folder, and the first message tells it
     /// where the brief is (or has the brief in it, where the other agent is on another computer than the brief). A chat is told when
     /// it is up; an agent's own screen takes it as the first message it starts with, so that nothing is typed into a screen that has
-    /// no prompt yet. The session it came from is left as it was, with a line.
-    fn hand_off_now(&mut self, source: Source, mut brief: Brief, need_branch: bool, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+    /// no prompt yet. The session it came from is left as it was, with a line. How much of it the brief has, and the changes and
+    /// to-dos that go with it, are what the chat's bar chose (`handoff_choice`); a session read from a file has all of it.
+    #[allow(clippy::too_many_arguments)]
+    fn hand_off_now(
+        &mut self,
+        source: Source,
+        mut brief: Brief,
+        need_branch: bool,
+        (mode, extras): (HandoffMode, Extras),
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.folder_is_there(source.cwd.as_deref(), cx) {
             return;
         }
@@ -410,7 +433,7 @@ impl Workspace {
                     if need_branch {
                         brief.origin.branch = cwd.as_deref().and_then(handoff::branch_of);
                     }
-                    let markdown = brief.to_markdown(handoff::DEFAULT_LIMIT);
+                    let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
                     let saved = if save_locally {
                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
                         handoff::save(&handoffs_dir, &from_name, &target_label, &markdown, now).ok()
