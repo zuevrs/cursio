@@ -14,8 +14,9 @@
 //! and one look for what cannot be used (`DISABLED`). No control here has a stroke of its own.
 //!
 //! Where motion is wanted (`widgets::moves`) the fill of what is pointed at fades in and out over `FADE_HOVER` (`lit`), and
-//! a sheet or a menu fades in over `FADE_SHEET` and rises `RISE_SHEET` points into its place (`arrive`). Where it is not, the fill is the
-//! plain hover style of the element, and nothing here asks for a frame of its own.
+//! a sheet fades in over `FADE_SHEET` and rises `RISE_SHEET` points into its place (`arrive`), and a popover or a menu mounts in `MOUNT`
+//! from `MOUNT_RISE` points below (`mount`). Where it is not, the fill is the plain hover style of the element, and nothing here asks
+//! for a frame of its own.
 
 use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
@@ -72,6 +73,11 @@ pub const FADE_HOVER: Duration = widgets::Motion::FAST;
 /// for where it came from and does not follow, as it would a slide.
 pub const FADE_SHEET: Duration = widgets::Motion::FAST;
 pub const RISE_SHEET: f32 = 4.0;
+/// How long a popover or a menu takes to mount, and how far below its place it starts: Cursor's measure (100 ms, an out-quint curve, two
+/// points of slide). Its small growth from .98 is left out: GPUI has no scale for a box, and a box whose size grew would move the rows
+/// under the pointer.
+pub const MOUNT: Duration = Duration::from_millis(100);
+pub const MOUNT_RISE: f32 = 2.0;
 
 /// How clear what cannot be used is.
 pub const DISABLED: f32 = 0.45;
@@ -732,14 +738,31 @@ pub fn rising(done: f32) -> (f32, f32) {
     (way, (1.0 - way) * RISE_SHEET)
 }
 
-/// What comes up over the window (the palette, a menu) arrives: it fades in, in a moment, in its place. `id` tells it
+/// The same for a popover or a menu: out-quint, so that most of the way is made in the first third of the time.
+pub fn mounting(done: f32) -> (f32, f32) {
+    let way = 1.0 - (1.0 - done.clamp(0.0, 1.0)).powi(5);
+    (way, (1.0 - way) * MOUNT_RISE)
+}
+
+/// What comes up over the window (the palette, a sheet) arrives: it fades in, in a moment, in its place. `id` tells it
 /// from the other things that arrive. Where motion is not wanted it is the card as it is.
 pub fn arrive(card: Div, id: &'static str) -> AnyElement {
+    come_up(card, id, FADE_SHEET, rising)
+}
+
+/// What opens beside the thing that asked for it (a popover, a menu) mounts: quicker and shorter than a sheet arrives. Where motion is
+/// not wanted it is there at once.
+pub fn mount(card: Div, id: &'static str) -> AnyElement {
+    come_up(card, id, MOUNT, mounting)
+}
+
+/// What `arrive` and `mount` share: the card fades in and rises, along the way `way` says, over `time`.
+fn come_up(card: Div, id: &'static str, time: Duration, way: fn(f32) -> (f32, f32)) -> AnyElement {
     if !widgets::moves() {
         return card.into_any_element();
     }
-    card.with_animation(id, Animation::new(FADE_SHEET), |card, done| {
-        let (clear, below) = rising(done);
+    card.with_animation(id, Animation::new(time), move |card, done| {
+        let (clear, below) = way(done);
         card.opacity(clear).mt(px(below))
     })
     .into_any_element()
@@ -776,7 +799,7 @@ impl RenderOnce for PopupLayer {
             .occlude()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
             .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
-            .child(arrive(
+            .child(mount(
                 div().child(
                     anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(
                         // The library draws its menu flat (see `theme::apply_component_theme`): this one floats like the rest.
@@ -922,6 +945,22 @@ mod tests {
         for step in 0..=20 {
             let (way, below) = rising(step as f32 / 20.0);
             assert!(way >= last && (way * RISE_SHEET + below - RISE_SHEET).abs() < 1e-4);
+            last = way;
+        }
+    }
+
+    #[test]
+    fn a_menu_mounts_in_a_tenth_of_a_second_from_two_points_below_and_most_of_the_way_comes_first() {
+        assert_eq!(MOUNT, Duration::from_millis(100));
+        assert_eq!((mounting(0.0), mounting(1.0)), ((0.0, MOUNT_RISE), (1.0, 0.0)));
+        assert_eq!(MOUNT_RISE, 2.0);
+        // Out-quint: a third of the time makes most of the way, and more of it than a sheet's curve does.
+        let third = 1.0 / 3.0;
+        assert!(mounting(third).0 > 0.85 && mounting(third).0 > rising(third).0);
+        let mut last = 0.0;
+        for step in 0..=20 {
+            let (way, below) = mounting(step as f32 / 20.0);
+            assert!(way >= last && (way * MOUNT_RISE + below - MOUNT_RISE).abs() < 1e-4);
             last = way;
         }
     }
