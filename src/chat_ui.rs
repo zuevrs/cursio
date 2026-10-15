@@ -100,6 +100,8 @@ const SHIELD: &str = "cursio/mark-shield.svg";
 const CUT_DIFF: usize = 12;
 /// The radius of the composer card (`12.0`).
 const ROUND: f32 = 12.0;
+/// The room above the first row of the list for the drawer of to-dos, which is docked there over the list and is as high as its head when it is shut.
+const TODOS_ROOM: f32 = 40.0;
 /// How wide the bubble of what the user said may be, as a part of the column.
 const BUBBLE: f32 = 0.75;
 /// The most rows of the card of what a turn changed that are shown before the rest are counted.
@@ -461,6 +463,15 @@ pub struct ChatView {
     /// What the chat is given of Cursio's own tools, in words for the tip of the pill under the field; none where it is given none. Read from
     /// the config when the chat is made: a chat that runs keeps the tools it began with.
     tools: Option<String>,
+    /// What the pills over the field know of the changes of the conversation (see `cursor::Pills`).
+    pills: cursor::Pills,
+    /// Where the rows of the list were drawn the last time: what tells which message of the user sticks to the top (see `cursor::Spans`).
+    spans: cursor::Seen,
+    /// What is selected in an answer of the agent, with the menu that floats over it (see `cursor::Picked`).
+    picked: Option<cursor::Picked>,
+    /// How many times the drawer of to-dos was opened or shut, and whether it is shutting: its body stays while it goes.
+    todos_epoch: u32,
+    todos_closing: bool,
     /// Command-F in the chat: what is looked for and which rows say it (see `find`), the field that it is typed in, and how much of the
     /// conversation was told when the rows were last looked at.
     find: find::Find,
@@ -634,6 +645,11 @@ impl ChatView {
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
             tools: cursor::tools_words(crate::config::Config::load().0.chat_tools),
+            pills: cursor::Pills::default(),
+            spans: cursor::Seen::default(),
+            picked: None,
+            todos_epoch: 0,
+            todos_closing: false,
             find: find::Find::default(),
             find_field,
             find_told: told_at_first,
@@ -2646,15 +2662,38 @@ impl ChatView {
     fn toggle_strip(&mut self, cx: &mut Context<Self>) {
         self.strip_open = !self.strip_open;
         if self.terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty()) {
-            self.todos_open = !self.todos_open;
+            self.set_todos_open(!self.todos_open, cx);
         }
         cx.notify();
     }
 
     /// Toggles the Phases & Todos drawer (`chat-todos-drawer`) between expanded and collapsed.
     pub(crate) fn toggle_todos(&mut self, cx: &mut Context<Self>) {
-        self.todos_open = !self.todos_open;
+        self.set_todos_open(!self.todos_open, cx);
         cx.notify();
+    }
+
+    /// Opens or shuts the drawer of to-dos. Where motion is wanted a drawer that shuts keeps its body for as long as the move takes, so
+    /// that the body can go the way it came; a drawer that is opened again meanwhile keeps it.
+    fn set_todos_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.todos_open = open;
+        self.todos_epoch += 1;
+        self.todos_closing = !open && widgets::moves();
+        if !self.todos_closing {
+            return;
+        }
+        let epoch = self.todos_epoch;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(widgets::FADE).await;
+            this.update(cx, |this, cx| {
+                if this.todos_epoch == epoch {
+                    this.todos_closing = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Toggles the Subagents Roster (`chat-subagents-roster`) between expanded and collapsed.
@@ -2713,10 +2752,11 @@ impl ChatView {
             forget_named("chat-todo-");
             return None;
         }
-        if !self.todos_open {
+        if !self.todos_open && !self.todos_closing {
             forget_named("chat-todo-");
         }
-        Some(rich::todos_drawer(&phases, self.todos_open, self.theme, &self.mono, &cx.entity().downgrade()))
+        let motion = (self.todos_epoch > 0).then_some((self.todos_epoch, self.todos_open));
+        Some(rich::todos_drawer(&phases, self.todos_open || self.todos_closing, motion, self.theme, &self.mono, &cx.entity().downgrade()))
     }
 
     /// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) when `ChatLog.subagents` is non-empty.
@@ -3028,6 +3068,7 @@ impl Render for ChatView {
         forget_named("chat-file-");
         forget_named("chat-suggest-");
         forget_named("chat-stop-spinner");
+        forget_named("chat-sticky-");
         forget_named("chat-todos-");
         forget_named("chat-todo-");
         forget_named("chat-subagents-");
@@ -3056,11 +3097,13 @@ impl Render for ChatView {
             })
             .unwrap_or_default();
 
+        let has_todos = terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty());
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
             // While the earlier rows are left out, the first row of the list is the way to them and the items are the rows after it.
             let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
+            let seen = self.spans.clone();
             let jump = ButtonCustomVariant::new(cx)
                 .color(theme.accent)
                 .foreground(theme.on_fill)
@@ -3072,14 +3115,14 @@ impl Render for ChatView {
                 };
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(ix)).cloned();
                 match item {
-                    Some(item) => row(&item, ix, theme, &mono, &view, window, cx),
+                    Some(item) => cursor::recorded(row(&item, ix, theme, &mono, &view, window, cx), ix, &seen, &view),
                     None => div().into_any_element(),
                 }
             })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).px(px(S4)))
-            .with_list_style(StyleRefinement::default().pt(px(S4)).pb(px(S5)))
+            .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(S5)))
             .with_jump_button_label("Back to the latest")
             .with_jump_button_renderer(move |button| {
                 button
@@ -3127,11 +3170,14 @@ impl Render for ChatView {
             // blink. Send and Stop are one button that is a little smaller at the moment it becomes the other, and grows to its size.
             self.morph = self.morph.look(lit, stopping);
             let epoch = self.morph.epoch;
+            // A lit button is the colour of the words with the ground of the pane for its arrow; pointed at and pressed it goes away from the
+            // arrow, not towards it, so that the arrow is read on every fill it has.
+            let (lit_hover, lit_press) = crate::controls::deep_states(theme.text, pane(theme));
             let colours_of = |lit: bool| widgets::Colours {
                 fill: if lit { theme.text } else { mix(theme.chip, theme.text, 0.07) },
                 text: if lit { pane(theme) } else { dim(theme) },
-                hover: if lit { mix(theme.text, pane(theme), 0.18) } else { theme.pill_hover },
-                press: if lit { mix(theme.text, pane(theme), 0.32) } else { theme.pill_active },
+                hover: if lit { lit_hover } else { theme.pill_hover },
+                press: if lit { lit_press } else { theme.pill_active },
             };
             let colours = colours_of(lit);
             let (id, other, icon) = if stopping {
@@ -3274,13 +3320,16 @@ impl Render for ChatView {
         let pins = self.header_bar(cx);
         let finding = self.find_bar(cx);
         let todos = self.todos_drawer(cx);
+        let sticky = self.sticky_card(cx);
+        let selection = self.selection_menu(window, cx);
         let subagents = self.subagents_roster(cx);
         let status = self.edge(cx);
         let footer = self.footer_bar(usable && !working, cx);
+        let above = self.pills_above(working, cx);
         let strip = self.plan_strip(cx);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
-        let (status_above, edge) = if has_cap || todos.is_some() || subagents.is_some() {
+        let (status_above, edge) = if has_cap || subagents.is_some() {
             (
                 status.map(|pill| div().w_full().px(px(S3)).mb(px(S1)).flex().items_center().gap(px(S2)).child(pill)),
                 None,
@@ -3349,7 +3398,7 @@ impl Render for ChatView {
             div()
                 .flex()
                 .flex_col()
-                .children(todos)
+                .children(above)
                 .children(subagents)
                 .children(status_above)
                 .child(div().w_full().min_w_0().relative().flex().flex_col().children(offers).children(strip).children(queued).child(field).children(edge))
@@ -3433,14 +3482,33 @@ impl Render for ChatView {
                         .flex_col()
                         // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
                         .when(!hides, |this| {
-                            this.children(pins).children(finding).child(div().flex_1().min_h_0().relative().child(rows))
+                            this.children(pins).children(finding).child(
+                                named(div().flex_1().min_h_0().relative(), || "chat-transcript".to_string())
+                                    // A selection of what the agent said is finished where the pointer is let go.
+                                    .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.look_at_selection(event.position, window, cx)))
+                                    .child(cursor::top_of_list(&self.spans))
+                                    .child(rows)
+                                    // The message that is being answered sticks to the top, with the drawer of to-dos docked under it.
+                                    .when(sticky.is_some() || todos.is_some(), |this| {
+                                        this.child(
+                                            in_column(div().flex().flex_col().gap(px(S1)).children(sticky).children(todos))
+                                                .absolute()
+                                                .top_0()
+                                                .left_0()
+                                                .right_0()
+                                                .px(px(S4))
+                                                .pt(px(S2)),
+                                        )
+                                    }),
+                            )
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
                         .child(self.states.clone())
                         .children(self.undo_sheet(cx)),
                 )
-                .child(composer),
+                .child(composer)
+                .children(selection),
             || "chat".to_string(),
         )
     }
@@ -4495,6 +4563,7 @@ fn signatures_from(log: &chat::ChatLog, slots: &[Slot], from: usize) -> Vec<u64>
             // The card of what a turn changed is part of the row that ends the turn.
             if matches!(item, Item::Footer { .. }) {
                 turn_counts(&log.items, at).hash(&mut hasher);
+                cursor::finished_children(&log.items, at).hash(&mut hasher);
             }
             (again == Some(at)).hash(&mut hasher);
             // The last plan is open while it is at work, and the ones before are shut: it is set otherwise when another comes.
@@ -5225,21 +5294,31 @@ fn fade_in(element: Div, key: Option<usize>, name: &'static str, drift: bool) ->
 fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
-    let (again, answer, last, stamp, edits) = view
+    let (again, answer, last, stamp, edits, finished) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(ix));
             let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
             let edits = log.map(|log| turn_edits(&log.items, ix)).unwrap_or_default();
-            (log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix), log.and_then(|log| turn_answer(&log.items, ix)), last, stamp, edits)
+            let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
+            (
+                log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix),
+                log.and_then(|log| turn_answer(&log.items, ix)),
+                last,
+                stamp,
+                edits,
+                finished,
+            )
         })
         .unwrap_or_default();
-    // What the turn changed is a card above the line, when it changed files.
+    // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words.
     let card = (!edits.is_empty()).then(|| edits_card(ix, &edits, theme, mono, view, cx));
+    let tasks = cursor::finished_words(finished).map(|words| cursor::finished_line(ix, words, theme));
     if how == How::Fine && !again {
-        let row = match card {
-            Some(card) => div().w_full().child(card),
-            None => div().w_full().h(px(0.0)),
+        let row = if card.is_none() && tasks.is_none() {
+            div().w_full().h(px(0.0))
+        } else {
+            div().w_full().flex().flex_col().gap(px(S2)).children(card).children(tasks)
         };
         return named(row, move || format!("chat-footer-{ix}")).into_any_element();
     }
@@ -5270,7 +5349,7 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
         })
         .when(again, |this| this.child(retry_button(theme, view)))
         .child(if last { actions.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions).into_any_element() });
-    named(div().w_full().flex().flex_col().gap(px(S2)).children(card).child(line), move || format!("chat-footer-{ix}")).into_any_element()
+    named(div().w_full().flex().flex_col().gap(px(S2)).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
 
 /// The card at the end of a turn that changed files: how many files, how many lines went in and came out, the way to review the changes
@@ -7827,6 +7906,16 @@ mod tests {
                 slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
                 if matches!(item, Item::Footer { .. }) {
                     turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
+                    // The background tasks that the turn saw through, counted back from its end to the message that began it.
+                    let mut finished = 0usize;
+                    for earlier in log.items[..at].iter().rev() {
+                        match earlier {
+                            Item::User { queued: false, .. } => break,
+                            Item::Tool(tool) if chat_tools::starts_child(tool) && tool.state == ToolState::Done => finished += 1,
+                            _ => {}
+                        }
+                    }
+                    finished.hash(&mut hasher);
                 }
                 (again == Some(at)).hash(&mut hasher);
                 if matches!(item, Item::Plan(_)) {
