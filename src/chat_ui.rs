@@ -2212,7 +2212,7 @@ impl ChatView {
 
     /// The chips of the settings, in the two groups that the row under the field has: how freely the agent acts, and any setting that
     /// is neither the model nor how much it thinks, go on the left after the way to attach; the model, with how much it thinks beside
-    /// it, goes on the right before the ring and the send. A chip opens the menu of its setting.
+    /// it, goes on the right of them, before the voice and the send. A chip opens the menu of its setting.
     fn settings_row(&self, cx: &mut Context<Self>) -> Option<(Vec<AnyElement>, Vec<AnyElement>)> {
         let log = self.terminal.read(cx).chat()?;
         if !log.ready || log.over {
@@ -3260,9 +3260,10 @@ impl Render for ChatView {
             named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
         };
         // What goes along the bottom control bar of the composer, on one line with no rule above it (the field is one card): the `+`
-        // attachment button and the setting chips (mode, model, effort) on the left, and the context usage and Send/Stop button on the
-        // right. The right-hand controls keep their size; the left is what is left of the line, and its chips give way in a narrow pane
-        // (see `setting_chip`) instead of wrapping to a second line or pushing the send out of the card.
+        // attachment button, the model and the setting chips (mode, effort) on the left, and the voice and the Send/Stop button on the
+        // right. The context ring is not in the card: it ends the quiet strip under it (`footer_bar`). The right-hand controls keep their
+        // size; the left is what is left of the line, and its chips give way in a narrow pane (see `setting_chip`) instead of wrapping to
+        // a second line or pushing the send out of the card.
         let left = div()
             .flex_1()
             .min_w_0()
@@ -3316,7 +3317,9 @@ impl Render for ChatView {
                 }
             }))
             .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
-        // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card.
+        // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card; the pills of the changes
+        // stand over it, the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
+        // under it, sticks to the top of the list.
         let pins = self.header_bar(cx);
         let finding = self.find_bar(cx);
         let todos = self.todos_drawer(cx);
