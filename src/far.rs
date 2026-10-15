@@ -212,6 +212,10 @@ pub struct Told {
     pub listed: Vec<crate::acp::Listed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glance: Option<disk::Glance>,
+    /// When `Question::Project` was asked for a folder inside a linked worktree copy, the copy's working root (`root` is
+    /// the main project root).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_copy: Option<String>,
 }
 
 /// Whether what a far end gave is the name of one thing in a folder: not a path (`../..`, `/etc`, `a/b`), and with no character
@@ -277,9 +281,10 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
         }
         Question::Project { dir } => {
             let home_dir = crate::procinfo::home();
-            if let Some((root, branch)) = disk::project_of(Path::new(dir), home_dir.as_deref()) {
-                told.root = Some(root.to_string_lossy().into_owned());
-                told.branch = branch;
+            if let Some(found) = crate::projects::find(Path::new(dir), home_dir.as_deref()) {
+                told.root = Some(found.root.to_string_lossy().into_owned());
+                told.branch = found.branch;
+                told.project_copy = found.copy.map(|copy| copy.to_string_lossy().into_owned());
             }
             told.home = home();
         }
@@ -1765,5 +1770,32 @@ mod tests {
         for other in ["macmini did not answer", "the connection was lost", "me@macmini: Permission denied (publickey).", "it wants you signed in"] {
             assert!(!is_older(other), "{other}");
         }
+    }
+
+    #[test]
+    fn project_question_answers_main_root_and_copy_root_and_stays_compatible_with_older_servers() {
+        let dir = std::env::temp_dir().join(format!("cursio-far-proj-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let main_repo = dir.join("app");
+        let copy_repo = dir.join("app-worktrees/feat-x");
+        std::fs::create_dir_all(main_repo.join(".git/worktrees/feat-x")).unwrap();
+        std::fs::create_dir_all(copy_repo.join("src")).unwrap();
+        std::fs::write(copy_repo.join(".git"), format!("gitdir: {}\n", main_repo.join(".git/worktrees/feat-x").display())).unwrap();
+        std::fs::write(main_repo.join(".git/worktrees/feat-x/commondir"), "../..\n").unwrap();
+        std::fs::write(main_repo.join(".git/worktrees/feat-x/HEAD"), "ref: refs/heads/feat-x\n").unwrap();
+
+        let told = answer(&Question::Project { dir: copy_repo.join("src").to_string_lossy().into_owned() });
+        assert!(crate::projects::same_folder(Path::new(told.root.as_deref().unwrap()), &main_repo));
+        assert_eq!(told.branch.as_deref(), Some("feat-x"));
+        assert!(crate::projects::same_folder(Path::new(told.project_copy.as_deref().unwrap()), &copy_repo));
+
+        // Older far server JSON without `project_copy` deserializes cleanly with `project_copy: None`.
+        let legacy: Told = serde_json::from_str(r#"{"id":1,"root":"/work/app-worktrees/feat-x","branch":"feat-x"}"#).unwrap();
+        assert_eq!(legacy.project_copy, None);
+        assert_eq!(
+            crate::projects::infer_copy_root(Path::new(legacy.root.as_deref().unwrap())),
+            Some((PathBuf::from("/work/app"), PathBuf::from("/work/app-worktrees/feat-x")))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

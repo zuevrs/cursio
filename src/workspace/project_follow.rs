@@ -91,7 +91,17 @@ impl Workspace {
                         .filter_map(|((id, _), answer)| {
                             let told = answer.ok()?;
                             far_home = far_home.take().or(told.home.clone());
-                            let project = told.root.map(|root| Found::new(PathBuf::from(root), told.branch));
+                            let project = told.root.map(|root| {
+                                let root_path = PathBuf::from(&root);
+                                let copy = told.project_copy.map(PathBuf::from);
+                                if copy.is_some() {
+                                    Found::with_copy(root_path, told.branch, copy)
+                                } else if let Some((main_root, copy_root)) = projects::infer_copy_root(&root_path) {
+                                    Found::with_copy(main_root, told.branch, Some(copy_root))
+                                } else {
+                                    Found::new(root_path, told.branch)
+                                }
+                            });
                             Some((id, project))
                         })
                         .collect::<Vec<_>>();
