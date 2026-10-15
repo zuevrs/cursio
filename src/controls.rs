@@ -391,9 +391,10 @@ pub const CARD_PAD: f32 = 14.0;
 pub const CARD_GAP: f32 = 14.0;
 
 /// A group of settings that belong together: one raised surface with no line round it, whose rows are kept apart by
-/// `settings_divider`s and are clipped to its corners.
+/// `settings_divider`s and are clipped to its corners. A point of room stands where its line was, so that the page is as
+/// long as it was and every row keeps its place (a script clicks the middle of a control).
 pub fn settings_card(theme: &Theme) -> Div {
-    div().w_full().flex_none().flex().flex_col().overflow_hidden().rounded(px(RADIUS_CARD)).tone(theme, Tone::Raised)
+    div().w_full().flex_none().flex().flex_col().overflow_hidden().rounded(px(RADIUS_CARD)).p(px(1.0)).tone(theme, Tone::Raised)
 }
 
 /// The line between one row of a settings card and the next.
