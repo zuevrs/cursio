@@ -1,5 +1,5 @@
 //! The one way a popover or a menu of the window is made. It floats: an opaque tone of its own, the corners of a control, six points
-//! of room inside and no line round it, and it arrives (fades in and rises a little into its place, unless motion is not wanted).
+//! of room inside and no line round it, and it mounts (100 ms, fades in and slides two points into its place, unless motion is not wanted).
 //! A menu of rows of our own, a menu of the component library (`PopupMenu`) and a popover that a view draws in its own place all
 //! take their surface from here, so that what floats looks like one thing and is changed in one place. Under `test` it also holds
 //! what the tests of the popovers that hang from the bar share (`harness`).
@@ -16,10 +16,10 @@ pub(in crate::workspace) fn surface(theme: Theme) -> Div {
     widgets::card(theme).rounded(px(design::R_CONTROL)).p(px(PAD))
 }
 
-/// A surface that comes up in its place: it fades in and rises a little. Where motion is not wanted it is the surface as it is.
-/// `id` tells it from what else arrives.
+/// A surface that mounts in its place: it fades in over 100 ms and slides two points. Where motion is not wanted it is the surface as it
+/// is. `id` tells it from what else mounts. The menus below mount the same way, so every popover has one timing.
 pub(in crate::workspace) fn arrive(sheet: Div, id: &'static str) -> AnyElement {
-    controls::arrive(sheet, id)
+    controls::mount(sheet, id)
 }
 
 /// A menu of the component library (`PopupMenu`) where it was asked for, over the whole window; `away` is told of a click beside it.

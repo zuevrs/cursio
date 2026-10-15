@@ -235,6 +235,6 @@ mod tests {
     #[test]
     fn the_slot_is_the_room_of_two_icon_buttons_and_the_gap_between_them() {
         assert_eq!(SLOT, 52.0);
-        assert!(SLOT >= 2.0 * controls::ICON_BUTTON);
+        const { assert!(SLOT >= 2.0 * controls::ICON_BUTTON) };
     }
 }

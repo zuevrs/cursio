@@ -557,7 +557,7 @@ pub fn menu_overlay(
         // Anywhere else closes it.
         .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
         .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
-        .child(arrive(
+        .child(crate::controls::mount(
             card(theme)
                 .absolute()
                 .top(px(top))

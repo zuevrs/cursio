@@ -1,6 +1,7 @@
 //! What the Changes view draws (the model and the work are `ship`): the list of the files in its groups with a box to tick on
-//! each, the box that the message of a commit is written in, the row of the push, the chip of the pull request in the head of
-//! the panel with the popover of its checks, and the sheet in which a pull request is made. It is a child of `card` so that
+//! each, the box that the message of a commit is written in with the one button that commits and the menu behind its "..." (amend,
+//! push, pull, the pull request, recent commits), the chip of the pull request in the head of the panel with the popover of its
+//! checks, and the sheet in which a pull request is made. It is a child of `card` so that
 //! it can use the words and the small controls that the panels there are made of.
 
 use super::*;
@@ -10,6 +11,9 @@ use crate::workspace::peek::Looked;
 use crate::workspace::ship::{self, BranchMenu, BranchState, Go, Group, Light, Problem, Row, Sheet, SheetState, Where};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
 use gpui_kit::component::switch::Switch;
+
+/// A tooltip that is made when it is shown. A button has one of several, so it is held as a box.
+type TipOf = Box<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView>;
 
 /// The most checks the popover of the chip lists.
 const MOST_CHECKS: usize = 40;
@@ -618,7 +622,7 @@ impl Workspace {
             _ => "Commit",
         };
         // One tooltip of three kinds: why not, as whom, or only what the button does.
-        let tip: Box<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView> = match (blocked, who) {
+        let tip: TipOf = match (blocked, who) {
             (Some(why), _) => Box::new(widgets::tip(why, None, None, theme)),
             (None, Some(who)) => {
                 Box::new(widgets::tip_with("Commit what is staged".to_string(), format!("As {who}. \u{2318}\u{21b5} does it from the box"), theme))
