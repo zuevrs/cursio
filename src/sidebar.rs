@@ -15,7 +15,7 @@ pub const MOST: f32 = 380.0;
 pub const NARROW: f32 = 960.0;
 
 /// What the heading of the tabs that are in no project says, and what the local machine is called in it.
-pub const OTHER: &str = "Other";
+pub const OTHER: &str = crate::projects::NO_PROJECT;
 pub const THIS_MAC: &str = "This Mac";
 /// What the heading of the pinned tabs says: they are listed first, whatever project each is in.
 pub const PINNED: &str = "Pinned";
