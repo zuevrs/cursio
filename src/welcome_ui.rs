@@ -330,11 +330,14 @@ enum Step {
 }
 
 impl Step {
-    fn title(self) -> &'static str {
+    /// What the step is called. Where another terminal left settings, the look keeps the name it had when that was all it was for
+    /// (`others`), which scripts and people already know it by.
+    fn title(self, others: bool) -> &'static str {
         match self {
             Step::Agents => "Your agents",
             Step::FirstTab => "Your first tab",
             Step::Hints => "From anywhere",
+            Step::Look if others => "Bring your look along",
             Step::Look => "Look & workflow",
         }
     }
@@ -556,7 +559,7 @@ impl WelcomeView {
     /// What the welcome says, for tests.
     pub fn describe(&self) -> String {
         let mut out = String::from("welcome: open\n");
-        out.push_str(&format!("  step: {} of {} ({})\n", self.number(self.step), self.steps().len(), self.step.title()));
+        out.push_str(&format!("  step: {} of {} ({})\n", self.number(self.step), self.steps().len(), self.step.title(!self.looks.is_empty())));
         match self.step {
             Step::Agents => self.describe_agents(&mut out),
             Step::FirstTab => self.describe_first_tab(&mut out),
@@ -1988,6 +1991,7 @@ impl Render for WelcomeView {
         };
         let (number, count) = (self.number(step), self.steps().len());
         let (before, after) = (self.before(step), self.after(step));
+        let others = !self.looks.is_empty();
 
         div()
             .id("welcome")
@@ -2053,7 +2057,7 @@ impl Render for WelcomeView {
                                             .text_size(px(21.0))
                                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                             .text_color(theme.text)
-                                            .child(step.title()),
+                                            .child(step.title(others)),
                                     )
                                     .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(step.line())),
                             )
