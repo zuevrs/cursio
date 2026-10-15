@@ -12,6 +12,12 @@
 //! (`include`).
 
 mod include;
+/// The name of a task from what it was asked to do: only the window asks for it.
+#[cfg(feature = "gui")]
+mod name;
+
+#[cfg(feature = "gui")]
+pub use name::{name_for, unique_name};
 
 use crate::config::Config;
 use crate::disk;

@@ -931,7 +931,7 @@ impl Workspace {
                         Some(if remote {
                             "A task is made on this Mac, from a tab of this Mac"
                         } else {
-                            "A worktree of its own, with an agent started in it"
+                            "An agent on what you want done, in a copy of the project of its own"
                         }),
                         None,
                         theme,
