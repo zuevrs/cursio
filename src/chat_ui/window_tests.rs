@@ -274,10 +274,8 @@ fn the_bar_under_the_field_is_one_line_whose_chips_give_way_in_a_narrow_pane(cx:
                 assert!(ring.1 >= field.1 + field.3 - 1.0 && strip.1 >= field.1 + field.3 - 1.0, "the strip and its ring are under the card at {width}px: {ring:?} {strip:?} {field:?}");
                 assert!(ring.0 + ring.2 <= field.0 + field.2 + 1.0 && ring.0 >= strip.0, "the ring ends the strip, inside the width of the card at {width}px: {ring:?} {strip:?}");
                 assert!((ring.1 + ring.3 / 2.0 - (strip.1 + strip.3 / 2.0)).abs() <= 2.0, "the ring is on the line of the strip at {width}px");
-                for name in ["chat-footer-env"] {
-                    let chip = boxes[name];
-                    assert!(chip.0 >= strip.0 - 1.0 && chip.0 + chip.2 <= ring.0 + 1.0, "{name} is in the strip and ends before the ring at {width}px: {chip:?} {ring:?}");
-                }
+                let env = boxes["chat-footer-env"];
+                assert!(env.0 >= strip.0 - 1.0 && env.0 + env.2 <= ring.0 + 1.0, "the environment is in the strip and ends before the ring at {width}px: {env:?} {ring:?}");
                 assert!((send.2 - SEND).abs() <= 1.0 && send.0 + send.2 <= field.0 + field.2 + 1.0, "the send keeps its size and its place in the card at {width}px: {send:?} {field:?}");
                 model_chip.insert((format!("{appearance:?}"), width as u32), boxes["chat-setting-model"].2);
             })
