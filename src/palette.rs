@@ -4,6 +4,7 @@
 use crate::agents::{Agent, Form};
 use crate::assets;
 use crate::controls;
+use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::probe;
 use crate::theme::{Scheme, Theme, schemes};
@@ -12,10 +13,10 @@ use gpui_kit::component::list::{List, ListDelegate, ListItem, ListState};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    App, AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle, Hsla,
+    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
     ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled, StyledText, Subscription, WeakEntity, Window,
-    div, point, svg,
+    div, svg,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -2277,8 +2278,9 @@ struct Swatch {
 }
 
 impl Swatch {
-    /// The tile that stands where an icon would: the ground of the scheme, and its colours as four dots.
-    fn tile(self, theme: Theme) -> gpui_kit::Div {
+    /// The tile that stands where an icon would: the ground of the scheme, and its colours as four dots. No line goes round it: a
+    /// ground that is the sheet's own tone is a tile of dots, which says as much.
+    fn tile(self) -> gpui_kit::Div {
         div()
             .size(px(24.0))
             .flex_none()
@@ -2291,8 +2293,6 @@ impl Swatch {
             .p(px(5.0))
             .rounded(px(controls::RADIUS))
             .bg(self.ground)
-            .border_1()
-            .border_color(theme.text.opacity(0.16))
             .children(self.dots.map(|dot| div().size(px(5.0)).rounded_full().bg(dot)))
     }
 
@@ -2467,11 +2467,11 @@ impl ListDelegate for Rows {
         let line = self.lines.get(row)?;
         let theme = self.theme;
         let chosen = row == self.selected;
-        // The chosen row is filled with a deep colour, and what stands on it is in the colours made for that.
+        // The chosen row is one tone up from the sheet, and what stands on it (its key caps, its icon) is one tone up from that.
         let (ink, quiet, cap_ink, cap_fill) = if chosen {
-            (theme.on_pick, theme.on_pick.opacity(0.78), theme.on_pick, theme.on_pick.opacity(0.2))
+            (theme.text, theme.text_dim, theme.text, design::pressed(&theme, Tone::Floating))
         } else {
-            (theme.text, theme.text_faint, theme.text_dim, theme.chip)
+            (theme.text, theme.text_faint, theme.text_dim, design::hover(&theme, Tone::Floating))
         };
         let highlights = line
             .ranges
@@ -2481,7 +2481,7 @@ impl ListDelegate for Rows {
                 (
                     range,
                     HighlightStyle {
-                        color: Some(if chosen { theme.on_pick } else { theme.accent }),
+                        color: Some(theme.accent),
                         font_weight: Some(gpui_kit::FontWeight::BOLD),
                         ..Default::default()
                     },
@@ -2496,7 +2496,7 @@ impl ListDelegate for Rows {
                 (
                     range,
                     HighlightStyle {
-                        color: Some(if chosen { theme.on_pick } else { theme.accent }),
+                        color: Some(theme.accent),
                         font_weight: Some(gpui_kit::FontWeight::BOLD),
                         ..Default::default()
                     },
@@ -2512,7 +2512,6 @@ impl ListDelegate for Rows {
             }
             row.into_any_element()
         };
-        let check = |theme: &Theme| if chosen { theme.on_pick } else { theme.accent };
         let trailing = match &line.trailing {
             Trailing::Command { show, keys, chevron } => Some(
                 div()
@@ -2520,7 +2519,7 @@ impl ListDelegate for Rows {
                     .items_center()
                     .gap(px(controls::SM))
                     .when(*show == Show::On, |cell| {
-                        cell.child(svg().path(assets::CHECK).size(px(controls::ICON)).flex_none().text_color(check(&theme)))
+                        cell.child(svg().path(assets::CHECK).size(px(controls::ICON)).flex_none().text_color(theme.accent))
                     })
                     .when_some(
                         match show {
@@ -2566,7 +2565,7 @@ impl ListDelegate for Rows {
                     .child(*family)
                     // The tick has its place whether it is shown or not, so that the family words line up.
                     .child(div().size(px(controls::ICON)).flex().items_center().justify_center().when(*current, |tick| {
-                        tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(check(&theme)))
+                        tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(theme.accent))
                     }))
                     .into_any_element(),
             ),
@@ -2585,9 +2584,9 @@ impl ListDelegate for Rows {
             .items_center()
             .gap(px(controls::MD))
             .rounded(px(controls::RADIUS))
-            .when(chosen, |content| content.bg(theme.pick))
+            .when(chosen, |content| content.bg(design::selected(&theme, Tone::Floating)))
             .child(match line.swatch {
-                Some(swatch) => swatch.tile(theme),
+                Some(swatch) => swatch.tile(),
                 None => div()
                     .size(px(24.0))
                     .flex_none()
@@ -2595,17 +2594,19 @@ impl ListDelegate for Rows {
                     .items_center()
                     .justify_center()
                     .rounded(px(controls::RADIUS))
-                    .bg(if chosen { theme.on_pick.opacity(0.18) } else { hue.map_or(theme.chip, |hue| hue.opacity(0.16)) })
+                    .bg(cap_fill)
                     .child(
                         svg()
                             .path(line.icon)
                             .size(px(controls::ICON))
                             .flex_none()
-                            .text_color(if chosen {
-                                theme.on_pick
+                            .text_color(hue.unwrap_or(if line.agent {
+                                theme.accent
+                            } else if chosen {
+                                theme.text
                             } else {
-                                hue.unwrap_or(if line.agent { theme.accent } else { theme.text_dim })
-                            }),
+                                theme.text_dim
+                            })),
                     ),
             })
             .child(
@@ -2813,16 +2814,7 @@ impl Render for Palette {
                     .flex_col()
                     .overflow_hidden()
                     .rounded(px(controls::RADIUS_SHEET))
-                    .bg(theme.overlay)
-                    .border_1()
-                    .border_color(theme.overlay_border)
-                    .shadow(vec![BoxShadow {
-                        color: gpui_kit::black().opacity(0.28),
-                        offset: point(px(0.0), px(18.0)),
-                        blur_radius: px(48.0),
-                        spread_radius: px(0.0),
-                        inset: false,
-                    }])
+                    .tone(&theme, Tone::Floating)
                     // A click inside is not a click on the scrim.
                     .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                         cx.stop_propagation()
@@ -2850,7 +2842,7 @@ impl Render for Palette {
                                         .flex_none()
                                         .items_center()
                                         .rounded(px(controls::RADIUS))
-                                        .bg(theme.chip)
+                                        .bg(design::hover(&theme, Tone::Floating))
                                         .text_size(px(12.5))
                                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                                         .text_color(theme.text)
@@ -2867,7 +2859,7 @@ impl Render for Palette {
                                 ))
                             }),
                     )
-                    .child(div().h(px(1.0)).bg(theme.overlay_border))
+                    .child(design::divider(&theme, Tone::Floating))
                     .when(!empty, |card| card.child(list))
                     .when(empty, |card| {
                         card.child(
@@ -2877,7 +2869,7 @@ impl Render for Palette {
                                 .named("state-palette-empty"),
                         )
                     })
-                    .child(div().h(px(1.0)).bg(theme.overlay_border))
+                    .child(design::divider(&theme, Tone::Floating))
                     .child(
                         div()
                             .h(px(32.0))

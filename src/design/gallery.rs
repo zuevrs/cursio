@@ -9,6 +9,7 @@
 use crate::assets;
 use crate::controls::{self, FieldState, MenuLook, Phase, Room, State};
 use crate::design::{self, LG, MD, R_CONTROL, R_FULL, R_PANEL, R_SMALL, SM, Surface as _, Tone, XL, XS};
+use crate::probe;
 use crate::scale::px;
 use crate::sessions::Product;
 use crate::theme::Theme;
@@ -74,6 +75,11 @@ fn column<const N: usize>(width: f32, sections: [Div; N]) -> Div {
 /// A part of the sheet: what it is called, in the faintest words, over what it looks like.
 fn section(theme: &Theme, title: &'static str, body: impl IntoElement) -> Div {
     div().flex().flex_col().gap(px(MD)).child(small(theme, title).font_weight(FontWeight::MEDIUM)).child(body)
+}
+
+/// A control of the sheet, known to a script by its name (`ctl gallery-approve`).
+fn named<E: ParentElement>(element: E, name: &'static str) -> E {
+    probe::named(element, || name.to_string())
 }
 
 /// A line of the faintest words: a caption.
@@ -420,8 +426,8 @@ fn card(theme: &Theme, product: Product, title: &'static str, summary: &'static 
                         .justify_end()
                         .gap(px(SM))
                         .pt(px(XS))
-                        .child(widgets::button("gallery-reject", "Reject", Kind::Secondary, *theme))
-                        .child(widgets::button("gallery-approve", "Approve", Kind::Primary, *theme)),
+                        .child(named(widgets::button("gallery-reject", "Reject", Kind::Secondary, *theme), "gallery-reject"))
+                        .child(named(widgets::button("gallery-approve", "Approve", Kind::Primary, *theme), "gallery-approve")),
                 )
         })
 }
@@ -577,9 +583,9 @@ fn buttons(theme: &Theme) -> Div {
                 .items_center()
                 .gap(px(SM))
                 .child(div().w(px(LABEL)).flex_none().child(small(theme, "In the app")))
-                .child(widgets::button("gallery-lib-primary", "Primary", Kind::Primary, *theme))
-                .child(widgets::button("gallery-lib-quiet", "Quiet", Kind::Secondary, *theme))
-                .child(widgets::button("gallery-lib-ghost", "Ghost", Kind::Quiet, *theme)),
+                .child(named(widgets::button("gallery-lib-primary", "Primary", Kind::Primary, *theme), "gallery-lib-primary"))
+                .child(named(widgets::button("gallery-lib-quiet", "Quiet", Kind::Secondary, *theme), "gallery-lib-quiet"))
+                .child(named(widgets::button("gallery-lib-ghost", "Ghost", Kind::Quiet, *theme), "gallery-lib-ghost")),
         )
         .child(
             div()
@@ -587,9 +593,9 @@ fn buttons(theme: &Theme) -> Div {
                 .items_center()
                 .gap(px(SM))
                 .child(div().w(px(LABEL)).flex_none().child(small(theme, "Icon buttons")))
-                .child(controls::icon_button("gallery-icon-rest", assets::SPLIT_RIGHT, *theme))
+                .child(named(controls::icon_button("gallery-icon-rest", assets::SPLIT_RIGHT, *theme), "gallery-icon-rest"))
                 .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(controls::icon_button("gallery-icon-hover", assets::SEARCH, *theme)))
-                .child(controls::icon_button("gallery-icon-picked", assets::PANEL_LEFT, *theme).selected(true))
+                .child(named(controls::icon_button("gallery-icon-picked", assets::PANEL_LEFT, *theme).selected(true), "gallery-icon-picked"))
                 .child(controls::icon_button("gallery-icon-off", assets::PLUS, *theme).disabled(true))
                 .child(controls::small_button("gallery-icon-small", assets::CLOSE, *theme)),
         );
@@ -600,7 +606,7 @@ fn buttons(theme: &Theme) -> Div {
 
 fn choices(theme: &Theme) -> Div {
     let segmented = controls::segmented(*theme)
-        .child(controls::segment("gallery-seg-chat", "Chat", true, *theme))
+        .child(named(controls::segment("gallery-seg-chat", "Chat", true, *theme), "gallery-seg-chat"))
         .child(controls::segment("gallery-seg-terminal", "Terminal", false, *theme))
         .child(controls::segment("gallery-seg-split", "Split", false, *theme));
     let switches = div()
@@ -629,7 +635,7 @@ fn choices(theme: &Theme) -> Div {
         .flex()
         .items_center()
         .gap(px(SM))
-        .child(widgets::chip("gallery-chip-all", "All", true, *theme))
+        .child(named(widgets::chip("gallery-chip-all", "All", true, *theme), "gallery-chip-all"))
         .child(widgets::chip("gallery-chip-here", "This project", false, *theme))
         .child(widgets::chip("gallery-chip-week", "This week", false, *theme))
         .child(controls::chip("gallery-chip-branch", "main", *theme).icon(assets::GIT_BRANCH).chevron().on(Tone::Ground))
