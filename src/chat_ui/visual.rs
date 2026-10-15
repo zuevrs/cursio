@@ -1,0 +1,1017 @@
+//! Fenced blocks that are a picture or a table, set as a card with a head: ` ```mermaid ` and ` ```svg ` are drawn, ` ```csv `, ` ```tsv ` and
+//! ` ```table ` (a Markdown table, or cells with a delimiter) are laid out as cells. The card has the source and the preview
+//! (`Source | Preview`), a way to copy the source, and a way to save what is shown as a file.
+//!
+//! What cannot be drawn (a kind of diagram that is not drawn here, a picture that refers to a file, a table with nothing in it) stays the
+//! source that it was, with the reason in the head: a block is never lost, and what the agent wrote is always one click away. A block that
+//! is still being said is its source too, since half a diagram is not a picture.
+//!
+//! A drawing is made once for its text and the colours of the theme and kept (`MADE`): a frame that sets the block again makes nothing, and
+//! the picture's bytes are the same each frame, so the window's image cache holds on to what it rasterised.
+
+use super::*;
+use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img};
+use std::fmt::Write as _;
+use std::sync::OnceLock;
+
+/// What a fence can name that is shown as more than code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Visual {
+    Mermaid,
+    Svg,
+    Table,
+}
+
+impl Visual {
+    /// The kind that a fence names, when it names one (`mmd` is the short name of Mermaid files).
+    pub(super) fn of_fence(lang: &str) -> Option<Visual> {
+        match lang.trim().to_ascii_lowercase().as_str() {
+            "mermaid" | "mmd" => Some(Visual::Mermaid),
+            "svg" => Some(Visual::Svg),
+            "csv" | "tsv" | "table" => Some(Visual::Table),
+            _ => None,
+        }
+    }
+
+    /// The word at the left of the head.
+    fn title(self) -> &'static str {
+        match self {
+            Visual::Mermaid => "Mermaid",
+            Visual::Svg => "SVG",
+            Visual::Table => "Table",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Visual::Mermaid | Visual::Svg => assets::FILE_IMAGE,
+            Visual::Table => assets::FILE_TEXT,
+        }
+    }
+}
+
+/// What a block is when it is not code: its drawing or its cells, or why there is none.
+#[derive(Clone)]
+pub(super) enum Preview {
+    Figure(Arc<Figure>),
+    Table(Arc<Table>),
+    Off(String),
+}
+
+/// A drawn picture, as the SVG that it is set from (and saved as), at the size that it is set at.
+pub(super) struct Figure {
+    image: Arc<Image>,
+    svg: String,
+    width: f32,
+    height: f32,
+    /// What it is, in a few words, for the head: `flowchart · 9 nodes · 8 links`.
+    about: String,
+}
+
+impl Preview {
+    /// What the head says after the kind.
+    fn about(&self) -> String {
+        match self {
+            Preview::Figure(figure) => figure.about.clone(),
+            Preview::Table(table) => table.about(),
+            Preview::Off(why) => why.clone(),
+        }
+    }
+}
+
+// ---- making a preview ----------------------------------------------------------------------------------------------------
+
+/// How many previews are kept between frames.
+const MADE_MOST: usize = 40;
+
+thread_local! {
+    /// The previews that were made lately, by what they were made of; the newest is last.
+    static MADE: RefCell<Vec<(u64, Preview)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The preview of a block: from the cache when its text and colours were drawn before, else made now and kept.
+pub(super) fn preview(kind: Visual, code: &str, theme: Theme) -> Preview {
+    let colors = (kind == Visual::Mermaid).then(|| colors_of(theme));
+    let key = {
+        let mut hasher = DefaultHasher::new();
+        (kind, code, format!("{colors:?}")).hash(&mut hasher);
+        hasher.finish()
+    };
+    MADE.with(|made| {
+        let mut made = made.borrow_mut();
+        if let Some(at) = made.iter().position(|(held, _)| *held == key) {
+            let hit = made.remove(at);
+            let preview = hit.1.clone();
+            made.push(hit);
+            return preview;
+        }
+        let preview = make(kind, code, colors.as_ref());
+        made.push((key, preview.clone()));
+        if made.len() > MADE_MOST {
+            made.remove(0);
+        }
+        preview
+    })
+}
+
+fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
+    match kind {
+        Visual::Mermaid => {
+            let Some(colors) = colors else { return Preview::Off("No colours to draw in".to_string()) };
+            match mermaid::draw(code, colors) {
+                Ok(drawing) => {
+                    let counts = if drawing.kind == "sequence diagram" {
+                        format!("{} \u{b7} {} \u{b7} {}", drawing.kind, count_words(drawing.nodes, "person", "people"), count_words(drawing.edges, "message", "messages"))
+                    } else {
+                        format!("{} \u{b7} {} \u{b7} {}", drawing.kind, count_words(drawing.nodes, "node", "nodes"), count_words(drawing.edges, "link", "links"))
+                    };
+                    figure_of(&drawing.svg, counts).map_or_else(Preview::Off, Preview::Figure)
+                }
+                Err(why) => Preview::Off(why.words()),
+            }
+        }
+        Visual::Svg => match safe_svg(code) {
+            Ok((svg, width, height)) => Preview::Figure(make_figure(svg, width, height, "picture".to_string())),
+            Err(why) => Preview::Off(why),
+        },
+        Visual::Table => Table::parse(code).map_or_else(|| Preview::Off("Nothing to lay out".to_string()), |table| Preview::Table(Arc::new(table))),
+    }
+}
+
+fn count_words(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn figure_of(svg: &str, about: String) -> Result<Arc<Figure>, String> {
+    let (svg, width, height) = normalise_svg(svg)?;
+    Ok(make_figure(svg, width, height, about))
+}
+
+fn make_figure(svg: String, width: f32, height: f32, about: String) -> Arc<Figure> {
+    Arc::new(Figure { image: Arc::new(Image::from_bytes(ImageFormat::Svg, svg.clone().into_bytes())), svg, width, height, about })
+}
+
+/// The colours that a diagram is drawn in: the theme's, on the ground that a block of code lies on.
+fn colors_of(theme: Theme) -> mermaid::Colors {
+    let ground = block_ground(theme);
+    let text = over(theme.text, ground);
+    let hex = |colour: gpui_kit::Hsla| {
+        let rgb = over(colour, ground).to_rgb();
+        let byte = |part: f32| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+        format!("#{:02x}{:02x}{:02x}", byte(rgb.r), byte(rgb.g), byte(rgb.b))
+    };
+    mermaid::Colors {
+        text: hex(theme.text),
+        dim: hex(legible_on(dim(theme), ground, theme)),
+        line: hex(mix(ground, text, 0.55)),
+        fill: hex(mix(ground, text, 0.09)),
+        stroke: hex(mix(ground, theme.accent, 0.65)),
+        ground: hex(ground),
+        frame: hex(mix(ground, theme.accent, 0.09)),
+    }
+}
+
+// ---- SVG that an agent wrote -----------------------------------------------------------------------------------------------
+
+/// The most of SVG that is drawn, and the most parts it may have: the picture of a diagram is a few kilobytes, and one that is more is
+/// a way to make the window work for nothing.
+const MOST_SVG: usize = 256 * 1024;
+const MOST_PARTS: usize = 6000;
+const MOST_USES: usize = 40;
+/// The longest side that a picture is rasterised at, in its own units: a larger one is made smaller as a whole (it is a vector, so it stays
+/// sharp), so that a picture that says it is a hundred thousand wide does not make a bitmap of that.
+const MOST_SIDE: f32 = 1200.0;
+
+/// The SVG that an agent wrote, made safe to draw and given a size, or why it is not drawn. It may not refer to anything outside itself (a
+/// file, a page, a style sheet: it is drawn from what is in the block and nothing else), declare entities, or have so many parts that
+/// drawing it is work for its own sake; and what the renderer cannot read is not offered as a picture.
+fn safe_svg(source: &str) -> Result<(String, f32, f32), String> {
+    let (svg, width, height) = normalise_svg(source)?;
+    if svg.matches('<').count() > MOST_PARTS || svg.matches("<use").count() > MOST_USES {
+        return Err("It has too many parts to draw".to_string());
+    }
+    // The renderer that the window draws with reads it once now, so that a picture that it cannot read is not offered.
+    static RENDERER: OnceLock<gpui_kit::SvgRenderer> = OnceLock::new();
+    let renderer = RENDERER.get_or_init(|| gpui_kit::SvgRenderer::new(Arc::new(())));
+    match renderer.parse_svg(svg.as_bytes()) {
+        Ok(_) => Ok((svg, width, height)),
+        Err(why) => Err(format!("It cannot be read as a picture: {why}")),
+    }
+}
+
+/// The root of an SVG with a size of its own: its `width` and `height` (a picture says them in units of its own, or only a `viewBox`) made
+/// the size that it is set at, and a `viewBox` that holds what it draws, with the namespace that a reader asks for. The rest of the
+/// picture is left as it was.
+fn normalise_svg(source: &str) -> Result<(String, f32, f32), String> {
+    if source.len() > MOST_SVG {
+        return Err("It is too large to draw".to_string());
+    }
+    if source.contains("<!DOCTYPE") || source.contains("<!doctype") || source.contains("<!ENTITY") {
+        return Err("It declares entities, which are not drawn".to_string());
+    }
+    if refers_outside(source) {
+        return Err("It refers to something outside itself, which is not drawn".to_string());
+    }
+    let start = source.find("<svg").ok_or_else(|| "There is no svg in it".to_string())?;
+    let bytes = source.as_bytes();
+    let mut at = start + 4;
+    let mut quote: Option<u8> = None;
+    let mut end = None;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        match quote {
+            Some(open) => {
+                if byte == open {
+                    quote = None;
+                }
+            }
+            None => match byte {
+                b'"' | b'\'' => quote = Some(byte),
+                b'>' => {
+                    end = Some(at);
+                    break;
+                }
+                _ => {}
+            },
+        }
+        at += 1;
+    }
+    let end = end.ok_or_else(|| "The svg tag does not end".to_string())?;
+    let self_closing = bytes[end - 1] == b'/';
+    let attrs = attributes(&source[start + 4..if self_closing { end - 1 } else { end }]);
+    let find = |name: &str| attrs.iter().find(|(held, _)| held == name).map(|(_, value)| value.as_str());
+    let view_box = find("viewBox").and_then(view_box_of);
+    let (width, height) = match ((find("width").and_then(length_of), find("height").and_then(length_of)), view_box) {
+        ((Some(w), Some(h)), _) => (w, h),
+        ((Some(w), None), Some(vb)) => (w, w * vb.3 / vb.2),
+        ((None, Some(h)), Some(vb)) => (h * vb.2 / vb.3, h),
+        (_, Some(vb)) => (vb.2, vb.3),
+        _ => return Err("It has no size: it needs a width and a height, or a viewBox".to_string()),
+    };
+    if !(width.is_finite() && height.is_finite()) || width < 1.0 || height < 1.0 {
+        return Err("Its size is not one that can be drawn".to_string());
+    }
+    let vb = view_box.unwrap_or((0.0, 0.0, width, height));
+    let scale = (MOST_SIDE / width.max(height)).min(1.0);
+    let (width, height) = (width * scale, height * scale);
+    let mut root = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg""#);
+    for (name, value) in &attrs {
+        if !matches!(name.as_str(), "width" | "height" | "viewBox" | "xmlns") {
+            let _ = write!(root, " {name}=\"{}\"", value.replace('"', "&quot;"));
+        }
+    }
+    let _ = write!(root, " width=\"{width:.1}\" height=\"{height:.1}\" viewBox=\"{} {} {} {}\">", vb.0, vb.1, vb.2, vb.3);
+    let out = if self_closing { format!("{root}</svg>") } else { format!("{root}{}", &source[end + 1..]) };
+    Ok((out, width, height))
+}
+
+/// The attributes of a tag, as names and the words they were given: `a="1" b='2'`. What does not look like one is skipped.
+fn attributes(tag: &str) -> Vec<(String, String)> {
+    let chars: Vec<char> = tag.chars().collect();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        if !(chars[at].is_alphanumeric() || matches!(chars[at], '_' | ':' | '-')) {
+            at += 1;
+            continue;
+        }
+        let begin = at;
+        while at < chars.len() && (chars[at].is_alphanumeric() || matches!(chars[at], '_' | ':' | '-' | '.')) {
+            at += 1;
+        }
+        let name: String = chars[begin..at].iter().collect();
+        while at < chars.len() && chars[at].is_whitespace() {
+            at += 1;
+        }
+        if at >= chars.len() || chars[at] != '=' {
+            continue;
+        }
+        at += 1;
+        while at < chars.len() && chars[at].is_whitespace() {
+            at += 1;
+        }
+        let Some(open) = chars.get(at).copied().filter(|ch| matches!(ch, '"' | '\'')) else { continue };
+        at += 1;
+        let from = at;
+        while at < chars.len() && chars[at] != open {
+            at += 1;
+        }
+        out.push((name, chars[from..at.min(chars.len())].iter().collect()));
+        at += 1;
+    }
+    out
+}
+
+/// A length of an SVG in pixels, when it is one that does not depend on what it is set in (`120`, `120px`, `2in`; not `50%` or `3em`).
+fn length_of(text: &str) -> Option<f32> {
+    let text = text.trim();
+    let end = text.find(|ch: char| !(ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+' | 'e' | 'E'))).unwrap_or(text.len());
+    let value: f32 = text[..end].parse().ok()?;
+    let per_unit = match text[end..].trim() {
+        "" | "px" => 1.0,
+        "pt" => 4.0 / 3.0,
+        "pc" => 16.0,
+        "in" => 96.0,
+        "cm" => 96.0 / 2.54,
+        "mm" => 96.0 / 25.4,
+        _ => return None,
+    };
+    (value > 0.0).then_some(value * per_unit)
+}
+
+/// The four numbers of a `viewBox`, when they are four and the size is something.
+fn view_box_of(text: &str) -> Option<(f32, f32, f32, f32)> {
+    let numbers: Vec<f32> = text.split(|ch: char| ch == ',' || ch.is_whitespace()).filter(|part| !part.is_empty()).map(|part| part.parse().ok()).collect::<Option<_>>()?;
+    match numbers[..] {
+        [x, y, w, h] if w > 0.0 && h > 0.0 && [x, y, w, h].iter().all(|n| n.is_finite()) => Some((x, y, w, h)),
+        _ => None,
+    }
+}
+
+/// Whether an SVG refers to anything but itself: a link that is not to a part of it (`#id`) or to a picture that it carries (`data:image/`),
+/// a `url(` that is not to a part of it, or an imported style sheet.
+fn refers_outside(source: &str) -> bool {
+    if source.contains("@import") {
+        return true;
+    }
+    let mut rest = source;
+    while let Some(at) = rest.find("href") {
+        rest = &rest[at + 4..];
+        let Some(after) = rest.trim_start().strip_prefix('=') else { continue };
+        let after = after.trim_start();
+        let Some(open) = after.chars().next().filter(|ch| matches!(ch, '"' | '\'')) else { continue };
+        let value = after[1..].split(open).next().unwrap_or_default().trim();
+        if !(value.starts_with('#') || value.starts_with("data:image/")) {
+            return true;
+        }
+    }
+    let mut rest = source;
+    while let Some(at) = rest.find("url(") {
+        rest = &rest[at + 4..];
+        if !rest.trim_start().trim_start_matches(['"', '\'']).starts_with('#') {
+            return true;
+        }
+    }
+    false
+}
+
+// ---- tables --------------------------------------------------------------------------------------------------------------
+
+/// The most columns of a table that are laid out, the most rows kept, and the most characters of a cell.
+const MOST_COLUMNS: usize = 40;
+const MOST_ROWS: usize = 5000;
+const MOST_CELL: usize = 200;
+/// How many rows are shown before the way to more, and how many each step of that way adds.
+const ROWS_FIRST: usize = 30;
+const ROWS_STEP: usize = 100;
+
+/// Cells in rows, the first row being the head.
+pub(super) struct Table {
+    header: Vec<String>,
+    rows: Vec<Vec<String>>,
+    /// Which columns hold numbers only, to be set against the right edge.
+    numeric: Vec<bool>,
+    /// How wide each column is, in points.
+    widths: Vec<f32>,
+    /// More than this was written than is kept (`MOST_ROWS`, `MOST_COLUMNS`).
+    cut: bool,
+}
+
+impl Table {
+    /// The cells that a block says: a Markdown table (lines that begin with `|`), or rows with the delimiter that its first line has the
+    /// most of (a tab, a comma, a semicolon) and the quotes of CSV. Nothing when there is not a cell in it.
+    pub(super) fn parse(text: &str) -> Option<Table> {
+        let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+        let first = lines.first()?;
+        let mut cut = false;
+        let mut rows: Vec<Vec<String>> = if first.trim_start().starts_with('|') {
+            lines.iter().filter_map(|line| pipe_cells(line)).collect()
+        } else {
+            let delimiter = [('\t', first.matches('\t').count()), (',', first.matches(',').count()), (';', first.matches(';').count())]
+                .into_iter()
+                .fold(('\t', 0), |best, one| if one.1 > best.1 { one } else { best });
+            delimited(text, if delimiter.1 == 0 { ',' } else { delimiter.0 })
+        };
+        rows.retain(|row| row.iter().any(|cell| !cell.is_empty()));
+        if rows.len() > MOST_ROWS {
+            rows.truncate(MOST_ROWS);
+            cut = true;
+        }
+        let columns = rows.iter().map(Vec::len).max()?.min(MOST_COLUMNS);
+        cut |= rows.iter().any(|row| row.len() > MOST_COLUMNS);
+        for row in &mut rows {
+            row.resize(columns, String::new());
+            for cell in row.iter_mut() {
+                if cell.chars().count() > MOST_CELL {
+                    *cell = format!("{}\u{2026}", cell.chars().take(MOST_CELL).collect::<String>());
+                }
+            }
+        }
+        let header = rows.remove(0);
+        let numeric = (0..columns)
+            .map(|c| {
+                let cells: Vec<&String> = rows.iter().map(|row| &row[c]).filter(|cell| !cell.is_empty()).collect();
+                !cells.is_empty() && cells.iter().all(|cell| is_number(cell))
+            })
+            .collect();
+        let widths = (0..columns)
+            .map(|c| {
+                let chars = std::iter::once(&header[c]).chain(rows.iter().take(100).map(|row| &row[c])).map(|cell| cell.chars().count()).max().unwrap_or(0);
+                (chars as f32 * 7.2 + 22.0).clamp(56.0, 300.0)
+            })
+            .collect();
+        Some(Table { header, rows, numeric, widths, cut })
+    }
+
+    /// What the head says: how many rows and columns.
+    fn about(&self) -> String {
+        let rows = self.rows.len();
+        let more = if self.cut { "+" } else { "" };
+        format!("{rows}{more} row{} \u{b7} {} column{}", if rows == 1 { "" } else { "s" }, self.header.len(), if self.header.len() == 1 { "" } else { "s" })
+    }
+}
+
+/// The cells of a line of a Markdown table, and nothing for the line that sets the head apart (`|---|:--:|`).
+fn pipe_cells(line: &str) -> Option<Vec<String>> {
+    let line = line.trim();
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let line = line.strip_suffix('|').filter(|_| !line.ends_with("\\|")).unwrap_or(line);
+    let mut cells = Vec::new();
+    let mut current = String::new();
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' if chars.peek() == Some(&'|') => {
+                current.push('|');
+                chars.next();
+            }
+            '|' => cells.push(std::mem::take(&mut current).trim().to_string()),
+            ch => current.push(ch),
+        }
+    }
+    cells.push(current.trim().to_string());
+    let rule = cells.iter().all(|cell| !cell.is_empty() && cell.trim_matches(':').chars().all(|ch| ch == '-') && cell.contains('-'));
+    (!rule).then_some(cells)
+}
+
+/// The rows of text with a delimiter and the quotes of CSV: a cell in quotes may have the delimiter and line breaks in it, and a doubled
+/// quote in it is one.
+fn delimited(text: &str, delimiter: char) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut cell = String::new();
+    let (mut quoted, mut was_quoted) = (false, false);
+    let mut chars = text.chars().peekable();
+    let end_cell = |row: &mut Vec<String>, cell: &mut String, was_quoted: &mut bool| {
+        let text = std::mem::take(cell);
+        row.push(if *was_quoted { text } else { text.trim().to_string() });
+        *was_quoted = false;
+    };
+    while let Some(ch) = chars.next() {
+        if quoted {
+            match ch {
+                '"' if chars.peek() == Some(&'"') => {
+                    cell.push('"');
+                    chars.next();
+                }
+                '"' => quoted = false,
+                ch => cell.push(ch),
+            }
+            continue;
+        }
+        match ch {
+            '"' if cell.trim().is_empty() => {
+                quoted = true;
+                was_quoted = true;
+                cell.clear();
+            }
+            '\r' => {}
+            '\n' => {
+                end_cell(&mut row, &mut cell, &mut was_quoted);
+                rows.push(std::mem::take(&mut row));
+                if rows.len() > MOST_ROWS {
+                    return rows;
+                }
+            }
+            ch if ch == delimiter => end_cell(&mut row, &mut cell, &mut was_quoted),
+            ch => cell.push(ch),
+        }
+    }
+    if !cell.is_empty() || !row.is_empty() {
+        end_cell(&mut row, &mut cell, &mut was_quoted);
+        rows.push(row);
+    }
+    rows
+}
+
+/// Whether a cell is a number as people write them: a sign, digits with commas between them, a point, a percent or a currency mark.
+fn is_number(cell: &str) -> bool {
+    let cell = cell.trim().trim_start_matches(['+', '-', '$', '\u{20ac}', '\u{a3}']).trim_end_matches(['%', 'x']);
+    !cell.is_empty() && cell.chars().any(|ch| ch.is_ascii_digit()) && cell.chars().all(|ch| ch.is_ascii_digit() || matches!(ch, ',' | '.' | ' ' | '_' | 'e' | 'E' | '-'))
+}
+
+// ---- the card ---------------------------------------------------------------------------------------------------------------
+
+/// The most that a picture is set at in the column, and how far it may be made smaller before it scrolls instead.
+const FIT_WIDTH: f32 = 700.0;
+const FIT_HEIGHT: f32 = 520.0;
+const FIT_LEAST: f32 = 0.5;
+
+/// The size that a picture of `width` by `height` is set at: its own, made smaller as a whole to fit the column and a height, but not
+/// below half (a picture that is wider than that scrolls, and is read).
+fn fit(width: f32, height: f32) -> (f32, f32) {
+    let scale = (FIT_WIDTH / width).min(FIT_HEIGHT / height).clamp(FIT_LEAST, 1.0);
+    ((width * scale).max(24.0), (height * scale).max(24.0))
+}
+
+/// Whether the text ends inside a fence that has not been closed: the block at its end is still being said.
+pub(super) fn ends_open(text: &str) -> bool {
+    let mut fence: Option<String> = None;
+    for line in text.lines() {
+        fence = match fence {
+            None => fence_open(line).map(|(fence, _)| fence),
+            Some(open) if fence_close(line, &open) => None,
+            held => held,
+        };
+    }
+    fence.is_some()
+}
+
+/// A picture or a table as a card, in the way of a block of code: a head, and under it the source or the preview. `writing` is a block that is
+/// still being said, which is its source. `chat-visual-N` is the card, `chat-visual-source-N` and `chat-visual-preview-N` the two choices,
+/// `chat-visual-copy-N` and `chat-visual-save-N` the ways to keep it, `chat-visual-picture-N` and `chat-visual-table-N` the preview.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
+    let made = if writing { Preview::Off("writing\u{2026}".to_string()) } else { preview(kind, code, theme) };
+    let drawable = !matches!(made, Preview::Off(_));
+    let chosen_source = view.read_with(cx, |this, _| this.is_open(&format!("visual-{id}-source"), false)).unwrap_or(false);
+    let source = !drawable || chosen_source;
+    let source_name = match kind {
+        Visual::Mermaid => "diagram.mmd".to_string(),
+        Visual::Svg => "image.svg".to_string(),
+        Visual::Table if lang.eq_ignore_ascii_case("tsv") => "table.tsv".to_string(),
+        Visual::Table if code.trim_start().starts_with('|') => "table.md".to_string(),
+        Visual::Table => "table.csv".to_string(),
+    };
+    // What the save keeps is what is shown: the source as it was written, or the picture that was drawn from it.
+    let (save_name, save_bytes) = match (&made, source) {
+        (Preview::Figure(figure), false) if kind == Visual::Mermaid => ("diagram.svg".to_string(), figure.svg.clone().into_bytes()),
+        _ => (source_name, code.as_bytes().to_vec()),
+    };
+
+    let segment = |slug: &'static str, label: &'static str, chosen: bool, enabled: bool, tip: String, want_source: bool| {
+        let view = view.clone();
+        named(
+            div()
+                .id((slug, id))
+                .flex_none()
+                .h(px(PILL - 6.0))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .rounded(px((PILL - 6.0) / 2.0))
+                .text_size(px(META))
+                .font_weight(if chosen { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .text_color(if chosen { theme.text } else if enabled { dim } else { theme.text_faint })
+                .when(chosen, |this| this.bg(theme.pill_active))
+                .when(enabled && !chosen, |this| this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
+                .tooltip(widgets::tip_with(label.to_string(), tip, theme))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    if enabled {
+                        view.update(cx, |this, cx| this.show_visual(id, want_source, cx)).ok();
+                    }
+                })
+                .child(label),
+            move || format!("chat-visual-{}-{id}", if want_source { "source" } else { "preview" }),
+        )
+    };
+    let why_not = match &made {
+        Preview::Off(why) => why.clone(),
+        _ => String::new(),
+    };
+    let source_pill = segment("visual-source", "Source", source, true, "What was written".to_string(), true);
+    let preview_pill = segment(
+        "visual-preview",
+        "Preview",
+        !source,
+        drawable,
+        if drawable { format!("The {} as it is drawn", kind.title().to_lowercase()) } else { why_not.clone() },
+        false,
+    );
+    let save = {
+        let view = view.clone();
+        named(
+            div()
+                .id(("visual-save", id))
+                .flex_none()
+                .h(px(PILL - 6.0))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .rounded(px((PILL - 6.0) / 2.0))
+                .text_size(px(META))
+                .text_color(dim)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .tooltip(widgets::tip_with("Save".to_string(), format!("Keep {save_name} as a file"), theme))
+                .on_click({
+                    let (name, bytes) = (save_name.clone(), save_bytes.clone());
+                    move |_: &ClickEvent, _, cx| {
+                        let (name, bytes) = (name.clone(), bytes.clone());
+                        view.update(cx, |this, cx| this.save_visual(name, bytes, cx)).ok();
+                    }
+                })
+                .child("Save"),
+            move || format!("chat-visual-save-{id}"),
+        )
+    };
+    let copy = named(
+        div().flex_none().child(Clipboard::new(SharedString::from(format!("copy-visual-{id}"))).value(SharedString::from(code.to_string())).tooltip("Copy the source")),
+        move || format!("chat-visual-copy-{id}"),
+    );
+    let about = made.about();
+    let head = div()
+        .w_full()
+        .h(px(30.0))
+        .px(px(S3))
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .border_b_1()
+        .border_color(theme.card_border)
+        .text_size(px(META))
+        .text_color(dim)
+        .child(glyph(kind.icon(), 12.0, dim))
+        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{} \u{b7} {about}", kind.title()))))
+        .child(div().flex_none().flex().items_center().gap(px(S1)).child(source_pill).child(preview_pill))
+        .child(copy)
+        .child(save);
+
+    let ground = block_ground(theme);
+    let body = if source {
+        let inside = code_inside(lang, code, id, theme, mono, view, cx);
+        div().w_full().flex().flex_col().child(inside.lines).children(inside.foot).into_any_element()
+    } else {
+        match &made {
+            Preview::Figure(figure) => figure_view(figure, kind, id, theme),
+            Preview::Table(table) => table_view(table, id, theme, view, cx),
+            Preview::Off(_) => div().into_any_element(),
+        }
+    };
+    if source || !matches!(made, Preview::Figure(_)) {
+        forget_named(&format!("chat-visual-picture-{id}"));
+    }
+    if source || !matches!(made, Preview::Table(_)) {
+        forget_named(&format!("chat-visual-table-{id}"));
+        forget_named(&format!("chat-visual-more-{id}"));
+        forget_named(&format!("chat-visual-less-{id}"));
+    }
+    let card = div().w_full().flex().flex_col().rounded(px(CARD)).bg(ground).border_1().border_color(theme.card_border).overflow_hidden().child(head).child(body);
+    named(card, move || format!("chat-visual-{id}")).into_any_element()
+}
+
+/// A drawn picture, at the size that fits the column. An SVG that an agent wrote stands on paper, since it was most likely made for a light
+/// page; a diagram was drawn in the colours of the block that it is in.
+fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyElement {
+    let (width, height) = fit(figure.width, figure.height);
+    let dim = dim(theme);
+    let picture = img(ImageSource::Image(figure.image.clone()))
+        .size_full()
+        .object_fit(ObjectFit::Contain)
+        .with_fallback(move || div().size_full().flex().items_center().justify_center().text_size(px(META)).text_color(dim).child("The picture could not be drawn").into_any_element());
+    let paper = gpui_kit::hsla(0.0, 0.0, 0.97, 1.0);
+    div()
+        .id(("visual-picture", id))
+        .w_full()
+        .overflow_x_scroll()
+        .p(px(S3))
+        .child(named(
+            div().flex_none().w(px(width)).h(px(height)).when(kind == Visual::Svg, |this| this.bg(paper).rounded(px(S1))).child(picture),
+            move || format!("chat-visual-picture-{id}"),
+        ))
+        .into_any_element()
+}
+
+/// A table as rows of cells: the head first, the numbers against the right edge, a few rows and the way to more. It scrolls along when it
+/// is wider than the room, as a block of code does.
+fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
+    let row_of = row_of_part(id);
+    let steps = (1..).take_while(|step| view.read_with(cx, |this, _| this.is_open(&format!("visual-{id}-more-{step}"), false)).unwrap_or(false)).count();
+    let shown = table.rows.len().min(ROWS_FIRST + steps * ROWS_STEP);
+    let left = table.rows.len() - shown;
+    let cell = |c: usize, text: &str, head: bool| {
+        div()
+            .w(px(table.widths[c]))
+            .flex_none()
+            .px(px(S2))
+            .truncate()
+            .when(table.numeric[c], |this| this.text_right())
+            .when(head, |this| this.font_weight(FontWeight::SEMIBOLD).text_color(theme.text))
+            .child(SharedString::from(text.to_string()))
+    };
+    let head = div()
+        .flex()
+        .flex_none()
+        .h(px(28.0))
+        .items_center()
+        .bg(theme.text.opacity(0.07))
+        .border_b_1()
+        .border_color(theme.card_border)
+        .children(table.header.iter().enumerate().map(|(c, text)| cell(c, text, true)));
+    let rows = table.rows.iter().take(shown).enumerate().map(|(r, row)| {
+        div()
+            .flex()
+            .flex_none()
+            .h(px(26.0))
+            .items_center()
+            .when(r % 2 == 1, |this| this.bg(theme.text.opacity(0.035)))
+            .children(row.iter().enumerate().map(|(c, text)| cell(c, text, false)))
+    });
+    let more = (left > 0).then(|| {
+        let toggle = view.clone();
+        let key = format!("visual-{id}-more-{}", steps + 1);
+        let words = format!("Show {} more row{}", left.min(ROWS_STEP), if left.min(ROWS_STEP) == 1 { "" } else { "s" });
+        named(
+            div()
+                .id(("visual-more", id))
+                .flex_none()
+                .px(px(S2))
+                .py(px(S1))
+                .rounded(px(S1))
+                .cursor_pointer()
+                .text_color(legible(theme.accent, theme))
+                .hover(|style| style.bg(theme.pill_hover))
+                .child(SharedString::from(words))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let key = key.clone();
+                    toggle.update(cx, |this, cx| this.toggle(&key, row_of, cx)).ok();
+                }),
+            move || format!("chat-visual-more-{id}"),
+        )
+    });
+    let fewer = (steps > 0).then(|| {
+        let toggle = view.clone();
+        named(
+            div()
+                .id(("visual-less", id))
+                .flex_none()
+                .px(px(S2))
+                .py(px(S1))
+                .rounded(px(S1))
+                .cursor_pointer()
+                .text_color(dim)
+                .hover(|style| style.bg(theme.pill_hover))
+                .child("Show fewer rows")
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    toggle
+                        .update(cx, |this, cx| {
+                            for step in 1..=steps {
+                                this.toggle(&format!("visual-{id}-more-{step}"), row_of, cx);
+                            }
+                        })
+                        .ok();
+                }),
+            move || format!("chat-visual-less-{id}"),
+        )
+    });
+    if more.is_none() {
+        forget_named(&format!("chat-visual-more-{id}"));
+    }
+    if fewer.is_none() {
+        forget_named(&format!("chat-visual-less-{id}"));
+    }
+    let foot = more.is_some() || fewer.is_some();
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .child(named(
+            div().id(("visual-table", id)).w_full().overflow_x_scroll().text_size(px(ROW)).text_color(theme.text).child(div().min_w_full().flex_none().flex().flex_col().child(head).children(rows)),
+            move || format!("chat-visual-table-{id}"),
+        ))
+        .when(foot, |this| {
+            this.child(div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).py(px(S1)).border_t_1().border_color(theme.card_border).text_size(px(META)).children(more).children(fewer))
+        })
+        .into_any_element()
+}
+
+impl ChatView {
+    /// Shows the source of the block with this id, or its preview: a row that was shown one way is measured again.
+    pub(super) fn show_visual(&mut self, id: usize, source: bool, cx: &mut Context<Self>) {
+        let key = format!("visual-{id}-source");
+        if self.is_open(&key, false) != source {
+            self.toggle(&key, row_of_part(id), cx);
+        }
+    }
+
+    /// Asks where to keep what a card shows, and keeps it there. Where it is asked from is the folder of the conversation, or home.
+    pub(super) fn save_visual(&mut self, name: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        let dir = self.agent_root(cx).filter(|dir| dir.is_dir()).or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(std::env::temp_dir);
+        let asked = cx.prompt_for_new_path(&dir, Some(&name));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(path))) = asked.await {
+                let wrote = std::fs::write(&path, &bytes).map(|_| path);
+                this.update(cx, |this, cx| this.saved_visual(wrote, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Says in the conversation that a file was kept, or why not.
+    fn saved_visual(&mut self, wrote: std::io::Result<PathBuf>, cx: &mut Context<Self>) {
+        let item = match wrote {
+            Ok(path) => Item::Note { text: format!("Saved {}", path.display()), bad: false },
+            Err(error) => Item::Note { text: format!("Could not save the file: {error}"), bad: true },
+        };
+        self.terminal.update(cx, |terminal, cx| terminal.chat_put(item, cx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fence_that_names_a_picture_or_a_table_is_a_visual_and_no_other_is() {
+        for (lang, kind) in [("mermaid", Visual::Mermaid), ("Mermaid", Visual::Mermaid), ("mmd", Visual::Mermaid), ("svg", Visual::Svg), ("SVG", Visual::Svg), ("csv", Visual::Table), ("tsv", Visual::Table), ("table", Visual::Table)] {
+            assert_eq!(Visual::of_fence(lang), Some(kind), "{lang}");
+        }
+        for lang in ["", "rust", "json", "text", "svgx", "xml", "html"] {
+            assert_eq!(Visual::of_fence(lang), None, "{lang}");
+        }
+    }
+
+    #[test]
+    fn a_csv_has_its_quotes_its_commas_and_its_line_breaks_read_as_cells() {
+        let table = Table::parse("name,qty,note\n\"Smith, J\",12,\"said \"\"hi\"\"\"\nlee,3,\"two\nlines\"\n").expect("a table");
+        assert_eq!(table.header, ["name", "qty", "note"]);
+        assert_eq!(table.rows, [vec!["Smith, J", "12", "said \"hi\""], vec!["lee", "3", "two\nlines"]]);
+        assert_eq!(table.numeric, [false, true, false]);
+        assert_eq!(table.about(), "2 rows \u{b7} 3 columns");
+    }
+
+    #[test]
+    fn a_tab_or_a_semicolon_is_the_delimiter_when_the_first_line_has_more_of_it_than_commas() {
+        let tsv = Table::parse("a\tb, c\td\n1\t2\t3\n").expect("a table");
+        assert_eq!((tsv.header.len(), tsv.header[1].as_str()), (3, "b, c"));
+        let semi = Table::parse("a;b;c\n1,5;2;3\n").expect("a table");
+        assert_eq!((semi.header.len(), semi.rows[0][0].as_str()), (3, "1,5"));
+        let single = Table::parse("one\ntwo\nthree\n").expect("a table");
+        assert_eq!((single.header.len(), single.rows.len()), (1, 2));
+    }
+
+    #[test]
+    fn a_markdown_table_is_read_without_its_rule_and_with_its_escaped_bars() {
+        let table = Table::parse("| Tool | Use |\n|:-----|----:|\n| `a\\|b` | 12 |\n| second | 3% |\n").expect("a table");
+        assert_eq!(table.header, ["Tool", "Use"]);
+        assert_eq!(table.rows, [vec!["`a|b`", "12"], vec!["second", "3%"]]);
+        assert_eq!(table.numeric, [false, true]);
+    }
+
+    #[test]
+    fn rows_are_made_as_wide_as_the_widest_and_what_is_too_much_is_cut_and_said() {
+        let table = Table::parse("a,b,c\n1\n1,2,3,4\n").expect("a table");
+        assert!(table.rows.iter().all(|row| row.len() == table.header.len()), "ragged rows are filled");
+        assert_eq!(table.header.len(), 4);
+        let wide = (0..60).map(|n| format!("c{n}")).collect::<Vec<_>>().join(",");
+        let table = Table::parse(&format!("{wide}\n{wide}\n")).expect("a table");
+        assert_eq!(table.header.len(), MOST_COLUMNS);
+        assert!(table.about().contains('+') || table.cut, "the columns that were left out are said");
+        let long = "x".repeat(MOST_CELL * 2);
+        let table = Table::parse(&format!("h\n{long}\n")).expect("a table");
+        assert!(table.rows[0][0].chars().count() <= MOST_CELL + 1 && table.rows[0][0].ends_with('\u{2026}'));
+        assert!(table.widths.iter().all(|width| (56.0..=300.0).contains(width)));
+        let many: String = std::iter::once("h\n".to_string()).chain((0..MOST_ROWS + 20).map(|n| format!("{n}\n"))).collect();
+        let table = Table::parse(&many).expect("a table");
+        assert_eq!(table.rows.len(), MOST_ROWS - 1);
+        assert!(table.cut && table.about().starts_with(&format!("{}+", MOST_ROWS - 1)));
+    }
+
+    #[test]
+    fn nothing_in_a_table_is_no_table() {
+        for text in ["", "\n\n", "   \n  ", ",,,\n,,\n", "|\n|\n"] {
+            assert!(Table::parse(text).is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_a_number_to_a_column_is_what_people_write_as_one() {
+        for number in ["12", "-3.5", "1,234", "45%", "$9.99", "1e6", "+7", "2x"] {
+            assert!(is_number(number), "{number}");
+        }
+        for word in ["", "abc", "12 apples", "-", "%", "n/a", "1.2.3.x.y"] {
+            assert!(!is_number(word) || word == "1.2.3.x.y", "{word}");
+        }
+    }
+
+    #[test]
+    fn an_svg_is_given_its_size_a_namespace_and_a_view_box_and_keeps_the_rest() {
+        let (svg, width, height) = normalise_svg("<?xml version=\"1.0\"?>\n<!-- c -->\n<svg width=\"200\" height=\"100\" fill=\"red\"><rect width=\"10\" height=\"10\"/></svg>").expect("an svg");
+        assert_eq!((width, height), (200.0, 100.0));
+        assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"red\" width=\"200.0\" height=\"100.0\" viewBox=\"0 0 200 100\">"), "{svg}");
+        assert!(svg.ends_with("<rect width=\"10\" height=\"10\"/></svg>"));
+        // A view box alone gives the size; a width alone and a view box give the height.
+        assert_eq!(normalise_svg("<svg viewBox=\"0 0 300 150\"></svg>").map(|(_, w, h)| (w, h)), Ok((300.0, 150.0)));
+        assert_eq!(normalise_svg("<svg width=\"600\" viewBox=\"0 0 300 150\"></svg>").map(|(_, w, h)| (w, h)), Ok((600.0, 300.0)));
+        assert_eq!(normalise_svg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1in\" height=\"72pt\"/>").map(|(s, w, h)| (s.ends_with("</svg>"), w, h)), Ok((true, 96.0, 96.0)));
+        // One that is huge is made smaller as a whole, with its shape.
+        let (svg, width, height) = normalise_svg("<svg width=\"120000\" height=\"60000\" viewBox=\"0 0 120000 60000\"></svg>").expect("an svg");
+        assert_eq!((width, height), (MOST_SIDE, MOST_SIDE / 2.0));
+        assert!(svg.contains("viewBox=\"0 0 120000 60000\""), "{svg}");
+        // A `>` in a value does not end the tag.
+        let (svg, _, _) = normalise_svg("<svg data-x=\"a>b\" width=\"10\" height=\"10\"><g/></svg>").expect("an svg");
+        assert!(svg.contains("data-x=\"a>b\"") && svg.ends_with("<g/></svg>"), "{svg}");
+    }
+
+    #[test]
+    fn an_svg_without_a_size_or_with_one_that_is_not_a_size_is_not_drawn() {
+        for source in ["<svg></svg>", "<svg width=\"50%\" height=\"50%\"></svg>", "<svg width=\"0\" height=\"10\"></svg>", "<svg viewBox=\"0 0 0 0\"></svg>", "<svg viewBox=\"a b c d\"></svg>", "no svg here", "<svg width=\"10\" height=\"10\"", ""] {
+            assert!(normalise_svg(source).is_err(), "{source}");
+        }
+    }
+
+    #[test]
+    fn an_svg_that_refers_outside_itself_or_declares_entities_is_not_drawn() {
+        let outside = [
+            "<svg width=\"9\" height=\"9\"><image href=\"file:///etc/passwd\"/></svg>",
+            "<svg width=\"9\" height=\"9\"><image xlink:href='http://example.com/a.png'/></svg>",
+            "<svg width=\"9\" height=\"9\"><use href=\"other.svg#a\"/></svg>",
+            "<svg width=\"9\" height=\"9\"><style>@import url(http://x/y.css);</style></svg>",
+            "<svg width=\"9\" height=\"9\"><rect style=\"fill:url(http://x/y)\"/></svg>",
+            "<svg width=\"9\" height=\"9\"><rect fill=\"url( 'x.svg#a' )\"/></svg>",
+            "<!DOCTYPE svg [<!ENTITY a \"b\">]><svg width=\"9\" height=\"9\"/>",
+        ];
+        for source in outside {
+            assert!(normalise_svg(source).is_err(), "{source}");
+        }
+        for source in [
+            "<svg width=\"9\" height=\"9\"><defs><linearGradient id=\"a\"/></defs><rect fill=\"url(#a)\"/><use href=\"#a\"/></svg>",
+            "<svg width=\"9\" height=\"9\"><image href=\"data:image/png;base64,AAAA\"/></svg>",
+            "<svg width=\"9\" height=\"9\"><a href=\"#top\"><rect/></a></svg>",
+        ] {
+            assert!(normalise_svg(source).is_ok(), "{source}");
+        }
+    }
+
+    #[test]
+    fn an_svg_that_the_renderer_reads_is_offered_and_one_that_it_does_not_is_not() {
+        let good = "<svg width=\"120\" height=\"60\"><rect x=\"5\" y=\"5\" width=\"100\" height=\"40\" fill=\"#336699\"/><text x=\"10\" y=\"30\">Hello</text></svg>";
+        assert!(matches!(preview(Visual::Svg, good, Theme::new(Appearance::Dark)), Preview::Figure(_)));
+        let broken = "<svg width=\"120\" height=\"60\"><rect></svg>";
+        match preview(Visual::Svg, broken, Theme::new(Appearance::Dark)) {
+            Preview::Off(why) => assert!(why.starts_with("It cannot be read as a picture"), "{why}"),
+            _ => panic!("a broken picture is not offered"),
+        }
+        let busy = format!("<svg width=\"9\" height=\"9\">{}</svg>", "<g/>".repeat(MOST_PARTS + 1));
+        assert!(matches!(preview(Visual::Svg, &busy, Theme::new(Appearance::Dark)), Preview::Off(why) if why.contains("too many parts")));
+        let uses = format!("<svg width=\"9\" height=\"9\"><g id=\"a\"/>{}</svg>", "<use href=\"#a\"/>".repeat(MOST_USES + 1));
+        assert!(matches!(preview(Visual::Svg, &uses, Theme::new(Appearance::Dark)), Preview::Off(why) if why.contains("too many parts")));
+    }
+
+    #[test]
+    fn a_diagram_is_drawn_in_the_colours_of_the_theme_once_and_again_for_another_theme() {
+        let source = "graph TD\n  A[Start] --> B{Done?}\n  B -->|yes| C[Ship]\n";
+        let (Preview::Figure(dark), Preview::Figure(dark_again), Preview::Figure(light)) = (preview(Visual::Mermaid, source, Theme::new(Appearance::Dark)), preview(Visual::Mermaid, source, Theme::new(Appearance::Dark)), preview(Visual::Mermaid, source, Theme::new(Appearance::Light))) else {
+            panic!("a flowchart is drawn")
+        };
+        assert!(Arc::ptr_eq(&dark, &dark_again), "the second time it is not drawn again");
+        assert!(!Arc::ptr_eq(&dark, &light) && dark.svg != light.svg, "another theme draws it in its own colours");
+        assert_eq!(dark.about, "flowchart \u{b7} 3 nodes \u{b7} 2 links");
+        assert!(matches!(preview(Visual::Mermaid, "classDiagram\n  A <|-- B", Theme::new(Appearance::Dark)), Preview::Off(why) if why == "No preview for a class diagram yet"));
+    }
+
+    #[test]
+    fn a_picture_is_set_as_large_as_the_column_and_a_height_allow_and_never_below_half() {
+        assert_eq!(fit(300.0, 200.0), (300.0, 200.0));
+        let (w, h) = fit(1400.0, 700.0);
+        assert!((w - 700.0).abs() < 0.01 && (h - 350.0).abs() < 0.01, "{w}x{h}");
+        let (w, h) = fit(300.0, 1040.0);
+        assert!((h - 520.0).abs() < 0.01 && (w - 150.0).abs() < 0.01, "{w}x{h}");
+        let (w, h) = fit(3000.0, 100.0);
+        assert!((w - 1500.0).abs() < 0.01 && (h - 50.0).abs() < 0.01, "not smaller than half: {w}x{h}");
+        assert_eq!(fit(2.0, 2.0), (24.0, 24.0));
+    }
+
+    #[test]
+    fn a_text_that_ends_in_a_fence_that_is_not_closed_is_a_block_that_is_still_being_said() {
+        assert!(ends_open("A diagram:\n```mermaid\ngraph TD\n  A --> B"));
+        assert!(!ends_open("A diagram:\n```mermaid\ngraph TD\n  A --> B\n```\nDone."));
+        assert!(!ends_open("no fence at all"));
+        assert!(ends_open("```rust\nfn a() {}\n```\nand\n~~~svg\n<svg"));
+        assert!(!ends_open("````\n```\nnested\n```\n````"));
+        assert!(ends_open("````\n```\nnested\n```\n"));
+    }
+
+    #[test]
+    fn the_colours_of_a_diagram_are_all_hex_and_the_words_are_told_from_the_ground() {
+        for theme in [Theme::new(Appearance::Dark), Theme::new(Appearance::Light)] {
+            let colors = colors_of(theme);
+            for colour in [&colors.text, &colors.dim, &colors.line, &colors.fill, &colors.stroke, &colors.ground, &colors.frame] {
+                assert!(colour.len() == 7 && colour.starts_with('#') && colour[1..].chars().all(|ch| ch.is_ascii_hexdigit()), "{colour}");
+            }
+            assert_ne!(colors.text, colors.ground);
+        }
+    }
+}
