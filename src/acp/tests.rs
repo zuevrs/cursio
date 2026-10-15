@@ -4469,5 +4469,119 @@ fn boolean_config_options_mixed_modes_and_subagent_compaction_notice_updates_wor
     assert!(events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("Rate limit approaching"))));
 }
 
+#[test]
+fn claude_code_and_codex_subagent_session_id_routing_terminal_delta_notice_description_and_turn_usage_work() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "claude-agent-acp"}}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    talk.says(chat::Input::Say { text: "inspect repo".into(), files: vec![] });
+    let _ = talk.heard();
+
+    // Claude Code / Codex subagent_spawned uses subagentSessionId + name + task.
+    talk.update(json!({
+        "sessionUpdate": "subagent_spawned",
+        "subagentSessionId": "s1:subagent:a1",
+        "name": "Explore",
+        "task": "Search auth handlers"
+    }));
+    // Child tool call arrives on params.sessionId = s1:subagent:a1 (not s1).
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+            "sessionId": "s1:subagent:a1",
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "child-tc-1",
+                "title": "Read",
+                "kind": "read",
+                "status": "in_progress",
+                "locations": [{"path": "/work/src/auth.rs", "line": 12}]
+            }
+        }
+    }));
+    // Codex-acp streams command output via _meta.terminal_output_delta and _meta.terminal_exit on tool_call_update.
+    talk.update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "exec-1",
+        "title": "cargo test",
+        "kind": "execute",
+        "status": "in_progress"
+    }));
+    talk.update(json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "exec-1",
+        "status": "in_progress",
+        "_meta": {"terminal_output_delta": "running 1 test\n"}
+    }));
+    talk.update(json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "exec-1",
+        "status": "completed",
+        "_meta": {
+            "terminal_output_delta": "test result: ok\n",
+            "terminal_exit": {"exit_code": 0}
+        }
+    }));
+    // Subagent finishes with subagent_state_update using subagentSessionId.
+    talk.update(json!({
+        "sessionUpdate": "subagent_state_update",
+        "subagentSessionId": "s1:subagent:a1",
+        "status": "completed",
+        "summary": "Auth handlers verified"
+    }));
+    // Notice with title + description combines both.
+    talk.update(json!({
+        "sessionUpdate": "notice",
+        "level": "info",
+        "title": "Fast mode active",
+        "description": "Using cached credentials"
+    }));
+    // Prompt turn ends with usage in result.usage.
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "result": {
+            "stopReason": "end_turn",
+            "usage": {
+                "inputTokens": 1500,
+                "outputTokens": 300,
+                "cachedReadTokens": 200
+            }
+        }
+    }));
+
+    let events = talk.heard();
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::ToolBegan { id, title, .. } if id == "s1:subagent:a1" && title == "Search auth handlers")),
+        "subagent_spawned with subagentSessionId and task must begin tool: {events:?}"
+    );
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::ToolBegan { id, parent: Some(p), title, .. } if id == "child-tc-1" && p == "s1:subagent:a1" && title == "Read /work/src/auth.rs:12")),
+        "child tool_call on subagentSessionId must route under parent subagent and extract locations: {events:?}"
+    );
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::ToolEnded { id, details, .. } if id == "exec-1" && details.contains(&Detail::Output("running 1 test".into())) && details.contains(&Detail::Output("test result: ok".into())))),
+        "Codex _meta.terminal_output_delta must accumulate on ToolEnded: {events:?}"
+    );
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::ToolEnded { id, ok: true, details, .. } if id == "s1:subagent:a1" && details.contains(&Detail::Output("Auth handlers verified".into())))),
+        "subagent_state_update with subagentSessionId must finish tool with summary: {events:?}"
+    );
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::Subagents { items } if items.iter().any(|a| a.id == "s1:subagent:a1" && a.agent == "Explore" && a.status == crate::acp::plan::AgentStatus::Completed))),
+        "subagent_state_update must update Subagents roster: {events:?}"
+    );
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text == "Fast mode active: Using cached credentials")),
+        "notice with title + description must preserve both: {events:?}"
+    );
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::Usage { used: 2000, .. })),
+        "turn-end result.usage must emit chat::Event::Usage when no usage_update preceded it: {events:?}"
+    );
+}
+
 
 

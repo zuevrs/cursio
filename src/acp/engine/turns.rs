@@ -108,6 +108,11 @@ impl Engine {
         let took = self.now.saturating_sub(self.turn_began);
         let (reason, good) = match &result {
             Ok(value) => {
+                if self.chat.usage.is_none()
+                    && (value.get("usage").is_some() || value.get("_meta").and_then(|meta| meta.get("usage")).is_some())
+                {
+                    self.learn_usage(value, out);
+                }
                 let reason = text(value, "stopReason").unwrap_or("end_turn").to_string();
                 let good = reason == "end_turn";
                 (reason, good)
