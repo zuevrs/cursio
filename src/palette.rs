@@ -3418,7 +3418,8 @@ mod tests {
         // What is not an agent is drawn with the words it has and the marks in them.
         let machine = Entry::machine("box", Some("me@box.example.org"), true);
         let (drawn, ranges) = drawn_detail(&machine, &[0, 1]);
-        assert_eq!((drawn.as_deref(), ranges), (Some("me@box.example.org"), vec![0..2]));
+        assert_eq!(drawn.as_deref(), Some("me@box.example.org"));
+        assert_eq!((ranges.len(), ranges[0].clone()), (1, 0..2));
         assert_eq!(drawn_detail(&Entry::command(Command::NewTab), &[]).1, Vec::<Range<usize>>::new());
         // An agent's row that was given words of its own, as the list of the agents to chat with says how ready each is, keeps them.
         let mut ready = entry("Claude Code");
