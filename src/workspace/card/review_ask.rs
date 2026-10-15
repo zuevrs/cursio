@@ -149,9 +149,10 @@ impl Workspace {
         let theme = self.theme;
         probe::named(
             controls::icon_button("changes-ask-review", assets::BOT, theme)
-                .tooltip(widgets::tip_for_icon(
+                .tooltip(widgets::tip(
                     "Ask the agent to review these changes",
                     Some("A request that names the files goes on its line: add to it, and send it"),
+                    None,
                     theme,
                 ))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.changes_ask_review(window, cx))),

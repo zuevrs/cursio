@@ -350,33 +350,19 @@ impl Workspace {
         )
     }
 
-    /// The button of one of them: lit while the line that names that kind of thing is open.
+    /// The button of one of them, a picture with its words in the tooltip: lit while the line that names that kind of thing is open.
     fn new_button(&self, make: Make, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let open = self.files.card.new_entry.as_ref().is_some_and(|open| open.make == make);
-        let tint = if open { theme.text } else { theme.text_dim };
-        let (id, label, tip, example) = match make {
-            Make::File => ("files-new-file", "New File", "Make a new file in this project", "Name it from the project folder: src/notes.md"),
-            Make::Folder => ("files-new-folder", "New Folder", "Make a new folder in this project", "Name it from the project folder: src/utils"),
+        let (id, icon, label, example) = match make {
+            Make::File => ("files-new-file", assets::FILE_PLUS, "New file", "Name it from the project folder: src/notes.md"),
+            Make::Folder => ("files-new-folder", assets::FOLDER_PLUS, "New folder", "Name it from the project folder: src/utils"),
         };
         probe::named(
-            widgets::pill(
-                id,
-                20.0,
-                widgets::Colours {
-                    fill: if open { theme.pill_active } else { theme.chip },
-                    text: tint,
-                    hover: theme.pill_hover,
-                    press: theme.pill_active,
-                },
-            )
-            .px(px(8.0))
-            .text_size(px(11.0))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .child(glyph(assets::PLUS, controls::ICON_SMALL, tint))
-            .child(label)
-            .tooltip(widgets::tip(tip, Some(example), None, theme))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.new_open(make, window, cx))),
+            controls::icon_button(id, icon, theme)
+                .selected(open)
+                .tooltip(widgets::tip(label, Some(example), None, theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.new_open(make, window, cx))),
             move || id.to_string(),
         )
         .into_any_element()
