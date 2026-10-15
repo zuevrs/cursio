@@ -8,7 +8,8 @@ use super::*;
 use crate::browser::stream::{self, Header, Link, Ring, Strike, TabInfo, Typing};
 use crate::browser::{self, Cmd};
 use crate::config::BrowserPanel;
-use crate::controls::{Phase, Room, state_block};
+use crate::controls::{FieldState, Phase, Room, state_block};
+use crate::design::{self, Surface as _, Tone};
 use futures::StreamExt as _;
 use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, ScrollWheelEvent, StyledImage as _, img};
 use std::collections::VecDeque;
@@ -433,16 +434,14 @@ fn browser_banner(id: &'static str, words: &'static str, theme: &Theme) -> gpui_
         .right(px(12.0))
         .px(px(12.0))
         .py(px(7.0))
-        .rounded(px(widgets::RADIUS))
-        .bg(window_fill(theme))
-        .border_1()
-        .border_color(theme.accent)
+        .rounded(px(design::R_CONTROL))
+        .tone(theme, Tone::Floating)
         .flex()
         .items_center()
         .justify_between()
         .gap(px(8.0))
         .text_size(px(12.0))
-        .text_color(theme.accent)
+        .text_color(theme.text)
         .child(words)
 }
 
@@ -451,12 +450,6 @@ fn is_info_notice(text: &str) -> bool {
     ["Click any element", "Inspect", "Sent ", "Open a page first", "Drag over the page", "Cutting out", "Area screenshot"]
         .iter()
         .any(|begin| text.starts_with(begin))
-}
-
-/// What the browser's window is filled with: the colour of a pane's card, made solid. A card lets what is under it show (a
-/// little in a plain look, a good deal in a glass one), and over the panes that is the words of a chat reading through the page.
-fn window_fill(theme: &Theme) -> gpui_kit::Hsla {
-    gpui_kit::Hsla { a: 1.0, ..theme.card }
 }
 
 impl Workspace {
@@ -1601,8 +1594,6 @@ impl Workspace {
             .flex_none()
             .h(px(WINDOW_BAR_HEIGHT))
             .px(px(12.0))
-            .border_b_1()
-            .border_color(theme.card_border)
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -1629,7 +1620,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(4.0))
                     .child(probe::named(
-                        round_button("browser-window-close", assets::CLOSE, theme, 24.0)
+                        controls::icon_button("browser-window-close", assets::CLOSE, theme)
                             .tooltip(widgets::tip("Close browser window", None, Some("Esc".to_string()), theme))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.close_browser_window(window, cx);
@@ -1720,7 +1711,7 @@ impl Workspace {
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
                 .child(self.browser_tabs(cx))
-                .child(self.browser_page(driving, window, cx))
+                .child(self.browser_page(cx))
                 .children(self.browser_agent(driving))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
@@ -1740,11 +1731,10 @@ impl Workspace {
             .flex_col()
             .overflow_hidden()
             .rounded(px(CARD_RADIUS))
-            .bg(window_fill(&theme))
+            // A pane's own tone, and solid: nothing of the panes under it reads through the page.
+            .tone(&theme, Tone::Raised)
             // What is under the window is not for the pointer: not to be hovered, scrolled or pressed through the page.
             .occlude()
-            .border_1()
-            .border_color(theme.card_border)
             .text_color(theme.text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -1815,26 +1805,13 @@ impl Workspace {
                 .flex_none()
                 .px(px(8.0))
                 .py(px(4.0))
-                .border_b_1()
-                .border_color(theme.card_border)
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap(px(4.0))
                 .child(probe::named(
-                    div()
-                        .id("browser-open-in-panel")
-                        .h(px(22.0))
-                        .px(px(8.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .rounded(px(widgets::RADIUS))
-                        .bg(theme.accent.opacity(0.15))
-                        .text_size(px(11.0))
-                        .text_color(theme.accent)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.accent.opacity(0.24)))
+                    controls::chip("browser-open-in-panel", format!("Open in Browser Panel (:{first_remote})"), theme)
+                        .bright(true)
                         .tooltip(widgets::tip(
                             "Open in Browser Panel",
                             Some("Forwards the remote port over SSH (-L) and opens 127.0.0.1 in this panel"),
@@ -1843,8 +1820,7 @@ impl Workspace {
                         ))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.browser_open_remote_port(first_remote, window, cx);
-                        }))
-                        .child(SharedString::from(format!("Open in Browser Panel (:{first_remote})"))),
+                        })),
                     || "browser-open-in-panel".to_string(),
                 ))
                 .children(ports.into_iter().map(|entry| {
@@ -1860,29 +1836,17 @@ impl Workspace {
                         Some(local) => format!("http://127.0.0.1:{local} \u{2190} 127.0.0.1:{remote}"),
                         None => format!("Forwards 127.0.0.1:{remote} over SSH and opens it here"),
                     };
+                    // What listens is lit with the accent, and what does not is dim: the chip says no more than the port.
+                    let chip = controls::chip(("browser-open-port", remote as usize), text, theme);
                     probe::named(
-                        div()
-                            .id(("browser-open-port", remote as usize))
-                            .h(px(22.0))
-                            .px(px(8.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(5.0))
-                            .rounded(px(widgets::RADIUS))
-                            .bg(theme.chip)
-                            .text_size(px(11.0))
-                            .text_color(if listening { theme.text } else { theme.text_dim })
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.pill_hover))
+                        (if listening { chip.tint(theme.accent) } else { chip })
                             .tooltip(widgets::tip_with("Open in Browser Panel".to_string(), tip_detail, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.browser_open_remote_port(remote, window, cx);
-                            }))
-                        .child(widgets::dot(if listening { theme.accent } else { theme.text_faint }, 5.0))
-                        .child(SharedString::from(text)),
-                    move || format!("browser-open-port-{remote}"),
-                )
-            })),
+                            })),
+                        move || format!("browser-open-port-{remote}"),
+                    )
+                })),
         )
     }
 
@@ -1899,59 +1863,26 @@ impl Workspace {
                 .flex_none()
                 .px(px(8.0))
                 .py(px(4.0))
-                .border_b_1()
-                .border_color(theme.card_border)
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap(px(4.0))
                 .child(probe::named(
-                    div()
-                        .id("browser-open-local-port")
-                        .h(px(22.0))
-                        .px(px(8.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .rounded(px(widgets::RADIUS))
-                        .bg(theme.accent.opacity(0.15))
-                        .text_size(px(11.0))
-                        .text_color(theme.accent)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.accent.opacity(0.24)))
-                        .tooltip(widgets::tip(
-                            "Open local dev server",
-                            Some("Opens http://localhost in this browser card"),
-                            None,
-                            theme,
-                        ))
+                    controls::chip("browser-open-local-port", format!("Open localhost:{first_port}"), theme)
+                        .bright(true)
+                        .tooltip(widgets::tip("Open local dev server", Some("Opens http://localhost in this browser card"), None, theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.browser_open_url(&format!("http://localhost:{first_port}"), window, cx);
-                        }))
-                        .child(SharedString::from(format!("Open localhost:{first_port}"))),
+                        })),
                     || "browser-open-local-port".to_string(),
                 ))
                 .children(ports.into_iter().map(|port| {
                     probe::named(
-                        div()
-                            .id(("browser-open-port", port as usize))
-                            .h(px(22.0))
-                            .px(px(8.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(5.0))
-                            .rounded(px(widgets::RADIUS))
-                            .bg(theme.chip)
-                            .text_size(px(11.0))
-                            .text_color(theme.text)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.pill_hover))
+                        controls::chip(("browser-open-port", port as usize), format!(":{port}"), theme)
                             .tooltip(widgets::tip_with("Open in Browser".to_string(), format!("http://localhost:{port}"), theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.browser_open_url(&format!("http://localhost:{port}"), window, cx);
-                            }))
-                            .child(widgets::dot(theme.accent, 5.0))
-                            .child(SharedString::from(format!(":{port}"))),
+                            })),
                         move || format!("browser-open-port-{port}"),
                     )
                 })),
@@ -1966,14 +1897,14 @@ impl Workspace {
         let address = shown_address(&self.browser.at.url);
         let reload = if loading {
             probe::named(
-                round_button("browser-reload", assets::CLOSE, theme, 24.0)
+                controls::icon_button("browser-reload", assets::CLOSE, theme)
                     .tooltip(widgets::tip("Stop loading", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::InputStop))),
                 || "browser-reload".to_string(),
             )
         } else {
             probe::named(
-                round_button("browser-reload", assets::RELOAD, theme, 24.0)
+                controls::icon_button("browser-reload", assets::RELOAD, theme)
                     .tooltip(widgets::tip("Reload", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Reload))),
                 || "browser-reload".to_string(),
@@ -1987,13 +1918,13 @@ impl Workspace {
             .items_center()
             .gap(px(2.0))
             .child(probe::named(
-                round_button("browser-back", assets::ARROW_LEFT, theme, 24.0)
+                controls::icon_button("browser-back", assets::ARROW_LEFT, theme)
                     .tooltip(widgets::tip("Back", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Back))),
                 || "browser-back".to_string(),
             ))
             .child(probe::named(
-                round_button("browser-forward", assets::ARROW_RIGHT, theme, 24.0)
+                controls::icon_button("browser-forward", assets::ARROW_RIGHT, theme)
                     .tooltip(widgets::tip("Forward", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Forward))),
                 || "browser-forward".to_string(),
@@ -2001,19 +1932,13 @@ impl Workspace {
             .child(reload)
             .child(div().w(px(4.0)))
             .child(probe::named(
-                div()
+                // The one well of the bar: sunken, and the ring only while the address is being typed.
+                controls::field_well(&theme, if editing { FieldState::Focused } else { FieldState::Rest })
                     .id("browser-url")
                     .flex_1()
                     .min_w_0()
-                    .h(px(26.0))
-                    .px(px(9.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .rounded(px(widgets::RADIUS))
-                    .bg(theme.chip)
-                    .border_1()
-                    .border_color(if editing { theme.accent } else { gpui_kit::transparent_black() })
+                    .px(px(design::SM))
+                    .gap(px(design::SM))
                     .cursor_text()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -2048,7 +1973,6 @@ impl Workspace {
             .child(self.browser_mode_button(
                 "browser-inspect",
                 assets::SCAN,
-                "Inspect",
                 self.browser.inspect_mode,
                 (
                     "Inspect element for agent",
@@ -2060,7 +1984,6 @@ impl Workspace {
             .child(self.browser_mode_button(
                 "browser-area-shot",
                 assets::MAXIMIZE,
-                "Area",
                 self.browser.pick.is_on(),
                 (
                     "Send part of the page to the agent",
@@ -2071,14 +1994,12 @@ impl Workspace {
             ))
     }
 
-    /// A small button of the address bar that switches a way of picking something on the page (Inspect, Area): lit while it is on.
-    /// A script clicks it by `slug`.
-    #[allow(clippy::too_many_arguments)]
+    /// An icon button of the address bar that switches a way of picking something on the page (Inspect, Area): lit in the tone of a
+    /// choice that is made while it is on, and nothing else changes. A script clicks it by `slug`.
     fn browser_mode_button(
         &self,
         slug: &'static str,
         icon: &'static str,
-        label: &'static str,
         on: bool,
         help: (&'static str, &'static str),
         click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
@@ -2086,32 +2007,10 @@ impl Workspace {
     ) -> impl IntoElement {
         let theme = self.theme;
         probe::named(
-            div()
-                .id(slug)
-                .flex_none()
-                .h(px(26.0))
-                .px(px(8.0))
-                .flex()
-                .items_center()
-                .gap(px(5.0))
-                .rounded(px(widgets::RADIUS))
-                .cursor_pointer()
-                .bg(if on { theme.accent.opacity(0.18) } else { theme.chip })
-                .border_1()
-                .border_color(if on { theme.accent } else { gpui_kit::transparent_black() })
-                .text_size(px(11.5))
-                .text_color(if on { theme.accent } else { theme.text_dim })
-                .hover(move |style| {
-                    if on {
-                        style.bg(theme.accent.opacity(0.24))
-                    } else {
-                        style.bg(theme.pill_hover).text_color(theme.text)
-                    }
-                })
+            controls::icon_button(slug, icon, theme)
+                .selected(on)
                 .tooltip(widgets::tip(help.0, Some(help.1), None, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| click(this, window, cx)))
-                .child(glyph(icon, 13.0, if on { theme.accent } else { theme.text_dim }))
-                .child(label),
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| click(this, window, cx))),
             move || slug.to_string(),
         )
     }
@@ -2143,16 +2042,17 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(2.0))
-                        .rounded(px(widgets::RADIUS))
+                        .rounded(px(design::R_SMALL))
                         .text_size(px(11.5))
                         .cursor_pointer()
-                        .bg(if current { theme.chip } else { gpui_kit::transparent_black() })
                         .text_color(if current { theme.text } else { theme.text_dim })
-                        .hover(|style| style.bg(theme.pill_hover))
+                        // The one that is shown has the tone of a choice that is made; the others take a tone when pointed at.
+                        .when(current, |tab| tab.selected_tone(&theme, Tone::Raised))
+                        .when(!current, |tab| tab.hover_tone(&theme, Tone::Raised))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.browser_send(Cmd::Tab { index: n })))
                         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(tab_label(tab))))
                         .child(probe::named(
-                            round_button(("browser-tab-close", n), assets::CLOSE, theme, 16.0).on_click(cx.listener(
+                            controls::small_button(("browser-tab-close", n), assets::CLOSE, theme).on_click(cx.listener(
                                 move |this, _: &ClickEvent, _, cx| {
                                     this.browser_send(Cmd::CloseTab { index: Some(n) });
                                     cx.stop_propagation();
@@ -2164,7 +2064,7 @@ impl Workspace {
                 )
             }))
             .child(probe::named(
-                round_button("browser-newtab", assets::PLUS, theme, 20.0)
+                controls::icon_button("browser-newtab", assets::PLUS, theme)
                     .tooltip(widgets::tip("New tab", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.browser_send(Cmd::NewTab { url: None });
@@ -2174,10 +2074,10 @@ impl Workspace {
             ))
     }
 
-    /// The page: its latest picture, kept whole in the place and the middle of it, with the ring where the agent clicked and a
-    /// line round it when the agent is driving or the page has the keyboard. Everything the mouse and the keyboard do here goes to
-    /// the page.
-    fn browser_page(&self, driving: bool, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The page: its latest picture, kept whole in the place and the middle of it, with the ring where the agent clicked. It is a
+    /// well, so that what is not covered by the picture is a tone and not a line; that the agent is driving is said by the strip
+    /// under it. Everything the mouse and the keyboard do here goes to the page.
+    fn browser_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let area = self.browser.area.clone();
         let this = cx.weak_entity();
@@ -2208,11 +2108,6 @@ impl Workspace {
                 disc.opacity(1.0 - widgets::settle(done))
             }))
         });
-        let line = if driving {
-            Some(theme.accent.opacity(0.45))
-        } else {
-            None
-        };
         let inspect_overlay = if self.browser.inspect_mode {
             self.browser.inspect_hover.as_ref().and_then(|hover| {
                 let picture = self.browser.picture.as_ref()?;
@@ -2271,7 +2166,7 @@ impl Workspace {
                 .min_h_0()
                 .relative()
                 .overflow_hidden()
-                .bg(theme.card)
+                .tone(&theme, Tone::Sunken)
                 .when(self.browser.inspect_mode || self.browser.pick.is_on() || cursor == "pointer", |page| page.cursor_pointer())
                 .when(!self.browser.inspect_mode && !self.browser.pick.is_on() && cursor == "text", |page| page.cursor_text())
                 .when(!self.browser.inspect_mode && !self.browser.pick.is_on() && cursor == "grab", |page| page.cursor_grab())
@@ -2369,57 +2264,63 @@ impl Workspace {
                     )
                 }))
                 .children(inspect_overlay)
-                .children(ring)
-                .children(line.map(|color| {
-                    div().absolute().top_0().left_0().size_full().border_2().border_color(color)
-                })),
+                .children(ring),
             || "browser-page".to_string(),
         )
     }
 
-    /// What the agent did last (up to three things, the newest at the bottom, fading as they age) and a pulse while it is driving.
+    /// What the agent did last: one quiet line at rest, and while it is driving the strip grows to the three things it did last (the
+    /// newest at the bottom, fading as they age), with a pulse on the newest. No head and no rule over it: the dot says whose it is.
     fn browser_agent(&self, driving: bool) -> Option<impl IntoElement> {
         let theme = self.theme;
         let lines = &self.browser.agent.lines;
         if lines.is_empty() && !driving {
             return None;
         }
-        let shown = lines.len().saturating_sub(3);
+        let shown = lines.len().saturating_sub(if driving { 3 } else { 1 });
         let moves = widgets::moves();
+        let newest = lines.len().saturating_sub(1);
+        let line = |ink: Hsla, text: SharedString, at: Option<Instant>, last: bool| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(design::SM))
+                .text_size(px(11.0))
+                .text_color(ink)
+                .child(if driving && last {
+                    widgets::breathing(widgets::dot(theme.accent, 6.0), "browser-driving")
+                } else {
+                    widgets::dot(theme.text_faint, 6.0).into_any_element()
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .opacity(match at {
+                            Some(at) if moves => line_opacity(at.elapsed()),
+                            _ => 1.0,
+                        })
+                        .child(text),
+                )
+        };
         Some(probe::named(
             div()
                 .id("browser-agent")
                 .flex_none()
-                .px(px(10.0))
-                .py(px(5.0))
-                .border_t_1()
-                .border_color(theme.card_border)
+                .px(px(design::MD))
+                .py(px(design::XS))
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .text_size(px(11.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(if driving { theme.accent } else { theme.text_faint })
-                        .child(if driving {
-                            widgets::breathing(widgets::dot(theme.accent, 6.0), "browser-driving")
-                        } else {
-                            widgets::dot(theme.text_faint, 6.0).into_any_element()
-                        })
-                        .child(if driving { "The agent is driving" } else { "The agent" }),
+                .children(
+                    lines
+                        .iter()
+                        .enumerate()
+                        .skip(shown)
+                        .map(|(ix, (text, at))| line(theme.text_dim, SharedString::from(text.clone()), Some(*at), ix == newest)),
                 )
-                .children(lines.iter().skip(shown).map(|(text, at)| {
-                    div()
-                        .truncate()
-                        .text_size(px(11.0))
-                        .text_color(theme.text_dim)
-                        .opacity(if moves { line_opacity(at.elapsed()) } else { 1.0 })
-                        .child(SharedString::from(text.clone()))
-                })),
+                .when(lines.is_empty(), |strip| strip.child(line(theme.text_dim, "The agent is driving".into(), None, true))),
             || "browser-agent".to_string(),
         ))
     }
@@ -2448,9 +2349,7 @@ impl Workspace {
         div()
             .flex_none()
             .h(px(STATUS_HEIGHT))
-            .px(px(10.0))
-            .border_t_1()
-            .border_color(theme.card_border)
+            .px(px(design::MD))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -2479,11 +2378,11 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(4.0))
-                        .rounded(px(widgets::RADIUS))
+                        .rounded(px(design::R_SMALL))
                         .cursor_pointer()
-                        .bg(theme.danger.opacity(0.14))
+                        // The red is in the words and the dot, not in a tile behind them.
                         .text_color(theme.danger)
-                        .hover(|style| style.bg(theme.danger.opacity(0.24)))
+                        .hover_tone(&theme, Tone::Raised)
                         .tooltip(widgets::tip(
                             "Send console errors to the agent",
                             Some("Sends the page's recent JS exceptions and console errors to the active agent"),
@@ -2506,10 +2405,10 @@ impl Workspace {
                     .px(px(6.0))
                     .flex()
                     .items_center()
-                    .rounded(px(widgets::RADIUS))
+                    .rounded(px(design::R_SMALL))
                     .cursor_pointer()
                     .text_color(if kept { theme.text_dim } else { theme.text_faint })
-                    .hover(|style| style.bg(theme.pill_hover))
+                    .hover_tone(&theme, Tone::Raised)
                     .tooltip(widgets::tip("Back to the terminal", Some("The keyboard goes back to the pane you were in"), Some("\u{2318}.".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.focus_current(window, cx);
