@@ -1133,6 +1133,13 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
             cx,
         );
         window.render_frame(cx);
+    })
+    .unwrap();
+    // The body goes the way it came, which takes a moment where motion is wanted: after it, the rows are gone.
+    cx.executor().advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         crate::probe::forget();
         window.render_frame(cx);
         assert!(!crate::probe::all().contains("chat-todo-phase-0:"), "todos drawer should collapse phase rows on toggle");
@@ -1224,3 +1231,193 @@ fn accept_suggested_file_resolves_relative_path_against_session_cwd(cx: &mut Tes
 
 
 
+
+#[gpui_kit::test]
+fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_names(cx: &mut TestAppContext) {
+    let edit = |id: &str, path: &str| {
+        [
+            Event::ToolBegan { id: id.into(), title: format!("Editing {path}"), kind: "edit".into(), parent: None, agent: None, args: None },
+            Event::ToolEnded {
+                id: id.into(),
+                title: format!("Edited {path}"),
+                ok: true,
+                details: vec![Detail::File(path.into()), Detail::Removed("old".into()), Detail::Added("new".into()), Detail::Added("newer".into())],
+                stopped: false,
+            },
+        ]
+    };
+    let mut said = vec![Event::User { text: "fix it".into(), queued: false, files: Vec::new() }];
+    said.extend(edit("t1", "src/app.rs"));
+    said.extend(edit("t2", "web/app.tsx"));
+    said.extend([Event::Said { text: "Done.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 2 }]);
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    for width in [360.0f32, 860.0] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(760.0)));
+            window.bounds_changed(cx);
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            let boxes = boxes_drawn();
+            let field = boxes["chat-field"];
+            // The pills stand over the field, at its left, the changes first.
+            let (changes, commit) = (boxes["chat-above-changes"], boxes["chat-above-commit"]);
+            for (name, pill) in [("chat-above-changes", changes), ("chat-above-commit", commit)] {
+                assert!(pill.1 + pill.3 <= field.1 + 1.0, "{name} is over the field at {width}px: {pill:?} {field:?}");
+                assert!(pill.0 >= field.0 - 1.0 && pill.0 + pill.2 <= field.0 + field.2 + 1.0, "{name} is inside the width of the field at {width}px");
+            }
+            assert!(
+                changes.0 + changes.2 <= commit.0 + 1.0 || commit.1 >= changes.1 + changes.3 - 1.0,
+                "Changes is before Create Branch & Commit, or over it where the pane is narrow, at {width}px: {changes:?} {commit:?}"
+            );
+            assert!(changes.0 <= field.0 + 8.0, "the pills begin at the left of the field at {width}px: {changes:?} {field:?}");
+            // The card of the turn: its names, the title at the left, and the ways on at the right in the order keep, revert, review.
+            let at = boxes.keys().find_map(|name| name.strip_prefix("chat-turn-edits-")).expect("the card of the turn").to_string();
+            let card = boxes[&format!("chat-turn-edits-{at}")];
+            for old in ["turn-changes", "turn-keep-all", "turn-revert", "turn-open-changes", "chat-review"] {
+                assert!(boxes.contains_key(&format!("{old}-{at}")), "{old}-{at} is still there at {width}px");
+            }
+            let (title, keep, revert, open) = (
+                boxes[&format!("turn-changes-{at}")],
+                boxes[&format!("turn-edits-keep-{at}")],
+                boxes[&format!("turn-edits-revert-{at}")],
+                boxes[&format!("turn-edits-open-{at}")],
+            );
+            assert_eq!(open, boxes[&format!("turn-open-changes-{at}")], "the two names of Review are one control");
+            assert!(title.0 < keep.0 || title.1 < keep.1, "the title comes first at {width}px: {title:?} {keep:?}");
+            assert!(keep.0 + keep.2 <= revert.0 + 1.0 && revert.0 + revert.2 <= open.0 + 1.0, "keep, revert, review run left to right at {width}px: {keep:?} {revert:?} {open:?}");
+            for (name, control) in [("keep", keep), ("revert", revert), ("review", open)] {
+                assert!(control.0 >= card.0 - 1.0 && control.0 + control.2 <= card.0 + card.2 + 1.0, "{name} is in the card at {width}px: {control:?} {card:?}");
+            }
+            // A row for each file, each as high as a row is.
+            for row in 0..2 {
+                let line = boxes[&format!("chat-edit-{at}-{row}")];
+                assert!(line.3 >= 28.0 && line.3 <= 40.0, "a file's row is a row at {width}px: {line:?}");
+                assert!(line.0 >= card.0 - 1.0 && line.0 + line.2 <= card.0 + card.2 + 1.0);
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn the_prompt_that_is_being_answered_sticks_to_the_top_with_the_drawer_of_todos_docked_under_it(cx: &mut TestAppContext) {
+    use crate::acp::plan::{Phase, Todo, TodoStatus};
+    let task = |content: &str, status| Todo { content: content.into(), status, notes: Vec::new(), blocker: None, details: None };
+    let mut said = Vec::new();
+    for turn in 0..6 {
+        said.push(Event::User { text: format!("Prompt number {turn}: please do the thing"), queued: false, files: Vec::new() });
+        said.push(Event::Said { text: format!("Answer {turn}\n\n{}", "A line of the answer, which goes on a little.\n\n".repeat(16)), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    said.push(Event::Todos { phases: vec![Phase { name: "Phase 1".into(), tasks: vec![task("One", TodoStatus::Completed), task("Two", TodoStatus::Pending)] }] });
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let frames = |window: &mut Window, cx: &mut App| {
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        boxes_drawn()
+    };
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(520.0)));
+        window.bounds_changed(cx);
+        // At the end of the conversation, the answer in sight is a long one, and its prompt is above it.
+        let boxes = frames(window, cx);
+        let (card, revert, drawer) = (boxes["chat-sticky-prompt"], boxes["chat-sticky-revert"], boxes["chat-todos-drawer"]);
+        let list = boxes["chat-transcript"];
+        assert!(card.1 <= list.1 + 16.0 && card.1 >= list.1, "the card is at the top of the list: {card:?} {list:?}");
+        assert!(card.2 <= COLUMN + 1.0, "the card is as wide as a line is read at ease: {card:?}");
+        assert!(card.3 <= 4.0 * 19.0 + 40.0, "the card is at most four lines high: {card:?}");
+        assert!(revert.0 + revert.2 <= card.0 + card.2 + 1.0 && revert.1 + revert.3 <= card.1 + card.3 + 1.0, "the arrow is in the card: {revert:?} {card:?}");
+        assert!(revert.0 > card.0 + card.2 / 2.0 && revert.1 + revert.3 >= card.1 + card.3 - 16.0, "the arrow is at the bottom right of the card: {revert:?} {card:?}");
+        assert!(drawer.1 >= card.1 + card.3 - 1.0 && drawer.1 - (card.1 + card.3) <= 8.0, "the drawer is docked under the card: {drawer:?} {card:?}");
+        assert!((drawer.0 - card.0).abs() <= 1.0 && (drawer.2 - card.2).abs() <= 1.0, "the drawer is as wide as the card: {drawer:?} {card:?}");
+        // At the beginning, the first prompt is in sight where it stands: nothing sticks, and the drawer is at the top alone.
+        view.update(cx, |view, cx| {
+            view.list.update(cx, |list, cx| {
+                list.scroll_to_item(0, cx);
+            });
+        });
+        let boxes = frames(window, cx);
+        assert!(!boxes.contains_key("chat-sticky-prompt"), "the prompt can be read where it stands: {:?}", boxes.keys().filter(|name| name.starts_with("chat-sticky")).collect::<Vec<_>>());
+        let (drawer, list) = (boxes["chat-todos-drawer"], boxes["chat-transcript"]);
+        assert!(drawer.1 <= list.1 + 16.0, "the drawer is at the top of the list on its own: {drawer:?} {list:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_selection_of_what_the_agent_said_has_a_menu_over_the_pointer_whose_ways_quote_and_copy_it(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "what is the answer".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "The answer is forty-two.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let click = |window: &mut Window, cx: &mut App, name: &str| {
+        let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+        let position = gpui_kit::point(px(x), px(y));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 }),
+            cx,
+        );
+        window.render_frame(cx);
+    };
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(600.0)));
+        window.bounds_changed(cx);
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(!boxes_drawn().contains_key("chat-selection-menu"), "nothing is selected, so there is no menu");
+        // The pointer was let go over the row of the answer (the first row is the question, the second the answer).
+        let (top, bottom) = view.read(cx).spans.borrow().span_of(1).expect("the row of the answer was drawn");
+        let at = gpui_kit::point(px(400.0), px((top + bottom) / 2.0));
+        let select = |view: &mut ChatView, cx: &mut Context<ChatView>| {
+            view.picked = Some(cursor::Picked { text: "forty-two".into(), at, seen: false });
+            cx.notify();
+        };
+        view.update(cx, select);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        let menu = boxes["chat-selection-menu"];
+        for name in ["chat-selection-quote", "chat-selection-ask", "chat-selection-copy"] {
+            let button = boxes[name];
+            assert!(button.0 >= menu.0 - 1.0 && button.0 + button.2 <= menu.0 + menu.2 + 1.0, "{name} is in the menu: {button:?} {menu:?}");
+        }
+        assert!(menu.1 + menu.3 <= f32::from(at.y) + 1.0, "the menu floats over the pointer: {menu:?} {at:?}");
+        assert!(menu.0 >= 0.0 && menu.0 + menu.2 <= 860.0, "the menu is inside the window: {menu:?}");
+        // Quote in reply puts the words, quoted, in the field, and the menu is gone.
+        click(window, cx, "chat-selection-quote");
+        assert!(view.read(cx).draft(cx).contains("> forty-two"), "the quote is in the field: {:?}", view.read(cx).draft(cx));
+        assert!(view.read(cx).picked.is_none(), "the menu is let go of once it was used");
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(!boxes_drawn().contains_key("chat-selection-menu"), "the menu is gone");
+        // Copy puts them on the clipboard.
+        view.update(cx, select);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        click(window, cx, "chat-selection-copy");
+        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("forty-two"));
+        assert!(view.read(cx).picked.is_none());
+    })
+    .unwrap();
+}

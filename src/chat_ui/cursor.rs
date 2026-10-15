@@ -6,6 +6,7 @@
 //! function with a test; what is drawn is thin. They live here so that `chat_ui.rs`, which is long enough, only names them.
 
 use super::*;
+use gpui_kit::{Pixels, Point, anchored, deferred, point};
 
 // ---- the kind of a file ----------------------------------------------------------------------------------------------------
 
@@ -83,6 +84,429 @@ pub(super) fn plain_counts((added, removed): (usize, usize), theme: Theme, mono:
         .font_family(mono.clone())
         .child(div().text_color(green(theme)).child(SharedString::from(format!("+{added}"))))
         .child(div().text_color(red(theme)).child(SharedString::from(format!("\u{2212}{removed}"))))
+}
+
+// ---- what the child agents of a turn did -------------------------------------------------------------------------------------
+
+/// How many child agents (the background tasks of the turn) the turn that the footer at `footer` ends started and saw through to their
+/// end: the calls that start a child and are done.
+pub(super) fn finished_children(items: &[Item], footer: usize) -> usize {
+    let end = footer.min(items.len());
+    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    items[start..end].iter().filter(|item| matches!(item, Item::Tool(tool) if chat_tools::starts_child(tool) && tool.state == chat::ToolState::Done)).count()
+}
+
+/// What the line under the answer says of them: nothing when there were none.
+pub(super) fn finished_words(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("Finished 1 background task".to_string()),
+        many => Some(format!("Finished {many} background tasks")),
+    }
+}
+
+/// The line under the answer of a turn that had background tasks and saw them through.
+pub(super) fn finished_line(ix: usize, words: String, theme: Theme) -> AnyElement {
+    named(
+        div()
+            .w_full()
+            .min_h(px(22.0))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .text_size(px(META))
+            .text_color(dim(theme))
+            .child(glyph(assets::CHECK, 12.0, legible_on(theme.ok, pane(theme), theme)))
+            .child(div().min_w_0().child(SharedString::from(words))),
+        move || format!("chat-finished-tasks-{ix}"),
+    )
+    .into_any_element()
+}
+
+// ---- the card that sticks to the top of the conversation ---------------------------------------------------------------------
+
+/// Which message of the user sticks to the top of the list while the row `first` is the first that reaches into sight: the last message
+/// of the user (one that is not queued) at or before that row, when it is above the row. It is none where it is the row itself, or where
+/// there is none: a prompt that can be read where it stands needs no second place.
+pub(super) fn sticky_for(items: &[Item], first: usize) -> Option<usize> {
+    let upto = (first + 1).min(items.len());
+    let user = items[..upto].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
+    (user < first).then_some(user)
+}
+
+/// What the card says of a message: its words, or how many files went with them where it has no words.
+pub(super) fn prompt_words(text: &str, files: usize) -> String {
+    let words = text.trim();
+    match (words.is_empty(), files) {
+        (false, _) => words.to_string(),
+        (true, 0) => String::new(),
+        (true, 1) => "1 attached file".to_string(),
+        (true, many) => format!("{many} attached files"),
+    }
+}
+
+/// Where the rows of the list were drawn the last time: which of them is the first to reach below the top of the list, which is what
+/// decides what sticks there. The list says nothing of what it has scrolled to, so each row says where it is as it is drawn (`recorded`),
+/// and the card is made of what was said the frame before: when the first row has moved, one more frame is asked for, and none when it
+/// has not.
+#[derive(Default)]
+pub(super) struct Spans {
+    top: f32,
+    first: Option<usize>,
+    shown: Option<usize>,
+    asked: bool,
+    /// Every row that was drawn, as the item it is and the height it reaches from and to.
+    rows: Vec<(usize, f32, f32)>,
+}
+
+impl Spans {
+    /// The list is about to be drawn: where its top is, and nothing of its rows is known yet.
+    fn begin(&mut self, top: f32) {
+        self.top = top;
+        self.first = None;
+        self.asked = false;
+        self.rows.clear();
+    }
+
+    /// The row `ix` was drawn from `top` to `bottom`. Whether one more frame is wanted: the row is the first that reaches below the top of
+    /// the list, and it is not the one that the card on show was made for.
+    fn note(&mut self, ix: usize, top: f32, bottom: f32) -> bool {
+        self.rows.push((ix, top, bottom));
+        if self.first.is_some() || bottom <= self.top + 1.0 {
+            return false;
+        }
+        self.first = Some(ix);
+        let wanted = self.first != self.shown && !self.asked;
+        self.asked |= wanted;
+        wanted
+    }
+
+    /// The item whose row was drawn over this height of the window, as the last frame drew the list.
+    pub(super) fn row_at(&self, y: f32) -> Option<usize> {
+        self.rows.iter().find(|(_, top, bottom)| *top <= y && y < *bottom).map(|(ix, ..)| *ix)
+    }
+
+    /// Where the row of the item `ix` was drawn the last time: from what height to what height.
+    #[cfg(test)]
+    pub(super) fn span_of(&self, ix: usize) -> Option<(f32, f32)> {
+        self.rows.iter().find(|(at, ..)| *at == ix).map(|(_, top, bottom)| (*top, *bottom))
+    }
+
+    /// The first row in sight, as the last frame drew the list; the card that is made of it is the one on show.
+    pub(super) fn first_shown(&mut self) -> Option<usize> {
+        self.shown = self.first;
+        self.first
+    }
+}
+
+pub(super) type Seen = std::rc::Rc<std::cell::RefCell<Spans>>;
+
+/// A mark at the corner of the list, with nothing to see, that says where its top is before its rows are drawn.
+pub(super) fn top_of_list(seen: &Seen) -> AnyElement {
+    let seen = seen.clone();
+    gpui_kit::canvas(move |bounds, _, _| seen.borrow_mut().begin(f32::from(bounds.top())), |_, _, _, _| {}).absolute().size_full().into_any_element()
+}
+
+/// A row of the list that says where it is drawn, and asks for one more frame when it is the first in sight and the card is not made of it.
+pub(super) fn recorded(row: AnyElement, ix: usize, seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (seen, view) = (seen.clone(), view.clone());
+    div()
+        .relative()
+        .w_full()
+        .child(row)
+        .child(
+            gpui_kit::canvas(
+                move |bounds, _, cx| {
+                    if seen.borrow_mut().note(ix, f32::from(bounds.top()), f32::from(bounds.bottom())) {
+                        let view = view.clone();
+                        cx.defer(move |cx| {
+                            view.update(cx, |_, cx| cx.notify()).ok();
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        .into_any_element()
+}
+
+impl ChatView {
+    /// The card that sticks to the top of the conversation while the answer to a message of the user is read: what was asked, in at most
+    /// four lines that fade at the bottom, and a way back to before it (`chat-sticky-revert`, which is what the arrow on the message does).
+    /// None while the message can be read where it stands.
+    pub(super) fn sticky_card(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let first = self.spans.borrow_mut().first_shown()?;
+        let (at, words) = {
+            let log = self.terminal.read(cx).chat()?;
+            let at = sticky_for(&log.items, first)?;
+            let Item::User { text, files, .. } = &log.items[at] else { return None };
+            (at, prompt_words(text, files.len()))
+        };
+        if words.is_empty() {
+            return None;
+        }
+        let ground = field_ground(theme);
+        let view = cx.entity().downgrade();
+        let back = view.clone();
+        let revert = named(
+            div()
+                .id("chat-sticky-revert-button")
+                .size(px(24.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(ground)
+                .border_1()
+                .border_color(theme.card_border)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .tooltip(widgets::tip("Revert to here", Some("Take the conversation and its files back to before this message"), None, theme))
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    back.update(cx, |this, cx| this.begin_revert(at, window, cx)).ok();
+                })
+                .child(glyph(assets::UNDO, 12.0, dim(theme))),
+            || "chat-sticky-revert".to_string(),
+        );
+        let card = div()
+            .id("chat-sticky-prompt-card")
+            .relative()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
+            .rounded(px(12.0))
+            .bg(ground)
+            .border_1()
+            .border_color(theme.card_border)
+            .px(px(S3))
+            .pt(px(S2))
+            .pb(px(S3))
+            // The words keep clear of the arrow at the bottom right.
+            .child(div().w_full().pr(px(S5 + S1)).text_size(px(ROW)).line_height(px(STICKY_LINE)).text_color(theme.text).line_clamp(STICKY_LINES).child(SharedString::from(words)))
+            // The words that run on past the fourth line are not cut off at its edge but let go of: the card fades into its own ground.
+            .child(
+                div().absolute().left_0().right_0().bottom_0().h(px(22.0)).bg(gpui_kit::linear_gradient(
+                    180.0,
+                    gpui_kit::linear_color_stop(ground.opacity(0.0), 0.0),
+                    gpui_kit::linear_color_stop(ground, 1.0),
+                )),
+            )
+            .child(div().absolute().right(px(S2)).bottom(px(S2)).child(revert));
+        Some(named(card, || "chat-sticky-prompt".to_string()).into_any_element())
+    }
+}
+
+/// How many lines of the message the card shows, and how high a line of it is.
+const STICKY_LINES: usize = 4;
+const STICKY_LINE: f32 = 19.0;
+
+// ---- the menu of a selection of what the agent said ---------------------------------------------------------------------------
+
+/// What was selected in an answer of the agent, and where the pointer was when it was let go: the menu comes up there. `seen` is whether
+/// the window has been seen to hold the selection: a menu whose selection was seen and is gone is gone with it.
+pub(super) struct Picked {
+    pub text: String,
+    pub at: Point<Pixels>,
+    pub seen: bool,
+}
+
+impl ChatView {
+    /// The pointer was let go over the conversation. Whether what is selected is in an answer of the agent (a row of words that it said, and
+    /// not what the user wrote, nor a tool's output) decides whether the menu of it comes up, and where. The selection is the window's: it is
+    /// asked once the text has had its say in the matter.
+    pub(super) fn look_at_selection(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        window.defer(cx, move |window, cx| {
+            view.update(cx, |this, cx| {
+                let in_answer = this.spans.borrow().row_at(f32::from(at.y)).is_some_and(|ix| {
+                    this.terminal.read(cx).chat().is_some_and(|log| matches!(log.items.get(ix), Some(Item::Said(_))))
+                });
+                let text = if in_answer && gpui_kit::base::TextSelection::has_selection(window, cx) {
+                    gpui_kit::base::TextSelection::selected_text(window, cx)
+                } else {
+                    String::new()
+                };
+                this.picked = (!text.trim().is_empty()).then_some(Picked { text, at, seen: false });
+                cx.notify();
+            })
+            .ok();
+        });
+    }
+
+    /// What was done with the selection is done: nothing is selected and the menu is gone.
+    fn let_go_of_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        gpui_kit::base::TextSelection::clear(window, cx);
+        self.picked = None;
+        cx.notify();
+    }
+
+    /// The menu that floats over the end of a selection of what the agent said: to quote it in the reply, to ask the agent about it, to
+    /// copy it. It goes when nothing is selected any more.
+    pub(super) fn selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let held = gpui_kit::base::TextSelection::has_selection(window, cx);
+        if let Some(picked) = self.picked.as_mut() {
+            if held {
+                picked.seen = true;
+            } else if picked.seen {
+                self.picked = None;
+            }
+        }
+        let Picked { text, at, .. } = self.picked.as_ref()?;
+        let (text, at) = (text.clone(), *at);
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        let action = |id: &'static str, label: &'static str, run: fn(&mut ChatView, String, &mut Window, &mut Context<ChatView>)| {
+            let (view, text) = (view.clone(), text.clone());
+            named(
+                div()
+                    .id(id)
+                    .h(px(CHIP))
+                    .px(px(S3))
+                    .flex()
+                    .items_center()
+                    .rounded(px(CHIP / 2.0))
+                    .text_size(px(META))
+                    .text_color(theme.text)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .on_click(move |_: &ClickEvent, window, cx| {
+                        let text = text.clone();
+                        view.update(cx, |this, cx| {
+                            run(this, text, window, cx);
+                            this.let_go_of_selection(window, cx);
+                        })
+                        .ok();
+                    })
+                    .child(label),
+                move || id.to_string(),
+            )
+        };
+        let card = div()
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .p(px(S1))
+            .rounded(px(999.0))
+            .bg(field_ground(theme))
+            .border_1()
+            .border_color(theme.card_border)
+            .shadow(crate::workspace::soft_shadow(gpui_kit::black().opacity(0.2), 16.0))
+            .child(action("chat-selection-quote", "Quote in reply", |this, text, window, cx| {
+                this.add_text(&chat_msgs::quote(&text), window, cx);
+                window.focus(&this.focus, cx);
+            }))
+            .child(action("chat-selection-ask", "Ask Agent", |this, text, _, cx| {
+                this.say_again(format!("{}Please explain this in more detail.", chat_msgs::quote(&text)), Vec::new(), cx);
+            }))
+            .child(action("chat-selection-copy", "Copy", |_, text, _, cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+            }));
+        Some(
+            deferred(
+                anchored()
+                    .position(point(at.x, at.y - px(10.0)))
+                    .anchor(Anchor::BottomLeft)
+                    .snap_to_window_with_margin(px(S2))
+                    .child(named(card, || "chat-selection-menu".to_string())),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+}
+
+// ---- the pills over the field ------------------------------------------------------------------------------------------------
+
+/// What the conversation changed in all: how many files (one that was changed in more than one turn counts once), the lines that went in
+/// and the lines that came out. Only the turns that have ended count: the card of a turn is not there before.
+pub(super) fn session_changes(items: &[Item]) -> (usize, usize, usize) {
+    let mut files: HashSet<&str> = HashSet::new();
+    let (mut added, mut removed) = (0, 0);
+    for (at, item) in items.iter().enumerate() {
+        if !matches!(item, Item::Footer { .. }) {
+            continue;
+        }
+        for (path, more, less) in turn_counts(items, at) {
+            files.insert(path);
+            added += more;
+            removed += less;
+        }
+    }
+    (files.len(), added, removed)
+}
+
+/// What the pills over the field know: the changes of the conversation as they were when it had this many items (the changes of a turn
+/// are final once its footer is there, and a conversation that is cut back has fewer items, so the number of them says when to look
+/// again), and the changes that a commit was asked for, which the pills do not offer again.
+#[derive(Default)]
+pub(super) struct Pills {
+    seen: Option<usize>,
+    changes: (usize, usize, usize),
+    asked: Option<(usize, usize, usize)>,
+}
+
+impl Pills {
+    /// The changes to offer to commit: none where there are none, or where they are those that a commit was asked for.
+    pub(super) fn due(&mut self, items: &[Item]) -> Option<(usize, usize, usize)> {
+        if self.seen != Some(items.len()) {
+            self.seen = Some(items.len());
+            self.changes = session_changes(items);
+        }
+        (self.changes.0 > 0 && self.asked != Some(self.changes)).then_some(self.changes)
+    }
+
+    /// A commit was asked for what is changed now.
+    pub(super) fn ask(&mut self) {
+        self.asked = Some(self.changes);
+    }
+}
+
+/// What the menu of the commit pill offers, as what the agent is asked: the label, the name that a script knows it by, and the words.
+const COMMIT_ASKS: [(&str, &str, &str); 2] = [
+    (
+        "Create branch & commit",
+        "chat-above-commit-branch",
+        "Create a new git branch for the changes you made in this conversation, and commit them there with a clear message.",
+    ),
+    (
+        "Commit to this branch",
+        "chat-above-commit-here",
+        "Commit the changes you made in this conversation to the current branch with a clear message.",
+    ),
+];
+
+/// The menu of the commit pill: a commit is something that the agent does, so each way to it is a message to the agent, and the other
+/// way is to look at the changes first.
+fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(220.0)).max_w(px(300.0));
+        for (label, key, words) in COMMIT_ASKS {
+            let view = view.clone();
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(theme.text).child(label), move || key.to_string())).on_click(
+                    move |_, _, cx| {
+                        view.update(cx, |this, cx| {
+                            this.pills.ask();
+                            this.say_again(words.to_string(), Vec::new(), cx);
+                        })
+                        .ok();
+                    },
+                ),
+            );
+        }
+        menu = menu.item(PopupMenuItem::separator());
+        let view = view.clone();
+        menu.item(
+            PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(dim(theme)).child("Review changes first"), || "chat-above-commit-review".to_string()))
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                }),
+        )
+    }
 }
 
 // ---- what the session stands in ----------------------------------------------------------------------------------------------
@@ -286,6 +710,70 @@ impl ChatView {
         Some(Surroundings { cwd, branch, mcp_servers: self.cached_mcp_servers.1.clone(), status, dot, session })
     }
 
+    /// The two pills over the top left of the field when the conversation has changed files that nothing has been asked to commit:
+    /// `Changes +A -D` goes to the list of the changes, and `Create Branch & Commit` is a menu of what to ask the agent. They are not
+    /// there while the agent works: a commit is for when it has ended.
+    pub(super) fn pills_above(&mut self, working: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let (files, added, removed) = {
+            let log = self.terminal.read(cx).chat()?;
+            self.pills.due(&log.items)?
+        };
+        if working {
+            return None;
+        }
+        let ground = field_ground(theme);
+        let view = cx.entity().downgrade();
+        let review = view.clone();
+        let changes = named(
+            div()
+                .id("chat-above-changes-pill")
+                .flex_none()
+                .h(px(PILL))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .rounded(px(999.0))
+                .bg(ground)
+                .border_1()
+                .border_color(theme.card_border)
+                .text_size(px(META))
+                .text_color(theme.text)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .tooltip(widgets::tip_with(
+                    "Review the changes".to_string(),
+                    format!("{files} {} changed in this conversation", if files == 1 { "file" } else { "files" }),
+                    theme,
+                ))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                })
+                .child("Changes")
+                .child(plain_counts((added, removed), theme, &self.mono)),
+            || "chat-above-changes".to_string(),
+        );
+        let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(theme.pill_active);
+        let commit = Button::new("chat-above-commit-pill")
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(PILL))
+            .px(px(S3))
+            .rounded(px(999.0))
+            .text_size(px(META))
+            .border_1()
+            .border_color(theme.card_border)
+            .dropdown_caret(true)
+            .tab_stop(false)
+            .child("Create Branch & Commit")
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view));
+        let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
+        // In a pane too narrow for both on one line the commit pill goes under the other, and none of them sticks out of the field.
+        Some(div().w_full().min_w_0().flex().flex_wrap().items_center().gap_x(px(S2)).gap_y(px(S1)).pb(px(S2)).child(changes).child(commit).into_any_element())
+    }
+
     /// The strip under the field, with no card and no rule: where the session is (its branch, the computer it is on) and what it is given
     /// (the Cursio tools) at the left, and how full its context is at the right. It says it all quietly; what has a menu is a control.
     pub(super) fn footer_bar(&mut self, can_compact: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -376,6 +864,137 @@ impl ChatView {
 mod tests {
     use super::*;
 
+    fn tool(path: &str, added: usize, removed: usize) -> Item {
+        let mut details = vec![Detail::File(path.to_string())];
+        details.extend((0..removed).map(|at| Detail::Removed(format!("old {at}"))));
+        details.extend((0..added).map(|at| Detail::Added(format!("new {at}"))));
+        Item::Tool(chat::Tool {
+            id: path.into(),
+            title: format!("Edited {path}"),
+            kind: "edit".into(),
+            state: chat::ToolState::Done,
+            details,
+            whole: Vec::new(),
+            parent: None,
+            agent: None,
+            args: None,
+        })
+    }
+
+    fn user() -> Item {
+        Item::User { text: "go".into(), queued: false, files: Vec::new() }
+    }
+
+    fn footer() -> Item {
+        Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 }
+    }
+
+    #[test]
+    fn what_a_conversation_changed_is_counted_once_for_each_file_and_only_where_a_turn_has_ended() {
+        let items = vec![user(), tool("a.rs", 3, 1), footer(), user(), tool("a.rs", 1, 0), tool("b.rs", 2, 2), footer()];
+        assert_eq!(session_changes(&items), (2, 6, 3), "a file that two turns changed is one file; its lines are all of them");
+        let running = vec![user(), tool("a.rs", 3, 1), footer(), user(), tool("b.rs", 5, 5)];
+        assert_eq!(session_changes(&running), (1, 3, 1), "a turn that has not ended has no card, and no pill");
+        assert_eq!(session_changes(&[user(), footer()]), (0, 0, 0));
+    }
+
+    #[test]
+    fn the_pills_come_with_changes_stay_away_from_what_was_asked_to_commit_and_come_back_with_more() {
+        let mut pills = Pills::default();
+        let mut items = vec![user(), footer()];
+        assert_eq!(pills.due(&items), None, "no change, no pills");
+        items = vec![user(), tool("a.rs", 3, 1), footer()];
+        assert_eq!(pills.due(&items), Some((1, 3, 1)));
+        pills.ask();
+        assert_eq!(pills.due(&items), None, "what a commit was asked for is not offered again");
+        items.extend([user(), tool("b.rs", 1, 0), footer()]);
+        assert_eq!(pills.due(&items), Some((2, 4, 1)), "a turn that changes more brings them back");
+        items.truncate(2);
+        assert_eq!(pills.due(&items), None, "a conversation that is cut back to before its changes has none");
+    }
+
+    #[test]
+    fn the_line_under_an_answer_counts_the_background_tasks_that_ended_well() {
+        let child = |id: &str, state: chat::ToolState| {
+            Item::Tool(chat::Tool {
+                id: id.into(),
+                title: format!("Task {id}"),
+                kind: chat_tools::SUBAGENT.into(),
+                state,
+                details: Vec::new(),
+                whole: Vec::new(),
+                parent: None,
+                agent: Some("explore".into()),
+                args: None,
+            })
+        };
+        let items = vec![
+            user(),
+            child("a", chat::ToolState::Done),
+            tool("a.rs", 1, 0),
+            child("b", chat::ToolState::Done),
+            child("c", chat::ToolState::Running),
+            child("d", chat::ToolState::Failed),
+            footer(),
+            user(),
+            child("e", chat::ToolState::Done),
+            footer(),
+        ];
+        assert_eq!(finished_children(&items, 6), 2, "two ended well, one is at work and one failed");
+        assert_eq!(finished_children(&items, 9), 1, "the tasks of an earlier turn are not this turn's");
+        assert_eq!(finished_children(&[user(), tool("a.rs", 1, 0), footer()], 2), 0);
+        assert_eq!(finished_words(0), None);
+        assert_eq!(finished_words(1).as_deref(), Some("Finished 1 background task"));
+        assert_eq!(finished_words(3).as_deref(), Some("Finished 3 background tasks"));
+    }
+
+    #[test]
+    fn the_prompt_of_the_turn_sticks_once_its_row_is_above_the_first_in_sight() {
+        let items = vec![user(), tool("a.rs", 1, 0), footer(), user(), tool("b.rs", 1, 0), tool("c.rs", 1, 0), footer()];
+        assert_eq!(sticky_for(&items, 0), None, "the first row of the list is the prompt itself");
+        assert_eq!(sticky_for(&items, 1), Some(0), "a row of the first turn: its prompt");
+        assert_eq!(sticky_for(&items, 2), Some(0));
+        assert_eq!(sticky_for(&items, 3), None, "the second prompt is in sight where it stands");
+        assert_eq!(sticky_for(&items, 5), Some(3), "a row of the second turn: its prompt, not the first");
+        assert_eq!(sticky_for(&items, 99), Some(3), "a row past the end is the last that there is");
+        let queued = vec![user(), tool("a.rs", 1, 0), Item::User { text: "later".into(), queued: true, files: Vec::new() }, tool("b.rs", 1, 0)];
+        assert_eq!(sticky_for(&queued, 3), Some(0), "a message that waits for its turn is not the prompt of what is on show");
+        let none = vec![tool("a.rs", 1, 0), footer()];
+        assert_eq!(sticky_for(&none, 1), None, "a conversation that has no message of the user has nothing to stick");
+        assert_eq!(sticky_for(&[], 0), None);
+    }
+
+    #[test]
+    fn the_card_says_the_words_of_the_message_or_what_went_with_them() {
+        assert_eq!(prompt_words("  fix the build \n", 0), "fix the build");
+        assert_eq!(prompt_words("fix", 3), "fix");
+        assert_eq!(prompt_words("", 1), "1 attached file");
+        assert_eq!(prompt_words(" ", 4), "4 attached files");
+        assert_eq!(prompt_words("", 0), "");
+    }
+
+    #[test]
+    fn a_frame_is_asked_for_only_when_the_first_row_in_sight_is_not_the_one_the_card_was_made_for() {
+        let mut spans = Spans::default();
+        spans.begin(100.0);
+        assert!(!spans.note(3, 20.0, 90.0), "a row that ends above the top is not in sight");
+        assert!(!spans.note(4, 90.0, 101.0), "a row that ends a point below the top is not in sight either");
+        assert!(spans.note(5, 101.0, 160.0), "the first row below the top is not the one on show (there is none yet)");
+        assert!(!spans.note(6, 160.0, 300.0), "the rows after it say nothing");
+        assert_eq!(spans.first_shown(), Some(5));
+        assert_eq!(spans.row_at(120.0), Some(5), "the row that a height is in");
+        assert_eq!(spans.row_at(160.0), Some(6), "a row is as high as it reaches, and not a point more");
+        assert_eq!(spans.row_at(500.0), None);
+        // The same frame again: nothing is new.
+        spans.begin(100.0);
+        assert!(!spans.note(3, 20.0, 90.0));
+        assert!(!spans.note(5, 101.0, 160.0), "the card on show is made of this row");
+        // The list moved by a row.
+        spans.begin(100.0);
+        assert!(spans.note(6, 90.0, 150.0));
+        assert!(!spans.note(7, 150.0, 400.0));
+    }
+
     #[test]
     fn the_menu_of_the_ring_says_what_the_agent_said_and_no_more() {
         let words = |rows: Vec<(&'static str, String, &'static str)>| rows.into_iter().map(|(label, value, _)| format!("{label}: {value}")).collect::<Vec<_>>();
@@ -420,6 +1039,36 @@ mod tests {
         assert_eq!(dirs_shown(&["src/a/mod.rs", "src/b/mod.rs", "src/lib.rs"]), ["src/a/", "src/b/", ""]);
         assert_eq!(dirs_shown(&["mod.rs", "src/mod.rs"]), ["", "src/"]);
         assert!(dirs_shown(&[]).is_empty());
+    }
+
+    #[test]
+    fn what_is_written_on_the_new_surfaces_is_read_on_them_in_every_scheme() {
+        let mut wrong = Vec::new();
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let (ground, field, chip) = (pane(theme), field_ground(theme), over(theme.chip, pane(theme)));
+            let mut check = |what: &str, ink: gpui_kit::Hsla, on: gpui_kit::Hsla| {
+                let got = contrast(ink, on);
+                if got < READABLE {
+                    wrong.push(format!("{}: {what} is {got:.2}", scheme.name));
+                }
+            };
+            // The send: the arrow is the ground of the pane and the fill is the colour of the words, at rest, pointed at and pressed.
+            let (hover, press) = crate::controls::deep_states(theme.text, ground);
+            for (state, fill) in [("at rest", theme.text), ("pointed at", hover), ("pressed", press)] {
+                check(&format!("the arrow of the send {state}"), ground, fill);
+            }
+            check("the strip under the field", dim(theme), ground);
+            check("the tools pill", dim(theme), chip);
+            check("the + counts on the pills", green(theme), field);
+            check("the \u{2212} counts on the pills", red(theme), field);
+            check("the words of the card that sticks", theme.text, field);
+            check("the arrow of the card that sticks", dim(theme), field);
+            check("the words of the menu of a selection", theme.text, field);
+            check("the line of finished tasks", dim(theme), ground);
+            check("the mark of finished tasks", legible_on(theme.ok, ground, theme), ground);
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]

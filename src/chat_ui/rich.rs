@@ -1043,10 +1043,13 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
     named(card, || "plan-strip".to_string()).into_any_element()
 }
 
-/// Collapsible Phases & Todos drawer above the composer (`chat-todos-drawer`) for `ChatLog.todos`.
+/// Collapsible Phases & Todos drawer (`chat-todos-drawer`) for `ChatLog.todos`, docked under the card that sticks to the top of the
+/// conversation. `open` is whether its body is drawn; `motion` is the move that is going on, if there is one: which one it is and whether
+/// the drawer is opening (a drawer that is shutting keeps its body for as long as the move takes).
 pub(super) fn todos_drawer(
     phases: &[crate::acp::plan::Phase],
     open: bool,
+    motion: Option<(u32, bool)>,
     theme: Theme,
     mono: &SharedString,
     view: &WeakEntity<ChatView>,
@@ -1065,6 +1068,8 @@ pub(super) fn todos_drawer(
         theme.accent
     };
     let toggle = view.clone();
+    // The chevron says where the drawer is going, not where it has been while it gets there.
+    let opening = motion.map_or(open, |(_, opening)| opening);
     let blocked_badge = (counts.blocked > 0).then(|| {
         let warn_fg = legible(theme.warn, theme);
         div()
@@ -1102,7 +1107,7 @@ pub(super) fn todos_drawer(
                 .text_size(px(META))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
-                .child(SharedString::from(format!("Todos {}/{}", counts.done, counts.total))),
+                .child(SharedString::from(format!("{} of {} To-dos Completed", counts.done, counts.total))),
         )
         .children(blocked_badge)
         .when_some(active_task, |this, doing| {
@@ -1116,7 +1121,7 @@ pub(super) fn todos_drawer(
             )
         })
         .child(div().flex_1())
-        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint));
+        .child(glyph(if opening { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, 12.0, theme.text_faint));
     let head = named(head, || "chat-todos-toggle".to_string());
     let line = div()
         .w_full()
@@ -1246,10 +1251,17 @@ pub(super) fn todos_drawer(
             }))
     });
 
+    // The body grows from the head and fades in as it does, and goes back the same way: its height is what it is let have so far.
+    let body = body.map(|body| match motion {
+        Some((epoch, opening)) => widgets::eased(widgets::moves(), body, ("chat-todos-move", epoch as usize), widgets::FADE, move |body, time| {
+            let way = if opening { widgets::settle(time) } else { 1.0 - widgets::settle(time) };
+            body.max_h(px(220.0 * way)).opacity(way)
+        }),
+        None => body.into_any_element(),
+    });
     let card = div()
         .w_full()
         .min_w_0()
-        .mb(px(S1))
         .flex()
         .flex_col()
         .overflow_hidden()
