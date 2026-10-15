@@ -1,0 +1,221 @@
+//! The Area button of the browser: a rectangle is dragged over the page, and the part of the picture that it covers goes to the agent
+//! as a PNG, with the address of the page and what its console said. What is here is arithmetic on points and pixels and the words of
+//! the message, so that it can be tested without a window; the mouse, the frame drawn over the page and the delivery are in
+//! `browser_view`.
+
+use super::*;
+use crate::browser::stream;
+use std::path::{Path, PathBuf};
+
+/// The least part of the picture, in pixels each way, that is worth sending: a click that moved a little is not a pick.
+const LEAST: u32 = 8;
+
+/// A rectangle: left, top, width, height.
+pub(super) type Rect4 = (f32, f32, f32, f32);
+
+/// A part of a picture in its own pixels: left, top, width, height.
+pub(super) type Crop = (u32, u32, u32, u32);
+
+/// What the Area button is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Pick {
+    /// Not asked for.
+    #[default]
+    Off,
+    /// Asked for: the next drag over the page picks a part of it.
+    Armed,
+    /// The pointer is down: where it went down and where it is now, in points from the top left of the page's place.
+    Dragging { from: (f32, f32), to: (f32, f32) },
+}
+
+impl Pick {
+    pub(super) fn is_on(self) -> bool {
+        self != Pick::Off
+    }
+
+    pub(super) fn is_dragging(self) -> bool {
+        matches!(self, Pick::Dragging { .. })
+    }
+
+    /// The pointer goes down at `at`: a rectangle begins there, when the button was asked for.
+    pub(super) fn press(self, at: (f32, f32)) -> Pick {
+        match self {
+            Pick::Off => Pick::Off,
+            Pick::Armed | Pick::Dragging { .. } => Pick::Dragging { from: at, to: at },
+        }
+    }
+
+    /// The pointer moves to `at`: the rectangle follows it.
+    pub(super) fn drag(self, at: (f32, f32)) -> Pick {
+        match self {
+            Pick::Dragging { from, .. } => Pick::Dragging { from, to: at },
+            other => other,
+        }
+    }
+
+    /// The rectangle that is dragged, whichever way it was dragged.
+    pub(super) fn rect(self) -> Option<Rect4> {
+        match self {
+            Pick::Dragging { from, to } => Some((from.0.min(to.0), from.1.min(to.1), (from.0 - to.0).abs(), (from.1 - to.1).abs())),
+            _ => None,
+        }
+    }
+}
+
+/// Where a rectangle that was picked on the page's place is in the pixels of the picture. `place` is the size of the place, and
+/// the picture is drawn whole in the middle of it, as large as fits (`stream::fit`): what was picked in the bars at its sides is
+/// left off, and so is anything outside the place. `None` when less than `LEAST` pixels are left each way.
+pub(super) fn pixels_of(picked: Rect4, place: (f32, f32), pixels: (u32, u32)) -> Option<Crop> {
+    let (shown_x, shown_y, shown_w, shown_h) = stream::fit(place, (pixels.0 as f32, pixels.1 as f32));
+    if shown_w <= 0.0 || shown_h <= 0.0 {
+        return None;
+    }
+    let left = (picked.0 - shown_x).clamp(0.0, shown_w);
+    let top = (picked.1 - shown_y).clamp(0.0, shown_h);
+    let right = (picked.0 + picked.2 - shown_x).clamp(0.0, shown_w);
+    let bottom = (picked.1 + picked.3 - shown_y).clamp(0.0, shown_h);
+    let (scale_x, scale_y) = (pixels.0 as f32 / shown_w, pixels.1 as f32 / shown_h);
+    let x0 = ((left * scale_x).floor() as u32).min(pixels.0);
+    let y0 = ((top * scale_y).floor() as u32).min(pixels.1);
+    let x1 = ((right * scale_x).ceil() as u32).min(pixels.0);
+    let y1 = ((bottom * scale_y).ceil() as u32).min(pixels.1);
+    let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+    (w >= LEAST && h >= LEAST).then_some((x0, y0, w, h))
+}
+
+/// The bytes of a part of a picture as a PNG of three channels holds them (red, green, blue), out of a picture of `size` pixels
+/// that is held as the window holds pictures (blue, green, red, alpha). `None` when the part is not in the picture.
+pub(super) fn crop_rgb(bgra: &[u8], size: (u32, u32), crop: Crop) -> Option<Vec<u8>> {
+    let (x, y, w, h) = crop;
+    let (width, height) = (size.0 as usize, size.1 as usize);
+    let fits = w > 0 && h > 0 && x as usize + w as usize <= width && y as usize + h as usize <= height;
+    if !fits || bgra.len() < width * height * 4 {
+        return None;
+    }
+    let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
+    for row in y as usize..(y + h) as usize {
+        let start = (row * width + x as usize) * 4;
+        for pixel in bgra[start..start + w as usize * 4].chunks_exact(4) {
+            rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+        }
+    }
+    Some(rgb)
+}
+
+/// Cuts `crop` out of the picture and keeps it as a PNG in the folder of pictures of the browser (the user's alone). What
+/// comes back is where the file is and how large the picture is.
+pub(super) fn keep(image: &RenderImage, crop: Crop) -> Result<(PathBuf, (u32, u32)), String> {
+    let size = image.size(0);
+    let (width, height) = (u32::try_from(size.width.0).unwrap_or(0), u32::try_from(size.height.0).unwrap_or(0));
+    let bytes = image.as_bytes(0).ok_or("there is no picture of the page")?;
+    let rgb = crop_rgb(bytes, (width, height), crop).ok_or("the part is not in the picture")?;
+    let png = crate::term_images::encode_uncompressed_png(crop.2, crop.3, 2, &rgb).ok_or("the part is too large to keep")?;
+    let path = crate::browser::keep_picture(&png)?;
+    Ok((path, (crop.2, crop.3)))
+}
+
+/// What the page is called in the message: its title and its address, as far as there are both.
+fn page_words(url: &str, title: &str) -> String {
+    match (title.trim().is_empty(), url.trim().is_empty()) {
+        (false, false) => format!("\"{}\" ({})", title.trim(), url.trim()),
+        (true, false) => url.trim().to_string(),
+        (false, true) => format!("\"{}\"", title.trim()),
+        (true, true) => String::new(),
+    }
+}
+
+/// The message that goes to the agent: where the picture of the part is, which page it is of, and the errors the console of the
+/// page has said, when it has said any.
+pub(super) fn report(path: &Path, size: (u32, u32), url: &str, title: &str, errors: &[String]) -> String {
+    let mut text = format!("Browser screenshot of part of the page ({} x {} px): {}", size.0, size.1, path.display());
+    let page = page_words(url, title);
+    if !page.is_empty() {
+        text.push_str(&format!("\nPage: {page}"));
+    }
+    if let Some(errors) = format_console_errors_for_agent(url, title, errors) {
+        text.push_str("\n\n");
+        text.push_str(&errors);
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rectangle_follows_the_pointer_whichever_way_it_is_dragged() {
+        assert_eq!(Pick::Off.press((5.0, 5.0)), Pick::Off, "a press does nothing until the button was asked for");
+        let armed = Pick::Armed;
+        assert!(armed.is_on() && !armed.is_dragging());
+        assert_eq!(armed.rect(), None);
+        let down = armed.press((100.0, 80.0));
+        assert!(down.is_dragging());
+        assert_eq!(down.rect(), Some((100.0, 80.0, 0.0, 0.0)));
+        assert_eq!(down.drag((160.0, 120.0)).rect(), Some((100.0, 80.0, 60.0, 40.0)));
+        assert_eq!(down.drag((40.0, 30.0)).rect(), Some((40.0, 30.0, 60.0, 50.0)), "dragged up and to the left");
+        assert_eq!(Pick::Armed.drag((1.0, 1.0)), Pick::Armed, "a move with nothing down is not a rectangle");
+    }
+
+    #[test]
+    fn a_picked_rectangle_is_the_pixels_under_it_and_nothing_of_the_bars_round_the_picture() {
+        // A picture of the shape of the place fills it: points are pixels halved.
+        assert_eq!(pixels_of((100.0, 150.0, 200.0, 150.0), (800.0, 600.0), (400, 300)), Some((50, 75, 100, 75)));
+        // A square picture in a wide place has 200 points of bar at each side.
+        assert_eq!(pixels_of((0.0, 0.0, 300.0, 100.0), (800.0, 400.0), (400, 400)), Some((0, 0, 100, 100)));
+        assert_eq!(pixels_of((0.0, 0.0, 150.0, 400.0), (800.0, 400.0), (400, 400)), None, "only bar was picked");
+        // What is picked past the edges of the place is left off.
+        assert_eq!(pixels_of((-50.0, -50.0, 1000.0, 1000.0), (800.0, 600.0), (400, 300)), Some((0, 0, 400, 300)));
+        // A click that moved a little is not a pick; nor is a place with nothing in it.
+        assert_eq!(pixels_of((10.0, 10.0, 5.0, 5.0), (800.0, 600.0), (400, 300)), None);
+        assert_eq!(pixels_of((0.0, 0.0, 100.0, 100.0), (0.0, 0.0), (400, 300)), None);
+        assert_eq!(pixels_of((0.0, 0.0, 100.0, 100.0), (800.0, 600.0), (0, 0)), None);
+    }
+
+    /// A picture of 4 x 3 pixels in which each pixel says where it is: blue is its number, green and red come after it.
+    fn picture() -> Vec<u8> {
+        let mut bgra = Vec::new();
+        for y in 0..3_u8 {
+            for x in 0..4_u8 {
+                let n = x + 10 * y;
+                bgra.extend_from_slice(&[n, 100 + n, 200 + n, 255]);
+            }
+        }
+        bgra
+    }
+
+    #[test]
+    fn a_part_of_the_picture_comes_out_as_red_green_blue_row_by_row() {
+        let rgb = crop_rgb(&picture(), (4, 3), (1, 1, 2, 2)).expect("a part");
+        // Pixels 11, 12, 21, 22: red 200 + n, green 100 + n, blue n.
+        assert_eq!(rgb, vec![211, 111, 11, 212, 112, 12, 221, 121, 21, 222, 122, 22]);
+        assert_eq!(crop_rgb(&picture(), (4, 3), (0, 0, 4, 3)).map(|all| all.len()), Some(36));
+        assert_eq!(crop_rgb(&picture(), (4, 3), (3, 0, 2, 1)), None, "past the right edge");
+        assert_eq!(crop_rgb(&picture(), (4, 3), (0, 2, 1, 2)), None, "past the bottom");
+        assert_eq!(crop_rgb(&picture(), (4, 3), (0, 0, 0, 1)), None, "nothing in it");
+        assert_eq!(crop_rgb(&picture()[..20], (4, 3), (0, 0, 1, 1)), None, "the bytes are fewer than the size says");
+    }
+
+    #[test]
+    fn a_part_becomes_a_png_of_its_own_size() {
+        let rgb = crop_rgb(&picture(), (4, 3), (1, 0, 3, 2)).expect("a part");
+        let png = crate::term_images::encode_uncompressed_png(3, 2, 2, &rgb).expect("a png");
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(&png[16..24], &[0, 0, 0, 3, 0, 0, 0, 2], "the width and the height are in the header");
+    }
+
+    #[test]
+    fn the_message_has_the_file_the_page_and_the_errors_when_there_are_any() {
+        let path = Path::new("/tmp/cursio-browser-501/shot-1.png");
+        let plain = report(path, (412, 236), "https://example.com/app", "Demo App", &[]);
+        assert_eq!(
+            plain,
+            "Browser screenshot of part of the page (412 x 236 px): /tmp/cursio-browser-501/shot-1.png\nPage: \"Demo App\" (https://example.com/app)"
+        );
+        let broken = report(path, (412, 236), "https://example.com/app", "", &["Uncaught TypeError: bad".to_string()]);
+        assert!(broken.starts_with("Browser screenshot of part of the page (412 x 236 px): /tmp/cursio-browser-501/shot-1.png\nPage: https://example.com/app\n\n"));
+        assert!(broken.contains("Browser console errors on https://example.com/app (1 error):\n1. Uncaught TypeError: bad"), "{broken}");
+        let blank = report(path, (10, 10), "", "", &[]);
+        assert_eq!(blank, "Browser screenshot of part of the page (10 x 10 px): /tmp/cursio-browser-501/shot-1.png");
+    }
+}

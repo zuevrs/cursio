@@ -271,6 +271,23 @@ fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, by
     Err(format!("{}: could not make a fresh screenshot file", default_dir.display()))
 }
 
+/// Where a picture of a page is kept when no path was asked for: who the folder must belong to, the folder, and the time that
+/// the name of the file is made of.
+fn shot_place() -> (u32, PathBuf, u128) {
+    let uid = unsafe { libc::geteuid() };
+    let dir = std::env::temp_dir().join(format!("cursio-browser-{uid}"));
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis()).unwrap_or(0);
+    (uid, dir, stamp)
+}
+
+/// Keeps a picture that a window made of a part of the page (the Area button of the browser) where `cursio browser shot` keeps
+/// its own: in a folder that is the user's alone, since what is on a page may be private. The path comes back.
+#[cfg(feature = "gui")]
+pub fn keep_picture(png: &[u8]) -> Result<PathBuf, String> {
+    let (uid, dir, stamp) = shot_place();
+    save_shot_to(None, &dir, uid, stamp, png)
+}
+
 /// Makes a relative `-o` path absolute against `cwd` in the CLI client so the `--host` daemon writes where the caller asked, not
 /// in the daemon's own working directory.
 fn resolve_shot_out(out: Option<String>, cwd: Option<&Path>) -> Option<String> {
@@ -1655,12 +1672,7 @@ impl Host {
         let shot = self.cdp.call_within(Some(&session), "Page.captureScreenshot", params, Duration::from_secs(60))?;
         let data = shot.get("data").and_then(Value::as_str).ok_or("the browser sent no picture")?;
         let bytes = unbase64(data).ok_or("the picture was garbled")?;
-        let uid = unsafe { libc::geteuid() };
-        let default_dir = std::env::temp_dir().join(format!("cursio-browser-{uid}"));
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|since| since.as_millis())
-            .unwrap_or(0);
+        let (uid, default_dir, stamp) = shot_place();
         let path = save_shot_to(out.as_deref(), &default_dir, uid, stamp, &bytes)?;
         Ok(format!("{} ({} KB)", path.display(), bytes.len().div_ceil(1024)))
     }
@@ -2038,7 +2050,9 @@ usage: cursio browser COMMAND [options]
        agents: what they read of a page is a few lines of text with a number on
        everything that can be used
 
-  open URL                 go to a page
+  open URL                 go to a page, and show it in the window when one is
+                           open: BROWSER='cursio browser open' makes the tools
+                           that open a link (login flows, dev servers) use it
   snapshot [--max N]       what is on the page, with numbers: [3] button \"Send\"
   click N [--double]       click what [N] is
   type N TEXT [--enter] [--append]
@@ -2079,6 +2093,14 @@ pub struct Plan {
     /// Minutes.
     pub idle: f64,
     pub job: Job,
+}
+
+/// The address that `open` was given. A program that runs `$BROWSER` may hand over switches of its own with the link
+/// (`--new-window`, `-new-tab`): a word that begins with a dash is not part of an address, so it is left out.
+fn address_of(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).filter(|word| !word.starts_with('-')).collect();
+    let joined = words.join(" ");
+    (!joined.trim().is_empty()).then_some(joined)
 }
 
 /// A number as it is written on the page: `3` or `[3]`.
@@ -2151,7 +2173,7 @@ pub fn plan(args: &[String]) -> Result<Plan, String> {
             "start" => Job::Start,
             "status" => Job::Run(Cmd::Status),
             "stop" => Job::Run(Cmd::Stop),
-            "open" | "go" | "goto" => Job::Run(Cmd::Open { url: need("an address")? }),
+            "open" | "go" | "goto" => Job::Run(Cmd::Open { url: address_of(args).ok_or_else(|| format!("{verb} wants an address"))? }),
             "snapshot" | "look" => Job::Run(Cmd::Snapshot { max: max.unwrap_or(12_000) }),
             "click" => {
                 let target = number(args.first().ok_or("click wants a number from the page")?)?;
@@ -2730,6 +2752,20 @@ mod tests {
         assert!(plan(&words("--host --idle 0.1")).is_ok_and(|plan| plan.idle == 0.1));
         assert!(plan(&words("--host --idle 0")).is_err());
         assert!(plan(&words("--host --idle soon")).is_err());
+    }
+
+    #[test]
+    fn a_link_that_a_program_hands_over_as_browser_comes_without_the_switches_it_adds() {
+        let run = |line: &str| plan(&words(line)).map(|plan| plan.job);
+        let open = |url: &str| Ok(Job::Run(Cmd::Open { url: url.to_string() }));
+        assert_eq!(run("open --new-window https://example.com/a?b=1&c=2"), open("https://example.com/a?b=1&c=2"));
+        assert_eq!(run("open -new-tab http://localhost:5173/"), open("http://localhost:5173/"));
+        assert_eq!(run("open https://example.com/ --incognito"), open("https://example.com/"));
+        assert_eq!(run("goto example.com"), open("example.com"));
+        assert_eq!(run("go file:///tmp/a.html"), open("file:///tmp/a.html"));
+        assert_eq!(run("open --new-window"), Err("open wants an address".to_string()));
+        assert_eq!(run("open -x"), Err("open wants an address".to_string()));
+        assert!(USAGE.contains("BROWSER='cursio browser open'"), "the usage says how to make it the browser of the tools");
     }
 
     #[test]

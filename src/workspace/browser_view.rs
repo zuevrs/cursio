@@ -15,6 +15,9 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
 
+mod area;
+use area::Pick;
+
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
 const QUALITY: u8 = 82;
 const NAV_HEIGHT: f32 = 34.0;
@@ -163,6 +166,9 @@ pub(super) struct Browser {
     pub(super) window_open: bool,
     /// Whether the next click on `browser-page` inspects the DOM element under the cursor for the active agent.
     pub(super) inspect_mode: bool,
+    /// The Area button: whether the next drag over `browser-page` picks a part of the picture for the active agent, and the
+    /// rectangle while it is dragged.
+    pick: Pick,
     /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
     pub(super) errors: Vec<String>,
     deliver_tx: Option<futures::channel::mpsc::UnboundedSender<(String, String)>>,
@@ -200,6 +206,7 @@ impl Browser {
             used: false,
             window_open: false,
             inspect_mode: false,
+            pick: Pick::Off,
             errors: Vec::new(),
             deliver_tx: None,
             _deliver_task: None,
@@ -373,9 +380,65 @@ pub(super) fn format_console_errors_for_agent(url: &str, title: &str, errors: &[
     Some(out.trim_end().to_string())
 }
 
-/// Whether the browser view stream is wanted given `window_open` and the right dock state.
-pub(super) fn browser_wanted_when(window_open: bool, files_open: bool, view: card::View) -> bool {
-    window_open || (files_open && view == card::View::Browser)
+/// Whether the browser's pictures are wanted: while its window is open, or while the panel at the right shows it (`in_switch`,
+/// which only a scripted run does: see `browser_shown_in_switch`). Otherwise nothing is asked for: the view is let go of, the
+/// browser stops its screencast and spends nothing on a page that nobody looks at, and the view that is opened when it is wanted
+/// again is sent a picture at once (the browser photographs a page that paints nothing within a moment of the view's start).
+pub(super) fn browser_wanted_when(window_open: bool, files_open: bool, in_switch: bool) -> bool {
+    window_open || (files_open && in_switch)
+}
+
+/// What a page that an agent has just opened brings up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Brought {
+    Nothing,
+    /// The panel at the right, which shows the browser as a view of its own (a scripted run only).
+    Panel,
+    /// The browser's own window over the panes, without the keyboard.
+    Window,
+}
+
+/// What a page that was opened (by `cursio browser open`, which is what `$BROWSER` runs in a pane) brings up: nothing when the
+/// person asked for the panel to be left alone (`browser_panel = manual`); in a scripted run the panel, when it is free and
+/// there is room; in the person's own window the browser's window, unless it is up already.
+fn brought_by_open(scripted: bool, auto: bool, window_up: bool, panel_free: bool) -> Brought {
+    match (auto, scripted) {
+        (false, _) => Brought::Nothing,
+        (true, true) if panel_free => Brought::Panel,
+        (true, true) => Brought::Nothing,
+        (true, false) if window_up => Brought::Nothing,
+        (true, false) => Brought::Window,
+    }
+}
+
+/// A line over the top of the page that says what the next click or drag there does.
+fn browser_banner(id: &'static str, words: &'static str, theme: &Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .absolute()
+        .top(px(10.0))
+        .left(px(12.0))
+        .right(px(12.0))
+        .px(px(12.0))
+        .py(px(7.0))
+        .rounded(px(widgets::RADIUS))
+        .bg(window_fill(theme))
+        .border_1()
+        .border_color(theme.accent)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .text_size(px(12.0))
+        .text_color(theme.accent)
+        .child(words)
+}
+
+/// Whether a line said in the foot is information (what to do next, what was sent) and not a refusal: it is not drawn as a trouble.
+fn is_info_notice(text: &str) -> bool {
+    ["Click any element", "Inspect", "Sent ", "Open a page first", "Drag over the page", "Cutting out", "Area screenshot"]
+        .iter()
+        .any(|begin| text.starts_with(begin))
 }
 
 /// What the browser's window is filled with: the colour of a pane's card, made solid. A card lets what is under it show (a
@@ -390,7 +453,7 @@ impl Workspace {
     /// Whether the panel or full-pane browser card is where the browser is shown now. On a remote computer, the
     /// panel shows this Mac's `cursio browser` viewing forwarded ports (`http://127.0.0.1:local_port`).
     pub(super) fn browser_wanted(&self) -> bool {
-        browser_wanted_when(self.browser.window_open, self.files.open, self.files.card.view)
+        browser_wanted_when(self.browser.window_open, self.files.open, self.browser_shown_in_switch())
     }
 
     /// Toggles the full terminal-sized browser card over the workspace pane area.
@@ -404,14 +467,22 @@ impl Workspace {
 
     /// Opens the browser as a full terminal-sized card over the workspace pane area.
     pub(super) fn open_browser_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_up_browser_window(true, window, cx);
+    }
+
+    /// Opens the browser's window, and gives the page the keyboard only when `keyboard` says so: a page that an agent opened is
+    /// shown without taking what the person is typing.
+    fn bring_up_browser_window(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.used = true;
         self.browser.window_open = true;
         if self.files.open && self.files.card.view == card::View::Browser {
             self.files.open = false;
         }
         self.browser_follow(cx);
-        let focus = self.browser.focus.clone();
-        window.focus(&focus, cx);
+        if keyboard {
+            let focus = self.browser.focus.clone();
+            window.focus(&focus, cx);
+        }
         cx.notify();
     }
 
@@ -423,6 +494,7 @@ impl Workspace {
         let had_focus = self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx);
         self.browser.window_open = false;
         self.browser.inspect_mode = false;
+        self.browser.pick = Pick::Off;
         self.browser_follow(cx);
         if had_focus {
             self.focus_current(window, cx);
@@ -432,10 +504,7 @@ impl Workspace {
 
     /// Toggles DOM element inspect mode (`"browser-inspect"`).
     pub(super) fn toggle_browser_inspect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.browser.conn, Conn::Live(_))
-            || self.browser.picture.is_none()
-            || (!self.browser.at.loading && (self.browser.at.url.is_empty() || self.browser.at.url == "about:blank"))
-        {
+        if !self.browser_page_ready() {
             self.browser.inspect_mode = false;
             self.browser_edit_address(window, cx);
             self.browser_say("Open a page first, then click Inspect to pick an element".to_string(), cx);
@@ -443,6 +512,7 @@ impl Workspace {
         }
         self.browser.inspect_mode = !self.browser.inspect_mode;
         if self.browser.inspect_mode {
+            self.browser.pick = Pick::Off;
             let focus = self.browser.focus.clone();
             window.focus(&focus, cx);
             self.browser_say("Click any element on the page to inspect it for the agent".to_string(), cx);
@@ -450,6 +520,93 @@ impl Workspace {
             self.browser.said = None;
             cx.notify();
         }
+    }
+
+    /// Whether there is a page to pick from: the view is open, a picture of it has come, and it is not the blank page.
+    fn browser_page_ready(&self) -> bool {
+        let blank = !self.browser.at.loading && (self.browser.at.url.is_empty() || self.browser.at.url == "about:blank");
+        matches!(self.browser.conn, Conn::Live(_)) && self.browser.picture.is_some() && !blank
+    }
+
+    /// The Area button (`"browser-area-shot"`): the next drag over the page picks a part of it, and the picture of that part goes
+    /// to the active agent as a file, with the address of the page and its console errors. Pressed again, it lets go.
+    pub(super) fn toggle_browser_area(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.browser.pick.is_on() {
+            self.browser_area_cancel(cx);
+            return;
+        }
+        if !self.browser_page_ready() {
+            self.browser_edit_address(window, cx);
+            self.browser_say("Open a page first, then click Area to pick a part of it".to_string(), cx);
+            return;
+        }
+        self.browser.inspect_mode = false;
+        self.browser.pick = Pick::Armed;
+        let focus = self.browser.focus.clone();
+        window.focus(&focus, cx);
+        self.browser_say("Drag over the page to pick the part to send to the agent".to_string(), cx);
+    }
+
+    /// The Area button is let go of, and the rectangle with it.
+    fn browser_area_cancel(&mut self, cx: &mut Context<Self>) {
+        self.browser.pick = Pick::Off;
+        self.browser.said = None;
+        cx.notify();
+    }
+
+    /// Where a point of the window is in the page's place, from its top left and kept inside it.
+    fn browser_place_point(&self, position: gpui_kit::Point<gpui_kit::Pixels>) -> (f32, f32) {
+        let (left, top, width, height) = self.browser.area.get();
+        ((f32::from(position.x) - left).clamp(0.0, width.max(0.0)), (f32::from(position.y) - top).clamp(0.0, height.max(0.0)))
+    }
+
+    /// The pointer moves over the page while a rectangle is dragged: it follows. False when none is, and the move is the page's.
+    fn browser_area_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        if !self.browser.pick.is_dragging() {
+            return false;
+        }
+        let at = self.browser_place_point(event.position);
+        self.browser.pick = self.browser.pick.drag(at);
+        cx.notify();
+        true
+    }
+
+    /// The pointer goes up where a rectangle is dragged: the part of the picture under it is cut out, kept as a PNG away from the
+    /// window's thread, and put to the agent. A part that is too small is not sent, and the button waits for another drag.
+    fn browser_area_release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if !self.browser.pick.is_dragging() {
+            return;
+        }
+        let at = self.browser_place_point(event.position);
+        self.browser.pick = self.browser.pick.drag(at);
+        let Some(rect) = self.browser.pick.rect() else { return };
+        let (_, _, width, height) = self.browser.area.get();
+        let Some(image) = self.browser.picture.as_ref().map(|picture| picture.image.clone()) else {
+            self.browser.pick = Pick::Off;
+            return;
+        };
+        let size = image.size(0);
+        let pixels = (u32::try_from(size.width.0).unwrap_or(0), u32::try_from(size.height.0).unwrap_or(0));
+        let Some(crop) = area::pixels_of(rect, (width, height), pixels) else {
+            self.browser.pick = Pick::Armed;
+            self.browser_say("That part is too small: drag over a larger part of the page".to_string(), cx);
+            return;
+        };
+        self.browser.pick = Pick::Off;
+        let (url, title, errors) = (self.browser.at.url.clone(), self.browser.at.title.clone(), self.browser.errors.clone());
+        self.browser_say("Cutting out the part of the page\u{2026}".to_string(), cx);
+        cx.spawn(async move |this, cx| {
+            let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
+            let _ = this.update(cx, |this, cx| match made {
+                // It goes the way the other things of the browser go to the agent: by the window's own task, which has the window.
+                Ok((path, size)) => {
+                    let text = area::report(&path, size, &url, &title, &errors);
+                    this.browser_deliver_to_agent(text, "Area screenshot sent to the agent", None, cx);
+                }
+                Err(error) => this.browser_say(format!("Could not keep the picture: {error}"), cx),
+            });
+        })
+        .detach();
     }
 
     /// Sends the collected console errors and JS exceptions to the active agent in the current tab.
@@ -620,6 +777,7 @@ impl Workspace {
         browser.agent = AgentSeen::default();
         browser.said = None;
         browser.inspect_mode = false;
+        browser.pick = Pick::Off;
         browser.errors.clear();
         browser.held = 0;
         browser.resizing = None;
@@ -777,6 +935,7 @@ impl Workspace {
                 }
                 self.browser.tabs.clear();
                 self.browser.inspect_mode = false;
+                self.browser.pick = Pick::Off;
                 self.browser.errors.clear();
                 self.browser.held = 0;
             }
@@ -892,8 +1051,9 @@ impl Workspace {
         }));
     }
 
-    /// One look: a page opened since the last one brings the panel up, if it is shut and there is room for it. It does not move
-    /// the keyboard, and it does not take a view that the person is on (the files, the changes) away.
+    /// One look: a page opened since the last one (by an agent, or by a program of a pane that runs `$BROWSER`, which is
+    /// `cursio browser open`) brings the browser up, if it is not up. It does not move the keyboard, and it does not take a view
+    /// that the person is on (the files, the changes) away.
     fn browser_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let seen = browser::opened_at(browser::DEFAULT_PROFILE);
         let fresh = seen.is_some() && seen != self.browser.seen_open;
@@ -909,11 +1069,13 @@ impl Workspace {
             }
             return;
         }
-        if self.config.browser_panel != BrowserPanel::Auto || self.files.open || !self.browser_has_room(window) {
-            return;
-        }
-        if std::env::var_os("CURSIO_SCRIPT").is_some() {
-            self.card_open(card::View::Browser, window, cx);
+        let scripted = std::env::var_os("CURSIO_SCRIPT").is_some();
+        let auto = self.config.browser_panel == BrowserPanel::Auto;
+        let panel_free = scripted && auto && !self.files.open && self.browser_has_room(window);
+        match brought_by_open(scripted, auto, self.browser.window_open, panel_free) {
+            Brought::Nothing => {}
+            Brought::Panel => self.card_open(card::View::Browser, window, cx),
+            Brought::Window => self.bring_up_browser_window(false, window, cx),
         }
     }
 
@@ -1059,6 +1221,15 @@ impl Workspace {
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
         cx.stop_propagation();
+        // The Area button was pressed: the pointer goes down where the rectangle begins, and nothing of it is the page's.
+        if self.browser.pick.is_on() {
+            if event.button == MouseButton::Left {
+                let at = self.browser_place_point(event.position);
+                self.browser.pick = self.browser.pick.press(at);
+                cx.notify();
+            }
+            return;
+        }
         if self.browser.inspect_mode {
             let Some((x, y)) = self.browser_point(event.position, true) else { return };
             self.browser.inspect_mode = false;
@@ -1084,6 +1255,13 @@ impl Workspace {
     }
 
     fn browser_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if self.browser.pick.is_dragging() {
+            if event.button == MouseButton::Left {
+                self.browser_area_release(event, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         let Some((bit, name)) = button_of(event.button) else { return };
         if self.browser.held & bit == 0 {
             return;
@@ -1193,6 +1371,11 @@ impl Workspace {
             self.browser.said = None;
             cx.stop_propagation();
             cx.notify();
+            return;
+        }
+        if self.browser.pick.is_on() && key == "escape" {
+            self.browser_area_cancel(cx);
+            cx.stop_propagation();
             return;
         }
         if modifiers.platform {
@@ -1493,6 +1676,9 @@ impl Workspace {
                         this.browser.said = None;
                         cx.stop_propagation();
                         cx.notify();
+                    } else if this.browser.pick.is_on() {
+                        this.browser_area_cancel(cx);
+                        cx.stop_propagation();
                     } else if !matches!(this.browser.conn, Conn::Live(_)) || !this.browser_has_keyboard(window) {
                         this.close_browser_window(window, cx);
                         cx.stop_propagation();
@@ -1695,46 +1881,75 @@ impl Workspace {
                 || "browser-url".to_string(),
             ))
             .child(div().w(px(4.0)))
-            .child(probe::named(
-                div()
-                    .id("browser-inspect")
-                    .flex_none()
-                    .h(px(26.0))
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .rounded(px(widgets::RADIUS))
-                    .cursor_pointer()
-                    .bg(if self.browser.inspect_mode { theme.accent.opacity(0.18) } else { theme.chip })
-                    .border_1()
-                    .border_color(if self.browser.inspect_mode { theme.accent } else { gpui_kit::transparent_black() })
-                    .text_size(px(11.5))
-                    .text_color(if self.browser.inspect_mode { theme.accent } else { theme.text_dim })
-                    .hover(|style| {
-                        if self.browser.inspect_mode {
-                            style.bg(theme.accent.opacity(0.24))
-                        } else {
-                            style.bg(theme.pill_hover).text_color(theme.text)
-                        }
-                    })
-                    .tooltip(widgets::tip(
-                        "Inspect element for agent",
-                        Some("Click any element on the page to send its DOM selector, bounds, styles and HTML to the active agent"),
-                        None,
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.toggle_browser_inspect(window, cx);
-                    }))
-                    .child(glyph(
-                        assets::SCAN,
-                        13.0,
-                        if self.browser.inspect_mode { theme.accent } else { theme.text_dim },
-                    ))
-                    .child("Inspect"),
-                || "browser-inspect".to_string(),
+            .child(self.browser_mode_button(
+                "browser-inspect",
+                assets::SCAN,
+                "Inspect",
+                self.browser.inspect_mode,
+                (
+                    "Inspect element for agent",
+                    "Click any element on the page to send its DOM selector, bounds, styles and HTML to the active agent",
+                ),
+                |this, window, cx| this.toggle_browser_inspect(window, cx),
+                cx,
             ))
+            .child(self.browser_mode_button(
+                "browser-area-shot",
+                assets::MAXIMIZE,
+                "Area",
+                self.browser.pick.is_on(),
+                (
+                    "Send part of the page to the agent",
+                    "Drag a rectangle over the page: its picture, the address and the console errors go to the active agent",
+                ),
+                |this, window, cx| this.toggle_browser_area(window, cx),
+                cx,
+            ))
+    }
+
+    /// A small button of the address bar that switches a way of picking something on the page (Inspect, Area): lit while it is on.
+    /// A script clicks it by `slug`.
+    #[allow(clippy::too_many_arguments)]
+    fn browser_mode_button(
+        &self,
+        slug: &'static str,
+        icon: &'static str,
+        label: &'static str,
+        on: bool,
+        help: (&'static str, &'static str),
+        click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = self.theme;
+        probe::named(
+            div()
+                .id(slug)
+                .flex_none()
+                .h(px(26.0))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .rounded(px(widgets::RADIUS))
+                .cursor_pointer()
+                .bg(if on { theme.accent.opacity(0.18) } else { theme.chip })
+                .border_1()
+                .border_color(if on { theme.accent } else { gpui_kit::transparent_black() })
+                .text_size(px(11.5))
+                .text_color(if on { theme.accent } else { theme.text_dim })
+                .hover(move |style| {
+                    if on {
+                        style.bg(theme.accent.opacity(0.24))
+                    } else {
+                        style.bg(theme.pill_hover).text_color(theme.text)
+                    }
+                })
+                .tooltip(widgets::tip(help.0, Some(help.1), None, theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| click(this, window, cx)))
+                .child(glyph(icon, 13.0, if on { theme.accent } else { theme.text_dim }))
+                .child(label),
+            move || slug.to_string(),
+        )
     }
 
     /// The tabs of the browser as small chips: one is shown, a click on another shows it, its cross closes it, and the plus opens a
@@ -1852,7 +2067,13 @@ impl Workspace {
                 .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
                 .on_mouse_up(MouseButton::Right, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
                 .on_mouse_up(MouseButton::Middle, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
-                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| this.browser_hover(event)))
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                    if !this.browser_area_move(event, cx) {
+                        this.browser_hover(event);
+                    }
+                }))
+                // A rectangle that is dragged out of the page is let go of where the pointer came out of it.
+                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_area_release(event, cx)))
                 .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| this.browser_wheel(event, cx)))
                 .child(
                     canvas(move |bounds, _, _| {
@@ -1877,28 +2098,35 @@ impl Workspace {
                     }
                 })
                 .when(self.browser.inspect_mode, |page| {
-                    page.child(
+                    page.child(browser_banner(
+                        "browser-inspect-banner",
+                        "Inspect mode: click any element on the page to send its DOM selector, bounds, styles & HTML to the agent (Esc to cancel)",
+                        &theme,
+                    ))
+                })
+                .when(self.browser.pick.is_on(), |page| {
+                    page.child(browser_banner(
+                        "browser-area-banner",
+                        "Area mode: drag over the page to send that part of it, with its address and console errors, to the agent (Esc to cancel)",
+                        &theme,
+                    ))
+                })
+                .children(self.browser.pick.rect().map(|(x, y, width, height)| {
+                    // Where the rectangle is dragged: in the page's own points, as the place for the picture was measured.
+                    probe::named(
                         div()
-                            .id("browser-inspect-banner")
+                            .id("browser-area-rect")
                             .absolute()
-                            .top(px(10.0))
-                            .left(px(12.0))
-                            .right(px(12.0))
-                            .px(px(12.0))
-                            .py(px(7.0))
-                            .rounded(px(widgets::RADIUS))
-                            .bg(window_fill(&theme))
+                            .left(px(x))
+                            .top(px(y))
+                            .w(px(width))
+                            .h(px(height))
                             .border_1()
                             .border_color(theme.accent)
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .text_size(px(12.0))
-                            .text_color(theme.accent)
-                            .child("Inspect mode: click any element on the page to send its DOM selector, bounds, styles & HTML to the agent (Esc to cancel)"),
+                            .bg(theme.accent.opacity(0.14)),
+                        || "browser-area-rect".to_string(),
                     )
-                })
+                }))
                 .children(ring)
                 .children(line.map(|color| {
                     div().absolute().top_0().left_0().size_full().border_2().border_color(color)
@@ -1974,12 +2202,7 @@ impl Workspace {
         } else {
             format!("{error_count} errors")
         };
-        let is_info_notice = said.as_deref().is_some_and(|text| {
-            text.starts_with("Click any element")
-                || text.starts_with("Inspect")
-                || text.starts_with("Sent ")
-                || text.starts_with("Open a page first")
-        });
+        let is_info_notice = said.as_deref().is_some_and(is_info_notice);
         div()
             .flex_none()
             .h(px(STATUS_HEIGHT))
@@ -2321,12 +2544,46 @@ mod tests {
         let json = serde_json::to_string(&cmd).expect("serialize");
         let back: Cmd = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, cmd);
+    }
 
-        assert!(!browser_wanted_when(false, false, card::View::Files));
-        assert!(!browser_wanted_when(false, true, card::View::Files));
-        assert!(!browser_wanted_when(false, false, card::View::Browser));
-        assert!(browser_wanted_when(false, true, card::View::Browser));
-        assert!(browser_wanted_when(true, false, card::View::Files));
-        assert!(browser_wanted_when(true, true, card::View::Changes));
+    #[test]
+    fn the_browsers_pictures_are_asked_for_only_while_something_shows_them() {
+        // Closed, and not in the panel's switch (which only a scripted run has): nothing is asked for, whatever else is open.
+        assert!(!browser_wanted_when(false, false, false));
+        assert!(!browser_wanted_when(false, true, false));
+        assert!(!browser_wanted_when(false, false, true), "a panel that is shut shows nothing");
+        // Its window, or the panel with the browser in it.
+        assert!(browser_wanted_when(false, true, true));
+        assert!(browser_wanted_when(true, false, false));
+        assert!(browser_wanted_when(true, true, true));
+    }
+
+    #[test]
+    fn a_page_that_is_opened_brings_up_the_window_in_the_persons_own_run_and_the_panel_in_a_scripted_one() {
+        // (scripted, auto, window up, panel free)
+        assert_eq!(brought_by_open(false, true, false, false), Brought::Window, "`$BROWSER` in a pane: the window, at once");
+        assert_eq!(brought_by_open(false, true, true, false), Brought::Nothing, "it is up already");
+        assert_eq!(brought_by_open(false, false, false, false), Brought::Nothing, "the person asked for it to be left alone");
+        assert_eq!(brought_by_open(true, true, false, true), Brought::Panel);
+        assert_eq!(brought_by_open(true, true, false, false), Brought::Nothing, "no room, or the panel shows something else");
+        assert_eq!(brought_by_open(true, false, false, true), Brought::Nothing);
+    }
+
+    #[test]
+    fn what_is_said_in_the_foot_is_told_from_a_refusal() {
+        for info in [
+            "Click any element on the page to inspect it for the agent",
+            "Inspecting element\u{2026}",
+            "Sent 2 console errors to the agent",
+            "Open a page first, then click Area to pick a part of it",
+            "Drag over the page to pick the part to send to the agent",
+            "Cutting out the part of the page\u{2026}",
+            "Area screenshot sent to the agent",
+        ] {
+            assert!(is_info_notice(info), "{info}");
+        }
+        for trouble in ["That part is too small: drag over a larger part of the page", "Could not keep the picture: no room", "not understood: x"] {
+            assert!(!is_info_notice(trouble), "{trouble}");
+        }
     }
 }
