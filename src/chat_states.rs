@@ -10,17 +10,18 @@
 
 use crate::chat::{ChatLog, Input, Item};
 use crate::config::ChatTools;
+use crate::design::{self, Surface as _, Tone};
 use crate::probe::{forget_named, named};
 use crate::sessions::{self, Product};
 use crate::terminal::Terminal;
 use crate::theme::Theme;
 use crate::widgets;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FontWeight, InteractiveElement,
+    AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FontWeight, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 
@@ -33,7 +34,6 @@ const S5: f32 = 24.0;
 const META: f32 = 12.0;
 const ROW: f32 = 13.0;
 const PROSE: f32 = 14.0;
-const CARD: f32 = 10.0;
 /// How many lines of what the program printed the fold of a failure holds.
 const MOST_DETAILS: usize = 8;
 /// How long a line of it is, in characters.
@@ -481,59 +481,50 @@ impl States {
     }
 
     /// A button with its name for the scripts, which says what the person chose.
-    fn button(&self, name: &'static str, label: &'static str, primary: bool, way: Way, cx: &mut Context<Self>) -> AnyElement {
+    fn button(&self, name: &'static str, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
+        let Look { theme, .. } = self.look;
         let me = cx.entity().downgrade();
+        let look = ButtonCustomVariant::new(cx)
+            .color(design::fill(&theme, Tone::Raised))
+            .foreground(theme.text)
+            .hover(design::hover(&theme, Tone::Raised))
+            .active(design::pressed(&theme, Tone::Raised));
         let button = Button::new(name)
             .label(label)
+            .custom(look)
             .with_size(Size::Small)
             .h(px(28.0))
             .px(px(S3))
+            .rounded(px(design::R_CONTROL))
             .text_size(px(ROW))
             .font_weight(FontWeight::MEDIUM)
             .tab_stop(false)
-            .map(|button| if primary { button.primary() } else { button.outline() })
             .on_click(move |_: &ClickEvent, _, cx| {
                 me.update(cx, |_, cx| cx.emit(way)).ok();
             });
         named(button, move || name.to_string()).into_any_element()
     }
 
-    fn loading(&self, who: &str, cwd: &str, waiting: Option<String>) -> AnyElement {
+    fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
-        let disc = Self::disc(who, 36.0, theme);
-        // A gentle pulse, where motion is wanted: the agent is being waited for, and nothing else on the screen moves.
-        let disc = if widgets::moves() {
-            disc.with_animation("chat-state-pulse", Animation::new(crate::widgets::Motion::PULSE * 2).repeat(), |disc, delta| {
-                let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
-                disc.opacity(0.5 + 0.5 * wave)
-            })
-            .into_any_element()
-        } else {
-            disc.into_any_element()
+        let line = match waiting {
+            Some(waiting) if !waiting.trim().is_empty() => format!("Taking a little while... ({})", capitalised(waiting.trim())),
+            _ => "Loading chat".to_string(),
         };
-        let name = if who.is_empty() { "the agent".to_string() } else { who.to_string() };
-        #[cfg(feature = "offscreen")]
-        let shown_cwd = if crate::widgets::deterministic_clock() && !cwd.is_empty() {
-            crate::projects::shown(std::path::Path::new(cwd), crate::procinfo::home().as_deref())
-        } else {
-            cwd.to_string()
-        };
-        #[cfg(not(feature = "offscreen"))]
-        let shown_cwd = cwd.to_string();
         named(
             Self::centred()
-                .child(disc)
-                .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Going back to the session\u{2026}"))
+                .child(Self::disc(who, 32.0, theme))
                 .child(
-                    div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(if shown_cwd.is_empty() {
-                        name
-                    } else {
-                        format!("{name} \u{b7} {shown_cwd}")
-                    })),
-                )
-                .children(waiting.map(|waiting| {
-                    div().max_w(px(420.0)).text_center().text_size(px(META)).text_color(dim).child(SharedString::from(capitalised(&waiting)))
-                })),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S2))
+                        .text_size(px(PROSE))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(widgets::spinner(12.0, dim, "chat-state-spin"))
+                        .child(SharedString::from(line)),
+                ),
             || "chat-state-loading".to_string(),
         )
         .into_any_element()
@@ -541,6 +532,7 @@ impl States {
 
     fn failed(&self, who: &str, words: &str, details: &[String], cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, red, .. } = self.look;
+        let (clamped_err, _) = clamp_error_lines(clean_error_words(words));
         let toggle = named(
             div()
                 .id("chat-state-fold")
@@ -564,8 +556,8 @@ impl States {
                 .flex_col()
                 .gap(px(2.0))
                 .p(px(S2))
-                .rounded(px(S1))
-                .bg(self.look.theme.chip)
+                .rounded(px(design::R_SMALL))
+                .tone(&theme, Tone::Sunken)
                 .font_family(self.mono.clone())
                 .text_size(px(META - 0.5))
                 .text_color(dim)
@@ -573,41 +565,38 @@ impl States {
         });
         let card = div()
             .w_full()
-            .max_w(px(480.0))
+            .max_w(px(460.0))
             .flex()
             .flex_col()
-            .gap(px(S3))
+            .gap(px(S2))
             .p(px(S4))
-            .rounded(px(CARD))
-            .border_1()
-            .border_color(theme.card_border)
-            .bg(theme.chip)
+            .rounded(px(design::R_PANEL))
+            .tone(&theme, Tone::Raised)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(S2))
-                    .child(Self::disc(who, 22.0, theme))
+                    .child(Self::disc(who, 20.0, theme))
                     .child(
                         div()
                             .font_weight(FontWeight::MEDIUM)
                             .text_size(px(PROSE))
                             .text_color(theme.text)
-                            .child(SharedString::from(if who.is_empty() { "The agent".to_string() } else { who.to_string() })),
+                            .child("Couldn't load this conversation."),
                     ),
             )
-            .child(div().text_size(px(PROSE)).text_color(red).child(SharedString::from(failure_line(words))))
+            .child(div().text_size(px(META)).text_color(red).child(SharedString::from(clamped_err)))
             .when(!details.is_empty(), |card| card.child(toggle).children(lines))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(S2))
-                    .child(self.button("chat-state-terminal", "Open in the terminal", true, Way::Terminal, cx))
-                    .child(self.button("chat-state-new", "New chat here", false, Way::NewChat, cx)),
-            );
-        // The card is known by name too, so that a script can see that its buttons are in it (the lint of the layout reads it).
+            .child({
+                let can_resume_in_terminal = Product::named(who).is_some();
+                let action = if can_resume_in_terminal {
+                    self.button("chat-state-terminal", "Open in terminal", Way::Terminal, cx)
+                } else {
+                    self.button("chat-state-new", "Start a new chat", Way::NewChat, cx)
+                };
+                div().pt(px(S1)).flex().items_center().child(action)
+            });
         named(Self::centred().child(named(card, || "chat-state-card".to_string())), || "chat-state-failed".to_string()).into_any_element()
     }
 
@@ -632,35 +621,20 @@ impl States {
         .into_any_element()
     }
 
-    fn silent(&self, who: &str, cwd: &str, cx: &mut Context<Self>) -> AnyElement {
+    fn silent(&self, who: &str, _cwd: &str, cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
-        let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
-        #[cfg(feature = "offscreen")]
-        let shown_cwd = if crate::widgets::deterministic_clock() && !cwd.is_empty() {
-            crate::projects::shown(std::path::Path::new(cwd), crate::procinfo::home().as_deref())
-        } else {
-            cwd.to_string()
-        };
-        #[cfg(not(feature = "offscreen"))]
-        let shown_cwd = cwd.to_string();
         named(
             Self::centred()
-                .child(Self::disc(who, 36.0, theme))
-                .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name)))
-                .when(!shown_cwd.is_empty(), |this| {
-                    this.child(div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(shown_cwd)))
-                })
+                .child(Self::disc(who, 32.0, theme))
                 .child(
                     div()
-                        .mt(px(S2))
                         .max_w(px(420.0))
                         .text_center()
-                        .text_size(px(PROSE - 1.0))
+                        .text_size(px(PROSE))
                         .text_color(dim)
-                        .child(SharedString::from(format!("{}.", silent_line(who)))),
+                        .child("Previous messages aren't shown here. Send a message to continue."),
                 )
-                .child(div().mt(px(S1)).child(self.button("chat-state-terminal", "Open in the terminal", false, Way::Terminal, cx)))
-                .child(div().text_size(px(META)).text_color(dim).child("Or write below to go on from it.")),
+                .child(div().mt(px(S1)).child(self.button("chat-state-terminal", "Open in terminal", Way::Terminal, cx))),
             || "chat-state-silent".to_string(),
         )
         .into_any_element()
@@ -677,10 +651,8 @@ impl States {
                 .px(px(S2))
                 .flex()
                 .items_center()
-                .rounded_full()
-                .border_1()
-                .border_color(theme.card_border)
-                .bg(theme.chip)
+                .rounded(px(design::R_SMALL))
+                .tone(&theme, Tone::Raised)
                 .text_size(px(META))
                 .text_color(if pill.on { theme.text } else { dim })
                 .child(SharedString::from(pill.text.clone())),
@@ -693,11 +665,22 @@ impl States {
     fn starter(&self, ix: usize, starter: &Starter, cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
         let name = starter.name;
-        let chip = widgets::chip(("chat-state-starter", ix), starter.label, false, theme)
-            .outline()
+        let look = ButtonCustomVariant::new(cx)
+            .color(design::fill(&theme, Tone::Raised))
+            .foreground(if starter.possible(self.tools) { theme.text } else { dim })
+            .hover(design::hover(&theme, Tone::Raised))
+            .active(design::pressed(&theme, Tone::Raised));
+        let chip = Button::new(("chat-state-starter", ix))
+            .label(starter.label)
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(26.0))
+            .px(px(S3))
+            .rounded(px(design::R_CONTROL))
+            .text_size(px(META))
             .tab_stop(false)
             .disabled(self.sent)
-            .when(!starter.possible(self.tools), |chip| chip.text_color(dim))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.begin_with(ix, cx)));
         named(chip, move || format!("chat-state-starter-{name}")).into_any_element()
     }
