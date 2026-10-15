@@ -8,27 +8,35 @@
 //! writes it, and the settings have them all later. What the agents' programs say of themselves is asked in the background: the
 //! window never waits for one.
 
+use crate::agents;
 use crate::assets;
-use crate::config::Config;
-use crate::firstrun::{self, Found, Next, Phase, Probe, Row};
+use crate::config::{ChatTools, Config, TabsLayout, ThemeChoice};
+use crate::config_edit::Pick;
+use crate::firstrun::{self, Experience, Found, Next, Phase, Probe, Row};
 use crate::import::Source;
 use crate::probe::{self, named};
 use crate::settings_ui::describe_key;
 use crate::speech::{self, Access};
-use crate::theme::Theme;
+use crate::theme::{Theme, schemes, to_hsla};
 use crate::welcome::{self, Agent, Standing};
 use crate::widgets::{self, Kind};
 use crate::workspace::round_button;
 use futures::StreamExt as _;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    ClickEvent, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    ClickEvent, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Task, Window, div,
+    StatefulInteractiveElement, Styled, Task, Window, div, relative,
 };
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
+// These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
+#[cfg(all(test, feature = "offscreen"))]
+mod window_tests;
 
 /// When what would change was put under an agent's button, and what the buttons that answer it do with a click. The button of
 /// "Set up hooks" is replaced by "Cancel" and "Apply" in the same place, so the second click of a double click on it lands on
@@ -95,6 +103,9 @@ pub enum WelcomeEvent {
     /// The settings of another terminal are to be read and offered, in the dialog that does it (the click was the word that
     /// they may be read).
     Import(Source),
+    /// Settings that were picked here (a colour scheme, where the tabs are, how agents start, what chats are given): they are
+    /// written and taken up at once, as the settings window's own picks are, in one write.
+    Picks(Vec<Pick>),
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -111,7 +122,156 @@ fn tail(text: &str, most: usize) -> String {
     format!("\u{2026}{end}")
 }
 
-/// The steps: three, and a fourth when another terminal left settings on this Mac (it is the second).
+/// The colour schemes offered as swatches, by their ids in `theme::schemes`: Cursio's own two, then well-known ones. Settings has
+/// all of them.
+const PRESETS: &[&str] = &["dark", "light", "tokyo-night", "catppuccin-mocha", "solarized-dark", "gruvbox-dark", "nord", "dracula"];
+
+/// How big the picture on a card is, in design points: a window, a little wider than it is tall.
+const PICTURE: (f32, f32) = (104.0, 60.0);
+
+/// What a choice of colour is called.
+fn theme_name(choice: ThemeChoice) -> String {
+    match choice {
+        ThemeChoice::Auto => "follows the system".to_string(),
+        // A look that came from another terminal is not among the schemes: its own name is all there is.
+        other => schemes::find(other.word()).map_or_else(|| other.word().to_string(), |scheme| scheme.name.to_string()),
+    }
+}
+
+/// A part of the little window that shows where the tabs are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// What holds the tabs: the strip along the top, or the sidebar.
+    Bar,
+    TabFront,
+    TabBack,
+    Pane,
+    Line,
+}
+
+/// A part, and where it is as a fraction of the window: the left and top edge, the width and the height.
+type Block = (Part, f32, f32, f32, f32);
+
+/// The window with its tabs where the layout puts them.
+fn layout_blocks(layout: TabsLayout) -> Vec<Block> {
+    match layout {
+        TabsLayout::Horizontal => vec![
+            (Part::Bar, 0.0, 0.0, 1.0, 0.24),
+            (Part::TabFront, 0.05, 0.06, 0.27, 0.12),
+            (Part::TabBack, 0.35, 0.06, 0.22, 0.12),
+            (Part::TabBack, 0.60, 0.06, 0.22, 0.12),
+            (Part::Pane, 0.04, 0.30, 0.92, 0.64),
+            (Part::Line, 0.09, 0.40, 0.55, 0.07),
+            (Part::Line, 0.09, 0.54, 0.40, 0.07),
+            (Part::Line, 0.09, 0.68, 0.48, 0.07),
+        ],
+        TabsLayout::Vertical => vec![
+            (Part::Bar, 0.0, 0.0, 0.30, 1.0),
+            (Part::TabFront, 0.04, 0.10, 0.22, 0.14),
+            (Part::TabBack, 0.04, 0.29, 0.22, 0.14),
+            (Part::TabBack, 0.04, 0.48, 0.22, 0.14),
+            (Part::Pane, 0.34, 0.08, 0.62, 0.84),
+            (Part::Line, 0.40, 0.20, 0.40, 0.07),
+            (Part::Line, 0.40, 0.34, 0.30, 0.07),
+            (Part::Line, 0.40, 0.48, 0.34, 0.07),
+        ],
+    }
+}
+
+/// What a part is filled with, in the colours of a theme: the ones the real parts have.
+fn part_fill(part: Part, theme: &Theme) -> Hsla {
+    match part {
+        Part::Bar => theme.sidebar,
+        Part::TabFront => theme.pill_active,
+        Part::TabBack => theme.chip,
+        Part::Pane => to_hsla(theme.term.bg),
+        Part::Line => to_hsla(theme.term.fg).opacity(0.45),
+    }
+}
+
+/// A card's picture of the window with its tabs where the layout puts them, in the colours of a theme.
+fn layout_picture(layout: TabsLayout, theme: &Theme) -> Div {
+    let (width, height) = PICTURE;
+    div().relative().flex_none().w(px(width)).h(px(height)).overflow_hidden().bg(theme.overlay).children(
+        layout_blocks(layout).into_iter().map(|(part, x, y, w, h)| {
+            div()
+                .absolute()
+                .left(relative(x))
+                .top(relative(y))
+                .w(relative(w))
+                .h(relative(h))
+                .rounded(px(if matches!(part, Part::Bar) { 0.0 } else { 2.5 }))
+                .bg(part_fill(part, theme))
+        }),
+    )
+}
+
+/// A card's picture of a colour scheme: a terminal in its colours, with a strip of tabs, a prompt, two lines of text and four of
+/// the colours that programs draw in.
+fn scheme_picture(look: &Theme) -> Div {
+    let (width, height) = PICTURE;
+    let text = to_hsla(look.term.fg);
+    let line = move |x: f32, y: f32, w: f32, colour: Hsla| {
+        div().absolute().left(relative(x)).top(relative(y)).w(relative(w)).h(relative(0.07)).rounded(px(1.5)).bg(colour)
+    };
+    div()
+        .relative()
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
+        .overflow_hidden()
+        .bg(to_hsla(look.term.bg))
+        .child(div().absolute().top_0().left_0().w_full().h(relative(0.22)).bg(look.sidebar))
+        .child(div().absolute().left(relative(0.05)).top(relative(0.05)).w(relative(0.27)).h(relative(0.12)).rounded(px(2.5)).bg(look.pill_active))
+        .child(div().absolute().left(relative(0.35)).top(relative(0.05)).w(relative(0.22)).h(relative(0.12)).rounded(px(2.5)).bg(look.chip))
+        .child(line(0.08, 0.36, 0.16, look.accent))
+        .child(line(0.28, 0.36, 0.42, text.opacity(0.6)))
+        .child(line(0.08, 0.52, 0.58, text.opacity(0.45)))
+        .children([1usize, 2, 3, 4].map(|ansi| {
+            div()
+                .absolute()
+                .left(px(8.0 + (ansi - 1) as f32 * 11.0))
+                .bottom(px(7.0))
+                .size(px(7.0))
+                .rounded_full()
+                .bg(to_hsla(look.term.ansi[ansi]))
+        }))
+}
+
+/// What the switch for the cockpit tools writes: the tools for chats at the level the Tools page has chosen (it is that page's own
+/// switch for chats), and a checkpoint at each turn, so that a turn can be taken back. Off writes both off. What is already so is
+/// not written again.
+fn cockpit_picks(config: &Config, on: bool) -> Vec<Pick> {
+    let level = if on { ChatTools::of(config.tools.set) } else { ChatTools::None };
+    let mut picks = Vec::new();
+    if config.chat_tools != level {
+        picks.push(Pick::ChatTools(level));
+    }
+    if config.checkpoints != on {
+        picks.push(Pick::Checkpoints(on));
+    }
+    picks
+}
+
+/// What the cockpit tools are, in two lines: what the chats are given (or would be, were the switch turned on), and what the
+/// checkpoints do.
+fn cockpit_words(config: &Config) -> (&'static str, &'static str) {
+    let level = if config.chat_tools == ChatTools::None { ChatTools::of(config.tools.set) } else { config.chat_tools };
+    let tools = match level {
+        ChatTools::None | ChatTools::Panes => "Chats may run agents in Cursio\u{2019}s panes and use its own browser, with none of yours in it",
+        ChatTools::Read => "Chats may look at the panes, the browser and the project: nothing is typed, clicked or changed",
+        ChatTools::All => "Chats may also see the screen, use the mouse and keyboard, and commit, push and open pull requests",
+    };
+    let checkpoints = if config.checkpoints {
+        "A checkpoint of the project is kept at each turn, so that a turn can be taken back from the chat"
+    } else {
+        "Turn it on to keep a checkpoint of the project at each turn, so that a turn can be taken back from the chat"
+    };
+    (tools, checkpoints)
+}
+
+/// The steps: four, the one about the look being the second (it is where the settings of another terminal are offered, when one
+/// left some on this Mac).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     Agents,
@@ -126,7 +286,7 @@ impl Step {
             Step::Agents => "Your agents",
             Step::FirstTab => "Your first tab",
             Step::Hints => "From anywhere",
-            Step::Look => "Bring your look along",
+            Step::Look => "Look & workflow",
         }
     }
 
@@ -137,7 +297,9 @@ impl Step {
             }
             Step::FirstTab => "A folder, and an agent to start in it. Nothing is installed or changed by this.",
             Step::Hints => "Keys that work whatever you are doing, and what dictation will ask for.",
-            Step::Look => "Another terminal left its settings here: its font, its colours and what it keeps above the screen can come along.",
+            Step::Look => {
+                "How Cursio looks and how you work in it. Each choice is written as you click it, and Settings has all of them later."
+            }
         }
     }
 }
@@ -176,47 +338,81 @@ pub struct WelcomeView {
     _asking: Option<Task<()>>,
     /// The terminals that left settings on this Mac, by their files being there: none of them was opened.
     looks: Vec<crate::import::Found>,
+    /// The programs that the chat form of an agent runs through (`npx`, the agent's own), as far as they are on this Mac.
+    chat_found: HashSet<String>,
+    /// What went wrong when a choice was written, until the next choice.
+    trouble: Option<String>,
+}
+
+/// What the welcome shows of this Mac, looked at once when it opens: the agents and how each stands, the folders for a first tab,
+/// the terminals that left settings, what macOS says of the microphone, and which of the programs that a chat runs through are here.
+struct Facts {
+    rows: Vec<Row>,
+    folders: Vec<firstrun::Folder>,
+    looks: Vec<crate::import::Found>,
+    access: Access,
+    chat_found: HashSet<String>,
+}
+
+impl Facts {
+    fn here() -> Facts {
+        Facts {
+            rows: firstrun::rows(),
+            folders: firstrun::folders_now(),
+            looks: crate::import::found(),
+            access: speech::access(),
+            chat_found: agents::installed(&firstrun::chat_programs(), &agents::search_dirs()),
+        }
+    }
 }
 
 impl WelcomeView {
     pub fn new(config: &Config, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let rows = firstrun::rows();
-        let agent = firstrun::default_agent(&rows);
-        let mut view = WelcomeView {
+        let mut view = Self::with(config, theme, Facts::here(), window, cx);
+        view.ask(cx);
+        view
+    }
+
+    /// The welcome over the facts it is given: nothing of this Mac is looked at, and no program is asked (a test gives its own).
+    fn with(config: &Config, theme: Theme, facts: Facts, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let agent = firstrun::default_agent(&facts.rows);
+        let view = WelcomeView {
             focus: cx.focus_handle(),
             theme,
             config: config.clone(),
             step: Step::Agents,
-            rows,
+            rows: facts.rows,
             said: Vec::new(),
             shown: Vec::new(),
             settling: Settling::default(),
             everything: false,
             finished: None,
             installing: Vec::new(),
-            folders: firstrun::folders_now(),
+            folders: facts.folders,
             folder: 0,
             agent,
             agent_chosen: false,
             asking: false,
-            access: speech::access(),
+            access: facts.access,
             scroll: ScrollHandle::new(),
             _asking: None,
-            looks: crate::import::found(),
+            looks: facts.looks,
+            chat_found: facts.chat_found,
+            trouble: None,
         };
         window.focus(&view.focus, cx);
-        view.ask(cx);
         view
     }
 
-    /// The steps in their order: the one about the look comes only when another terminal left settings.
+    /// The steps in their order.
     fn steps(&self) -> Vec<Step> {
-        let mut steps = vec![Step::Agents];
-        if !self.looks.is_empty() {
-            steps.push(Step::Look);
-        }
-        steps.extend([Step::FirstTab, Step::Hints]);
-        steps
+        vec![Step::Agents, Step::Look, Step::FirstTab, Step::Hints]
+    }
+
+    /// Something said that a choice could not be written (the file could not be, or was not as it should be).
+    pub fn fail(&mut self, problem: String, cx: &mut Context<Self>) {
+        self.trouble = Some(problem);
+        cx.notify();
     }
 
     fn number(&self, step: Step) -> usize {
@@ -311,6 +507,18 @@ impl WelcomeView {
     }
 
     fn describe_look(&self, out: &mut String) {
+        let config = &self.config;
+        out.push_str(&format!("  theme: {}\n", theme_name(config.theme)));
+        out.push_str(&format!("  tabs: {}\n", if config.tabs == TabsLayout::Vertical { "vertical" } else { "horizontal" }));
+        out.push_str(&format!("  agents start as: {}\n", self.experience_words()));
+        out.push_str(&format!(
+            "  cockpit tools: {}, checkpoints {}\n",
+            if config.chat_tools == ChatTools::None { "off".to_string() } else { format!("on ({})", config.chat_tools.word()) },
+            if config.checkpoints { "on" } else { "off" }
+        ));
+        if let Some(problem) = &self.trouble {
+            out.push_str(&format!("  trouble: {problem}\n"));
+        }
         for found in &self.looks {
             out.push_str(&format!(
                 "  terminal: {} ({}) [Look at it]\n",
@@ -318,7 +526,26 @@ impl WelcomeView {
                 crate::install::shown(&found.path)
             ));
         }
-        out.push_str("  nothing of them has been read\n");
+        if !self.looks.is_empty() {
+            out.push_str("  nothing of them has been read\n");
+        }
+    }
+
+    /// How the agents that could be told to start as a chat start, in words (for the screen and for tests).
+    fn experience_words(&self) -> String {
+        let capable = self.capable();
+        let names: Vec<&str> = capable.iter().map(|agent| agent.title()).collect();
+        match firstrun::experience(&self.config, &capable) {
+            None => "no agent here has a chat form".to_string(),
+            Some(Experience::Chat) => format!("chat ({})", names.join(", ")),
+            Some(Experience::Terminal) => format!("terminal ({})", names.join(", ")),
+            Some(Experience::Mixed) => format!("a mix ({})", names.join(", ")),
+        }
+    }
+
+    /// The agents that a choice of how agents start is about: here, with a chat form that can run.
+    fn capable(&self) -> Vec<Agent> {
+        firstrun::chat_capable(&self.rows, &self.chat_found)
     }
 
     fn describe_agents(&self, out: &mut String) {
@@ -605,6 +832,43 @@ impl WelcomeView {
                 row.place = entry.place;
             }
         }
+    }
+
+    /// A choice made here is a setting: it is written the way the settings window writes it, all that it comes to in one write. For
+    /// a choice that is so already there is nothing to write, and nothing is asked of the window.
+    fn pick(&mut self, picks: Vec<Pick>, cx: &mut Context<Self>) {
+        if picks.is_empty() {
+            return;
+        }
+        self.trouble = None;
+        cx.emit(WelcomeEvent::Picks(picks));
+        cx.notify();
+    }
+
+    /// A click on a colour scheme: the window is dressed in it at once.
+    fn choose_theme(&mut self, choice: ThemeChoice, cx: &mut Context<Self>) {
+        if self.config.theme != choice {
+            self.pick(vec![Pick::Theme(choice)], cx);
+        }
+    }
+
+    /// A click on where the tabs are to be.
+    fn choose_tabs(&mut self, layout: TabsLayout, cx: &mut Context<Self>) {
+        if self.config.tabs != layout {
+            self.pick(vec![Pick::Tabs(layout)], cx);
+        }
+    }
+
+    /// A click on how agents start: every agent that can be told is, as a chat that Cursio draws or in its own screen.
+    fn choose_experience(&mut self, chat: bool, cx: &mut Context<Self>) {
+        let picks = firstrun::experience_picks(&self.config, &self.capable(), chat);
+        self.pick(picks, cx);
+    }
+
+    /// The switch for the cockpit tools.
+    fn cockpit(&mut self, on: bool, cx: &mut Context<Self>) {
+        let picks = cockpit_picks(&self.config, on);
+        self.pick(picks, cx);
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -1088,10 +1352,10 @@ impl WelcomeView {
             .child(self.note("Start opens the tab and runs the agent in it, as the palette would. You can change it all there later."))
     }
 
-    /// The step about the look: the terminals that left settings, each with the click that reads it. Nothing is read before.
-    fn look_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The terminals that left settings, each with the click that reads it. Nothing is read before.
+    fn look_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
         let theme = self.theme;
-        let rows = self.looks.iter().enumerate().map(|(ix, found)| {
+        self.looks.iter().enumerate().map(|(ix, found)| {
             let source = found.source;
             div()
                 .flex_none()
@@ -1126,14 +1390,249 @@ impl WelcomeView {
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Import(source)))),
                     move || format!("welcome-look-{}", source.word()),
                 ))
+        }).collect()
+    }
+
+    /// A card that is a choice: a picture over its name, the accent round the picture when it is the one in use. What a click does
+    /// is for the caller to add.
+    fn card_of(&self, id: impl Into<gpui_kit::ElementId>, label: &'static str, chosen: bool, picture: Div) -> Stateful<Div> {
+        let theme = self.theme;
+        div()
+            .id(id)
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(4.0))
+            .cursor_pointer()
+            .child(
+                div()
+                    .p(px(2.0))
+                    .rounded(px(widgets::RADIUS + 2.0))
+                    .border_2()
+                    .border_color(if chosen { theme.accent } else { theme.card_border })
+                    .when(!chosen, |frame| frame.hover(|style| style.border_color(theme.text_faint)))
+                    .child(div().overflow_hidden().rounded(px(widgets::RADIUS)).child(picture)),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(if chosen { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
+                    .text_color(if chosen { theme.text } else { theme.text_dim })
+                    .child(label),
+            )
+    }
+
+    /// The colour schemes as small windows in their own colours, and the one that follows the system. A click dresses the window in
+    /// it at once.
+    fn theme_choice(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let swatches = PRESETS.iter().enumerate().filter_map(|(ix, id)| {
+            let id: &'static str = id;
+            let scheme = schemes::find(id)?;
+            let choice = ThemeChoice::from_word(id);
+            let card = self
+                .card_of(("welcome-theme", ix), scheme.name, self.config.theme == choice, scheme_picture(&Theme::from_scheme(scheme)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_theme(choice, cx)));
+            Some(named(card, move || format!("welcome-theme-{id}")))
         });
+        let follow = named(
+            widgets::chip(("welcome-theme", 99usize), "Follow the system", self.config.theme == ThemeChoice::Auto, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.choose_theme(ThemeChoice::Auto, cx))),
+            || "welcome-theme-auto".to_string(),
+        );
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(8.0))
+            .py(px(4.0))
+            .child(div().flex().flex_wrap().gap(px(10.0)).children(swatches))
+            .child(follow)
+    }
+
+    /// Where the tabs are, as two small windows of the look that is in use: along the top, or down the side.
+    fn tabs_choice(&self, cx: &mut Context<Self>) -> Div {
+        let cards = [
+            ("welcome-tabs-horizontal", "Horizontal", TabsLayout::Horizontal),
+            ("welcome-tabs-vertical", "Vertical", TabsLayout::Vertical),
+        ]
+        .map(|(name, label, layout)| {
+            named(
+                self.card_of(name, label, self.config.tabs == layout, layout_picture(layout, &self.theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_tabs(layout, cx))),
+                move || name.to_string(),
+            )
+        });
+        div().flex_none().flex().items_start().gap(px(12.0)).py(px(4.0)).children(cards)
+    }
+
+    /// One of two ways for agents to start, as a card: what the scripts call it, its name and what it is, and a border in the accent
+    /// when it is the one in use. A click, when it is `enabled`, makes every agent that can be told start that way.
+    fn way_card(
+        &self,
+        (name, title, detail): (&'static str, &'static str, &'static str),
+        chosen: bool,
+        enabled: bool,
+        chat: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = self.theme;
+        named(
+            div()
+                .id(name)
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .rounded(px(widgets::RADIUS))
+                .border_1()
+                .border_color(if chosen { theme.accent } else { theme.card_border })
+                .when(enabled, |card| card.cursor_pointer().when(!chosen, |card| card.hover(|style| style.bg(theme.chip))))
+                .when(!enabled, |card| card.opacity(0.5))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_experience(chat, cx)))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(if chosen { theme.accent } else { theme.text })
+                        .child(title),
+                )
+                .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(detail)),
+            move || name.to_string(),
+        )
+    }
+
+    /// How agents start: as a chat that Cursio draws, or in their own screen. It is for the agents on this Mac that have both.
+    fn experience_choice(&self, cx: &mut Context<Self>) -> Div {
+        let capable = self.capable();
+        let now = firstrun::experience(&self.config, &capable);
+        let enabled = now.is_some();
+        let said = match now {
+            None => "No agent on this Mac has a chat form that can run yet. Settings, Agents has it agent by agent when one does.".to_string(),
+            Some(Experience::Mixed) => format!(
+                "Some of them are chats and some are not: pick one to make them all so ({}).",
+                capable.iter().map(|agent| agent.title()).collect::<Vec<_>>().join(", ")
+            ),
+            Some(_) => format!(
+                "For {}. An agent that comes later starts in its own screen until Settings, Agents says otherwise.",
+                capable.iter().map(|agent| agent.title()).collect::<Vec<_>>().join(", ")
+            ),
+        };
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .py(px(4.0))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(10.0))
+                    .child(self.way_card(
+                        (
+                            "welcome-mode-chat",
+                            "Chat",
+                            "A conversation that Cursio draws: it knows what the agent asks and what it does, and can give it its tools.",
+                        ),
+                        now == Some(Experience::Chat),
+                        enabled,
+                        true,
+                        cx,
+                    ))
+                    .child(self.way_card(
+                        (
+                            "welcome-mode-tui",
+                            "Terminal",
+                            "The agent\u{2019}s own screen, as in any terminal. Cursio follows it by its hooks.",
+                        ),
+                        now == Some(Experience::Terminal),
+                        enabled,
+                        false,
+                        cx,
+                    )),
+            )
+            .child(self.note(said))
+    }
+
+    /// The cockpit tools: one switch for what chats are given of Cursio's tools and for a checkpoint at each turn.
+    fn cockpit_card(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let on = self.config.chat_tools != ChatTools::None;
+        let (tools, checkpoints) = cockpit_words(&self.config);
+        let id: gpui_kit::ElementId = "welcome-cockpit-tools".into();
+        let switch = named(
+            // A flex box, so that the mark of its name (which is out of the flow) is at its start, and not after the switch.
+            div().id(id.clone()).flex().flex_none().child(
+                Switch::new((id, "switch"))
+                    .checked(on)
+                    .on_click(cx.listener(|this, flipped: &bool, _, cx| this.cockpit(*flipped, cx))),
+            ),
+            || "welcome-cockpit-tools".to_string(),
+        );
+        div()
+            .flex_none()
+            .mt(px(4.0))
+            .px(px(14.0))
+            .py(px(12.0))
+            .rounded(px(widgets::RADIUS))
+            .bg(theme.chip)
+            .flex()
+            .items_center()
+            .gap(px(14.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child("Give chats Cursio\u{2019}s tools, and keep a checkpoint at each turn"),
+                    )
+                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tools))
+                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(checkpoints)),
+            )
+            .child(switch)
+    }
+
+    /// The step about the look and the way of working: a colour scheme, where the tabs are, how agents start, what chats are given;
+    /// and, where another terminal left settings, the way to bring them along. Every choice is a setting that is written when it is
+    /// clicked.
+    fn look_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = self.theme;
+        let rows = self.look_rows(cx);
+        let others = !rows.is_empty();
         self.body()
-            .child(self.note(
-                "Cursio saw that these files exist, and has not opened them. A click on Look at it reads that one file (nothing in it is run) \
-                 and shows what would come along and what would stay behind; nothing is changed until you press Import there.",
-            ))
-            .children(rows)
-            .child(self.note("The config is copied before anything is written, and Settings, Appearance, Import has Undo import."))
+            .when_some(self.trouble.clone(), |body, problem| {
+                body.child(div().flex_none().pt(px(10.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(problem)))
+            })
+            .child(self.section("Colour scheme"))
+            .child(self.theme_choice(cx))
+            .child(self.section("Tabs"))
+            .child(self.tabs_choice(cx))
+            .child(self.section("How agents start"))
+            .child(self.experience_choice(cx))
+            .child(self.section("Cockpit tools"))
+            .child(self.cockpit_card(cx))
+            .when(others, |body| {
+                body.child(self.section("Bring your look along"))
+                    .child(self.note(
+                        "Cursio saw that these files exist, and has not opened them. A click on Look at it reads that one file (nothing in it is run) \
+                         and shows what would come along and what would stay behind; nothing is changed until you press Import there.",
+                    ))
+                    .children(rows)
+                    .child(self.note("The config is copied before anything is written, and Settings, Appearance, Import has Undo import."))
+            })
+            .child(self.note("Each of these is a setting: Settings has them, and more, whenever you want to change one."))
     }
 
     /// Step 3: the keys that work from anywhere, and dictation.
@@ -1371,6 +1870,91 @@ mod tests {
         for ((set_up, trouble), words) in table {
             assert_eq!(finished_words(set_up, trouble), words, "{set_up} and {trouble}");
         }
+    }
+
+    #[test]
+    fn every_swatch_is_a_scheme_and_a_click_on_it_writes_that_scheme() {
+        for id in PRESETS {
+            let scheme = schemes::find(id).unwrap_or_else(|| panic!("{id} is not one of the schemes"));
+            let choice = ThemeChoice::from_word(id);
+            assert_eq!(choice.word(), *id, "the pick writes the id the swatch has");
+            assert_ne!(choice, ThemeChoice::Auto, "{id}");
+            assert_eq!(theme_name(choice), scheme.name);
+        }
+        // Cursio's own two come first, and the last row of swatches is full: four to a row.
+        assert_eq!(PRESETS[..2], ["dark", "light"]);
+        assert_eq!(PRESETS.len() % 4, 0);
+        assert_eq!(theme_name(ThemeChoice::Auto), "follows the system");
+        assert_eq!(theme_name(ThemeChoice::Dark), "Cursio Dark");
+        // A look that came from another terminal is not a scheme: its id is its name.
+        assert_eq!(theme_name(ThemeChoice::Scheme("imported-ghostty")), "imported-ghostty");
+    }
+
+    #[test]
+    fn the_tabs_are_along_the_top_or_down_the_side_as_the_layout_says_and_the_pane_is_clear_of_them() {
+        let find = |layout: TabsLayout, part: Part| layout_blocks(layout).into_iter().find(|block| block.0 == part).unwrap();
+        let (_, x, y, w, h) = find(TabsLayout::Horizontal, Part::Bar);
+        assert_eq!((x, y, w), (0.0, 0.0, 1.0), "along the top, the whole width");
+        assert!(h < 0.5);
+        let (_, x, y, w, h) = find(TabsLayout::Vertical, Part::Bar);
+        assert_eq!((x, y, h), (0.0, 0.0, 1.0), "down the side, the whole height");
+        assert!(w < 0.5);
+        for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
+            for (part, x, y, w, h) in layout_blocks(layout) {
+                assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.0 + 1e-4 && y + h <= 1.0 + 1e-4, "{layout:?}: {part:?} is out of the window");
+            }
+            let (_, bar_x, bar_y, bar_w, bar_h) = find(layout, Part::Bar);
+            let (_, pane_x, pane_y, ..) = find(layout, Part::Pane);
+            assert!(pane_x >= bar_x + bar_w || pane_y >= bar_y + bar_h, "{layout:?}: the pane is under the tabs");
+            assert_eq!(layout_blocks(layout).iter().filter(|block| block.0 == Part::TabFront).count(), 1, "one tab is in front");
+        }
+    }
+
+    #[test]
+    fn the_switch_for_the_cockpit_tools_writes_the_level_the_tools_page_chose_and_the_checkpoints_and_only_what_is_not_so_yet() {
+        use crate::config::ToolsSet;
+        let mut config = Config::default();
+        // As it comes: the chats are given nothing and no checkpoints are kept.
+        assert_eq!(cockpit_picks(&config, true), [Pick::ChatTools(ChatTools::Panes), Pick::Checkpoints(true)]);
+        assert!(cockpit_picks(&config, false).is_empty());
+        // The level is the one the Tools page has chosen for the agents that are given the tools: that page's switch for chats.
+        config.tools.set = ToolsSet::Screen;
+        assert_eq!(cockpit_picks(&config, true), [Pick::ChatTools(ChatTools::All), Pick::Checkpoints(true)]);
+        config.tools.set = ToolsSet::Look;
+        assert_eq!(cockpit_picks(&config, true), [Pick::ChatTools(ChatTools::Read), Pick::Checkpoints(true)]);
+        // Turned on already: only what is missing is written; turned off, both go.
+        config.chat_tools = ChatTools::Read;
+        config.checkpoints = true;
+        assert!(cockpit_picks(&config, true).is_empty());
+        assert_eq!(cockpit_picks(&config, false), [Pick::ChatTools(ChatTools::None), Pick::Checkpoints(false)]);
+        config.checkpoints = false;
+        assert_eq!(cockpit_picks(&config, true), [Pick::Checkpoints(true)]);
+        // What it writes is what the config says when it is read back, and it is one write.
+        let changes: Vec<crate::config_edit::Change> = cockpit_picks(&Config::default(), true).iter().flat_map(Pick::changes).collect();
+        let text = crate::config_edit::apply(crate::config::TEMPLATE, &changes).unwrap();
+        let written = Config::parse(&text).unwrap();
+        assert_eq!((written.chat_tools, written.checkpoints), (ChatTools::Panes, true), "{text}");
+        let changes: Vec<crate::config_edit::Change> = cockpit_picks(&written, false).iter().flat_map(Pick::changes).collect();
+        let off = Config::parse(&crate::config_edit::apply(&text, &changes).unwrap()).unwrap();
+        assert_eq!((off.chat_tools, off.checkpoints), (ChatTools::None, false));
+    }
+
+    #[test]
+    fn the_cockpit_card_says_what_chats_are_given_at_the_level_that_is_on_or_would_be() {
+        use crate::config::ToolsSet;
+        let mut config = Config::default();
+        let (tools, checkpoints) = cockpit_words(&config);
+        assert!(tools.contains("panes") && tools.contains("browser"), "{tools}");
+        assert!(checkpoints.starts_with("Turn it on"), "{checkpoints}");
+        // Off, it says what turning it on would give: the level the Tools page has chosen.
+        config.tools.set = ToolsSet::Screen;
+        assert!(cockpit_words(&config).0.contains("see the screen"));
+        // On, it says what is given, which is what the config says (a level that was chosen by hand stays).
+        config.chat_tools = ChatTools::Read;
+        config.checkpoints = true;
+        let (tools, checkpoints) = cockpit_words(&config);
+        assert!(tools.contains("look at"), "{tools}");
+        assert!(checkpoints.starts_with("A checkpoint"), "{checkpoints}");
     }
 
     #[test]
