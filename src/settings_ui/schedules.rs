@@ -140,7 +140,10 @@ fn glance_of(schedules: &[ScheduleConfig], refused: usize, history: &[Run], now:
 fn glance_line(cards: &[Glance]) -> String {
     let card = |card: &Glance| {
         let under: Vec<&str> = card.under.iter().map(|(text, _)| text.as_str()).collect();
-        if under.is_empty() { format!("{} {}", card.label, card.value) } else { format!("{} {} ({})", card.label, card.value, under.join(", ")) }
+        match under.is_empty() {
+            true => format!("{} {}", card.label, card.value),
+            false => format!("{} {} ({})", card.label, card.value, under.join(", ")),
+        }
     };
     cards.iter().map(card).collect::<Vec<_>>().join(" | ")
 }
@@ -215,7 +218,8 @@ impl SettingsView {
             let mut items = vec![top, Item::Block { label: "No schedules yet", words, body: self.no_schedules(cx).into_any_element() }];
             // A card opens the form, so with the form open there is nothing left to pick from.
             if !self.schedules.form.open {
-                items.push(Item::Block { label: "Start from a template", words: TEMPLATE_WORDS, body: self.schedule_templates(cx).into_any_element() });
+                let body = self.schedule_templates(cx).into_any_element();
+                items.push(Item::Block { label: "Start from a template", words: TEMPLATE_WORDS, body });
             }
             return items;
         }
@@ -237,6 +241,7 @@ impl SettingsView {
             Tone::Good => theme.ok,
             Tone::Bad => theme.danger,
         };
+        let under = move |(text, tone): (String, Tone)| div().whitespace_nowrap().text_color(ink(tone)).child(SharedString::from(text));
         div().flex_none().flex().gap(px(10.0)).children(cards.into_iter().map(|card| {
             let id = card.id;
             named(
@@ -264,9 +269,7 @@ impl SettingsView {
                             .text_color(theme.text)
                             .child(SharedString::from(card.value)),
                     )
-                    .child(div().flex().flex_wrap().gap_x(px(8.0)).text_size(px(12.0)).line_height(px(17.0)).children(
-                        card.under.into_iter().map(|(text, tone)| div().whitespace_nowrap().text_color(ink(tone)).child(SharedString::from(text))),
-                    )),
+                    .child(div().flex().flex_wrap().gap_x(px(8.0)).text_size(px(12.0)).line_height(px(17.0)).children(card.under.into_iter().map(under))),
                 move || format!("schedule-glance-{id}"),
             )
         }))
@@ -275,7 +278,8 @@ impl SettingsView {
     /// What a page with no schedule offers to start from: the templates, two and two.
     fn schedule_templates(&self, cx: &mut Context<Self>) -> Div {
         let rows = TEMPLATES.chunks(2).enumerate().map(|(row, pair)| {
-            div().flex().gap(px(10.0)).children(pair.iter().enumerate().map(|(column, template)| self.template_card(row * 2 + column, template, cx)))
+            let cards = pair.iter().enumerate().map(|(column, template)| self.template_card(row * 2 + column, template, cx));
+            div().flex().gap(px(10.0)).children(cards)
         });
         div()
             .flex_none()
@@ -291,6 +295,7 @@ impl SettingsView {
         let theme = self.theme;
         let id = template.id;
         let line = |color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color);
+        let meta = format!("{} \u{b7} {}", when_words(template.when), template.aim.words());
         named(
             div()
                 .id(("schedule-template", ix))
@@ -316,7 +321,7 @@ impl SettingsView {
                         .text_color(theme.text)
                         .child(template.title),
                 )
-                .child(line(theme.text_dim).child(SharedString::from(format!("{} \u{b7} {}", when_words(template.when), template.aim.words()))))
+                .child(line(theme.text_dim).child(SharedString::from(meta)))
                 .child(line(theme.text_faint).child(template.about)),
             move || format!("schedule-tpl-{id}"),
         )
@@ -521,7 +526,8 @@ impl SettingsView {
         let mut out = format!("  schedules: {}, refused {}\n", self.config.schedules.list.len(), self.config.schedules.problems.len());
         if self.config.schedules.list.is_empty() && self.config.schedules.problems.is_empty() {
             if !self.schedules.form.open {
-                out.push_str(&format!("    templates: {}\n", TEMPLATES.iter().map(|template| template.title).collect::<Vec<_>>().join(", ")));
+                let titles: Vec<&str> = TEMPLATES.iter().map(|template| template.title).collect();
+                out.push_str(&format!("    templates: {}\n", titles.join(", ")));
             }
         } else {
             let cards = glance_of(&self.config.schedules.list, self.config.schedules.problems.len(), history, now);
