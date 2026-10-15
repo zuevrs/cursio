@@ -919,6 +919,7 @@ impl Shell {
                 self.local().update(cx, |workspace, cx| workspace.open_tab_running(folder, command, window, cx));
             }
             WelcomeEvent::Import(source) => self.open_import(Some(*source), window, cx),
+            WelcomeEvent::Picks(picks) => self.picks(picks, window, cx),
         }
     }
 
@@ -1089,10 +1090,20 @@ impl Shell {
 
     /// A setting was picked: it is written in the file, and takes effect.
     fn pick(&mut self, pick: &Pick, window: &mut Window, cx: &mut Context<Self>) {
-        if let Err(problem) = config_edit::save(&pick.changes()) {
+        self.picks(std::slice::from_ref(pick), window, cx);
+    }
+
+    /// Settings that were picked together (a choice of the welcome can be several): they are written in one go, and take effect
+    /// at once. What could not be written is said where it was picked, in the settings and in the welcome.
+    fn picks(&mut self, picks: &[Pick], window: &mut Window, cx: &mut Context<Self>) {
+        let changes: Vec<config_edit::Change> = picks.iter().flat_map(Pick::changes).collect();
+        if let Err(problem) = config_edit::save(&changes) {
             eprintln!("cursio: {problem}");
             if let Some(settings) = &self.settings {
-                settings.update(cx, |settings, cx| settings.fail(problem, cx));
+                settings.update(cx, |settings, cx| settings.fail(problem.clone(), cx));
+            }
+            if let Some(welcome) = &self.welcome {
+                welcome.update(cx, |welcome, cx| welcome.fail(problem, cx));
             }
             return;
         }
@@ -1100,23 +1111,25 @@ impl Shell {
         self.config_seen = config_stamp();
         // What was picked is what is: whatever the keyboard, or a click on the
         // rail, had made of it before.
-        match pick {
-            Pick::Theme(choice) => {
-                for machine in &self.list {
-                    if let Slot::Ready { workspace, .. } = &machine.slot {
-                        workspace.update(cx, |workspace, cx| workspace.choose_theme(*choice, window, cx));
+        for pick in picks {
+            match pick {
+                Pick::Theme(choice) => {
+                    for machine in &self.list {
+                        if let Slot::Ready { workspace, .. } = &machine.slot {
+                            workspace.update(cx, |workspace, cx| workspace.choose_theme(*choice, window, cx));
+                        }
                     }
                 }
+                Pick::RailShow(show) => {
+                    self.rail.undismiss();
+                    self.rail.show = *show;
+                }
+                Pick::RailSide(side) => {
+                    self.rail.side = *side;
+                    self.rail_card = None;
+                }
+                _ => {}
             }
-            Pick::RailShow(show) => {
-                self.rail.undismiss();
-                self.rail.show = *show;
-            }
-            Pick::RailSide(side) => {
-                self.rail.side = *side;
-                self.rail_card = None;
-            }
-            _ => {}
         }
         self.apply_config(config, window, cx);
     }

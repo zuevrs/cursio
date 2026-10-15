@@ -12,6 +12,7 @@
 
 use crate::agents;
 use crate::config::Config;
+use crate::config_edit::Pick;
 use crate::welcome::{self, Agent, Standing};
 use std::collections::HashMap;
 use std::os::unix::process::CommandExt;
@@ -486,6 +487,55 @@ pub fn bulk_targets(rows: &[Row]) -> Vec<Agent> {
     rows.iter().filter(|row| row.here && row.hooks.can_set_up()).map(|row| row.agent).collect()
 }
 
+/// The programs that the chat form of the agents that have one runs through: `npx` for Claude Code and Codex, the agent's own
+/// where it speaks ACP itself. A chat cannot start where its program is not, so these are looked for before one is offered.
+pub fn chat_programs() -> Vec<&'static str> {
+    agents::both_ways().into_iter().filter_map(agents::needs_over_acp).collect()
+}
+
+/// The agents that can be told to start as a chat: they are here, they have a chat form, and what that form runs through is here
+/// too (`found`). dsh is not among them, for it has no screen of its own to be told apart from.
+pub fn chat_capable(rows: &[Row], found: &std::collections::HashSet<String>) -> Vec<Agent> {
+    let both = agents::both_ways();
+    rows.iter()
+        .filter(|row| row.here && both.contains(&row.agent.title()))
+        .filter(|row| agents::needs_over_acp(row.agent.title()).is_none_or(|program| found.contains(program)))
+        .map(|row| row.agent)
+        .collect()
+}
+
+/// How the agents that can start as a chat do start, as a whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Experience {
+    /// Every one is a chat that Cursio draws.
+    Chat,
+    /// Every one is in its own screen, as in any terminal.
+    Terminal,
+    /// Some of each (omp is a chat unless it is told otherwise, and the settings can say it agent by agent).
+    Mixed,
+}
+
+/// How these agents start under this config; none when there is no agent that could be told.
+pub fn experience(config: &Config, capable: &[Agent]) -> Option<Experience> {
+    let chats = capable.iter().filter(|agent| agents::starts_as_chat(config, agent.title())).count();
+    match (capable.len(), chats) {
+        (0, _) => None,
+        (all, chats) if chats == all => Some(Experience::Chat),
+        (_, 0) => Some(Experience::Terminal),
+        _ => Some(Experience::Mixed),
+    }
+}
+
+/// What to write so that every one of these agents starts as a chat (`chat`) or in its own screen: a pick for each that does not
+/// already, and none for the rest, so that a choice that is already so changes nothing.
+pub fn experience_picks(config: &Config, capable: &[Agent], chat: bool) -> Vec<Pick> {
+    capable
+        .iter()
+        .filter(|agent| agents::starts_as_chat(config, agent.title()) != chat)
+        .map(|agent| Pick::AcpAgent(agent.title().to_string(), chat))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -813,6 +863,55 @@ mod tests {
         assert_eq!(bulk_targets(&rows), [Agent::Claude, Agent::Codex, Agent::Pi]);
         assert!(bulk_targets(&rows[3..]).is_empty());
         assert!(bulk_targets(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_agents_that_can_be_told_to_start_as_a_chat_are_here_with_a_chat_form_and_what_it_runs_through() {
+        let rows = vec![
+            row_of(Agent::Claude, true, Standing::Open, Probe::Pending),
+            row_of(Agent::Codex, true, Standing::Open, Probe::Pending),
+            row_of(Agent::Cursor, true, Standing::Open, Probe::Pending),
+            row_of(Agent::Dsh, true, Standing::Itself, Probe::Pending),
+            row_of(Agent::Pi, false, Standing::Absent, Probe::Pending),
+        ];
+        let with = |programs: &[&str]| programs.iter().map(|program| program.to_string()).collect::<std::collections::HashSet<String>>();
+        // The adapters of Claude Code and Codex run through npx; Cursor Agent's chat is its own program, which is here.
+        assert_eq!(chat_capable(&rows, &with(&["npx", "cursor-agent"])), [Agent::Claude, Agent::Codex, Agent::Cursor]);
+        // Without npx there is no chat to start for those two, and offering one would take them out of the palette.
+        assert_eq!(chat_capable(&rows, &with(&["cursor-agent"])), [Agent::Cursor]);
+        assert!(chat_capable(&rows, &with(&[])).is_empty());
+        // dsh is a chat already and has no other form; pi is not here.
+        assert!(chat_capable(&rows, &with(&["npx", "pi", "dsh"])).iter().all(|agent| !matches!(agent, Agent::Dsh | Agent::Pi)));
+        // What the check looks for is what the config's chat form runs through: the same names as the settings' page uses.
+        assert!(chat_programs().contains(&"npx"), "{:?}", chat_programs());
+    }
+
+    #[test]
+    fn the_start_of_the_agents_is_chat_or_terminal_or_a_mix_and_asking_for_one_writes_what_makes_it_so() {
+        let capable = [Agent::Claude, Agent::Omp, Agent::Cursor];
+        let config = Config::default();
+        // As it comes: omp is a chat first and the others are in their own screens.
+        assert_eq!(experience(&config, &capable), Some(Experience::Mixed));
+        assert_eq!(experience(&config, &capable[..1]), Some(Experience::Terminal));
+        assert_eq!(experience(&config, &capable[1..2]), Some(Experience::Chat));
+        assert_eq!(experience(&config, &[]), None);
+        // Only what is not so yet is written.
+        assert_eq!(
+            experience_picks(&config, &capable, true),
+            [Pick::AcpAgent("Claude Code".into(), true), Pick::AcpAgent("Cursor Agent".into(), true)]
+        );
+        assert_eq!(experience_picks(&config, &capable, false), [Pick::AcpAgent("omp".into(), false)]);
+        // Written to a config file, read back: the one that was asked for is what the file says, in either order, and a second
+        // request of the same has nothing to write.
+        let mut text = crate::config::TEMPLATE.to_string();
+        for chat in [true, false, true, false] {
+            let config = Config::parse(&text).unwrap();
+            let changes: Vec<crate::config_edit::Change> = experience_picks(&config, &capable, chat).iter().flat_map(Pick::changes).collect();
+            text = crate::config_edit::apply(&text, &changes).unwrap();
+            let config = Config::parse(&text).unwrap();
+            assert_eq!(experience(&config, &capable), Some(if chat { Experience::Chat } else { Experience::Terminal }), "{text}");
+            assert!(experience_picks(&config, &capable, chat).is_empty(), "{text}");
+        }
     }
 
     #[test]
