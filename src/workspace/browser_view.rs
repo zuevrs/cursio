@@ -882,6 +882,7 @@ impl Workspace {
                     drop(events);
                     wake_tx.unbounded_send(()).is_ok()
                 };
+                let mut bye: Option<String> = None;
                 let ended = stream::read_messages(stream, |message| match message.header {
                     Header::Frame { tab, seq, w, h, vw, vh, url, title, loading } => {
                         if wake_tx.is_closed() {
@@ -898,9 +899,15 @@ impl Workspace {
                             }
                         }
                     }
+                    Header::Bye { text } => {
+                        if !text.is_empty() {
+                            bye = Some(text);
+                        }
+                        true
+                    }
                     header => push(Event::Header(header)),
                 });
-                let _ = push(Event::Gone(ended.unwrap_or_default()));
+                let _ = push(Event::Gone(bye.or(ended).unwrap_or_default()));
             });
         }
         {
@@ -1753,12 +1760,10 @@ impl Workspace {
                         this.browser_area_cancel(cx);
                         cx.stop_propagation();
                         return;
-                    } else if !matches!(this.browser.conn, Conn::Live(_)) || this.browser_has_keyboard(window) {
-                        if !matches!(this.browser.conn, Conn::Live(_)) {
-                            this.close_browser_window(window, cx);
-                            cx.stop_propagation();
-                            return;
-                        }
+                    } else if !matches!(this.browser.conn, Conn::Live(_)) {
+                        this.close_browser_window(window, cx);
+                        cx.stop_propagation();
+                        return;
                     }
                 }
                 if event.keystroke.modifiers.platform
@@ -2318,14 +2323,18 @@ impl Workspace {
                 .when(self.browser.picture.is_none() || blank, |page| {
                     if blank {
                         page.child(
-                            state_block(Phase::Empty, Room::Panel, "Open a page \u{2014} type an address above", &theme)
-                                .icon(assets::GLOBE)
-                                .hint("Or let an agent open one: cursio browser open example.com"),
+                            div().size_full().flex().flex_col().child(
+                                state_block(Phase::Empty, Room::Page, "Open a page", &theme)
+                                    .icon(assets::GLOBE)
+                                    .hint("Type an address above, or let an agent open one: cursio browser open example.com"),
+                            ),
                         )
                     } else {
                         page.child(
-                            state_block(Phase::Loading, Room::Panel, "Loading the page\u{2026}", &theme)
-                                .hint("Waiting for the first frame from the browser."),
+                            div().size_full().flex().flex_col().child(
+                                state_block(Phase::Loading, Room::Page, "Loading the page\u{2026}", &theme)
+                                    .hint("Waiting for the first frame from the browser."),
+                            ),
                         )
                     }
                 })

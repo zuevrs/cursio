@@ -133,6 +133,14 @@ impl Cdp {
         self.gone.load(Ordering::SeqCst)
     }
 
+    pub fn mark_gone(&self) {
+        self.gone.store(true, Ordering::SeqCst);
+        for (_, waiter) in lock(&self.waiting).drain() {
+            let _ = waiter.send(Err("the browser ended".to_string()));
+        }
+        lock(&self.listeners).clear();
+    }
+
     /// News, from now on.
     pub fn listen(&self) -> mpsc::Receiver<Event> {
         self.listen_id().1
@@ -451,6 +459,23 @@ fn clean_stale_profile_lock(dir: &Path) {
     }
 }
 
+/// Whether this process is already inside a macOS Seatbelt sandbox (e.g. a sandboxed coding agent): macOS forbids nested
+/// `sandbox_init`, so Chromium's helpers would exit with EPERM unless `--no-sandbox` leaves confinement to the outer sandbox.
+fn already_sandboxed() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn sandbox_check(pid: libc::pid_t, operation: *const libc::c_char, kind: libc::c_int) -> libc::c_int;
+        }
+        // SAFETY: queries the kernel whether this PID has a Seatbelt profile attached.
+        unsafe { sandbox_check(libc::getpid(), std::ptr::null(), 0) != 0 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 /// Runs the browser, with pipes in place of a port: they are its file
 /// descriptors 3 (what it is told) and 4 (what it says).
 fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child, std::fs::File, std::fs::File)> {
@@ -478,6 +503,9 @@ fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child
             "--password-store=basic",
             "--window-size=1280,900",
         ]);
+    if already_sandboxed() {
+        command.arg("--no-sandbox");
+    }
     if !headed {
         command.arg("--headless=new");
     }
@@ -1140,6 +1168,7 @@ struct Host {
     /// which the browser's own order (newest first) would not keep.
     order: Mutex<Vec<String>>,
     profile: String,
+    pid: u32,
     headed: bool,
     product: String,
     /// One command of an agent at a time: what a person does in a panel is not held up by it, nor does it wait for them.
@@ -1149,6 +1178,8 @@ struct Host {
     /// How many windows look, and how many commands are being run: the browser is not left for being idle while either is not none.
     watching: std::sync::atomic::AtomicUsize,
     working: std::sync::atomic::AtomicUsize,
+    /// Set when `stop` or idle shutdown was requested, so a viewer can tell a clean stop from a browser crash.
+    stopping: std::sync::atomic::AtomicBool,
     /// When it was last used.
     used: Mutex<Instant>,
 }
@@ -1327,7 +1358,7 @@ impl Host {
             }
             match events.recv_timeout(waited) {
                 Ok(event) if event.session.as_deref() == Some(session) => match event.method.as_str() {
-                    "Page.loadEventFired" => {
+                    "Page.loadEventFired" | "Page.frameStoppedLoading" | "Page.navigatedWithinDocument" => {
                         loaded = true;
                         loaded_at = Instant::now();
                     }
@@ -1440,9 +1471,10 @@ impl Host {
     fn status(&self) -> Result<String, String> {
         let pages = self.pages()?;
         Ok(format!(
-            "{} \u{b7} profile {} \u{b7} {} \u{b7} {} tab{}",
+            "{} \u{b7} profile {} \u{b7} pid {} \u{b7} {} \u{b7} {} tab{}",
             self.product,
             self.profile,
+            self.pid,
             if self.headed { "with a window" } else { "no window" },
             pages.len(),
             if pages.len() == 1 { "" } else { "s" }
@@ -1944,12 +1976,14 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
         state: Mutex::new(State { tab: None, refs: Vec::new(), names: Vec::new(), seen: Vec::new(), notes: Vec::new() }),
         order: Mutex::new(Vec::new()),
         profile: profile.to_string(),
+        pid: child.id(),
         headed,
         product,
         turn: Mutex::new(()),
         log: Mutex::new(viewer::AgentLog::default()),
         watching: std::sync::atomic::AtomicUsize::new(0),
         working: std::sync::atomic::AtomicUsize::new(0),
+        stopping: std::sync::atomic::AtomicBool::new(false),
         used: Mutex::new(Instant::now()),
     });
     // A dialog stops a page until it is answered: they are answered here, and
@@ -2012,10 +2046,16 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     let mut stopper = None;
     let (stopping, stoppers) = mpsc::channel::<UnixStream>();
     loop {
-        if cdp.gone() || host.idle_for() > idle {
+        if host.idle_for() > idle {
+            host.stopping.store(true, Ordering::SeqCst);
+            break;
+        }
+        if cdp.gone() || child.try_wait().ok().flatten().is_some() {
+            cdp.mark_gone();
             break;
         }
         if let Ok(stream) = stoppers.try_recv() {
+            host.stopping.store(true, Ordering::SeqCst);
             stopper = Some(stream);
             break;
         }
@@ -2037,7 +2077,13 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     // Nobody is let in from here on.
     drop(listener);
     let _ = std::fs::remove_file(&path);
-    let _ = cdp.call_within(None, "Browser.close", json!({}), Duration::from_secs(3));
+    if !cdp.gone() {
+        let _ = cdp.call_within(None, "Browser.close", json!({}), Duration::from_secs(3));
+    }
+    let view_until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < view_until && host.watching.load(Ordering::SeqCst) > 0 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let until = Instant::now() + Duration::from_secs(5);
     while Instant::now() < until && child.try_wait().ok().flatten().is_none() {
         std::thread::sleep(Duration::from_millis(50));
@@ -2061,6 +2107,7 @@ fn handle(host: &Arc<Host>, mut stream: UnixStream, stopping: &mpsc::Sender<Unix
     let line = stream::read_line(&mut stream, 1 << 20);
     let answer = match line.as_ref().map(|line| serde_json::from_str::<Cmd>(line.trim())) {
         Ok(Ok(Cmd::Stop)) => {
+            host.stopping.store(true, Ordering::SeqCst);
             let _ = stopping.send(stream);
             return;
         }

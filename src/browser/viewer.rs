@@ -657,6 +657,23 @@ impl Host {
             Cmd::InputStop => {
                 self.cdp.call(Some(&session), "Page.stopLoading", json!({}))?;
             }
+            Cmd::Reload => {
+                self.cdp.call(Some(&session), "Page.reload", json!({}))?;
+                lock(&self.state).refs.clear();
+            }
+            Cmd::Back | Cmd::Forward => {
+                let step = if matches!(cmd, Cmd::Back) { -1 } else { 1 };
+                let history = self.cdp.call(Some(&session), "Page.getNavigationHistory", json!({}))?;
+                let at = history.get("currentIndex").and_then(Value::as_i64).unwrap_or(0) + step;
+                let entry = history
+                    .get("entries")
+                    .and_then(Value::as_array)
+                    .and_then(|entries| usize::try_from(at).ok().and_then(|at| entries.get(at)))
+                    .and_then(|entry| entry.get("id").and_then(Value::as_i64))
+                    .ok_or(if step < 0 { "there is no page before this one" } else { "there is no page after this one" })?;
+                self.cdp.call(Some(&session), "Page.navigateToHistoryEntry", json!({"entryId": entry}))?;
+                lock(&self.state).refs.clear();
+            }
             Cmd::InspectAt { x, y } => {
                 return self.inspect_at(x, y).map(|(summary, _)| summary);
             }
@@ -782,9 +799,10 @@ impl Host {
             std::thread::spawn(move || {
                 for event in events {
                     if wake.send(Wake::Event(event)).is_err() {
-                        break;
+                        return;
                     }
                 }
+                let _ = wake.send(Wake::Gone);
             })
         };
         let reader = {
@@ -913,7 +931,14 @@ impl Host {
                 let rect = self.inspect_hover(x, y);
                 let _ = tell(out, &Header::InspectHover { rect });
             }
-            Cmd::Back | Cmd::Forward | Cmd::Reload | Cmd::Tab { .. } | Cmd::NewTab { .. } | Cmd::CloseTab { .. } => {
+            Cmd::Back | Cmd::Forward | Cmd::Reload => {
+                if let Err(error) = self.input(cmd) {
+                    let _ = tell(out, &Header::Said { ok: false, text: error });
+                }
+                let _ = wake.send(Wake::Look);
+                self.touch();
+            }
+            Cmd::Tab { .. } | Cmd::NewTab { .. } | Cmd::CloseTab { .. } => {
                 if let Err(error) = self.run(cmd) {
                     let _ = tell(out, &Header::Said { ok: false, text: error });
                 }
@@ -1119,6 +1144,7 @@ impl Host {
                         Ok(())
                     }
                     Wake::Stop => Err("the window went away".to_string()),
+                    Wake::Gone => Err("the browser ended".to_string()),
                 };
                 if let Err(error) = result {
                     ended = Some(error);
@@ -1204,13 +1230,20 @@ impl Host {
                 }
             }
         }
-        if let Some((session, ..)) = aimed {
+        if !self.cdp.gone()
+            && let Some((session, ..)) = aimed
+        {
             for (old_session, ack) in drain_session_acks(Some(&session), &mut gate) {
                 self.let_go(&old_session, Some(ack));
             }
             self.unaim(&session);
         }
-        ended.unwrap_or_default()
+        let why = ended.unwrap_or_default();
+        if why == "the browser ended" && !self.stopping.load(Ordering::SeqCst) {
+            "the browser process exited unexpectedly".to_string()
+        } else {
+            why
+        }
     }
 }
 
@@ -1257,6 +1290,8 @@ enum Wake {
     Look,
     /// The window is gone, or says it is.
     Stop,
+    /// The browser's CDP stream ended.
+    Gone,
 }
 
 /// One message, written whole.
@@ -1421,12 +1456,14 @@ mod tests {
             state: Mutex::new(State { tab: None, refs: Vec::new(), names: Vec::new(), seen: Vec::new(), notes: Vec::new() }),
             order: Mutex::new(Vec::new()),
             profile: "test".to_string(),
+            pid: 0,
             headed: false,
             product: "Pretend/1".to_string(),
             turn: Mutex::new(()),
             log: Mutex::new(AgentLog::default()),
             watching: AtomicUsize::new(0),
             working: AtomicUsize::new(0),
+            stopping: std::sync::atomic::AtomicBool::new(false),
             used: Mutex::new(Instant::now()),
         })
     }
