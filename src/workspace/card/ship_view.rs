@@ -183,6 +183,8 @@ impl Workspace {
             )))
             .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             .child(div().flex_1())
+            // The review is asked from the line of facts (what there is to review is what the facts count).
+            .when(!rows.is_empty(), |head| head.child(self.ask_review_button(cx)))
             .child(probe::named(
                 controls::icon_button("changes-fold", if folded { assets::CHEVRONS_DOWN } else { assets::CHEVRONS_UP }, theme)
                     .tooltip(widgets::tip_for_icon(if folded { "Expand all" } else { "Collapse all" }, None, theme))
@@ -214,8 +216,6 @@ impl Workspace {
             list = list.child(empty_changes(self.in_repository(tree), theme));
             return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
         }
-        // The button that asks the agent to review what is listed.
-        list = list.child(self.ask_review_row(cx));
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
         // Once anything is in the next commit the boxes are shown on every row, so that what is in and what is out can be seen.
         let ticking = ship.staged() > 0;

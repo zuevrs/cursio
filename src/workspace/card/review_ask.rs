@@ -143,28 +143,21 @@ impl Workspace {
         self.send_to_agent(Send::Ask(text), window, cx);
     }
 
-    /// The row under the head of the list with the button that asks the agent for a review of what is listed.
-    pub(in crate::workspace) fn ask_review_row(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The icon button, in the line of facts over the list, that asks the agent for a review of what is listed: it has no row and no
+    /// words of its own, the tooltip says them.
+    pub(in crate::workspace) fn ask_review_button(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        div()
-            .flex_none()
-            .px(px(5.0))
-            .pt(px(2.0))
-            .pb(px(2.0))
-            .flex()
-            .items_center()
-            .child(probe::named(
-                small_action("changes-ask-review", assets::BOT, "Ask Agent to Review", theme)
-                    .tooltip(widgets::tip(
-                        "Ask the agent to review these changes",
-                        Some("A request that names the files goes on its line: add to it, and send it"),
-                        None,
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.changes_ask_review(window, cx))),
-                || "changes-ask-review".to_string(),
-            ))
-            .into_any_element()
+        probe::named(
+            controls::icon_button("changes-ask-review", assets::BOT, theme)
+                .tooltip(widgets::tip_for_icon(
+                    "Ask the agent to review these changes",
+                    Some("A request that names the files goes on its line: add to it, and send it"),
+                    theme,
+                ))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.changes_ask_review(window, cx))),
+            || "changes-ask-review".to_string(),
+        )
+        .into_any_element()
     }
 
     /// What the request says it is of, in words, for the harness: the first line of what would go on the line.
