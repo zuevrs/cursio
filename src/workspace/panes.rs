@@ -1284,6 +1284,14 @@ impl Workspace {
                 return cached.list.clone();
             }
             let mut shell_pid = hud.shell_pids.get(&id).copied().unwrap_or(0);
+            // A pane that this window made is not in the snapshot of the panes that were there when it connected: the
+            // server says its pid when the window first looks at it. Only for a pane on this computer is a pid a process here.
+            if shell_pid == 0 && self.machine.is_none() {
+                shell_pid = self.session.shell_pid(id).unwrap_or(0);
+                if shell_pid > 0 {
+                    hud.shell_pids.insert(id, shell_pid);
+                }
+            }
             if shell_pid == 0
                 && self.machine.is_none()
                 && should_sample_procs(hud.last_session_lookup, now, force)
