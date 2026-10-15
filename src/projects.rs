@@ -1,35 +1,240 @@
-//! The projects that are worked in, to be gone back to by name.
+//! The model of projects and their linked worktree copies.
 //!
-//! Nothing is registered by hand. A project is told from the folder a pane is
-//! in: the nearest one up from it that has a `.git`. The latest few are kept,
-//! so that one is found again from the palette, or from the files, without
-//! its path being typed.
+//! A project is a folder (a git repository, or a plain folder that a tab or agent was started in). A linked git
+//! worktree is a copy of its main repository's project, never a project of its own:
+//! - For a normal repository (`<project>/.git/worktrees/<id>`) or a `.bare` layout (`<project>/.bare/worktrees/<id>`),
+//!   the project root is `<project>`, the folder that holds the worktrees' common git directory.
+//! - For a standalone bare repository (`<name>.git/worktrees/<id>`), the project root is the bare repository folder
+//!   `<name>.git` itself (and `name_of` strips the trailing `.git`).
+//! - A folder with no git is a `Kind::Folder` project only when a tab or agent was started in it (`started` is passed
+//!   to `find_in` / `project_of`), and its root stays that starting folder even if the shell `cd`s into a subfolder or
+//!   elsewhere. `~` and `/` are never a project; panes started there sit under `"No project"`.
 
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// How many projects are kept.
 pub const MOST: usize = 12;
 
-/// A project, as it is when it is looked at.
+/// The quiet group name for tabs, chats, and shells outside any project.
+pub const NO_PROJECT: &str = "No project";
+
+/// What makes a folder a project: a git repository, or a plain folder that a tab or agent was started in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Git,
+    Folder,
+}
+
+/// A project: a folder (a git repository or not) that tabs, tasks and sessions belong to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Project {
+    pub root: PathBuf,
+    pub kind: Kind,
+    pub name: String,
+}
+
+/// A linked git worktree of a project: its own working folder and branch, nested under `project`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Copy {
+    pub project: PathBuf,
+    pub root: PathBuf,
+    pub branch: Option<String>,
+    pub made_by_cursio: bool,
+}
+
+/// A project, as it is when a pane's folder is looked at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub root: PathBuf,
     /// The branch it is on; the first letters of the commit when it is on none.
     pub branch: Option<String>,
+    pub kind: Kind,
+    /// When the folder is inside a linked git worktree, the root of that copy (while `root` is the project's root).
+    pub copy: Option<PathBuf>,
 }
 
-/// What a project is called: the name of its folder.
+impl Found {
+    pub fn new(root: PathBuf, branch: Option<String>) -> Self {
+        Found { root, branch, kind: Kind::Git, copy: None }
+    }
+
+    pub fn with_copy(root: PathBuf, branch: Option<String>, copy: Option<PathBuf>) -> Self {
+        Found { root, branch, kind: Kind::Git, copy }
+    }
+
+    /// The folder where git runs for this pane: the copy's folder when in a copy, or the project's root.
+    pub fn worktree(&self) -> &Path {
+        self.copy.as_deref().unwrap_or(&self.root)
+    }
+
+    /// The short name of the copy when the pane is in a copy.
+    pub fn copy_name(&self) -> Option<String> {
+        self.copy.as_deref().map(name_of)
+    }
+
+    pub fn project(&self) -> Project {
+        Project {
+            name: name_of(&self.root),
+            root: self.root.clone(),
+            kind: self.kind,
+        }
+    }
+}
+
+/// What a project (or copy) is called: the name of its folder, with any trailing `.git` stripped for bare repositories.
 pub fn name_of(root: &Path) -> String {
-    root.file_name().map_or_else(|| "/".to_string(), |name| name.to_string_lossy().into_owned())
+    root.file_name().map_or_else(
+        || "/".to_string(),
+        |name| {
+            let text = name.to_string_lossy();
+            match text.strip_suffix(".git") {
+                Some(stem) if !stem.is_empty() => stem.to_string(),
+                _ => text.into_owned(),
+            }
+        },
+    )
 }
 
-/// The project a folder is in: the nearest folder up from it that has a
-/// `.git` (a folder for a clone, a file for a worktree). The home folder is
-/// none, though a `.git` may be in it, for the dotfiles: every folder that
-/// is in no project of its own would be in that one. The root of the disk is
-/// none either.
+/// Whether two paths refer to the same folder on disk (including through symlinks or macOS `/var` vs `/private/var`).
+pub fn same_folder(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
+/// The project a folder is in, when no non-git starting folder is given (`find_in(dir, None, home)`).
 pub fn find(dir: &Path, home: Option<&Path>) -> Option<Found> {
-    crate::disk::project_of(dir, home).map(|(root, branch)| Found { root, branch })
+    find_in(dir, None, home)
+}
+
+/// The project a folder is in, and its copy when `dir` is inside a linked worktree.
+///
+/// When `dir` is not inside any git repository, `started` (the folder where the tab or agent began) is checked: if
+/// `started` is an existing non-git folder other than `~` or `/`, the tab stays in that `Kind::Folder` project even
+/// when the shell `cd`s into a subfolder or out of it.
+pub fn find_in(dir: &Path, started: Option<&Path>, home: Option<&Path>) -> Option<Found> {
+    match crate::disk::git_project_of(dir, home) {
+        crate::disk::GitLookup::Found(git) => Some(Found {
+            root: git.root,
+            branch: git.branch,
+            kind: Kind::Git,
+            copy: git.copy,
+        }),
+        crate::disk::GitLookup::Broken => None,
+        crate::disk::GitLookup::None => {
+            let start = started?;
+            let start = std::fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
+            let home_canon = home.map(|h| std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
+            if start.parent().is_none()
+                || home_canon.as_deref() == Some(start.as_path())
+                || home == Some(start.as_path())
+                || !start.is_dir()
+            {
+                return None;
+            }
+            if !matches!(crate::disk::git_project_of(&start, home), crate::disk::GitLookup::None) {
+                return None;
+            }
+            Some(Found {
+                root: start,
+                branch: None,
+                kind: Kind::Folder,
+                copy: None,
+            })
+        }
+    }
+}
+
+/// Resolves `dir` (and optional starting folder `started`) into `(Project, Option<Copy>)`.
+pub fn project_of(dir: &Path, started: Option<&Path>, home: Option<&Path>) -> Option<(Project, Option<Copy>)> {
+    match crate::disk::git_project_of(dir, home) {
+        crate::disk::GitLookup::Found(git) => {
+            let project = Project {
+                name: name_of(&git.root),
+                root: git.root.clone(),
+                kind: Kind::Git,
+            };
+            let copy = git.copy.map(|copy_root| Copy {
+                project: git.root,
+                root: copy_root,
+                branch: git.branch,
+                made_by_cursio: git.made_by_cursio,
+            });
+            Some((project, copy))
+        }
+        crate::disk::GitLookup::Broken => None,
+        crate::disk::GitLookup::None => {
+            let found = find_in(dir, started, home)?;
+            Some((found.project(), None))
+        }
+    }
+}
+
+/// Lists the live linked-worktree copies of `project` directly from `<git-common-dir>/worktrees/*/gitdir` and `HEAD`.
+pub fn copies_of(project: &Path) -> Vec<Copy> {
+    crate::disk::copies_of(project)
+}
+
+/// Infers `(project_root, copy_root)` from `path`, either from git's worktree metadata on disk or, when the copy was
+/// archived (or lives on another machine), from Cursio's `<parent>/<project>-worktrees/<copy>` folder convention.
+pub fn infer_copy_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    if let crate::disk::GitLookup::Found(git) = crate::disk::git_project_of(path, None)
+        && let Some(copy) = git.copy
+    {
+        return Some((git.root, copy));
+    }
+    let mut at = Some(path);
+    while let Some(here) = at {
+        if let Some(holder) = here.parent()
+            && let Some(holder_name) = holder.file_name().and_then(|n| n.to_str())
+            && let Some(proj_name) = holder_name.strip_suffix("-worktrees")
+            && !proj_name.is_empty()
+            && let Some(grand) = holder.parent()
+        {
+            let proj = grand.join(proj_name);
+            let proj = std::fs::canonicalize(&proj).unwrap_or(proj);
+            return Some((proj, here.to_path_buf()));
+        }
+        at = here.parent();
+    }
+    None
+}
+
+/// Maps a saved project or copy path (`kept_with`, `projects`, `folded`) to its main project root.
+pub fn main_project_of(path: &Path, home: Option<&Path>) -> PathBuf {
+    if let Some(found) = find(path, home) {
+        return found.root;
+    }
+    if let Some((project, _)) = infer_copy_root(path) {
+        return project;
+    }
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// When `cwd` is inside a copy (live or archived) of `project`, returns that copy's short name.
+pub fn copy_name_in(project: &Path, cwd: &Path) -> Option<String> {
+    for copy in copies_of(project) {
+        if copy.root != project && contains(&copy.root, cwd) {
+            return Some(name_of(&copy.root));
+        }
+    }
+    if let Some((inferred_proj, copy_root)) = infer_copy_root(cwd)
+        && same_folder(&inferred_proj, project)
+    {
+        return Some(name_of(&copy_root));
+    }
+    None
+}
+
+/// Whether `cwd` belongs to `project` (either inside `project` itself, or inside a live or archived copy of `project`).
+pub fn belongs_to(project: &Path, cwd: &Path) -> bool {
+    contains(project, cwd) || copy_name_in(project, cwd).is_some()
 }
 
 /// A path as it is said to a person: the home folder is `~`.
@@ -38,9 +243,8 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
         if let Ok(rest) = path.strip_prefix(home) {
             return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
         }
-        #[cfg(feature = "offscreen")]
-        if let Ok(after_private) = path.strip_prefix("/private")
-            && let Ok(rest) = after_private.strip_prefix(home)
+        if let (Ok(cpath), Ok(chome)) = (std::fs::canonicalize(path), std::fs::canonicalize(home))
+            && let Ok(rest) = cpath.strip_prefix(&chome)
         {
             return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
         }
@@ -50,7 +254,13 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
 
 /// Whether a folder is the project or inside it.
 pub fn contains(root: &Path, dir: &Path) -> bool {
-    dir.starts_with(root)
+    if dir.starts_with(root) {
+        return true;
+    }
+    match (std::fs::canonicalize(root), std::fs::canonicalize(dir)) {
+        (Ok(croot), Ok(cdir)) => cdir.starts_with(&croot),
+        _ => false,
+    }
 }
 
 /// The folder that is named in the config (`~/Projects`): `~` is the home
@@ -78,7 +288,7 @@ const SCAN_DEPTH: usize = 2;
 const NOT_LOOKED_INTO: [&str; 5] = ["node_modules", "target", "build", "dist", "vendor"];
 
 /// The projects in the folders that were named: the folders in them, down to
-/// two steps, that have a `.git` (a folder for a clone, a file for a worktree),
+/// two steps, that have a `.git` of their own (never a linked worktree copy),
 /// as their names sort. A folder that is a project is one, and what is in it is
 /// not looked into. Folders whose names begin with a dot are not looked into,
 /// nor are links, and nor are the ones that a build leaves. The home folder is
@@ -99,8 +309,10 @@ fn look_for_projects(dir: &Path, home: Option<&Path>, depth: usize, looks: &mut 
         return;
     }
     *looks += 1;
-    if dir.join(".git").exists() && home != Some(dir) {
-        found.push(dir.to_path_buf());
+    if !home.is_some_and(|h| same_folder(dir, h)) && dir.join(".git").exists() {
+        if crate::disk::is_main_repo(dir) {
+            found.push(dir.to_path_buf());
+        }
         return;
     }
     if depth >= SCAN_DEPTH {
@@ -197,7 +409,31 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-projects-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir
+        fs::canonicalize(&dir).unwrap_or(dir)
+    }
+
+    fn git(cwd: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .current_dir(cwd)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    fn init_repo(path: &Path) {
+        fs::create_dir_all(path).unwrap();
+        git(path, &["init", "-q", "-b", "main"]);
+        fs::write(path.join("README.md"), "hello\n").unwrap();
+        git(path, &["add", "README.md"]);
+        git(path, &["commit", "-q", "-m", "initial"]);
     }
 
     #[test]
@@ -210,6 +446,8 @@ mod tests {
         let found = find(&dir.join("app/src/deep"), None).unwrap();
         assert_eq!(found.root, dir.join("app"));
         assert_eq!(found.branch.as_deref(), Some("feature/x"));
+        assert_eq!(found.kind, Kind::Git);
+        assert_eq!(found.copy, None);
         assert_eq!(name_of(&found.root), "app");
         // The folder itself, too.
         assert_eq!(find(&dir.join("app"), None).map(|found| found.root), Some(dir.join("app")));
@@ -219,15 +457,222 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_is_a_project_and_a_detached_head_shows_the_commit() {
+    fn a_worktree_is_a_copy_of_its_project_and_a_detached_head_shows_the_commit() {
         let dir = folder("worktree");
         fs::create_dir_all(dir.join("main/.git/worktrees/side")).unwrap();
         fs::create_dir_all(dir.join("side/src")).unwrap();
         fs::write(dir.join("main/.git/worktrees/side/HEAD"), "0123456789abcdef0123456789abcdef01234567\n").unwrap();
         fs::write(dir.join("side/.git"), format!("gitdir: {}\n", dir.join("main/.git/worktrees/side").display())).unwrap();
         let found = find(&dir.join("side/src"), None).unwrap();
-        assert_eq!(found.root, dir.join("side"));
+        assert_eq!(found.root, dir.join("main"));
+        assert_eq!(found.copy, Some(dir.join("side")));
+        assert_eq!(found.worktree(), dir.join("side"));
+        assert_eq!(found.copy_name().as_deref(), Some("side"));
         assert_eq!(found.branch.as_deref(), Some("0123456"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn linked_worktrees_from_cursio_and_from_git_resolve_to_the_main_project_and_list_as_copies() {
+        let dir = folder("real-worktrees");
+        let app = dir.join("app");
+        init_repo(&app);
+
+        // 1. A copy made through Cursio's own worktree module (`cursio-task` marker + `cursio/` branch).
+        let proj = crate::worktree::look(&app).unwrap();
+        let plan = crate::worktree::plan(
+            &proj,
+            "fix-login",
+            None,
+            &crate::worktree::Options {
+                branch: None,
+                dir: Some(dir.join("worktrees")),
+                cow: Some(false),
+            },
+        )
+        .unwrap();
+        let made = crate::worktree::create(&plan).unwrap();
+
+        // 2. A copy made by hand (`git worktree add`).
+        let hand = dir.join("hand-copy");
+        git(&app, &["worktree", "add", "-q", "-b", "feat/hand", hand.to_str().unwrap(), "main"]);
+
+        // Both copies resolve to `app` as their project, and carry their own copy root and branch.
+        let (p1, c1) = project_of(&made.path.join("sub"), None, None).unwrap();
+        assert_eq!(p1, Project { root: app.clone(), kind: Kind::Git, name: "app".to_string() });
+        assert_eq!(
+            c1,
+            Some(Copy {
+                project: app.clone(),
+                root: made.path.clone(),
+                branch: Some("cursio/fix-login".to_string()),
+                made_by_cursio: true,
+            })
+        );
+
+        let (p2, c2) = project_of(&hand, None, None).unwrap();
+        assert_eq!(p2, Project { root: app.clone(), kind: Kind::Git, name: "app".to_string() });
+        assert_eq!(
+            c2,
+            Some(Copy {
+                project: app.clone(),
+                root: hand.clone(),
+                branch: Some("feat/hand".to_string()),
+                made_by_cursio: false,
+            })
+        );
+
+        // `copies_of` reads `.git/worktrees/*/gitdir` and `HEAD` directly and finds both.
+        let copies = copies_of(&app);
+        assert_eq!(copies.len(), 2, "{copies:?}");
+        assert!(copies.contains(&c1.unwrap()));
+        assert!(copies.contains(&c2.unwrap()));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bare_repository_worktrees_resolve_to_one_project_and_list_their_copies() {
+        let dir = folder("bare");
+
+        // Layout A: `<project>/.bare` inside a holder folder.
+        let holder = dir.join("orbit");
+        let dot_bare = holder.join(".bare");
+        fs::create_dir_all(&dot_bare).unwrap();
+        git(&dot_bare, &["init", "-q", "--bare", "-b", "main"]);
+        let seed = dir.join("seed-a");
+        init_repo(&seed);
+        git(&seed, &["push", "-q", dot_bare.to_str().unwrap(), "main:main"]);
+        let wt1 = holder.join("main");
+        let wt2 = holder.join("feat");
+        git(&dot_bare, &["worktree", "add", "-q", wt1.to_str().unwrap(), "main"]);
+        git(&dot_bare, &["worktree", "add", "-q", "-b", "feat", wt2.to_str().unwrap(), "main"]);
+
+        let f1 = find(&wt1, None).unwrap();
+        let f2 = find(&wt2, None).unwrap();
+        assert_eq!(f1.root, holder);
+        assert_eq!(f2.root, holder);
+        assert_eq!(f1.copy, Some(wt1.clone()));
+        assert_eq!(f2.copy, Some(wt2.clone()));
+        assert_eq!(name_of(&f1.root), "orbit");
+        assert_eq!(copies_of(&holder).len(), 2);
+
+        // Layout B: standalone `<name>.git` bare repository.
+        let bare_git = dir.join("engine.git");
+        fs::create_dir_all(&bare_git).unwrap();
+        git(&bare_git, &["init", "-q", "--bare", "-b", "main"]);
+        git(&seed, &["push", "-q", bare_git.to_str().unwrap(), "main:main"]);
+        let b1 = dir.join("engine-a");
+        let b2 = dir.join("engine-b");
+        git(&bare_git, &["worktree", "add", "-q", b1.to_str().unwrap(), "main"]);
+        git(&bare_git, &["worktree", "add", "-q", "-b", "next", b2.to_str().unwrap(), "main"]);
+
+        let fb1 = find(&b1, None).unwrap();
+        let fb2 = find(&b2, None).unwrap();
+        assert_eq!(fb1.root, bare_git);
+        assert_eq!(fb2.root, bare_git);
+        assert_eq!(name_of(&fb1.root), "engine");
+        assert_eq!(fb1.copy, Some(b1));
+        assert_eq!(fb2.copy, Some(b2));
+        assert_eq!(copies_of(&bare_git).len(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_with_no_git_is_a_project_when_started_in_and_stays_put_across_cd() {
+        let dir = folder("nogit");
+        let home = dir.join("home");
+        let notes = home.join("notes");
+        let sub = notes.join("daily/2026");
+        let elsewhere = home.join("Downloads");
+        let repo = home.join("code/app");
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        init_repo(&repo);
+
+        // Without a starting folder, or started in `~` or `/` or a git repo, a non-git folder is no project.
+        assert_eq!(find_in(&notes, None, Some(&home)), None);
+        assert_eq!(find_in(&notes, Some(&home), Some(&home)), None);
+        assert_eq!(find_in(&notes, Some(Path::new("/")), Some(&home)), None);
+        assert_eq!(find_in(&notes, Some(&repo), Some(&home)), None);
+        assert_eq!(find_in(&home, Some(&home), Some(&home)), None);
+        assert_eq!(find_in(Path::new("/"), Some(Path::new("/")), Some(&home)), None);
+
+        // Started in `notes`, it is a `Kind::Folder` project, and `cd` into `sub` or out to `Downloads` keeps `notes`.
+        let expected = Found {
+            root: notes.clone(),
+            branch: None,
+            kind: Kind::Folder,
+            copy: None,
+        };
+        assert_eq!(find_in(&notes, Some(&notes), Some(&home)), Some(expected.clone()));
+        assert_eq!(find_in(&sub, Some(&notes), Some(&home)), Some(expected.clone()));
+        assert_eq!(find_in(&elsewhere, Some(&notes), Some(&home)), Some(expected));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_repositories_and_submodules_win_and_symlinks_or_var_paths_match() {
+        let dir = folder("nested");
+        let outer = dir.join("outer");
+        let inner = outer.join("packages/inner");
+        let sub = outer.join("vendor/sub");
+        init_repo(&outer);
+        init_repo(&inner);
+
+        // A submodule has a `.git` file pointing to `../../.git/modules/sub` (not under `worktrees/`).
+        fs::create_dir_all(outer.join(".git/modules/sub")).unwrap();
+        fs::write(outer.join(".git/modules/sub/HEAD"), "ref: refs/heads/sub-main\n").unwrap();
+        fs::create_dir_all(sub.join("src")).unwrap();
+        fs::write(sub.join(".git"), "gitdir: ../../.git/modules/sub\n").unwrap();
+
+        assert_eq!(find(&outer.join("packages"), None).unwrap().root, outer);
+        assert_eq!(find(&inner.join("src"), None).unwrap().root, inner);
+        let sub_found = find(&sub.join("src"), None).unwrap();
+        assert_eq!(sub_found.root, sub);
+        assert_eq!(sub_found.copy, None);
+        assert_eq!(sub_found.branch.as_deref(), Some("sub-main"));
+
+        // A symlink to the repository and the repository itself resolve to the same `Project.root`.
+        let link = dir.join("outer-link");
+        std::os::unix::fs::symlink(&outer, &link).unwrap();
+        assert_eq!(find(&link, None).unwrap().root, outer);
+
+        // Uncanonicalized `temp_dir` (`/var/folders/...` on macOS) and canonical (`/private/var/folders/...`) match.
+        let uncanon = std::env::temp_dir()
+            .join(dir.file_name().unwrap())
+            .join("outer");
+        assert_eq!(find(&uncanon, None).unwrap().root, outer);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deleted_prunable_copy_and_copy_whose_main_folder_moved_do_not_panic_or_invent_a_project() {
+        let dir = folder("broken");
+        let main = dir.join("main");
+        init_repo(&main);
+        let keep = dir.join("keep");
+        let gone = dir.join("gone");
+        git(&main, &["worktree", "add", "-q", "-b", "keep", keep.to_str().unwrap(), "main"]);
+        git(&main, &["worktree", "add", "-q", "-b", "gone", gone.to_str().unwrap(), "main"]);
+
+        // Delete `gone` without pruning: `copies_of` skips the prunable entry and returns only `keep`.
+        fs::remove_dir_all(&gone).unwrap();
+        let copies = copies_of(&main);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(copies[0].root, keep);
+        assert_eq!(find_in(&gone, Some(&gone), None), None);
+
+        // Move `main` away: `keep` now has a dangling `.git` file and resolves to `None` ("no project"), even if `started` is `keep`.
+        let moved = dir.join("moved-main");
+        fs::rename(&main, &moved).unwrap();
+        assert_eq!(find(&keep, None), None);
+        assert_eq!(find_in(&keep, Some(&keep), None), None);
+        assert_eq!(project_of(&keep, Some(&keep), None), None);
+
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -291,9 +736,11 @@ mod tests {
         for project in ["Zeta", "alpha", "work/deep", "work/deeper/too-deep", "outer/inner"] {
             fs::create_dir_all(dir.join(project).join(".git")).unwrap();
         }
-        // A worktree has a file in place of the folder.
+        // A worktree has a file in place of the folder: it is a copy, not a project of its own.
         fs::create_dir_all(dir.join("side")).unwrap();
         fs::write(dir.join("side/.git"), "gitdir: /elsewhere\n").unwrap();
+        fs::create_dir_all(dir.join("alpha-worktrees/fix-bug")).unwrap();
+        fs::write(dir.join("alpha-worktrees/fix-bug/.git"), format!("gitdir: {}\n", dir.join("alpha/.git/worktrees/fix-bug").display())).unwrap();
         // What is not one, what a build leaves, what is hidden, and what is inside a project.
         fs::create_dir_all(dir.join("plain/notes")).unwrap();
         fs::create_dir_all(dir.join("node_modules/pkg/.git")).unwrap();
@@ -302,7 +749,7 @@ mod tests {
         fs::create_dir_all(dir.join("alpha/sub/.git")).unwrap();
         let found = scan(std::slice::from_ref(&dir), None);
         let names: Vec<String> = found.iter().map(|root| root.strip_prefix(&dir).unwrap().display().to_string()).collect();
-        assert_eq!(names, ["alpha", "work/deep", "outer/inner", "side", "Zeta"], "{names:?}");
+        assert_eq!(names, ["alpha", "work/deep", "outer/inner", "Zeta"], "{names:?}");
         // A root that is a project is one, once, however it is named twice.
         let again = scan(&[dir.join("alpha"), dir.join("alpha")], None);
         assert_eq!(again, [dir.join("alpha")]);

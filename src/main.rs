@@ -62,6 +62,7 @@ mod outside;
 mod plugins;
 mod procinfo;
 mod project;
+mod projects;
 mod pty;
 mod remote;
 mod report;
@@ -172,8 +173,6 @@ mod palette;
 mod panel;
 #[cfg(feature = "gui")]
 mod probe;
-#[cfg(feature = "gui")]
-mod projects;
 #[cfg(feature = "gui")]
 mod rail;
 #[cfg(feature = "gui")]

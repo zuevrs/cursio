@@ -137,18 +137,8 @@ pub fn root_of(dir: &Path) -> PathBuf {
     dir.to_path_buf()
 }
 
-/// The branch a clone is on, from its `HEAD`; the first letters of the commit
-/// when it is on none. A worktree has a file for its `.git` that says where
-/// its own folder is.
-pub fn branch_of(root: &Path) -> Option<String> {
-    let git = root.join(".git");
-    let dir = if git.is_file() {
-        let text = std::fs::read_to_string(&git).ok()?;
-        let target = Path::new(text.trim().strip_prefix("gitdir:")?.trim());
-        if target.is_absolute() { target.to_path_buf() } else { root.join(target) }
-    } else {
-        git
-    };
+/// Reads the branch name (or 7-character commit prefix when detached) from a git directory's `HEAD`.
+fn branch_from_gitdir(dir: &Path) -> Option<String> {
     let head = std::fs::read_to_string(dir.join("HEAD")).ok()?;
     let head = head.trim();
     match head.strip_prefix("ref: refs/heads/") {
@@ -159,23 +149,265 @@ pub fn branch_of(root: &Path) -> Option<String> {
     }
 }
 
+/// Resolves the git directory for `root`: `.git` itself when it is a folder, or the `gitdir:` target when `.git` is a file.
+fn gitdir_of(root: &Path) -> Option<PathBuf> {
+    let git = root.join(".git");
+    if git.is_file() {
+        let text = std::fs::read_to_string(&git).ok()?;
+        let line = text.lines().next()?.trim();
+        let target = Path::new(line.strip_prefix("gitdir:")?.trim());
+        if target.as_os_str().is_empty() {
+            return None;
+        }
+        Some(if target.is_absolute() { target.to_path_buf() } else { root.join(target) })
+    } else if git.is_dir() {
+        Some(git)
+    } else {
+        None
+    }
+}
+
+/// The branch a clone is on, from its `HEAD`; the first letters of the commit
+/// when it is on none. A worktree has a file for its `.git` that says where
+/// its own folder is.
+pub fn branch_of(root: &Path) -> Option<String> {
+    let dir = gitdir_of(root)?;
+    branch_from_gitdir(&dir)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GitFound {
+    pub root: PathBuf,
+    pub branch: Option<String>,
+    pub copy: Option<PathBuf>,
+    pub made_by_cursio: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GitLookup {
+    Found(GitFound),
+    Broken,
+    None,
+}
+
+/// Resolves the git project and optional linked-worktree copy that `dir` is inside.
+///
+/// A linked worktree has a `.git` file pointing into `<common>/worktrees/<id>`; its `commondir` (or `../..` when
+/// absent) names the common git directory of the main repository. When that common directory is `.git` or `.bare`,
+/// the project root is its parent folder; when it is a standalone bare repository (`<name>.git`), the project root is
+/// the bare repository folder itself. If the target or common directory is missing on disk (for instance, the main
+/// folder was moved or deleted), `GitLookup::Broken` is returned so the caller reports "no project".
+pub(crate) fn git_project_of(dir: &Path, home: Option<&Path>) -> GitLookup {
+    let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let home = home.map(|h| std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
+    let mut at = Some(dir.as_path());
+    while let Some(here) = at {
+        if home.as_deref() == Some(here) || here.parent().is_none() {
+            return GitLookup::None;
+        }
+        let dot_git = here.join(".git");
+        match std::fs::symlink_metadata(&dot_git) {
+            Ok(meta) if meta.is_dir() => {
+                return GitLookup::Found(GitFound {
+                    root: here.to_path_buf(),
+                    branch: branch_from_gitdir(&dot_git),
+                    copy: None,
+                    made_by_cursio: false,
+                });
+            }
+            Ok(meta) if meta.is_file() => {
+                let Some(raw_admin) = gitdir_of(here) else {
+                    return GitLookup::Broken;
+                };
+                let Ok(admin) = std::fs::canonicalize(&raw_admin) else {
+                    return GitLookup::Broken;
+                };
+                if !admin.is_dir() {
+                    return GitLookup::Broken;
+                }
+                let commondir_file = admin.join("commondir");
+                let has_commondir = commondir_file.is_file();
+                let in_worktrees = admin.parent().and_then(|p| p.file_name()) == Some(std::ffi::OsStr::new("worktrees"));
+                if has_commondir || in_worktrees {
+                    let common = if has_commondir {
+                        let Ok(text) = std::fs::read_to_string(&commondir_file) else {
+                            return GitLookup::Broken;
+                        };
+                        let rel = text.trim();
+                        if rel.is_empty() {
+                            return GitLookup::Broken;
+                        }
+                        let raw_common = if Path::new(rel).is_absolute() {
+                            PathBuf::from(rel)
+                        } else {
+                            admin.join(rel)
+                        };
+                        let Ok(common) = std::fs::canonicalize(&raw_common) else {
+                            return GitLookup::Broken;
+                        };
+                        common
+                    } else {
+                        let Some(common) = admin
+                            .parent()
+                            .and_then(|p| p.parent())
+                            .and_then(|p| std::fs::canonicalize(p).ok())
+                        else {
+                            return GitLookup::Broken;
+                        };
+                        common
+                    };
+                    if !common.is_dir() {
+                        return GitLookup::Broken;
+                    }
+                    // When a real worktree has `commondir`, the main repository's `HEAD` must still be there; if the
+                    // main working tree was gutted or its `.git` contents moved away, treat the copy as broken.
+                    if has_commondir && !common.join("HEAD").is_file() {
+                        return GitLookup::Broken;
+                    }
+                    let common_name = common.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    let project_root = if common_name == ".git" || common_name == ".bare" {
+                        let Some(parent) = common.parent() else {
+                            return GitLookup::Broken;
+                        };
+                        if !parent.is_dir() || parent.parent().is_none() || home.as_deref() == Some(parent) {
+                            return GitLookup::Broken;
+                        }
+                        parent.to_path_buf()
+                    } else {
+                        if common.parent().is_none() || home.as_deref() == Some(common.as_path()) {
+                            return GitLookup::Broken;
+                        }
+                        common
+                    };
+                    let branch = branch_from_gitdir(&admin);
+                    let made_by_cursio = admin.join(crate::worktree::MARKER).is_file()
+                        || branch.as_deref().is_some_and(|b| b.starts_with(crate::worktree::BRANCH_PREFIX));
+                    return GitLookup::Found(GitFound {
+                        root: project_root,
+                        branch,
+                        copy: Some(here.to_path_buf()),
+                        made_by_cursio,
+                    });
+                }
+                // A submodule (`.git/modules/<name>`) has its own `HEAD` and is not under `worktrees/`: the nearest `.git` wins.
+                if admin.join("HEAD").is_file() {
+                    return GitLookup::Found(GitFound {
+                        root: here.to_path_buf(),
+                        branch: branch_from_gitdir(&admin),
+                        copy: None,
+                        made_by_cursio: false,
+                    });
+                }
+                return GitLookup::Broken;
+            }
+            _ => {
+                if here.join(".bare").is_dir() && here.join(".bare/HEAD").is_file() {
+                    return GitLookup::Found(GitFound {
+                        root: here.to_path_buf(),
+                        branch: branch_from_gitdir(&here.join(".bare")),
+                        copy: None,
+                        made_by_cursio: false,
+                    });
+                }
+                if here.join("worktrees").is_dir() && here.join("HEAD").is_file() {
+                    return GitLookup::Found(GitFound {
+                        root: here.to_path_buf(),
+                        branch: branch_from_gitdir(here),
+                        copy: None,
+                        made_by_cursio: false,
+                    });
+                }
+                at = here.parent();
+            }
+        }
+    }
+    GitLookup::None
+}
+
+/// Whether `dir` has a `.git` that makes it a main repository of its own (and not a linked worktree copy).
+pub(crate) fn is_main_repo(dir: &Path) -> bool {
+    let dot_git = dir.join(".git");
+    if dot_git.is_dir() {
+        return true;
+    }
+    if dot_git.is_file() {
+        return matches!(git_project_of(dir, None), GitLookup::Found(found) if found.copy.is_none());
+    }
+    false
+}
+
+/// Lists the live linked-worktree copies of `project` by reading `<git-common-dir>/worktrees/*/gitdir` and `HEAD`
+/// directly from the file system without spawning `git`. Prunable entries whose working tree folder no longer exists
+/// on disk are skipped.
+pub(crate) fn copies_of(project: &Path) -> Vec<crate::projects::Copy> {
+    let project = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
+    let common = if project.join(".git").is_dir() {
+        project.join(".git")
+    } else if project.join(".bare").is_dir() {
+        project.join(".bare")
+    } else if project.join("worktrees").is_dir() && project.join("HEAD").is_file() {
+        project.clone()
+    } else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(common.join("worktrees")) else {
+        return Vec::new();
+    };
+    let mut copies = Vec::new();
+    for entry in entries.flatten() {
+        let admin = entry.path();
+        if !admin.is_dir() {
+            continue;
+        }
+        let Ok(gitdir_text) = std::fs::read_to_string(admin.join("gitdir")) else {
+            continue;
+        };
+        let gitdir_line = gitdir_text.trim();
+        if gitdir_line.is_empty() {
+            continue;
+        }
+        let raw_gitdir = if Path::new(gitdir_line).is_absolute() {
+            PathBuf::from(gitdir_line)
+        } else {
+            admin.join(gitdir_line)
+        };
+        let raw_root = if raw_gitdir.file_name() == Some(std::ffi::OsStr::new(".git")) {
+            let Some(parent) = raw_gitdir.parent() else { continue };
+            parent.to_path_buf()
+        } else {
+            raw_gitdir
+        };
+        let Ok(root) = std::fs::canonicalize(&raw_root) else {
+            continue;
+        };
+        if !root.is_dir() || !root.join(".git").exists() {
+            continue;
+        }
+        let branch = branch_from_gitdir(&admin);
+        let made_by_cursio = admin.join(crate::worktree::MARKER).is_file()
+            || branch.as_deref().is_some_and(|b| b.starts_with(crate::worktree::BRANCH_PREFIX));
+        copies.push(crate::projects::Copy {
+            project: project.clone(),
+            root,
+            branch,
+            made_by_cursio,
+        });
+    }
+    copies.sort_by(|a, b| a.root.cmp(&b.root));
+    copies.dedup_by(|a, b| a.root == b.root);
+    copies
+}
+
 /// The project a folder is in, and the branch it is on, when it is in one: the
 /// nearest folder up from it that has a `.git`. The home folder is none,
 /// though a `.git` may be in it, for the dotfiles: every folder that is in no
 /// project of its own would be in that one. The root of the disk is none
 /// either.
 pub fn project_of(dir: &Path, home: Option<&Path>) -> Option<(PathBuf, Option<String>)> {
-    let mut at = Some(dir);
-    while let Some(here) = at {
-        if home == Some(here) || here.parent().is_none() {
-            return None;
-        }
-        if here.join(".git").exists() {
-            return Some((here.to_path_buf(), branch_of(here)));
-        }
-        at = here.parent();
+    match git_project_of(dir, home) {
+        GitLookup::Found(found) => Some((found.root, found.branch)),
+        GitLookup::Broken | GitLookup::None => None,
     }
-    None
 }
 
 /// The most files of a project that are looked through by name.
@@ -666,7 +898,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-disk-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir
+        fs::canonicalize(&dir).unwrap_or(dir)
     }
 
     fn names(listing: &Listing) -> Vec<String> {
