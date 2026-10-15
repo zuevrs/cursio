@@ -5,9 +5,12 @@
 
 use super::*;
 use crate::chat_tools as tools;
+use crate::design::{self, Tone};
 
-/// How many lines of what a command printed its card shows, from the end, before the way to all of them.
-const TAIL: usize = 8;
+/// How many lines of what a command printed its card shows, from the end, before the way to all of them, and how tall that card is at
+/// most (what is more is scrolled, as Cursor's shell card does).
+const TAIL: usize = turn::PREVIEW;
+const SHELL_MOST: f32 = 200.0;
 /// How many lines of a file a read shows, from its first, before the way to all of them.
 const HEAD: usize = 12;
 /// How many lines a card ever sets: what the agent printed is bounded where it is told (`acp::transcript`), and this is what is set of
@@ -67,13 +70,12 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
 
 // ---- the pieces ---------------------------------------------------------------------------------------------------------------
 
-/// The picture of the row: the wheel while it is at work, the picture of its kind when it is done, a cross when it failed, a square
-/// when it was stopped.
+/// The picture of the row: the picture of its kind (at work as well: the sign that it is at work is its verb, `verb_el`), a cross when it
+/// failed, a square when it was stopped.
 fn mark(look: &Look) -> AnyElement {
     let (theme, dim) = (look.theme, dim(look.theme));
     match look.state {
-        ToolState::Running => widgets::spinner(14.0, theme.accent, ("tool-spin", look.ix)),
-        ToolState::Done => glyph(kind_icon(&look.tool.kind), 14.0, dim).into_any_element(),
+        ToolState::Running | ToolState::Done => glyph(kind_icon(&look.tool.kind), 14.0, dim).into_any_element(),
         ToolState::Failed => glyph(assets::CLOSE, 14.0, theme.danger).into_any_element(),
         ToolState::Stopped => glyph(assets::STOP, 12.0, dim).into_any_element(),
     }
@@ -90,23 +92,16 @@ fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedStr
         .into_any_element()
 }
 
-/// A name in a pill: the server and the tool of a call of a tool of a server.
-fn name_pill(words: &str, accent: bool, theme: Theme, mono: &SharedString) -> AnyElement {
+/// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
+/// colour of the text and the other in the quiet one). It was a pill with a frame and a tint of the accent; the words say it as well.
+fn name_el(words: &str, strong: bool, theme: Theme, mono: &SharedString) -> AnyElement {
     div()
         .flex_none()
         .max_w(px(220.0))
         .truncate()
-        .h(px(20.0))
-        .px(px(S2))
-        .flex()
-        .items_center()
-        .rounded(px(10.0))
-        .bg(if accent { theme.accent.opacity(0.14) } else { theme.chip })
-        .border_1()
-        .border_color(theme.card_border)
         .font_family(mono.clone())
         .text_size(px(META))
-        .text_color(if accent { legible(theme.accent, theme) } else { theme.text })
+        .text_color(if strong { theme.text } else { dim(theme) })
         .child(SharedString::from(words.to_string()))
         .into_any_element()
 }
@@ -130,6 +125,27 @@ fn path_el(path: &str, theme: Theme, failed: bool) -> AnyElement {
                 .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
                 .child(div().flex_none().text_color(if failed { red(theme) } else { theme.text }).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
         )
+        .into_any_element()
+}
+
+/// A path that is a way to its file: a press on it (and not on the rest of the row, which opens and shuts) shows the file in the
+/// window's Files. The pointer on it lights it one step more than the row is lit.
+fn path_link(path: &str, look: &Look) -> AnyElement {
+    let (theme, view, said) = (look.theme, look.view.clone(), path.to_string());
+    let lit = design::selected(&theme, Tone::Raised);
+    div()
+        .id(("tool-path", look.ix))
+        .min_w_0()
+        .flex()
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .hover(move |style| style.bg(lit))
+        .on_mouse_down(gpui_kit::MouseButton::Left, move |_, _, cx| {
+            cx.stop_propagation();
+            let said = said.clone();
+            view.update(cx, |this, cx| this.open_said_path(&said, cx)).ok();
+        })
+        .child(path_el(path, theme, look.state == ToolState::Failed))
         .into_any_element()
 }
 
@@ -175,99 +191,40 @@ fn first(words: &str) -> (String, bool) {
     (line, lines.any(|more| !more.trim().is_empty()))
 }
 
-// ---- what a card feels like ---------------------------------------------------------------------------------------------------
+// ---- how a row says what is going on ------------------------------------------------------------------------------------------
 
-/// How long the bar of a tool that ended well takes to go: what goes away is looked at while it does.
-const RETRACT: Duration = widgets::Motion::SLOW;
-/// How far from the top and the bottom of its card the bar of a tool is, how wide it is, and how far further in it draws as it goes.
-const BAR_INSET: f32 = 6.0;
-const BAR_WIDTH: f32 = 2.0;
-const BAR_DRAWS_IN: f32 = 5.0;
-/// How much of the accent lies on the card of a tool at work, and how much of the line of a card its hairline is.
-const WASH: f32 = 0.04;
-const HAIRLINE: f32 = 0.6;
-/// A tool that took less than this is quiet once it is done: what its row says besides its words is dim until the row is pointed at.
+/// A tool that took less than this has no time on its row: under a second is not worth its words.
 const FAST: Duration = Duration::from_secs(1);
-/// How clear that is.
-const QUIET: f32 = 0.55;
 
-/// The bar at the left edge of the card of a tool (Tern's `.sf-tool`): lit while the tool is at work or when it failed, going out when it
-/// ended well, and not there for a tool that nobody saw at work.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Stripe {
-    None,
-    Lit(gpui_kit::Hsla),
-    Going(gpui_kit::Hsla),
-}
-
-/// What lies on the card of a tool and what is dim in its row, from how things stand: a pure reading of the tool's state for the
-/// drawing below (`backdrop`, `status_bar`, `meta`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Physics {
-    pub(super) stripe: Stripe,
-    /// The wash of the accent over a card whose tool is at work.
-    pub(super) wash: bool,
-    /// The hairline frame, while the tool is at work or the card is open.
-    pub(super) frame: bool,
-    /// A tool that was quick and is done: its time and what it found are dim until it is pointed at.
-    pub(super) quiet: bool,
-}
-
-/// How a card feels: `took` is how long the tool has been at work or was, `ended` how long ago it ended when the window saw it end, `open`
-/// whether its body is shown, and `moves` whether motion is wanted (without it, a bar that is going is already gone).
-pub(super) fn physics(state: ToolState, took: Option<Duration>, ended: Option<Duration>, open: bool, moves: bool, theme: Theme) -> Physics {
-    let stripe = match state {
-        ToolState::Running => Stripe::Lit(theme.accent),
-        ToolState::Failed => Stripe::Lit(theme.danger),
-        ToolState::Done if moves && ended.is_some_and(|ended| ended < RETRACT) => Stripe::Going(theme.accent),
-        ToolState::Done | ToolState::Stopped => Stripe::None,
-    };
-    Physics {
-        stripe,
-        wash: state == ToolState::Running,
-        frame: state == ToolState::Running || open,
-        quiet: state == ToolState::Done && took.is_some_and(|took| took < FAST),
+/// What a row says of how long its tool took: `Stopped` for one that was stopped; nothing for one at work (its verb shimmers, and the
+/// time of the whole turn is on the pill over the field: a clock on every row would be a second sign of the one fact) and nothing for
+/// one that was quick.
+pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<String> {
+    match state {
+        ToolState::Stopped => Some("Stopped".to_string()),
+        ToolState::Running => None,
+        ToolState::Done | ToolState::Failed => took.filter(|took| *took >= FAST).map(took_words),
     }
 }
 
-/// The wash and the hairline frame, as the first thing in a card (the rows are drawn over them). They are drawn inside the card and
-/// take no room of it, so that the rows do not move when they come.
-pub(super) fn backdrop(physics: Physics, theme: Theme) -> Option<Div> {
-    (physics.wash || physics.frame).then(|| {
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .rounded(px(CARD))
-            .when(physics.wash, |this| this.bg(theme.accent.opacity(WASH)))
-            .when(physics.frame, |this| this.border_1().border_color(theme.card_border.opacity(HAIRLINE)))
-    })
-}
-
-/// The 2 px bar at the left edge of a card, inset from its top and bottom, over the rows. Where it is going out it draws in towards its
-/// middle as it fades (`widgets::eased`). It is a decoration and has no name: a box that is known to a script and lies inside the box of
-/// its row is an overlap to the lint of the layout, and nothing clicks it. Its colour and when it is there are `physics`, which a test reads.
-pub(super) fn status_bar(ix: usize, physics: Physics) -> Option<AnyElement> {
-    let (color, going) = match physics.stripe {
-        Stripe::None => return None,
-        Stripe::Lit(color) => (color, false),
-        Stripe::Going(color) => (color, true),
+/// The verb of a row (`Reading`, `Ran`). The one sign that a tool is at work is that its verb shimmers; where motion is not wanted the
+/// verb is in the colour of the text and not the dim one. A failure is red.
+pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -> AnyElement {
+    let (running, failed) = (state == ToolState::Running, state == ToolState::Failed);
+    let moves = widgets::moves();
+    let ink = if failed {
+        red(theme)
+    } else if running && !moves {
+        theme.text
+    } else {
+        dim(theme)
     };
-    let bar = div().absolute().left_0().top(px(BAR_INSET)).bottom(px(BAR_INSET)).w(px(BAR_WIDTH)).rounded(px(1.0)).bg(color);
-    Some(widgets::eased(going, bar, ("tool-bar-out", ix), RETRACT, |bar: Div, time| {
-        let gone = widgets::Motion::leave(time);
-        bar.opacity(1.0 - gone).top(px(BAR_INSET + BAR_DRAWS_IN * gone)).bottom(px(BAR_INSET + BAR_DRAWS_IN * gone))
-    }))
-}
-
-/// What a row says besides its words (what it found, how long it took). In a quiet row it is dim, and as clear as it is in any other
-/// while the row (its `group`) is pointed at; in the others it is as it is.
-pub(super) fn meta(items: Vec<AnyElement>, quiet: bool, group: &SharedString) -> Vec<AnyElement> {
-    if !quiet || items.is_empty() {
-        return items;
+    let word = div().flex_none().text_size(px(ROW)).text_color(ink);
+    if running && moves {
+        word.child(ShimmerText::new(verb).id(("tool-shimmer", ix))).into_any_element()
+    } else {
+        word.child(SharedString::from(verb)).into_any_element()
     }
-    vec![div().flex_none().flex().items_center().gap(px(S2)).opacity(QUIET).group_hover(group.clone(), |style| style.opacity(1.0)).children(items).into_any_element()]
 }
 
 /// The chevron of what opens and shuts: right when shut, down when open. Where motion is wanted and it was just toggled (`turning`, from
@@ -293,45 +250,23 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let key = format!("tool-{ix}");
     let open = parts.usual.is_some_and(|usual| look.view.read_with(cx, |this, _| this.is_open(&key, usual)).unwrap_or(usual));
     let (took, turning) = look.view.read_with(cx, |this, _| (this.took.get(&ix).copied(), this.turning(&key))).unwrap_or_default();
-    let time = match (look.state, took) {
-        (ToolState::Stopped, _) => Some("Stopped".to_string()),
-        (_, Some(took)) => Some(took_words(took.how_long())),
-        _ => None,
-    };
-    let physics = physics(look.state, took.map(|took| took.how_long()), took.and_then(|took| took.ended_ago()), open, widgets::moves(), theme);
-    let group: SharedString = format!("tool-row-{ix}").into();
+    let time = time_words(look.state, took.map(|took| took.how_long()));
     let mut said = parts.chips;
     said.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
     let more = parts.usual.is_some();
     let toggle = look.view.clone();
-    let failed = look.state == ToolState::Failed;
-    let verb_el: AnyElement = if look.state == ToolState::Running && !failed && widgets::moves() {
-        div()
-            .flex_none()
-            .text_size(px(ROW))
-            .text_color(dim)
-            .child(ShimmerText::new(parts.verb).id(("tool-shimmer", ix)))
-            .into_any_element()
-    } else {
-        div()
-            .flex_none()
-            .text_size(px(ROW))
-            .text_color(if failed { red(theme) } else { dim })
-            .child(SharedString::from(parts.verb))
-            .into_any_element()
-    };
+    // A row has no fill at rest and no frame: the tone of the pane a step towards the text when it is pointed at, and corners of 6.
     let header = div()
         .id(("tool", ix))
-        .group(group.clone())
         .w_full()
         .flex()
         .flex_col()
         .gap(px(1.0))
         .px(px(S2))
         .py(px(S1))
-        .rounded(px(CARD))
+        .rounded(px(design::R_SMALL))
         .when(more, |this| {
-            this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).on_click({
+            this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({
                 let key = key.clone();
                 move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
@@ -342,13 +277,14 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         .child(
             div()
                 .w_full()
+                .min_h(px(20.0))
                 .flex()
                 .items_center()
                 .gap(px(S2))
                 .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark(look)))
-                .child(verb_el)
+                .child(verb_el(parts.verb, look.state, ix, theme))
                 .child(div().flex_1().min_w_0().flex().overflow_hidden().child(parts.object))
-                .children(meta(said, physics.quiet, &group))
+                .children(said)
                 .when(more, |this| this.child(chevron(open, turning, ("tool-chevron", ix), theme)))
                 // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
                 .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
@@ -357,8 +293,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         .when_some(parts.line, |this, line| this.child(div().pl(px(16.0 + S2)).min_w_0().child(line)));
     let header = named(header, move || format!("chat-tool-{ix}"));
     // The card hangs out to the left by the room that the header has round its picture, so that what it opens to is in line with it.
-    // The wash and the frame come first, so that the rows are over them; the bar comes last, over the rows.
-    let mut card = div().relative().flex().flex_col().ml(px(-S2)).children(backdrop(physics, theme)).child(header);
+    let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
     let all_open = all.as_ref().is_some_and(|(can, _)| *can) && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open && let Some(body) = body(all_open) {
         let content = div().w_full().px(px(S2)).py(px(S1)).child(body);
@@ -367,8 +302,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     }
     let (can, words) = all.unwrap_or((false, String::new()));
     let words = if all_open { "Show less".to_string() } else { words };
-    card = card.children(all_control(ix, root, open && can, all_open, words, theme, look.view));
-    card.children(status_bar(ix, physics)).into_any_element()
+    card.children(all_control(ix, root, open && can, all_open, words, theme, look.view)).into_any_element()
 }
 
 /// The lines of a card, as the code view sets them, bounded.
@@ -391,8 +325,9 @@ fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
 
 // ---- a command ----------------------------------------------------------------------------------------------------------------
 
-/// A command: its words as code, how it ended (the code, in the colour of an error, when it was not 0), how long it took; it opens to
-/// the end of what it printed, which is where it says how it went, and to all of it.
+/// A command: its words as code, how it ended (the code, in the colour of an error, when it was not 0), how long it took. Under its words,
+/// while it is shut, are the last 5 lines of what it printed (a well; what a command ended with is what is looked for). It opens to
+/// what it printed in a box of at most 200 that is scrolled, and to all of it.
 fn command(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let (verb, said) = tools::words(tool, look.state);
@@ -407,29 +342,26 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let object = shell_el(&if more { format!("{line} \u{2026}") } else { line }, look.theme, look.mono, failed);
     let (kept, left) = counted(tool, lines);
     let all = Some((!tool.whole.is_empty() || kept + left > TAIL, all_words(kept, left)));
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
     let (details, whole) = (plain(lines), plain(&tool.whole));
+    let (tail, _) = turn::command_preview(&details);
+    let preview = (!tail.is_empty()).then(|| lit(&tail.into_iter().map(Detail::Output).collect::<Vec<_>>(), usize::MAX, look, None));
+    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview, line: None };
+    let ix = look.ix;
     frame(
         look,
         parts,
         |all_open| {
-            if all_open {
-                let source = if whole.is_empty() { &details } else { &whole };
-                return Some(lit(source, usize::MAX, look, None));
-            }
-            // The end of it: what a command ended with is what is looked for.
-            let (printed, left) = tools::printed(&details);
-            let (before, tail) = tools::tail(&printed, TAIL);
-            let mut shown = Vec::new();
-            if before + left > 0 {
-                shown.push(Detail::Left(before + left));
-            }
-            shown.extend(tail.iter().cloned().map(Detail::Output));
-            Some(lit(&shown, usize::MAX, look, None))
+            let source = if all_open && !whole.is_empty() { &whole } else { &details };
+            Some(scrolled(lit(source, usize::MAX, look, None), ix))
         },
         all,
         cx,
     )
+}
+
+/// What a well holds, in a box that is as tall as its lines and no taller than `SHELL_MOST`: what is more is scrolled.
+fn scrolled(well: AnyElement, ix: usize) -> AnyElement {
+    div().id(("tool-out", ix)).w_full().max_h(px(SHELL_MOST)).rounded(px(CARD)).overflow_y_scroll().child(well).into_any_element()
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------
@@ -449,7 +381,7 @@ fn read(look: &Look, cx: &App) -> AnyElement {
         .min_w_0()
         .flex()
         .gap(px(S1))
-        .child(path_el(path, look.theme, look.state == ToolState::Failed))
+        .child(path_link(path, look))
         .when(!rest.is_empty(), |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(look.theme)).child(SharedString::from(rest.to_string()))))
         .into_any_element();
     let (kept, left) = counted(tool, lines);
@@ -471,8 +403,8 @@ fn read(look: &Look, cx: &App) -> AnyElement {
 
 // ---- a change -----------------------------------------------------------------------------------------------------------------
 
-/// A change of a file: the file, how many lines it added and took away; it opens to the diff (and is open, as the change is what is
-/// looked for), with the lines that did not change folded.
+/// A change of a file: the file, how many lines it added and took away; it opens to the diff, with the lines that did not change
+/// folded. It is shut until it is pressed: a turn that changed ten files is ten lines, not ten diffs.
 fn change(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let (verb, said) = tools::words(tool, look.state);
@@ -488,7 +420,7 @@ fn change(look: &Look, cx: &App) -> AnyElement {
         .min_w_0()
         .flex()
         .gap(px(S1))
-        .child(path_el(&shown_path, look.theme, look.state == ToolState::Failed))
+        .child(path_link(&shown_path, look))
         .when(!rest.is_empty(), |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(look.theme)).child(SharedString::from(rest.to_string()))))
         .into_any_element();
     let mut chips = Vec::new();
@@ -501,7 +433,9 @@ fn change(look: &Look, cx: &App) -> AnyElement {
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let (kept, left) = counted(tool, lines);
     let all = Some((!tool.whole.is_empty() || kept + left > cut, all_words(kept, left)));
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(edits), preview: None, line: None };
+    // An edit is a line (the file, `+18 −3`) that is shut: the diff is one press away and the end-of-turn line is where the changes of the
+    // turn are looked at together.
+    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
     let whole = tool.whole.clone();
     let tool_id = tool.id.clone();
     frame(
@@ -551,34 +485,33 @@ fn hunk_cards(
                 (None, Some(skip)) => format!("Hunk {} \u{b7} +{skip} lines", h + 1),
                 (None, None) => format!("Hunk {}", h + 1),
             };
+            // What came of a hunk is a word with a little of its colour in the well (solid, no tint laid over it).
+            let (well, bar_fill) = (well_ground(theme), mix(well_ground(theme), theme.text, 0.04));
             let status_badge = match state {
                 tools::HunkState::Pending => None,
-                tools::HunkState::Accepted => Some((
-                    "Accepted",
-                    legible_on(theme.ok, over(theme.ok.opacity(0.14), theme.chip), theme),
-                    theme.ok.opacity(0.14),
-                )),
-                tools::HunkState::Rejected => Some((
-                    "Reverted",
-                    legible_on(theme.warn, over(theme.warn.opacity(0.14), theme.chip), theme),
-                    theme.warn.opacity(0.14),
-                )),
+                tools::HunkState::Accepted => {
+                    let ground = mix(bar_fill, theme.ok, 0.16);
+                    Some(("Accepted", legible_on(theme.ok, ground, theme), ground))
+                }
+                tools::HunkState::Rejected => {
+                    let ground = mix(bar_fill, theme.warn, 0.16);
+                    Some(("Reverted", legible_on(theme.warn, ground, theme), ground))
+                }
             };
             let accept_active = state == tools::HunkState::Accepted;
             let reject_active = state == tools::HunkState::Rejected;
             let accept_btn = named(
                 Button::new(SharedString::from(format!("hunk-accept-{id_prefix}-{h}")))
                     .label(if accept_active { "Accepted" } else { "Accept" })
-                    .outline()
+                    .ghost()
                     .compact()
                     .with_size(Size::XSmall)
                     .h(px(20.0))
                     .px(px(S2))
-                    .rounded(px(S1))
-                    .text_size(px(11.0))
+                    .rounded(px(design::R_SMALL))
+                    .text_size(px(META))
                     .text_color(if accept_active { green(theme) } else { theme.text })
                     .tab_stop(false)
-                    .tooltip("Keep this hunk")
                     .on_click(move |_: &ClickEvent, _, cx| {
                         accept_view.update(cx, |this, cx| this.accept_hunk(accept_id.clone(), h, root, cx)).ok();
                     }),
@@ -587,16 +520,15 @@ fn hunk_cards(
             let reject_btn = named(
                 Button::new(SharedString::from(format!("hunk-reject-{id_prefix}-{h}")))
                     .label(if reject_active { "Reverted" } else { "Reject" })
-                    .outline()
+                    .ghost()
                     .compact()
                     .with_size(Size::XSmall)
                     .h(px(20.0))
                     .px(px(S2))
-                    .rounded(px(S1))
-                    .text_size(px(11.0))
+                    .rounded(px(design::R_SMALL))
+                    .text_size(px(META))
                     .text_color(if reject_active { red(theme) } else { dim })
                     .tab_stop(false)
-                    .tooltip("Revert this hunk on disk")
                     .on_click(move |_: &ClickEvent, _, cx| {
                         reject_view.update(cx, |this, cx| this.reject_hunk(reject_id.clone(), h, root, cx)).ok();
                     }),
@@ -609,9 +541,7 @@ fn hunk_cards(
                 .flex()
                 .items_center()
                 .gap(px(S2))
-                .border_b_1()
-                .border_color(theme.card_border)
-                .bg(mix(theme.chip, theme.text, 0.03))
+                .bg(bar_fill)
                 .text_size(px(META))
                 .text_color(dim)
                 .child(glyph(assets::FILE_CODE, 12.0, dim))
@@ -622,9 +552,9 @@ fn hunk_cards(
                         div()
                             .px(px(6.0))
                             .py(px(1.0))
-                            .rounded(px(4.0))
+                            .rounded(px(design::R_SMALL))
                             .bg(bg)
-                            .text_size(px(10.5))
+                            .text_size(px(META))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(fg)
                             .child(words),
@@ -632,21 +562,8 @@ fn hunk_cards(
                 })
                 .child(accept_btn)
                 .child(reject_btn);
-            let body = details_lit(&hunk.lines, most.min(MOST_CARD), theme, &mono, None)
-                .rounded(px(0.0))
-                .border_0();
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .rounded(px(CARD))
-                .overflow_hidden()
-                .bg(theme.chip)
-                .border_1()
-                .border_color(theme.card_border)
-                .when(reject_active, |this| this.opacity(0.68))
-                .child(bar)
-                .child(body)
+            let body = details_lit(&hunk.lines, most.min(MOST_CARD), theme, &mono, None).rounded(px(0.0));
+            div().w_full().flex().flex_col().rounded(px(CARD)).overflow_hidden().bg(well).child(bar).child(body)
         }))
         .into_any_element()
 }
@@ -715,15 +632,13 @@ fn place_chip(hit: &tools::Hit, theme: Theme, mono: &SharedString) -> Div {
     div()
         .flex_none()
         .max_w(px(420.0))
-        .h(px(22.0))
+        .h(px(20.0))
         .px(px(S2))
         .flex()
         .items_center()
         .overflow_hidden()
-        .rounded(px(S1 + 1.0))
-        .bg(theme.chip)
-        .border_1()
-        .border_color(theme.card_border)
+        .rounded(px(design::R_SMALL))
+        .bg(well_ground(theme))
         .font_family(mono.clone())
         .text_size(px(META))
         .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
@@ -822,8 +737,8 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .child(name_pill(&server, true, theme, look.mono))
-                .child(name_pill(&name, false, theme, look.mono))
+                .child(name_el(&server, true, theme, look.mono))
+                .child(name_el(&name, false, theme, look.mono))
                 .when_some(tool.args.clone(), |this, args| this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(args))))
                 .into_any_element(),
         ),
@@ -880,28 +795,14 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         .unwrap_or_default();
     let eff_state = if locally_cancelled && look.state == ToolState::Running { ToolState::Stopped } else { look.state };
     let failed = eff_state == ToolState::Failed;
-    let mut chips: Vec<AnyElement> = Vec::new();
-    if let Some(agent) = tool.agent.as_deref().filter(|agent| !agent.is_empty()) {
-        chips.push(name_pill(agent, true, theme, look.mono));
-    }
     let aborted = locally_cancelled
         || (eff_state == ToolState::Stopped
             && tool.args.as_deref().is_some_and(|args| args == "aborted" || args.starts_with("aborted \u{b7} ")));
-    chips.push(match eff_state {
-        ToolState::Running => chip("running", legible(theme.accent, theme), None),
-        ToolState::Done => chip(if tool.parent.is_some() && tool.args.is_some() { "completed" } else { "done" }, dim, None),
-        ToolState::Failed => chip("failed", red(theme), None),
-        ToolState::Stopped => chip(if aborted { "aborted" } else { "stopped" }, dim, None),
-    });
-    if family.calls > 0 {
-        let words = tools::calls_words(family.calls);
-        chips.push(chip(if family.running > 0 { format!("{words}, {} at work", family.running) } else { words }, dim, None));
-    }
-    if let Some(args) = tool.args.as_deref().filter(|args| !args.is_empty()) {
-        for part in args.split(" \u{b7} ").filter(|part| !part.is_empty() && *part != "aborted") {
-            chips.push(chip(part, dim, Some(look.mono)));
-        }
-    }
+    let calls = (family.calls > 0).then(|| tools::calls_words(family.calls));
+    let said = turn::status_line(tool.agent.as_deref(), eff_state, aborted, calls, family.running, tool.args.as_deref());
+    // The one thing of the row that is done and not said: a child that runs can be stopped from here. It stands in the header, where the
+    // time is, and not among the words of the quiet line under it.
+    let mut chips: Vec<AnyElement> = Vec::new();
     if eff_state == ToolState::Running && (tool.parent.is_some() || tool.id.contains(':')) {
         let stop_id = sub_id.clone();
         let stop_probe = sub_id;
@@ -935,10 +836,10 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         .text_color(if failed { red(theme) } else { theme.text })
         .child(SharedString::from(tool.title.clone()))
         .into_any_element();
-    // What kind of agent, how it is and how much it did are a line of their own, so that the words of what it was sent to do keep the room
-    // of the header in a narrow pane.
-    let line = div().flex().flex_wrap().items_center().gap(px(S2)).children(chips).into_any_element();
-    let parts = Parts { verb: if look.state == ToolState::Running { "Delegating" } else { "Delegated" }.to_string(), object, chips: Vec::new(), usual: Some(false), preview: None, line: Some(line) };
+    // What kind of agent, how it ended and how much it did are ONE quiet line of their own (under the title, so that the words of what it
+    // was sent to do keep the room of the header in a narrow pane). The verb says that it is at work, and the line does not say it again.
+    let line = (!said.is_empty()).then(|| div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(said)).into_any_element());
+    let parts = Parts { verb: if look.state == ToolState::Running { "Delegating" } else { "Delegated" }.to_string(), object, chips, usual: Some(false), preview: None, line };
     let (view, mono, root) = (look.view.clone(), look.mono.clone(), look.root);
     let lines = lines_of(&tool.details).to_vec();
     frame(
@@ -969,8 +870,6 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     .gap(px(S1))
                     .ml(px(S3))
                     .pl(px(S2))
-                    .border_l_1()
-                    .border_color(theme.card_border)
                     .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(META)).text_color(dim).child("Working\u{2026}")))
                     .children(rows)
                     .when(more > 0, |this| this.child(div().px(px(S2)).text_size(px(META)).text_color(dim).child(SharedString::from(format!("\u{2026} and {more} more calls")))))
@@ -1064,11 +963,8 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded_t(px(ROUND))
-        .bg(field_ground(theme))
-        .border_x_1()
-        .border_t_1()
-        .border_color(theme.card_border)
+        .rounded_t(px(design::R_CONTROL))
+        .bg(card_ground(theme))
         .child(head)
         .child(line)
         .when(open, |this| this.child(list).child(to_plan));
@@ -1109,9 +1005,7 @@ pub(super) fn todos_drawer(
             .px(px(S1 + 2.0))
             .py(px(1.0))
             .rounded(px(4.0))
-            .bg(mix(field_ground(theme), theme.danger, 0.14))
-            .border_1()
-            .border_color(theme.warn.opacity(0.5))
+            .bg(mix(card_ground(theme), theme.danger, 0.14))
             .text_size(px(META))
             .font_weight(FontWeight::MEDIUM)
             .text_color(warn_fg)
@@ -1127,8 +1021,7 @@ pub(super) fn todos_drawer(
         .px(px(S3))
         .py(px(S1 + 2.0))
         .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .tooltip(widgets::tip("Phases & Todos", Some("Show or hide phase tasks"), None, theme))
+        .hover(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_todos(cx)).ok();
         })
@@ -1222,9 +1115,7 @@ pub(super) fn todos_drawer(
                             .px(px(S1 + 2.0))
                             .py(px(1.0))
                             .rounded(px(4.0))
-                            .bg(mix(field_ground(theme), theme.danger, 0.16))
-                            .border_1()
-                            .border_color(theme.warn.opacity(0.55))
+                            .bg(mix(card_ground(theme), theme.danger, 0.16))
                             .text_size(px(META))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(warn_fg)
@@ -1297,10 +1188,8 @@ pub(super) fn todos_drawer(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(ROUND))
-        .bg(field_ground(theme))
-        .border_1()
-        .border_color(if counts.blocked > 0 { theme.warn.opacity(0.45) } else { theme.card_border })
+        .rounded(px(design::R_CONTROL))
+        .bg(card_ground(theme))
         .child(head)
         .child(line)
         .children(body);
@@ -1520,61 +1409,21 @@ mod tests {
 
     const MS: fn(u64) -> Duration = Duration::from_millis;
 
-    fn dark() -> Theme {
-        Theme::new(Appearance::Dark)
-    }
-
     #[test]
-    fn the_bar_is_lit_while_a_tool_is_at_work_and_when_it_failed_and_goes_out_when_it_ended_well() {
-        let theme = dark();
-        let at_work = physics(ToolState::Running, Some(MS(40)), None, false, true, theme);
-        assert_eq!(at_work.stripe, Stripe::Lit(theme.accent));
-        let failed = physics(ToolState::Failed, Some(MS(900)), Some(MS(10_000)), false, true, theme);
-        assert_eq!(failed.stripe, Stripe::Lit(theme.danger), "a failure keeps its red bar for good");
-        // It ended well a moment ago: the bar is going. Long ago, or never seen at work: there is none.
-        assert_eq!(physics(ToolState::Done, Some(MS(3_000)), Some(MS(100)), false, true, theme).stripe, Stripe::Going(theme.accent));
-        assert_eq!(physics(ToolState::Done, Some(MS(3_000)), Some(RETRACT), false, true, theme).stripe, Stripe::None);
-        assert_eq!(physics(ToolState::Done, Some(MS(3_000)), Some(MS(60_000)), false, true, theme).stripe, Stripe::None);
-        assert_eq!(physics(ToolState::Done, None, None, false, true, theme).stripe, Stripe::None);
-        // Where motion is not wanted a bar that is going is already gone, and a tool that was stopped has none.
-        assert_eq!(physics(ToolState::Done, Some(MS(3_000)), Some(MS(100)), false, false, theme).stripe, Stripe::None);
-        assert_eq!(physics(ToolState::Stopped, Some(MS(3_000)), Some(MS(100)), false, true, theme).stripe, Stripe::None);
-    }
-
-    #[test]
-    fn a_card_is_washed_while_its_tool_is_at_work_and_framed_while_it_is_at_work_or_open() {
-        let theme = dark();
-        let at_work = physics(ToolState::Running, None, None, false, true, theme);
-        assert!(at_work.wash && at_work.frame);
-        let open = physics(ToolState::Done, Some(MS(3_000)), Some(MS(60_000)), true, true, theme);
-        assert!(!open.wash && open.frame, "an open card has its hairline and no wash");
-        let shut = physics(ToolState::Done, Some(MS(3_000)), Some(MS(60_000)), false, true, theme);
-        assert!(!shut.wash && !shut.frame, "a shut card that is done is plain");
-        let failed = physics(ToolState::Failed, Some(MS(3_000)), Some(MS(60_000)), false, true, theme);
-        assert!(!failed.wash && !failed.frame);
-        assert!(backdrop(shut, theme).is_none() && backdrop(at_work, theme).is_some() && backdrop(open, theme).is_some());
-    }
-
-    #[test]
-    fn a_row_that_was_done_in_under_a_second_is_quiet_and_no_other_is() {
-        let theme = dark();
-        let quiet = |state, took| physics(state, took, Some(MS(60_000)), false, true, theme).quiet;
-        assert!(quiet(ToolState::Done, Some(MS(0))));
-        assert!(quiet(ToolState::Done, Some(MS(999))));
-        assert!(!quiet(ToolState::Done, Some(FAST)), "a second is not quick");
-        assert!(!quiet(ToolState::Done, Some(MS(4_200))));
-        assert!(!quiet(ToolState::Done, None), "a tool nobody saw at work has nothing to be quiet about");
-        assert!(!quiet(ToolState::Running, Some(MS(10))), "a tool at work is not done");
-        assert!(!quiet(ToolState::Failed, Some(MS(10))), "a failure is not quiet");
-        assert!(!quiet(ToolState::Stopped, Some(MS(10))));
-    }
-
-    #[test]
-    fn what_a_quick_row_says_is_wrapped_to_be_dim_and_the_others_are_left_as_they_are() {
-        let group: SharedString = "tool-row-1".into();
-        let item = || div().child("<1 s").into_any_element();
-        assert_eq!(meta(vec![item(), item()], false, &group).len(), 2, "a row that is not quiet keeps its items as they are");
-        assert_eq!(meta(vec![item(), item()], true, &group).len(), 1, "a quiet row has them in one dim wrapper");
-        assert!(meta(Vec::new(), true, &group).is_empty(), "a quiet row with nothing to say adds nothing (not even a gap)");
+    fn a_row_says_how_long_its_tool_took_only_when_it_took_a_second_or_more() {
+        // Under a second is not worth its words, and a tool nobody saw at work has no time to give.
+        assert_eq!(time_words(ToolState::Done, Some(MS(0))), None);
+        assert_eq!(time_words(ToolState::Done, Some(MS(999))), None);
+        assert_eq!(time_words(ToolState::Done, None), None);
+        assert_eq!(time_words(ToolState::Done, Some(FAST)).as_deref(), Some("1.0 s"));
+        assert_eq!(time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2 s"));
+        assert_eq!(time_words(ToolState::Done, Some(Duration::from_secs(75))).as_deref(), Some("1 min 15 s"));
+        // A failure keeps its time as well; one that was stopped says so, and one at work has no clock of its own (its verb shimmers, and
+        // the pill over the field has the time of the whole turn).
+        assert_eq!(time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3.0 s"));
+        assert_eq!(time_words(ToolState::Failed, Some(MS(10))), None);
+        assert_eq!(time_words(ToolState::Stopped, Some(MS(10))).as_deref(), Some("Stopped"));
+        assert_eq!(time_words(ToolState::Stopped, None).as_deref(), Some("Stopped"));
+        assert_eq!(time_words(ToolState::Running, Some(MS(40_000))), None);
     }
 }

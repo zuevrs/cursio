@@ -22,6 +22,7 @@ use crate::chat_msgs::{self, Action};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
 use crate::chat_states::{self, States, Way};
 use crate::chat_tools;
+use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::highlight;
 use crate::probe::{forget_named, named};
@@ -59,6 +60,7 @@ mod govern;
 mod handoff_bar;
 mod mermaid;
 mod rich;
+mod turn;
 mod undo;
 mod visual;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -73,17 +75,17 @@ const S2: f32 = 8.0;
 const S3: f32 = 12.0;
 const S4: f32 = 16.0;
 const S5: f32 = 24.0;
-/// The widest the column of the conversation is: a line of 14 px text is at its best at about seventy characters, and a pane that is
-/// wider than this keeps the column in its middle instead of stretching the lines. A pane that is narrower has all of it.
-const COLUMN: f32 = 760.0;
-/// How big what is said is, and how far apart its lines are (a multiple of its size).
-const PROSE: f32 = 14.0;
-const PROSE_LINE: f32 = 1.60;
+/// The widest the column of the conversation is (Cursor's 780): a pane that is wider than this keeps the column in its middle instead
+/// of stretching the lines. A pane that is narrower has all of it.
+const COLUMN: f32 = 780.0;
+/// How big what is said is, and how far apart its lines are (a multiple of its size): Cursor's 13 points and 1.5.
+const PROSE: f32 = 13.0;
+const PROSE_LINE: f32 = 1.5;
 /// How big code and what a tool printed are: in the mono font, a little under the prose.
-const CODE: f32 = 12.5;
+const CODE: f32 = 12.0;
 /// How big the title of a row of what the agent did is, and the small print under and beside the rows.
-const ROW: f32 = 13.0;
-const META: f32 = 12.0;
+const ROW: f32 = 12.0;
+const META: f32 = 11.0;
 /// The radius of every card (a tool's lines, a plan, a question, a bubble, the field), and the height of the pill, which is the one
 /// shape of what is small (a chip, a status, a count).
 const CARD: f32 = 10.0;
@@ -338,6 +340,8 @@ pub enum ChatEvent {
     Checkpoints,
     /// Open a localhost / preview URL in the built-in Browser dock.
     OpenBrowser(String),
+    /// The path on a row of a tool (a file that was read or changed) was pressed: show that file in the window's Files.
+    OpenFile(PathBuf),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1765,6 +1769,18 @@ impl ChatView {
             let home = std::env::var_os("HOME").map(PathBuf::from);
             self.terminal.read(cx).chat().and_then(|log| crate::projects::expand_root(&log.cwd, home.as_deref()))
         })
+    }
+
+    /// A path that a row of a tool said is pressed: the window is asked to show that file (`turn::open_target` says which, from where
+    /// the agent works). Where the agent is on another computer the file is not on this one, and nothing is asked.
+    fn open_said_path(&mut self, said: &str, cx: &mut Context<Self>) {
+        if !self.local {
+            return;
+        }
+        let root = self.agent_root(cx).unwrap_or_default();
+        if let Some((path, _line)) = turn::open_target(&root, said) {
+            cx.emit(ChatEvent::OpenFile(path));
+        }
     }
 
     /// What is written is read again: what is offered goes with the word that the caret is at the end of. At a `/` that begins the
@@ -4511,7 +4527,8 @@ fn paired(items: &[Item], at: usize) -> bool {
 }
 
 /// Whether the item at `at` is of the work of a turn, which is folded into one line: a thought, or a tool (whatever came of it) that no
-/// question stands for. What the agent says, plans or asks is not work: it is read, and stays where it is.
+/// question stands for. What the agent says, plans or asks is not work: it is read, and stays where it is (but for what it said while
+/// it worked in a turn that is over, which the fold takes in: see `turn::folded_narration`).
 fn works(items: &[Item], at: usize) -> bool {
     match items.get(at) {
         Some(Item::Thought(_)) => true,
@@ -4556,7 +4573,9 @@ fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
     // (the call is the work; the run goes on over them).
     let tree = chat_tools::Tree::of(items);
     let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some()).collect();
-    // The runs of work: a thought or a tool, and the next, with nothing else between.
+    // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
+    // that is over (the fold takes that in: only the answer stays out of it).
+    let narration = turn::folded_narration(items);
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
@@ -4564,7 +4583,7 @@ fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
             shown[at] = Shown::Hidden;
         }
         let mut end = at;
-        while works(items, end) && (end > at || !nested[end]) {
+        while (works(items, end) && (end > at || !nested[end])) || narration.get(end).copied().unwrap_or(false) {
             end += 1;
         }
         if end > at {
@@ -4650,11 +4669,6 @@ impl Took {
         }
         self.took.unwrap_or_else(|| self.began.elapsed())
     }
-
-    /// How long ago it ended, when the window saw it end (a tool still at work has not).
-    fn ended_ago(&self) -> Option<Duration> {
-        self.took.map(|took| self.began.elapsed().saturating_sub(took))
-    }
 }
 
 /// Takes note of the tools and thoughts that are at work, and of those that stopped being at work since the last look, by their place.
@@ -4690,13 +4704,22 @@ fn note_times(took: &mut HashMap<usize, Took>, items: &[Item]) {
     }
 }
 
-/// What the header of a thought row says while the agent is thinking (`Thinking 3s…`) and once the thought is over (`Thought for 3s`).
-fn thought_words(thinking: bool, secs: Option<u64>) -> String {
-    match (thinking, secs) {
-        (true, Some(secs)) if secs > 0 => format!("Thinking {secs}s\u{2026}"),
-        (true, _) => "Thinking\u{2026}".to_string(),
-        (false, Some(secs)) => format!("Thought for {}s", secs.max(1)),
+/// What the header of a thought row says while the agent is thinking (`Thinking 3s…`) and once the thought is over: Cursor's words and
+/// thresholds (`Thought briefly` under half a second, `Thought for 0.7s` under one, `Thought for 3s` after), and after them the title
+/// that the thought gave itself, when it gave one (`Thought for 3s · Mapping the loader`; see `turn::thought_title`).
+fn thought_words(thinking: bool, took: Option<Duration>, title: Option<&str>) -> String {
+    let head = match (thinking, took) {
+        (true, Some(took)) if took.as_secs() > 0 => format!("Thinking {}s", took.as_secs()),
+        (true, _) => "Thinking".to_string(),
+        (false, Some(took)) if took < Duration::from_millis(500) => "Thought briefly".to_string(),
+        (false, Some(took)) if took < Duration::from_secs(1) => format!("Thought for 0.{}s", took.as_millis() / 100),
+        (false, Some(took)) => format!("Thought for {}s", took.as_secs()),
         (false, None) => "Thought".to_string(),
+    };
+    match title {
+        Some(title) => format!("{head} \u{b7} {title}"),
+        None if thinking => format!("{head}\u{2026}"),
+        None => head,
     }
 }
 
@@ -4725,36 +4748,40 @@ fn kind_icon(kind: &str) -> &'static str {
     }
 }
 
-/// What a run of tools did, in a line: `Ran 4 commands, read 2 files`, by the kinds of the tools, in the order they first came.
+/// What a run of tools did, in a line, in Cursor's words: `Explored 4 files, 2 searches, ran 1 command`, by the kinds of the tools, in
+/// one order whatever the order they came in: what was looked at, what was fetched, what was run, what was changed, who was started.
+/// Thinking is not counted when anything else was done (the time of the run says it); it is the line when it is all there is.
 fn fold_words(kinds: &[&str]) -> String {
-    let mut counts: Vec<(&str, usize)> = Vec::new();
-    for kind in kinds {
-        let key = match *kind {
-            "execute" | "read" | "search" | "fetch" | "think" | chat_tools::SUBAGENT => *kind,
-            "edit" | "delete" | "move" => "edit",
-            _ => "other",
-        };
-        match counts.iter_mut().find(|(seen, _)| *seen == key) {
-            Some((_, count)) => *count += 1,
-            None => counts.push((key, 1)),
+    let count = |wanted: &[&str]| kinds.iter().filter(|kind| wanted.contains(kind)).count();
+    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut explored: Vec<String> = Vec::new();
+    let (files, searches) = (count(&["read"]), count(&["search"]));
+    if files > 0 {
+        explored.push(plural(files, "file", "files"));
+    }
+    if searches > 0 {
+        explored.push(plural(searches, "search", "searches"));
+    }
+    let mut words: Vec<String> = Vec::new();
+    if !explored.is_empty() {
+        words.push(format!("explored {}", explored.join(", ")));
+    }
+    let known = ["read", "search", "fetch", "execute", "edit", "delete", "move", "write", "think", chat_tools::SUBAGENT];
+    for (n, verb, one, many) in [
+        (count(&["fetch"]), "fetched", "page", "pages"),
+        (count(&["execute"]), "ran", "command", "commands"),
+        (count(&["edit", "write", "delete", "move"]), "edited", "file", "files"),
+        (count(&[chat_tools::SUBAGENT]), "started", "subagent", "subagents"),
+        (kinds.iter().filter(|kind| !known.contains(kind)).count(), "used", "other tool", "other tools"),
+    ] {
+        if n > 0 {
+            words.push(format!("{verb} {}", plural(n, one, many)));
         }
     }
-    let words: Vec<String> = counts
-        .iter()
-        .map(|(key, count)| {
-            let (verb, one, many) = match *key {
-                "execute" => ("ran", "command", "commands"),
-                "read" => ("read", "file", "files"),
-                "edit" => ("changed", "file", "files"),
-                "search" => ("searched", "time", "times"),
-                "fetch" => ("fetched", "page", "pages"),
-                "think" => ("thought", "time", "times"),
-                chat_tools::SUBAGENT => ("started", "subagent", "subagents"),
-                _ => ("used", "other tool", "other tools"),
-            };
-            format!("{verb} {count} {}", if *count == 1 { one } else { many })
-        })
-        .collect();
+    let thoughts = count(&["think"]);
+    if words.is_empty() && thoughts > 0 {
+        words.push(if thoughts == 1 { "thought".to_string() } else { format!("thought {thoughts} times") });
+    }
     let mut line = words.join(", ");
     if !line.is_empty() {
         let first = line[..1].to_uppercase();
@@ -4907,6 +4934,18 @@ fn block_ground(theme: Theme) -> gpui_kit::Hsla {
     mix(pane(theme), theme.text, 0.05)
 }
 
+/// What a card in the pane is filled with where it has to be told from the pane without a frame (what the user said): the pane is the
+/// `Raised` tone, so a card in it is one lit step above it. Solid.
+fn card_ground(theme: Theme) -> gpui_kit::Hsla {
+    design::selected(&theme, Tone::Raised)
+}
+
+/// What a well in the pane is filled with: what a command printed, the lines of a diff, a file that was read. The `Sunken` tone: darker
+/// than the pane on a dark scheme and on a light one. Solid.
+fn well_ground(theme: Theme) -> gpui_kit::Hsla {
+    design::fill(&theme, Tone::Sunken)
+}
+
 /// The colours of the code in a block, fitted to the ground that the block is filled with, in every scheme: that ground is the pane's,
 /// whose colour is the scheme's own, so no palette that was measured on a grey of its own can be right for it.
 fn code_palette(theme: Theme) -> highlight::Palette {
@@ -4932,7 +4971,11 @@ fn dim(theme: Theme) -> gpui_kit::Hsla {
     // They are also set on the chips, pills and user cards (the pane with a little of the text over it), which is the harder ground in some schemes
     // (Solarized Dark reads 4.2 to 1 there): the dim text moves towards the plain text by as little as makes it readable on all of them.
     let (pane, chip, pill) = (pane(theme), over(mix(theme.chip, theme.text, 0.07), pane(theme)), over(theme.pill_active, pane(theme)));
-    let reads = |ink: gpui_kit::Hsla| contrast(ink, pane).min(contrast(ink, chip)).min(contrast(ink, pill)) >= READABLE;
+    // The card of what the user said and the well of what a tool printed are grounds that words are quiet on as well.
+    let (card, well) = (card_ground(theme), well_ground(theme));
+    let reads = |ink: gpui_kit::Hsla| {
+        [pane, chip, pill, card, well].into_iter().all(|ground| contrast(ink, ground) >= READABLE)
+    };
     (0..=10).map(|step| mix(theme.text_dim, theme.text, step as f32 / 10.0)).find(|ink| reads(*ink)).unwrap_or(theme.text)
 }
 
@@ -5802,7 +5845,16 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 .text_color(if *bad { red(theme) } else { dim(theme) })
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
-            Item::Checkpoint { turn, scope, root, files } => undo::checkpoint_row(ix, crate::chat_checkpoint::Turn { root: root.into(), scope: scope.clone(), n: *turn }, *files, theme, view, cx),
+            Item::Checkpoint { turn, scope, root, files } => {
+                // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
+                // line with another one would say it twice, so this one has no height (the item is still there for the line to use).
+                let yields = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| turn::checkpoint_yields(&log.items, ix))).unwrap_or(false);
+                if yields {
+                    div().w_full().h(px(0.0)).into_any_element()
+                } else {
+                    undo::checkpoint_row(ix, crate::chat_checkpoint::Turn { root: root.into(), scope: scope.clone(), n: *turn }, *files, theme, view, cx)
+                }
+            }
             Item::Undone { turn, again, words, around, .. } => undo::undone_row(ix, *turn, *again, words, around.is_some(), theme, view, cx),
         }
     };
@@ -5817,28 +5869,12 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             (this.arrival(ix), first.and_then(|first| this.opening(first)))
         })
         .unwrap_or_default();
-    // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little
-    // along a 1 px timeline rule at its left edge.
-    let timeline_rule = |top_gap: f32| {
-        div()
-            .absolute()
-            .left(px(3.0))
-            .top(px(-top_gap))
-            .bottom_0()
-            .w(px(1.0))
-            .bg(theme.card_border)
-    };
+    // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little (no
+    // rule down its edge: the room it is set in says it is inside).
     let body: AnyElement = match slot.shown {
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, slot.worked, theme, view, cx);
-            let inner = open_run.then(|| {
-                fade_in(
-                    div().relative().w_full().pl(px(S4)).child(timeline_rule(0.0)).child(own(cx)),
-                    opening,
-                    "chat-open",
-                    true,
-                )
-            });
+            let inner = open_run.then(|| fade_in(div().relative().w_full().pl(px(S4)).child(own(cx)), opening, "chat-open", true));
             div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
         }
         _ => own(cx),
@@ -5858,7 +5894,8 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     // What can be done with a message is a row of buttons under it, which shows while the pointer is over the message (its whole
     // column is the group) or the keyboard is among the buttons.
     let group: SharedString = format!("msg-{ix}").into();
-    let strip = if matches!(item, Item::User { .. } | Item::Said(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
+    // The words that a fold has taken in have no buttons on the line of the fold.
+    let strip = if matches!(item, Item::User { .. } | Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
     // A row that says what Command-F looks for is lit (see `find_light`).
     let lit = view.read_with(cx, |this, _| this.find.hit(ix)).ok().flatten().map(|hit| find_light(hit, slot.gap, ix, theme));
     let outer = in_column(
@@ -5869,7 +5906,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .flex()
             .flex_col()
             .gap(px(S2))
-            .when(inside, |this| this.pl(px(S4)).child(timeline_rule(slot.gap)))
+            .when(inside, |this| this.pl(px(S4)))
             .children(head)
             .child(body)
             .children(strip)
@@ -6040,52 +6077,46 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
     named(div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
 
-/// The card at the end of a turn that changed files: how many files, how many lines went in and came out, the way to review the changes
-/// in the list of the window, to keep them all or to take the turn's changes back, and a row for each file (the badge of its language,
-/// its bare name, plain counts), which opens to show what was changed in it. The card is open, and its chevron shuts it.
+/// The one line at the end of a turn that changed files: `3 Files Changed +19 −3`, which a press opens to a row for each file (the badge
+/// of its language, its bare name, plain counts, and a press on it shows what was changed in it), and at its right the three things to
+/// do with the changes: `Review` them in the list of the window, `Undo All` (take the turn's changes back) and `Keep All`. It is one lit
+/// step of the pane, with no frame, and shut: the files are one press away. `Undo All` is what `Revert Turn` was and what the checkpoint
+/// line's `Undo` was (`turn::checkpoint_yields`): one way back, not two.
 fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
     let key = format!("edits-{ix}");
-    let open = view.read_with(cx, |this, _| this.is_open(&key, true)).unwrap_or(true);
+    let open = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
     let turn_state = view.read_with(cx, |this, _| this.turn_change_state(ix)).unwrap_or_default();
-    let title = format!("{} {} Changed", files.len(), if files.len() == 1 { "File" } else { "Files" });
+    let title = turn::changed_words(files.len());
     let chevron = |open: bool| glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint);
-    let (shut, away, keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone(), view.clone(), view.clone());
+    let (shut, keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone(), view.clone());
     let kept = turn_state == chat_tools::HunkState::Accepted;
     let reverted = turn_state == chat_tools::HunkState::Rejected;
-    let card = over(theme.chip, pane(theme));
-    // The two that change what is on disk are quiet words, not outlined pills: the one way on that the card has is `Review`.
-    let quiet = |id: (&'static str, usize), label: &'static str, ink: gpui_kit::Hsla| {
-        Button::new(id)
-            .label(label)
-            .ghost()
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(PILL - 2.0))
-            .px(px(S2))
-            .rounded(px(PILL / 2.0))
-            .text_size(px(META))
-            .text_color(ink)
-            .tab_stop(false)
+    let card = card_ground(theme);
+    // What can be done is words that are buttons: a tone under `Review`, the other two with nothing round them until they are pointed at.
+    let word = |id: (&'static str, usize), label: &'static str, kind: widgets::Kind, ink: Option<gpui_kit::Hsla>| {
+        let button = widgets::button(id, label, kind, theme).h(px(24.0)).px(px(S3)).rounded(px(design::R_SMALL)).text_size(px(META)).tab_stop(false);
+        match ink {
+            Some(ink) => button.text_color(ink),
+            None => button,
+        }
     };
     let header = div()
         .w_full()
-        .min_h(px(38.0))
+        .min_h(px(32.0))
         .px(px(S3))
-        .py(px(S1))
         .flex()
         .flex_wrap()
         .items_center()
         .gap_x(px(S2))
-        .gap_y(px(S1))
         .text_size(px(ROW))
         .child(named(
             div()
                 .id(("edits", ix))
                 .flex_1()
                 .min_w(px(140.0))
-                .h(px(30.0))
+                .h(px(32.0))
                 .flex()
                 .items_center()
                 .gap(px(S2))
@@ -6097,6 +6128,7 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                         shut.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
                     }
                 })
+                .child(div().w(px(12.0)).flex_none().child(chevron(open)))
                 .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
                 .child(counts_chip((added, removed), theme, mono)),
             move || format!("turn-changes-{ix}"),
@@ -6109,19 +6141,19 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 .gap(px(S1))
                 .child(named(
                     named(
-                        quiet(("turn-keep", ix), if kept { "Kept" } else { "Keep All" }, if kept { green(theme) } else { dim })
-                            .tooltip("Accept all hunks from this turn")
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
+                        named(
+                            word(("review", ix), "Review", widgets::Kind::Secondary, None).on_click(move |_: &ClickEvent, _, cx| {
+                                review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
                             }),
-                        move || format!("turn-keep-all-{ix}"),
+                            move || format!("chat-review-{ix}"),
+                        ),
+                        move || format!("turn-open-changes-{ix}"),
                     ),
-                    move || format!("turn-edits-keep-{ix}"),
+                    move || format!("turn-edits-open-{ix}"),
                 ))
                 .child(named(
                     named(
-                        quiet(("turn-revert", ix), if reverted { "Reverted" } else { "Revert Turn" }, if reverted { red(theme) } else { dim })
-                            .tooltip("Revert this turn's file changes on disk")
+                        word(("turn-revert", ix), if reverted { "Undone" } else { "Undo All" }, widgets::Kind::Quiet, Some(if reverted { red(theme) } else { dim }))
                             .on_click(move |_: &ClickEvent, window, cx| {
                                 revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
                             }),
@@ -6131,48 +6163,14 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 ))
                 .child(named(
                     named(
-                        named(
-                            Button::new(("review", ix))
-                                .label("Review")
-                                .outline()
-                                .compact()
-                                .with_size(Size::XSmall)
-                                .h(px(PILL - 2.0))
-                                .px(px(S3))
-                                .rounded(px(PILL / 2.0))
-                                .text_size(px(META))
-                                .text_color(theme.text)
-                                .tab_stop(false)
-                                .tooltip("See the changes in the list of changes")
-                                .on_click(move |_: &ClickEvent, _, cx| {
-                                    review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
-                                }),
-                            move || format!("chat-review-{ix}"),
-                        ),
-                        move || format!("turn-open-changes-{ix}"),
+                        word(("turn-keep", ix), if kept { "Kept" } else { "Keep All" }, widgets::Kind::Quiet, Some(if kept { green(theme) } else { theme.text }))
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
+                            }),
+                        move || format!("turn-keep-all-{ix}"),
                     ),
-                    move || format!("turn-edits-open-{ix}"),
-                ))
-                .child(
-                    div()
-                        .id(("edits-fold", ix))
-                        .size(px(20.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(CARD))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .on_click({
-                            let key = key.clone();
-                            move |_: &ClickEvent, _, cx| {
-                                let key = key.clone();
-                                away.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                            }
-                        })
-                        .child(chevron(open)),
-                ),
+                    move || format!("turn-edits-keep-{ix}"),
+                )),
         );
     let rows = open.then(|| {
         let dirs = cursor::dirs_shown(&files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>());
@@ -6189,21 +6187,20 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 }
             };
             let toggle = view.clone();
-            let open_changes = view.clone();
+            // The row is lit one step more than the card is, when it is pointed at: the card is itself one step up from the pane.
+            let on = design::pressed(&theme, Tone::Raised);
             let line = div()
                 .id(("edited", ix * 1000 + at))
                 .w_full()
-                .h(px(32.0))
+                .h(px(28.0))
                 .px(px(S3))
                 .flex()
                 .items_center()
                 .gap(px(S2))
-                .border_t_1()
-                .border_color(theme.card_border)
+                .rounded(px(design::R_SMALL))
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
+                .hover(move |style| style.bg(on))
                 .text_size(px(ROW))
-                .tooltip(widgets::tip_with(name.clone(), file.path.clone(), theme))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
@@ -6220,23 +6217,6 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                         .child(div().flex_none().text_color(theme.text).child(SharedString::from(name))),
                 )
                 .child(cursor::plain_counts((file.added, file.removed), theme, mono))
-                .child(
-                    div()
-                        .id(("edited-review", ix * 1000 + at))
-                        .size(px(20.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(S1))
-                        .hover(|style| style.bg(theme.chip))
-                        .tooltip(widgets::tip("Open in Changes", None, None, theme))
-                        .on_click(move |_: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            open_changes.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
-                        })
-                        .child(glyph(assets::OPEN, 11.0, dim)),
-                )
                 .child(chevron(diff));
             let line = named(line, move || format!("chat-edit-{ix}-{at}"));
             div()
@@ -6249,32 +6229,12 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                     this.child(named(body, move || format!("chat-edit-diff-{ix}-{at}")))
                 })
         });
-        div().w_full().flex().flex_col().children(shown).when(files.len() > MOST_EDITED, |this| {
-            this.child(
-                div()
-                    .w_full()
-                    .px(px(S3))
-                    .py(px(S2))
-                    .border_t_1()
-                    .border_color(theme.card_border)
-                    .text_size(px(META))
-                    .text_color(dim)
-                    .child(SharedString::from(format!("and {} more files", files.len() - MOST_EDITED))),
-            )
+        div().w_full().flex().flex_col().pb(px(S1)).children(shown).when(files.len() > MOST_EDITED, |this| {
+            this.child(div().w_full().px(px(S3)).py(px(S1)).text_size(px(META)).text_color(dim).child(SharedString::from(turn::more_words(files.len() - MOST_EDITED))))
         })
     });
     named(
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .rounded(px(CARD + 2.0))
-            .bg(theme.chip)
-            .border_1()
-            .border_color(theme.card_border)
-            .overflow_hidden()
-            .child(header)
-            .children(rows),
+        div().w_full().flex().flex_col().rounded(px(design::R_CONTROL)).bg(card).overflow_hidden().child(header).children(rows),
         move || format!("chat-turn-edits-{ix}"),
     )
     .into_any_element()
@@ -7100,14 +7060,13 @@ fn bytes_shown(bytes: u64) -> String {
 /// place of a message that waits for its turn among those that wait: it says that it will steer the conversation when the agent is
 /// free, over a card that is muted, and has a way to be taken back.
 fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    // One lit step over the pane, and no frame.
     let bubble = div()
         .max_w(relative(BUBBLE))
         .px(px(S3))
         .py(px(S2))
-        .rounded(px(CARD))
-        .bg(theme.pill_active)
-        .border_1()
-        .border_color(theme.card_border)
+        .rounded(px(design::R_CONTROL))
+        .bg(card_ground(theme))
         .text_size(px(PROSE))
         .line_height(relative(PROSE_LINE))
         .text_color(if queued.is_some() { dim(theme) } else { theme.text })
@@ -7162,41 +7121,43 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
 fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let key = format!("thought-{ix}");
-    let (open, thinking, secs) = view
+    let (open, thinking, took) = view
         .read_with(cx, |this, cx| {
             let active = this
                 .terminal
                 .read(cx)
                 .chat()
                 .is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len());
-            let secs = this.took.get(&ix).map(|took| took.how_long().as_secs());
-            (this.is_open(&key, active), active, secs)
+            let took = this.took.get(&ix).map(|took| took.how_long());
+            (this.is_open(&key, active), active, took)
         })
         .unwrap_or((false, false, None));
     let toggle = view.clone();
     let turning = view.read_with(cx, |this, _| this.turning(&format!("thought-{ix}"))).ok().flatten();
-    let words = thought_words(thinking, secs);
+    let words = thought_words(thinking, took, turn::thought_title(text).as_deref());
     let label: AnyElement = if thinking && widgets::moves() {
         ShimmerText::new(words).id(("thought-shimmer", ix)).into_any_element()
     } else {
         SharedString::from(words).into_any_element()
     };
-    // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`).
+    // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`). No fill at rest:
+    // the tone of the pane taken a step towards the text when it is pointed at.
     let header = div()
         .id(("thought", ix))
+        .min_w_0()
+        .min_h(px(24.0))
         .flex()
         .items_center()
         .gap(px(S2))
         .px(px(S2))
         .ml(px(-S2))
-        .py(px(S1))
-        .rounded(px(CARD))
+        .rounded(px(design::R_SMALL))
         .cursor_pointer()
         .text_size(px(ROW))
         .text_color(dim)
-        .hover(|style| style.bg(theme.pill_hover))
+        .hover_tone(&theme, Tone::Raised)
         .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, 14.0, dim)))
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
         .child(rich::chevron(open, turning, ("thought-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();
@@ -7303,42 +7264,36 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     // How a command ended is said in the header, where it is seen without opening the card; the card has the lines.
     let exit = exit_of(&tool.details);
     let lines = lines_of(&tool.details);
-    let open = !lines.is_empty() && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
+    // A change is a line until it is pressed, as it is in `rich`: the diff is one press away.
+    let open = !lines.is_empty() && view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
     let (took, turning) = view.read_with(cx, |this, _| (this.took.get(&ix).copied(), this.turning(&key))).unwrap_or_default();
+    // The picture of its kind, at work as well (what says that it is at work is its verb, see `rich::verb_el`).
     let mark: AnyElement = match tool.state {
-        ToolState::Running => widgets::spinner(14.0, theme.accent, ("tool-spin", ix)),
-        ToolState::Done => glyph(kind_icon(&tool.kind), 14.0, dim).into_any_element(),
+        ToolState::Running | ToolState::Done => glyph(kind_icon(&tool.kind), 14.0, dim).into_any_element(),
         ToolState::Failed => glyph(assets::CLOSE, 14.0, theme.danger).into_any_element(),
         ToolState::Stopped => glyph(assets::STOP, 12.0, dim).into_any_element(),
     };
-    let time = match (tool.state, took) {
-        (ToolState::Stopped, _) => Some("Stopped".to_string()),
-        (_, Some(took)) => Some(took_words(took.how_long())),
-        _ => None,
-    };
+    let time = rich::time_words(tool.state, took.map(|took| took.how_long()));
     let more = !lines.is_empty();
     let lang = read_lang(tool);
     let (verb, said) = chat_tools::words(tool, tool.state);
     let failed = tool.state == ToolState::Failed;
     let toggle = view.clone();
-    // How the card feels (the bar at its edge, the wash and the frame, what is dim in a quick row): see `rich::physics`.
-    let physics = rich::physics(tool.state, took.map(|took| took.how_long()), took.and_then(|took| took.ended_ago()), open, widgets::moves(), theme);
-    let group: SharedString = format!("tool-row-{ix}").into();
     let mut said_meta: Vec<AnyElement> = counts.map(|counts| counts_chip(counts, theme, mono).into_any_element()).into_iter().collect();
     said_meta.extend(exit.map(|code| exit_chip(code, ix, theme, mono).into_any_element()));
     said_meta.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
     let header = div()
         .id(("tool", ix))
-        .group(group.clone())
         .w_full()
+        .min_h(px(20.0))
         .flex()
         .items_center()
         .gap(px(S2))
         .px(px(S2))
         .py(px(S1))
-        .rounded(px(CARD))
+        .rounded(px(design::R_SMALL))
         .when(more, |this| {
-            this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).on_click({
+            this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({
                 let key = key.clone();
                 move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
@@ -7347,7 +7302,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
             })
         })
         .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark))
-        .child(div().flex_none().text_size(px(ROW)).text_color(if failed { red(theme) } else { dim }).child(SharedString::from(verb)))
+        .child(rich::verb_el(verb, tool.state, ix, theme))
         .child(
             div()
                 .flex_1()
@@ -7357,7 +7312,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
                 .text_color(if failed { red(theme) } else { theme.text })
                 .child(SharedString::from(said)),
         )
-        .children(rich::meta(said_meta, physics.quiet, &group))
+        .children(said_meta)
         .when(more, |this| this.child(rich::chevron(open, turning, ("tool-chevron", ix), theme)))
         // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
         .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
@@ -7365,7 +7320,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     // The header has room round its picture and words for the fill that comes when it is pointed at, and the card hangs out to the left
     // by as much (and is as wide as the room is, not wider on the right), so that the picture is at the edge of the rows and the lines
     // that it opens to are in line with it.
-    let mut card = div().relative().flex().flex_col().ml(px(-S2)).children(rich::backdrop(physics, theme)).child(header);
+    let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
     // Where it has more to show than is shown (a change of many lines, or an output that was cut), it has a way to all of it, and back.
     let (kept, left) = if tool.whole.is_empty() { chat::count_lines(lines) } else { tool.whole_lines() };
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
@@ -7381,8 +7336,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
         card = card.child(fade_in(content, turning, "tool-body-open", true));
     }
     let words = if all { "Show less".to_string() } else { all_words(kept, left) };
-    card = card.children(all_control(ix, root, open && can_open, all, words, theme, view));
-    card.children(rich::status_bar(ix, physics)).into_any_element()
+    card.children(all_control(ix, root, open && can_open, all, words, theme, view)).into_any_element()
 }
 
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
@@ -7508,8 +7462,11 @@ fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString
 /// `details_most`, where what a tool printed is the text of a file of a known language: its lines are in the colours of that language.
 fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString, lang: Option<highlight::Lang>) -> Div {
     let dim = dim(theme);
+    let well = well_ground(theme);
     let shown = lines.iter().take(most);
     let mut reading = lang.map(|lang| Reading::new(lang, theme));
+    // A well: the sunken tone, no frame. The lines that were added and taken away are the well with a little of green and of red in
+    // it (solid, not a tint laid over it).
     div()
         .w_full()
         .flex()
@@ -7517,15 +7474,13 @@ fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString,
         .py(px(S2))
         .rounded(px(CARD))
         .overflow_hidden()
-        .bg(theme.chip)
-        .border_1()
-        .border_color(theme.card_border)
+        .bg(well)
         .font_family(mono.clone())
         .text_size(px(CODE))
         .line_height(relative(1.45))
         .children(shown.map(|line| {
             if let Detail::File(path) = line {
-                // The head of a change: which file it is of, with a rule under it.
+                // The head of a change: which file it is of, the room of a line under it and no rule.
                 return div()
                     .w_full()
                     .flex()
@@ -7533,9 +7488,6 @@ fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString,
                     .gap(px(S2))
                     .px(px(S3))
                     .pb(px(S2))
-                    .mb(px(S1))
-                    .border_b_1()
-                    .border_color(theme.card_border)
                     .text_color(dim)
                     .child(glyph(assets::FILE, 12.0, dim))
                     .child(div().flex_1().min_w_0().truncate().child(SharedString::from(path.clone())));
@@ -7543,13 +7495,13 @@ fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString,
             let (mark, text, mut color, fill, sign) = match line {
                 Detail::Output(text) => ("\u{2502}", text.clone(), dim, None, dim),
                 Detail::File(path) => ("~", path.clone(), theme.accent, None, theme.accent),
-                Detail::Added(text) => ("+", text.clone(), theme.text, Some(theme.ok.opacity(0.14)), theme.ok),
-                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(theme.danger.opacity(0.14)), theme.danger),
+                Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.16)), theme.ok),
+                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.16)), theme.danger),
                 Detail::Same(text) => (" ", text.clone(), dim, None, dim),
                 Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), dim, None, dim),
                 Detail::More(count) => ("\u{2026}", format!("{count} more lines"), dim, None, dim),
                 Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), dim, None, dim),
-                Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, over(theme.chip, pane(theme)), theme), None, theme.danger),
+                Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, well, theme), None, theme.danger),
             };
             // What a file's own lines say is read in the colour of the text, and its words in theirs.
             let body: AnyElement = match (line, reading.as_mut()) {
@@ -7596,11 +7548,11 @@ fn all_control(ix: usize, root: usize, shown: bool, all: bool, words: String, th
         .flex_none()
         .px(px(S2))
         .py(px(S1))
-        .rounded(px(S1))
+        .rounded(px(design::R_SMALL))
         .cursor_pointer()
         .text_size(px(META))
         .text_color(legible(theme.accent, theme))
-        .hover(|style| style.bg(theme.pill_hover))
+        .hover_tone(&theme, Tone::Raised)
         .child(SharedString::from(words))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();
@@ -8390,7 +8342,7 @@ mod tests {
 
     #[test]
     fn a_turn_of_the_agent_has_a_head_only_where_one_is_wanted_and_is_set_apart_from_the_turn_before() {
-        let items = vec![user("a"), Item::Said("x".into()), tool("1", "Read", "read", ToolState::Done), Item::Said("y".into()), footer(), user("b"), Item::Said("z".into()), footer()];
+        let items = vec![user("a"), tool("1", "Read", "read", ToolState::Done), Item::Said("x".into()), Item::Said("y".into()), footer(), user("b"), Item::Said("z".into()), footer()];
         let slots_of = |heads: &[usize]| slots(&items, heads);
         let heads_in = |slots: &[Slot]| (0..items.len()).filter(|&at| slots[at].head).collect::<Vec<usize>>();
         assert_eq!(heads_in(&slots_of(&[])), Vec::<usize>::new(), "the agent of a conversation that began here has no head: it is in the field");
@@ -8399,7 +8351,7 @@ mod tests {
         let slots = slots_of(&[]);
         assert_eq!(slots[0].gap, 0.0, "the first row has nothing above it");
         assert_eq!(slots[1].gap, S4, "the first row of the agent is near what was said to it");
-        assert_eq!(slots[2].gap, S3);
+        assert_eq!(slots[2].gap, S3, "what it says after its work is a step of its own");
         assert_eq!(slots[4].gap, S2, "the end of a turn is close to what it ends");
         assert_eq!(slots[5].gap, S5, "the user begins a new turn");
         assert_eq!(slots[1].turn, 1);
@@ -8429,11 +8381,19 @@ mod tests {
         let bare = super::slots(&[user("a"), done(1), done(2), footer()], &[]);
         assert!(bare[1..=2].iter().all(|slot| !slot.shut), "{bare:?}");
         assert_eq!(bare[1].worked, Some(1));
-        // Work that the agent said something between is a line of each, and none of them says how long the turn was.
+        // What the agent said while it worked goes into the line once the turn is over, and only the answer, the last it said, stays out.
         let split = super::slots(&[user("a"), done(1), Item::Said("one".into()), done(2), Item::Said("two".into()), footer()], &[]);
-        assert_eq!((split[1].shown, split[3].shown), (Shown::Run(1), Shown::Run(1)));
-        assert!(split[1].shut && split[3].shut);
-        assert!(split[1].worked.is_none() && split[3].worked.is_none());
+        assert_eq!((split[1].shown, split[2].shown, split[3].shown, split[4].shown), (Shown::Run(3), Shown::Inside(1), Shown::Inside(1), Shown::Plain));
+        assert!(split[1..=3].iter().all(|slot| slot.shut), "the turn is over and there is an answer");
+        assert_eq!(split[1].worked, Some(1), "the work is one line, so it says how long the turn took");
+        // While the turn goes on, what is said between the work is read where it is: a line of work for each stretch, none of them says
+        // how long the turn was, and none is shut.
+        let live = super::slots(&[user("a"), done(1), Item::Said("one".into()), done(2), Item::Said("two".into())], &[]);
+        assert_eq!((live[1].shown, live[2].shown, live[3].shown), (Shown::Run(1), Shown::Plain, Shown::Run(1)));
+        assert!(live.iter().all(|slot| !slot.shut && slot.worked.is_none()));
+        // A note, a plan or a question between the words and the work keeps them apart: the words are read where they are.
+        let apart = super::slots(&[user("a"), done(1), Item::Said("one".into()), Item::Note { text: "n".into(), bad: false }, done(2), Item::Said("two".into()), footer()], &[]);
+        assert_eq!((apart[1].shown, apart[2].shown, apart[4].shown), (Shown::Run(1), Shown::Plain, Shown::Run(1)));
         // A turn is the user's message to the next one: the work of another turn is not of this.
         let two = super::slots(&[user("a"), done(1), Item::Said("x".into()), footer(), user("b"), done(2)], &[]);
         assert!(two[1].shut && !two[5].shut);
@@ -8590,6 +8550,23 @@ mod tests {
                 began = at + 1;
             }
         }
+        // What the agent said while it worked in a turn that is over, which the fold takes in (`turn::folded_narration`), found with a
+        // look over the rest of the turn from each thing it said: the turn ends in a footer, and the first thing after it that is not
+        // more of its words is work.
+        let narration: Vec<bool> = (0..count)
+            .map(|at| {
+                if !matches!(items[at], Item::Said(_)) {
+                    return false;
+                }
+                let next = items[at + 1..].iter().position(|item| !matches!(item, Item::Said(_))).map(|place| at + 1 + place);
+                let over = items[at + 1..].iter().find_map(|item| match item {
+                    Item::Footer { .. } => Some(true),
+                    Item::User { queued: false, .. } => Some(false),
+                    _ => None,
+                });
+                over == Some(true) && next.is_some_and(|next| works(items, next))
+            })
+            .collect();
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut at = 0;
         while at < count {
@@ -8597,7 +8574,7 @@ mod tests {
                 shown[at] = Shown::Hidden;
             }
             let mut end = at;
-            while works(items, end) {
+            while works(items, end) || narration.get(end).copied().unwrap_or(false) {
                 end += 1;
             }
             if end > at {
@@ -9021,17 +8998,20 @@ mod tests {
 
     #[test]
     fn what_a_run_did_is_said_by_the_kinds_of_its_tools() {
-        assert_eq!(fold_words(&["execute", "execute", "read", "execute", "read", "execute"]), "Ran 4 commands, read 2 files");
-        assert_eq!(fold_words(&["edit", "move", "delete"]), "Changed 3 files");
-        assert_eq!(fold_words(&["search", "fetch", "think", "other", "mcp"]), "Searched 1 time, fetched 1 page, thought 1 time, used 2 other tools");
+        assert_eq!(fold_words(&["execute", "execute", "read", "execute", "read", "execute"]), "Explored 2 files, ran 4 commands");
+        assert_eq!(fold_words(&["read", "read", "search", "search", "execute"]), "Explored 2 files, 2 searches, ran 1 command");
+        assert_eq!(fold_words(&["edit", "move", "delete"]), "Edited 3 files");
+        assert_eq!(fold_words(&["search", "fetch", "think", "other", "mcp"]), "Explored 1 search, fetched 1 page, used 2 other tools");
+        assert_eq!(fold_words(&["think"]), "Thought");
+        assert_eq!(fold_words(&["think", "think"]), "Thought 2 times", "thinking is said only when it is all that was done");
         assert_eq!(fold_words(&[]), "");
         // When the turn is over and had one run, its line tells both how long it worked and what tools it used.
         assert_eq!(
             fold_line_words(Some(45), &["execute", "execute", "read"]),
-            "Worked for 45s \u{b7} ran 2 commands, read 1 file"
+            "Worked for 45s \u{b7} explored 1 file, ran 2 commands"
         );
         assert_eq!(fold_line_words(Some(12), &["think", "think"]), "Worked for 12s");
-        assert_eq!(fold_line_words(None, &["execute", "read"]), "Ran 1 command, read 1 file");
+        assert_eq!(fold_line_words(None, &["execute", "read"]), "Explored 1 file, ran 1 command");
     }
 
     #[test]
@@ -9446,12 +9426,21 @@ mod tests {
         note_times(&mut took, &finished);
         assert_eq!(took[&1].took, Some(fixed), "a completed thought keeps its recorded duration");
 
-        assert_eq!(thought_words(true, None), "Thinking\u{2026}");
-        assert_eq!(thought_words(true, Some(0)), "Thinking\u{2026}");
-        assert_eq!(thought_words(true, Some(3)), "Thinking 3s\u{2026}");
-        assert_eq!(thought_words(false, Some(3)), "Thought for 3s");
-        assert_eq!(thought_words(false, Some(0)), "Thought for 1s");
-        assert_eq!(thought_words(false, None), "Thought");
+        let ms = Duration::from_millis;
+        let secs = Duration::from_secs;
+        assert_eq!(thought_words(true, None, None), "Thinking\u{2026}");
+        assert_eq!(thought_words(true, Some(Duration::ZERO), None), "Thinking\u{2026}");
+        assert_eq!(thought_words(true, Some(secs(3)), None), "Thinking 3s\u{2026}");
+        assert_eq!(thought_words(true, Some(secs(3)), Some("Mapping the loader")), "Thinking 3s \u{b7} Mapping the loader", "a title takes the place of the dots");
+        // Cursor's thresholds: under half a second is brief, under a second is a fraction, then whole seconds.
+        assert_eq!(thought_words(false, Some(ms(120)), None), "Thought briefly");
+        assert_eq!(thought_words(false, Some(ms(499)), None), "Thought briefly");
+        assert_eq!(thought_words(false, Some(ms(500)), None), "Thought for 0.5s");
+        assert_eq!(thought_words(false, Some(ms(940)), None), "Thought for 0.9s");
+        assert_eq!(thought_words(false, Some(secs(1)), None), "Thought for 1s");
+        assert_eq!(thought_words(false, Some(secs(3)), None), "Thought for 3s");
+        assert_eq!(thought_words(false, Some(secs(3)), Some("Mapping the loader")), "Thought for 3s \u{b7} Mapping the loader");
+        assert_eq!(thought_words(false, None, None), "Thought");
     }
 
     #[test]
@@ -9687,13 +9676,12 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_that_was_seen_to_end_knows_how_long_ago_and_one_at_work_does_not() {
-        let at_work = Took { id: 1, began: Instant::now(), took: None };
-        assert_eq!(at_work.ended_ago(), None);
+    fn a_tool_that_was_seen_to_end_keeps_the_time_it_took_and_one_at_work_goes_on_counting() {
         let began = Instant::now().checked_sub(Duration::from_secs(10)).expect("up for more than ten seconds");
         let ended = Took { id: 1, began, took: Some(Duration::from_secs(4)) };
-        let ago = ended.ended_ago().expect("it ended");
-        assert!(ago >= Duration::from_secs(6) && ago < Duration::from_secs(7), "{ago:?}");
+        assert_eq!(ended.how_long(), Duration::from_secs(4));
+        let at_work = Took { id: 1, began, took: None };
+        assert!(at_work.how_long() >= Duration::from_secs(10), "{:?}", at_work.how_long());
     }
 
     #[test]

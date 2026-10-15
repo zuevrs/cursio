@@ -6,6 +6,7 @@
 //! function with a test; what is drawn is thin. They live here so that `chat_ui.rs`, which is long enough, only names them.
 
 use super::*;
+use crate::design::{self, Tone};
 use gpui_kit::{Pixels, Point, anchored, deferred, point};
 
 // ---- the kind of a file ----------------------------------------------------------------------------------------------------
@@ -248,7 +249,10 @@ impl ChatView {
         if words.is_empty() {
             return None;
         }
-        let ground = field_ground(theme);
+        // The card of what was said is one lit step of the pane, as the message itself is, with no frame; its arrow has nothing round it until
+        // it is pointed at.
+        let ground = card_ground(theme);
+        let pointed = design::pressed(&theme, Tone::Raised);
         let view = cx.entity().downgrade();
         let back = view.clone();
         let revert = named(
@@ -260,11 +264,8 @@ impl ChatView {
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .bg(ground)
-                .border_1()
-                .border_color(theme.card_border)
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
+                .hover(move |style| style.bg(pointed))
                 .tooltip(widgets::tip("Revert to here", Some("Take the conversation and its files back to before this message"), None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| {
                     back.update(cx, |this, cx| this.begin_revert(at, window, cx)).ok();
@@ -278,10 +279,8 @@ impl ChatView {
             .w_full()
             .min_w_0()
             .overflow_hidden()
-            .rounded(px(12.0))
+            .rounded(px(design::R_CONTROL))
             .bg(ground)
-            .border_1()
-            .border_color(theme.card_border)
             .px(px(S3))
             .pt(px(S2))
             .pb(px(S3))
@@ -291,7 +290,7 @@ impl ChatView {
             .child(
                 div().absolute().left_0().right_0().bottom_0().h(px(22.0)).bg(gpui_kit::linear_gradient(
                     180.0,
-                    gpui_kit::linear_color_stop(ground.opacity(0.0), 0.0),
+                    gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0),
                     gpui_kit::linear_color_stop(ground, 1.0),
                 )),
             )

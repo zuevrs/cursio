@@ -66,7 +66,7 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
         named(
             Button::new(("turn-undo", n as usize))
                 .label("Undo")
-                .outline()
+                .ghost()
                 .compact()
                 .with_size(Size::XSmall)
                 .h(px(PILL - 2.0))
@@ -112,7 +112,7 @@ pub(super) fn undone_row(ix: usize, turn: u32, again: bool, words: &str, can_go_
         named(
             Button::new(("undo-again", ix))
                 .label(if again { "Undo again" } else { "Undo the undo" })
-                .outline()
+                .ghost()
                 .compact()
                 .with_size(Size::XSmall)
                 .h(px(PILL - 2.0))
