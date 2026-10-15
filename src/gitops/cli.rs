@@ -32,6 +32,10 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   check-log --name CHECK [--link URL]
                               the end of what a failed check said (the log of its GitHub Actions run when --link is one,
                               else what `gh pr checks` says of it): at most 120 lines and 16 KB
+  ci-report                   the checks of the pull request that failed, as an agent is told of them: the end of what each
+                              said (three are read, the others named; 24 KB at most)
+  pr-comments                 what reviewers wrote on the pull request, as an agent is told it: the latest 40 notes, the
+                              comments on code among them
   author                      who a commit would be by, as git knows it
   message                     the message of the last commit
   diff [--staged] [--max BYTES] [PATH]
@@ -400,6 +404,18 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             line.rest()?;
             let log = check_failure_log(root, &name, link.as_deref())?;
             Ok(said(format!("{log}\n"), "log", log))
+        }
+        "ci-report" => {
+            line.rest()?;
+            let report = failed_ci_report(root)?;
+            let text = report.as_ref().map_or_else(|| "this branch has no pull request\n".to_string(), |report| report.prompt());
+            Ok(said(text, "ci", report))
+        }
+        "pr-comments" => {
+            line.rest()?;
+            let report = pr_review_comments(root)?;
+            let text = report.as_ref().map_or_else(|| "this branch has no pull request\n".to_string(), |report| report.prompt());
+            Ok(said(text, "comments", report))
         }
         "log" => {
             let count = match line.value("-n")? {
@@ -816,5 +832,34 @@ mod tests {
         assert_eq!((code, err.as_str()), (1, "cursio git: the pull request needs a title\n"));
         let said = json_in(&repo, &["pr", "create", "--title", "T"]).1;
         assert_eq!(said["url"], "https://github.com/o/r/pull/6");
+    }
+
+    #[test]
+    fn what_a_pull_request_tells_an_agent_is_asked_by_two_verbs_in_the_words_it_would_be_told_in_and_as_data() {
+        let Some(place) = Place::new("clireport") else { return };
+        let repo = place.repo("p");
+        place.fake_gh();
+        let view = r#"{"baseRefName":"main","headRefName":"feature","number":5,"reviewDecision":"CHANGES_REQUESTED","state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","conclusion":"FAILURE","name":"build","status":"COMPLETED","workflowName":"CI","startedAt":"2026-10-12T10:00:00Z"}],"title":"Add it","url":"https://github.com/o/r/pull/5","reviews":[{"author":{"login":"alice"},"body":"Please split it.","state":"CHANGES_REQUESTED","submittedAt":"2026-10-14T10:00:00Z"}],"comments":[]}"#;
+        place.gh_says(view, "", 0);
+        let (code, out, err) = git_in(&repo, &["ci-report"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(out.starts_with("CI is failing on pull request #5 \"Add it\" (feature into main).\nLink: https://github.com/o/r/pull/5\n"), "{out}");
+        assert!(out.contains("\nThe check \"build (CI)\":\nWhat it said could not be read here: gh said: the pull request lists no check called build\n"), "{out}");
+        let (_, said) = json_in(&repo, &["ci-report"]);
+        assert_eq!((said["ci"]["pull"]["number"].clone(), said["ci"]["failed"][0]["name"].clone()), (5.into(), "build".into()), "{said}");
+        let (code, out, _) = git_in(&repo, &["pr-comments"]);
+        assert_eq!(code, 0);
+        assert!(out.contains("\nThe review so far asks for changes.\n") && out.contains("\n1. alice asked for changes:\n> Please split it.\n"), "{out}");
+        assert!(out.contains("The comments on lines of code could not be read here"), "the stand-in has no comments on code to give: {out}");
+        let (_, said) = json_in(&repo, &["pr-comments"]);
+        assert_eq!((said["comments"]["notes"][0]["author"].clone(), said["comments"]["decision"].clone()), ("alice".into(), "changes_requested".into()), "{said}");
+
+        place.gh_says("", "no pull requests found for branch \"feature\"", 1);
+        assert_eq!(git_in(&repo, &["ci-report"]).1, "this branch has no pull request\n");
+        assert_eq!(json_in(&repo, &["pr-comments"]).1["comments"], Value::Null);
+        place.gh_says("", "To get started with GitHub CLI, please run:  gh auth login", 4);
+        assert_eq!(git_in(&repo, &["pr-comments"]), (1, String::new(), "cursio git: gh is not signed in: run gh auth login\n".to_string()));
+        assert_eq!(git_in(&repo, &["ci-report", "--wat"]).0, 2, "an option that is not known is not understood");
+        assert!(answer(&args(&["--help"])).1.contains("ci-report") && answer(&args(&["--help"])).1.contains("pr-comments"));
     }
 }
