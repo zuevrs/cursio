@@ -793,19 +793,6 @@ impl Render for Pill {
             )
             .child(caption(SharedString::from("more"), theme.text_faint));
 
-        // The edge facing the screen has a crisp docked spine, while the inner side rounds out toward the card.
-        let spine = div()
-            .absolute()
-            .top(px(14.0))
-            .bottom(px(14.0))
-            .w(px(2.0))
-            .rounded_full()
-            .bg(if open.is_some() { theme.accent.opacity(0.45) } else { theme.card_border });
-        let spine = match side {
-            Side::Left => spine.left(px(0.0)),
-            Side::Right => spine.right(px(0.0)),
-        };
-
         let capsule = div()
             .relative()
             .w(px(PILL_WIDTH as f32))
@@ -819,7 +806,6 @@ impl Render for Pill {
             .border_1()
             .border_color(theme.card_border)
             .bg(theme.card)
-            .child(spine)
             .when(shown > 0, |this| {
                 this.child(
                     div()
