@@ -514,6 +514,8 @@ struct Open {
     panes: Vec<PaneInfo>,
     /// What the server said of keys for chats (`Reply::Welcome::chat_tokens`).
     chat_tokens: bool,
+    /// Active `(child_pane, parent_pane)` relationships reported at greeting time.
+    parent_panes: Vec<(u32, u32)>,
 }
 
 /// Says hello and waits for the welcome, and starts the thread that writes.
@@ -529,10 +531,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         version: wire::VERSION,
         outside: true,
     }))?;
-    let (server_id, panes, chat_tokens) = match wire::read_raw(&mut reader)?.into_outgoing()? {
+    let (server_id, panes, chat_tokens, parent_panes) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, chat_tokens, ..
-        }) => (server_id, panes, chat_tokens),
+            server_id, panes, chat_tokens, parent_panes, ..
+        }) => (server_id, panes, chat_tokens, parent_panes),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -557,6 +559,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         server_id,
         panes,
         chat_tokens,
+        parent_panes,
     })
 }
 
@@ -636,7 +639,12 @@ impl Session {
             pulse: Mutex::new(Pulse::now()),
             lists_wanted: AtomicU32::new(0),
             chat_tokens: AtomicBool::new(open.chat_tokens),
-            parent_panes: Mutex::new(HashMap::new()),
+            parent_panes: Mutex::new(
+                open.parent_panes
+                    .into_iter()
+                    .filter(|&(c, p)| c != p)
+                    .collect(),
+            ),
             subagent_wakes: Mutex::new(Vec::new()),
         });
         Session::listen(&shared, open.reader)?;
@@ -770,8 +778,10 @@ impl Session {
         ids.reverse();
         {
             let mut map = lock(&self.shared.parent_panes);
+            let mut wakes = lock(&self.shared.subagent_wakes);
             for &id in &ids {
-                map.remove(&id);
+                map.retain(|&c, &mut p| c != id && p != id);
+                wakes.retain(|w| w.child_pane != id && w.parent_pane != id);
                 crate::asked::clear_subagent_asks_for(id);
             }
         }
@@ -1051,10 +1061,21 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         server_id,
         chat_tokens,
         panes,
-        ..
+        parent_panes,
     } = open;
     let same = shared.server_id.swap(server_id, Ordering::AcqRel) == server_id;
     shared.chat_tokens.store(chat_tokens, Ordering::Release);
+    {
+        let mut map = lock(&shared.parent_panes);
+        if !same {
+            map.clear();
+        }
+        for (child, parent) in parent_panes {
+            if child != parent {
+                map.insert(child, parent);
+            }
+        }
+    }
     *lock(&shared.pulse) = Pulse::now();
     let sinks: Vec<(u32, Arc<Sink>)> = lock(&shared.sinks)
         .iter()
@@ -1175,16 +1196,34 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Appeared(info)) => bring_news(shared, News::Appeared(Box::new(info))),
             Outgoing::Reply(Reply::Named { pane, name }) => bring_news(shared, News::Named { pane, name }),
             Outgoing::Reply(Reply::Gone { pane }) => {
-                lock(&shared.parent_panes).remove(&pane);
+                lock(&shared.parent_panes).retain(|&c, &mut p| c != pane && p != pane);
+                lock(&shared.subagent_wakes).retain(|w| w.child_pane != pane && w.parent_pane != pane);
                 crate::asked::clear_subagent_asks_for(pane);
                 bring_news(shared, News::Gone(pane));
+            }
+            Outgoing::Reply(Reply::Parent { pane, parent }) => {
+                let mut map = lock(&shared.parent_panes);
+                match parent.filter(|&p| p != pane) {
+                    Some(p) => {
+                        map.insert(pane, p);
+                    }
+                    None => {
+                        map.remove(&pane);
+                    }
+                }
             }
             Outgoing::Reply(Reply::SubagentWake(wake)) => {
                 if wake.child_pane != wake.parent_pane {
                     lock(&shared.parent_panes).insert(wake.child_pane, wake.parent_pane);
                 }
                 crate::asked::record_subagent_wake(&wake);
-                lock(&shared.subagent_wakes).push(wake.clone());
+                {
+                    let mut wakes = lock(&shared.subagent_wakes);
+                    if wakes.len() >= 256 {
+                        wakes.remove(0);
+                    }
+                    wakes.push(wake.clone());
+                }
                 if let Some(sink) = sink(wake.parent_pane) {
                     let who = wake.child_name.as_deref().unwrap_or("subagent");
                     let body = match wake.state {
@@ -1320,6 +1359,7 @@ mod tests {
                         pid: 1,
                         panes: lock(&panes).clone(),
                         chat_tokens: tokens.load(Ordering::SeqCst),
+                        parent_panes: Vec::new(),
                     };
                     let _ = write.write_all(&wire::control(&welcome));
                     while let Ok(raw) = wire::read_raw(&mut read) {
@@ -2173,20 +2213,20 @@ sleep 30
     fn subagent_wake_notifies_parent_pane_and_surfaces_ask_and_close_subtree_stops_descendants() {
         let server = fake(42);
         let session = server.session(Duration::from_secs(2));
-        let (_parent_sink, mut parent_rx) = looked_at(&session, 10);
+        let (_parent_sink, mut parent_rx) = looked_at(&session, 110);
 
-        session.spawn(Spawn { parent_pane: None, ..spawn(10) });
-        session.spawn(Spawn { parent_pane: Some(10), ..spawn(11) });
-        session.spawn(Spawn { parent_pane: Some(11), ..spawn(12) });
+        session.spawn(Spawn { parent_pane: None, ..spawn(110) });
+        session.spawn(Spawn { parent_pane: Some(110), ..spawn(111) });
+        session.spawn(Spawn { parent_pane: Some(111), ..spawn(112) });
 
-        assert_eq!(session.parent_pane(11), Some(10));
-        assert_eq!(session.parent_pane(12), Some(11));
-        assert_eq!(session.subtree_panes(10), vec![10, 11, 12]);
+        assert_eq!(session.parent_pane(111), Some(110));
+        assert_eq!(session.parent_pane(112), Some(111));
+        assert_eq!(session.subtree_panes(110), vec![110, 111, 112]);
 
         let wake = wire::SubagentWake {
-            parent_pane: 10,
-            child_pane: 11,
-            child_name: Some("worker-11".into()),
+            parent_pane: 110,
+            child_pane: 111,
+            child_name: Some("worker-111".into()),
             state: wire::AgentState::Waiting,
             message: Some("Needs approval".into()),
             ask: Some("Allow file write?".into()),
@@ -2205,10 +2245,10 @@ sleep 30
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(saw_notice, "parent pane sink should receive subagent wake notice");
-        assert_eq!(session.subagent_wakes_for(10), vec![wake]);
+        assert_eq!(session.subagent_wakes_for(110), vec![wake]);
         assert_eq!(
-            crate::asked::subagent_ask_for(10).as_deref(),
-            Some("pane 11 (worker-11): Allow file write?")
+            crate::asked::subagent_ask_for(110).as_deref(),
+            Some("pane 111 (worker-111): Allow file write?")
         );
 
         // Save state atomically and verify it writes without leaving .part files.
@@ -2218,13 +2258,13 @@ sleep 30
         session.save_state_atomic(&state_file).unwrap();
         let saved_json: serde_json::Value = serde_json::from_slice(&std::fs::read(&state_file).unwrap()).unwrap();
         assert_eq!(saved_json["server_id"], 42);
-        assert_eq!(saved_json["parent_panes"], serde_json::json!([[11, 10], [12, 11]]));
+        assert_eq!(saved_json["parent_panes"], serde_json::json!([[111, 110], [112, 111]]));
         let _ = std::fs::remove_dir_all(&dir);
 
         // Closing the parent's subtree terminates descendants in bottom-up order and clears asks.
-        let closed = session.close_subtree(10);
-        assert_eq!(closed, vec![12, 11, 10]);
-        assert!(session.parent_pane(11).is_none());
-        assert!(crate::asked::subagent_ask_for(10).is_none());
+        let closed = session.close_subtree(110);
+        assert_eq!(closed, vec![112, 111, 110]);
+        assert!(session.parent_pane(111).is_none());
+        assert!(crate::asked::subagent_ask_for(110).is_none());
     }
 }

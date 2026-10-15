@@ -816,6 +816,14 @@ impl SubagentAskStore {
         {
             *existing = entry;
         } else {
+            if self.entries.len() >= 256 {
+                let drop_ix = self
+                    .entries
+                    .iter()
+                    .position(|item| item.state != crate::wire::AgentState::Waiting)
+                    .unwrap_or(0);
+                self.entries.remove(drop_ix);
+            }
             self.entries.push(entry);
         }
     }

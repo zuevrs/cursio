@@ -372,6 +372,20 @@ impl Server {
         infos
     }
 
+    fn parent_panes_list(&self) -> Vec<(u32, u32)> {
+        let mut list: Vec<(u32, u32)> = lock(&self.panes)
+            .values()
+            .filter_map(|pane| pane.parent_pane.map(|parent| (pane.id, parent)))
+            .collect();
+        list.sort_unstable();
+        list
+    }
+
+    fn valid_parent_pane(&self, id: u32, candidate: Option<u32>) -> Option<u32> {
+        let parent = candidate.filter(|&p| p != id)?;
+        (!self.subtree_ids(id).contains(&parent)).then_some(parent)
+    }
+
     // ---- panes -----------------------------------------------------------
 
     fn spawn(self: &Arc<Self>, client: &Arc<Client>, spec: &Spawn) -> Result<(), String> {
@@ -413,10 +427,11 @@ impl Server {
         let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
         let reader_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
         let writer_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
+        let parent_pane = self.valid_parent_pane(spec.pane, spec.parent_pane);
         let pane = Arc::new(Pane {
             id: spec.pane,
             pid,
-            parent_pane: spec.parent_pane.filter(|&p| p != spec.pane),
+            parent_pane,
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
@@ -449,6 +464,9 @@ impl Server {
             chat,
         });
         lock(&self.panes).insert(spec.pane, pane.clone());
+        if let Some(parent) = pane.parent_pane {
+            self.tell_everyone(&Reply::Parent { pane: spec.pane, parent: Some(parent) });
+        }
         // The window that asked for a chat pane is told its key before the program in it can print a word: the reader
         // thread, which sends what it prints, starts below.
         if let (Some(client), Some(_)) = (client, &pane.chat) {
@@ -768,16 +786,57 @@ impl Server {
                         let reply = parent.info_reply(&parent_inner);
                         parent_inner.broadcast_reply(&reply);
                     }
+                } else {
+                    self.refresh_parent_subagent_status(&parent, &mut parent_inner);
                 }
                 if parent.chat.is_some() && !parent_inner.chat_over {
                     let cmd = crate::chat::input_command(&crate::chat::Input::SubagentWake(wake.clone()));
                     parent.write(cmd.into_bytes());
                 }
                 parent_inner.broadcast_reply(&Reply::SubagentWake(wake.clone()));
+            } else {
+                self.refresh_parent_subagent_status(&parent, &mut parent_inner);
             }
         }
         if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) {
             self.tell_everyone(&Reply::SubagentWake(wake));
+        }
+    }
+
+    /// Reconciles a parent pane's synthetic `"subagent"` status when a child pane changes state or is closed:
+    /// updates the message to the next active child ask if one remains, or transitions the parent to `Working`
+    /// (if any subagent is still running) or `Done` (if all subagents have finished).
+    fn refresh_parent_subagent_status(&self, parent: &Pane, parent_inner: &mut PaneInner) {
+        if parent_inner.last_status_source != Some("subagent") {
+            return;
+        }
+        let Some(current) = parent_inner.status.as_mut() else {
+            return;
+        };
+        if let Some(next_ask) = crate::asked::subagent_ask_for(parent.id) {
+            let summary = format!("Subagent {next_ask}");
+            if current.state != AgentState::Waiting || current.message.as_deref() != Some(summary.as_str()) {
+                current.state = AgentState::Waiting;
+                current.message = Some(summary);
+                current.serial = self.statuses.fetch_add(1, Ordering::Relaxed) + 1;
+                parent_inner.last_status_at = Some(Instant::now());
+                let reply = parent.info_reply(parent_inner);
+                parent_inner.broadcast_reply(&reply);
+            }
+            return;
+        }
+        let next_state = if current.subagents.iter().any(|h| !h.done) {
+            AgentState::Working
+        } else {
+            AgentState::Done
+        };
+        if current.state != next_state || current.message.is_some() {
+            current.state = next_state;
+            current.message = None;
+            current.serial = self.statuses.fetch_add(1, Ordering::Relaxed) + 1;
+            parent_inner.last_status_at = Some(Instant::now());
+            let reply = parent.info_reply(parent_inner);
+            parent_inner.broadcast_reply(&reply);
         }
     }
 
@@ -806,6 +865,9 @@ impl Server {
                     subagents: helpers,
                     session: None,
                 });
+                if inner.last_status_source.is_none() {
+                    inner.last_status_source = Some("subagent");
+                }
             }
         }
         let reply = pane.info_reply(inner);
@@ -886,6 +948,20 @@ impl Server {
             return false;
         };
         crate::asked::clear_subagent_asks_for(id);
+        if let Some(parent_id) = pane.parent_pane
+            && let Some(parent) = self.pane(parent_id)
+        {
+            let mut parent_inner = lock(&parent.inner);
+            let done_note = SubagentNote {
+                id: format!("pane-{id}"),
+                name: None,
+                task: None,
+                activity: None,
+                done: true,
+            };
+            self.apply_helper(&parent, &mut parent_inner, &done_note);
+            self.refresh_parent_subagent_status(&parent, &mut parent_inner);
+        }
         // A pane that is closed on purpose leaves no history on disk for anyone to come back to.
         if self.standalone {
             scrollsave::remove(&config::data_dir(), id);
@@ -970,24 +1046,27 @@ impl Server {
             let screen_prompt_match = if let Some(found) = menu::find(&marked) {
                 let q = found.question.unwrap_or_else(|| "choice".into());
                 Some(format!("menu: {q}"))
-            } else if stops_on(&screen) > 0 {
-                Some("interrupted prompt".to_string())
             } else if screen.chars().any(|ch| "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(ch)) {
                 Some("spinner".to_string())
+            } else if let Some(prompt) = screen
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .and_then(|last| {
+                    (last.starts_with('›')
+                        || last.starts_with('❯')
+                        || last.ends_with('$')
+                        || last.ends_with('%')
+                        || last.ends_with('>'))
+                    .then(|| format!("prompt: {last}"))
+                })
+            {
+                Some(prompt)
+            } else if stops_on(&screen) > 0 {
+                Some("interrupted prompt".to_string())
             } else {
-                screen
-                    .lines()
-                    .rev()
-                    .map(str::trim)
-                    .find(|line| !line.is_empty())
-                    .and_then(|last| {
-                        (last.starts_with('›')
-                            || last.starts_with('❯')
-                            || last.ends_with('$')
-                            || last.ends_with('%')
-                            || last.ends_with('>'))
-                        .then(|| format!("prompt: {last}"))
-                    })
+                None
             };
             let active_turn = inner
                 .status
@@ -1086,15 +1165,6 @@ impl Server {
             let _ = self.flush_all_atomic(&config::data_dir());
         }
         let panes: Vec<Arc<Pane>> = lock(&self.panes).drain().map(|(_, pane)| pane).collect();
-        // What each pane has on its screen is kept before its program is hung up on, for the panes that replace them.
-        if self.standalone {
-            let lines = config::Config::load().0.terminal.scrollback_saved;
-            if lines > 0 {
-                for pane in &panes {
-                    save_pane(pane, lines, None);
-                }
-            }
-        }
         for pane in &panes {
             if lock(&pane.inner).exited.is_none() {
                 pty::hang_up(&pane.master, pane.pid);
@@ -1602,6 +1672,7 @@ impl Server {
             pid: std::process::id(),
             panes: self.infos(),
             chat_tokens: true,
+            parent_panes: self.parent_panes_list(),
         });
         // A window that joins is told what is there at once, not at the next change.
         if outside {
@@ -3977,7 +4048,13 @@ sleep 6
 
         let mut win = Window::open(&path);
         let within = Duration::from_secs(5);
-        assert!(win.wait_for(within, |r| matches!(r, Reply::Welcome { .. }).then_some(())).is_some());
+        let welcome_parents = win
+            .wait_for(within, |r| match r {
+                Reply::Welcome { parent_panes, .. } => Some(parent_panes.clone()),
+                _ => None,
+            })
+            .expect("Welcome reply");
+        assert_eq!(welcome_parents, vec![(11, 10), (12, 11)]);
 
         // Child transitions to Waiting with a question -> wakes parent 10.
         win.send(&Request::Status {
@@ -3996,6 +4073,7 @@ sleep 6
                 _ => None,
             })
             .expect("SubagentWake reply");
+        assert!(win.wait_for(within, |r| matches!(r, Reply::Ok).then_some(())).is_some());
         assert_eq!(wake.state, AgentState::Waiting);
         assert_eq!(wake.ask.as_deref(), Some("Approve command?"));
         assert_eq!(
@@ -4019,6 +4097,49 @@ sleep 6
         assert_eq!(items[0].state, Some(AgentState::Waiting));
         assert_eq!(items[0].last_hook_event.as_deref(), Some("hook:Waiting"));
         assert_eq!(items[0].active_ask.as_deref(), Some("Approve command?"));
+
+        // When child 11 resumes Working and then finishes Done, parent 10 transitions out of synthetic Waiting.
+        win.send(&Request::Status {
+            pane: 11,
+            state: Some(AgentState::Working),
+            agent: Some("claude".into()),
+            message: None,
+            task: None,
+            activity: Some("Running tests".into()),
+            subagent: None,
+            session: None,
+        });
+        assert!(win.wait_for(within, |r| matches!(r, Reply::Ok).then_some(())).is_some());
+        {
+            let p_inner = lock(&parent.inner);
+            let p_status = p_inner.status.as_ref().expect("parent status");
+            assert_eq!(p_status.state, AgentState::Working);
+            assert!(crate::asked::subagent_ask_for(10).is_none());
+        }
+
+        win.send(&Request::Status {
+            pane: 11,
+            state: Some(AgentState::Done),
+            agent: Some("claude".into()),
+            message: Some("All green".into()),
+            task: None,
+            activity: None,
+            subagent: None,
+            session: None,
+        });
+        assert!(
+            win.wait_for(within, |r| match r {
+                Reply::SubagentWake(w) if w.parent_pane == 10 && w.child_pane == 11 && w.state == AgentState::Done => Some(()),
+                _ => None,
+            })
+            .is_some()
+        );
+        {
+            let p_inner = lock(&parent.inner);
+            let p_status = p_inner.status.as_ref().expect("parent status");
+            assert_eq!(p_status.state, AgentState::Done);
+            assert!(p_status.subagents[0].done);
+        }
 
         // Request::CloseSubtree on parent 10 closes 12, 11, and 10 cleanly.
         assert_eq!(server.subtree_ids(10), vec![10, 11, 12]);

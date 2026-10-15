@@ -548,6 +548,9 @@ pub enum Reply {
         /// from before them does not say so, and a window that finds none knows that no chat is to be heard from its panes.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         chat_tokens: bool,
+        /// Active `(child_pane, parent_pane)` relationships known to the server at greeting time.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parent_panes: Vec<(u32, u32)>,
     },
     Panes(Vec<PaneInfo>),
     Info {
@@ -593,6 +596,12 @@ pub enum Reply {
     Explained(Vec<PaneExplain>),
     /// Emitted when a child pane transitions to `Waiting` (Needs Input) or finishes (`Done` / `Error`).
     SubagentWake(SubagentWake),
+    /// Records or clears the parent pane for `pane`.
+    Parent {
+        pane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<u32>,
+    },
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {

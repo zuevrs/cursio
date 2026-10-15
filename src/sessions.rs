@@ -343,7 +343,7 @@ impl Product {
                 }
                 continue;
             }
-            if matches!(token, "--resume" | "--session" | "-s") {
+            if matches!(token, "--resume" | "--session") || (self == Product::OpenCode && token == "-s") {
                 idx += 1;
                 if slice.get(idx).is_some_and(|next| !next.starts_with('-')) {
                     idx += 1;
@@ -367,7 +367,7 @@ impl Product {
         let mut idx = 0;
         while idx < raw.len() {
             let token = raw[idx];
-            if matches!(token, "--resume" | "--session" | "-s") {
+            if matches!(token, "--resume" | "--session") || (self == Product::OpenCode && token == "-s") {
                 if let Some(&id) = raw.get(idx + 1)
                     && valid_session_id(id)
                 {
@@ -3193,5 +3193,13 @@ mod tests {
         // Unsafe session IDs are rejected in both resume_args and acp_args.
         assert!(Product::Claude.resume_args("--bad", &flags).is_none());
         assert!(Product::Claude.acp_args(Some("bad;rm"), &flags).is_none());
+
+        // Codex uses `-s` for `--sandbox` (not `--session`): preserve `-s workspace-write` and do not mistake it for a session ID.
+        let codex_argv = vec!["codex".to_string(), "-s".to_string(), "workspace-write".to_string(), "-m".to_string(), "o3".to_string()];
+        assert_eq!(Product::Codex.extract_session_id(&codex_argv), None);
+        assert_eq!(
+            Product::Codex.preserve_native_args(&codex_argv),
+            vec!["-s".to_string(), "workspace-write".to_string(), "-m".to_string(), "o3".to_string()]
+        );
     }
 }
