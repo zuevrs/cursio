@@ -208,8 +208,8 @@ pub fn infer_copy_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
 
 /// Maps a saved project or copy path (`kept_with`, `projects`, `folded`) to its main project root.
 pub fn main_project_of(path: &Path, home: Option<&Path>) -> PathBuf {
-    if let Some(found) = find(path, home) {
-        return found.root;
+    if let Some((project, _)) = project_of(path, None, home) {
+        return project.root;
     }
     if let Some((project, _)) = infer_copy_root(path) {
         return project;

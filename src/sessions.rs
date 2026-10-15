@@ -3241,43 +3241,37 @@ mod tests {
     fn earlier_includes_live_and_archived_copies_of_a_project() {
         let dir = folder("copies");
         let now = SystemTime::now();
-        let homes = Homes {
-            claude: dir.join(".claude"),
-            codex: dir.join(".codex"),
-            omp: dir.join(".omp/agent"),
-            pi: dir.join(".pi/agent"),
-            cursor: dir.join(".cursor"),
-            opencode: dir.join(".local/share/opencode"),
-        };
+        let homes = homes_in(&dir);
         let repo = dir.join("app");
         let live_copy = dir.join("worktrees/app/feat-a");
         std::fs::create_dir_all(repo.join(".git/worktrees/feat-a")).unwrap();
         std::fs::create_dir_all(&live_copy).unwrap();
+        std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         std::fs::write(live_copy.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/feat-a").display())).unwrap();
         std::fs::write(repo.join(".git/worktrees/feat-a/gitdir"), format!("{}\n", live_copy.join(".git").display())).unwrap();
         std::fs::write(repo.join(".git/worktrees/feat-a/commondir"), "../..\n").unwrap();
         std::fs::write(repo.join(".git/worktrees/feat-a/HEAD"), "ref: refs/heads/feat-a\n").unwrap();
 
         let archived_copy = dir.join("app-worktrees/old-task");
-        let main_s = repo.to_string_lossy();
-        let live_s = live_copy.to_string_lossy();
-        let arch_s = archived_copy.to_string_lossy();
+        let main_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in main"}}}}"#, repo.display());
+        let live_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in live copy"}}}}"#, live_copy.display());
+        let arch_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in archived copy"}}}}"#, archived_copy.display());
 
         write(
             &homes.claude.join("projects").join(claude_folder(&repo)).join("c-main.jsonl"),
-            &[&claude_user(&main_s, "in main")],
+            &[&main_line],
             3000,
             now,
         );
         write(
             &homes.claude.join("projects").join(claude_folder(&live_copy)).join("c-live.jsonl"),
-            &[&claude_user(&live_s, "in live copy")],
+            &[&live_line],
             2000,
             now,
         );
         write(
             &homes.claude.join("projects").join(claude_folder(&archived_copy)).join("c-arch.jsonl"),
-            &[&claude_user(&arch_s, "in archived copy")],
+            &[&arch_line],
             1000,
             now,
         );

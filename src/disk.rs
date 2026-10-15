@@ -403,6 +403,7 @@ pub(crate) fn copies_of(project: &Path) -> Vec<crate::projects::Copy> {
 /// though a `.git` may be in it, for the dotfiles: every folder that is in no
 /// project of its own would be in that one. The root of the disk is none
 /// either.
+#[cfg(test)]
 pub fn project_of(dir: &Path, home: Option<&Path>) -> Option<(PathBuf, Option<String>)> {
     match git_project_of(dir, home) {
         GitLookup::Found(found) => Some((found.root, found.branch)),

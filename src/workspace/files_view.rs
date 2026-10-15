@@ -81,7 +81,7 @@ impl Workspace {
             (None, Some(_)) => self
                 .focused_pane()
                 .and_then(|pane| pane.project.as_ref())
-                .map(|found| projects::name_of(&found.root))
+                .map(|found| found.project().name)
                 .unwrap_or_else(|| projects::NO_PROJECT.to_string()),
             _ => self.project_name("Sessions"),
         };
