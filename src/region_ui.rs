@@ -8,10 +8,11 @@
 use crate::region::{self, Drag, Point, Rect, Step};
 use crate::theme::Theme;
 use crate::widgets::{self, Kind};
+use crate::{assets, controls};
 use gpui_kit::{
     ClickEvent, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, FontWeight, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render,
-    SharedString, Styled, Window, black, div, px, white,
+    SharedString, Styled, Window, black, div, px, svg, white,
 };
 
 /// What the user did in the overlay.
@@ -146,6 +147,17 @@ impl Render for RegionView {
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| key(this, event, cx)));
 
         if self.mode == Mode::Access {
+            // What is asked for is a picture of the screen: the same one as the button that points at it, on a tile of the accent's
+            // tint, in front of the title.
+            let badge = div()
+                .size(px(32.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(9.0))
+                .bg(theme.accent.opacity(0.14))
+                .child(svg().path(assets::SCAN).size(px(controls::ICON_LARGE)).flex_none().text_color(theme.accent));
             return root
                 .bg(dim)
                 .flex()
@@ -156,23 +168,36 @@ impl Render for RegionView {
                 .child(
                     widgets::card(theme)
                         .w(px(420.0))
-                        .p(px(22.0))
-                        .gap(px(10.0))
                         .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                         .child(
                             div()
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.text)
-                                .child(region::ACCESS_TITLE),
+                                .p(px(22.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(12.0))
+                                .child(
+                                    div().flex().items_center().gap(px(12.0)).child(badge).child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_size(px(16.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.text)
+                                            .child(region::ACCESS_TITLE),
+                                    ),
+                                )
+                                .child(div().text_size(px(13.0)).line_height(px(19.0)).text_color(theme.text_dim).child(region::ACCESS_TODO)),
                         )
-                        .child(div().text_size(px(13.0)).text_color(theme.text_dim).child(region::ACCESS_TODO))
+                        // The buttons are the foot of the card: a hairline from edge to edge over them, as a dialog has.
                         .child(
                             div()
-                                .pt(px(6.0))
+                                .px(px(22.0))
+                                .py(px(14.0))
                                 .flex()
                                 .justify_end()
                                 .gap(px(8.0))
+                                .border_t_1()
+                                .border_color(theme.overlay_border)
                                 .child(widgets::button("region-not-now", "Not now", Kind::Secondary, theme).on_click(cx.listener(
                                     |_, _: &ClickEvent, _, cx| cx.emit(RegionEvent::Cancelled),
                                 )))
