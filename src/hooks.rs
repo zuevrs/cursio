@@ -62,7 +62,13 @@ fn base(path: &str) -> &str {
 /// `Edited lib.rs`, `Edited 3 files`.
 fn patch_step(input: &Value) -> String {
     let mut files: Vec<(&str, &str)> = Vec::new();
-    for line in input.get("command").and_then(Value::as_str).unwrap_or("").lines() {
+    let patch = input
+        .get("command")
+        .and_then(|c| c.as_str().or_else(|| c.as_array().and_then(|w| w.get(1)).and_then(Value::as_str)))
+        .or_else(|| input.get("patch").and_then(Value::as_str))
+        .or_else(|| input.get("input").and_then(Value::as_str))
+        .unwrap_or("");
+    for line in patch.lines() {
         for (marker, verb) in
             [("*** Add File: ", "Wrote"), ("*** Update File: ", "Edited"), ("*** Delete File: ", "Deleted")]
         {
@@ -85,19 +91,24 @@ fn step(tool: &str, input: &Value) -> Option<String> {
     let first_line = |text: &str| text.lines().next().unwrap_or("").trim().to_string();
     let said = match tool {
         "apply_patch" => patch_step(input),
-        "Bash" | "BashOutput" => match field("command") {
-            Some(command) => format!("Ran {}", first_line(command)),
-            None => "Ran a command".to_string(),
-        },
-        "Read" => format!("Read {}", base(field("file_path")?)),
-        "Edit" | "MultiEdit" | "NotebookEdit" => {
-            format!("Edited {}", base(field("file_path").or_else(|| field("notebook_path"))?))
+        "Bash" | "BashOutput" | "PowerShell" | "exec_command" | "shell" | "shell_command" => {
+            match field("command").or_else(|| field("cmd")) {
+                Some(command) => format!("Ran {}", first_line(command)),
+                None => "Ran a command".to_string(),
+            }
         }
-        "Write" => format!("Wrote {}", base(field("file_path")?)),
-        "Grep" | "Glob" => match field("pattern") {
-            Some(pattern) => format!("Searched for {pattern}"),
-            None => "Searched".to_string(),
-        },
+        "write_stdin" => "Ran a command".to_string(),
+        "Read" | "read_file" | "view_image" => format!("Read {}", base(field("file_path").or_else(|| field("path"))?)),
+        "Edit" | "MultiEdit" | "NotebookEdit" => {
+            format!("Edited {}", base(field("file_path").or_else(|| field("notebook_path")).or_else(|| field("path"))?))
+        }
+        "Write" => format!("Wrote {}", base(field("file_path").or_else(|| field("path"))?)),
+        "Grep" | "Glob" | "grep_files" | "search_query" | "list_dir" => {
+            match field("pattern").or_else(|| field("query")) {
+                Some(pattern) => format!("Searched for {pattern}"),
+                None => "Searched".to_string(),
+            }
+        }
         "WebFetch" => match field("url") {
             Some(url) => format!(
                 "Fetched {}",
@@ -105,13 +116,21 @@ fn step(tool: &str, input: &Value) -> Option<String> {
             ),
             None => "Fetched a page".to_string(),
         },
-        "WebSearch" => "Searched the web".to_string(),
+        "WebSearch" | "web_search" => "Searched the web".to_string(),
         // Said when the helper is done: it ran, as a subagent.
-        "Task" | "Agent" => match field("subagent_type") {
-            Some(kind) => format!("Ran the {kind} subagent"),
-            None => "Ran a subagent".to_string(),
-        },
-        "TodoWrite" => "Updated the plan".to_string(),
+        "Task" | "Agent" | "spawn_agent" | "spawnAgent" => {
+            match field("subagent_type")
+                .or_else(|| field("subagentType"))
+                .or_else(|| field("agent_type"))
+                .or_else(|| field("role"))
+            {
+                Some(kind) => format!("Ran the {kind} subagent"),
+                None => "Ran a subagent".to_string(),
+            }
+        }
+        "TodoWrite" | "TaskCreate" | "TaskUpdate" | "TaskList" | "update_plan" | "ExitPlanMode" => {
+            "Updated the plan".to_string()
+        }
         other => format!("Used {}", other.trim_start_matches("mcp__").trim_start_matches("MCP:").replace("__", " ")),
     };
     shorten(&said)
@@ -123,15 +142,19 @@ fn wants(tool: &str, input: &Value) -> Option<String> {
     let field = |name: &str| input.get(name).and_then(Value::as_str).filter(|text| !text.trim().is_empty());
     let first_line = |text: &str| text.lines().next().unwrap_or("").trim().to_string();
     let said = match tool {
-        "Bash" => match field("command") {
-            Some(command) => format!("Wants to run {}", first_line(command)),
-            None => "Wants to run a command".to_string(),
-        },
-        "Read" => format!("Wants to read {}", base(field("file_path")?)),
-        "Edit" | "MultiEdit" | "NotebookEdit" => {
-            format!("Wants to edit {}", base(field("file_path").or_else(|| field("notebook_path"))?))
+        "Bash" | "PowerShell" | "exec_command" | "shell" | "shell_command" => {
+            match field("command").or_else(|| field("cmd")) {
+                Some(command) => format!("Wants to run {}", first_line(command)),
+                None => "Wants to run a command".to_string(),
+            }
         }
-        "Write" => format!("Wants to write {}", base(field("file_path")?)),
+        "Read" | "read_file" | "view_image" => {
+            format!("Wants to read {}", base(field("file_path").or_else(|| field("path"))?))
+        }
+        "Edit" | "MultiEdit" | "NotebookEdit" => {
+            format!("Wants to edit {}", base(field("file_path").or_else(|| field("notebook_path")).or_else(|| field("path"))?))
+        }
+        "Write" => format!("Wants to write {}", base(field("file_path").or_else(|| field("path"))?)),
         "WebFetch" => match field("url") {
             Some(url) => format!(
                 "Wants to fetch {}",
@@ -139,7 +162,20 @@ fn wants(tool: &str, input: &Value) -> Option<String> {
             ),
             None => "Wants to fetch a page".to_string(),
         },
-        "WebSearch" => "Wants to search the web".to_string(),
+        "WebSearch" | "web_search" => "Wants to search the web".to_string(),
+        "AskUserQuestion" | "request_user_input" => {
+            match input
+                .get("questions")
+                .and_then(Value::as_array)
+                .and_then(|q| q.first())
+                .and_then(|q| text(q, "question"))
+                .or_else(|| field("question"))
+            {
+                Some(q) => format!("Question: {}", first_line(q)),
+                None => "Wants to use AskUserQuestion".to_string(),
+            }
+        }
+        "ExitPlanMode" => "Plan: Approve Plan".to_string(),
         other => format!("Wants to use {}", other.trim_start_matches("mcp__").trim_start_matches("MCP:").replace("__", " ")),
     };
     shorten(&said)
@@ -2622,5 +2658,40 @@ mod tests {
         // The Stop that comes as a Grok session ends is not a turn that ended.
         let shutdown = json!({"hookEventName": "stop", "hook_event_name": "Stop", "reason": "shutdown"});
         assert_eq!(turn_edge(&grok(&shutdown)), None);
+    }
+
+    #[test]
+    fn claude_and_codex_hooks_say_newer_tools_and_questions_in_the_same_words_as_acp() {
+        let claude_step = |tool: &str, input: Value| {
+            said_by(claude, json!({"hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": input}))
+        };
+        let claude_ask = |tool: &str, input: Value| {
+            said_by(claude, json!({"hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input}))
+        };
+        assert_eq!(claude_step("PowerShell", json!({"command": "Get-ChildItem"})), working_at("Ran Get-ChildItem"));
+        assert_eq!(claude_step("TaskCreate", json!({"subject": "Add tests"})), working_at("Updated the plan"));
+        assert_eq!(claude_step("ExitPlanMode", json!({"plan": "# Plan"})), working_at("Updated the plan"));
+        assert_eq!(
+            claude_ask("AskUserQuestion", json!({"questions": [{"question": "Which database?"}]})),
+            state(AgentState::Waiting, Some("Question: Which database?"))
+        );
+        assert_eq!(
+            claude_ask("ExitPlanMode", json!({"plan": "# Plan"})),
+            state(AgentState::Waiting, Some("Plan: Approve Plan"))
+        );
+
+        let codex_step = |tool: &str, input: Value| {
+            said_by(codex, json!({"hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": input}))
+        };
+        assert_eq!(codex_step("exec_command", json!({"cmd": "cargo check"})), working_at("Ran cargo check"));
+        assert_eq!(
+            codex_step("apply_patch", json!({"patch": "*** Begin Patch\n*** Update File: src/lib.rs\n*** End Patch"})),
+            working_at("Edited lib.rs")
+        );
+        assert_eq!(codex_step("read_file", json!({"path": "/w/src/main.rs"})), working_at("Read main.rs"));
+        assert_eq!(codex_step("grep_files", json!({"query": "fn main"})), working_at("Searched for fn main"));
+        assert_eq!(codex_step("web_search", json!({"query": "rust gpui"})), working_at("Searched the web"));
+        assert_eq!(codex_step("update_plan", json!({"plan": []})), working_at("Updated the plan"));
+        assert_eq!(codex_step("spawnAgent", json!({"role": "explorer"})), working_at("Ran the explorer subagent"));
     }
 }
