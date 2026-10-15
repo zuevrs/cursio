@@ -742,6 +742,24 @@ impl SortMode {
             SortMode::Order => "The order of the panes. Click to put what needs you first instead",
         }
     }
+
+    /// What the layout keeps of it, so that the rail is ordered the same way after a restart: nothing for `Priority`, which is
+    /// what a layout that says nothing has. A word, for `State` is built in every shape and the rail only in the window's.
+    pub fn saved(self) -> Option<&'static str> {
+        match self {
+            SortMode::Priority => None,
+            SortMode::Order => Some("order"),
+        }
+    }
+
+    /// The mode a layout kept (`saved`). A layout with none, and one with a word that this build does not know (a later one
+    /// wrote it), has the default: a rail that is ordered some way is better than a window that does not open.
+    pub fn from_saved(saved: Option<&str>) -> SortMode {
+        match saved {
+            Some("order") => SortMode::Order,
+            _ => SortMode::default(),
+        }
+    }
 }
 
 /// How the rail is ordered now.
@@ -2205,6 +2223,31 @@ mod tests {
         assert_eq!(toggle_sort_mode(), SortMode::Priority);
         assert_eq!((SortMode::Priority.word(), SortMode::Order.word()), ("Priority", "Order"));
         assert_ne!(SortMode::Priority.about(), SortMode::Order.about());
+    }
+
+    #[test]
+    fn the_order_of_the_rail_is_kept_by_a_word_and_comes_back_as_it_was_after_a_restart() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        for mode in [SortMode::Priority, SortMode::Order] {
+            assert_eq!(SortMode::from_saved(mode.saved()), mode, "{mode:?}");
+        }
+        // The order that every layout has is not written, so that the layout of someone who never chose stays as it was.
+        assert_eq!(SortMode::Priority.saved(), None);
+        assert_eq!(SortMode::Order.saved(), Some("order"));
+        // A layout with none, an empty word, and a word that this build does not know all have the default.
+        for saved in [None, Some(""), Some("by-age"), Some("ORDER")] {
+            assert_eq!(SortMode::from_saved(saved), SortMode::Priority, "{saved:?}");
+        }
+        // A restart: what the toggle chose is what the rail is ordered by once the layout is read again.
+        let kept = toggle_sort_mode().saved();
+        set_sort_mode(SortMode::default());
+        assert_eq!(sort_mode(), SortMode::Priority);
+        set_sort_mode(SortMode::from_saved(kept));
+        assert_eq!(sort_mode(), SortMode::Order);
+        let mut agents = vec![agent(1, Look::Idle), agent(2, Look::Waiting)];
+        arrange(&mut agents);
+        assert_eq!(numbers(&agents), [1, 2], "by order, what asks does not go first");
     }
 
     #[test]

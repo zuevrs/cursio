@@ -60,6 +60,7 @@ impl Workspace {
             fullscreen: state.fullscreen,
             rail_side: state.rail_side,
             rail_at: state.rail_at,
+            rail_sort: crate::rail::SortMode::from_saved(state.rail_sort.as_deref()),
         };
         let history = history::Cache::new(history_place(&config, machine.as_deref()));
         let far = far_of(&config, machine.as_deref());
