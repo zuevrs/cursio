@@ -533,14 +533,70 @@ impl ReviewReport {
     }
 }
 
+/// A report of the checks that failed, as what a window sends; there is none when the branch has no pull request.
+pub fn told_ci(report: Option<CiReport>) -> Told {
+    report.map_or_else(|| Told::Nothing(NO_PULL.to_string()), |report| report.told())
+}
+
+/// What reviewers wrote, as what a window sends; there is none when the branch has no pull request.
+pub fn told_review(report: Option<ReviewReport>) -> Told {
+    report.map_or_else(|| Told::Nothing(NO_PULL.to_string()), |report| report.told())
+}
+
 /// `failed_ci_report`, as what a window sends: the prompt of the checks that failed, or why there is none.
 pub fn failed_ci_told(root: &Path) -> Result<Told, Error> {
-    Ok(failed_ci_report(root)?.map_or_else(|| Told::Nothing(NO_PULL.to_string()), |report| report.told()))
+    Ok(told_ci(failed_ci_report(root)?))
 }
 
 /// `pr_review_comments`, as what a window sends: the prompt of what reviewers wrote, or why there is none.
 pub fn pr_review_told(root: &Path) -> Result<Told, Error> {
-    Ok(pr_review_comments(root)?.map_or_else(|| Told::Nothing(NO_PULL.to_string()), |report| report.told()))
+    Ok(told_review(pr_review_comments(root)?))
+}
+
+// ---- what came from another computer ---------------------------------------------------------------
+
+/// How many names of failed checks that were not read a report keeps, and how much a reason that something could not be read may say.
+const MOST_MORE: usize = 50;
+const MOST_WHY: usize = 300;
+
+impl CiReport {
+    /// A report that another computer's `cursio git ci-report` printed, made as safe to put before an agent as one that was read here.
+    /// That Cursio made each log inert and kept it to a bound, but a Cursio that is older, newer or not what it says is not taken at
+    /// its word: each log is made inert here and cut to what a report keeps of one, the checks that were read are no more than a report
+    /// reads (the ones past them are named), and a reason is one plain line.
+    pub fn received(mut self) -> CiReport {
+        if self.failed.len() > MOST_CHECKS {
+            let past: Vec<FailedCheck> = self.failed.drain(MOST_CHECKS..).collect();
+            let mut more: Vec<String> = past.into_iter().map(|check| check.name).collect();
+            more.append(&mut self.more);
+            self.more = more;
+        }
+        self.more.truncate(MOST_MORE);
+        let each = MOST_LOGS_BYTES / self.failed.len().max(1);
+        for check in &mut self.failed {
+            check.log = end_of(&inert(&check.log), each);
+            check.unread = check.unread.take().map(|why| diff::plain(&why, MOST_WHY));
+        }
+        self
+    }
+}
+
+impl ReviewReport {
+    /// The same for what reviewers wrote: each note is made inert and cut to the length a note keeps, the notes are the latest that
+    /// fit the bounds of a report (the older ones are counted as left out), and the reason that comments on code are missing is one
+    /// plain line.
+    pub fn received(mut self) -> ReviewReport {
+        for note in &mut self.notes {
+            note.text = said(Some(&note.text));
+        }
+        self.notes.retain(|note| !note.text.is_empty());
+        let before = self.notes.len();
+        let (kept, _) = latest(std::mem::take(&mut self.notes).into_iter().map(|note| (String::new(), note)).collect());
+        self.left_out += before - kept.len();
+        self.notes = kept;
+        self.code_unread = self.code_unread.take().map(|why| diff::plain(&why, MOST_WHY));
+        self
+    }
 }
 
 #[cfg(test)]
@@ -786,6 +842,63 @@ mod tests {
         let sent_back = ReviewReport { decision: Some(Review::ChangesRequested), ..quiet.clone() };
         assert!(matches!(sent_back.told(), Told::Prompt { .. }), "a review that asks for changes is worth sending though it says no more");
         assert!(matches!(ReviewReport { left_out: 3, ..quiet }.told(), Told::Prompt { .. }));
+    }
+
+    #[test]
+    fn a_report_that_may_be_missing_is_told_as_the_two_reads_of_a_folder_tell_it() {
+        let ci = CiReport { pull: pull(), failed: vec![failed("build", "boom")], more: vec![] };
+        assert_eq!(told_ci(Some(ci.clone())), ci.told());
+        assert_eq!(told_ci(None), Told::Nothing("This branch has no pull request".into()));
+        let note = Note { author: "a".into(), kind: NoteKind::Comment, path: None, line: None, text: "t".into() };
+        let review = ReviewReport { pull: pull(), decision: None, notes: vec![note], left_out: 0, code_unread: None };
+        assert_eq!(told_review(Some(review.clone())), review.told());
+        assert_eq!(told_review(None), Told::Nothing("This branch has no pull request".into()));
+    }
+
+    #[test]
+    fn a_report_from_another_computer_is_made_inert_and_bounded_as_if_it_were_read_here() {
+        // A Cursio that is older, newer or not what it says may print what this one never would: escapes, a log that is far too long,
+        // more checks than a report reads, a reason with line breaks in it.
+        let loud = format!("\u{1b}]0;title\u{7}\u{1b}[31mred\u{1b}[0m\r\nline two\u{8}\n{}", "x".repeat(MOST_LOGS_BYTES * 2));
+        let mut checks: Vec<FailedCheck> = (0..7).map(|ix| failed(&format!("job{ix}"), &loud)).collect();
+        checks[0].unread = Some(format!("gh said:\nno\u{1b}[2J{}", "!".repeat(1000)));
+        let ci = CiReport { pull: pull(), failed: checks, more: (0..80).map(|ix| format!("other{ix}")).collect() }.received();
+        assert_eq!(ci.failed.len(), MOST_CHECKS, "no more are read than a report reads");
+        assert_eq!(ci.more[..4], ["job3", "job4", "job5", "job6"], "the ones past them are named, in order, before the names it already had");
+        assert_eq!(ci.more.len(), MOST_MORE);
+        for check in &ci.failed {
+            assert!(!check.log.contains('\u{1b}') && !check.log.contains('\r') && !check.log.contains('\u{8}'), "{:?}", check.log);
+            assert!(check.log.len() <= MOST_LOGS_BYTES / MOST_CHECKS, "{}", check.log.len());
+        }
+        assert!(ci.failed[0].unread.as_deref().is_some_and(|why| why.chars().count() <= MOST_WHY && !why.contains('\n') && !why.contains('\u{1b}')), "{:?}", ci.failed[0].unread);
+        // The prompt that comes of it has nothing in it that a terminal would act on.
+        let text = ci.prompt();
+        assert!(!text.contains('\u{1b}') && !text.contains('\r') && !text.contains('\u{7}'), "{text:?}");
+        // A report that was fine is as it was.
+        let fine = CiReport { pull: pull(), failed: vec![failed("build", "error: no\nlast line")], more: vec!["deploy".into()] };
+        assert_eq!(fine.clone().received(), fine);
+    }
+
+    #[test]
+    fn what_reviewers_wrote_on_another_computer_is_cut_to_what_a_report_keeps_of_it() {
+        let note = |ix: usize, text: String| Note { author: format!("a{ix}"), kind: NoteKind::Comment, path: None, line: None, text };
+        let mut notes: Vec<Note> = (0..70).map(|ix| note(ix, format!("n{ix}"))).collect();
+        notes.push(note(70, "\u{1b}[31m  \u{1b}[0m\r\n".into()));
+        notes.push(note(71, format!("\u{1b}[1mloud\u{1b}[0m\r\n{}", "z".repeat(MOST_NOTE_CHARS * 2))));
+        let review = ReviewReport { pull: pull(), decision: None, notes, left_out: 5, code_unread: Some("gh said:\nHTTP 404\u{1b}[2J".into()) }.received();
+        assert_eq!(review.notes.len(), MOST_NOTES, "the latest that a report keeps");
+        assert_eq!(review.notes.last().map(|note| note.author.as_str()), Some("a71"), "the latest of all is kept");
+        assert!(review.notes.iter().all(|note| note.author != "a70"), "a note that says nothing once it is made inert is dropped");
+        // Those that did not fit join the ones the other computer had left out already: 5, and 71 notes that said something, less 40.
+        assert_eq!(review.left_out, 5 + (71 - MOST_NOTES), "{}", review.left_out);
+        let last = &review.notes[MOST_NOTES - 1].text;
+        assert!(last.starts_with("loud\n") && last.ends_with('\u{2026}') && last.chars().count() == MOST_NOTE_CHARS + 1, "{}", last.chars().count());
+        assert_eq!(review.code_unread.as_deref(), Some("gh said:\u{fffd}HTTP 404\u{fffd}[2J"), "a reason is one line, with nothing in it that acts");
+        let text = review.prompt();
+        assert!(!text.contains('\u{1b}') && !text.contains('\r'), "{text:?}");
+        // What was fine is as it was.
+        let fine = ReviewReport { pull: pull(), decision: Some(Review::Approved), notes: vec![note(0, "ok\nthen".into())], left_out: 2, code_unread: None };
+        assert_eq!(fine.clone().received(), fine);
     }
 
     // ---- through a gh of the test's own --------------------------------------------------------
