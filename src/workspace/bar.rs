@@ -1244,9 +1244,9 @@ impl Workspace {
     }
 }
 
-/// The picture of the Board button: the kit's four panels (`assets::Assets` hands over what it has under `icons/`; the kit embeds
-/// only its default set, which has no kanban glyph). A new task has the branch, for a task is a branch of its own.
-const BOARD_ICON: &str = "icons/layout-dashboard.svg";
+/// The picture of the Board button: columns of cards in a frame (the kit embeds only its default set, which has no kanban glyph, so
+/// it is drawn in `assets`). A new task has the branch, for a task is a branch of its own.
+const BOARD_ICON: &str = assets::KANBAN;
 const NEW_TASK_ICON: &str = assets::GIT_BRANCH;
 
 /// What the Board button says when it is rested on: what waits for the person, or else what the Board is.
@@ -1332,6 +1332,7 @@ mod tests {
             let svg = std::str::from_utf8(&svg).unwrap();
             assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{path}");
         }
+        assert_eq!(BOARD_ICON, assets::KANBAN, "the Board has its own glyph, not the kit's four panels");
     }
 
     #[test]

@@ -101,8 +101,14 @@ pub const MINIMIZE: &str = "cursio/minimize.svg";
 pub const MOVE_OUT: &str = "cursio/move-out.svg";
 /// A microphone (Lucide's mic): the button of the field that dictates what is said into it.
 pub const MIC: &str = "cursio/mic.svg";
+/// The Board of what the agents are doing, in the bar (Lucide's square-kanban: the kit's default set has no kanban glyph).
+pub const KANBAN: &str = "cursio/kanban.svg";
 
 const ICONS: &[(&str, &str)] = &[
+    icon!(
+        "kanban",
+        r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>"#
+    ),
     icon!(
         "mic",
         r#"<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>"#
@@ -414,6 +420,18 @@ mod tests {
         for path in [GLOBE, THINK, WRENCH, PROMPT, FILE, PENCIL, SEARCH, PLAY, GIT_BRANCH, FILE_CODE, FILE_TEXT, FILE_IMAGE, FILE_CONFIG, FILE_LOCK, CHEVRONS_UP, CHEVRONS_DOWN] {
             assert!(Assets.load(path).unwrap().is_some(), "{path}");
         }
+    }
+
+    #[test]
+    fn the_board_has_a_picture_of_its_own_and_not_the_kits_four_panels() {
+        // The kit's default set has no kanban glyph, so it is drawn here.
+        assert!(KANBAN.starts_with("cursio/"), "{KANBAN} is drawn here, not the kit's");
+        let svg = Assets.load(KANBAN).unwrap().unwrap_or_else(|| panic!("{KANBAN} is not drawn"));
+        let svg = std::str::from_utf8(&svg).unwrap();
+        assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{svg}");
+        // Three columns of cards in a frame: what a kanban is.
+        assert!(svg.contains("<rect") && svg.matches("<path d=\"M").count() == 3, "{svg}");
+        assert_ne!(Assets.load(KANBAN).unwrap(), Assets.load("icons/layout-dashboard.svg").unwrap());
     }
 
     #[test]
