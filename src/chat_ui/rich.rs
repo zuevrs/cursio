@@ -867,21 +867,27 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
 fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let (tool, ix, theme) = (look.tool, look.ix, look.theme);
     let dim = dim(theme);
-    let (family, steps) = look
+    let sub_id = tool.id.rsplit_once(':').map(|(_, sub)| sub).unwrap_or(tool.id.as_str()).to_string();
+    let (family, steps, locally_cancelled) = look
         .view
         .read_with(cx, |this, cx| {
-            let Some(log) = this.terminal.read(cx).chat() else { return (tools::Family::default(), Vec::new()) };
-            (this.tree.family(&log.items, ix), this.tree.steps(ix).iter().take(MOST_STEPS).copied().collect::<Vec<_>>())
+            let cancelled = this.cancelled_subagents.contains(&sub_id);
+            let Some(log) = this.terminal.read(cx).chat() else {
+                return (tools::Family::default(), Vec::new(), cancelled);
+            };
+            (this.tree.family(&log.items, ix), this.tree.steps(ix).iter().take(MOST_STEPS).copied().collect::<Vec<_>>(), cancelled)
         })
         .unwrap_or_default();
-    let failed = look.state == ToolState::Failed;
+    let eff_state = if locally_cancelled && look.state == ToolState::Running { ToolState::Stopped } else { look.state };
+    let failed = eff_state == ToolState::Failed;
     let mut chips: Vec<AnyElement> = Vec::new();
     if let Some(agent) = tool.agent.as_deref().filter(|agent| !agent.is_empty()) {
         chips.push(name_pill(agent, true, theme, look.mono));
     }
-    let aborted = look.state == ToolState::Stopped
-        && tool.args.as_deref().is_some_and(|args| args == "aborted" || args.starts_with("aborted \u{b7} "));
-    chips.push(match look.state {
+    let aborted = locally_cancelled
+        || (eff_state == ToolState::Stopped
+            && tool.args.as_deref().is_some_and(|args| args == "aborted" || args.starts_with("aborted \u{b7} ")));
+    chips.push(match eff_state {
         ToolState::Running => chip("running", legible(theme.accent, theme), None),
         ToolState::Done => chip(if tool.parent.is_some() && tool.args.is_some() { "completed" } else { "done" }, dim, None),
         ToolState::Failed => chip("failed", red(theme), None),
@@ -895,6 +901,32 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         for part in args.split(" \u{b7} ").filter(|part| !part.is_empty() && *part != "aborted") {
             chips.push(chip(part, dim, Some(look.mono)));
         }
+    }
+    if eff_state == ToolState::Running && (tool.parent.is_some() || tool.id.contains(':')) {
+        let stop_id = sub_id.clone();
+        let stop_probe = sub_id;
+        let stop_agent = tool.agent.clone().unwrap_or_else(|| "subagent".to_string());
+        let stop_view = look.view.clone();
+        chips.push(
+            named(
+                div()
+                    .id(("chat-subagent-tree-stop", ix))
+                    .px(px(S1))
+                    .py(px(1.0))
+                    .rounded(px(3.0))
+                    .cursor_pointer()
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        stop_view.update(cx, |this, cx| this.cancel_subagent(stop_id.clone(), stop_agent.clone(), cx)).ok();
+                    })
+                    .child("Stop"),
+                move || format!("chat-subagent-tree-stop-{stop_probe}"),
+            )
+            .into_any_element(),
+        );
     }
     let object = div()
         .min_w_0()

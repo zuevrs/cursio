@@ -2998,6 +2998,10 @@ impl ChatView {
             });
             self.terminal.update(cx, |terminal, cx| terminal.note(&format!("Steering subagent {agent}#{id}"), cx));
         } else {
+            let _ = self.terminal.read(cx).send_chat(&chat::Input::SteerSubagent {
+                id: id.clone(),
+                message: draft.clone(),
+            });
             let prompt = format!("[Steer {agent}#{id}] {draft}");
             let _ = self.terminal.read(cx).send_chat(&chat::Input::Say {
                 text: prompt.clone(),
@@ -3013,6 +3017,7 @@ impl ChatView {
     /// Cancels a running subagent (`chat-subagent-cancel-{id}`) and records a cancellation note.
     pub(crate) fn cancel_subagent(&mut self, id: String, agent: String, cx: &mut Context<Self>) {
         self.cancelled_subagents.insert(id.clone());
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::CancelSubagent { id: id.clone() });
         let _ = self.terminal.read(cx).send_chat(&chat::Input::Say {
             text: format!("Cancel subagent {agent}#{id}"),
             files: Vec::new(),
@@ -3453,6 +3458,7 @@ impl Render for ChatView {
         forget_named("chat-unqueue-");
         forget_named("chat-send-now-");
         forget_named("chat-goal-");
+        forget_named("chat-subagent-tree-stop-");
         forget_named("queue-up-");
         forget_named("queue-down-");
         forget_named("queue-edit-");

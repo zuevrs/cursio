@@ -259,6 +259,21 @@ pub enum RpcCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token_budget: Option<u64>,
     },
+    CancelSubagent {
+        #[serde(rename = "subagentId")]
+        subagent_id: String,
+    },
+    SteerSubagent {
+        #[serde(rename = "subagentId")]
+        subagent_id: String,
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        interrupt: Option<bool>,
+    },
+    GetSubagents {
+        #[serde(rename = "includeCompleted", default, skip_serializing_if = "Option::is_none")]
+        include_completed: Option<bool>,
+    },
 }
 
 impl RpcCommand {
@@ -297,6 +312,9 @@ impl RpcCommand {
             RpcCommand::RemoveQueuedMessage { .. } => "remove_queued_message",
             RpcCommand::PromoteQueuedMessage { .. } => "promote_queued_message",
             RpcCommand::Goal { .. } => "goal",
+            RpcCommand::CancelSubagent { .. } => "cancel_subagent",
+            RpcCommand::SteerSubagent { .. } => "steer_subagent",
+            RpcCommand::GetSubagents { .. } => "get_subagents",
         }
     }
 
@@ -702,6 +720,7 @@ pub fn tool_kind(tool_name: &str) -> &'static str {
         "bash" | "python" | "ssh" => "execute",
         "think" | "todo" | "todo_write" => "think",
         "fetch" | "web_search" | "render_mermaid" => "fetch",
+        "task" | "subagent" => "subagent",
         _ => "other",
     }
 }
@@ -1571,6 +1590,12 @@ pub fn translate_chat_input_to_rpc(input: &chat::Input, streaming: bool) -> Vec<
             })
             .into_iter()
             .collect(),
+        chat::Input::CancelSubagent { id } => vec![RpcCommand::CancelSubagent { subagent_id: id.clone() }],
+        chat::Input::SteerSubagent { id, message } => vec![RpcCommand::SteerSubagent {
+            subagent_id: id.clone(),
+            message: message.clone(),
+            interrupt: None,
+        }],
         chat::Input::Set { id, value } => {
             let msg = Message::Request {
                 id: Value::from(1),
@@ -1900,6 +1925,27 @@ impl OmpRpcBridge {
                             self.send_cmd(RpcCommand::Goal { op, objective, token_budget }, &mut to_rpc);
                         }
                     }
+                    "omp/cancel_subagent" => {
+                        if let Some(id) = params.get("subagentId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                            self.send_cmd(RpcCommand::CancelSubagent { subagent_id: id.to_string() }, &mut to_rpc);
+                        }
+                    }
+                    "omp/steer_subagent" => {
+                        if let (Some(id), Some(msg)) = (
+                            params.get("subagentId").and_then(Value::as_str).filter(|s| !s.is_empty()),
+                            params.get("message").and_then(Value::as_str).filter(|s| !s.is_empty()),
+                        ) {
+                            let interrupt = params.get("interrupt").and_then(Value::as_bool);
+                            self.send_cmd(
+                                RpcCommand::SteerSubagent {
+                                    subagent_id: id.to_string(),
+                                    message: msg.to_string(),
+                                    interrupt,
+                                },
+                                &mut to_rpc,
+                            );
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -2023,6 +2069,24 @@ impl OmpRpcBridge {
                         update["parentToolCallId"] = json!(parent);
                     }
                     to_engine.push(session_update_notice(&self.session_id, update));
+                    if val.get("type").and_then(Value::as_str) == Some("subagent_event")
+                        && let (Some(sub_id), Some(ev)) = (val.get("subagentId").and_then(Value::as_str), val.get("event"))
+                        && let Ok(sub_rpc_ev) = serde_json::from_value::<RpcEvent>(ev.clone())
+                    {
+                        let sub_parent = format!("{parent_call}:{sub_id}");
+                        for mut msg in translate_event_to_acp(&self.session_id, &sub_rpc_ev, self.next_elicit_id) {
+                            if let Message::Notice { params, .. } = &mut msg
+                                && let Some(upd) = params.get_mut("update").and_then(Value::as_object_mut)
+                                && matches!(upd.get("sessionUpdate").and_then(Value::as_str), Some("tool_call" | "tool_call_update"))
+                            {
+                                if let Some(tc_id) = upd.get("toolCallId").and_then(Value::as_str).map(str::to_string) {
+                                    upd.insert("toolCallId".to_string(), json!(format!("{sub_id}:{tc_id}")));
+                                }
+                                upd.insert("parentToolCallId".to_string(), json!(sub_parent));
+                                to_engine.push(msg);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3039,5 +3103,14 @@ mod tests {
         // Engine omp/goal notice sends goal RPC command.
         let (to_rpc, _) = bridge.from_engine(&encode(&notice("omp/goal", json!({"op": "pause"}))));
         assert!(to_rpc[0].contains(r#""type":"goal""#) && to_rpc[0].contains(r#""op":"pause""#));
+
+        // Engine omp/cancel_subagent and omp/steer_subagent send cancel_subagent and steer_subagent RPC commands.
+        let (to_rpc, _) = bridge.from_engine(&encode(&notice("omp/cancel_subagent", json!({"subagentId": "sub-1"}))));
+        assert!(to_rpc[0].contains(r#""type":"cancel_subagent""#) && to_rpc[0].contains(r#""subagentId":"sub-1""#));
+        let (to_rpc, _) = bridge.from_engine(&encode(&notice(
+            "omp/steer_subagent",
+            json!({"subagentId": "sub-1", "message": "focus on tests"}),
+        )));
+        assert!(to_rpc[0].contains(r#""type":"steer_subagent""#) && to_rpc[0].contains(r#""subagentId":"sub-1""#));
     }
 }
