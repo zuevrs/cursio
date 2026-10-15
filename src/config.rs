@@ -2124,6 +2124,11 @@ pub struct State {
     /// the top of the free part of the screen, 1 at the bottom. The middle is
     /// where it is when this is not here.
     pub rail_at: Option<f64>,
+    /// How the rail puts its slots in order, once the other way was chosen (`rail-sort-mode`): "order", the order of the panes.
+    /// What needs the user first is what a layout that says nothing has. A word and not the rail's own type, for this file is
+    /// built in every shape and the rail only in the window's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rail_sort: Option<String>,
     /// Whether the panel at the right of the panes (the files and the changes of the project) was shown. In a layout from
     /// before the sessions had a panel of their own it is the one card, which `files_view` says was at the sessions.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -2907,6 +2912,7 @@ mod tests {
             fullscreen: Some(true),
             rail_side: Some(RailSide::Left),
             rail_at: Some(0.25),
+            rail_sort: Some("order".into()),
             files: true,
             files_width: Some(310.0),
             files_view: Some("changes".into()),
@@ -2976,6 +2982,9 @@ mod tests {
         assert!(text.contains(r#""fullscreen":true"#));
         assert!(text.contains(r#""rail_side":"left""#));
         assert!(text.contains(r#""rail_at":0.25"#));
+        // The order of the rail that was chosen is written as its word, and when it is the one that every layout has, not at all.
+        assert!(text.contains(r#""rail_sort":"order""#));
+        assert!(!serde_json::to_string(&State { rail_sort: None, ..state.clone() }).unwrap().contains("rail_sort"));
         assert!(text.contains(r#""files":true"#));
         assert!(text.contains(r#""files_width":310.0"#));
         assert!(text.contains(r#""files_view":"changes""#));
@@ -3150,6 +3159,7 @@ mod tests {
         assert_eq!(state.fullscreen, None);
         assert_eq!(state.rail_side, None);
         assert_eq!(state.rail_at, None);
+        assert_eq!(state.rail_sort, None);
         assert!(!state.files);
         assert_eq!(state.files_width, None);
         assert_eq!(state.files_view, None);

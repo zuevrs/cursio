@@ -416,6 +416,8 @@ pub struct Extras {
     pub rail_side: Option<crate::config::RailSide>,
     /// How far down the edge the rail is, when it was taken along it.
     pub rail_at: Option<f64>,
+    /// How the rail puts its slots in order (`rail-sort-mode`). The rail keeps it for the whole process; it is here to be saved.
+    pub rail_sort: crate::rail::SortMode,
 }
 
 /// The projects the panes are in, and the latest of those that were worked in.

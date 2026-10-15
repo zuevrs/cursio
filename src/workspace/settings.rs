@@ -54,6 +54,7 @@ impl Workspace {
             fullscreen: self.extras.fullscreen,
             rail_side: self.extras.rail_side,
             rail_at: self.extras.rail_at,
+            rail_sort: self.extras.rail_sort.saved().map(str::to_string),
             files: self.files.open,
             files_width: self.files.width.filter(|width| (width - FILES_WIDTH).abs() > 0.5),
             files_view: self.files.card.view.saved(),

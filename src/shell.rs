@@ -300,6 +300,8 @@ impl Shell {
             cx,
         );
         rail.at = state.rail_at.map_or(rail::MIDDLE, |at| at.clamp(0.0, 1.0));
+        // The order the person chose for the slots is the one they come back to; the first list of the slots is put in it.
+        rail::set_sort_mode(rail::SortMode::from_saved(state.rail_sort.as_deref()));
         let subscriptions = vec![
             cx.subscribe_in(&rail.state, window, Self::on_rail),
             // Whatever the agents do shows in the rail.
@@ -713,6 +715,7 @@ impl Shell {
                 .then_some(self.over_fullscreen),
             rail_side: (self.rail.side != self.config.rail.side).then_some(self.rail.side),
             rail_at: ((self.rail.at - rail::MIDDLE).abs() > 0.001).then_some(self.rail.at),
+            rail_sort: rail::sort_mode(),
         }
     }
 
@@ -2746,6 +2749,9 @@ impl Shell {
                 if let Some(to) = self.step_asking(*by).or_else(|| rail::step(&agents, self.rail_card.as_ref(), *by)) {
                     self.rail_card = Some(to);
                 }
+                // The toggle of the order of the slots (`rail-sort-mode`) says `Step(0)` once it has changed the order: it is saved
+                // from here, and a step that changed nothing is not a write (`set_extras` looks first).
+                self.publish_extras(cx);
             }
             RailEvent::Interrupt(key) if self.is_far(key, cx) => self.stop_far(key, window, cx),
             RailEvent::Interrupt(key) => {
