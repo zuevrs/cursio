@@ -205,6 +205,127 @@ fn what_the_user_said_has_a_pill_with_its_time_and_its_buttons_keep_their_names_
     .unwrap();
 }
 
+/// The boxes that the window drew, by the name that a script knows them by: x, y, width, height.
+fn boxes_drawn() -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+    crate::probe::all()
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.split_once(": ")?;
+            let mut nums = rest.split_whitespace().filter_map(|n| n.parse::<f32>().ok());
+            Some((name.to_string(), (nums.next()?, nums.next()?, nums.next()?, nums.next()?)))
+        })
+        .collect()
+}
+
+#[gpui_kit::test]
+fn the_bar_under_the_field_is_one_line_whose_chips_give_way_in_a_narrow_pane(cx: &mut TestAppContext) {
+    let setting = |id: &str, name: &str, category: &str, current: &str, shown: &str| chat::Setting {
+        id: id.into(),
+        name: name.into(),
+        category: category.into(),
+        current: current.into(),
+        choices: vec![chat::Choose { value: current.into(), name: shown.into(), note: String::new() }],
+    };
+    let items = vec![
+        setting("mode", "Mode", "mode", "auto", "Bypass permissions (everything)"),
+        setting("model", "Model", "model", "opus", "Claude 4.5 Opus (extended thinking)"),
+        setting("effort", "Effort", "thought_level", "high", "High effort"),
+        setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),
+        setting("approval", "Approval", "other", "ask", "on-request"),
+    ];
+    let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let mut model_chip = std::collections::BTreeMap::new();
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        for width in [360.0f32, 520.0, 860.0] {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(width), px(760.0)));
+                view.update(cx, |view, cx| {
+                    view.set_theme(Theme::new(appearance), cx);
+                    cx.notify();
+                });
+                window.render_frame(cx);
+                crate::probe::forget();
+                window.render_frame(cx);
+                let boxes = boxes_drawn();
+                let field = boxes["chat-field"];
+                let bar: Vec<&String> = boxes
+                    .keys()
+                    .filter(|name| matches!(name.as_str(), "chat-attach" | "chat-usage" | "chat-send") || name.starts_with("chat-setting-"))
+                    .collect();
+                assert!(bar.len() >= 7, "the bar has its settings, the ring and the send: {bar:?}");
+                // One line: every control of the bar is centred on the height of the send, however narrow the pane is.
+                let centre = |name: &str| boxes[name].1 + boxes[name].3 / 2.0;
+                let line = centre("chat-send");
+                for name in &bar {
+                    assert!((centre(name) - line).abs() <= 2.0, "{name} is not on the line of the send ({} against {line}) at {width}px, {appearance:?}", centre(name));
+                }
+                // The chips are in the card and end before the ring, which, like the send, keeps its size.
+                let (usage, send) = (boxes["chat-usage"], boxes["chat-send"]);
+                for name in bar.iter().filter(|name| name.starts_with("chat-setting-")) {
+                    let chip = boxes[*name];
+                    assert!(chip.0 >= field.0 - 1.0, "{name} sticks out of the card on its left at {width}px, {appearance:?}: {chip:?} {field:?}");
+                    assert!(chip.0 + chip.2 <= usage.0 + 1.0, "{name} runs into the ring at {width}px, {appearance:?}: {chip:?} {usage:?}");
+                }
+                assert!((send.2 - SEND).abs() <= 1.0 && send.0 + send.2 <= field.0 + field.2 + 1.0, "the send keeps its size and its place in the card at {width}px: {send:?} {field:?}");
+                model_chip.insert((format!("{appearance:?}"), width as u32), boxes["chat-setting-model"].2);
+            })
+            .unwrap();
+        }
+    }
+    // The chips are as wide as their words where there is room, and give way where there is not.
+    for appearance in ["Dark", "Light"] {
+        let at = |width: u32| model_chip[&(appearance.to_string(), width)];
+        assert!(at(860) >= 100.0, "{appearance}: the chip of the model has room for its words in a wide pane: {}", at(860));
+        assert!(at(360) < at(860), "{appearance}: the chip of the model gives way in a narrow one: {} against {}", at(360), at(860));
+    }
+}
+
+#[gpui_kit::test]
+fn an_answer_has_its_copy_first_and_its_time_at_the_far_end_and_a_turn_that_went_well_ends_in_no_row(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        // Said after the window was opened: the window saw it come, so it knows the time of it. 0 the user, 1 the answer, 2 the end.
+        let turn = [
+            Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Done.".into(), fresh: true },
+            Event::Done { how: How::Fine, words: "done".into(), secs: 2 },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&turn, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let (all, boxes) = (crate::probe::all(), boxes_drawn());
+        for name in ["msg-copy-1", "chat-copy-1", "msg-time-1", "chat-footer-2"] {
+            assert!(all.contains(&format!("{name}:")), "missing {name} in:\n{all}");
+        }
+        let (copy, alias, time) = (boxes["msg-copy-1"], boxes["chat-copy-1"], boxes["msg-time-1"]);
+        assert_eq!(copy, alias, "the one copy under an answer has both names");
+        assert!(time.0 > copy.0 + 300.0, "the time is at the far end of the strip, away from the copy: {time:?} {copy:?}");
+        assert!(time.3 <= STRIP + 1.0, "the time is a line, and no pill: {time:?}");
+        // The end of a turn that went well says nothing of its own: no second copy, no second time, and no height.
+        assert!(boxes["chat-footer-2"].3 <= 1.0, "the end of a turn that went well is no row: {:?}", boxes["chat-footer-2"]);
+        // One that did not go well keeps its line, with the way to try again.
+        let failed = [
+            Event::User { text: "again".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Could not.".into(), fresh: true },
+            Event::Done { how: How::Failed, words: "failed".into(), secs: 3 },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&failed, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let (all, boxes) = (crate::probe::all(), boxes_drawn());
+        assert!(all.contains("chat-retry:"), "a turn that failed can be said again, in:\n{all}");
+        assert!(boxes["chat-footer-5"].3 >= 20.0, "the end of a turn that failed is a line: {:?}", boxes["chat-footer-5"]);
+        assert!(boxes["chat-footer-2"].3 <= 1.0, "the first turn still ends in no row: {:?}", boxes["chat-footer-2"]);
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn what_a_conversation_that_begins_again_leaves_behind_in_the_window_is_let_go_of(cx: &mut TestAppContext) {
     let said = vec![
