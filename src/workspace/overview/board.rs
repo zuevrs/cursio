@@ -18,29 +18,12 @@ use crate::gitops::{self, CheckState, PrState, Review, Summary};
 use crate::{diff, facts, worktree};
 use std::cell::RefCell;
 
-// ---- how tall a card is ------------------------------------------------------------------------
+// ---- how much of what is said is kept ----------------------------------------------------------
 
-/// The rows of a card under its title row: the branch and what changed, what is said, the buttons. Fixed, so that the cards of a
-/// column are all as high as one another and the rows that are out of view can be left undrawn (`visible_rows`).
-const FACTS_ROW: f32 = 22.0;
-const SAID_ROW: f32 = 32.0;
-const BUTTON_ROW: f32 = 36.0;
-/// The room under the last row of a card.
-const CARD_BOTTOM: f32 = 4.0;
 /// How many letters of what is said are kept: the card shows two lines of it, cut by an ellipsis where they end.
 const SAID_CHARS: usize = 110;
-/// How many letters of a branch are kept before it is cut in the middle (the card cuts it again to the room it has).
+/// How many letters of a branch are kept before it is cut in the middle.
 const BRANCH_CHARS: usize = 28;
-
-/// Whether the cards of a column have buttons: what is at work is not waited for, and a click on it takes the tab.
-fn has_buttons(column: Column) -> bool {
-    column != Column::Working
-}
-
-/// How high a card of `column` is.
-pub(super) fn card_height(column: Column) -> f32 {
-    TITLE_HEIGHT + FACTS_ROW + SAID_ROW + CARD_BOTTOM + if has_buttons(column) { BUTTON_ROW } else { 0.0 }
-}
 
 // ---- the buttons -------------------------------------------------------------------------------
 
@@ -67,17 +50,17 @@ impl Act {
     pub(super) fn label(self) -> &'static str {
         match self {
             Act::Answer => "Answer",
-            Act::Diff => "Diff",
-            Act::Ship => "Ship / PR",
+            Act::Diff => "Review",
+            Act::Ship => "Ship",
             Act::FixCi => "Fix CI",
             Act::Archive => "Archive",
-            Act::Resume => "Resume",
+            Act::Resume => "Open",
             Act::FixReview => "Fix review",
         }
     }
 
     /// What the button says while what it needs is being read: only the two that read a pull request take a moment.
-    fn reading(self) -> &'static str {
+    pub(super) fn reading(self) -> &'static str {
         match self {
             Act::FixCi | Act::FixReview => "Reading\u{2026}",
             other => other.label(),
@@ -96,25 +79,6 @@ impl Act {
             Act::FixReview => "board-fix-review",
         }
     }
-
-    /// The line a tooltip says under the label.
-    fn hint(self) -> &'static str {
-        match self {
-            Act::Answer => "Go to the question the agent waits on",
-            Act::Diff => "Open the changes of this tab",
-            Act::Ship => "Commit what is left, make the pull request, or open the one that is made",
-            Act::FixCi => "Put the checks that failed, and the end of their logs, on the agent's line",
-            Act::Archive => "Take the task away: its worktree, and its branch when it was merged",
-            Act::Resume => "Go to this tab",
-            Act::FixReview => "Put what reviewers wrote on the agent's line",
-        }
-    }
-
-    /// The one button of a card that is the thing to do: one at most on a card.
-    #[cfg(test)]
-    fn is_main(self) -> bool {
-        matches!(self, Act::Answer | Act::Ship | Act::Resume)
-    }
 }
 
 /// What decides which buttons a card has besides its column.
@@ -128,9 +92,24 @@ pub(super) struct Standing {
     pub(super) task: bool,
 }
 
-/// The buttons of a card, in the order they stand. Not more than three, which is what the width of a card has room for: a failed
-/// check comes before a review that asks for changes, and neither is offered to what asks for the person or is at work.
-pub(super) fn actions(column: Column, standing: Standing) -> Vec<Act> {
+/// What a card that is pointed at offers: one quiet button and one that is the thing to do, and nothing else. Only the next step is
+/// shown: a failed check or a review that asks for changes takes the place of Ship, and Archive is for what is done and was made as
+/// a task.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Offer {
+    pub(super) quiet: Option<Act>,
+    pub(super) main: Option<Act>,
+}
+
+impl Offer {
+    /// The buttons in the order they stand, the quiet one first.
+    pub(super) fn acts(self) -> impl Iterator<Item = Act> {
+        [self.quiet, self.main].into_iter().flatten()
+    }
+}
+
+/// What a card of `column` offers where its tab stands as `standing` says.
+pub(super) fn offer(column: Column, standing: Standing) -> Offer {
     let fix = if standing.ci_failed {
         Some(Act::FixCi)
     } else if standing.sent_back {
@@ -139,15 +118,15 @@ pub(super) fn actions(column: Column, standing: Standing) -> Vec<Act> {
         None
     };
     match column {
-        Column::NeedsInput => vec![Act::Answer],
-        Column::Working => Vec::new(),
-        Column::ReviewReady => [Some(Act::Diff), Some(Act::Ship), fix].into_iter().flatten().collect(),
+        Column::NeedsInput => Offer { quiet: Some(Act::Resume), main: Some(Act::Answer) },
+        Column::Working => Offer { quiet: Some(Act::Resume), main: None },
+        Column::ReviewReady => Offer { quiet: Some(Act::Diff), main: fix.or(Some(Act::Ship)) },
         // Archive takes a task away: there is nothing of the kind to take away from a tab that is in none.
-        Column::IdleDone => [standing.task.then_some(Act::Archive), Some(Act::Resume), fix].into_iter().flatten().collect(),
+        Column::IdleDone => Offer { quiet: Some(Act::Resume), main: fix.or(standing.task.then_some(Act::Archive)) },
     }
 }
 
-/// What "Ship / PR" comes to for a card, from what is known of it.
+/// What "Ship" comes to for a card, from what is known of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Ship {
     /// Files are left to commit: the Changes, with the keyboard in the message.
@@ -346,7 +325,7 @@ pub(super) struct Glance {
     pub(super) said: String,
     /// What is said is a note of a button and not the usual words.
     pub(super) noted: bool,
-    pub(super) acts: Vec<Act>,
+    pub(super) offer: Offer,
 }
 
 /// What a card is made from, as the window knows it.
@@ -385,7 +364,7 @@ impl Glance {
             pill: pr.map(|pr| pr.pill.clone()),
             said: said_line(column, &words),
             noted: input.note.is_some(),
-            acts: actions(column, standing),
+            offer: offer(column, standing),
         }
     }
 
@@ -397,7 +376,7 @@ impl Glance {
             Delta::Files(files) => format!("{files} files"),
             Delta::Lines(lines) => format!("+{} -{}", lines.added, lines.removed),
         };
-        let buttons: Vec<&str> = self.acts.iter().map(|act| act.label()).collect();
+        let buttons: Vec<&str> = self.offer.acts().map(|act| act.label()).collect();
         format!(
             "{} | {} | {} | {} | {}",
             column.label(),
@@ -610,7 +589,7 @@ impl Board {
     }
 
     /// The button of tab `tab` that is reading, if one is.
-    fn reading(&self, tab: u64) -> Option<Act> {
+    pub(super) fn reading(&self, tab: u64) -> Option<Act> {
         self.sending.as_ref().filter(|sending| sending.tab == tab).map(|sending| sending.act)
     }
 }
@@ -655,13 +634,13 @@ enum Report {
 impl Workspace {
     /// The folder a card tells the git of: the project the tab's panes are in, which is not always the one the tab stands under in
     /// the strip (a tab that was kept with another project stands there).
-    fn card_root(&self, ix: usize) -> Option<&Path> {
+    pub(super) fn card_root(&self, ix: usize) -> Option<&Path> {
         let tab = self.tabs.get(ix)?;
         self.tab_project(tab).map(|found| found.root.as_path())
     }
 
     /// The agent of a pane, as the rail lists it.
-    fn card_agent<'a>(&self, pane: PaneId, agents: &'a [rail::Agent]) -> Option<&'a rail::Agent> {
+    pub(super) fn card_agent<'a>(&self, pane: PaneId, agents: &'a [rail::Agent]) -> Option<&'a rail::Agent> {
         agents.iter().find(|agent| agent.key == (self.machine.clone(), pane))
     }
 
@@ -712,7 +691,7 @@ impl Workspace {
     /// can have one, its pull request. Looked at before each frame while the Board is open, and starts nothing most times. A window
     /// that is of another computer has no folder here to count, so it asks only for the pull requests, of the Cursio there.
     pub(super) fn board_keep(&mut self, cx: &mut Context<Self>) {
-        let Some(overview) = self.overview.as_ref().filter(|overview| overview.mode == ViewMode::Board && overview.closing.is_none()) else {
+        let Some(overview) = self.overview.as_ref().filter(|overview| overview.mode.inbox() && overview.closing.is_none()) else {
             return;
         };
         let local = self.machine.is_none();
@@ -813,7 +792,7 @@ impl Workspace {
     }
 
     /// The tab of a card comes to the front and the Board goes: how every button that works on a tab begins.
-    fn board_go(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn board_go(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.end_overview(cx);
         self.select_tab_at(ix, window, cx);
     }
@@ -829,7 +808,7 @@ impl Workspace {
     }
 
     /// A button of the card of the tab at `ix` was pressed.
-    fn board_do(&mut self, act: Act, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn board_do(&mut self, act: Act, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {
             return;
         }
@@ -983,221 +962,6 @@ impl Workspace {
             self.end_overview(cx);
         }
     }
-
-    // ---- the cards --------------------------------------------------------------------------
-
-    /// A button of a card.
-    fn board_button(&self, ix: usize, act: Act, reading: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        // Urgent / active column actions (Answer, Ship / PR) take primary emphasis; Idle / Done's Resume stays sleek secondary
-        // so a column of idle tabs is not a wall of bright primary buttons.
-        let kind = if matches!(act, Act::Answer | Act::Ship) {
-            widgets::Kind::Primary
-        } else {
-            widgets::Kind::Secondary
-        };
-        let mut button = widgets::button((act.slug(), ix), if reading { act.reading() } else { act.label() }, kind, theme)
-            .flex_1()
-            .min_w_0()
-            .h(px(26.0))
-            .px(px(6.0))
-            .text_size(px(11.5))
-            .when(reading, |button| button.opacity(0.5))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                this.board_do(act, ix, window, cx);
-            }));
-        button.interactivity().tooltip(widgets::tip(act.label(), Some(act.hint()), None, theme));
-        probe::named(button, move || format!("{}-{ix}", act.slug())).into_any_element()
-    }
-
-    /// The row under the title: the branch, what changed in it, and where its pull request stands.
-    fn board_facts(&self, glance: &Glance) -> Div {
-        let theme = self.theme;
-        let changes = match glance.delta {
-            Delta::Unknown => None,
-            Delta::Clean => Some(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child("clean")),
-            Delta::Files(files) => Some(
-                div()
-                    .flex_none()
-                    .text_size(px(11.0))
-                    .text_color(theme.text_dim)
-                    .child(SharedString::from(format!("{files} {}", if files == 1 { "file" } else { "files" }))),
-            ),
-            Delta::Lines(lines) => card::counts_text(Some(&lines), theme),
-        };
-        div()
-            .h(px(FACTS_ROW))
-            .flex_none()
-            .px(px(9.0))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .when_some(glance.branch.clone(), |this, name| {
-                this.child(
-                    div()
-                        .min_w_0()
-                        .flex_shrink(1.0)
-                        .flex()
-                        .items_center()
-                        .gap(px(3.0))
-                        .overflow_hidden()
-                        .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .text_size(px(11.0))
-                                .text_color(theme.text_dim)
-                                .child(SharedString::from(name)),
-                        ),
-                )
-            })
-            .children(changes)
-            .child(div().flex_1())
-            .when_some(glance.pill.clone(), |this, pill| {
-                let colour = match pill.tone {
-                    Tone::Good => theme.ok,
-                    Tone::Bad => theme.danger,
-                    Tone::Wait => theme.warn,
-                    Tone::Quiet => theme.text_dim,
-                };
-                this.child(
-                    div()
-                        .flex_none()
-                        .px(px(6.0))
-                        .py(px(1.0))
-                        .rounded_full()
-                        .bg(colour.opacity(0.16))
-                        .text_size(px(10.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(colour)
-                        .child(SharedString::from(pill.text())),
-                )
-            })
-    }
-
-    /// The card of the tab at `ix` on the Board, in `column`: the mark, the title and how it stands as on every card; under them
-    /// the branch, what changed and the pull request; what the agent asks or last said; and the buttons that fit where it is.
-    pub(super) fn board_card(
-        &self,
-        ix: usize,
-        card_w: f32,
-        column: Column,
-        overview: &Overview,
-        agents: &[rail::Agent],
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let picked = overview.cursor == ix;
-        let tab = &self.tabs[ix];
-        let label = self.tab_label(ix, cx);
-        let stand = self.card_stand(ix, agents);
-        let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
-        let asks = stand.asks;
-        let reading = overview.board.reading(tab.id);
-        let group = SharedString::from(format!("overview-{ix}"));
-        let said_colour = if glance.noted {
-            theme.warn
-        } else if column == Column::NeedsInput {
-            theme.text
-        } else {
-            theme.text_dim
-        };
-        let buttons = (!glance.acts.is_empty()).then(|| {
-            div()
-                .h(px(BUTTON_ROW))
-                .flex_none()
-                .px(px(8.0))
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .children(glance.acts.iter().map(|&act| self.board_button(ix, act, reading == Some(act), cx)))
-        });
-        let card = div()
-            .id(("overview-card", ix))
-            .group(group.clone())
-            .relative()
-            .w(px(card_w))
-            .h(px(card_height(column)))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .rounded(px(CARD_CORNER))
-            .overflow_hidden()
-            .bg(mix(theme.overlay, theme.text, if picked { 0.04 } else { 0.02 }))
-            .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 14.0))
-            .cursor_pointer()
-            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.06)))
-            // What is on a card is not "anywhere else".
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_card(ix, window, cx)))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.close_card(ix, event.click_count > 1, window, cx);
-                }),
-            )
-            .child(self.card_title(ix, picked, group, label, stand, cx))
-            .child(self.board_facts(&glance))
-            .child(
-                div()
-                    .h(px(SAID_ROW))
-                    .flex_none()
-                    .px(px(9.0))
-                    .text_size(px(11.0))
-                    .line_height(px(15.0))
-                    .text_color(said_colour)
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(SharedString::from(glance.said.clone())),
-            )
-            .children(buttons)
-            .child(self.card_outline(picked, asks && !picked));
-        let card = probe::named(card, move || format!("overview-card-{ix}"));
-        probe::named(card, move || format!("overview-tab-{ix}")).into_any_element()
-    }
-
-    /// The "+ New Task" button of the Board's header.
-    pub(super) fn board_new_task_button(&self, veil: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        probe::named(
-            div()
-                .id("overview-new-task")
-                .absolute()
-                .top(px(4.0))
-                .left(px(PANEL_PAD))
-                .h(px(24.0))
-                .px(px(9.0))
-                .flex()
-                .items_center()
-                .gap(px(5.0))
-                .rounded(px(7.0))
-                .bg(theme.overlay)
-                .border_1()
-                .border_color(theme.overlay_border)
-                .opacity(veil)
-                .cursor_pointer()
-                .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.06)))
-                .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.board_new_task(window, cx);
-                }))
-                .tooltip(widgets::tip("New Task", Some("A git worktree of its own and an agent in it"), None, theme))
-                .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_dim))
-                .child("New Task"),
-            || "overview-new-task".to_string(),
-        )
-        .into_any_element()
-    }
 }
 
 #[cfg(test)]
@@ -1229,32 +993,36 @@ mod tests {
     }
 
     #[test]
-    fn a_card_has_the_buttons_that_fit_where_its_tab_is() {
+    fn a_card_offers_one_quiet_button_and_one_to_do_and_only_the_next_step() {
         let plain = Standing::default();
-        assert_eq!(actions(Column::NeedsInput, plain), [Act::Answer]);
-        assert!(actions(Column::Working, plain).is_empty(), "an agent at work is not waited for");
-        assert_eq!(actions(Column::ReviewReady, plain), [Act::Diff, Act::Ship]);
-        assert_eq!(actions(Column::IdleDone, plain), [Act::Resume], "a tab that is in no task has none to archive");
+        let offered = |column, standing| {
+            let offer = offer(column, standing);
+            (offer.quiet, offer.main)
+        };
+        assert_eq!(offered(Column::NeedsInput, plain), (Some(Act::Resume), Some(Act::Answer)));
+        assert_eq!(offered(Column::Working, plain), (Some(Act::Resume), None), "an agent at work is not waited for");
+        assert_eq!(offered(Column::ReviewReady, plain), (Some(Act::Diff), Some(Act::Ship)));
+        assert_eq!(offered(Column::IdleDone, plain), (Some(Act::Resume), None), "a tab that is in no task has none to archive");
         let task = Standing { task: true, ..plain };
-        assert_eq!(actions(Column::IdleDone, task), [Act::Archive, Act::Resume]);
-        // What failed in CI is offered where there is a person to look: not to what asks for one, nor to what is at work.
+        assert_eq!(offered(Column::IdleDone, task), (Some(Act::Resume), Some(Act::Archive)));
+        // What failed in CI is offered where there is a person to look, and takes the place of Ship and of Archive.
         let failing = Standing { ci_failed: true, ..plain };
-        assert_eq!(actions(Column::ReviewReady, failing), [Act::Diff, Act::Ship, Act::FixCi]);
-        assert_eq!(actions(Column::IdleDone, Standing { task: true, ..failing }), [Act::Archive, Act::Resume, Act::FixCi]);
-        assert_eq!(actions(Column::NeedsInput, failing), [Act::Answer]);
-        assert!(actions(Column::Working, failing).is_empty());
+        assert_eq!(offered(Column::ReviewReady, failing), (Some(Act::Diff), Some(Act::FixCi)));
+        assert_eq!(offered(Column::IdleDone, Standing { task: true, ..failing }), (Some(Act::Resume), Some(Act::FixCi)));
+        assert_eq!(offered(Column::NeedsInput, failing), (Some(Act::Resume), Some(Act::Answer)), "what asks is answered first");
+        assert_eq!(offered(Column::Working, failing), (Some(Act::Resume), None));
         // A review that asks for changes has its own button, and a failed check comes before it.
         let sent_back = Standing { sent_back: true, ..plain };
-        assert_eq!(actions(Column::ReviewReady, sent_back), [Act::Diff, Act::Ship, Act::FixReview]);
-        assert_eq!(actions(Column::ReviewReady, Standing { ci_failed: true, sent_back: true, ..plain }), [Act::Diff, Act::Ship, Act::FixCi]);
-        // Never more than the three that a card is wide enough for, and exactly one of them is the thing to do, or none.
+        assert_eq!(offered(Column::ReviewReady, sent_back), (Some(Act::Diff), Some(Act::FixReview)));
+        assert_eq!(offered(Column::ReviewReady, Standing { ci_failed: true, sent_back: true, ..plain }), (Some(Act::Diff), Some(Act::FixCi)));
+        // Never more than two, and a card that is not at work always has its tab one click away.
         for column in Column::ALL {
             for bits in 0..8u8 {
                 let standing = Standing { ci_failed: bits & 1 != 0, sent_back: bits & 2 != 0, task: bits & 4 != 0 };
-                let acts = actions(column, standing);
-                assert!(acts.len() <= 3, "{column:?} {standing:?}: {acts:?}");
-                assert!(acts.iter().filter(|act| act.is_main()).count() <= 1, "{column:?} {standing:?}: {acts:?}");
-                assert_eq!(has_buttons(column), !acts.is_empty(), "a column has buttons for all its cards or for none: {column:?} {standing:?}");
+                let given = offer(column, standing);
+                assert!(given.acts().count() <= 2, "{column:?} {standing:?}");
+                assert!(given.quiet.is_some(), "{column:?} {standing:?}");
+                assert!(given.main != Some(Act::Resume), "the quiet one is never offered twice: {column:?} {standing:?}");
             }
         }
     }
@@ -1269,25 +1037,16 @@ mod tests {
             names,
             [
                 ("board-answer", "Answer"),
-                ("board-diff", "Diff"),
-                ("board-ship", "Ship / PR"),
+                ("board-diff", "Review"),
+                ("board-ship", "Ship"),
                 ("board-fix-ci", "Fix CI"),
                 ("board-archive", "Archive"),
-                ("board-open", "Resume"),
+                ("board-open", "Open"),
                 ("board-fix-review", "Fix review"),
             ]
         );
         assert_eq!(Act::FixCi.reading(), "Reading\u{2026}");
         assert_eq!(Act::Answer.reading(), "Answer", "only the buttons that read a pull request take a moment");
-    }
-
-    #[test]
-    fn the_cards_of_a_column_are_as_high_as_one_another_and_those_that_have_no_buttons_are_lower() {
-        let (working, others) = (card_height(Column::Working), [Column::NeedsInput, Column::ReviewReady, Column::IdleDone].map(card_height));
-        assert!(others.iter().all(|height| *height == others[0]));
-        assert_eq!(others[0] - working, BUTTON_ROW);
-        // What is in a card fits in it, and leaves the room at the bottom.
-        assert_eq!(card_height(Column::ReviewReady), TITLE_HEIGHT + FACTS_ROW + SAID_ROW + BUTTON_ROW + CARD_BOTTOM);
     }
 
     #[test]
@@ -1432,17 +1191,21 @@ mod tests {
         assert_eq!(glance.pill.as_ref().map(PrPill::text).as_deref(), Some("#12 Failing"));
         assert_eq!(glance.said, "Failing: ci / clippy");
         assert!(!glance.noted);
-        assert_eq!(glance.acts, [Act::Diff, Act::Ship, Act::FixCi]);
+        assert_eq!((glance.offer.quiet, glance.offer.main), (Some(Act::Diff), Some(Act::FixCi)));
         assert!(glance.branch.as_deref().is_some_and(|name| name.chars().count() <= BRANCH_CHARS && name.contains('\u{2026}')), "{:?}", glance.branch);
-        assert_eq!(glance.describe(Column::ReviewReady), "Review Ready | par/r10_kanban\u{2026}ery_long_name | +12 -3 | #12 Failing | Diff, Ship / PR, Fix CI");
+        assert_eq!(glance.describe(Column::ReviewReady), "Review | par/r10_kanban\u{2026}ery_long_name | +12 -3 | #12 Failing | Review, Fix CI");
         // Before anything is read, a card says what the facts of the tab say, and has no pill.
         let none = Cached::default();
         let input = Inputs { branch: Some(&on), cached: &none, asked: None, doing: None, last: None, look: None, note: Some("Nothing yet") };
         let glance = Glance::of(Column::IdleDone, &input);
         assert_eq!((glance.delta, glance.pill.is_none(), glance.noted), (Delta::Files(2), true, true));
-        assert_eq!(glance.acts, [Act::Resume]);
+        // A tab in no task has nothing to archive: its done card offers Open and no more. A task's offers the Archive.
+        assert_eq!((glance.offer.quiet, glance.offer.main), (Some(Act::Resume), None));
+        let in_task = Cached { task: true, ..Cached::default() };
+        let input = Inputs { branch: Some(&on), cached: &in_task, asked: None, doing: None, last: None, look: None, note: None };
+        assert_eq!(Glance::of(Column::IdleDone, &input).offer.main, Some(Act::Archive));
         let input = Inputs { branch: None, cached: &none, asked: None, doing: None, last: None, look: None, note: None };
-        assert_eq!(Glance::of(Column::Working, &input).describe(Column::Working), "Working | - | - | no PR | no buttons");
+        assert_eq!(Glance::of(Column::Working, &input).describe(Column::Working), "Running | - | - | no PR | Open");
     }
 
     // ---- what is read ---------------------------------------------------------------------------

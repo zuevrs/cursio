@@ -1,0 +1,164 @@
+//! What a card says of the time and of the work of its agent, as plain functions: the last few steps it took (kept as a
+//! ring of four, fed from what the hooks and the conversations already tell), how long ago each was, and the words of the
+//! foot of a card (`waiting for 4 m`). The window only asks and lays out.
+
+use std::collections::VecDeque;
+use std::time::Instant;
+
+/// How many steps a tab keeps and the grown card shows.
+pub(in crate::workspace) const KEPT: usize = 4;
+/// The most letters one step is kept with: the card shows it on one line and cuts it where the room ends.
+const MOST_LETTERS: usize = 80;
+
+/// The last steps an agent took, oldest first, each with the moment this window saw it. Four at most, so that a tab that has
+/// worked all day keeps no more than a tab that has just begun.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::workspace) struct Steps {
+    kept: VecDeque<(Instant, String)>,
+}
+
+impl Steps {
+    /// Notes a step, in plain words on one line. What says what the last step said is the same step and is not noted again;
+    /// what is only blanks is no step. Whether it was noted.
+    pub(in crate::workspace) fn note(&mut self, text: &str, now: Instant) -> bool {
+        let words = one_line(text);
+        if words.is_empty() || self.kept.back().is_some_and(|(_, last)| *last == words) {
+            return false;
+        }
+        if self.kept.len() == KEPT {
+            self.kept.pop_front();
+        }
+        self.kept.push_back((now, words));
+        true
+    }
+
+    /// The steps, oldest first.
+    pub(in crate::workspace) fn list(&self) -> impl Iterator<Item = (&Instant, &str)> {
+        self.kept.iter().map(|(when, text)| (when, text.as_str()))
+    }
+
+    pub(in crate::workspace) fn is_empty(&self) -> bool {
+        self.kept.is_empty()
+    }
+
+    /// The newest step.
+    #[cfg(test)]
+    pub(in crate::workspace) fn last(&self) -> Option<&str> {
+        self.kept.back().map(|(_, text)| text.as_str())
+    }
+}
+
+/// The first line of what was said, the blanks in it made single and the whole cut to what a card has room for.
+fn one_line(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= MOST_LETTERS {
+        return line;
+    }
+    let mut cut: String = line.chars().take(MOST_LETTERS - 1).collect();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// How long ago, in the corner of a step: `now` for less than a minute, then `3 m`, `2 h`, `4 d`.
+pub(in crate::workspace) fn ago_words(secs: u64) -> String {
+    match secs {
+        0..=59 => "now".to_string(),
+        60..=3599 => format!("{} m", secs / 60),
+        3600..=86399 => format!("{} h", secs / 3600),
+        _ => format!("{} d", secs / 86400),
+    }
+}
+
+/// A span, as the foot of a card says it: `20 s`, `4 m`, `2 h`, `3 d`.
+pub(in crate::workspace) fn span_words(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs} s"),
+        60..=3599 => format!("{} m", secs / 60),
+        3600..=86399 => format!("{} h", secs / 3600),
+        _ => format!("{} d", secs / 86400),
+    }
+}
+
+/// What a card of a column says of how long its agent has been so, beside the glyph: what the column does not say already.
+/// None when nothing is known of how long (a shell in a tab has no agent to ask).
+pub(in crate::workspace) fn foot_words(column: super::Column, failed: bool, secs: Option<u64>) -> Option<String> {
+    use super::Column;
+    let secs = secs?;
+    Some(match (column, failed) {
+        (Column::NeedsInput, true) => format!("stopped {} ago", span_words(secs)),
+        (Column::NeedsInput, false) => format!("waiting for {}", span_words(secs)),
+        (Column::Working, _) => format!("running {}", span_words(secs)),
+        (Column::ReviewReady | Column::IdleDone, _) => format!("finished {} ago", span_words(secs)),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Column;
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_ring_keeps_the_last_four_steps_oldest_first() {
+        let start = Instant::now();
+        let mut steps = Steps::default();
+        for (n, word) in ["Read a.rs", "Edited a.rs", "Ran cargo test", "Edited b.rs", "Ran cargo clippy"].into_iter().enumerate() {
+            assert!(steps.note(word, start + Duration::from_secs(n as u64)));
+        }
+        let kept: Vec<&str> = steps.list().map(|(_, text)| text).collect();
+        assert_eq!(kept, ["Edited a.rs", "Ran cargo test", "Edited b.rs", "Ran cargo clippy"]);
+        assert_eq!(steps.last(), Some("Ran cargo clippy"));
+    }
+
+    #[test]
+    fn a_step_that_says_what_the_last_said_is_one_step_and_blanks_are_none() {
+        let now = Instant::now();
+        let mut steps = Steps::default();
+        assert!(!steps.note("   \n  ", now));
+        assert!(steps.note("Ran  cargo\ttest", now));
+        assert!(!steps.note("Ran cargo test", now));
+        assert!(steps.note("Edited lib.rs", now));
+        assert!(steps.note("Ran cargo test", now), "the same words after others are a step again");
+        assert_eq!(steps.list().count(), 3);
+        assert!(!steps.is_empty());
+    }
+
+    #[test]
+    fn a_step_is_one_line_cut_to_what_a_card_has_room_for() {
+        let now = Instant::now();
+        let mut steps = Steps::default();
+        steps.note("first line\nsecond line", now);
+        assert_eq!(steps.last(), Some("first line"));
+        let long = "x".repeat(300);
+        steps.note(&long, now);
+        let last = steps.last().unwrap();
+        assert_eq!(last.chars().count(), MOST_LETTERS);
+        assert!(last.ends_with('\u{2026}'));
+        // Not a letter is split in the middle: words in other scripts are cut at a letter.
+        let russian = "\u{43f}\u{43e}\u{447}\u{438}\u{43d}\u{438} ".repeat(40);
+        steps.note(&russian, now);
+        assert!(steps.last().unwrap().chars().count() <= MOST_LETTERS);
+    }
+
+    #[test]
+    fn the_times_of_the_steps_are_said_in_the_fewest_words() {
+        assert_eq!(ago_words(0), "now");
+        assert_eq!(ago_words(59), "now");
+        assert_eq!(ago_words(60), "1 m");
+        assert_eq!(ago_words(3599), "59 m");
+        assert_eq!(ago_words(3600), "1 h");
+        assert_eq!(ago_words(86_400 * 2), "2 d");
+        assert_eq!(span_words(0), "0 s");
+        assert_eq!(span_words(75), "1 m");
+    }
+
+    #[test]
+    fn the_foot_says_what_the_column_does_not() {
+        assert_eq!(foot_words(Column::NeedsInput, false, Some(240)).as_deref(), Some("waiting for 4 m"));
+        assert_eq!(foot_words(Column::NeedsInput, true, Some(240)).as_deref(), Some("stopped 4 m ago"));
+        assert_eq!(foot_words(Column::Working, false, Some(20)).as_deref(), Some("running 20 s"));
+        assert_eq!(foot_words(Column::ReviewReady, false, Some(7200)).as_deref(), Some("finished 2 h ago"));
+        assert_eq!(foot_words(Column::IdleDone, false, None), None);
+    }
+}

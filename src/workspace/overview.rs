@@ -6,12 +6,19 @@
 //! rows of cards that are in view are drawn, so that forty tabs open as quickly as six.
 
 use super::*;
+use crate::design::{self, Surface as _, Tone};
 use crate::theme::{mix, to_hsla};
 use crate::thumb;
 use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Div, Pixels, fill, quad, size};
 
 /// The cards of the Board: their facts, their buttons, and what is read for them.
 mod board;
+/// How the trays move: a card growing under the pointer, flying to another tray, and how a tray stacks its cards.
+mod motion;
+/// The last steps of an agent, and the words of time on a card.
+pub(super) mod steps;
+/// The Board and the List drawn: trays, cards, rows, and the header over them.
+mod trays;
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
@@ -22,8 +29,6 @@ const CARD_GAP: f32 = 12.0;
 const PANEL_PAD: f32 = 24.0;
 /// The room under the last row, for the line of keys.
 const FOOT_ROOM: f32 = PANEL_PAD + 14.0;
-/// The strip the line of keys is on: lower than the room under the last row, so that the last row stands clear of it.
-const FOOT_BAR: f32 = 28.0;
 /// How much of the panes behind the panel hides: all but a shade.
 const VEIL: f32 = 0.95;
 /// The row under the picture: the mark, the title, how it stands, the close button.
@@ -166,6 +171,20 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
         }
     }
 
+/// Where an arrow takes the keyboard in the List: its rows are one column, the ones that need you first, then those that run, those to
+/// review and those that are done, and every arrow goes one row, round the whole of it.
+pub(super) fn step_list(by_col: &[Vec<usize>; 4], at: usize, way: Way) -> usize {
+    let rows: Vec<usize> = by_col.iter().flatten().copied().collect();
+    let Some(here) = rows.iter().position(|&ix| ix == at) else {
+        return rows.first().copied().unwrap_or(0);
+    };
+    let next = match way {
+        Way::Up | Way::Left => (here + rows.len() - 1) % rows.len(),
+        Way::Down | Way::Right => (here + 1) % rows.len(),
+    };
+    rows[next]
+}
+
 /// The rows (first, and one past the last) that show in a room `room` high when the grid is scrolled `top` down, with
 /// rows of `row_h`: the ones that are even partly in view.
 pub(super) fn visible_rows(top: f32, room: f32, row_h: f32, rows: usize) -> (usize, usize) {
@@ -183,19 +202,31 @@ pub(super) enum ViewMode {
     #[default]
     Grid,
     Board,
+    /// The same cards as the Board, as dense rows under the same headings.
+    List,
 }
 
 impl ViewMode {
     /// What the layout of the window keeps of it (`State::overview`): a word for the Board, and nothing for the grid, which is
     /// what a layout without the word is.
     pub(super) fn saved(self) -> Option<String> {
-        (self == ViewMode::Board).then(|| "board".to_string())
+        match self {
+            ViewMode::Grid => None,
+            ViewMode::Board => Some("board".to_string()),
+            ViewMode::List => Some("list".to_string()),
+        }
+    }
+
+    /// Whether the tabs are told as an inbox (the Board, the List) and not as miniatures: what the inbox needs read for it.
+    pub(super) fn inbox(self) -> bool {
+        self != ViewMode::Grid
     }
 
     /// The layout a kept word stands for. Anything else (no word, or one that a newer Cursio wrote) is the grid.
     pub(super) fn from_saved(word: Option<&str>) -> ViewMode {
         match word {
             Some("board") => ViewMode::Board,
+            Some("list") => ViewMode::List,
             _ => ViewMode::Grid,
         }
     }
@@ -247,10 +278,10 @@ impl Column {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Column::NeedsInput => "Needs Input",
-            Column::Working => "Working",
-            Column::ReviewReady => "Review Ready",
-            Column::IdleDone => "Idle / Done",
+            Column::NeedsInput => "Needs you",
+            Column::Working => "Running",
+            Column::ReviewReady => "Review",
+            Column::IdleDone => "Done",
         }
     }
 
@@ -388,6 +419,8 @@ pub(super) struct Overview {
     closing: Option<Instant>,
     /// What the Board has going while it is open: what it reads for its cards, and what their buttons are doing.
     board: board::Board,
+    /// How the trays of the Board and the rows of the List stand: which card the pointer is on, how far each is open, where each lay.
+    inbox: trays::Inbox,
 }
 
 impl Overview {
@@ -449,7 +482,7 @@ impl Workspace {
     /// it is the Board already the button puts it away, as the key does.
     pub(super) fn open_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.overview.as_ref().filter(|overview| overview.closing.is_none()).map(|overview| overview.mode) {
-            Some(ViewMode::Board) => self.close_overview(window, cx),
+            Some(ViewMode::Board | ViewMode::List) => self.close_overview(window, cx),
             Some(ViewMode::Grid) => self.set_overview_mode(ViewMode::Board, window, cx),
             None => self.open_overview_in(ViewMode::Board, window, cx),
         }
@@ -506,6 +539,7 @@ impl Workspace {
             opened: Instant::now(),
             closing: None,
             board: Default::default(),
+            inbox: Default::default(),
         });
         cx.notify();
     }
@@ -544,7 +578,7 @@ impl Workspace {
             return;
         };
         overview.mode = mode;
-        if mode == ViewMode::Board {
+        if mode.inbox() {
             // The board has no card after the tabs for a new one.
             overview.cursor = overview.cursor.min(tabs.saturating_sub(1));
         }
@@ -587,7 +621,7 @@ impl Workspace {
         }
         let max_cursor = match overview.mode {
             ViewMode::Grid => count,
-            ViewMode::Board => count.saturating_sub(1),
+            ViewMode::Board | ViewMode::List => count.saturating_sub(1),
         };
         overview.cursor = overview.cursor.min(max_cursor);
         overview.reveal(count + 1);
@@ -616,7 +650,7 @@ impl Workspace {
                 cx.stop_propagation();
                 let at = match mode {
                     ViewMode::Grid => cursor,
-                    ViewMode::Board => cursor.min(self.tabs.len().saturating_sub(1)),
+                    ViewMode::Board | ViewMode::List => cursor.min(self.tabs.len().saturating_sub(1)),
                 };
                 self.pick_card(at, window, cx);
                 return;
@@ -636,12 +670,14 @@ impl Workspace {
                     overview.reveal(count);
                 }
             }
-            ViewMode::Board => {
+            ViewMode::Board | ViewMode::List => {
                 let agents = self.agents(cx);
                 let by_col = self.board_columns(&agents, cx);
-                let next = step_board(&by_col, cursor, way);
+                let next = if mode == ViewMode::List { step_list(&by_col, cursor, way) } else { step_board(&by_col, cursor, way) };
                 if let Some(overview) = self.overview.as_mut() {
                     overview.cursor = next;
+                    // The keys have moved it: that card is the one that is open, where the pointer is on none.
+                    overview.inbox.keyed.set(true);
                 }
             }
         }
@@ -677,12 +713,12 @@ impl Workspace {
         let room = (viewport.1 - bar_h).max(0.0);
         let moved = (overview.cols, overview.card_w, overview.room) != (cols, card_w, room);
         (overview.cols, overview.card_w, overview.room) = (cols, card_w, room);
-        if is_moving(widgets::moves(), overview.opened.elapsed(), None) {
+        if is_moving(widgets::moves(), overview.opened.elapsed(), None) || (overview.mode.inbox() && overview.inbox.moving(Instant::now())) {
             window.request_animation_frame();
         }
         let max_cursor = match overview.mode {
             ViewMode::Grid => self.tabs.len(),
-            ViewMode::Board => self.tabs.len().saturating_sub(1),
+            ViewMode::Board | ViewMode::List => self.tabs.len().saturating_sub(1),
         };
         overview.cursor = overview.cursor.min(max_cursor);
         // The first frame, and a window that was made another size: the card the keys are on stays in view.
@@ -724,7 +760,7 @@ impl Workspace {
 
     /// Whether the Board is on the screen: the bar's button for it stays lit while it is.
     pub(super) fn board_is_open(&self) -> bool {
-        self.overview.as_ref().is_some_and(|overview| overview.closing.is_none() && overview.mode == ViewMode::Board)
+        self.overview.as_ref().is_some_and(|overview| overview.closing.is_none() && overview.mode.inbox())
     }
 
     /// What waits for the person among the tabs, counted as the Board's columns put them: the number on the bar's button.
@@ -746,153 +782,6 @@ impl Workspace {
             by_col[slot].push(ix);
         }
         by_col
-    }
-
-    /// Renders the four-column Agent Kanban Board inside the overview scroll area.
-    fn render_board(
-        &self,
-        viewport: (f32, f32),
-        overview: &Overview,
-        agents: &[rail::Agent],
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let inner_w = (viewport.0 - 2.0 * PANEL_PAD).max(320.0);
-        let col_w = ((inner_w - 3.0 * CARD_GAP) / 4.0).clamp(180.0, CARD_MAX);
-        let card_w = (col_w - 16.0).max(160.0);
-        let room = (viewport.1 - self.bar_height()).max(0.0);
-        let top = -f32::from(overview.scroll.offset().y) - (PANEL_PAD + 20.0 + 34.0);
-        let by_col = self.board_columns(agents, cx);
-        let mut drawn = 0usize;
-        let cols: Vec<gpui_kit::AnyElement> = Column::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(slot, col)| {
-                let members = &by_col[slot];
-                let dot_colour = match col {
-                    Column::NeedsInput => theme.waiting,
-                    Column::Working => theme.accent,
-                    Column::ReviewReady => theme.warn,
-                    Column::IdleDone => theme.text_dim,
-                };
-                // A column's cards are as high as one another (what a card has under its title is what its column
-                // asks of it), which is what lets the rows that are not on the screen go undrawn.
-                let row_h = board::card_height(col) + 10.0;
-                let (first, last) = visible_rows(top, room, row_h, members.len());
-                drawn += last.saturating_sub(first);
-                let mut cards: Vec<gpui_kit::AnyElement> = Vec::new();
-                if first > 0 {
-                    cards.push(div().h(px(first as f32 * row_h - 10.0)).flex_none().into_any_element());
-                }
-                cards.extend(
-                    members[first..last]
-                        .iter()
-                        .map(|&ix| self.board_card(ix, card_w, col, overview, agents, cx)),
-                );
-                if last < members.len() {
-                    cards.push(div().h(px((members.len() - last) as f32 * row_h - 10.0)).flex_none().into_any_element());
-                }
-                if members.is_empty() {
-                    let empty_hint = match col {
-                        Column::NeedsInput => "No agents waiting on you",
-                        Column::Working => "No agents running right now",
-                        Column::ReviewReady => "No changes waiting for review",
-                        Column::IdleDone => "No idle tabs",
-                    };
-                    cards.push(
-                        div()
-                            .flex_1()
-                            .min_h(px(150.0))
-                            .w_full()
-                            .rounded(px(8.0))
-                            .bg(to_hsla(theme.term.bg).opacity(0.32))
-                            .border_1()
-                            .border_color(theme.card_border.opacity(0.45))
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(6.0))
-                            .px(px(12.0))
-                            .child(div().size(px(8.0)).rounded_full().bg(dot_colour.opacity(0.35)))
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(theme.text_faint)
-                                    .child(empty_hint),
-                            )
-                            .into_any_element(),
-                    );
-                }
-                let col_min_h = (room - 120.0).clamp(240.0, 500.0);
-                let column_box = div()
-                    .id(col.probe_name())
-                    .w(px(col_w))
-                    .min_h(px(col_min_h))
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .p(px(8.0))
-                    .rounded(px(12.0))
-                    .bg(mix(to_hsla(theme.term.bg), theme.card, 0.58).opacity(0.88))
-                    .border_1()
-                    .border_color(theme.card_border.opacity(0.85))
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(2.0))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(dot_colour.opacity(if members.is_empty() { 0.28 } else { 0.85 })),
-                    )
-                    .child(
-                        div()
-                            .h(px(24.0))
-                            .px(px(4.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.5))
-                                    .child(div().size(px(7.0)).rounded_full().bg(dot_colour))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                            .text_color(theme.text)
-                                            .child(col.label()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .px(px(6.5))
-                                    .py(px(1.0))
-                                    .rounded_full()
-                                    .bg(if members.is_empty() { theme.pill_hover } else { dot_colour.opacity(0.18) })
-                                    .text_size(px(10.5))
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .text_color(if members.is_empty() { theme.text_faint } else { dot_colour })
-                                    .child(SharedString::from(members.len().to_string())),
-                            ),
-                    )
-                    .children(cards);
-                probe::named(column_box, move || col.probe_name().to_string()).into_any_element()
-            })
-            .collect();
-        overview.drawn.set(drawn);
-        div()
-            .w_full()
-            .flex()
-            .justify_center()
-            .pt(px(PANEL_PAD + 20.0))
-            .pb(px(FOOT_ROOM))
-            .child(div().flex().items_start().gap(px(CARD_GAP)).children(cols))
-            .into_any_element()
     }
 
     /// The whole overview: the panel over the panes, with the grid of cards or the four-column Kanban board in it.
@@ -964,7 +853,7 @@ impl Workspace {
                     .child(div().h(px((rows - last) as f32 * row_h)).flex_none());
                 div().w_full().flex().justify_center().pt(px(PANEL_PAD)).pb(px(FOOT_ROOM)).child(grid).into_any_element()
             }
-            ViewMode::Board => self.render_board(viewport, overview, &agents, cx),
+            ViewMode::Board | ViewMode::List => self.render_inbox(viewport, overview, &agents, cx),
         };
         overview.built.set(began.elapsed());
         let area = div()
@@ -973,80 +862,21 @@ impl Workspace {
             .overflow_y_scroll()
             .track_scroll(&overview.scroll)
             .child(body);
-        // The panes stay, dimmed so far that their text does not run between the cards: what is behind is still what the
-        // tabs are doing. Black does that on a dark window, but not on a light one, where dark text stays dark: there it
-        // is the paper, a little greyed so that the cards stand out of it. At 92 percent the prompt of the pane behind
-        // could still be read in the gaps; at 95 it is a shade.
-        let dim = match theme.appearance {
-            Appearance::Dark => gpui_kit::black().opacity(VEIL),
-            Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(VEIL),
+        let inbox = mode.inbox();
+        let modes = self.overview_modes(mode, cx);
+        let content = if inbox {
+            // The header is a line of its own over the trays, and what scrolls goes under it.
+            div().size_full().flex().flex_col().child(self.inbox_header(&agents, modes, cx)).child(widgets::scrolling(area, &overview.scroll))
+        } else {
+            div()
+                .size_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .child(widgets::scrolling(area, &overview.scroll))
+                .child(div().absolute().top(px(4.0)).right(px(PANEL_PAD)).opacity(veil).child(modes))
         };
-        let mode_pill = |target: ViewMode, label: &'static str, name: &'static str, cx: &mut Context<Self>| {
-            let active = mode == target;
-            probe::named(
-                div()
-                    .id(name)
-                    .px(px(8.0))
-                    .h(px(20.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(5.0))
-                    .cursor_pointer()
-                    .text_size(px(11.0))
-                    .font_weight(if active { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::NORMAL })
-                    .text_color(if active { theme.text } else { theme.text_dim })
-                    .when(active, |d| d.bg(theme.pill_active))
-                    .when(!active, |d| d.hover(|s| s.bg(theme.pill_hover)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.set_overview_mode(target, window, cx);
-                    }))
-                    .child(label),
-                move || name.to_string(),
-            )
-        };
-        let header = div()
-            .absolute()
-            .top(px(4.0))
-            .right(px(PANEL_PAD))
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .p(px(2.0))
-            .rounded(px(7.0))
-            .bg(theme.overlay)
-            .border_1()
-            .border_color(theme.overlay_border)
-            .opacity(veil)
-            .child(mode_pill(ViewMode::Grid, "Grid", "overview-grid", cx))
-            .child(mode_pill(ViewMode::Board, "Board", "overview-board", cx));
-        let content = div()
-            .size_full()
-            .relative()
-            .flex()
-            .flex_col()
-            .child(widgets::scrolling(area, &overview.scroll))
-            .child(header)
-            // The Board is where a task is wanted from: the button for it is on the other side of the strip from the Grid and Board pills.
-            .children((mode == ViewMode::Board).then(|| self.board_new_task_button(veil, cx)))
-            // The line of keys is on a strip of its own, so that the cards that scroll under it do not run behind its words.
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .w_full()
-                    .h(px(FOOT_BAR))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(Hsla { a: veil, ..dim })
-                    .opacity(veil)
-                    .text_size(px(11.0))
-                    .text_color(theme.text_dim)
-                    .child("Arrows to move  \u{b7}  Return to go to it  \u{b7}  Esc to close  \u{b7}  middle click closes a tab"),
-            );
-        div()
+        let root = div()
             .id("overview")
             .absolute()
             .top(px(bar_h))
@@ -1055,15 +885,48 @@ impl Workspace {
             .h(px(room))
             // One that is going lets what is under it be reached.
             .when(leaving.is_none(), |this| this.occlude())
-            .bg(Hsla { a: dim.a * veil, ..dim })
             .track_focus(&overview.focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)))
-            .child(content)
-            .into_any_element()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)));
+        let root = if inbox {
+            // The Board and the List stand on the ground of the window, and nothing of the panes shows through.
+            root.bg(design::fill(&theme, Tone::Ground)).opacity(veil)
+        } else {
+            // The panes stay, dimmed so far that their text does not run between the cards: what is behind is still what the
+            // tabs are doing. Black does that on a dark window, but not on a light one, where dark text stays dark: there it
+            // is the paper, a little greyed so that the cards stand out of it. At 92 percent the prompt of the pane behind
+            // could still be read in the gaps; at 95 it is a shade.
+            let dim = match theme.appearance {
+                Appearance::Dark => gpui_kit::black().opacity(VEIL),
+                Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(VEIL),
+            };
+            root.bg(Hsla { a: dim.a * veil, ..dim })
+        };
+        root.child(content).into_any_element()
     }
 
-    /// The outline of a card: the accent when the keys are on it, else a hairline. It lies over the card and takes no room.
-    fn card_outline(&self, picked: bool, asks: bool) -> Div {
+    /// The choice of how the tabs are told: a track with a raised pill on what is chosen.
+    fn overview_modes(&self, mode: ViewMode, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let choice = |target: ViewMode, label: &'static str, name: &'static str, cx: &mut Context<Self>| {
+            probe::named(
+                controls::segment(name, label, mode == target, theme)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.set_overview_mode(target, window, cx);
+                    })),
+                move || name.to_string(),
+            )
+        };
+        controls::segmented(theme)
+            .child(choice(ViewMode::Board, "Board", "overview-board", cx))
+            .child(choice(ViewMode::List, "List", "overview-list", cx))
+            .child(choice(ViewMode::Grid, "Grid", "overview-grid", cx))
+    }
+
+    /// What marks the card the keys are on: the ring of the keyboard, over the card, taking no room. A card that asks is told by the word
+    /// on it and not by a line round it.
+    fn card_outline(&self, picked: bool) -> Div {
         let theme = self.theme;
         div()
             .absolute()
@@ -1071,25 +934,7 @@ impl Workspace {
             .left_0()
             .size_full()
             .rounded(px(CARD_CORNER))
-            .border(px(if picked || asks { 1.5 } else { 1.0 }))
-            .border_color(if picked {
-                theme.accent
-            } else if asks {
-                theme.waiting.opacity(0.85)
-            } else {
-                mix(theme.overlay_border, theme.text, 0.08)
-            })
-            .child(
-                div()
-                    .w_full()
-                    .h(px(1.0))
-                    .rounded_t(px(CARD_CORNER))
-                    .bg(if picked {
-                        theme.accent.opacity(0.45)
-                    } else {
-                        mix(theme.overlay_border, theme.text, 0.14).opacity(0.55)
-                    }),
-            )
+            .when(picked, |ring| ring.shadow(design::focus_ring(&theme)))
     }
 
     /// How the tab at `ix` stands, as the list of tabs puts it: what asks, else what failed, else what is at work. Both the card
@@ -1108,19 +953,12 @@ impl Workspace {
             .map(|badge| (badge.look, badge.pane));
         let look = stands.map(|(look, _)| look);
         let chip = look.map(|look| match look {
-            rail::Look::Waiting => (look.word(), theme.warn, theme.waiting.opacity(0.2)),
-            rail::Look::Error => (look.word(), theme.danger, theme.danger.opacity(0.16)),
-            _ => (look.word(), theme.accent, theme.accent.opacity(0.16)),
+            rail::Look::Waiting => (look.word(), theme.warn, mix(design::fill(&theme, Tone::Raised), theme.waiting, 0.2)),
+            rail::Look::Error => (look.word(), theme.danger, mix(design::fill(&theme, Tone::Raised), theme.danger, 0.16)),
+            _ => (look.word(), theme.accent, mix(design::fill(&theme, Tone::Raised), theme.accent, 0.16)),
         });
-        let disc = badges.into_iter().next().map(|badge| {
-            let ring = match badge.look {
-                rail::Look::Working => Some(theme.accent),
-                rail::Look::Waiting => Some(theme.waiting),
-                rail::Look::Error => Some(theme.danger),
-                _ => None,
-            };
-            widgets::brand_tile(20.0, 5.5, badge.tint, badge.face, ring, theme)
-        });
+        // The tile has no ring: where the agent stands is said by the place of the card and by the words at its foot.
+        let disc = badges.into_iter().next().map(|badge| widgets::brand_tile(20.0, design::R_SMALL, badge.tint, badge.face, None, theme));
         Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting) }
     }
 
@@ -1244,7 +1082,6 @@ impl Workspace {
         overview.runs.set(overview.runs.get() + made);
         overview.marks.borrow_mut().push((ix, made));
         let stand = self.card_stand(ix, agents);
-        let asks = stand.asks;
         let group = SharedString::from(format!("overview-{ix}"));
         let ground = to_hsla(theme.term.bg);
         let card = div()
@@ -1258,10 +1095,10 @@ impl Workspace {
             .flex_col()
             .rounded(px(CARD_CORNER))
             .overflow_hidden()
-            .bg(mix(theme.overlay, theme.text, if picked { 0.04 } else { 0.015 }))
-            .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 14.0))
+            .tone(&theme, Tone::Raised)
+            .when(picked, |card| card.selected_tone(&theme, Tone::Raised))
             .cursor_pointer()
-            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.06)))
+            .hover_tone(&theme, Tone::Raised)
             // What is on a card is not "anywhere else".
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_card(ix, window, cx)))
@@ -1293,13 +1130,13 @@ impl Workspace {
                                 .bottom_0()
                                 .px(px(9.0))
                                 .py(px(3.0))
-                                .bg(theme.overlay.opacity(0.88))
+                                .bg(design::fill(&theme, Tone::Raised))
                                 .child(super::tab_facts::facts_line(caption, theme, 11.0)),
                         )
                     }),
             )
             .child(self.card_title(ix, picked, group, label, stand, cx))
-            .child(self.card_outline(picked, asks && !picked));
+            .child(self.card_outline(picked));
         let card = probe::named(card, move || format!("overview-card-{ix}"));
         probe::named(card, move || format!("overview-tab-{ix}")).into_any_element()
     }
@@ -1321,8 +1158,8 @@ impl Workspace {
             .rounded(px(CARD_CORNER))
             .cursor_pointer()
             // Solid: what is under the panel must not show through a card.
-            .bg(mix(theme.overlay, gpui_kit::black(), if theme.appearance == Appearance::Dark { 0.3 } else { 0.04 }))
-            .hover(|style| style.bg(theme.overlay))
+            .tone(&theme, Tone::Sunken)
+            .hover_tone(&theme, Tone::Sunken)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 let at = this.tabs.len();
@@ -1330,7 +1167,7 @@ impl Workspace {
             }))
             .child(glyph(assets::PLUS, controls::ICON_LARGE, theme.text_dim))
             .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("New tab"))
-            .child(self.card_outline(picked, false));
+            .child(self.card_outline(picked));
         probe::named(card, || "overview-new".to_string()).into_any_element()
     }
 
@@ -1375,7 +1212,7 @@ impl Workspace {
                 self.tab_label(ix, cx).0
             ));
             // What a card of the Board says under its title, in the words it uses, for a script to read.
-            if overview.mode == ViewMode::Board {
+            if overview.mode.inbox() {
                 let column = self.tab_column(ix, &agents, cx);
                 let glance = self.board_glance(ix, column, &self.card_stand(ix, &agents), &agents, overview, cx);
                 out.push_str(&format!("      board: {}\n", glance.describe(column)));
@@ -1706,10 +1543,32 @@ mod tests {
     }
 
     #[test]
+    fn the_columns_say_what_they_are_in_plain_words() {
+        let words: Vec<&str> = Column::ALL.into_iter().map(Column::label).collect();
+        assert_eq!(words, ["Needs you", "Running", "Review", "Done"]);
+    }
+
+    #[test]
+    fn the_arrows_of_the_list_go_row_by_row_through_the_four_headings_and_round() {
+        let by_col: [Vec<usize>; 4] = [vec![3], vec![], vec![0, 2], vec![1]];
+        // The order of the rows: 3, 0, 2, 1.
+        assert_eq!(step_list(&by_col, 3, Way::Down), 0);
+        assert_eq!(step_list(&by_col, 0, Way::Down), 2);
+        assert_eq!(step_list(&by_col, 1, Way::Down), 3, "past the last row it is the first");
+        assert_eq!(step_list(&by_col, 3, Way::Up), 1, "before the first row it is the last");
+        assert_eq!(step_list(&by_col, 2, Way::Left), 0);
+        assert_eq!(step_list(&by_col, 2, Way::Right), 1);
+        assert_eq!(step_list(&by_col, 9, Way::Down), 3, "a card that is not in the list sends the keys to its first row");
+        assert_eq!(step_list(&Default::default(), 0, Way::Down), 0, "an empty list has nowhere to go");
+    }
+
+    #[test]
     fn the_board_is_kept_for_the_next_start_as_a_word_and_the_grid_as_none() {
         assert_eq!(ViewMode::Board.saved().as_deref(), Some("board"));
+        assert_eq!(ViewMode::List.saved().as_deref(), Some("list"));
         assert_eq!(ViewMode::Grid.saved(), None, "the grid is what a layout without the word reads as");
-        for mode in [ViewMode::Grid, ViewMode::Board] {
+        assert!(ViewMode::Board.inbox() && ViewMode::List.inbox() && !ViewMode::Grid.inbox());
+        for mode in [ViewMode::Grid, ViewMode::Board, ViewMode::List] {
             assert_eq!(ViewMode::from_saved(mode.saved().as_deref()), mode, "{mode:?} comes back as it went");
         }
         // A word that this version does not know is the grid, not an error that loses the rest of the layout.
