@@ -516,6 +516,149 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
     assert_eq!(picked.borrow().len(), 2);
 }
 
+/// Three entries: one that is on, one that is off, and one that the reader of the config refused.
+fn a_few_schedules() -> Config {
+    Config::parse(concat!(
+        "[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\nproject = \"~/app\"\n",
+        "[[schedule]]\nname = \"idle\"\nwhen = \"every 1h\"\ncommand = \"make\"\nenabled = false\n",
+        "[[schedule]]\nname = \"bad\"\nwhen = \"sometimes\"\ncommand = \"make\"\n",
+    ))
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn the_empty_schedules_page_keeps_its_words_and_offers_four_templates_that_open_the_form_filled_in(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let page = drawn(cx, handle);
+    assert!(page.has("schedules-open-config") && page.has("schedule-new"), "what the page said before is still there");
+    assert!(!page.has("schedule-glance-active") && !page.has("schedule-switch-1"), "no strip and no row without a schedule");
+    let (triage, tests) = (page.at("schedule-tpl-triage"), page.at("schedule-tpl-tests"));
+    let (health, changelog) = (page.at("schedule-tpl-health"), page.at("schedule-tpl-changelog"));
+    assert!(triage.y >= page.at("schedules-open-config").bottom(), "the templates follow the words and the button to the file");
+    assert!(same(triage.y, tests.y) && same(health.y, changelog.y) && health.y >= triage.bottom(), "two rows");
+    assert!(triage.right() <= tests.x && health.right() <= changelog.x && same(triage.x, health.x) && same(tests.x, changelog.x), "of two columns");
+    assert!(same(triage.w, tests.w) && same(health.w, changelog.w) && same(triage.w, health.w), "of one width");
+    assert!(changelog.bottom() <= page.at("settings-body").bottom(), "all of it in the first screen");
+    let told = said(cx, &view);
+    assert!(told.contains("schedules: 0, refused 0"), "{told}");
+    assert!(told.contains("templates: Morning Triage, Nightly Test Sweep, Repo Health Check, Weekly Changelog"), "{told}");
+
+    // A command: the form opens with the name, the time and the command, and the cards are put away while it is open.
+    click(cx, handle, "schedule-tpl-tests");
+    let told = said(cx, &view);
+    assert!(told.contains("schedule form: new") && !told.contains("templates:"), "{told}");
+    assert!(
+        told.contains("name \"nightly-test-sweep\" | when \"daily 02:00\" | starts command | project \"\" | agent \"\" | prompt \"\" | command \"cargo test\" | overlap skip"),
+        "{told}"
+    );
+    let open = drawn(cx, handle);
+    assert!(open.has("schedule-form-command") && !open.has("schedule-tpl-triage") && open.has("schedules-open-config"));
+
+    // Cancel brings the cards back, and an agent's card fills in the agent and what it is asked.
+    click(cx, handle, "schedule-form-cancel");
+    let again = drawn(cx, handle);
+    assert!(again.has("schedule-tpl-triage") && !again.has("schedule-form"), "the form is put away, and the cards are back");
+    click(cx, handle, "schedule-tpl-triage");
+    let told = said(cx, &view);
+    let asked = "Summarize open PRs, failing CI checks, and today's priorities";
+    assert!(
+        told.contains(&format!("name \"morning-triage\" | when \"weekdays 09:00\" | starts agent | project \"\" | agent \"claude\" | prompt \"{asked}\" | command \"\"")),
+        "{told}"
+    );
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::AddSchedule(ScheduleFields {
+            name: "morning-triage".into(),
+            when: "weekdays 09:00".into(),
+            agent: Some("claude".into()),
+            prompt: Some(asked.into()),
+            ..Default::default()
+        })]
+    );
+}
+
+#[gpui_kit::test]
+fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_its_field(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
+    let (picked, _listening) = listen(cx, &view);
+    drawn(cx, handle);
+    click(cx, handle, "schedule-new");
+    let open = drawn(cx, handle);
+    for id in ["30m", "hourly", "daily", "weekdays", "change"] {
+        assert!(open.has(&format!("schedule-form-time-{id}")), "{id}");
+    }
+    for id in ["claude", "codex", "omp", "cargo-test", "git-status"] {
+        assert!(open.has(&format!("schedule-form-aim-{id}")), "{id}");
+    }
+    let (when, check, time) = (open.at("schedule-form-when"), open.at("schedule-form-when-check"), open.at("schedule-form-time-30m"));
+    assert!(time.y >= when.bottom() && time.bottom() <= check.y, "the times are under the field for the time and over the lines about it");
+    let (prompt, project, aim) = (open.at("schedule-form-prompt"), open.at("schedule-form-project"), open.at("schedule-form-aim-claude"));
+    assert!(aim.y >= prompt.bottom() && aim.bottom() <= project.y, "what starts is under the field for it and over the folder");
+    assert!(open.at("schedule-form-time-change").right() <= open.at("schedule-form").right(), "a row that is inside the card");
+    assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
+
+    // One click writes the time, and the lines under it say what it comes to.
+    click(cx, handle, "schedule-form-time-weekdays");
+    let told = said(cx, &view);
+    assert!(told.contains("when \"weekdays 09:00\"") && told.contains("when comes next, 5 times:"), "{told}");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-time-change");
+    let told = said(cx, &view);
+    assert!(told.contains("when is an event: When files that match src/** change"), "{told}");
+
+    // One click chooses what starts, whichever the form asked for.
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-aim-cargo-test");
+    let told = said(cx, &view);
+    assert!(told.contains("starts command") && told.contains("command \"cargo test\""), "{told}");
+    let command = drawn(cx, handle);
+    assert!(command.has("schedule-form-command") && !command.has("schedule-form-agent"), "a command is what it starts now");
+    click(cx, handle, "schedule-form-aim-codex");
+    let told = said(cx, &view);
+    assert!(told.contains("starts agent") && told.contains("agent \"codex\"") && told.contains("command \"cargo test\""), "{told}");
+    let agent = drawn(cx, handle);
+    assert!(agent.has("schedule-form-agent") && !agent.has("schedule-form-command"), "and an agent again");
+
+    // What the pills wrote is saved as it is.
+    type_schedule(cx, handle, &view, "name", "tidy");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::AddSchedule(ScheduleFields {
+            name: "tidy".into(),
+            when: "on file_changed \"src/**\"".into(),
+            agent: Some("codex".into()),
+            ..Default::default()
+        })]
+    );
+}
+
+#[gpui_kit::test]
+fn a_page_with_schedules_has_a_strip_of_three_figures_between_the_form_and_the_list(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_few_schedules());
+    let page = drawn(cx, handle);
+    let cards = ["active", "runs", "next"].map(|id| page.at(&format!("schedule-glance-{id}")));
+    assert!(same(cards[0].y, cards[1].y) && same(cards[1].y, cards[2].y) && same(cards[0].h, cards[2].h), "side by side, as high as one another");
+    assert!(cards[0].right() <= cards[1].x && cards[1].right() <= cards[2].x, "from left to right");
+    assert!(same(cards[0].w, cards[1].w) && same(cards[1].w, cards[2].w), "of one width");
+    assert!(cards[0].y >= page.at("schedule-new").bottom() && cards[0].bottom() <= page.at("schedule-edit-nightly").y, "between the button and the list");
+    assert!(!page.has("schedule-tpl-triage"), "the templates are for a page with none");
+    assert!(page.has("schedule-switch-1") && page.has("schedule-switch-2") && page.has("schedule-refused-1") && page.has("schedules-open-config"));
+    let told = said(cx, &view);
+    assert!(told.contains("schedules: 2, refused 1") && !told.contains("templates:"), "{told}");
+    assert!(told.contains("glance: Active Automations 1 of 2 (1 off, 1 refused) | Runs "), "{told}");
+
+    // The form opens above the strip, which stays where it was under it.
+    click(cx, handle, "schedule-new");
+    let open = drawn(cx, handle);
+    assert!(open.at("schedule-form").bottom() <= open.at("schedule-glance-active").y, "the form is over the strip");
+    assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
+}
+
 #[gpui_kit::test]
 fn the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_resets_the_profile(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
