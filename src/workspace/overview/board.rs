@@ -636,7 +636,7 @@ impl Workspace {
     /// the strip (a tab that was kept with another project stands there).
     pub(super) fn card_root(&self, ix: usize) -> Option<&Path> {
         let tab = self.tabs.get(ix)?;
-        self.tab_project(tab).map(|found| found.root.as_path())
+        self.tab_project(tab).map(|found| found.worktree())
     }
 
     /// The agent of a pane, as the rail lists it.

@@ -750,8 +750,8 @@ impl Workspace {
         let found = self.tab_facts(ix, cx);
         let mut dirty = found.branch.as_ref().map_or(0, |b| b.dirty as usize);
         if dirty == 0
-            && let Some(root) = self.tab_root_at(ix)
-            && self.files.following.as_deref() == Some(root.as_path())
+            && let Some(worktree) = self.tabs.get(ix).and_then(|tab| self.tab_project(tab)).map(|found| found.worktree())
+            && self.files.following.as_deref() == Some(worktree)
         {
             dirty = self.files.card.ship.read.as_ref().map_or(0, |s| s.status.files.len());
         }

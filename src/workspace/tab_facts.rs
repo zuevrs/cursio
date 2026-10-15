@@ -135,12 +135,13 @@ impl Workspace {
                     continue;
                 };
                 let (front, said) = (ix == self.active, last_key(pane.terminal.read(cx)));
-                match roots.iter_mut().find(|(root, ..)| *root == found.root) {
+                let worktree = found.worktree();
+                match roots.iter_mut().find(|(root, ..)| root == worktree) {
                     Some(known) => {
                         known.1 |= front;
                         known.3 = known.3.wrapping_add(said);
                     }
-                    None => roots.push((found.root.clone(), front, found.branch.clone(), said)),
+                    None => roots.push((worktree.to_path_buf(), front, found.branch.clone(), said)),
                 }
             }
         }
@@ -284,7 +285,7 @@ impl Workspace {
     fn pane_branch(&self, pane: &Pane) -> Option<facts::Branch> {
         let project = pane.project.as_ref()?;
         let name = project.branch.as_deref()?;
-        match self.facts.seen.get(&project.root) {
+        match self.facts.seen.get(project.worktree()) {
             Some((_, seen)) if head_name(&seen.head) == Some(name) => {
                 facts::branch_of(&seen.head, seen.status.as_ref(), seen.default.as_deref())
             }

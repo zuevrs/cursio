@@ -50,11 +50,15 @@ impl Workspace {
             })
             .collect();
         let home = crate::procinfo::home();
+        let known_roots: Vec<PathBuf> = self.projects.recents.list().to_vec();
         #[cfg(feature = "offscreen")]
         if crate::widgets::deterministic_clock() && self.far.is_none() {
             let found = asked
                 .into_iter()
-                .map(|(id, cwd)| (id, projects::find(&cwd, home.as_deref())))
+                .map(|(id, cwd)| {
+                    let known = known_roots.iter().find(|root| projects::contains(root, &cwd)).map(PathBuf::as_path);
+                    (id, projects::find_in(&cwd, known, home.as_deref()))
+                })
                 .collect::<Vec<_>>();
             self.note_projects(found, front, cx);
             return;
@@ -65,7 +69,16 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let Some(far) = far else {
-                        let found = asked.into_iter().map(|(id, cwd)| (id, projects::find(&cwd, home.as_deref()))).collect::<Vec<_>>();
+                        let found = asked
+                            .into_iter()
+                            .map(|(id, cwd)| {
+                                let known = known_roots
+                                    .iter()
+                                    .find(|root| projects::contains(root, &cwd))
+                                    .map(PathBuf::as_path);
+                                (id, projects::find_in(&cwd, known, home.as_deref()))
+                            })
+                            .collect::<Vec<_>>();
                         return (found, None);
                     };
                     // Over there: all the folders are asked at once. A pane that could not be asked
@@ -78,7 +91,7 @@ impl Workspace {
                         .filter_map(|((id, _), answer)| {
                             let told = answer.ok()?;
                             far_home = far_home.take().or(told.home.clone());
-                            let project = told.root.map(|root| Found { root: PathBuf::from(root), branch: told.branch });
+                            let project = told.root.map(|root| Found::new(PathBuf::from(root), told.branch));
                             Some((id, project))
                         })
                         .collect::<Vec<_>>();
@@ -221,9 +234,10 @@ impl Workspace {
     /// whose pane in front is in it before one that has another pane there.
     fn tab_in(&self, root: &Path, cx: &gpui_kit::App) -> Option<usize> {
         let inside = |id: &PaneId| {
-            self.panes
-                .get(id)
-                .is_some_and(|pane| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::contains(root, cwd)))
+            self.panes.get(id).is_some_and(|pane| {
+                pane.project.as_ref().is_some_and(|found| projects::same_folder(&found.root, root))
+                    || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::belongs_to(root, cwd))
+            })
         };
         let order = (self.active..self.tabs.len()).chain(0..self.active);
         order
