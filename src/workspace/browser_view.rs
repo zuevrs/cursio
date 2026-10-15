@@ -378,6 +378,12 @@ pub(super) fn browser_wanted_when(window_open: bool, files_open: bool, view: car
     window_open || (files_open && view == card::View::Browser)
 }
 
+/// What the browser's window is filled with: the colour of a pane's card, made solid. A card lets what is under it show (a
+/// little in a plain look, a good deal in a glass one), and over the panes that is the words of a chat reading through the page.
+fn window_fill(theme: &Theme) -> gpui_kit::Hsla {
+    gpui_kit::Hsla { a: 1.0, ..theme.card }
+}
+
 impl Workspace {
     // ---- keeping the view -------------------------------------------------
 
@@ -422,12 +428,6 @@ impl Workspace {
             self.focus_current(window, cx);
         }
         cx.notify();
-    }
-
-    /// Moves the browser from the full pane card into the right dock panel.
-    pub(super) fn dock_browser_to_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser.window_open = false;
-        self.card_open(card::View::Browser, window, cx);
     }
 
     /// Toggles DOM element inspect mode (`"browser-inspect"`).
@@ -1317,7 +1317,10 @@ impl Workspace {
     pub(super) fn render_browser_window(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
-        let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
+        // The window is a page of its own, not a row of a list: the block takes the room that is left under the head and
+        // above the line of how things stand, and has its words in the middle of it.
+        let block = |phase: Phase, title: String| state_block(phase, Room::Page, title, &theme);
+        let page = |block: controls::StateBlock| div().flex_1().min_h_0().flex().flex_col().child(block);
         self.browser.keys.set(self.browser.focus.is_focused(window));
         let live = matches!(self.browser.conn, Conn::Live(_));
         let driving = self.browser.agent.busy
@@ -1354,32 +1357,6 @@ impl Workspace {
                     .items_center()
                     .gap(px(4.0))
                     .child(probe::named(
-                        div()
-                            .id("browser-dock-side")
-                            .h(px(24.0))
-                            .px(px(8.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(5.0))
-                            .rounded(px(widgets::RADIUS))
-                            .cursor_pointer()
-                            .text_size(px(11.5))
-                            .text_color(theme.text_dim)
-                            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
-                            .tooltip(widgets::tip(
-                                "Dock to side",
-                                Some("Move the browser into the right panel beside the panes"),
-                                None,
-                                theme,
-                            ))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.dock_browser_to_side(window, cx);
-                            }))
-                            .child(glyph(assets::PANEL_RIGHT, 13.0, theme.text_dim))
-                            .child("Dock to side"),
-                        || "browser-dock-side".to_string(),
-                    ))
-                    .child(probe::named(
                         round_button("browser-window-close", assets::CLOSE, theme, 24.0)
                             .tooltip(widgets::tip("Close browser window", None, Some("Esc".to_string()), theme))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -1394,15 +1371,12 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(
-                    div().flex_1().min_h_0().child(
-                        block(Phase::Failed, "No browser to show".to_string())
-                            .hint("Install Google Chrome, Chromium, Brave or Edge, or name one with CURSIO_BROWSER=/path/to/it.")
-                            .reason("no Chromium-based browser was found on this computer", mono)
-                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx)))
-                            .into_any_element(),
-                    ),
-                )
+                .child(page(
+                    block(Phase::Failed, "No browser to show".to_string())
+                        .hint("Install Google Chrome, Chromium, Brave or Edge, or name one with CURSIO_BROWSER=/path/to/it.")
+                        .reason("no Chromium-based browser was found on this computer", mono)
+                        .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx))),
+                ))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Failed(why) => div()
@@ -1411,15 +1385,12 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
-                .child(
-                    div().flex_1().min_h_0().child(
-                        block(Phase::Failed, "The browser could not be shown".to_string())
-                            .hint("Try again, or open a page from here to start it afresh.")
-                            .reason(why, mono)
-                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx)))
-                            .into_any_element(),
-                    ),
-                )
+                .child(page(
+                    block(Phase::Failed, "The browser could not be shown".to_string())
+                        .hint("Try again, or open a page from here to start it afresh.")
+                        .reason(why, mono)
+                        .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
+                ))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Off | Conn::Starting => div()
@@ -1427,7 +1398,7 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(div().flex_1().min_h_0().child(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
+                .child(page(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Idle => div()
@@ -1436,18 +1407,13 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
-                .child(
-                    div().flex_1().min_h_0().child(
-                        block(Phase::Empty, "Open a page".to_string())
-                            .icon(assets::GLOBE)
-                            .hint(if self.machine.is_some() {
-                                "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
-                            } else {
-                                "Type an address above, or let an agent open one: cursio browser open example.com"
-                            })
-                            .into_any_element(),
-                    ),
-                )
+                .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(
+                    if self.machine.is_some() {
+                        "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
+                    } else {
+                        "Type an address above, or let an agent open one: cursio browser open example.com"
+                    },
+                )))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Live(_) => div()
@@ -1473,7 +1439,9 @@ impl Workspace {
             .flex_col()
             .overflow_hidden()
             .rounded(px(CARD_RADIUS))
-            .bg(theme.card)
+            .bg(window_fill(&theme))
+            // What is under the window is not for the pointer: not to be hovered, scrolled or pressed through the page.
+            .occlude()
             .border_1()
             .border_color(theme.card_border)
             .text_color(theme.text)
@@ -2231,6 +2199,22 @@ mod tests {
         assert_eq!(resolved, format!("http://127.0.0.1:{free_local}/dashboard?tab=1"));
         crate::forward::stop_machine("bview-devbox");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_browser_window_is_solid_in_every_look_and_its_words_are_read_on_it() {
+        use crate::theme::{contrast, over, schemes};
+        for scheme in schemes::all() {
+            for theme in [Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy()] {
+                let fill = window_fill(&theme);
+                assert_eq!(fill.a, 1.0, "{}: what is under the window shows through it", scheme.name);
+                assert_eq!((fill.h, fill.s, fill.l), (theme.card.h, theme.card.s, theme.card.l), "{}: not the colour of a card", scheme.name);
+                for (what, ink) in [("words", theme.text), ("quiet words", theme.text_dim)] {
+                    let seen = contrast(over(ink, fill), fill);
+                    assert!(seen >= 4.5, "{}: the {what} of the window are {seen} to 1 on its fill (glass: {})", scheme.name, theme.glass);
+                }
+            }
+        }
     }
 
     #[test]

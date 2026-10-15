@@ -1356,6 +1356,25 @@ mod tests {
     }
 
     #[test]
+    fn a_tooltip_has_no_second_line_that_says_the_first_again() {
+        // A tab whose title is the name of its folder: the folder is the hint.
+        assert_eq!(tip_said("tmp", Some("tmp")), ("tmp".to_string(), None));
+        // Said again with other white space between the same words: still the same line.
+        assert_eq!(tip_said("tmp", Some("  tmp \n")), ("tmp".to_string(), None));
+        assert_eq!(tip_said(" fork  here ", Some("fork here")), ("fork here".to_string(), None));
+        // A different line stays, and so does one that only begins like the label.
+        let said = "Branch a new chat pane seeded up to this turn";
+        assert_eq!(tip_said("Fork from here", Some(said)), ("Fork from here".to_string(), Some(said.to_string())));
+        assert_eq!(tip_said("tmp", Some("tmp/src")), ("tmp".to_string(), Some("tmp/src".to_string())));
+        // No line, or a line with nothing in it, is none.
+        assert_eq!(tip_said("Close the tab", None), ("Close the tab".to_string(), None));
+        assert_eq!(tip_said("Close the tab", Some(" \t")), ("Close the tab".to_string(), None));
+        // Both are cut as the words of a tooltip are: a long one is the same cut twice.
+        let long = "word ".repeat(200);
+        assert_eq!(tip_said(&long, Some(&long)).1, None);
+    }
+
+    #[test]
     fn a_tooltip_is_nearly_solid_and_its_second_line_is_read_on_every_look() {
         use crate::theme::{Theme, contrast, over, schemes};
         for scheme in schemes::all() {

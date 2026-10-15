@@ -1267,9 +1267,13 @@ impl Render for Workspace {
             layer.push(self.render_files(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element());
         }
-        layer.extend(self.render_panes(&layout.panes, focused, window, cx));
-        for (index, divider) in layout.dividers.iter().enumerate() {
-            layer.push(self.render_divider(index, divider, cx).into_any_element());
+        // The browser's window has all the room of the panes: they are not drawn under it and go on running, as the panes
+        // behind a zoomed one do, so that nothing of a chat or a terminal shows through the page.
+        if !self.browser.window_open {
+            layer.extend(self.render_panes(&layout.panes, focused, window, cx));
+            for (index, divider) in layout.dividers.iter().enumerate() {
+                layer.push(self.render_divider(index, divider, cx).into_any_element());
+            }
         }
         root = self.slide_layer(root, layer, (f32::from(viewport.width), f32::from(viewport.height)));
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
