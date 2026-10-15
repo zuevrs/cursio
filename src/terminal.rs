@@ -77,6 +77,23 @@ fn selected_text<T: alacritty_terminal::event::EventListener>(term: &Term<T>) ->
     term.selection_to_string().map(|text| without_trailing_blanks(&text)).filter(|text| !text.is_empty())
 }
 
+/// How many rows a selection may take up for `selected_rows` to read its text.
+const GLANCE_ROWS: usize = 40;
+
+/// How many rows the selection takes up, or nothing when none is selected or it holds only blanks. The window asks it with every
+/// frame to put the buttons over a selection, and the text of a selection that is the whole history is megabytes, built while
+/// the terminal is held against its own output: so the text is read only for a few rows, where a selection of blanks is told
+/// from one of words, and a longer one is taken to have words in it.
+fn selected_rows<T: alacritty_terminal::event::EventListener>(term: &Term<T>) -> Option<usize> {
+    let range = term.selection.as_ref()?.to_range(term)?;
+    let rows = usize::try_from(range.end.line.0 - range.start.line.0).unwrap_or(0) + 1;
+    if rows > GLANCE_ROWS {
+        return Some(rows);
+    }
+    let text = selected_text(term)?;
+    (!text.trim().is_empty()).then(|| text.lines().count().max(1))
+}
+
 /// The text with the blanks at the end of each line that is followed by another one taken off. The last line is as it
 /// is: what ends there was selected to its end by the person.
 fn without_trailing_blanks(text: &str) -> String {
@@ -1168,6 +1185,12 @@ impl Terminal {
         selected_text(&self.term.lock())
     }
 
+    /// How many rows the selection takes up, nothing when none is selected (or only blanks are): what the buttons over a
+    /// selection need, asked with every frame, without building the text of it.
+    pub fn selection_rows(&self) -> Option<usize> {
+        selected_rows(&self.term.lock())
+    }
+
     /// Brings a pane that was scrolled back down to the live screen, as typing does.
     pub fn show_live_screen(&self) {
         let mut term = self.term.lock();
@@ -1616,6 +1639,35 @@ mod tests {
         // The blanks at the end of a line are taken off wherever the text was cut (a tab is one as well).
         assert_eq!(without_trailing_blanks("a  \nb \t\n\nc  "), "a\nb\n\nc  ");
         assert_eq!(without_trailing_blanks("no newline "), "no newline ");
+    }
+
+    #[test]
+    fn the_rows_of_a_selection_are_told_without_its_text_for_a_long_one_and_blanks_are_none() {
+        let mut term = terminal(10_000);
+        assert_eq!(selected_rows(&term), None, "nothing is selected");
+        feed(&mut term, b"one two\r\nthree\r\n      \r\nlast\r\n");
+        drag(&mut term, SelectionType::Simple, (at(0, 0), Side::Left), (at(0, 6), Side::Right));
+        assert_eq!(selected_rows(&term), Some(1));
+        drag(&mut term, SelectionType::Simple, (at(0, 0), Side::Left), (at(1, 4), Side::Right));
+        assert_eq!(selected_rows(&term), Some(2));
+        // The blanks of a row are not a selection to put buttons over, and nor is a click that did not move.
+        drag(&mut term, SelectionType::Simple, (at(2, 0), Side::Left), (at(2, 5), Side::Right));
+        assert_eq!(selected_rows(&term), None);
+        term.selection = Some(Selection::new(SelectionType::Simple, at(0, 2), Side::Left));
+        assert_eq!(selected_rows(&term), None);
+        // As many rows as the text has lines, as the buttons were placed by before: four, one of them blank inside.
+        drag(&mut term, SelectionType::Simple, (at(0, 0), Side::Left), (at(3, 3), Side::Right));
+        assert_eq!(selected_rows(&term), Some(copy(&term).lines().count()));
+        assert_eq!(selected_rows(&term), Some(4));
+
+        // The whole history is selected: the number of its rows is what comes back, and no text of it is made to tell.
+        let mut long = terminal(10_000);
+        print(&mut long, 0, 5_000);
+        let top = -(long.history_size() as i32);
+        drag(&mut long, SelectionType::Simple, (at(top, 0), Side::Left), (at(9, 39), Side::Right));
+        let rows = selected_rows(&long).expect("a selection of the history");
+        assert_eq!(rows as i32, 9 - top + 1);
+        assert!(rows > GLANCE_ROWS * 100, "{rows}");
     }
 
     #[test]

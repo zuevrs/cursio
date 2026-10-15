@@ -847,11 +847,12 @@ impl Workspace {
             _ => {}
         }
 
+        // Only how many rows are selected is asked for, with every frame: the text of a selection is built when a button is clicked.
         if !shows_chat
-            && let Some(selected) = pane.terminal.read(cx).selection_text().filter(|s| !s.trim().is_empty())
+            && let Some(rows) = pane.terminal.read(cx).selection_rows()
             && self.should_show_selection_pill_on_pane(id, focused, cx)
         {
-            overlays.push(self.render_selection_action_pill(id, rect, &selected, cx));
+            overlays.push(self.render_selection_action_pill(id, rect, rows, cx));
         }
 
         overlays
@@ -864,26 +865,13 @@ impl Workspace {
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
-        let focused_has_selection = self
-            .panes
-            .get(&tab.focused)
-            .filter(|p| !p.shows_chat())
-            .and_then(|p| p.terminal.read(cx).selection_text())
-            .is_some_and(|s| !s.trim().is_empty());
-        if focused_has_selection {
+        let has_selection = |leaf: &PaneId| {
+            self.panes.get(leaf).filter(|p| !p.shows_chat()).is_some_and(|p| p.terminal.read(cx).selection_rows().is_some())
+        };
+        if has_selection(&tab.focused) {
             return false;
         }
-        tab.root
-            .leaves()
-            .into_iter()
-            .find(|leaf| {
-                self.panes
-                    .get(leaf)
-                    .filter(|p| !p.shows_chat())
-                    .and_then(|p| p.terminal.read(cx).selection_text())
-                    .is_some_and(|s| !s.trim().is_empty())
-            })
-            == Some(id)
+        tab.root.leaves().into_iter().find(has_selection) == Some(id)
     }
 
     fn render_services_popover(
@@ -1174,12 +1162,11 @@ impl Workspace {
         &self,
         id: PaneId,
         rect: Rect,
-        selected: &str,
+        rows: usize,
         cx: &Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let line_count = selected.lines().count().max(1);
-        let top_y = selection_pill_top(line_count, rect.h - HEADER_HEIGHT);
+        let top_y = selection_pill_top(rows, rect.h - HEADER_HEIGHT);
         let action_btn = |btn_id: (&'static str, PaneId), label: &'static str, probe_name: &'static str, accent: bool| {
             probe::named(
                 div()
@@ -1346,25 +1333,30 @@ impl Workspace {
             .panes
             .get(&id)
             .and_then(|p| p.terminal.read(cx).process.clone());
-        let open_in_tab = in_background_tab
-            || proc_name.as_deref().is_some_and(|proc| self.is_agent(proc))
+        let agent_pane = proc_name.as_deref().is_some_and(|proc| self.is_agent(proc))
             || self.panes.get(&id).is_none_or(|p| p.shows_chat());
-        if open_in_tab {
+        let children = !self.cached_pane_procs(id, false).is_empty();
+        let launch = service_launch(proc_name.as_deref(), children, agent_pane, in_background_tab);
+        if launch == ServiceLaunch::Tab {
             self.open_background_service_tab(cwd, service, window, cx);
-            self.say_for(id, format!("Started {} in background tab", service.name), false, SETTLED, cx);
+            // A program that would have taken the command as its own input is named: the tab is not a thing the person asked for.
+            let said = match proc_name.as_deref().filter(|proc| !agent_pane && !in_background_tab && takes_the_line(proc)) {
+                Some(program) => format!("{program} is open here: started {} in a new tab", service.name),
+                None => format!("Started {} in background tab", service.name),
+            };
+            self.say_for(id, said, false, SETTLED, cx);
             return;
         }
 
-        let has_running_child = proc_name.as_deref().is_some_and(|fg| !is_shell(fg))
-            || !self.cached_pane_procs(id, false).is_empty();
-        let payload = format_service_launch_input(&service.command, has_running_child).into_bytes();
+        let restart = launch == ServiceLaunch::Restart;
+        let payload = format_service_launch_input(&service.command, restart).into_bytes();
         if let Some(pane) = self.panes.get(&id) {
             pane.terminal.update(cx, |terminal, _| {
                 terminal.input(payload);
             });
         }
         self.focus_pane(id, window, cx);
-        let action = if has_running_child { "Restarted" } else { "Started" };
+        let action = if restart { "Restarted" } else { "Started" };
         self.say_for(id, format!("{action} {}", service.name), false, SETTLED, cx);
     }
 
@@ -1676,6 +1668,55 @@ pub(crate) fn summarize_pane_procs(procs: &[crate::project::ProcStat]) -> Option
     Some((label, total_rss, lead.name.clone()))
 }
 
+/// What launching a service from the pill of a pane does there (`service_launch`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ServiceLaunch {
+    /// The shell is at its prompt: the command is typed there.
+    Type,
+    /// Something is running in the pane that a service may well be: Ctrl-C ends it, and the command follows.
+    Restart,
+    /// The command goes to a tab of its own, in the background. The pane is an agent's or a chat, or its program would take the
+    /// line as its own input (an editor, a pager, a remote shell) and be changed by it.
+    Tab,
+}
+
+/// Programs that read what is typed as their own input, whatever it is: Ctrl-C and a command line typed into them are not
+/// a restart but keys in an editor (which would change the text), words to a database, or a password for sudo. Compared with
+/// the name as `procinfo::friendly_name` gives it, lower case.
+const TAKES_THE_LINE: &[&str] = &[
+    "vim", "vi", "nvim", "view", "vimdiff", "nano", "pico", "emacs", "emacsclient", "micro", "hx", "helix", "kak", "joe", "ed", "ne",
+    "less", "more", "most", "man", "info", "pg",
+    "ssh", "mosh", "telnet", "sftp", "ftp", "nc", "ncat", "sudo", "su", "doas", "passwd", "login",
+    "tmux", "screen", "zellij", "byobu", "dtach", "abduco",
+    "psql", "mysql", "mariadb", "sqlite3", "redis-cli", "mongosh", "mongo", "irb", "pry", "iex", "ghci", "ipython", "bpython",
+    "ptpython", "pdb", "ipdb", "gdb", "lldb", "julia", "lua", "luajit", "sbcl", "racket", "guile",
+    "top", "htop", "btop", "glances", "nvtop", "watch", "fzf", "lazygit", "tig", "gitui", "k9s", "lazydocker", "ranger", "nnn", "mc",
+    "yazi", "lf", "vifm", "ncdu", "mutt", "neomutt", "weechat", "irssi", "newsboat", "cmus",
+];
+
+/// Whether the program in the foreground of a pane (`Terminal::process`) is one that takes what is typed as its input.
+fn takes_the_line(program: &str) -> bool {
+    let first = program.split_whitespace().next().unwrap_or("");
+    let name = first.trim_start_matches('-').rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    TAKES_THE_LINE.contains(&name.as_str())
+}
+
+/// What launching a service in a pane does. `foreground` is the program in front in it, `children` whether the shell has
+/// processes of its own (a job running behind the prompt), `agent_pane` whether the pane is an agent's or shows a chat, and
+/// `wants_tab` whether the person asked for a tab (a click with the secondary key). Typing into the pane is what a shell at its
+/// prompt takes, and a restart is what a program that runs a service takes; what else is in front is not typed into.
+pub(crate) fn service_launch(foreground: Option<&str>, children: bool, agent_pane: bool, wants_tab: bool) -> ServiceLaunch {
+    if wants_tab || agent_pane {
+        return ServiceLaunch::Tab;
+    }
+    match foreground {
+        Some(program) if takes_the_line(program) => ServiceLaunch::Tab,
+        Some(program) if !is_shell(program) => ServiceLaunch::Restart,
+        _ if children => ServiceLaunch::Restart,
+        _ => ServiceLaunch::Type,
+    }
+}
+
 /// Builds the terminal input bytes to start or restart a project service.
 pub(crate) fn format_service_launch_input(command: &str, restart_running: bool) -> String {
     let trimmed = command.trim();
@@ -1790,6 +1831,34 @@ mod tests {
         assert!(!should_sample_procs(Some(t0), t0 + Duration::from_secs(9), false));
         assert!(should_sample_procs(Some(t0), t0 + Duration::from_secs(10), false));
         assert!(should_sample_procs(Some(t0), t0 + Duration::from_secs(1), true));
+    }
+
+    #[test]
+    fn a_service_is_typed_into_a_shell_restarted_over_a_server_and_never_typed_into_an_editor_or_a_remote_shell() {
+        use ServiceLaunch::{Restart, Tab, Type};
+        // A shell at its prompt takes the command; one with a job behind its prompt is restarted over.
+        assert_eq!(service_launch(Some("zsh"), false, false, false), Type);
+        assert_eq!(service_launch(Some("-zsh"), false, false, false), Type, "a login shell has a dash before its name");
+        assert_eq!(service_launch(None, false, false, false), Type, "what is in front is not known yet");
+        assert_eq!(service_launch(Some("bash"), true, false, false), Restart);
+        // What runs a service in front of the shell is stopped, and the command goes after it.
+        for server in ["node", "vite", "cargo", "npm", "python3", "next-server", "http.server", "docker"] {
+            assert_eq!(service_launch(Some(server), false, false, false), Restart, "{server}");
+        }
+        // A program that takes the line as its own input is not typed into: Ctrl-C and `npm run dev` would be keys in an editor, words
+        // to a database, a password for sudo, or a command on another computer.
+        for takes in ["vim", "nvim", "/usr/bin/vim", "Vim", "less", "man", "ssh", "mosh", "sudo", "tmux", "psql", "sqlite3", "htop", "gdb", "-su"] {
+            assert_eq!(service_launch(Some(takes), false, false, false), Tab, "{takes}");
+            assert_eq!(service_launch(Some(takes), true, false, false), Tab, "{takes}: its children do not make it a shell");
+        }
+        // The program is the first word of what is in front: `vim notes.md` is `vim`.
+        assert_eq!(service_launch(Some("vim notes.md"), false, false, false), Tab);
+        // An agent's pane, a chat, and a tab that was asked for are tabs, whatever is in front.
+        assert_eq!(service_launch(Some("zsh"), false, true, false), Tab);
+        assert_eq!(service_launch(Some("zsh"), false, false, true), Tab);
+        // Words that only begin like one are not it.
+        assert_eq!(service_launch(Some("viteserver"), false, false, false), Restart);
+        assert_eq!(service_launch(Some("lessc"), false, false, false), Restart);
     }
 
     #[test]
