@@ -551,6 +551,9 @@ impl Engine {
             }
             (Kind::One { .. }, Given::Words(words), _) if other.is_some() && !words.trim().is_empty() => {
                 if let Some(key) = &other {
+                    if key.ends_with("_note") {
+                        content.insert(field.key.clone(), json!("Other"));
+                    }
                     content.insert(key.clone(), json!(words.trim()));
                 }
                 Step::Filled(words.trim().to_string())

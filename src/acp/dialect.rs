@@ -116,10 +116,10 @@ fn shared(raw: &Value) -> bool {
         || raw.get("timed_out") == Some(&Value::Bool(true))
 }
 
-/// The code a command ended with, as any of the agents says it: `exitCode` or `exit_code`, OpenCode's `metadata.exit` (null while
-/// it is not over), omp's `details.exitCode`.
+/// The code a command ended with, as any of the agents says it: `exitCode`, `exit_code`, or `returnCode`, OpenCode's
+/// `metadata.exit` (null while it is not over), omp's `details.exitCode`.
 fn exit_of(raw: &Value) -> Option<i32> {
-    ["exitCode", "exit_code"]
+    ["exitCode", "exit_code", "returnCode"]
         .iter()
         .find_map(|key| raw.get(key).and_then(whole))
         .or_else(|| raw.get("metadata").and_then(|metadata| metadata.get("exit")).and_then(whole))
@@ -127,14 +127,25 @@ fn exit_of(raw: &Value) -> Option<i32> {
 }
 
 /// What a command printed, as the result says it where `content` does not: what the shared words call its two outputs, else what
-/// they call its output for the prompt, else OpenCode's `output`, or its `metadata.output`.
+/// they call its output for the prompt, else OpenCode's `output`, or its `metadata.output`, or Codex/Claude structured tool outputs.
 fn output_of(raw: &Value) -> Option<String> {
     let written: Vec<&str> = ["stdout", "stderr"].iter().filter_map(|key| some(text(raw, key))).collect();
     if !written.is_empty() {
         return Some(written.join("\n"));
     }
+    if let Some(items) = raw.get("contentItems").and_then(Value::as_array) {
+        let texts: Vec<&str> = items.iter().filter_map(|item| some(text(item, "text"))).collect();
+        if !texts.is_empty() {
+            return Some(texts.join("\n"));
+        }
+    }
+    if let (Some(pre), Some(post)) = (raw.get("preTokens").and_then(Value::as_u64), raw.get("postTokens").and_then(Value::as_u64)) {
+        return Some(format!("Compacted {pre} \u{2192} {post} tokens"));
+    }
     some(text(raw, "output_for_prompt"))
         .or_else(|| some(text(raw, "output")))
+        .or_else(|| some(text(raw, "review")))
+        .or_else(|| some(text(raw, "rationale")))
         .or_else(|| some(raw.get("metadata").and_then(|metadata| text(metadata, "output"))))
         .map(str::to_string)
 }
@@ -283,18 +294,21 @@ pub(super) fn tool_name_of(update: &Value) -> Option<String> {
 /// to Cursio's canonical tool name.
 pub(super) fn canonical_tool_name(raw: &str) -> &'static str {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "read" | "read_file" | "readfile" | "view" | "view_file" | "cat" | "open_file" | "read_many_files" => "Read",
+        "read" | "read_file" | "readfile" | "view" | "view_file" | "view_image" | "cat" | "open_file" | "read_many_files"
+        | "memory_recall" => "Read",
         "edit" | "edit_file" | "str_replace" | "str_replace_editor" | "replace" | "apply_patch" | "patch" | "multiedit" | "multi_edit"
         | "notebook_edit" => "Edit",
         "write" | "write_file" | "create_file" | "delete_file" => "Write",
-        "execute" | "bash" | "sh" | "zsh" | "shell" | "run_terminal_cmd" | "run_terminal_command" | "exec_command" | "run_command"
-        | "terminal" | "command" => "Bash",
-        "search" | "grep" | "ripgrep" | "rg" | "codebase_search" | "semantic_search" | "codesearch" => "Grep",
+        "execute" | "bash" | "powershell" | "sh" | "zsh" | "shell" | "shell_command" | "run_terminal_cmd" | "run_terminal_command"
+        | "exec_command" | "run_command" | "write_stdin" | "terminal" | "command" => "Bash",
+        "search" | "grep" | "grep_files" | "search_query" | "find_in_files" | "ripgrep" | "rg" | "codebase_search" | "semantic_search"
+        | "codesearch" => "Grep",
         "glob" | "find" | "find_by_name" | "file_search" | "list_dir" | "list_directory" | "ls" => "Glob",
         "fetch" | "webfetch" | "web_fetch" | "websearch" | "web_search" => "WebFetch",
-        "task" | "subagent" | "sub_agent" | "agent" | "spawn_agent" | "delegate" => "Task",
-        "todowrite" | "todo_write" | "todoread" | "todo_read" | "update_todos" | "update_plan" | "todo" => "TodoWrite",
-        "think" | "thinking" => "Think",
+        "task" | "subagent" | "sub_agent" | "agent" | "spawn_agent" | "spawnagent" | "delegate" => "Task",
+        "todowrite" | "todo_write" | "todoread" | "todo_read" | "update_todos" | "update_plan" | "todo" | "taskcreate" | "taskupdate"
+        | "task_create" | "task_update" => "TodoWrite",
+        "think" | "thinking" | "compact" => "Think",
         _ => "Other",
     }
 }
@@ -322,7 +336,7 @@ pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, ti
         "bash" | "sh" | "shell" | "command" | "terminal" | "exec" | "exec_command" | "run_terminal_cmd" => return "execute".to_string(),
         "grep" | "glob" | "find" | "ls" | "list_dir" | "codebase_search" => return "search".to_string(),
         "webfetch" | "web_fetch" | "websearch" | "web_search" => return "fetch".to_string(),
-        "task" | "agent" | "spawn_agent" | "delegate" => return "subagent".to_string(),
+        "task" | "agent" | "spawn_agent" | "spawnagent" | "delegate" => return "subagent".to_string(),
         _ => {}
     }
     if let Some(name) = tool_name
@@ -331,6 +345,9 @@ pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, ti
         return kind.to_string();
     }
     let trimmed = title.trim();
+    if trimmed.starts_with("Start subagent ") || trimmed.starts_with("Complete subagent ") {
+        return "subagent".to_string();
+    }
     if !trimmed.contains(' ')
         && let Some(kind) = kind_from_tool_token(trimmed)
     {
@@ -461,7 +478,12 @@ pub(super) fn line_range_of(value: &Value) -> Option<(u64, u64)> {
         }
         (Some(off), None) if off > 0 => Some((off, off)),
         (None, Some(lim)) => Some((1, lim)),
-        _ => positive_u64(value, "line").map(|line| (line, line)),
+        _ => positive_u64(value, "line").map(|line| (line, line)).or_else(|| {
+            value
+                .get("locations")
+                .and_then(Value::as_array)
+                .and_then(|locs| locs.iter().find_map(line_range_of))
+        }),
     }
 }
 
@@ -470,6 +492,11 @@ fn raw_path_in(value: &Value) -> Option<&str> {
         if let Some(found) = some(text(value, key)) {
             return Some(found);
         }
+    }
+    if let Some(locs) = value.get("locations").and_then(Value::as_array)
+        && let Some(found) = locs.iter().find_map(raw_path_in)
+    {
+        return Some(found);
     }
     if let Some(meta) = value.get("metadata") {
         if let Some(filediff) = meta.get("filediff")
@@ -856,6 +883,89 @@ fn todos_from_array(items: &[Value]) -> Option<Vec<plan::Todo>> {
     (!tasks.is_empty()).then_some(tasks)
 }
 
+fn todos_from_markdown(md: &str) -> Option<Vec<plan::Todo>> {
+    let mut list_items = Vec::new();
+    let mut prose_lines = Vec::new();
+    let mut fenced = false;
+    for raw_line in md.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || trimmed.is_empty() {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+            let (status, item) = if let Some(after) = rest.strip_prefix("[x] ").or_else(|| rest.strip_prefix("[X] ")) {
+                (plan::TodoStatus::Completed, after.trim())
+            } else if let Some(after) = rest.strip_prefix("[-] ").or_else(|| rest.strip_prefix("[~] ")) {
+                (plan::TodoStatus::InProgress, after.trim())
+            } else if let Some(after) = rest.strip_prefix("[ ] ") {
+                (plan::TodoStatus::Pending, after.trim())
+            } else {
+                (plan::TodoStatus::Pending, rest.trim())
+            };
+            if !item.is_empty() {
+                list_items.push(plan::Todo {
+                    content: item.to_string(),
+                    status,
+                    blocker: None,
+                    notes: Vec::new(),
+                    details: None,
+                });
+            }
+            continue;
+        }
+        let digit_len = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+        if digit_len > 0 {
+            let after_digits = &trimmed[digit_len..];
+            if let Some(rest) = after_digits.strip_prefix(". ").or_else(|| after_digits.strip_prefix(") ")) {
+                let item = rest.trim();
+                if !item.is_empty() {
+                    list_items.push(plan::Todo {
+                        content: item.to_string(),
+                        status: plan::TodoStatus::Pending,
+                        blocker: None,
+                        notes: Vec::new(),
+                        details: None,
+                    });
+                    continue;
+                }
+            }
+        }
+        let clean = trimmed.trim_start_matches('#').trim();
+        if !clean.is_empty() {
+            prose_lines.push(plan::Todo {
+                content: clean.to_string(),
+                status: plan::TodoStatus::Pending,
+                blocker: None,
+                notes: Vec::new(),
+                details: None,
+            });
+        }
+    }
+    if !list_items.is_empty() {
+        Some(list_items)
+    } else if !prose_lines.is_empty() {
+        Some(prose_lines)
+    } else {
+        None
+    }
+}
+
+fn markdown_plan_in(value: &Value) -> Option<Vec<plan::Todo>> {
+    let plan_val = value.get("plan")?;
+    let md = match plan_val {
+        Value::Object(_) => some(text(plan_val, "content"))
+            .or_else(|| some(text(plan_val, "markdown")))
+            .or_else(|| some(text(plan_val, "text")))?,
+        Value::String(s) if text(value, "sessionUpdate") == Some("plan_update") => some(Some(s.as_str()))?,
+        _ => return None,
+    };
+    todos_from_markdown(md)
+}
+
 fn phases_in_value(value: &Value) -> Option<Vec<plan::Phase>> {
     if !value.is_object() {
         return None;
@@ -872,6 +982,9 @@ fn phases_in_value(value: &Value) -> Option<Vec<plan::Phase>> {
         {
             return Some(vec![plan::Phase { name: String::new(), tasks }]);
         }
+    }
+    if let Some(tasks) = markdown_plan_in(value) {
+        return Some(vec![plan::Phase { name: String::new(), tasks }]);
     }
     for container in ["metadata", "details"] {
         if let Some(sub) = value.get(container)
@@ -1142,7 +1255,9 @@ fn phases_from_container(container: &Value, allow_flat_todos: bool) -> Option<Ve
         {
             return Some(Vec::new());
         }
-        let flat = plan::todos_of(arr).or_else(|| arr.as_array().and_then(|items| todos_from_array(items)))?;
+        let flat = plan::todos_of(arr)
+            .or_else(|| arr.as_array().and_then(|items| todos_from_array(items)))
+            .or_else(|| markdown_plan_in(container))?;
         return Some(if flat.is_empty() {
             Vec::new()
         } else {
@@ -1160,7 +1275,7 @@ pub(super) fn todo_phases_of(update: &Value, title: &str) -> Option<Vec<plan::Ph
     }
     match text(update, "sessionUpdate").or_else(|| text(update, "type")) {
         Some("todo_auto_clear") => return Some(Vec::new()),
-        Some("todo_reminder" | "todo_state") => return phases_from_container(update, true),
+        Some("todo_reminder" | "todo_state" | "plan_update") => return phases_from_container(update, true),
         _ => {}
     }
     let todo_call = is_todo_call(title, update);
@@ -1988,5 +2103,89 @@ mod tests {
             usage_of(&anthropic_usage),
             Some(chat::Event::Usage { used: 1600, size: 200_000, cost: None })
         );
+    }
+
+    #[test]
+    fn claude_code_and_codex_markdown_plan_locations_subagent_and_output_shapes_are_parsed() {
+        let md_plan = json!({
+            "sessionUpdate": "plan_update",
+            "plan": {
+                "type": "markdown",
+                "planId": "p-1",
+                "content": "## Phase 1\n- [x] Read code\n- [ ] Write patch\n"
+            }
+        });
+        assert_eq!(
+            steps_of(&md_plan),
+            Some(vec![
+                Step { what: "Read code".into(), status: StepStatus::Done },
+                Step { what: "Write patch".into(), status: StepStatus::Pending },
+            ])
+        );
+        let phases = phases_of(&md_plan).expect("markdown plan");
+        assert_eq!(phases.len(), 1);
+        assert_eq!(phases[0].tasks.len(), 2);
+
+        let mut transcript = Transcript::default();
+        let loc_update = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "loc-1",
+            "title": "Read",
+            "kind": "read",
+            "status": "in_progress",
+            "locations": [{"path": "/work/src/main.rs", "line": 42}]
+        });
+        assert_eq!(
+            transcript.update(&loc_update),
+            vec![Draw::Began {
+                id: "loc-1".into(),
+                title: "Read /work/src/main.rs:42".into(),
+                kind: "read".into(),
+                parent: None,
+                agent: None,
+                args: None,
+            }]
+        );
+        assert_eq!(line_range_of(&loc_update), Some((42, 42)));
+
+        let spawn_agent = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "sa-1",
+            "title": "Start subagent Explore",
+            "kind": "other",
+            "status": "in_progress",
+            "_meta": {"claudeCode": {"toolName": "spawnAgent"}}
+        });
+        assert_eq!(
+            transcript.update(&spawn_agent),
+            vec![Draw::Began {
+                id: "sa-1".into(),
+                title: "Start subagent Explore".into(),
+                kind: "subagent".into(),
+                parent: None,
+                agent: Some("Explore".into()),
+                args: None,
+            }]
+        );
+
+        let compact = shown_of(
+            &[],
+            Some(&json!({"trigger": "auto", "preTokens": 120_000, "postTokens": 24_000})),
+            None,
+            "completed",
+        );
+        assert_eq!(words(&compact), vec!["Compacted 120000 \u{2192} 24000 tokens".to_string()]);
+
+        let collab = shown_of(
+            &[],
+            Some(&json!({
+                "returnCode": 2,
+                "contentItems": [{"type": "inputText", "text": "Agent finished"}]
+            })),
+            None,
+            "failed",
+        );
+        assert_eq!(collab.exit, Some(2));
+        assert_eq!(words(&collab), vec!["Agent finished".to_string()]);
     }
 }

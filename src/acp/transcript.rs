@@ -77,6 +77,9 @@ pub struct Tool {
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
     output: Option<Value>,
+    locations: Option<Value>,
+    streamed_output: String,
+    exit_code: Option<i32>,
     /// Whether its diff was already shown, to ask for a permission.
     diff_shown: bool,
     ended: bool,
@@ -582,6 +585,27 @@ impl Transcript {
         if let Some(output) = update.get("rawOutput").filter(|output| !output.is_null()) {
             tool.output = Some(output.clone());
         }
+        if let Some(locs) = update.get("locations").and_then(Value::as_array).filter(|locs| !locs.is_empty()) {
+            tool.locations = Some(json!({"locations": locs}));
+        }
+        if let Some(meta) = update.get("_meta").and_then(Value::as_object) {
+            if let Some(chunk) = ["terminal_output_delta", "terminal_output", "mcp_output_delta"]
+                .iter()
+                .find_map(|key| meta.get(*key))
+                .and_then(|val| val.as_str().or_else(|| text(val, "data")).or_else(|| text(val, "output")))
+                .filter(|chunk| !chunk.is_empty())
+                && tool.streamed_output.len() < MOST_SAID
+            {
+                tool.streamed_output.push_str(chunk);
+            }
+            if let Some(exit) = meta
+                .get("terminal_exit")
+                .and_then(|val| val.get("exit_code").or_else(|| val.get("exitCode")))
+                .and_then(|val| val.as_i64().and_then(|n| i32::try_from(n).ok()))
+            {
+                tool.exit_code = Some(exit);
+            }
+        }
         if tool.title.is_empty() {
             tool.title = "tool call".to_string();
         }
@@ -596,19 +620,34 @@ impl Transcript {
         if tool.kind == "other" || text(update, "kind").is_some() {
             tool.kind = dialect::canonical_kind(Some(&tool.kind), tool.name.as_deref(), &tool.title, tool.input.as_ref());
         }
-        if new || text(update, "title").is_some() || dialect::file_span_of(tool.input.as_ref(), tool.output.as_ref()).is_some() {
-            tool.title = dialect::normalize_title(&tool.title, &tool.kind, tool.name.as_deref(), tool.input.as_ref(), tool.output.as_ref());
+        let span_in = tool.input.as_ref().or(tool.locations.as_ref());
+        let span_out = tool.output.as_ref().or(tool.locations.as_ref());
+        if new || text(update, "title").is_some() || dialect::file_span_of(span_in, span_out).is_some() {
+            tool.title = dialect::normalize_title(&tool.title, &tool.kind, tool.name.as_deref(), span_in, span_out);
         }
         if let Some(parent) = child::parent_of(update) {
             tool.parent = Some(parent);
         }
         let task_agents = dialect::task_agents_of(update, Some(id));
         if let Some(agent) = child::agent_of(tool.name.as_deref(), &tool.title, tool.input.as_ref()) {
-            tool.agent = Some(agent);
+            if !agent.is_empty() || tool.agent.is_none() {
+                tool.agent = Some(agent);
+            }
         } else if tool.agent.is_none()
             && let Some((_, agents)) = &task_agents
         {
             tool.agent = Some(agents.first().map(|sub| sub.agent.clone()).unwrap_or_default());
+        }
+        if tool.agent.as_deref().is_none_or(str::is_empty)
+            && let Some(sub_type) = update
+                .get("_meta")
+                .and_then(|meta| meta.get("claudeCode"))
+                .and_then(|cc| cc.get("toolResponse"))
+                .and_then(|resp| text(resp, "subagentType").or_else(|| text(resp, "subagent_type")))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            tool.agent = Some(cut(sub_type, 40));
         }
         if tool.agent.is_some()
             && child::is_generic(&tool.title, tool.name.as_deref())
@@ -634,7 +673,16 @@ impl Transcript {
         let parent_ok = tool.status == "completed";
         if parent_ended {
             tool.ended = true;
-            let shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
+            let mut shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
+            if shown.content.is_empty() && !tool.streamed_output.trim().is_empty() {
+                shown.content.push(json!({
+                    "type": "content",
+                    "content": {"type": "text", "text": tool.streamed_output.trim_matches(['\r', '\n'])}
+                }));
+            }
+            if shown.exit.is_none() {
+                shown.exit = tool.exit_code;
+            }
             let printed = details_of(&shown.content, tool.diff_shown);
             // What a card leaves out of what was printed can be had by opening it.
             let whole = is_cut(&printed).then(|| whole_of(&printed));

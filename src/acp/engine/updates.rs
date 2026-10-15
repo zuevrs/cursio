@@ -96,13 +96,37 @@ impl Engine {
     }
 
     fn updated(&mut self, params: &Value, out: &mut Vec<Out>) {
-        if let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId"))
-            && mine != theirs {
-                return;
-            }
         let Some(update) = params.get("update") else {
             return;
         };
+        let mut child_session: Option<&str> = None;
+        if let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId"))
+            && mine != theirs
+        {
+            let known_child = theirs.starts_with(&format!("{mine}:subagent:"))
+                || self.chat.roster.agents().iter().any(|agent| agent.id == theirs)
+                || self.transcript.tools.contains_key(theirs);
+            if !known_child {
+                return;
+            }
+            if !matches!(
+                text(update, "sessionUpdate"),
+                Some("tool_call" | "tool_call_update" | "subagent_spawned" | "subagent_state_update")
+            ) {
+                return;
+            }
+            child_session = Some(theirs);
+        }
+        let mut routed_update: Option<Value> = None;
+        if let Some(parent_id) = child_session
+            && matches!(text(update, "sessionUpdate"), Some("tool_call" | "tool_call_update"))
+            && child::parent_of(update).is_none()
+            && let Some(mut obj) = update.as_object().cloned()
+        {
+            obj.insert("parentToolCallId".to_string(), json!(parent_id));
+            routed_update = Some(Value::Object(obj));
+        }
+        let update = routed_update.as_ref().unwrap_or(update);
         match text(update, "sessionUpdate") {
             Some("config_option_update") => {
                 self.learn_settings(update, out);
@@ -142,6 +166,8 @@ impl Engine {
             Some("plan") if update.get("entries").and_then(Value::as_array).is_some_and(Vec::is_empty) => self.tell_todos(Vec::new(), out),
             Some("subagent_spawned" | "async_task_spawned") => {
                 let id = text(update, "subagentId")
+                    .or_else(|| text(update, "subagentSessionId"))
+                    .or_else(|| text(update, "asyncTaskId"))
                     .or_else(|| text(update, "taskId"))
                     .or_else(|| text(update, "toolCallId"))
                     .or_else(|| text(update, "id"))
@@ -149,15 +175,34 @@ impl Engine {
                     .to_string();
                 let title = text(update, "title")
                     .or_else(|| text(update, "description"))
-                    .or_else(|| text(update, "name"))
+                    .or_else(|| text(update, "task"))
                     .or_else(|| text(update, "prompt"))
+                    .or_else(|| text(update, "name"))
                     .unwrap_or("Subagent")
                     .to_string();
                 let agent = text(update, "subagentType")
                     .or_else(|| text(update, "agentType"))
+                    .or_else(|| text(update, "agent"))
+                    .or_else(|| text(update, "name"))
+                    .or_else(|| text(update, "taskType"))
                     .or_else(|| text(update, "type"))
                     .map(str::to_string);
-                let parent = text(update, "parentToolCallId").map(str::to_string);
+                let parent = text(update, "parentToolCallId")
+                    .or_else(|| text(update, "toolCallId").filter(|tc| *tc != id))
+                    .map(str::to_string);
+                let sub = plan::Subagent {
+                    id: id.clone(),
+                    agent: agent.clone().unwrap_or_else(|| "subagent".to_string()),
+                    description: title.clone(),
+                    task: title.clone(),
+                    status: plan::AgentStatus::Running,
+                    parent_call: parent.clone(),
+                    ..plan::Subagent::default()
+                };
+                if self.chat.roster.told_by_task(&id, vec![sub]) {
+                    let items = self.chat.roster.agents().to_vec();
+                    self.window(out, chat::Event::Subagents { items });
+                }
                 self.show(
                     Draw::Began {
                         id: id.clone(),
@@ -179,33 +224,73 @@ impl Engine {
                 self.tell(Told { subagent: Some(note), ..Told::default() }, out);
                 return;
             }
-            Some("subagent_state_update" | "async_task_state_update") => {
+            Some("subagent_state_update" | "async_task_state_update" | "async_task_progress") => {
                 let id = text(update, "subagentId")
+                    .or_else(|| text(update, "subagentSessionId"))
+                    .or_else(|| text(update, "asyncTaskId"))
                     .or_else(|| text(update, "taskId"))
                     .or_else(|| text(update, "toolCallId"))
                     .or_else(|| text(update, "id"))
                     .unwrap_or("subagent")
                     .to_string();
-                let status = text(update, "status").or_else(|| text(update, "state")).unwrap_or_default();
+                let known = self.chat.roster.agents().iter().find(|a| a.id == id);
+                let known_title = known.map(|a| a.description.clone()).filter(|s| !s.is_empty());
+                let known_agent = known.map(|a| a.agent.clone()).filter(|s| !s.is_empty());
+                let status = text(update, "status").or_else(|| text(update, "state")).unwrap_or("running");
+                let summary = text(update, "summary").or_else(|| text(update, "error")).or_else(|| text(update, "output"));
                 let title = text(update, "title")
                     .or_else(|| text(update, "description"))
-                    .or_else(|| text(update, "summary"))
+                    .or_else(|| text(update, "task"))
+                    .map(str::to_string)
+                    .or(known_title)
+                    .or_else(|| summary.map(str::to_string))
+                    .or_else(|| text(update, "activity").map(str::to_string))
+                    .unwrap_or_else(|| "Subagent".to_string());
+                let activity = summary
                     .or_else(|| text(update, "activity"))
-                    .unwrap_or("Subagent")
-                    .to_string();
+                    .or_else(|| text(update, "description"))
+                    .map(str::to_string)
+                    .unwrap_or_else(|| title.clone());
                 let agent = text(update, "subagentType")
                     .or_else(|| text(update, "agentType"))
-                    .map(str::to_string);
-                let done = matches!(status, "completed" | "done" | "failed" | "cancelled" | "stopped" | "error");
+                    .or_else(|| text(update, "agent"))
+                    .or_else(|| text(update, "name"))
+                    .map(str::to_string)
+                    .or(known_agent);
+                let done = matches!(status, "completed" | "done" | "failed" | "cancelled" | "canceled" | "stopped" | "error");
+                let agent_status = match status {
+                    "completed" | "done" => plan::AgentStatus::Completed,
+                    "failed" | "error" => plan::AgentStatus::Failed,
+                    "cancelled" | "canceled" | "stopped" => plan::AgentStatus::Aborted,
+                    _ => plan::AgentStatus::Running,
+                };
+                let sub = plan::Subagent {
+                    id: id.clone(),
+                    agent: agent.clone().unwrap_or_else(|| "subagent".to_string()),
+                    description: title.clone(),
+                    task: title.clone(),
+                    status: agent_status,
+                    ..plan::Subagent::default()
+                };
+                if self.chat.roster.told_by_task(&id, vec![sub]) {
+                    let items = self.chat.roster.agents().to_vec();
+                    self.window(out, chat::Event::Subagents { items });
+                }
                 if done {
                     let ok = !matches!(status, "failed" | "error");
-                    self.show(Draw::Ended { id: id.clone(), title: title.clone(), ok, details: Vec::new() }, out);
+                    let details = summary
+                        .into_iter()
+                        .flat_map(str::lines)
+                        .filter(|line| !line.trim().is_empty())
+                        .map(|line| Detail::Output(cut(line, MOST_LINE)))
+                        .collect();
+                    self.show(Draw::Ended { id: id.clone(), title: title.clone(), ok, details }, out);
                 }
                 let note = crate::wire::SubagentNote {
                     id,
                     name: agent,
-                    task: Some(title.clone()),
-                    activity: (!done).then_some(title),
+                    task: Some(title),
+                    activity: (!done).then_some(activity),
                     done,
                 };
                 self.tell(Told { subagent: Some(note), ..Told::default() }, out);
@@ -230,16 +315,24 @@ impl Engine {
                 return;
             }
             Some("notice") => {
-                if let Some(msg) = text(update, "message")
+                let head = text(update, "message")
                     .or_else(|| text(update, "text"))
                     .or_else(|| text(update, "title"))
-                    .filter(|s| !s.trim().is_empty())
-                {
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let desc = text(update, "description").map(str::trim).filter(|s| !s.is_empty());
+                let msg = match (head, desc) {
+                    (Some(h), Some(d)) if h != d && !h.contains(d) => Some(format!("{h}: {d}")),
+                    (Some(h), _) => Some(h.to_string()),
+                    (None, Some(d)) => Some(d.to_string()),
+                    (None, None) => None,
+                };
+                if let Some(note_text) = msg {
                     let bad = matches!(
                         text(update, "level").or_else(|| text(update, "severity")),
                         Some("error" | "fatal" | "warning" | "warn")
                     );
-                    self.window(out, chat::Event::Note { text: msg.trim().to_string(), bad });
+                    self.window(out, chat::Event::Note { text: note_text, bad });
                 }
                 return;
             }

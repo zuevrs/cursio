@@ -18,7 +18,7 @@ const PARENT_KEYS: [&str; 6] = [
 ];
 
 /// The names under which agents call the tool that starts a child, as `_meta` or `name` say it (case does not matter).
-const CHILD_TOOLS: [&str; 6] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "delegate"];
+const CHILD_TOOLS: [&str; 7] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "spawnagent", "delegate"];
 
 /// What kind of call that starts a child it is, as the window is told: a kind of its own, since none of those of the protocol says it.
 pub(super) const KIND: &str = "subagent";
@@ -92,7 +92,11 @@ fn title_task_agent(title: &str) -> Option<String> {
 /// tool is called `Task`, `Agent` or `task`, or its input is shaped like one: a `subagent_type`, or a batch of tasks with assignments.
 pub(super) fn agent_of(name: Option<&str>, title: &str, input: Option<&Value>) -> Option<String> {
     let said = |key: &str| input.and_then(|input| text(input, key)).filter(|word| !word.trim().is_empty()).map(|word| cut(word.trim(), 40));
-    if let Some(kind) = said("subagent_type") {
+    if let Some(kind) = said("subagent_type")
+        .or_else(|| said("subagentType"))
+        .or_else(|| said("agent_type"))
+        .or_else(|| said("role"))
+    {
         return Some(kind);
     }
     if input.is_some_and(is_omp_task_input) {
@@ -100,6 +104,15 @@ pub(super) fn agent_of(name: Option<&str>, title: &str, input: Option<&Value>) -
     }
     if let Some(kind) = title_task_agent(title) {
         return Some(said("agent").unwrap_or(kind));
+    }
+    if let Some(rest) = title
+        .trim()
+        .strip_prefix("Start subagent ")
+        .or_else(|| title.trim().strip_prefix("Complete subagent "))
+        .map(str::trim)
+        .filter(|rest| !rest.is_empty())
+    {
+        return Some(cut(rest, 40));
     }
     let named = name.is_some_and(is_child_tool) || (name.is_none() && is_child_tool(title.trim()));
     // A tool of that name that was given a task to do (a `prompt`, a `description`) starts a child; one that was given nothing yet may be

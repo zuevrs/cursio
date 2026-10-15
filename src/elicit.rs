@@ -141,6 +141,24 @@ fn field_of(key: &str, schema: &Value) -> Field {
     Field { key: key.to_string(), title, note, notes, kind, other: None }
 }
 
+/// The suffixes under which agents add a free-text companion property beside a choice property:
+/// omp uses `<key>__other`, Claude Code uses `<key>_custom`, and Codex uses `<key>_note`.
+fn other_base<'a>(key: &'a str, properties: &Map<String, Value>) -> Option<&'a str> {
+    for suffix in ["__other", "_custom", "_note"] {
+        if let Some(base) = key.strip_suffix(suffix)
+            && let Some(parent) = properties.get(base)
+            && (parent.get("oneOf").is_some()
+                || parent.get("enum").is_some()
+                || parent.get("items").is_some_and(|items| {
+                    items.get("anyOf").is_some() || items.get("oneOf").is_some() || items.get("enum").is_some()
+                }))
+        {
+            return Some(base);
+        }
+    }
+    None
+}
+
 /// The form that an `elicitation/create` asks for; none when it is not one that this can show
 /// (it is not a form, or there is nothing in it to ask).
 pub fn form_of(params: &Value) -> Option<Form> {
@@ -152,18 +170,34 @@ pub fn form_of(params: &Value) -> Option<Form> {
     keys.sort_by(|a, b| natural(a, b));
     let mut fields: Vec<Field> = Vec::new();
     for key in &keys {
-        // `q0__other` is the line of text beside `q0`.
-        if let Some(base) = key.strip_suffix("__other")
-            && properties.contains_key(base)
-        {
+        // `q0__other` (omp), `question_0_custom` (Claude Code), and `q0_note` (Codex) are the line of text beside the choice.
+        if other_base(key, properties).is_some() {
             continue;
         }
         let mut field = field_of(key, &properties[key.as_str()]);
-        let beside = format!("{key}__other");
-        if let Some(other) = properties.get(&beside)
-            && matches!(field.kind, Kind::One { .. } | Kind::Many { .. })
-        {
-            field.other = Some((beside, text(other, "title").unwrap_or("Other").to_string()));
+        for suffix in ["__other", "_custom", "_note"] {
+            let beside = format!("{key}{suffix}");
+            if let Some(other) = properties.get(&beside)
+                && matches!(field.kind, Kind::One { .. } | Kind::Many { .. })
+            {
+                if suffix == "_note"
+                    && let Kind::One { options, default } = &mut field.kind
+                    && options.last().is_some_and(|(val, _)| val == "Other")
+                {
+                    options.pop();
+                    field.notes.pop();
+                    if *default == Some(options.len()) {
+                        *default = None;
+                    }
+                }
+                let label = if suffix == "_note" {
+                    "Other"
+                } else {
+                    text(other, "title").unwrap_or("Other")
+                };
+                field.other = Some((beside, label.to_string()));
+                break;
+            }
         }
         fields.push(field);
     }
@@ -322,6 +356,72 @@ mod tests {
         assert_eq!(number_of("1.5", false), Some(json!(1.5)));
         assert_eq!(number_of("abc", false), None);
         assert_eq!(number_of("NaN", false), None);
+    }
+
+    #[test]
+    fn claude_code_custom_and_codex_note_companion_fields_pair_as_other_on_the_choice() {
+        let claude = form_of(&json!({
+            "mode": "form",
+            "message": "Which database?",
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "question_0": {
+                        "type": "string",
+                        "title": "Which database?",
+                        "description": "Storage",
+                        "oneOf": [
+                            {"const": "SQLite", "title": "SQLite", "description": "Embedded"},
+                            {"const": "Postgres", "title": "Postgres", "description": "Server"}
+                        ]
+                    },
+                    "question_0_custom": {
+                        "type": "string",
+                        "title": "Other",
+                        "description": "Provide a custom answer (leave empty to use your selection above)"
+                    }
+                },
+                "required": ["question_0"]
+            }
+        }))
+        .expect("claude form");
+        assert_eq!(claude.fields.len(), 1);
+        assert_eq!(claude.fields[0].key, "question_0");
+        assert_eq!(claude.fields[0].other, Some(("question_0_custom".to_string(), "Other".to_string())));
+
+        let codex = form_of(&json!({
+            "mode": "form",
+            "message": "Codex needs your input to continue.",
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "q_env": {
+                        "type": "string",
+                        "title": "Which environment?",
+                        "description": "Deploy",
+                        "oneOf": [
+                            {"const": "Staging", "title": "Staging", "description": "Pre-prod"},
+                            {"const": "Prod", "title": "Prod", "description": "Live"},
+                            {"const": "Other", "title": "Other", "description": "Provide a different answer in the note field."}
+                        ]
+                    },
+                    "q_env_note": {
+                        "type": "string",
+                        "title": "Additional answer or note",
+                        "_meta": {"codex": {"questionId": "q_env", "role": "user_note"}}
+                    }
+                },
+                "required": ["q_env"]
+            }
+        }))
+        .expect("codex form");
+        assert_eq!(codex.fields.len(), 1);
+        assert_eq!(codex.fields[0].key, "q_env");
+        assert_eq!(codex.fields[0].other, Some(("q_env_note".to_string(), "Other".to_string())));
+        match &codex.fields[0].kind {
+            Kind::One { options, .. } => assert_eq!(options.len(), 2, "duplicate Other option popped: {options:?}"),
+            other => panic!("unexpected kind: {other:?}"),
+        }
     }
 
     #[test]
