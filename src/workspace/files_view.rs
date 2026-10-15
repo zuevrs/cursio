@@ -414,15 +414,17 @@ impl Workspace {
                         listed: only,
                         looks: self.files.looks.clone(),
                         chosen: Rc::new(self.files.card.chosen.iter().cloned().collect()),
-                        // A click reads the file; one with ⌘ held picks it with others to be sent to the agent together.
+                        // A click reads the file; one with ⌘ held picks it with others to be sent to the agent together, and one with
+                        // Shift held picks the run of files from the one that was clicked last.
                         clicked: Rc::new({
                             let this = this.clone();
-                            move |path, choose, window, cx| {
+                            move |path, click, window, cx| {
                                 let path = path.to_path_buf();
-                                this.update(cx, |this, cx| {
-                                    if choose {
-                                        this.file_chosen(&path, cx);
-                                    } else {
+                                this.update(cx, |this, cx| match click {
+                                    files_list::Click::Pick => this.file_chosen(&path, cx),
+                                    files_list::Click::Range => this.file_ranged(&path, cx),
+                                    files_list::Click::Read => {
+                                        this.file_anchored(&path);
                                         this.file_clicked(&path, false, window, cx);
                                     }
                                 });
@@ -440,8 +442,8 @@ impl Workspace {
                         .children(trouble)
                         .child(div().flex_1().min_h_0().px(px(6.0)).pb(px(8.0)).child(files_list::view(&list, shown, cx)))
                         .children(self.choice_bar(cx))
-                        .children(self.new_file_row(window, cx))
-                        .child(footer("Click a file to read it").py(px(5.0)).flex().items_center().justify_between().gap(px(8.0)).children(self.new_file_button(cx)))
+                        .children(self.new_row(window, cx))
+                        .child(self.foot_with_new("Click a file to read it", rect.w, &footer, cx))
                         .into_any_element()
                 }
                 // An empty folder is where a new file is most wanted.
@@ -451,8 +453,8 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .child(div().flex_1().min_h_0().flex().flex_col().child(block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER)))
-                    .children(self.new_file_row(window, cx))
-                    .child(footer("Make a file to start").py(px(5.0)).flex().items_center().justify_between().gap(px(8.0)).children(self.new_file_button(cx)))
+                    .children(self.new_row(window, cx))
+                    .child(self.foot_with_new("Make a file to start", rect.w, &footer, cx))
                     .into_any_element(),
             },
         };
@@ -557,7 +559,7 @@ impl Workspace {
         let in_name: Vec<_> = files::marked_ranges(name, name_first, &marked).into_iter().map(|range| (range, strong)).collect();
         let in_folders: Vec<_> = files::marked_ranges(folders, 0, &marked).into_iter().map(|range| (range, kept)).collect();
         let (clicked, menu) = (root.join(relative), root.join(relative));
-        // A file that is picked to be sent with others (clicked with ⌘ held) has a tick where its picture is.
+        // A file that is picked to be sent with others (clicked with ⌘ or Shift held) has a tick where its picture is.
         let chosen = self.files.card.chosen.contains(&clicked);
         let line = div()
             .id(("found", index))
@@ -597,10 +599,11 @@ impl Workspace {
                     .text_color(theme.text_faint)
                     .child(gpui_kit::StyledText::new(SharedString::from(folders.to_string())).with_highlights(in_folders)),
             )
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                if event.modifiers().secondary() {
-                    this.file_chosen(&clicked, cx);
-                } else {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match files_list::Click::of(event.modifiers()) {
+                files_list::Click::Pick => this.file_chosen(&clicked, cx),
+                files_list::Click::Range => this.file_ranged(&clicked, cx),
+                files_list::Click::Read => {
+                    this.file_anchored(&clicked);
                     this.found_clicked(&clicked, window, cx);
                 }
             }))

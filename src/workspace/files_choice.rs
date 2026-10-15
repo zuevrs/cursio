@@ -1,17 +1,49 @@
-//! Picking several files in the Files panel to hand their names to an agent together, and making a new file there.
+//! Picking several files in the Files panel to hand their names to an agent together, and making a new file or folder there.
 //!
-//! What the panel keeps for them is in `Card` (`chosen`, `new_file`). This draws the bar that offers to send the files that
-//! are picked, the button of the new file and the line it is named in, and does what they ask where the window can be asked: the
-//! agent that takes the names, the folder that the file is made in.
+//! What the panel keeps for them is in `Card` (`chosen`, `anchor`, `new_entry`). This draws the bar that offers to send the files
+//! that are picked, the buttons that make something new and the line it is named in, and does what they ask where the window can be
+//! asked: the agent that takes the names, the folder that the new file or folder is made in.
 
 use super::card::small_button;
 use super::*;
+use std::collections::HashSet;
 use std::path::Component;
 
-/// The line in which the name of a new file is typed, and why the last name that was typed was refused.
-pub(super) struct NewFile {
+/// How wide the panel has to be for its foot to hold the hint as well as the two buttons (the hint, "New File" and "New Folder" take
+/// about 330 points between them with the room round them). Narrower, the buttons have the foot to themselves, and below
+/// `FILES_LEAST` plus a little they go on two lines rather than be cut.
+const HINT_FROM: f32 = 360.0;
+
+/// What the line in the foot of the files makes when Enter is pressed in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Make {
+    File,
+    Folder,
+}
+
+impl Make {
+    /// What it makes, in a word.
+    fn word(self) -> &'static str {
+        match self {
+            Make::File => "file",
+            Make::Folder => "folder",
+        }
+    }
+
+    /// What the empty line says: an example of a name.
+    fn example(self) -> &'static str {
+        match self {
+            Make::File => "Name it, like src/notes.md",
+            Make::Folder => "Name it, like src/utils",
+        }
+    }
+}
+
+/// The line in which the name of a new file or folder is typed, what it makes, and why the last name that was typed was refused.
+pub(super) struct NewEntry {
     pub(super) field: Entity<Field>,
     pub(super) trouble: Option<String>,
+    pub(super) make: Make,
 }
 
 /// The files that are picked once `path` is clicked with the secondary key (⌘, or Ctrl elsewhere): it joins them, or leaves
@@ -26,39 +58,75 @@ fn toggled(chosen: &[PathBuf], path: &Path) -> Vec<PathBuf> {
     }
 }
 
+/// The files that are picked once `to` is clicked with Shift held: those that were, and then the files of `shown` from `anchor` to
+/// `to`, both included, whichever of the two is higher, in the order they are listed in (which is the order their names go on the
+/// line, wherever the range was dragged from). A range only adds: a file that is picked stays picked, and the one click does not
+/// let go of what the others picked. With no `anchor` among `shown` (nothing was clicked yet, or it is in a folder that is shut now)
+/// the range is `to` alone.
+fn ranged(chosen: &[PathBuf], shown: &[PathBuf], anchor: Option<&Path>, to: &Path) -> Vec<PathBuf> {
+    let at = |path: &Path| shown.iter().position(|file| file == path);
+    let alone = [to.to_path_buf()];
+    let run: &[PathBuf] = match (anchor.and_then(at), at(to)) {
+        (Some(from), Some(until)) => &shown[from.min(until)..=from.max(until)],
+        _ => &alone,
+    };
+    // A set, for a range over the whole of a long list: a look through what is picked for each file of it would be a square.
+    let mut have: HashSet<&Path> = chosen.iter().map(PathBuf::as_path).collect();
+    let mut next = chosen.to_vec();
+    for file in run {
+        if have.insert(file.as_path()) {
+            next.push(file.clone());
+        }
+    }
+    next
+}
+
+/// The files among the rows of the tree, in the order the rows stand in. A folder is not a file to pick, and what stands for more
+/// than is listed, or for what has not come yet, is neither.
+fn files_in(rows: &[files::Row]) -> Vec<PathBuf> {
+    rows.iter()
+        .filter_map(|row| match row {
+            files::Row::Item { entry, .. } if !entry.dir => Some(entry.path.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// What the button of the bar says: how many files it sends.
 fn send_words(count: usize) -> String {
     format!("Send {count} file{} to Agent", if count == 1 { "" } else { "s" })
 }
 
-/// Where a file that is named in the panel is made, or why it cannot be. The name is from the folder of the project, with the
-/// folders it is in when it has them (`src/notes.md`); it may not leave the project, nor name a folder, nor a file that is
-/// there already.
-fn new_file_path(root: &Path, typed: &str) -> Result<PathBuf, String> {
+/// Where a file or folder that is named in the panel is made, or why it cannot be. The name is from the folder of the project, with
+/// the folders it is in when it has them (`src/notes.md`); it may not leave the project, nor be taken, and a file may not be named
+/// as a folder is (with a slash at its end). A folder may be, which is how a folder is usually told.
+fn new_path(root: &Path, typed: &str, make: Make) -> Result<PathBuf, String> {
+    let what = make.word();
     let name = typed.trim();
     if name.is_empty() {
-        return Err("Type a name for the file".to_string());
+        return Err(format!("Type a name for the {what}"));
     }
     if name.chars().any(char::is_control) {
         return Err("A name has no control characters in it".to_string());
     }
-    if name.ends_with('/') {
-        return Err("That names a folder: add the name of the file".to_string());
-    }
-    let named = Path::new(name);
-    if named.is_absolute() || name == "~" || name.starts_with("~/") {
+    if Path::new(name).is_absolute() || name == "~" || name.starts_with("~/") {
         return Err("Name it from the folder of the project".to_string());
     }
+    let name = match make {
+        Make::File if name.ends_with('/') => return Err("That names a folder: add the name of the file".to_string()),
+        Make::File => name,
+        Make::Folder => name.trim_end_matches('/'),
+    };
     let mut path = root.to_path_buf();
-    for part in named.components() {
+    for part in Path::new(name).components() {
         match part {
             Component::Normal(part) => path.push(part),
             Component::CurDir => {}
-            _ => return Err("The file has to stay inside the project".to_string()),
+            _ => return Err(format!("The {what} has to stay inside the project")),
         }
     }
     if path == root {
-        return Err("Type a name for the file".to_string());
+        return Err(format!("Type a name for the {what}"));
     }
     if path.symlink_metadata().is_ok() {
         return Err("There is something with that name already".to_string());
@@ -66,10 +134,10 @@ fn new_file_path(root: &Path, typed: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Makes the file, empty, and the folders it is in that are not there yet. The first folder on the way that is there decides
-/// where the file would land, links followed, and it has to be in the project; and a name that was taken in the meantime is
-/// not written over (`create_new` refuses it).
-fn make_file(root: &Path, path: &Path) -> Result<(), String> {
+/// The folder that `path` is made in, when it may be made there. The first folder on the way that is there decides where it would
+/// land, links followed, and it has to be in the project: a link in the project that leads out of it is no way to make something
+/// outside.
+fn folder_inside<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, String> {
     let parent = path.parent().ok_or_else(|| "There is no folder to make it in".to_string())?;
     let mut here = parent;
     while !here.exists() {
@@ -79,17 +147,33 @@ fn make_file(root: &Path, path: &Path) -> Result<(), String> {
         (Ok(root), Ok(here)) => here.starts_with(root),
         _ => false,
     };
-    if !inside {
-        return Err("That folder leads out of the project".to_string());
-    }
+    if inside { Ok(parent) } else { Err("That folder leads out of the project".to_string()) }
+}
+
+/// Makes the file, empty, or the folder, and the folders it is in that are not there yet. A name that was taken in the meantime is
+/// not written over: `create_new` and `create_dir` refuse it.
+fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
+    let parent = folder_inside(root, path)?;
     std::fs::create_dir_all(parent).map_err(|error| format!("Could not make the folder: {error}"))?;
-    std::fs::OpenOptions::new().write(true).create_new(true).open(path).map(drop).map_err(|error| {
+    let made = match make {
+        Make::File => std::fs::OpenOptions::new().write(true).create_new(true).open(path).map(drop),
+        Make::Folder => std::fs::create_dir(path),
+    };
+    made.map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             "There is something with that name already".to_string()
         } else {
-            format!("Could not make the file: {error}")
+            format!("Could not make the {}: {error}", make.word())
         }
     })
+}
+
+/// What the harness is told of the line that names something new: what it makes, and why the last name was refused.
+fn naming_said(make: Make, trouble: Option<&str>) -> String {
+    match trouble {
+        Some(trouble) => format!("new {}: naming, refused: {trouble}\n", make.word()),
+        None => format!("new {}: naming\n", make.word()),
+    }
 }
 
 impl Workspace {
@@ -101,10 +185,38 @@ impl Workspace {
         self.files.card.chosen.iter().filter(|path| path.starts_with(tree.root())).cloned().collect()
     }
 
-    /// A file was clicked with the secondary key: it is picked to be sent with others, or let go.
+    /// The files that the panel lists now, in the order they are listed in: what was found for what was typed, or the rows of the tree
+    /// (only the files that have changed, when it lists those).
+    fn files_shown(&self, cx: &gpui_kit::App) -> Vec<PathBuf> {
+        let Some(tree) = self.files.tree.as_ref() else { return Vec::new() };
+        if !self.files_query(cx).is_empty() {
+            let Some(index) = self.files.index.as_ref() else { return Vec::new() };
+            return self.files.found.iter().filter_map(|at| index.files.get(*at)).map(|relative| tree.root().join(relative)).collect();
+        }
+        let only = self.files.changed_only && tree.changed() > 0;
+        files_in(&if only { tree.changed_rows() } else { tree.rows() })
+    }
+
+    /// A file was clicked to be read: a range with Shift held begins from it.
+    pub(super) fn file_anchored(&mut self, path: &Path) {
+        self.files.card.anchor = Some(path.to_path_buf());
+    }
+
+    /// A file was clicked with the secondary key: it is picked to be sent with others, or let go. A range begins from it.
     pub(super) fn file_chosen(&mut self, path: &Path, cx: &mut Context<Self>) {
         let here = self.files_chosen();
         self.files.card.chosen = toggled(&here, path);
+        self.file_anchored(path);
+        cx.notify();
+    }
+
+    /// A file was clicked with Shift held: it is picked, with the files between it and the one that was clicked last, as they are
+    /// listed. The next range goes on from it.
+    pub(super) fn file_ranged(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let shown = self.files_shown(cx);
+        let here = self.files_chosen();
+        self.files.card.chosen = ranged(&here, &shown, self.files.card.anchor.as_deref(), path);
+        self.file_anchored(path);
         cx.notify();
     }
 
@@ -183,7 +295,7 @@ impl Workspace {
                         .justify_center()
                         .tooltip(widgets::tip(
                             "Put their names on the line of the agent",
-                            Some("Click files with \u{2318} held to pick more"),
+                            Some("Click files with \u{2318} held to pick more, or with Shift for a run of them"),
                             None,
                             theme,
                         ))
@@ -200,45 +312,79 @@ impl Workspace {
         )
     }
 
-    // ---- a new file --------------------------------------------------------------------------
+    // ---- a new file or folder ----------------------------------------------------------------
 
-    /// The button in the foot of the files that makes a new file in the project. Not on another computer: what is over there is
-    /// not made from here.
-    pub(super) fn new_file_button(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// The foot of the files with the buttons that make something new: the hint at the left when the panel is wide enough to hold
+    /// it beside them (`HINT_FROM`), and the buttons at the right. `foot` is the foot as the panel draws it, given the hint. Where
+    /// there are no buttons (on another computer) the foot is as it was, with its hint.
+    pub(super) fn foot_with_new(
+        &self,
+        hint: &'static str,
+        width: f32,
+        foot: impl Fn(&'static str) -> gpui_kit::Div,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let buttons = self.new_buttons(cx);
+        let hint = if buttons.is_none() || width >= HINT_FROM { hint } else { "" };
+        foot(hint).py(px(5.0)).flex().items_center().justify_between().gap(px(8.0)).children(buttons)
+    }
+
+    /// The two buttons that make a file and a folder in the project, side by side. Not on another computer: what is over there is
+    /// not made from here. On two lines when the panel is too narrow for both on one.
+    fn new_buttons(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if self.machine.is_some() || self.files.tree.is_none() {
             return None;
         }
-        let theme = self.theme;
-        let open = self.files.card.new_file.is_some();
-        let tint = if open { theme.text } else { theme.text_dim };
         Some(
-            probe::named(
-                widgets::pill(
-                    "files-new-file",
-                    20.0,
-                    widgets::Colours {
-                        fill: if open { theme.pill_active } else { theme.chip },
-                        text: tint,
-                        hover: theme.pill_hover,
-                        press: theme.pill_active,
-                    },
-                )
-                .px(px(8.0))
-                .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .child(glyph(assets::PLUS, controls::ICON_SMALL, tint))
-                .child("New File")
-                .tooltip(widgets::tip("Make a new file in this project", Some("Name it from the project folder: src/notes.md"), None, theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_file_open(window, cx))),
-                || "files-new-file".to_string(),
-            )
-            .into_any_element(),
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(4.0))
+                .child(self.new_button(Make::File, cx))
+                .child(self.new_button(Make::Folder, cx))
+                .into_any_element(),
         )
     }
 
-    /// The line where the name of the new file is typed, under the files, with why a name was refused when one was.
-    pub(super) fn new_file_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let open = self.files.card.new_file.as_ref()?;
+    /// The button of one of them: lit while the line that names that kind of thing is open.
+    fn new_button(&self, make: Make, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let open = self.files.card.new_entry.as_ref().is_some_and(|open| open.make == make);
+        let tint = if open { theme.text } else { theme.text_dim };
+        let (id, label, tip, example) = match make {
+            Make::File => ("files-new-file", "New File", "Make a new file in this project", "Name it from the project folder: src/notes.md"),
+            Make::Folder => ("files-new-folder", "New Folder", "Make a new folder in this project", "Name it from the project folder: src/utils"),
+        };
+        probe::named(
+            widgets::pill(
+                id,
+                20.0,
+                widgets::Colours {
+                    fill: if open { theme.pill_active } else { theme.chip },
+                    text: tint,
+                    hover: theme.pill_hover,
+                    press: theme.pill_active,
+                },
+            )
+            .px(px(8.0))
+            .text_size(px(11.0))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .child(glyph(assets::PLUS, controls::ICON_SMALL, tint))
+            .child(label)
+            .tooltip(widgets::tip(tip, Some(example), None, theme))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.new_open(make, window, cx))),
+            move || id.to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The line where the name of the new file or folder is typed, under the files, with why a name was refused when one was.
+    pub(super) fn new_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let open = self.files.card.new_entry.as_ref()?;
         let theme = self.theme;
         let focused = open.field.read(cx).focus.is_focused(window);
         Some(
@@ -267,12 +413,19 @@ impl Workspace {
                         } else {
                             gpui_kit::transparent_black()
                         })
-                        .child(glyph(assets::FILE, controls::ICON, theme.text_dim))
+                        .child(glyph(
+                            match open.make {
+                                Make::File => assets::FILE,
+                                Make::Folder => assets::FOLDER,
+                            },
+                            controls::ICON,
+                            theme.text_dim,
+                        ))
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.new_file_key(event, window, cx)))
+                                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.new_key(event, window, cx)))
                                 .child(open.field.clone()),
                         ),
                     || "files-new-name".to_string(),
@@ -287,20 +440,35 @@ impl Workspace {
         )
     }
 
-    /// The button of the new file was clicked: the line for its name opens with the keyboard in it, or is put away.
-    pub(super) fn new_file_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// A button that makes something was clicked: the line for its name opens with the keyboard in it, or is put away when it is
+    /// open for the same thing. When it is open for the other, it stays, with what was typed in it, and makes this one.
+    pub(super) fn new_open(&mut self, make: Make, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() || self.files.tree.is_none() {
             return;
         }
-        if self.files.card.new_file.is_some() {
-            self.new_file_close(window, cx);
-            return;
+        match self.files.card.new_entry.as_ref().map(|open| open.make) {
+            Some(now) if now == make => {
+                self.new_close(window, cx);
+                return;
+            }
+            Some(_) => {
+                let Some(open) = self.files.card.new_entry.as_mut() else { return };
+                // A refusal is about the name and what it was to make: it goes with a change of either.
+                (open.make, open.trouble) = (make, None);
+                let field = open.field.clone();
+                field.update(cx, |field, cx| field.set_placeholder(make.example(), window, cx));
+                let focus = field.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                cx.notify();
+                return;
+            }
+            None => {}
         }
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Name it, like src/notes.md", theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(make.example(), theme, 12.5, window, cx));
         // A refusal is about the name that was typed: it goes when another is.
         cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, _, cx| {
-            if let Some(open) = this.files.card.new_file.as_mut() {
+            if let Some(open) = this.files.card.new_entry.as_mut() {
                 open.trouble = None;
             }
             cx.notify();
@@ -308,38 +476,42 @@ impl Workspace {
         .detach();
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
-        self.files.card.new_file = Some(NewFile { field, trouble: None });
+        self.files.card.new_entry = Some(NewEntry { field, trouble: None, make });
         cx.notify();
     }
 
     /// The line for the name is put away, and the keyboard goes back to the pane.
-    pub(super) fn new_file_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.files.card.new_file.take().is_some() {
+    pub(super) fn new_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.new_entry.take().is_some() {
             self.focus_current(window, cx);
             cx.notify();
         }
     }
 
-    /// A key in the line for the name that is not for the text: Enter makes the file, and Esc puts the line away.
-    pub(super) fn new_file_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// A key in the line for the name that is not for the text: Enter makes what is named, and Esc puts the line away.
+    pub(super) fn new_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
-            "escape" => self.new_file_close(window, cx),
-            "enter" => self.new_file_make(window, cx),
+            "escape" => self.new_close(window, cx),
+            "enter" => self.new_make(window, cx),
             _ => return,
         }
         cx.stop_propagation();
         cx.notify();
     }
 
-    /// The file is made from the name that was typed, in the project of the files. It is shown in its place, and picked, so that
-    /// the bar offers to send it to the agent (to write in); a name that cannot be made says why under the line.
-    fn new_file_make(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// What is named is made, in the project of the files. It is shown in its place; a file is picked as well, so that the bar
+    /// offers to send it to the agent (to write in), and a folder is not (it is no file to send). A name that cannot be made says
+    /// why under the line.
+    fn new_make(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
-        let Some(typed) = self.files.card.new_file.as_ref().map(|open| open.field.read(cx).text().to_string()) else { return };
-        let made = new_file_path(&root, &typed).and_then(|path| make_file(&root, &path).map(|()| path));
+        let Some((typed, make)) = self.files.card.new_entry.as_ref().map(|open| (open.field.read(cx).text().to_string(), open.make))
+        else {
+            return;
+        };
+        let made = new_path(&root, &typed, make).and_then(|path| make_entry(&root, &path, make).map(|()| path));
         match made {
             Err(trouble) => {
-                if let Some(open) = self.files.card.new_file.as_mut() {
+                if let Some(open) = self.files.card.new_entry.as_mut() {
                     open.trouble = Some(trouble);
                 }
             }
@@ -353,15 +525,18 @@ impl Workspace {
                 if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&path)) {
                     self.scroll_files_to(line, cx);
                 }
-                self.files.card.chosen = vec![path];
-                self.files.card.new_file = None;
+                if make == Make::File {
+                    self.file_anchored(&path);
+                    self.files.card.chosen = vec![path];
+                }
+                self.files.card.new_entry = None;
                 self.focus_current(window, cx);
             }
         }
         cx.notify();
     }
 
-    /// What the panel says of the files that are picked and of the new file, in words, for the harness.
+    /// What the panel says of the files that are picked and of the new file or folder, in words, for the harness.
     pub(super) fn choice_describe(&self, out: &mut String) {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let chosen = self.files_chosen();
@@ -370,11 +545,8 @@ impl Workspace {
                 chosen.iter().map(|path| path.strip_prefix(tree.root()).unwrap_or(path).to_string_lossy().into_owned()).collect();
             out.push_str(&format!("files picked: {}: {}\n", chosen.len(), told.join(", ")));
         }
-        if let Some(open) = &self.files.card.new_file {
-            match &open.trouble {
-                Some(trouble) => out.push_str(&format!("new file: naming, refused: {trouble}\n")),
-                None => out.push_str("new file: naming\n"),
-            }
+        if let Some(open) = &self.files.card.new_entry {
+            out.push_str(&naming_said(open.make, open.trouble.as_deref()));
         }
     }
 }
@@ -403,6 +575,79 @@ mod tests {
     }
 
     #[test]
+    fn a_click_with_shift_picks_the_files_from_the_one_clicked_last_to_this_one_both_included() {
+        let shown = paths(&["a.rs", "b.rs", "c.rs", "d.rs", "e.rs", "f.rs"]);
+        let from = |chosen: &[&str], anchor: Option<&str>, to: &str| {
+            let anchor = anchor.map(|name| PathBuf::from(format!("/work/app/{name}")));
+            ranged(&paths(chosen), &shown, anchor.as_deref(), Path::new(&format!("/work/app/{to}")))
+        };
+        // Down the list, and up it: the files go on the line in the order they are listed in, not the way the range was dragged.
+        assert_eq!(from(&[], Some("b.rs"), "d.rs"), paths(&["b.rs", "c.rs", "d.rs"]));
+        assert_eq!(from(&[], Some("e.rs"), "b.rs"), paths(&["b.rs", "c.rs", "d.rs", "e.rs"]));
+        // The same file twice is that file.
+        assert_eq!(from(&[], Some("c.rs"), "c.rs"), paths(&["c.rs"]));
+        // The whole list.
+        assert_eq!(from(&[], Some("a.rs"), "f.rs"), shown);
+    }
+
+    #[test]
+    fn a_range_adds_to_what_is_picked_and_picks_nothing_twice() {
+        let shown = paths(&["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"]);
+        let anchor = Path::new("/work/app/b.rs");
+        // What was picked stays, in its place, and the range comes after it.
+        assert_eq!(ranged(&paths(&["e.rs", "a.rs"]), &shown, Some(anchor), Path::new("/work/app/c.rs")), paths(&["e.rs", "a.rs", "b.rs", "c.rs"]));
+        // A file of the range that was picked already is not picked again: it keeps the place it had.
+        assert_eq!(ranged(&paths(&["c.rs"]), &shown, Some(anchor), Path::new("/work/app/d.rs")), paths(&["c.rs", "b.rs", "d.rs"]));
+        // A range over what is all picked changes nothing.
+        let all = paths(&["b.rs", "c.rs", "d.rs"]);
+        assert_eq!(ranged(&all, &shown, Some(anchor), Path::new("/work/app/d.rs")), all);
+    }
+
+    #[test]
+    fn a_range_with_no_place_to_begin_from_is_the_file_that_was_clicked() {
+        let shown = paths(&["a.rs", "b.rs", "c.rs"]);
+        let to = Path::new("/work/app/c.rs");
+        // Nothing was clicked before.
+        assert_eq!(ranged(&[], &shown, None, to), paths(&["c.rs"]));
+        // What was clicked last is not in the list (it is in a folder that is shut now, or in the other list).
+        assert_eq!(ranged(&[], &shown, Some(Path::new("/work/app/gone.rs")), to), paths(&["c.rs"]));
+        // And what was picked is kept.
+        assert_eq!(ranged(&paths(&["a.rs"]), &shown, None, to), paths(&["a.rs", "c.rs"]));
+        // A file that is not in the list at all is still only itself.
+        assert_eq!(ranged(&[], &shown, Some(Path::new("/work/app/a.rs")), Path::new("/work/app/z.rs")), paths(&["z.rs"]));
+        assert_eq!(ranged(&[], &[], Some(Path::new("/work/app/a.rs")), to), paths(&["c.rs"]));
+    }
+
+    #[test]
+    fn a_range_over_a_long_list_that_is_mostly_picked_is_made_at_once() {
+        let names: Vec<String> = (0..30_000).map(|n| format!("f{n:05}.rs")).collect();
+        let shown: Vec<PathBuf> = names.iter().map(|name| PathBuf::from("/work/app").join(name)).collect();
+        let chosen: Vec<PathBuf> = shown.iter().step_by(2).cloned().collect();
+        let next = ranged(&chosen, &shown, Some(&shown[0]), &shown[29_999]);
+        assert_eq!(next.len(), shown.len(), "every file once");
+        assert_eq!(&next[..chosen.len()], &chosen[..], "what was picked keeps its place");
+    }
+
+    #[test]
+    fn the_files_of_the_rows_are_the_rows_that_are_not_folders_in_their_order() {
+        let item = |path: &str, dir: bool| files::Row::Item {
+            entry: files::Entry { path: PathBuf::from(path), name: path.rsplit('/').next().unwrap().to_string(), dir },
+            depth: 0,
+            open: dir,
+        };
+        let rows = vec![
+            item("/p/src", true),
+            item("/p/src/main.rs", false),
+            files::Row::More { count: 40, depth: 1 },
+            item("/p/docs", true),
+            files::Row::Waiting { depth: 1 },
+            item("/p/Cargo.toml", false),
+        ];
+        assert_eq!(files_in(&rows), [PathBuf::from("/p/src/main.rs"), PathBuf::from("/p/Cargo.toml")]);
+        assert!(files_in(&[]).is_empty());
+    }
+
+    #[test]
     fn the_button_of_the_bar_says_how_many_files_it_sends() {
         assert_eq!(send_words(1), "Send 1 file to Agent");
         assert_eq!(send_words(2), "Send 2 files to Agent");
@@ -415,7 +660,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(root.join("src/taken.rs"), "").unwrap();
-        let path = |typed: &str| new_file_path(&root, typed);
+        let path = |typed: &str| new_path(&root, typed, Make::File);
         assert_eq!(path("notes.md"), Ok(root.join("notes.md")));
         assert_eq!(path("  notes.md  "), Ok(root.join("notes.md")), "the blanks around a name are not part of it");
         assert_eq!(path("src/new.rs"), Ok(root.join("src/new.rs")));
@@ -440,39 +685,123 @@ mod tests {
     }
 
     #[test]
+    fn a_new_folder_is_named_like_a_file_and_may_end_in_the_slash_a_folder_is_told_by() {
+        let root = std::env::temp_dir().join(format!("cursio-new-folder-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/taken.rs"), "").unwrap();
+        let path = |typed: &str| new_path(&root, typed, Make::Folder);
+        assert_eq!(path("utils"), Ok(root.join("utils")));
+        assert_eq!(path("  utils  "), Ok(root.join("utils")));
+        assert_eq!(path("utils/"), Ok(root.join("utils")), "the slash at its end is how a folder is told");
+        assert_eq!(path("src/utils/"), Ok(root.join("src/utils")));
+        assert_eq!(path("docs/deep/er"), Ok(root.join("docs/deep/er")), "the folders on the way are made too");
+        assert_eq!(path("./here/"), Ok(root.join("here")));
+        assert_eq!(path("src//twice"), Ok(root.join("src/twice")));
+        // What is not a name.
+        for refused in ["", "   ", ".", "./", "./."] {
+            assert!(path(refused).is_err(), "{refused:?}");
+        }
+        // Whatever leaves the project is refused for a folder as it is for a file, with or without the slash.
+        for out in ["../x", "../x/", "src/../../x", "src/..", "/etc/x", "/", "//", "~", "~/x", "~/x/"] {
+            assert!(path(out).is_err(), "{out:?}");
+        }
+        assert!(path("a\nb").is_err());
+        assert!(path("a\u{7f}b/").is_err());
+        // What is there, a file or a folder, is not made again, and the words are of what was asked for.
+        assert!(path("src").unwrap_err().contains("already"));
+        assert!(path("src/taken.rs").unwrap_err().contains("already"));
+        assert!(path("").unwrap_err().contains("folder"));
+        assert!(new_path(&root, "", Make::File).unwrap_err().contains("file"));
+        assert!(path("../x").unwrap_err().contains("folder"));
+        assert!(new_path(&root, "../x", Make::File).unwrap_err().contains("file"));
+        // A file is not named as a folder is.
+        assert!(new_path(&root, "utils/", Make::File).unwrap_err().contains("folder: add the name of the file"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_file_is_made_with_the_folders_it_is_in_and_what_is_there_is_not_written_over() {
         let root = std::env::temp_dir().join(format!("cursio-new-file-make-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let path = new_file_path(&root, "docs/deep/page.md").unwrap();
-        assert_eq!(make_file(&root, &path), Ok(()));
+        let path = new_path(&root, "docs/deep/page.md", Make::File).unwrap();
+        assert_eq!(make_entry(&root, &path, Make::File), Ok(()));
         assert!(path.is_file());
         assert_eq!(std::fs::read(&path).unwrap(), Vec::<u8>::new(), "it is made empty");
         // The same name once more: refused, and what was in the file stays.
         std::fs::write(&path, "kept").unwrap();
-        assert!(make_file(&root, &path).unwrap_err().contains("already"));
+        assert!(make_entry(&root, &path, Make::File).unwrap_err().contains("already"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_is_made_empty_with_the_folders_it_is_in_and_what_is_there_is_not_made_over() {
+        let root = std::env::temp_dir().join(format!("cursio-new-folder-make-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let path = new_path(&root, "docs/deep/er/", Make::Folder).unwrap();
+        assert_eq!(make_entry(&root, &path, Make::Folder), Ok(()));
+        assert!(path.is_dir());
+        assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0, "it is made empty");
+        // The same name once more, after something was put in it: refused, and what was in it stays.
+        std::fs::write(path.join("kept.txt"), "kept").unwrap();
+        assert!(make_entry(&root, &path, Make::Folder).unwrap_err().contains("already"));
+        assert_eq!(std::fs::read_to_string(path.join("kept.txt")).unwrap(), "kept");
+        // A name that was taken between the asking and the making, by a file, is not made over either way.
+        let taken = root.join("taken");
+        std::fs::write(&taken, "a file").unwrap();
+        assert!(make_entry(&root, &taken, Make::Folder).unwrap_err().contains("already"));
+        assert!(make_entry(&root, &taken, Make::File).unwrap_err().contains("already"));
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "a file");
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_link_in_the_project_that_leads_out_of_it_is_not_a_way_to_make_a_file_outside() {
+    fn a_link_in_the_project_that_leads_out_of_it_is_not_a_way_to_make_a_file_or_a_folder_outside() {
         let base = std::env::temp_dir().join(format!("cursio-new-file-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (root, outside) = (base.join("project"), base.join("outside"));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, root.join("out")).unwrap();
-        let path = new_file_path(&root, "out/sub/x.txt").unwrap();
-        assert!(make_file(&root, &path).unwrap_err().contains("out of the project"));
-        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was made on the other side of the link");
-        // A link that stays inside is fine.
+        for make in [Make::File, Make::Folder] {
+            let path = new_path(&root, "out/sub/x", make).unwrap();
+            assert!(make_entry(&root, &path, make).unwrap_err().contains("out of the project"), "{make:?}");
+            assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was made on the other side of the link: {make:?}");
+        }
+        // The link itself as the new folder's own name, which is taken, and one that leads nowhere: both are names in use.
+        assert!(new_path(&root, "out", Make::Folder).unwrap_err().contains("already"));
+        std::os::unix::fs::symlink(base.join("nowhere"), root.join("dangling")).unwrap();
+        assert!(new_path(&root, "dangling", Make::Folder).unwrap_err().contains("already"));
+        assert!(new_path(&root, "dangling", Make::File).unwrap_err().contains("already"));
+        // A link that stays inside is fine, for either.
         std::fs::create_dir_all(root.join("real")).unwrap();
         std::os::unix::fs::symlink(root.join("real"), root.join("alias")).unwrap();
-        let inside = new_file_path(&root, "alias/y.txt").unwrap();
-        assert_eq!(make_file(&root, &inside), Ok(()));
+        let inside = new_path(&root, "alias/y.txt", Make::File).unwrap();
+        assert_eq!(make_entry(&root, &inside, Make::File), Ok(()));
         assert!(root.join("real/y.txt").is_file());
+        let inside = new_path(&root, "alias/more", Make::Folder).unwrap();
+        assert_eq!(make_entry(&root, &inside, Make::Folder), Ok(()));
+        assert!(root.join("real/more").is_dir());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_harness_is_told_what_the_line_makes_and_why_a_name_was_refused() {
+        assert_eq!(naming_said(Make::File, None), "new file: naming\n");
+        assert_eq!(naming_said(Make::Folder, None), "new folder: naming\n");
+        assert_eq!(naming_said(Make::Folder, Some("There is something with that name already")), "new folder: naming, refused: There is something with that name already\n");
+        assert_eq!(naming_said(Make::File, Some("x")), "new file: naming, refused: x\n");
+    }
+
+    #[test]
+    fn the_foot_holds_its_hint_only_where_the_panel_is_wide_enough_for_it_and_both_buttons() {
+        // The panel as it begins has no room for the hint beside the two buttons, and the least it is made has them on two lines.
+        const { assert!(FILES_WIDTH < HINT_FROM && FILES_LEAST < FILES_WIDTH) };
+        // What the foot needs besides the buttons is no more than the hint, the gap and the padding of the foot.
+        const { assert!(HINT_FROM > 2.0 * 14.0 + 8.0 + 4.0 + 2.0 * 80.0) };
     }
 }
