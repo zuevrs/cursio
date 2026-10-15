@@ -703,6 +703,19 @@ impl ChatView {
         };
         view.address(window, cx);
         view.pins_read(cx);
+        if let Some(log) = view.terminal.read(cx).chat() {
+            let texts: Vec<String> = log
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::User { text, queued: false, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect();
+            for text in texts {
+                view.recall.push(&text);
+            }
+        }
         view
     }
 
@@ -828,6 +841,13 @@ impl ChatView {
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
         // user says (the time of day in the pill that shows over it while it is pointed at).
         sync_stamps(&mut self.stamps, &log.items, crate::sessions::wall_now());
+        if let Some(new_items) = log.items.get(seen..) {
+            for item in new_items {
+                if let Item::User { text, queued: false, .. } = item {
+                    self.recall.push(text);
+                }
+            }
+        }
         // What belongs to a message that is gone is let go of: a handle of the focus for each message that ever had its buttons drawn
         // would be kept for good, and the tick of Copied would be on the message that has its place now.
         self.strips.borrow_mut().retain(|at, _| *at < log.items.len());
@@ -985,13 +1005,23 @@ impl ChatView {
         self.say_again(retry.text, retry.files, cx);
     }
 
+    /// Switches the active account profile for the session's agent and retries the failed turn.
+    fn switch_account_and_retry(&mut self, profile: String, cx: &mut Context<Self>) {
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        if let Some(product) = crate::accounts::product_for_command(&[], &who) {
+            let _ = crate::accounts::use_profile(product, &profile);
+        }
+        self.retry(cx);
+    }
+
     /// Words and files that were told once are told again, as a new turn at the end of the conversation: nothing before it is rewritten
     /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well, and what "Send again" does under
     /// a message of the user.
     fn say_again(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {
-        if !self.tell(&chat::Input::Say { text, files }, cx) {
+        if !self.tell(&chat::Input::Say { text: text.clone(), files }, cx) {
             return;
         }
+        self.recall.push(&text);
         self.spoke = true;
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
     }
@@ -5062,25 +5092,167 @@ fn waiting_at_end(log: &chat::ChatLog) -> usize {
 }
 
 /// What is done about a turn that did not end well: the same message is said again.
-fn retry_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let view = view.clone();
+    let look = ButtonCustomVariant::new(cx)
+        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
+        .foreground(theme.text)
+        .hover(theme.pill_hover)
+        .active(theme.pill_active);
     named(
         Button::new("chat-retry")
-            .label("Retry")
-            .outline()
+            .label("Try again")
+            .custom(look)
             .compact()
             .with_size(Size::XSmall)
             .h(px(PILL - 2.0))
             .px(px(S3))
-            .rounded(px(PILL / 2.0))
+            .rounded(px(crate::design::R_SMALL))
             .text_size(px(META))
-            .text_color(theme.text)
             .tab_stop(false)
             .tooltip("Say it to the agent again")
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.retry(cx)).ok();
             }),
         || "chat-retry".to_string(),
+    )
+    .into_any_element()
+}
+
+/// One quiet line in the transcript for a turn that failed: the error's own words in `theme.danger`
+/// clamped to two lines with `"more"`, and at most one category recovery action (`Switch model`,
+/// `Switch account`, or `Try again` plus `Copy Request ID` when a request ID is present).
+/// Nothing is red except the words of the error itself.
+#[allow(clippy::too_many_arguments)]
+fn turn_error_line(
+    ix: usize,
+    words: &str,
+    again: bool,
+    who: &str,
+    model_setting: Option<chat::Setting>,
+    expanded: bool,
+    actions: AnyElement,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+    cx: &App,
+) -> AnyElement {
+    let next_profile = crate::accounts::product_for_command(&[], who)
+        .and_then(crate::accounts::another_ready_profile)
+        .map(|p| p.profile);
+    let spec = chat_states::classify_turn_error(words, next_profile.as_deref());
+    let shown = if expanded { spec.full.clone() } else { spec.clamped.clone() };
+    let more = spec.truncated.then(|| {
+        let view = view.clone();
+        let label = if expanded { "less" } else { "more" };
+        named(
+            div()
+                .id(("chat-error-more", ix))
+                .flex_none()
+                .cursor_pointer()
+                .text_size(px(META))
+                .text_color(dim(theme))
+                .hover(move |style| style.text_color(theme.text))
+                .child(label)
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    view.update(cx, |this, cx| this.toggle(&format!("err-{ix}"), ix, cx)).ok();
+                }),
+            move || format!("chat-error-more-{ix}"),
+        )
+        .into_any_element()
+    });
+    let look = ButtonCustomVariant::new(cx)
+        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
+        .foreground(theme.text)
+        .hover(theme.pill_hover)
+        .active(theme.pill_active);
+    let mut action_els: Vec<AnyElement> = Vec::new();
+    if again {
+        match spec.action {
+            Some(chat_states::ErrorAction::PickModel) => {
+                let setting = model_setting.unwrap_or_else(|| chat::Setting {
+                    id: "model".to_string(),
+                    name: "Model & Agent".to_string(),
+                    category: "model".to_string(),
+                    current: who.to_string(),
+                    choices: Vec::new(),
+                });
+                let chip = Button::new(("chat-error-model", ix))
+                    .label("Switch model")
+                    .custom(look)
+                    .compact()
+                    .with_size(Size::XSmall)
+                    .h(px(PILL - 2.0))
+                    .px(px(S3))
+                    .rounded(px(crate::design::R_SMALL))
+                    .text_size(px(META))
+                    .dropdown_caret(true)
+                    .tab_stop(false)
+                    .dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(&setting, who, theme, view));
+                action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
+            }
+            Some(chat_states::ErrorAction::SwitchAccount { profile }) => {
+                let view = view.clone();
+                action_els.push(
+                    named(
+                        Button::new(("chat-error-switch-account", ix))
+                            .label("Switch account")
+                            .custom(look)
+                            .compact()
+                            .with_size(Size::XSmall)
+                            .h(px(PILL - 2.0))
+                            .px(px(S3))
+                            .rounded(px(crate::design::R_SMALL))
+                            .text_size(px(META))
+                            .tab_stop(false)
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                view.update(cx, |this, cx| this.switch_account_and_retry(profile.clone(), cx)).ok();
+                            }),
+                        || "chat-error-switch-account".to_string(),
+                    )
+                    .into_any_element(),
+                );
+            }
+            Some(chat_states::ErrorAction::TryAgain { request_id }) => {
+                action_els.push(retry_button(theme, view, cx));
+                if let Some(req_id) = request_id {
+                    action_els.push(
+                        named(
+                            Button::new(("chat-error-copy-id", ix))
+                                .label("Copy Request ID")
+                                .custom(look)
+                                .compact()
+                                .with_size(Size::XSmall)
+                                .h(px(PILL - 2.0))
+                                .px(px(S3))
+                                .rounded(px(crate::design::R_SMALL))
+                                .text_size(px(META))
+                                .tab_stop(false)
+                                .on_click(move |_: &ClickEvent, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(req_id.clone()));
+                                }),
+                            || "chat-error-copy-request-id".to_string(),
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+            None => {}
+        }
+    }
+    named(
+        div()
+            .w_full()
+            .min_h(px(24.0))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(S2))
+            .text_size(px(META))
+            .child(div().min_w_0().text_color(red(theme)).child(SharedString::from(shown)))
+            .children(more)
+            .children(action_els)
+            .child(actions),
+        move || format!("chat-error-line-{ix}"),
     )
     .into_any_element()
 }
@@ -5770,13 +5942,17 @@ fn fade_in(element: Div, key: Option<usize>, name: &'static str, drift: bool) ->
 fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
-    let (again, answer, last, stamp, edits, finished) = view
+    let (again, answer, last, stamp, edits, finished, who, model_setting, expanded) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(ix));
             let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
             let edits = log.map(|log| turn_edits(&log.items, ix)).unwrap_or_default();
             let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
+            let who = log.map(|log| log.who.clone()).unwrap_or_default();
+            let model_setting = log
+                .and_then(|log| log.settings.iter().find(|s| s.category == "model" || s.id == "model").cloned());
+            let expanded = this.is_open(&format!("err-{ix}"), false);
             (
                 log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix),
                 log.and_then(|log| turn_answer(&log.items, ix)),
@@ -5784,6 +5960,9 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
                 stamp,
                 edits,
                 finished,
+                who,
+                model_setting,
+                expanded,
             )
         })
         .unwrap_or_default();
@@ -5816,21 +5995,30 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
             ))
         })
         .when_some(stamp, |this, stamp| this.child(div().px(px(S1)).text_color(theme.text_faint).child(SharedString::from(stamp))));
-    let line = div()
-        .w_full()
-        .min_h(px(24.0))
-        .group(group.clone())
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .text_size(px(META))
-        .text_color(if how == How::Failed { red(theme) } else { dim(theme) })
-        .when(how != How::Fine, |this| {
-            // The words give way (and go on to a second line) before the button and the copy are pushed out of a narrow pane.
-            this.child(glyph(icon, 12.0, color)).child(div().min_w_0().child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs)))))
-        })
-        .when(again, |this| this.child(retry_button(theme, view)))
-        .child(if last { actions.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions).into_any_element() });
+    let actions = if last {
+        actions.into_any_element()
+    } else {
+        div().opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)).child(actions).into_any_element()
+    };
+    let line = if how == How::Failed {
+        div().group(group).child(turn_error_line(ix, words, again, &who, model_setting, expanded, actions, theme, view, cx)).into_any_element()
+    } else {
+        div()
+            .w_full()
+            .min_h(px(24.0))
+            .group(group)
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .text_size(px(META))
+            .text_color(dim(theme))
+            .when(how != How::Fine, |this| {
+                this.child(glyph(icon, 12.0, color)).child(div().min_w_0().child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs)))))
+            })
+            .when(again, |this| this.child(retry_button(theme, view, cx)))
+            .child(actions)
+            .into_any_element()
+    };
     named(div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
 

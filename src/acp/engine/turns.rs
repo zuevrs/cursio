@@ -182,10 +182,10 @@ impl Engine {
         } else {
             chat::How::Stopped
         };
-        self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
         if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) {
             self.note_rate_limit(&said, out);
         }
+        self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
         // The line under the turn is told right after it, before what a turn that waited begins.
         self.keep_end(out);
         self.begin(out, Block::Footer, true);
@@ -217,7 +217,7 @@ impl Engine {
                 "Rate limit reached on profile default; next ready profile: none (add one with `cursio account add`)"
                     .to_string()
             });
-        self.window(out, chat::Event::Note { text: note.clone(), bad: false });
+        // The window shows the rate limit in `turn_error_line` (no second copy of the error as a Note row).
         let shown = self.look.yellow(&format!("  {note}"));
         self.note(out, &shown);
     }
@@ -513,9 +513,10 @@ mod tests {
         engine.note_rate_limit_in(&base, "Error: rate_limit_error: 5-hour limit reached", &mut out);
         assert!(out.iter().any(|item| matches!(
             item,
-            Out::Chat(chat::Event::Note { text, bad: false })
-                if text == "Rate limit reached on profile alpha; next ready profile: beta"
+            Out::Screen(text)
+                if text.contains("Rate limit reached on profile alpha; next ready profile: beta")
         )));
+        assert!(!out.iter().any(|item| matches!(item, Out::Chat(chat::Event::Note { .. }))));
         assert_eq!(
             crate::accounts::active_profile_in(&base, Product::Claude, now).unwrap().profile,
             "alpha"
@@ -528,9 +529,10 @@ mod tests {
         engine.note_rate_limit_in(&base, "HTTP 429: exceeded your current quota", &mut out);
         assert!(out.iter().any(|item| matches!(
             item,
-            Out::Chat(chat::Event::Note { text, bad: false })
-                if text.starts_with("Rate limit reached on profile alpha; next ready profile: beta")
+            Out::Screen(text)
+                if text.contains("Rate limit reached on profile alpha; next ready profile: beta")
         )));
+        assert!(!out.iter().any(|item| matches!(item, Out::Chat(chat::Event::Note { .. }))));
         assert_eq!(
             crate::accounts::active_profile_in(&base, Product::Claude, now).unwrap().profile,
             "beta"

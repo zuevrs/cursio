@@ -146,6 +146,8 @@ pub fn is_rate_limit_error(text: &str) -> bool {
         || lower.contains("five-hour limit")
         || lower.contains("weekly limit")
         || lower.contains("usage limit")
+        || lower.contains("usage_limit")
+        || lower.contains("plan limit")
         || lower.contains("limit reached")
         || lower.contains("hit your limit")
         || lower.contains("out of credits")
@@ -202,7 +204,7 @@ fn normalize_reset_timestamp(n: i64, now: i64) -> i64 {
 }
 
 /// Extracts a reset unix timestamp from JSON fields (`reset_at`, `resets_at`, `retry_after`) or relative text (`in 2h`, `in 30m`).
-fn parse_reset_at(message: &str, now: i64) -> Option<i64> {
+pub fn parse_reset_at(message: &str, now: i64) -> Option<i64> {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(message)
         && let Some(at) = reset_from_json(&value, now)
     {
@@ -1149,6 +1151,43 @@ pub fn next_available_profile_in(base: &Path, product: Product, now: i64) -> Opt
 /// Selects the next non-exhausted profile for `product` in `accounts_dir()`.
 pub fn next_available_profile(product: Product) -> Option<String> {
     next_available_profile_in(&accounts_dir(), product, limits::now())
+}
+
+/// Returns another ready (non-exhausted) profile for `product` in `base` that can be switched to
+/// after a rate-limit or plan-limit error. Returns `None` when fewer than two profiles exist or no
+/// other profile is ready.
+pub fn another_ready_profile_in(base: &Path, product: Product, now: i64) -> Option<ProfileInfo> {
+    let profiles = list_in(base, Some(product), now);
+    if profiles.len() < 2 {
+        return None;
+    }
+    let len = profiles.len();
+    let start = profiles.iter().position(|p| p.active).map_or(0, |ix| (ix + 1) % len);
+    let ordered: Vec<&ProfileInfo> = (0..len).map(|offset| &profiles[(start + offset) % len]).collect();
+    if let Some(ok) = ordered
+        .iter()
+        .find(|p| !p.active && !p.status.is_exhausted(now) && p.status.effective(now) == QuotaStatus::Ok)
+    {
+        return Some((*ok).clone());
+    }
+    if let Some(warn) = ordered
+        .iter()
+        .find(|p| !p.active && !p.status.is_exhausted(now) && p.status.effective(now) == QuotaStatus::Warning)
+    {
+        return Some((*warn).clone());
+    }
+    if profiles.iter().any(|p| p.status.is_exhausted(now))
+        && let Some(active) = profiles.iter().find(|p| p.active && !p.status.is_exhausted(now))
+    {
+        return Some(active.clone());
+    }
+    None
+}
+
+/// Returns another ready profile for `product` in `accounts_dir()`.
+#[allow(dead_code)]
+pub fn another_ready_profile(product: Product) -> Option<ProfileInfo> {
+    another_ready_profile_in(&accounts_dir(), product, limits::now())
 }
 
 /// Cycles to the next available profile for `product` (or the next profile in rotation if all are exhausted)
