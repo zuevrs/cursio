@@ -4,7 +4,9 @@ use super::*;
 //
 // Agents do not agree on where a command's output and its exit code are. Most say the output in `content` and the code nowhere;
 // OpenCode and omp say both in `rawOutput`, each in a shape of its own, and omp puts an echo of the command and notices of its own
-// in `content` too, and Claude Code and Codex put the output of a command in a markdown fence there, for the screens that set markdown.
+// in `content` too, and Claude Code (`@agentclientprotocol/claude-agent-acp`) and Codex (`@agentclientprotocol/codex-acp`) put the
+// output of a command in a markdown fence in `content` or stream it through `_meta.terminal_output` / `_meta.terminal_output_delta`
+// with `_meta.terminal_exit`.
 // Each shape is read here by what is in it and not by who sent it (a wrapper has another name), into what a row shows: the content to
 // print, which is lines and has no fence marks, and the code the command ended with.
 
