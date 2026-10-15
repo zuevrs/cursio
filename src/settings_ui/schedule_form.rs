@@ -7,7 +7,8 @@
 //! this check and the reader ever differ). Nothing here starts anything: Save only writes the file.
 //!
 //! The rules and the text sit in `Draft` and `check_when`, plain values with tests; the window code below them only
-//! draws a `Draft` and hands what was typed to them.
+//! draws a `Draft` and hands what was typed to them. So are the pills under the fields (`QUICK_TIMES`, `QUICK_AIMS`: one click
+//! writes a time, or what starts) and the templates of the empty page (`TEMPLATES`): each is data that makes a `Draft`.
 
 use super::*;
 use crate::config::{Overlap, ScheduleConfig};
@@ -42,6 +43,22 @@ impl Starts {
             Starts::Agent => "agent",
             Starts::Command => "command",
             Starts::Rig(_) => "rig",
+        }
+    }
+}
+
+/// What a quick pick or a template starts: an agent by its name, or a command line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Aim {
+    Agent(&'static str),
+    Command(&'static str),
+}
+
+impl Aim {
+    /// What is typed for it: the agent's name, or the command.
+    pub(super) fn words(self) -> &'static str {
+        match self {
+            Aim::Agent(words) | Aim::Command(words) => words,
         }
     }
 }
@@ -94,6 +111,30 @@ impl Draft {
         }
     }
 
+    /// The same draft at this time.
+    fn at(self, when: &str) -> Draft {
+        Draft { when: when.to_string(), ..self }
+    }
+
+    /// The same draft starting this: the kind of it, and the one field of that kind. What the other kind has typed in its fields
+    /// stays, for when that kind is asked for again, and `fields` leaves it out of what is written. A rig is not one of the things
+    /// to pick: the form does not offer them for a draft that has one, and here it would be taken out.
+    fn aiming(self, aim: Aim) -> Draft {
+        match aim {
+            Aim::Agent(agent) => Draft { starts: Starts::Agent, agent: agent.to_string(), ..self },
+            Aim::Command(command) => Draft { starts: Starts::Command, command: command.to_string(), ..self },
+        }
+    }
+
+    /// Whether it starts this already, which the pill of it says by being the one that is picked.
+    fn aims_at(&self, aim: Aim) -> bool {
+        match (aim, &self.starts) {
+            (Aim::Agent(agent), Starts::Agent) => self.agent.trim() == agent,
+            (Aim::Command(command), Starts::Command) => self.command.trim() == command,
+            _ => false,
+        }
+    }
+
     /// The keys of the entry that this says: only what the kind of schedule has (a command has no agent, and a rig is not here).
     fn fields(&self) -> ScheduleFields {
         let some = |text: &str| Some(text.trim().to_string()).filter(|text| !text.is_empty());
@@ -142,6 +183,85 @@ impl Draft {
     }
 }
 
+/// The times that one click puts in the field for the time: the id that scripts know the pill by, what the pill says, and what is
+/// written. Each is a time that the reader of the config accepts (a test sees to it).
+const QUICK_TIMES: [(&str, &str, &str); 5] = [
+    ("30m", "Every 30m", "every 30m"),
+    ("hourly", "Hourly", "every 1h"),
+    ("daily", "Daily 09:00", "daily 09:00"),
+    ("weekdays", "Weekdays 09:00", "weekdays 09:00"),
+    ("change", "On file change", "on file_changed \"src/**\""),
+];
+
+/// What one click starts: the id that scripts know the pill by, and what is started. The pill says it as it is typed.
+const QUICK_AIMS: [(&str, Aim); 5] = [
+    ("claude", Aim::Agent("claude")),
+    ("codex", Aim::Agent("codex")),
+    ("omp", Aim::Agent("omp")),
+    ("cargo-test", Aim::Command("cargo test")),
+    ("git-status", Aim::Command("git status -sb")),
+];
+
+/// A schedule to start from, for a page that has none: its card says what it is, and a click opens the form with it filled in.
+pub(super) struct Template {
+    /// What the card is known by to scripts: `schedule-tpl-{id}`.
+    pub(super) id: &'static str,
+    /// The word over the card.
+    pub(super) title: &'static str,
+    /// What a schedule made from it is called: one word, as the form likes a name.
+    pub(super) name: &'static str,
+    pub(super) when: &'static str,
+    pub(super) aim: Aim,
+    /// What it is for, in a line. An agent is asked it first.
+    pub(super) about: &'static str,
+}
+
+pub(super) const TEMPLATES: [Template; 4] = [
+    Template {
+        id: "triage",
+        title: "Morning Triage",
+        name: "morning-triage",
+        when: "weekdays 09:00",
+        aim: Aim::Agent("claude"),
+        about: "Summarize open PRs, failing CI checks, and today's priorities",
+    },
+    Template {
+        id: "tests",
+        title: "Nightly Test Sweep",
+        name: "nightly-test-sweep",
+        when: "daily 02:00",
+        aim: Aim::Command("cargo test"),
+        about: "Run the test suite overnight and flag any regressions",
+    },
+    Template {
+        id: "health",
+        title: "Repo Health Check",
+        name: "repo-health-check",
+        when: "every 2h",
+        aim: Aim::Command("git status -sb"),
+        about: "Check working tree status and unpushed commits",
+    },
+    Template {
+        id: "changelog",
+        title: "Weekly Changelog",
+        name: "weekly-changelog",
+        when: "weekly fri 17:00",
+        aim: Aim::Agent("claude"),
+        about: "Draft release notes from commits landed this week",
+    },
+];
+
+impl Template {
+    /// The form made from it. An agent is asked what the card says the schedule is for; a command is only run.
+    fn draft(&self) -> Draft {
+        let draft = Draft { name: self.name.to_string(), ..Draft::blank() }.at(self.when).aiming(self.aim);
+        match self.aim {
+            Aim::Agent(_) => Draft { prompt: self.about.to_string(), ..draft },
+            Aim::Command(_) => draft,
+        }
+    }
+}
+
 /// What the time that was typed comes to, for the lines under its field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum WhenCheck {
@@ -172,7 +292,7 @@ pub(super) fn check_when(text: &str, zone: &Zone, now: i64) -> WhenCheck {
 /// What the form keeps between frames.
 pub(super) struct ScheduleForm {
     /// Whether the form is on the page, and the schedule it changes (none: a new one).
-    open: bool,
+    pub(super) open: bool,
     editing: Option<String>,
     name: Entity<Field>,
     when: Entity<Field>,
@@ -343,6 +463,15 @@ impl SettingsView {
         self.schedule_open_form(Some(name.to_string()), draft, zone, window, cx);
     }
 
+    /// A card of the empty page: the form opens with what the template says, and the keyboard goes to the folder, which is the one
+    /// thing that a template cannot know.
+    pub(super) fn schedule_from_template(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(template) = TEMPLATES.get(ix) else { return };
+        self.schedule_open_form(None, template.draft(), Zone::local(), window, cx);
+        let focus = self.schedules.form.project.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    }
+
     fn schedule_open_form(&mut self, editing: Option<String>, draft: Draft, zone: Zone, window: &mut Window, cx: &mut Context<Self>) {
         let form = &mut self.schedules.form;
         form.open = true;
@@ -466,6 +595,28 @@ impl SettingsView {
         .into_any_element()
     }
 
+    /// A pill under a field of the form. A click changes what is typed, by `change`, and puts the result in the fields.
+    fn schedule_pill(
+        &self,
+        id: (&'static str, usize),
+        name: String,
+        label: &'static str,
+        chosen: bool,
+        change: impl Fn(Draft) -> Draft + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        named(
+            widgets::chip(id, label, chosen, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                let draft = change(this.schedules.form.draft(cx));
+                this.schedules.form.note = None;
+                this.schedules.form.fill(&draft, window, cx);
+                cx.notify();
+            })),
+            move || name,
+        )
+        .into_any_element()
+    }
+
     /// The card of the form.
     fn schedule_form(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = self.theme;
@@ -473,6 +624,13 @@ impl SettingsView {
         let draft = form.draft(cx);
         let check = check_when(&draft.when, &form.zone, unix_now());
         let problem = draft.problem(&self.other_schedules());
+        // One click puts a time in the field for it, and one chooses what starts: the pill of what is typed already is the one picked.
+        let times = div().flex().flex_wrap().items_center().gap(px(6.0)).children(QUICK_TIMES.iter().enumerate().map(|(ix, &(id, label, when))| {
+            self.schedule_pill(("schedule-form-time", ix), format!("schedule-form-time-{id}"), label, draft.when.trim() == when, move |draft| draft.at(when), cx)
+        }));
+        let aims = div().flex().flex_wrap().items_center().gap(px(6.0)).children(QUICK_AIMS.iter().enumerate().map(|(ix, &(id, aim))| {
+            self.schedule_pill(("schedule-form-aim", ix), format!("schedule-form-aim-{id}"), aim.words(), draft.aims_at(aim), move |draft| draft.aiming(aim), cx)
+        }));
         let mono = SharedString::from(self.config.font.family.clone());
         let title = match &form.editing {
             Some(name) => format!("Change {name}"),
@@ -567,10 +725,14 @@ impl SettingsView {
                 .bg(theme.card)
                 .child(self.caption(title))
                 .child(div().flex().items_center().gap(px(8.0)).child(name).child(when))
+                .child(times)
                 .child(checked)
                 .child(starts)
                 .child(what)
-                .when(!matches!(form.starts, Starts::Rig(_)), |card| card.child(div().flex().items_center().gap(px(8.0)).child(project)))
+                // A rig is chosen in the file, so what a rig is started by is not asked for here: a pill would take it out without a word.
+                .when(!matches!(form.starts, Starts::Rig(_)), |card| {
+                    card.child(aims).child(div().flex().items_center().gap(px(8.0)).child(project))
+                })
                 .child(overlap)
                 .child(
                     div()
@@ -740,5 +902,71 @@ mod tests {
         assert_eq!(Draft::of(&list[2]).starts, Starts::Rig("duo".into()));
         // What is opened is what is written back: a change that changes nothing writes the same keys.
         assert_eq!(command.fields(), ScheduleFields { name: "build".into(), when: "weekdays 18:30".into(), command: Some("make".into()), project: Some("~/app".into()), queue: true, ..Default::default() });
+    }
+
+    #[test]
+    fn every_time_a_pill_writes_is_one_the_reader_of_the_config_keeps_and_the_pills_are_told_apart() {
+        for (id, label, when) in QUICK_TIMES {
+            assert!(Spec::parse(when).is_ok(), "{label} ({id}): `{when}` is not a schedule");
+        }
+        let ids: std::collections::HashSet<&str> = QUICK_TIMES.iter().map(|(id, ..)| *id).collect();
+        assert_eq!(ids.len(), QUICK_TIMES.len(), "scripts know a pill by its id");
+        let events: Vec<&str> = QUICK_TIMES.iter().filter(|(.., when)| Spec::parse(when).is_ok_and(|spec| spec.is_event())).map(|(id, ..)| *id).collect();
+        assert_eq!(events, ["change"], "the one for files is an event, the others are times on the clock");
+        let aims: std::collections::HashSet<&str> = QUICK_AIMS.iter().map(|(id, _)| *id).collect();
+        assert_eq!(aims.len(), QUICK_AIMS.len());
+        let said: Vec<&str> = QUICK_AIMS.iter().map(|(_, aim)| aim.words()).collect();
+        assert_eq!(said, ["claude", "codex", "omp", "cargo test", "git status -sb"]);
+    }
+
+    #[test]
+    fn a_pill_changes_the_one_thing_it_is_for_and_is_the_one_picked_while_that_is_what_is_typed() {
+        let typed = Draft { prompt: "Review it.".into(), project: "~/app".into(), queue: true, ..draft("tidy", "every 30m") };
+        // A time leaves the rest as it was.
+        let daily = typed.clone().at("daily 09:00");
+        assert_eq!((daily.when.as_str(), daily.name.as_str(), daily.command.as_str(), daily.project.as_str(), daily.queue), ("daily 09:00", "tidy", "make", "~/app", true));
+        // What starts is the kind and the one field of that kind; what the other kind had typed stays, for when it is asked for again.
+        let agent = typed.clone().aiming(Aim::Agent("codex"));
+        assert_eq!((agent.starts.clone(), agent.agent.as_str(), agent.command.as_str(), agent.prompt.as_str()), (Starts::Agent, "codex", "make", "Review it."));
+        let command = agent.clone().aiming(Aim::Command("cargo test"));
+        assert_eq!((command.starts.clone(), command.command.as_str(), command.agent.as_str()), (Starts::Command, "cargo test", "codex"));
+        assert_eq!(command.fields().agent, None, "what a command has no use for is not written");
+        // The pill of what is typed is the one picked, by its words and not by the kind alone.
+        assert!(command.aims_at(Aim::Command("cargo test")) && !command.aims_at(Aim::Command("git status -sb")));
+        assert!(!command.aims_at(Aim::Agent("codex")), "an agent that was typed before is not what starts now");
+        assert!(agent.aims_at(Aim::Agent("codex")) && !agent.aims_at(Aim::Agent("claude")));
+        assert!(Draft { command: " cargo test ".into(), ..command }.aims_at(Aim::Command("cargo test")), "spaces are not words");
+    }
+
+    #[test]
+    fn every_template_makes_a_form_that_can_be_saved_as_it_is_and_says_what_its_card_says() {
+        let ids: std::collections::HashSet<&str> = TEMPLATES.iter().map(|template| template.id).collect();
+        assert_eq!(ids.len(), TEMPLATES.len(), "scripts know a card by its id");
+        for template in &TEMPLATES {
+            let made = template.draft();
+            assert_eq!(made.problem(&[]), None, "{}: the reader of the config would refuse it", template.title);
+            assert!(made.name.chars().count() <= config::MOST_SCHEDULE_NAME && !made.name.contains(' '), "{}: {}", template.title, made.name);
+            assert!(made.aims_at(template.aim), "{}", template.title);
+        }
+        let said: Vec<String> = TEMPLATES.iter().map(|template| when_words(template.when)).collect();
+        assert_eq!(said, ["Every weekday at 09:00", "Every day at 02:00", "Every 2 hours", "Every Friday at 17:00"]);
+        let triage = TEMPLATES[0].draft();
+        assert_eq!(
+            triage.fields(),
+            ScheduleFields {
+                name: "morning-triage".into(),
+                when: "weekdays 09:00".into(),
+                agent: Some("claude".into()),
+                prompt: Some("Summarize open PRs, failing CI checks, and today's priorities".into()),
+                ..Default::default()
+            },
+            "an agent is asked what the card says the schedule is for"
+        );
+        let sweep = TEMPLATES[1].draft();
+        assert_eq!(
+            sweep.fields(),
+            ScheduleFields { name: "nightly-test-sweep".into(), when: "daily 02:00".into(), command: Some("cargo test".into()), ..Default::default() },
+            "a command is only run, and the folder is the one thing a card cannot know"
+        );
     }
 }
