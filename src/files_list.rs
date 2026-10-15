@@ -24,7 +24,7 @@ use gpui_kit::{
     App, Entity, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, };
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -200,8 +200,9 @@ pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
     looks
 }
 
-/// What is done when a file is clicked: it is told which.
-pub type Clicked = Rc<dyn Fn(&Path, &mut Window, &mut App)>;
+/// What is done when a file is clicked: it is told which, and whether the secondary key (⌘, or Ctrl elsewhere) was held, which
+/// is how a file is picked with others and not read.
+pub type Clicked = Rc<dyn Fn(&Path, bool, &mut Window, &mut App)>;
 
 /// What is done when the right button is pressed on a file or a folder: which, whether it is a folder, and where.
 pub type Menu = Rc<dyn Fn(PathBuf, bool, Point<Pixels>, &mut Window, &mut App)>;
@@ -213,6 +214,8 @@ pub struct Shown {
     /// Only the files that have changed are listed: each by its path, and not in the folders it is in.
     pub listed: bool,
     pub looks: Looks,
+    /// The files that are picked, to be sent together: they are tinted and have a tick where a file has its gap.
+    pub chosen: Rc<HashSet<PathBuf>>,
     /// A file was clicked.
     pub clicked: Clicked,
     /// The right button was pressed on a file or a folder.
@@ -270,6 +273,9 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
     }
     let path = PathBuf::from(id.as_ref());
     let (dir, open) = (entry.is_folder(), entry.is_expanded());
+    // A file that is picked to be sent with others: tinted, with a tick where the arrow of a folder would be.
+    let chosen = !dir && shown.chosen.contains(&path);
+    let line = line.when(chosen, |line| line.bg(theme.accent.opacity(0.12)).border_color(theme.accent.opacity(0.4)));
     let look = shown.looks.borrow().get(&id).copied().unwrap_or_default();
     let (mark, below) = (look.mark, look.below);
     let relative = path.strip_prefix(&shown.root).unwrap_or(&path).to_string_lossy().into_owned();
@@ -314,7 +320,18 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
         .child(if dir {
             glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, crate::controls::ICON_SMALL, theme.text_faint).into_any_element()
         } else {
-            div().size(px(11.0)).flex_none().into_any_element()
+            div()
+                .size(px(11.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(chosen, |gap| {
+                    probe::named(gap.child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.accent)), || {
+                        format!("files-picked-{}", probe::slug(&relative, || ix.to_string()))
+                    })
+                })
+                .into_any_element()
         })
         .child(glyph(
             match (dir, open) {
@@ -382,7 +399,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
         line
     } else {
         let (clicked, path) = (shown.clicked.clone(), path.clone());
-        line.on_click(move |_, window, cx| clicked(&path, window, cx))
+        line.on_click(move |event, window, cx| clicked(&path, event.modifiers().secondary(), window, cx))
     };
     probe::named(line, || format!("file-{}", probe::slug(&relative, || ix.to_string())))
 }
@@ -510,5 +527,80 @@ mod tests {
         let icons: std::collections::HashSet<_> =
             [Kind::Code, Kind::Text, Kind::Image, Kind::Config, Kind::Lock, Kind::Plain].into_iter().map(Kind::icon).collect();
         assert_eq!(icons.len(), 6);
+    }
+
+    /// The rows in a window of their own, with what was clicked kept for the test to read.
+    #[cfg(feature = "offscreen")]
+    struct Host {
+        state: Entity<TreeState>,
+        chosen: Rc<HashSet<PathBuf>>,
+        clicks: Rc<RefCell<Vec<(PathBuf, bool)>>>,
+    }
+
+    #[cfg(feature = "offscreen")]
+    impl gpui_kit::Render for Host {
+        fn render(&mut self, _window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+            let clicks = self.clicks.clone();
+            let shown = Shown {
+                theme: Theme::new(crate::theme::Appearance::Dark),
+                root: PathBuf::from("/p"),
+                listed: false,
+                looks: Default::default(),
+                chosen: self.chosen.clone(),
+                clicked: Rc::new(move |path, choose, _, _| clicks.borrow_mut().push((path.to_path_buf(), choose))),
+                menu: Rc::new(|_, _, _, _, _| {}),
+            };
+            view(&self.state, shown, cx)
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_click_on_a_file_says_whether_the_secondary_key_was_held_and_a_picked_file_has_a_tick(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        use gpui_kit::InputEvent as _;
+        use gpui_kit::test::TestWindowExt as _;
+        let rows = vec![item("/p/a.rs", 0, false, false), item("/p/b.rs", 0, false, false)];
+        let state = cx.new(|cx| TreeState::new(cx));
+        state.update(cx, |state, cx| state.set_items(items(&rows, Path::new("/p")), cx));
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let chosen = Rc::new(HashSet::from([PathBuf::from("/p/b.rs")]));
+        let (handle, _host) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Host { state: state.clone(), chosen: chosen.clone(), clicks: clicks.clone() })
+            })
+            .expect("a window")
+        });
+        let click = |window: &mut Window, cx: &mut App, name: &str, modifiers: gpui_kit::Modifiers| {
+            let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} was not drawn"));
+            let position = gpui_kit::point(px(x), px(y));
+            window.dispatch_event(
+                gpui_kit::MouseDownEvent { button: MouseButton::Left, position, modifiers, click_count: 1, first_mouse: false }
+                    .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                gpui_kit::MouseUpEvent { button: MouseButton::Left, position, modifiers, click_count: 1 }.to_platform_input(),
+                cx,
+            );
+        };
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(260.0), px(200.0)));
+            window.bounds_changed(cx);
+            // The table of what was drawn is one for the whole process: draw until the rows are in it.
+            for _ in 0..8 {
+                window.render_frame(cx);
+                if crate::probe::centre("file-a-rs").is_some() && crate::probe::centre("file-b-rs").is_some() {
+                    break;
+                }
+            }
+            click(window, cx, "file-a-rs", gpui_kit::Modifiers::none());
+            click(window, cx, "file-b-rs", gpui_kit::Modifiers::secondary_key());
+            assert!(crate::probe::centre("files-picked-b-rs").is_some(), "the file that is picked has its tick");
+            assert!(crate::probe::centre("files-picked-a-rs").is_none(), "the one that is not has none");
+        })
+        .unwrap();
+        assert_eq!(*clicks.borrow(), [(PathBuf::from("/p/a.rs"), false), (PathBuf::from("/p/b.rs"), true)]);
     }
 }

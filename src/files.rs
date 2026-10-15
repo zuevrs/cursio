@@ -537,6 +537,14 @@ pub fn mention(path: &Path, base: &Path, for_agent: bool) -> String {
     }
 }
 
+/// What goes on the line for several files at once: each as `mention` says it, one space between them, in the order they
+/// are given (the order they were picked in). There is no space after the last: the line that takes it adds one, for what
+/// the person types next.
+pub fn mentions(paths: &[PathBuf], base: &Path, for_agent: bool) -> String {
+    let names: Vec<String> = paths.iter().map(|path| mention(path, base, for_agent)).collect();
+    names.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,6 +766,17 @@ mod tests {
         // Not near the folder: the whole path, and it is the whole path where only the disk is shared.
         assert_eq!(mention(Path::new("/etc/hosts"), base, true), "@/etc/hosts");
         assert_eq!(mention(Path::new("/work/app/a.rs"), Path::new("/work/x/y/z/w/v/u"), true), "@/work/app/a.rs");
+    }
+
+    #[test]
+    fn several_files_are_named_in_the_order_they_were_picked_one_space_apart() {
+        let base = Path::new("/work/app");
+        let picked = [PathBuf::from("/work/app/src/main.rs"), PathBuf::from("/work/app/my notes.md"), PathBuf::from("/work/app/Cargo.toml")];
+        assert_eq!(mentions(&picked, base, true), "@src/main.rs @\"my notes.md\" @Cargo.toml");
+        assert_eq!(mentions(&picked, base, false), "src/main.rs 'my notes.md' Cargo.toml");
+        // One file is its own name, and none is nothing: the line that takes them adds the space after.
+        assert_eq!(mentions(&picked[..1], base, true), "@src/main.rs");
+        assert_eq!(mentions(&[], base, true), "");
     }
 
     #[test]

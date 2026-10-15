@@ -172,6 +172,11 @@ pub(super) struct Card {
     pub(super) changes_scope: ReviewScope,
     /// What the Changes view keeps beyond what git says: the commit box, what is asked a second time, the pull request.
     pub(super) ship: ship::Ship,
+    /// The files that are picked in the Files view (clicked with ⌘ held), in the order they were picked in, to be sent to the
+    /// agent together (`files_choice`).
+    pub(super) chosen: Vec<PathBuf>,
+    /// The line in which the name of a new file is being typed.
+    pub(super) new_file: Option<super::files_choice::NewFile>,
 }
 
 /// Which scope of changes the Changes panel displays.
@@ -2327,7 +2332,7 @@ impl Workspace {
                 }
                 self.ship_describe(out, cx);
             }
-            View::Files => {}
+            View::Files => self.choice_describe(out),
             View::Browser => self.browser_describe(out),
         }
         if view == View::Sessions {

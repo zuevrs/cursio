@@ -401,6 +401,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .child(list)
+                    .children(self.choice_bar(cx))
                     .child(footer("\u{2191}\u{2193} pick \u{b7} \u{21b5} names it \u{b7} esc back"))
                     .into_any_element()
             }
@@ -412,11 +413,19 @@ impl Workspace {
                         root: tree.root().to_path_buf(),
                         listed: only,
                         looks: self.files.looks.clone(),
+                        chosen: Rc::new(self.files.card.chosen.iter().cloned().collect()),
+                        // A click reads the file; one with ⌘ held picks it with others to be sent to the agent together.
                         clicked: Rc::new({
                             let this = this.clone();
-                            move |path, window, cx| {
+                            move |path, choose, window, cx| {
                                 let path = path.to_path_buf();
-                                this.update(cx, |this, cx| this.file_clicked(&path, false, window, cx));
+                                this.update(cx, |this, cx| {
+                                    if choose {
+                                        this.file_chosen(&path, cx);
+                                    } else {
+                                        this.file_clicked(&path, false, window, cx);
+                                    }
+                                });
                             }
                         }),
                         menu: Rc::new(move |path, dir, at, window, cx| {
@@ -430,10 +439,21 @@ impl Workspace {
                         .flex_col()
                         .children(trouble)
                         .child(div().flex_1().min_h_0().px(px(6.0)).pb(px(8.0)).child(files_list::view(&list, shown, cx)))
-                        .child(footer("Click a file to read it"))
+                        .children(self.choice_bar(cx))
+                        .children(self.new_file_row(window, cx))
+                        .child(footer("Click a file to read it").py(px(5.0)).flex().items_center().justify_between().gap(px(8.0)).children(self.new_file_button(cx)))
                         .into_any_element()
                 }
-                _ => block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER).into_any_element(),
+                // An empty folder is where a new file is most wanted.
+                _ => div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h_0().flex().flex_col().child(block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER)))
+                    .children(self.new_file_row(window, cx))
+                    .child(footer("Make a file to start").py(px(5.0)).flex().items_center().justify_between().gap(px(8.0)).children(self.new_file_button(cx)))
+                    .into_any_element(),
             },
         };
         let card = self
@@ -537,6 +557,8 @@ impl Workspace {
         let in_name: Vec<_> = files::marked_ranges(name, name_first, &marked).into_iter().map(|range| (range, strong)).collect();
         let in_folders: Vec<_> = files::marked_ranges(folders, 0, &marked).into_iter().map(|range| (range, kept)).collect();
         let (clicked, menu) = (root.join(relative), root.join(relative));
+        // A file that is picked to be sent with others (clicked with ⌘ held) has a tick where its picture is.
+        let chosen = self.files.card.chosen.contains(&clicked);
         let line = div()
             .id(("found", index))
             .w_full()
@@ -549,9 +571,14 @@ impl Workspace {
             .rounded(px(7.0))
             .cursor_pointer()
             .when(index == self.files.pick, |this| this.bg(theme.row_selected))
+            .when(chosen, |this| this.bg(theme.accent.opacity(0.12)))
             .hover(|style| style.bg(theme.pill_hover))
             .active(|style| style.bg(theme.pill_active))
-            .child(glyph(assets::FILE, 14.0, theme.text_faint))
+            .child(if chosen {
+                glyph(assets::CHECK, controls::ICON, theme.accent)
+            } else {
+                glyph(assets::FILE, controls::ICON, theme.text_faint)
+            })
             .child(
                 div()
                     .flex_none()
@@ -570,7 +597,13 @@ impl Workspace {
                     .text_color(theme.text_faint)
                     .child(gpui_kit::StyledText::new(SharedString::from(folders.to_string())).with_highlights(in_folders)),
             )
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.found_clicked(&clicked, window, cx)))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if event.modifiers().secondary() {
+                    this.file_chosen(&clicked, cx);
+                } else {
+                    this.found_clicked(&clicked, window, cx);
+                }
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
