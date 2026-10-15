@@ -276,9 +276,8 @@ impl SchedulesView {
         .detach();
     }
 
-    /// What the popover shows, in words, for a test.
-    #[cfg(all(test, feature = "offscreen"))]
-    fn describe(&self, now: i64) -> String {
+    /// What the popover shows, in words, for a test and for a script (`Workspace::describe` has it while the popover is open).
+    pub(super) fn describe(&self, now: i64) -> String {
         let mut said = String::new();
         for one in coming(&self.schedules, &self.history, now) {
             said.push_str(&format!("coming: {} | {} | {:?}\n", one.name, one.when, one.stand));

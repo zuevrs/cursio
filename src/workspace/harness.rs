@@ -294,6 +294,15 @@ impl Workspace {
         out.push_str(&self.look_report());
         out.push_str(&self.zoom_report());
         out.push_str(&self.task_report(cx));
+        // What hangs from the bar, while it is open: what it lists, for a script that cannot read the picture of it.
+        if let Some(open) = &self.checkpoints_open {
+            out.push_str("checkpoints popover: open\n");
+            out.extend(open.view().read(cx).describe().lines().map(|line| format!("  {line}\n")));
+        }
+        if let Some(open) = &self.schedules_open {
+            out.push_str("schedules popover: open\n");
+            out.extend(open.view().read(cx).describe(crate::schedule_words::unix_now()).lines().map(|line| format!("  {line}\n")));
+        }
         // What the strip of tabs shows: where it is, and how far it is moved.
         let strip = self.tab_scroll.bounds();
         out.push_str(&format!(
