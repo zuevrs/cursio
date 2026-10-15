@@ -1307,6 +1307,12 @@ impl Terminal {
         out
     }
 
+    /// The last `lines` lines of what the terminal showed, with what scrolled off above the screen: what `@terminal` in a chat beside
+    /// it takes.
+    pub fn tail_text(&self, lines: usize) -> String {
+        crate::snapshot::text(&self.term.lock(), lines.max(1))
+    }
+
     /// The screen as text, with the buttons on it marked (see `menu`): what
     /// the rail needs to read a row of them, and to answer it.
     pub fn screen_text_marked(&self) -> String {

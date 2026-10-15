@@ -20,6 +20,11 @@ impl Workspace {
                 .is_some_and(|chat| crate::sessions::Product::named(&chat.who).is_some());
             let local = self.machine.is_none();
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
+            // What `@terminal` in this chat reads: the terminal beside it (the window knows the panes; the chat does not).
+            let workspace = cx.entity().downgrade();
+            chat.update(cx, |chat, _| {
+                chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)))
+            });
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),
                 // What a conversation that could not go back to its session offers (see `chat_states`).
@@ -68,6 +73,20 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// What `@terminal` in the chat of pane `from` reads: the name and the last `lines` lines of the terminal that is nearest to it in its
+    /// tab (the one before it first, when two are as near). A pane that is a conversation is not a terminal.
+    pub(super) fn nearest_terminal(&self, from: PaneId, lines: usize, cx: &gpui_kit::App) -> Option<(String, String)> {
+        let leaves = self.tabs.iter().map(|tab| tab.root.leaves()).find(|leaves| leaves.contains(&from))?;
+        let candidates: Vec<PaneId> = leaves
+            .iter()
+            .copied()
+            .filter(|id| *id != from && self.panes.get(id).is_some_and(|pane| pane.chat.is_none() && pane.terminal.read(cx).chat().is_none()))
+            .collect();
+        let near = super::panes::nearest_agent_pane_in_tab(from, &leaves, &candidates)?;
+        let terminal = self.panes.get(&near)?.terminal.read(cx);
+        Some((terminal.heading(), terminal.tail_text(lines)))
     }
 
     /// The conversation is shown, or the screen of the program: what the pane's two words at the top say.

@@ -1,9 +1,13 @@
-//! What the composer of a conversation offers while a message is written: the commands that the agent has of its own, at
-//! a `/` that begins the message, and the files of the project, at an `@`. Which word is being completed, which offers go
-//! with it, and what a choice puts in its place. There is no window in it, so tests read it.
+//! What the composer of a conversation offers while a message is written: at a `/` that begins the message, the commands that the agent
+//! has of its own and the skills and commands that the agents keep in their folders on this computer; at an `@`, the files and folders
+//! of the project, and what else can be named there: the changes in git (`@diff`), the nearest terminal (`@terminal`), a page of the
+//! web (`@url:`), a function or a type of the source (`@symbol:`). Which word is being completed, which offers go with it, and what a
+//! choice puts in its place. There is no window in it, so tests read it.
 
 use crate::chat::Command;
+use crate::library::{NativeItem, NativeKind, NativeSource};
 use std::ops::Range;
+use std::path::PathBuf;
 
 /// What kind of word is being completed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,22 +48,98 @@ pub fn word_at(text: &str, cursor: usize) -> Option<Word> {
     Some(Word { kind: Kind::File, range: start..cursor, typed: typed.trim_start_matches('"').to_string() })
 }
 
+/// What else an `@` can name, besides a file: something the window reads when it is chosen, and puts along with the message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Context {
+    /// What changed in the folder and was not committed, as a patch.
+    Diff,
+    /// Everything that this branch changed since it left the trunk, as a patch.
+    BranchDiff,
+    /// The last lines of the nearest terminal.
+    Terminal,
+}
+
+impl Context {
+    /// The word after the `@`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Context::Diff => "diff",
+            Context::BranchDiff => "diff:branch",
+            Context::Terminal => "terminal",
+        }
+    }
+}
+
+/// A function, a type or a constant of the source of the project: what `@symbol:` finds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Symbol {
+    pub name: String,
+    /// What it is (`fn`, `struct`, `class`).
+    pub kind: &'static str,
+    /// Its file, by the path from where the agent works, and the line where it begins (from 1).
+    pub path: String,
+    pub line: usize,
+}
+
+/// A skill or a command that an agent keeps in a folder of its own, as the `/` menu has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skill {
+    pub name: String,
+    pub about: String,
+    /// Whose it is, in a word (`Claude`, `Cursor`, `Codex`, `omp`, `Project`).
+    pub badge: String,
+    pub path: PathBuf,
+    /// It is another agent's: the one in the conversation does not know it by its name, so the file goes along with the message.
+    pub foreign: bool,
+}
+
+/// A word that is only the beginning of a mention: `@symbol:` waits for the name that follows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub word: &'static str,
+    pub about: &'static str,
+}
+
+/// The words of `@` that wait for what follows them.
+pub const HINTS: [Hint; 3] = [
+    Hint { word: "folder:", about: "A folder of the project: type its name" },
+    Hint { word: "symbol:", about: "A function, a type or a constant: type its name" },
+    Hint { word: "url:", about: "A page of the web, summarised: paste its address" },
+];
+
 /// One thing that is offered.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Offer {
     Command(Command),
     /// A file, by its path from where the agent works.
     File(String),
+    /// A folder, by its path from where the agent works.
+    Folder(String),
+    Context(Context),
+    /// A page of the web, by its address.
+    Url(String),
+    Symbol(Symbol),
+    Skill(Skill),
+    Hint(Hint),
+}
+
+/// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
+fn at_path(path: &str) -> String {
+    if path.contains(char::is_whitespace) { format!("@\"{path}\" ") } else { format!("@{path} ") }
 }
 
 impl Offer {
-    /// What goes in place of the word: with a space after it, for what comes next.
+    /// What goes in place of the word: with a space after it, for what comes next (but for a word that waits for its end).
     pub fn text(&self) -> String {
         match self {
             Offer::Command(command) => format!("/{} ", command.name),
-            // `@name` ends at a space: a path that has one is put in quotes after the `@`.
-            Offer::File(path) if path.contains(char::is_whitespace) => format!("@\"{path}\" "),
-            Offer::File(path) => format!("@{path} "),
+            Offer::File(path) => at_path(path),
+            Offer::Folder(path) => at_path(&format!("{}/", path.trim_end_matches('/'))),
+            Offer::Context(context) => format!("@{} ", context.word()),
+            Offer::Url(url) => format!("@url:{url} "),
+            Offer::Symbol(symbol) => format!("@symbol:{} ", symbol.name),
+            Offer::Skill(skill) => format!("/{} ", skill.name),
+            Offer::Hint(hint) => format!("@{}", hint.word),
         }
     }
 
@@ -68,6 +148,12 @@ impl Offer {
         match self {
             Offer::Command(command) => format!("/{}", command.name),
             Offer::File(path) => path.rsplit('/').next().unwrap_or(path).to_string(),
+            Offer::Folder(path) => format!("{}/", path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)),
+            Offer::Context(context) => format!("@{}", context.word()),
+            Offer::Url(_) => "@url".to_string(),
+            Offer::Symbol(symbol) => symbol.name.clone(),
+            Offer::Skill(skill) => format!("/{}", skill.name),
+            Offer::Hint(hint) => format!("@{}", hint.word),
         }
     }
 
@@ -80,38 +166,213 @@ impl Offer {
                 (None, _) => command.about.clone(),
             },
             Offer::File(path) => path.rsplit_once('/').map_or_else(String::new, |(folder, _)| folder.to_string()),
+            Offer::Folder(path) => path.trim_end_matches('/').rsplit_once('/').map_or_else(String::new, |(folder, _)| folder.to_string()),
+            Offer::Context(Context::Diff) => "What changed and is not committed, as a patch".to_string(),
+            Offer::Context(Context::BranchDiff) => "All that this branch changed since it left the trunk".to_string(),
+            Offer::Context(Context::Terminal) => "The last 80 lines of the nearest terminal".to_string(),
+            Offer::Url(url) => url.clone(),
+            Offer::Symbol(symbol) => format!("{} \u{b7} {}:{}", symbol.kind, symbol.path, symbol.line),
+            Offer::Skill(skill) => skill.about.clone(),
+            Offer::Hint(hint) => hint.about.to_string(),
+        }
+    }
+
+    /// The small tag after the title, for a row that says whose it is.
+    pub fn badge(&self) -> Option<&str> {
+        match self {
+            Offer::Skill(skill) => Some(skill.badge.as_str()),
+            _ => None,
         }
     }
 }
 
-/// The commands that go with what was typed after the `/`: the one that has just that name first, then those whose names
-/// begin with it, then those that have it in the name, then those that have it in what they say; each group in the order
-/// the agent gave them.
-pub fn commands(list: &[Command], typed: &str, most: usize) -> Vec<Offer> {
+/// How well a name and what is said of it go with what was typed: 0 when it is just that name, 1 when it begins with it (or nothing was
+/// typed), 2 when it has it, 3 when what is said of it has it, none when it does not go with it at all.
+fn rank_of(typed: &str, name: &str, about: &str) -> Option<u8> {
+    let name = name.to_lowercase();
+    if !typed.is_empty() && name == typed {
+        Some(0)
+    } else if typed.is_empty() || name.starts_with(typed) {
+        Some(1)
+    } else if name.contains(typed) {
+        Some(2)
+    } else if about.to_lowercase().contains(typed) {
+        Some(3)
+    } else {
+        None
+    }
+}
+
+/// The commands and skills that go with what was typed after the `/`: the one that has just that name first, then those whose
+/// names begin with it, then those that have it in the name, then those that have it in what they say; each group in the order
+/// the agent gave them, with the skills and commands that the agents keep in their folders after those of the agent itself. Where
+/// one of those has the name of a command the agent has, the agent's own is the one that is offered.
+pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
     let typed = typed.to_lowercase();
-    let rank = |command: &Command| -> Option<u8> {
-        let name = command.name.to_lowercase();
-        if !typed.is_empty() && name == typed {
-            Some(0)
-        } else if typed.is_empty() || name.starts_with(&typed) {
-            Some(1)
-        } else if name.contains(&typed) {
-            Some(2)
-        } else if command.about.to_lowercase().contains(&typed) {
-            Some(3)
-        } else {
-            None
+    let mut found: Vec<(u8, usize, Offer)> = Vec::new();
+    for (at, command) in list.iter().enumerate() {
+        if let Some(rank) = rank_of(&typed, &command.name, &command.about) {
+            found.push((rank, at, Offer::Command(command.clone())));
         }
-    };
-    let mut found: Vec<(u8, usize)> = list.iter().enumerate().filter_map(|(at, command)| rank(command).map(|rank| (rank, at))).collect();
-    found.sort_by_key(|&(rank, at)| (rank, at));
-    found.into_iter().take(most).map(|(_, at)| Offer::Command(list[at].clone())).collect()
+    }
+    for (at, skill) in skills.iter().enumerate() {
+        if list.iter().any(|command| command.name.eq_ignore_ascii_case(&skill.name)) {
+            continue;
+        }
+        if let Some(rank) = rank_of(&typed, &skill.name, &skill.about) {
+            found.push((rank, list.len() + at, Offer::Skill(skill.clone())));
+        }
+    }
+    found.sort_by_key(|(rank, at, _)| (*rank, *at));
+    found.into_iter().take(most).map(|(_, _, offer)| offer).collect()
 }
 
 /// Whether what is typed is already the whole of the one command that is offered, so that there is nothing left to
-/// complete, and Enter is for sending it.
+/// complete, and Enter is for sending it. A skill of another agent is not: choosing it is what puts its file along with the message.
 pub fn is_all_typed(rows: &[Offer], word: &str) -> bool {
-    matches!(rows, [only @ Offer::Command(_)] if only.text().trim_end() == word)
+    match rows {
+        [only @ Offer::Command(_)] => only.text().trim_end() == word,
+        [only @ Offer::Skill(skill)] => !skill.foreign && only.text().trim_end() == word,
+        _ => false,
+    }
+}
+
+/// The skills and commands that were found in the folders of the agents (and of the project), as the `/` menu offers them: not the
+/// rules, which nobody runs. `who` is the agent of the conversation: what is its own is typed as it is, what is another's has its file
+/// go along with the message.
+pub fn skills(found: &[NativeItem], who: &str) -> Vec<Skill> {
+    let own = own_source(who);
+    found
+        .iter()
+        .filter(|item| matches!(item.kind, NativeKind::Command | NativeKind::Skill))
+        .map(|item| Skill {
+            name: item.name.clone(),
+            about: item.description.lines().next().unwrap_or_default().trim().chars().take(100).collect(),
+            badge: item.source.tag().trim_matches(['[', ']']).to_string(),
+            path: item.path.clone(),
+            foreign: item.source != NativeSource::Project && Some(item.source) != own,
+        })
+        .collect()
+}
+
+/// Whose folders an agent reads its own skills from.
+pub fn own_source(who: &str) -> Option<NativeSource> {
+    use crate::sessions::Product;
+    match Product::named(who)? {
+        Product::Claude => Some(NativeSource::Claude),
+        Product::Cursor => Some(NativeSource::Cursor),
+        Product::Codex => Some(NativeSource::Codex),
+        Product::Omp => Some(NativeSource::Omp),
+        Product::Pi | Product::OpenCode => None,
+    }
+}
+
+/// What the composer can name with an `@` just now.
+#[derive(Default)]
+pub struct Sources<'a> {
+    /// The files of the project, by their paths from where the agent works: none until they are read.
+    pub files: &'a [String],
+    /// Its folders, the same way.
+    pub folders: &'a [String],
+    pub symbols: &'a [Symbol],
+    /// The folder is a clone: its changes can be named.
+    pub git: bool,
+    /// There is a terminal near that can be named.
+    pub terminal: bool,
+}
+
+/// What follows `word` in `typed`, when `typed` begins with it (in any case).
+fn after<'a>(typed: &'a str, word: &str) -> Option<&'a str> {
+    typed.get(..word.len()).filter(|head| head.eq_ignore_ascii_case(word)).map(|_| &typed[word.len()..])
+}
+
+/// What goes with what was typed after the `@`: after a word that waits for its end (`symbol:`, `folder:`, `url:`), what that word
+/// is for. Else the things that begin with what was typed (`@te` has `@terminal`), the files that go with it, the best first, and the
+/// folders. Nothing typed yet offers the ways to name something, and then the files nearest to where the agent works.
+pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
+    if let Some(rest) = after(typed, "symbol:").or_else(|| after(typed, "sym:")) {
+        return symbols(sources.symbols, rest, most);
+    }
+    if let Some(rest) = after(typed, "folder:") {
+        return folders(sources.folders, rest, most);
+    }
+    if let Some(rest) = after(typed, "url:") {
+        return if looks_like_url(rest) { vec![Offer::Url(rest.to_string())] } else { Vec::new() };
+    }
+    let lowered = typed.to_lowercase();
+    let wants = |word: &str| lowered.is_empty() || word.starts_with(&lowered);
+    let mut out: Vec<Offer> = Vec::new();
+    if sources.git {
+        if wants("diff") {
+            out.push(Offer::Context(Context::Diff));
+        }
+        if wants("diff:branch") {
+            out.push(Offer::Context(Context::BranchDiff));
+        }
+    }
+    if sources.terminal && wants("terminal") {
+        out.push(Offer::Context(Context::Terminal));
+    }
+    for hint in HINTS {
+        if wants(hint.word) {
+            out.push(Offer::Hint(hint));
+        }
+    }
+    out.extend(files(sources.files, typed, most.saturating_sub(out.len())));
+    if !typed.trim().is_empty() {
+        out.extend(folders(sources.folders, typed, MOST_FOLDERS));
+    }
+    out.truncate(most);
+    out
+}
+
+/// How many folders follow the files in the offers of a word typed with no prefix.
+const MOST_FOLDERS: usize = 6;
+
+/// An address that can be fetched: a web page, whole, with nothing in it that a shell or a command line could take for more.
+pub fn looks_like_url(text: &str) -> bool {
+    let rest = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://"));
+    rest.is_some_and(|rest| !rest.is_empty() && rest.chars().all(|ch| !ch.is_whitespace() && !ch.is_control() && !matches!(ch, '"' | '\'' | '`' | '<' | '>' | '\\')))
+}
+
+/// The functions and types that go with what was typed after `symbol:`: the one that has just that name first, then those whose names
+/// begin with it, those that have it, and those in a file that has it in its path; the shortest names first within each.
+pub fn symbols(list: &[Symbol], typed: &str, most: usize) -> Vec<Offer> {
+    let typed = typed.trim().to_lowercase();
+    let mut found: Vec<(u8, usize, usize)> = Vec::new();
+    for (at, symbol) in list.iter().enumerate() {
+        if let Some(rank) = rank_of(&typed, &symbol.name, "").or_else(|| symbol.path.to_lowercase().contains(&typed).then_some(3)) {
+            found.push((rank, symbol.name.len(), at));
+        }
+    }
+    found.sort();
+    found.into_iter().take(most).map(|(_, _, at)| Offer::Symbol(list[at].clone())).collect()
+}
+
+/// The folders that go with what was typed after `folder:`, the best first; nothing typed yet offers those nearest to the root.
+pub fn folders(list: &[String], typed: &str, most: usize) -> Vec<Offer> {
+    if typed.trim().is_empty() {
+        let mut near: Vec<&String> = list.iter().collect();
+        near.sort_by_key(|path| (path.matches('/').count(), path.len(), path.to_string()));
+        return near.into_iter().take(most).map(|path| Offer::Folder(path.clone())).collect();
+    }
+    crate::files::find(list, typed, most).into_iter().map(|at| Offer::Folder(list[at].clone())).collect()
+}
+
+/// The folders that the files of a project are in, each once, shortest first: every folder on the way to a file is one.
+pub fn folders_of(files: &[String]) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    for file in files {
+        let mut at = 0;
+        while let Some(slash) = file[at..].find('/') {
+            at += slash;
+            seen.insert(file[..at].to_string());
+            at += 1;
+        }
+    }
+    let mut out: Vec<String> = seen.into_iter().filter(|folder| !folder.is_empty()).collect();
+    out.sort_by_key(|folder| (folder.matches('/').count(), folder.len()));
+    out
 }
 
 /// The files that go with what was typed after the `@`, the best first. Nothing typed yet offers those that are nearest
@@ -131,6 +392,10 @@ mod tests {
 
     fn command(name: &str, about: &str, hint: Option<&str>) -> Command {
         Command { name: name.into(), about: about.into(), hint: hint.map(str::to_string) }
+    }
+
+    fn commands(list: &[Command], typed: &str, most: usize) -> Vec<Offer> {
+        slash(list, &[], typed, most)
     }
 
     #[test]
@@ -228,7 +493,7 @@ mod tests {
                 .iter()
                 .map(|offer| match offer {
                     Offer::File(path) => path.clone(),
-                    Offer::Command(_) => unreachable!(),
+                    _ => unreachable!(),
                 })
                 .collect()
         };
@@ -238,5 +503,156 @@ mod tests {
         // Nothing typed: the files that are nearest to the root, the shortest first.
         assert_eq!(titles(""), ["Cargo.toml", "src/chat.rs", "src/chat_ui.rs"]);
         assert_eq!(titles("nothing-like-it"), Vec::<String>::new());
+    }
+
+    fn project() -> (Vec<String>, Vec<String>, Vec<Symbol>) {
+        let files: Vec<String> = ["Cargo.toml", "src/chat.rs", "src/chat_ui.rs", "src/workspace/card.rs", "docs/a/b/c.md"].iter().map(|path| path.to_string()).collect();
+        let folders = folders_of(&files);
+        let symbols = vec![
+            Symbol { name: "offer_accept".into(), kind: "fn", path: "src/chat_ui.rs".into(), line: 1743 },
+            Symbol { name: "Offer".into(), kind: "enum", path: "src/chat_offer.rs".into(), line: 46 },
+            Symbol { name: "offers_list".into(), kind: "fn", path: "src/chat_ui.rs".into(), line: 1778 },
+            Symbol { name: "Card".into(), kind: "struct", path: "src/workspace/card.rs".into(), line: 9 },
+        ];
+        (files, folders, symbols)
+    }
+
+    fn titles(rows: &[Offer]) -> Vec<String> {
+        rows.iter().map(Offer::title).collect()
+    }
+
+    #[test]
+    fn a_bare_at_offers_the_ways_to_name_something_before_the_nearest_files() {
+        let (files, folders, symbols) = project();
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true };
+        assert_eq!(
+            titles(&mentions(&sources, "", 8)),
+            ["@diff", "@diff:branch", "@terminal", "@folder:", "@symbol:", "@url:", "Cargo.toml", "chat.rs"],
+            "git and a terminal near, then the words that wait, then the files"
+        );
+        // Nothing to name changes and no terminal near: those are not offered.
+        let bare = Sources { files: &files, folders: &folders, symbols: &symbols, git: false, terminal: false };
+        assert_eq!(titles(&mentions(&bare, "", 4)), ["@folder:", "@symbol:", "@url:", "Cargo.toml"]);
+        // Before the files are read there are only the ways.
+        assert_eq!(titles(&mentions(&Sources::default(), "", 8)), ["@folder:", "@symbol:", "@url:"]);
+    }
+
+    #[test]
+    fn what_is_typed_brings_the_word_that_begins_with_it_before_the_files() {
+        let (files, folders, symbols) = project();
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true };
+        assert_eq!(titles(&mentions(&sources, "te", 8))[0], "@terminal");
+        assert_eq!(titles(&mentions(&sources, "DIF", 8)), ["@diff", "@diff:branch"]);
+        assert_eq!(titles(&mentions(&sources, "diff:", 8)), ["@diff:branch"]);
+        assert_eq!(titles(&mentions(&sources, "sy", 8)), ["@symbol:"]);
+        // A word that is no one of those is a file, and a folder after the files.
+        let rows = mentions(&sources, "work", 8);
+        assert_eq!(titles(&rows), ["card.rs", "workspace/"]);
+        assert_eq!(rows[1].text(), "@src/workspace/ ");
+        assert_eq!(rows[1].note(), "src");
+    }
+
+    #[test]
+    fn a_word_that_waits_for_its_end_offers_what_it_is_for() {
+        let (files, folders, symbols) = project();
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true };
+        // The shortest of the names that begin with it first, the one that is just it before them, and a file that has it in its path last.
+        assert_eq!(titles(&mentions(&sources, "symbol:offer", 8)), ["Offer", "offers_list", "offer_accept"]);
+        assert_eq!(titles(&mentions(&sources, "SYM:offer_accept", 8)), ["offer_accept"]);
+        assert_eq!(titles(&mentions(&sources, "symbol:card.rs", 8)), ["Card"]);
+        assert_eq!(titles(&mentions(&sources, "symbol:", 2)).len(), 2);
+        assert_eq!(titles(&mentions(&sources, "folder:work", 8)), ["workspace/"]);
+        assert_eq!(titles(&mentions(&sources, "folder:", 2)), ["src/", "docs/"]);
+        // An address is offered once it is one; before that nothing is.
+        assert!(mentions(&sources, "url:", 8).is_empty());
+        assert!(mentions(&sources, "url:exam", 8).is_empty());
+        assert!(mentions(&sources, "url:https://", 8).is_empty());
+        let url = mentions(&sources, "url:https://example.com/a?b=c", 8);
+        assert_eq!(url.len(), 1);
+        assert_eq!(url[0].text(), "@url:https://example.com/a?b=c ");
+        assert!(mentions(&sources, "url:javascript:alert(1)", 8).is_empty());
+    }
+
+    #[test]
+    fn an_address_is_one_page_with_nothing_in_it_that_a_command_line_could_take_for_more() {
+        assert!(looks_like_url("https://example.com"));
+        assert!(looks_like_url("http://localhost:3000/a?b=c&d=e#f"));
+        for bad in ["", "example.com", "ftp://x", "file:///etc/passwd", "https://", "https://a b", "https://a\"b", "https://a`b`", "https://a\nb", "https://a<b>", "https://a\\b", "javascript:1"] {
+            assert!(!looks_like_url(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_choice_of_a_mention_puts_in_its_place() {
+        let words = |offer: Offer| (offer.text(), offer.title(), offer.note());
+        assert_eq!(words(Offer::Context(Context::Diff)).0, "@diff ");
+        assert_eq!(words(Offer::Context(Context::BranchDiff)).0, "@diff:branch ");
+        assert_eq!(words(Offer::Context(Context::Terminal)).0, "@terminal ");
+        // A word that waits for its end has no space after it: the next letter is the name.
+        assert_eq!(Offer::Hint(HINTS[1]).text(), "@symbol:");
+        assert_eq!(words(Offer::Folder("src/workspace".into())), ("@src/workspace/ ".to_string(), "workspace/".to_string(), "src".to_string()));
+        assert_eq!(Offer::Folder("a b/c d".into()).text(), "@\"a b/c d/\" ");
+        assert_eq!(Offer::Folder("docs".into()).note(), "");
+        let symbol = Offer::Symbol(Symbol { name: "offer_accept".into(), kind: "fn", path: "src/chat_ui.rs".into(), line: 1743 });
+        assert_eq!(words(symbol), ("@symbol:offer_accept ".to_string(), "offer_accept".to_string(), "fn \u{b7} src/chat_ui.rs:1743".to_string()));
+    }
+
+    #[test]
+    fn every_folder_on_the_way_to_a_file_is_one_and_the_nearest_come_first() {
+        let files: Vec<String> = ["a.rs", "src/b.rs", "src/x/y/c.rs", "docs/d.md"].iter().map(|path| path.to_string()).collect();
+        assert_eq!(folders_of(&files), ["src", "docs", "src/x", "src/x/y"]);
+        assert!(folders_of(&["a.rs".to_string()]).is_empty());
+        assert!(folders_of(&[]).is_empty());
+    }
+
+    fn native(name: &str, kind: NativeKind, source: NativeSource, about: &str) -> NativeItem {
+        NativeItem { name: name.into(), description: about.into(), kind, source, project_scoped: false, path: PathBuf::from(format!("/h/{name}.md")), body: String::new() }
+    }
+
+    #[test]
+    fn the_skills_that_agents_keep_are_offered_after_the_commands_of_the_agent_with_whose_they_are() {
+        let found = vec![
+            native("review", NativeKind::Command, NativeSource::Claude, "Review a change\nmore words"),
+            native("ship", NativeKind::Skill, NativeSource::Cursor, "Ship it"),
+            native("style", NativeKind::Rule, NativeSource::Cursor, "A rule is not run"),
+            native("lint", NativeKind::Skill, NativeSource::Project, "Lint the project"),
+        ];
+        let skills = skills(&found, "Claude");
+        assert_eq!(skills.iter().map(|skill| skill.name.as_str()).collect::<Vec<_>>(), ["review", "ship", "lint"], "rules are not offered");
+        assert_eq!(skills.iter().map(|skill| skill.badge.as_str()).collect::<Vec<_>>(), ["Claude", "Cursor", "Project"]);
+        assert_eq!(skills.iter().map(|skill| skill.foreign).collect::<Vec<_>>(), [false, true, false], "the Cursor skill is not one that Claude knows");
+        assert_eq!(skills[0].about, "Review a change", "a line of what it says");
+        // The agent's own commands first, and a skill of the name of one of them is not offered twice.
+        let own = vec![command("review", "The agent's own", None), command("init", "", None)];
+        let rows = slash(&own, &skills, "", 8);
+        assert_eq!(titles(&rows), ["/review", "/init", "/ship", "/lint"]);
+        assert!(matches!(rows[0], Offer::Command(_)));
+        assert_eq!(rows[2].badge(), Some("Cursor"));
+        assert_eq!(rows[0].badge(), None);
+        // What is typed ranks them as it ranks commands.
+        assert_eq!(titles(&slash(&own, &skills, "sh", 8)), ["/ship"]);
+        assert_eq!(titles(&slash(&own, &skills, "claude", 8)), Vec::<String>::new(), "the badge is not what it says");
+        assert_eq!(titles(&slash(&own, &skills, "ship it", 8)), ["/ship"], "what it says is looked in");
+    }
+
+    #[test]
+    fn whose_skills_an_agent_reads_is_told_from_its_name() {
+        assert_eq!(own_source("Claude"), Some(NativeSource::Claude));
+        assert_eq!(own_source("Cursor Agent"), Some(NativeSource::Cursor));
+        assert_eq!(own_source("Codex"), Some(NativeSource::Codex));
+        assert_eq!(own_source("omp"), Some(NativeSource::Omp));
+        assert_eq!(own_source("OpenCode"), None);
+        assert_eq!(own_source("something else"), None);
+        // An agent with no folders of its own has every skill of another as one that goes along as a file.
+        let found = vec![native("ship", NativeKind::Skill, NativeSource::Claude, "")];
+        assert!(skills(&found, "OpenCode")[0].foreign);
+    }
+
+    #[test]
+    fn a_skill_of_another_agent_is_never_taken_for_typed_in_full() {
+        let own = Skill { name: "ship".into(), about: String::new(), badge: "Claude".into(), path: PathBuf::new(), foreign: false };
+        let other = Skill { foreign: true, ..own.clone() };
+        assert!(is_all_typed(&[Offer::Skill(own)], "/ship"));
+        assert!(!is_all_typed(&[Offer::Skill(other)], "/ship"), "choosing it is what puts its file along");
     }
 }
