@@ -252,21 +252,31 @@ fn the_bar_under_the_field_is_one_line_whose_chips_give_way_in_a_narrow_pane(cx:
                 let field = boxes["chat-field"];
                 let bar: Vec<&String> = boxes
                     .keys()
-                    .filter(|name| matches!(name.as_str(), "chat-attach" | "chat-usage" | "chat-send") || name.starts_with("chat-setting-"))
+                    .filter(|name| matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send") || name.starts_with("chat-setting-"))
                     .collect();
-                assert!(bar.len() >= 7, "the bar has its settings, the ring and the send: {bar:?}");
+                assert!(bar.len() >= 7, "the bar has its settings, the voice and the send: {bar:?}");
                 // One line: every control of the bar is centred on the height of the send, however narrow the pane is.
                 let centre = |name: &str| boxes[name].1 + boxes[name].3 / 2.0;
                 let line = centre("chat-send");
                 for name in &bar {
                     assert!((centre(name) - line).abs() <= 2.0, "{name} is not on the line of the send ({} against {line}) at {width}px, {appearance:?}", centre(name));
                 }
-                // The chips are in the card and end before the ring, which, like the send, keeps its size.
-                let (usage, send) = (boxes["chat-usage"], boxes["chat-send"]);
+                // The chips are in the card and end before the voice, which, like the send, keeps its size.
+                let (voice, send) = (boxes["chat-voice"], boxes["chat-send"]);
                 for name in bar.iter().filter(|name| name.starts_with("chat-setting-")) {
                     let chip = boxes[*name];
                     assert!(chip.0 >= field.0 - 1.0, "{name} sticks out of the card on its left at {width}px, {appearance:?}: {chip:?} {field:?}");
-                    assert!(chip.0 + chip.2 <= usage.0 + 1.0, "{name} runs into the ring at {width}px, {appearance:?}: {chip:?} {usage:?}");
+                    assert!(chip.0 + chip.2 <= voice.0 + 1.0, "{name} runs into the voice at {width}px, {appearance:?}: {chip:?} {voice:?}");
+                }
+                // The ring is not in the card: it is in the strip under it, at its right end, and both are named as they should be.
+                let (ring, strip) = (boxes["chat-usage"], boxes["chat-footer-bar"]);
+                assert_eq!(boxes["chat-context-ring"], ring, "the ring has its two names at {width}px");
+                assert!(ring.1 >= field.1 + field.3 - 1.0 && strip.1 >= field.1 + field.3 - 1.0, "the strip and its ring are under the card at {width}px: {ring:?} {strip:?} {field:?}");
+                assert!(ring.0 + ring.2 <= field.0 + field.2 + 1.0 && ring.0 >= strip.0, "the ring ends the strip, inside the width of the card at {width}px: {ring:?} {strip:?}");
+                assert!((ring.1 + ring.3 / 2.0 - (strip.1 + strip.3 / 2.0)).abs() <= 2.0, "the ring is on the line of the strip at {width}px");
+                for name in ["chat-footer-env"] {
+                    let chip = boxes[name];
+                    assert!(chip.0 >= strip.0 - 1.0 && chip.0 + chip.2 <= ring.0 + 1.0, "{name} is in the strip and ends before the ring at {width}px: {chip:?} {ring:?}");
                 }
                 assert!((send.2 - SEND).abs() <= 1.0 && send.0 + send.2 <= field.0 + field.2 + 1.0, "the send keeps its size and its place in the card at {width}px: {send:?} {field:?}");
                 model_chip.insert((format!("{appearance:?}"), width as u32), boxes["chat-setting-model"].2);
@@ -515,12 +525,12 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                         name.as_str() == "chat-attach"
                             || name.as_str() == "chat-send"
                             || name.as_str() == "chat-stop"
-                            || name.as_str() == "chat-usage"
+                            || name.as_str() == "chat-voice"
                             || name.starts_with("chat-setting-")
                     })
                     .cloned()
                     .collect();
-                assert!(composer_names.len() >= 7, "expected attach, stop/send, usage, and 5 settings: {composer_names:?}");
+                assert!(composer_names.len() >= 7, "expected attach, stop/send, voice, and 5 settings: {composer_names:?}");
                 for (i, name) in composer_names.iter().enumerate() {
                     let b = boxes[name];
                     let (left, right) = (b.0, b.0 + b.2);

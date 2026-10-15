@@ -52,6 +52,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod cursor;
 mod find;
 mod rich;
 mod undo;
@@ -457,6 +458,9 @@ pub struct ChatView {
     cached_branch: Option<(String, Option<String>)>,
     /// Cached `(items_len, mcp_servers)` for `header_bar` so rendering only scans new items.
     cached_mcp_servers: (usize, Vec<String>),
+    /// What the chat is given of Cursio's own tools, in words for the tip of the pill under the field; none where it is given none. Read from
+    /// the config when the chat is made: a chat that runs keeps the tools it began with.
+    tools: Option<String>,
     /// Command-F in the chat: what is looked for and which rows say it (see `find`), the field that it is typed in, and how much of the
     /// conversation was told when the rows were last looked at.
     find: find::Find,
@@ -629,6 +633,7 @@ impl ChatView {
             cancelled_subagents: HashSet::new(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
+            tools: cursor::tools_words(crate::config::Config::load().0.chat_tools),
             find: find::Find::default(),
             find_field,
             find_told: told_at_first,
@@ -1476,68 +1481,8 @@ impl ChatView {
     /// active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status.
     fn header_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let (cwd_str, items_len, status_label, dot_color, session) = {
-            let term = self.terminal.read(cx);
-            let log = term.chat()?;
-            let cwd_str = if !log.cwd.is_empty() {
-                log.cwd.clone()
-            } else {
-                term.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
-            };
-            let status_label = if term.lost {
-                "Disconnected"
-            } else if term.reconnecting {
-                "Reconnecting\u{2026}"
-            } else if log.over {
-                "Ended"
-            } else if log.working.is_some() {
-                "Connected \u{b7} Working (<1ms local)"
-            } else if log.ready {
-                if self.local { "Connected \u{b7} <1ms local" } else { "Connected \u{b7} Remote SSH" }
-            } else {
-                "Starting\u{2026}"
-            };
-            let dot_color = if term.lost || log.over {
-                theme.text_faint
-            } else if term.reconnecting {
-                theme.warn
-            } else {
-                theme.ok
-            };
-            (cwd_str, log.items.len(), status_label, dot_color, log.session.clone())
-        };
-        let branch = if self.local && !cwd_str.is_empty() {
-            match &self.cached_branch {
-                Some((cached_cwd, cached)) if cached_cwd == &cwd_str => {
-                    cached.clone().unwrap_or_else(|| "main".to_string())
-                }
-                _ => {
-                    let resolved = crate::handoff::branch_of(Path::new(&cwd_str));
-                    self.cached_branch = Some((cwd_str.clone(), resolved.clone()));
-                    resolved.unwrap_or_else(|| "main".to_string())
-                }
-            }
-        } else {
-            "main".to_string()
-        };
-        if self.cached_mcp_servers.1.is_empty() || items_len < self.cached_mcp_servers.0 {
-            self.cached_mcp_servers = (0, vec!["cursio mcp".to_string()]);
-        }
-        if items_len > self.cached_mcp_servers.0 {
-            let scanned = self.cached_mcp_servers.0;
-            if let Some(log) = self.terminal.read(cx).chat() {
-                for item in &log.items[scanned..items_len.min(log.items.len())] {
-                    if let Item::Tool(tool) = item
-                        && let Some((server, _)) = chat_tools::server_of(&tool.title)
-                        && !self.cached_mcp_servers.1.iter().any(|s| s == &server)
-                    {
-                        self.cached_mcp_servers.1.push(server);
-                    }
-                }
-            }
-            self.cached_mcp_servers.0 = items_len;
-        }
-        let mcp_servers = self.cached_mcp_servers.1.clone();
+        let cursor::Surroundings { cwd: cwd_str, branch, mcp_servers, status: status_label, dot: dot_color, session } = self.surroundings(cx)?;
+        let branch = branch.unwrap_or_else(|| "main".to_string());
 
         let look = ButtonCustomVariant::new(cx)
             .color(field_ground(theme))
@@ -2347,7 +2292,14 @@ impl ChatView {
             .children(parts);
         let id = setting.id.clone();
         let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, who, theme, &cx.entity().downgrade()));
-        named(div().min_w_0().overflow_hidden().child(chip), move || format!("chat-setting-{id}")).into_any_element()
+        let chip = named(div().min_w_0().overflow_hidden().child(chip), move || format!("chat-setting-{id}"));
+        // The model is also the picker of the model, and the mode the option of the mode: the names that the card's controls have in words
+        // that do not depend on how an agent calls its settings.
+        match setting.category.as_str() {
+            "model" => named(chip, || "chat-model-picker".to_string()).into_any_element(),
+            "mode" => named(chip, || "chat-opt-mode".to_string()).into_any_element(),
+            _ => chip.into_any_element(),
+        }
     }
 
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
@@ -3046,50 +2998,6 @@ fn can_cancel_for_send_now(log: &chat::ChatLog) -> bool {
     log.working.as_ref().is_some_and(|w| w.doing.as_deref() != Some("cancelling\u{2026}"))
 }
 
-/// What the session has used of its context, as a ring in the row under the field that is as full as the context is: its tip says how
-/// much of how much, and what it cost. A context that is nearly full is a warning: the agent has to sum it up soon, or let go of some
-/// of it. An agent that says what it cost and not how much it holds has the cost in words in place of the ring.
-fn usage_chip(log: &chat::ChatLog, theme: Theme) -> Option<AnyElement> {
-    let Some((usage, words)) = log.usage.as_ref().and_then(|usage| usage.words().map(|words| (usage, words))) else {
-        forget_named("chat-usage");
-        return None;
-    };
-    let color = match usage.percent() {
-        Some(95..) => theme.danger,
-        Some(80..) => theme.warn,
-        _ => dim(theme),
-    };
-    let color = legible_on(color, field_ground(theme), theme);
-    let mark = match usage.percent() {
-        Some(percent) => div()
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            .child(widgets::ring(percent.min(100) as u32, 16.0, color))
-            .when(percent >= 75, |this| {
-                this.child(
-                    div()
-                        .text_size(px(META))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color)
-                        .child(SharedString::from(format!("{percent}%"))),
-                )
-            })
-            .into_any_element(),
-        None => div().text_size(px(META)).text_color(color).child(SharedString::from(words.clone())).into_any_element(),
-    };
-    let chip = div()
-        .id("chat-usage")
-        .flex_none()
-        .h(px(CHIP))
-        .px(px(S2))
-        .flex()
-        .items_center()
-        .tooltip(widgets::tip_with(words, usage.details(), theme))
-        .child(mark);
-    Some(named(chip, || "chat-usage".to_string()).into_any_element())
-}
-
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
@@ -3200,8 +3108,17 @@ impl Render for ChatView {
                 || "chat-attach".to_string(),
             )
         });
+        let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
+        // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
+        let voice = usable.then(|| {
+            named(
+                round_button("chat-voice", assets::MIC, theme, 26.0)
+                    .tooltip(widgets::tip("Dictate", Some("Speak, and the words are typed into the field"), None, theme))
+                    .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate)),
+                || "chat-voice".to_string(),
+            )
+        });
         let (chips, picks) = self.settings_row(cx).unwrap_or_default();
-        let usage = self.terminal.read(cx).chat().and_then(|log| usage_chip(log, theme));
         let files = self.files_row(cx);
         let offers = self.offers_list(cx);
         let action = {
@@ -3211,10 +3128,10 @@ impl Render for ChatView {
             self.morph = self.morph.look(lit, stopping);
             let epoch = self.morph.epoch;
             let colours_of = |lit: bool| widgets::Colours {
-                fill: if lit { theme.accent } else { mix(theme.chip, theme.text, 0.07) },
-                text: if lit { theme.on_fill } else { dim(theme) },
-                hover: if lit { mix(theme.accent, gpui_kit::white(), 0.14) } else { theme.pill_hover },
-                press: if lit { mix(theme.accent, gpui_kit::black(), 0.14) } else { theme.pill_active },
+                fill: if lit { theme.text } else { mix(theme.chip, theme.text, 0.07) },
+                text: if lit { pane(theme) } else { dim(theme) },
+                hover: if lit { mix(theme.text, pane(theme), 0.18) } else { theme.pill_hover },
+                press: if lit { mix(theme.text, pane(theme), 0.32) } else { theme.pill_active },
             };
             let colours = colours_of(lit);
             let (id, other, icon) = if stopping {
@@ -3308,8 +3225,8 @@ impl Render for ChatView {
             .items_center()
             .gap(px(S1))
             .children(clip)
-            .children(chips)
-            .children(picks);
+            .children(picks)
+            .children(chips);
         let bottom = div()
             .w_full()
             .min_w_0()
@@ -3320,7 +3237,7 @@ impl Render for ChatView {
             .items_center()
             .gap(px(S1))
             .child(left)
-            .children(usage)
+            .children(voice)
             .child(action.ml(px(S1)));
         let input = div()
             .min_w_0()
@@ -3359,6 +3276,7 @@ impl Render for ChatView {
         let todos = self.todos_drawer(cx);
         let subagents = self.subagents_roster(cx);
         let status = self.edge(cx);
+        let footer = self.footer_bar(usable && !working, cx);
         let strip = self.plan_strip(cx);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
@@ -3434,11 +3352,13 @@ impl Render for ChatView {
                 .children(todos)
                 .children(subagents)
                 .children(status_above)
-                .child(div().w_full().min_w_0().relative().flex().flex_col().children(offers).children(strip).children(queued).child(field).children(edge)),
+                .child(div().w_full().min_w_0().relative().flex().flex_col().children(offers).children(strip).children(queued).child(field).children(edge))
+                // Under the card, with no card of its own: where the session is, what it is given, how full its context is.
+                .children(footer),
         )
         .flex_none()
         .px(px(S4))
-        .pb(px(S3));
+        .pb(px(S2));
 
         named(
             div()
@@ -5353,34 +5273,52 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
     named(div().w_full().flex().flex_col().gap(px(S2)).children(card).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
 
-/// The card at the end of a turn that changed files: how many files, how many lines went in and came out, the way to review the
-/// changes in the list of the window, and a row for each file, which opens to show what was changed in it. The card is open, and its
-/// chevron shuts it.
+/// The card at the end of a turn that changed files: how many files, how many lines went in and came out, the way to review the changes
+/// in the list of the window, to keep them all or to take the turn's changes back, and a row for each file (the badge of its language,
+/// its bare name, plain counts), which opens to show what was changed in it. The card is open, and its chevron shuts it.
 fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
     let key = format!("edits-{ix}");
     let open = view.read_with(cx, |this, _| this.is_open(&key, true)).unwrap_or(true);
     let turn_state = view.read_with(cx, |this, _| this.turn_change_state(ix)).unwrap_or_default();
-    let title = format!("{} {} changed", files.len(), if files.len() == 1 { "file" } else { "files" });
+    let title = format!("{} {} Changed", files.len(), if files.len() == 1 { "File" } else { "Files" });
     let chevron = |open: bool| glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint);
     let (shut, away, keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone(), view.clone(), view.clone());
     let kept = turn_state == chat_tools::HunkState::Accepted;
     let reverted = turn_state == chat_tools::HunkState::Rejected;
+    let card = over(theme.chip, pane(theme));
+    // The two that change what is on disk are quiet words, not outlined pills: the one way on that the card has is `Review`.
+    let quiet = |id: (&'static str, usize), label: &'static str, ink: gpui_kit::Hsla| {
+        Button::new(id)
+            .label(label)
+            .ghost()
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(PILL - 2.0))
+            .px(px(S2))
+            .rounded(px(PILL / 2.0))
+            .text_size(px(META))
+            .text_color(ink)
+            .tab_stop(false)
+    };
     let header = div()
         .w_full()
-        .h(px(36.0))
+        .min_h(px(38.0))
         .px(px(S3))
+        .py(px(S1))
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap(px(S2))
+        .gap_x(px(S2))
+        .gap_y(px(S1))
         .text_size(px(ROW))
         .child(named(
             div()
                 .id(("edits", ix))
                 .flex_1()
-                .min_w_0()
-                .h_full()
+                .min_w(px(140.0))
+                .h(px(30.0))
                 .flex()
                 .items_center()
                 .gap(px(S2))
@@ -5396,92 +5334,93 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 .child(counts_chip((added, removed), theme, mono)),
             move || format!("turn-changes-{ix}"),
         ))
-        .child(named(
-            Button::new(("turn-keep", ix))
-                .label(if kept { "Kept" } else { "Keep All" })
-                .outline()
-                .compact()
-                .with_size(Size::XSmall)
-                .h(px(PILL - 2.0))
-                .px(px(S2))
-                .rounded(px(PILL / 2.0))
-                .text_size(px(META))
-                .text_color(if kept { green(theme) } else { theme.text })
-                .tab_stop(false)
-                .tooltip("Accept all hunks from this turn")
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
-                }),
-            move || format!("turn-keep-all-{ix}"),
-        ))
-        .child(named(
-            Button::new(("turn-revert", ix))
-                .label(if reverted { "Reverted" } else { "Revert Turn" })
-                .outline()
-                .compact()
-                .with_size(Size::XSmall)
-                .h(px(PILL - 2.0))
-                .px(px(S2))
-                .rounded(px(PILL / 2.0))
-                .text_size(px(META))
-                .text_color(if reverted { red(theme) } else { theme.text })
-                .tab_stop(false)
-                .tooltip("Revert this turn's file changes on disk")
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
-                }),
-            move || format!("turn-revert-{ix}"),
-        ))
-        .child(named(
-            named(
-                Button::new(("review", ix))
-                    .label("Open in Changes")
-                    .outline()
-                    .compact()
-                    .with_size(Size::XSmall)
-                    .h(px(PILL - 2.0))
-                    .px(px(S2))
-                    .rounded(px(PILL / 2.0))
-                    .text_size(px(META))
-                    .text_color(theme.text)
-                    .tab_stop(false)
-                    .tooltip("See the changes in the list of changes")
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
-                    }),
-                move || format!("chat-review-{ix}"),
-            ),
-            move || format!("turn-open-changes-{ix}"),
-        ))
         .child(
             div()
-                .id(("edits-fold", ix))
-                .size(px(20.0))
                 .flex_none()
                 .flex()
                 .items_center()
-                .justify_center()
-                .rounded(px(CARD))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .on_click({
-                    let key = key.clone();
-                    move |_: &ClickEvent, _, cx| {
-                        let key = key.clone();
-                        away.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                    }
-                })
-                .child(chevron(open)),
+                .gap(px(S1))
+                .child(named(
+                    named(
+                        quiet(("turn-keep", ix), if kept { "Kept" } else { "Keep All" }, if kept { green(theme) } else { dim })
+                            .tooltip("Accept all hunks from this turn")
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
+                            }),
+                        move || format!("turn-keep-all-{ix}"),
+                    ),
+                    move || format!("turn-edits-keep-{ix}"),
+                ))
+                .child(named(
+                    named(
+                        quiet(("turn-revert", ix), if reverted { "Reverted" } else { "Revert Turn" }, if reverted { red(theme) } else { dim })
+                            .tooltip("Revert this turn's file changes on disk")
+                            .on_click(move |_: &ClickEvent, window, cx| {
+                                revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
+                            }),
+                        move || format!("turn-revert-{ix}"),
+                    ),
+                    move || format!("turn-edits-revert-{ix}"),
+                ))
+                .child(named(
+                    named(
+                        named(
+                            Button::new(("review", ix))
+                                .label("Review")
+                                .outline()
+                                .compact()
+                                .with_size(Size::XSmall)
+                                .h(px(PILL - 2.0))
+                                .px(px(S3))
+                                .rounded(px(PILL / 2.0))
+                                .text_size(px(META))
+                                .text_color(theme.text)
+                                .tab_stop(false)
+                                .tooltip("See the changes in the list of changes")
+                                .on_click(move |_: &ClickEvent, _, cx| {
+                                    review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                                }),
+                            move || format!("chat-review-{ix}"),
+                        ),
+                        move || format!("turn-open-changes-{ix}"),
+                    ),
+                    move || format!("turn-edits-open-{ix}"),
+                ))
+                .child(
+                    div()
+                        .id(("edits-fold", ix))
+                        .size(px(20.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(CARD))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .on_click({
+                            let key = key.clone();
+                            move |_: &ClickEvent, _, cx| {
+                                let key = key.clone();
+                                away.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                            }
+                        })
+                        .child(chevron(open)),
+                ),
         );
     let rows = open.then(|| {
+        let dirs = cursor::dirs_shown(&files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>());
         let shown = files.iter().take(MOST_EDITED).enumerate().map(|(at, file)| {
             let key = format!("edit-{ix}-{at}");
             let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
-            let (dir, name) = match file.path.rfind('/') {
-                Some(cut) => (file.path[..=cut].to_string(), file.path[cut + 1..].to_string()),
-                None => (String::new(), file.path.clone()),
+            let name = file.path.rsplit('/').next().unwrap_or(&file.path).to_string();
+            // A badge for the languages that have one; the others keep the picture of a file.
+            let lead: AnyElement = match cursor::kind_of(&file.path) {
+                Some(kind) => cursor::file_badge(kind, theme, card).into_any_element(),
+                None => {
+                    let icon = if highlight::Lang::from_path(std::path::Path::new(&file.path)).is_some() { assets::FILE_CODE } else { assets::FILE };
+                    glyph(icon, 13.0, dim).into_any_element()
+                }
             };
-            let file_icon = if highlight::Lang::from_path(std::path::Path::new(&file.path)).is_some() { assets::FILE_CODE } else { assets::FILE };
             let toggle = view.clone();
             let open_changes = view.clone();
             let line = div()
@@ -5497,22 +5436,23 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover))
                 .text_size(px(ROW))
+                .tooltip(widgets::tip_with(name.clone(), file.path.clone(), theme))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
                 })
-                .child(glyph(file_icon, 13.0, dim))
-                // The name is always in sight; the folder gives way to it.
+                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(lead))
+                // The name is always in sight; the folder, which is only there where two files have the same name, gives way to it.
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .overflow_hidden()
-                        .child(div().min_w_0().truncate().text_color(dim).child(SharedString::from(dir)))
+                        .child(div().min_w_0().truncate().text_color(dim).child(SharedString::from(dirs[at].clone())))
                         .child(div().flex_none().text_color(theme.text).child(SharedString::from(name))),
                 )
-                .child(counts_chip((file.added, file.removed), theme, mono))
+                .child(cursor::plain_counts((file.added, file.removed), theme, mono))
                 .child(
                     div()
                         .id(("edited-review", ix * 1000 + at))
@@ -5553,18 +5493,21 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
             )
         })
     });
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .rounded(px(CARD + 2.0))
-        .bg(theme.chip)
-        .border_1()
-        .border_color(theme.card_border)
-        .overflow_hidden()
-        .child(header)
-        .children(rows)
-        .into_any_element()
+    named(
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .rounded(px(CARD + 2.0))
+            .bg(theme.chip)
+            .border_1()
+            .border_color(theme.card_border)
+            .overflow_hidden()
+            .child(header)
+            .children(rows),
+        move || format!("chat-turn-edits-{ix}"),
+    )
+    .into_any_element()
 }
 
 fn seconds(secs: u64) -> String {
