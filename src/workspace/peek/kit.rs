@@ -24,7 +24,32 @@ pub(super) struct Kit {
     /// The lines picked out, as lines of ours. The viewer lets go of its own selection when a button outside it is pressed, before
     /// the button is let go, so what a button hands over is kept here until a new picking begins or `Clear` is pressed.
     pub(super) keep: Vec<(usize, usize)>,
+    /// The marks of the track beside the viewer (`with_track`), kept with the change they were made for: the runs of lines are looked
+    /// for when the change is read and when the view is switched, and not with every frame.
+    pub(super) marks: Vec<Tick>,
     _events: Subscription,
+}
+
+/// The marks of the track beside the kit's viewer for a change, as the viewer has its rows: all of them, where Cursio's own body is
+/// cut at `MOST_DRAWN`, a head for each piece and a row for each line (or for each pair of lines, side by side). The kit's rows are
+/// not known to us to the point, so a change of many rows is told by `TRACK_ROWS` of them, which is as many as the track shows.
+fn marks_of(shown: &diff::Diff, split: bool) -> Vec<Tick> {
+    ticks(&coarse(&row_marks(&shown.hunks, split, usize::MAX), TRACK_ROWS))
+}
+
+/// The viewer with the track of marks beside it, as Cursio's own body has `peek-diff-markers`: green where lines were put in and
+/// red where they were taken out, each at its place along the whole change. The track is a column of its own, so that it is neither
+/// under the viewer's scrollbar (which the viewer draws at its own edge) nor over its lines. A change with no mark (no line put in
+/// or taken out) leaves the viewer all the width.
+fn with_track(viewer: impl IntoElement, marks: &[Tick], theme: Theme) -> gpui_kit::Div {
+    let track = (!marks.is_empty()).then(|| {
+        div()
+            .flex_none()
+            .relative()
+            .w(px(MARKS + 2.0))
+            .child(probe::named(marker_track(marks, theme), || "diff-kit-markers".to_string()))
+    });
+    div().flex_1().min_h_0().flex().child(div().flex_1().min_w_0().h_full().child(viewer)).children(track)
 }
 
 fn mode_of(view: DiffView) -> DiffMode {
@@ -325,7 +350,7 @@ impl Workspace {
         let state = cx.new(|cx| DiffState::new(Vec::new(), cx).with_mode(mode));
         let events = cx.subscribe(&state, |this, _, event: &DiffEvent, cx| this.kit_heard(event, cx));
         if let Some(peek) = self.files.card.peek.as_mut() {
-            peek.kit = Some(Kit { state, at: None, keep: Vec::new(), _events: events });
+            peek.kit = Some(Kit { state, at: None, keep: Vec::new(), marks: Vec::new(), _events: events });
         }
     }
 
@@ -365,15 +390,17 @@ impl Workspace {
     /// What was read of the change is given to the kit's viewer, as a patch. A change that the kit cannot read is shown as it is
     /// by Cursio's own rows: the viewer is put away for it.
     pub(super) fn kit_sync(&mut self, cx: &mut Context<Self>) {
+        let split = self.config.diff_view == DiffView::Split;
         let Some(peek) = self.files.card.peek.as_mut() else { return };
         let Looked::Shown(shown) = &peek.state else { return };
         let Some(kit) = peek.kit.as_mut() else { return };
         match DiffFile::parse(&patch_of(&peek.path, peek.mark, shown)) {
             Ok(files) => {
                 // The pieces of the change that was read before are not these ones: neither what was picked out nor where
-                // `n` and `p` stopped belongs to them.
+                // `n` and `p` stopped belongs to them, nor are the marks that were made for it.
                 kit.keep.clear();
                 kit.at = None;
+                kit.marks = marks_of(shown, split);
                 kit.state.update(cx, |state, cx| state.set_files(files, cx));
             }
             Err(why) => {
@@ -393,8 +420,14 @@ impl Workspace {
         if let Err(problem) = config_edit::save(&[change]) {
             eprintln!("cursio: {problem}");
         }
-        if let Some(kit) = self.files.card.peek.as_ref().and_then(|peek| peek.kit.as_ref()) {
+        if let Some(peek) = self.files.card.peek.as_mut()
+            && let Some(kit) = peek.kit.as_mut()
+        {
             kit.state.update(cx, |state, cx| state.set_mode(mode_of(view), cx));
+            // Side by side a pair of lines is one row, so the rows the marks are by are other ones.
+            if let Looked::Shown(shown) = &peek.state {
+                kit.marks = marks_of(shown, view == DiffView::Split);
+            }
         }
         cx.notify();
     }
@@ -624,7 +657,7 @@ impl Workspace {
             }
             body = body.child(gone);
         }
-        probe::named(body.child(div().flex_1().min_h_0().child(diff)), || "peek-body".to_string()).into_any_element()
+        probe::named(body.child(with_track(diff, &kit.marks, theme)), || "peek-body".to_string()).into_any_element()
     }
 }
 
@@ -826,5 +859,116 @@ mod tests {
         assert_eq!(ours.counts(), (2000, 2000));
         assert_eq!((kit[0].additions(), kit[0].deletions()), (2000, 2000));
         assert!(ours_took.as_secs() < 5 && kit_took.as_secs() < 5, "both read it in a few seconds at the most");
+    }
+
+    #[test]
+    fn the_marks_beside_the_viewer_are_where_the_lines_are_among_its_rows_in_either_view() {
+        let shown = shown();
+        // One under the other: three heads and 7 + 7 + 8 lines, 25 rows. The first piece has its line taken out at row 3 (a head and
+        // two lines of context come before it) and the line put in for it at row 4; the second a line put in at row 12; the third
+        // a line taken out at row 20 and one put in at row 21.
+        let unified = marks_of(&shown, false);
+        let (removed, added): (Vec<Tick>, Vec<Tick>) = unified.iter().partition(|tick| !tick.added);
+        assert_eq!((removed.len(), added.len()), (2, 3));
+        let near = |tick: &Tick, row: f32, rows: f32| (tick.from - row / rows).abs() < 1e-6 && (tick.len - 1.0 / rows).abs() < 1e-6;
+        assert!(near(&removed[0], 3.0, 25.0) && near(&removed[1], 20.0, 25.0), "{removed:?}");
+        assert!(near(&added[0], 4.0, 25.0) && near(&added[1], 12.0, 25.0) && near(&added[2], 21.0, 25.0), "{added:?}");
+        assert!(unified.iter().all(|tick| !tick.shared), "no row holds both of them");
+        // Side by side: a line taken out and the one put in for it are one row, so there are 23 rows, and where the two are on the
+        // same row they share the width of the track.
+        let split = marks_of(&shown, true);
+        assert_eq!(split.len(), 5);
+        let (removed, added): (Vec<Tick>, Vec<Tick>) = split.iter().partition(|tick| !tick.added);
+        assert!(near(&removed[0], 3.0, 23.0) && near(&removed[1], 19.0, 23.0), "{removed:?}");
+        assert!(near(&added[0], 3.0, 23.0) && near(&added[1], 11.0, 23.0) && near(&added[2], 19.0, 23.0), "{added:?}");
+        assert_eq!(split.iter().filter(|tick| tick.shared).count(), 4, "the line put in alone in the second piece has the width to itself");
+        assert!(!added[1].shared);
+    }
+
+    #[test]
+    fn the_marks_beside_the_viewer_go_to_the_end_of_a_change_that_is_longer_than_cursios_own_body_draws() {
+        let line = |side| diff::Line { side, text: String::new(), old: None, new: None };
+        let head = || "@@ -1 +1 @@".to_string();
+        // The last hundred of a change of more lines than `MOST_DRAWN` are put in: Cursio's own track does not know of them (its body
+        // does not draw them), and the viewer draws every line.
+        let lines: Vec<diff::Line> =
+            (0..MOST_DRAWN + 500).map(|ix| line(if ix >= MOST_DRAWN + 400 { diff::Side::Added } else { diff::Side::Context })).collect();
+        let long = diff::Diff { hunks: vec![diff::Hunk { head: head(), lines }], binary: false };
+        let marks = marks_of(&long, false);
+        assert_eq!(marks.len(), 1);
+        assert!(marks[0].from > 0.94 && (marks[0].from + marks[0].len - 1.0).abs() < 1e-6, "{:?}", marks[0]);
+        // A change in which no line was put in or taken out has nothing to mark, and nor has one that is not read.
+        let same = diff::Diff { hunks: vec![diff::Hunk { head: head(), lines: (0..3).map(|_| line(diff::Side::Context)).collect() }], binary: false };
+        assert!(marks_of(&same, false).is_empty() && marks_of(&same, true).is_empty());
+        assert!(marks_of(&diff::Diff { hunks: Vec::new(), binary: false }, false).is_empty());
+    }
+
+    /// The viewer and its track of marks in a box of a known size.
+    #[cfg(feature = "offscreen")]
+    struct Beside {
+        marks: Vec<Tick>,
+    }
+
+    #[cfg(feature = "offscreen")]
+    impl gpui_kit::Render for Beside {
+        fn render(&mut self, _window: &mut Window, _cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+            let viewer = probe::named(div().size_full(), || "kit-test-viewer".to_string());
+            div().size_full().flex().flex_col().child(with_track(viewer, &self.marks, Theme::new(crate::theme::Appearance::Dark)))
+        }
+    }
+
+    /// Where a control that a frame drew is: its left and top edge, its width and its height.
+    #[cfg(feature = "offscreen")]
+    fn spot_of(name: &str) -> Option<[f32; 4]> {
+        crate::probe::all().lines().find_map(|line| {
+            let rest = line.strip_prefix(name)?.strip_prefix(": ")?;
+            let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+            <[f32; 4]>::try_from(at).ok()
+        })
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_track_of_marks_is_a_column_at_the_right_edge_beside_the_viewer_which_keeps_the_rest(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        use gpui_kit::test::TestWindowExt as _;
+        let (handle, host) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| cx.new(|_| Beside { marks: marks_of(&shown(), false) }))
+                .expect("a window")
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(300.0), px(200.0)));
+            window.bounds_changed(cx);
+        })
+        .expect("the window is open");
+        // The table of what was drawn is one for the whole process: draw until what is looked for is in it.
+        let drawn = |cx: &mut gpui_kit::TestAppContext, name: &str| {
+            cx.update_window(handle, |_, window, cx| {
+                for _ in 0..8 {
+                    window.render_frame(cx);
+                    if let Some(at) = spot_of(name) {
+                        return Some(at);
+                    }
+                }
+                None
+            })
+            .expect("the window is open")
+        };
+        crate::probe::forget_named("diff-kit-markers");
+        crate::probe::forget_named("kit-test-viewer");
+        // The track is `MARKS` wide, one point in from the right edge as Cursio's own track is, and as tall as the viewer; the
+        // column that holds it is the track and a point on each side, and the viewer has what is left of the width.
+        assert_eq!(drawn(cx, "diff-kit-markers"), Some([300.0 - 1.0 - MARKS, 0.0, MARKS, 200.0]));
+        assert_eq!(drawn(cx, "kit-test-viewer"), Some([0.0, 0.0, 300.0 - MARKS - 2.0, 200.0]));
+        // A change with nothing to mark has no track, and the viewer has all the width.
+        host.update(cx, |host, cx| {
+            host.marks.clear();
+            cx.notify();
+        });
+        crate::probe::forget_named("diff-kit-markers");
+        crate::probe::forget_named("kit-test-viewer");
+        assert_eq!(drawn(cx, "kit-test-viewer"), Some([0.0, 0.0, 300.0, 200.0]));
+        assert_eq!(spot_of("diff-kit-markers"), None);
     }
 }
