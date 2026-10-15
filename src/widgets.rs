@@ -2,10 +2,10 @@
 //! wherever it is, and a card the same card.
 
 use crate::config::AgentIcons;
+use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::workspace::soft_shadow;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -22,18 +22,19 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 /// The corners of what is clicked or typed in.
-pub const RADIUS: f32 = 8.0;
+pub const RADIUS: f32 = design::R_CONTROL;
 /// The corners of a card that floats above the window.
-pub const CARD_RADIUS: f32 = 14.0;
+pub const CARD_RADIUS: f32 = design::R_PANEL;
 
-/// How much a button matters.
+/// How much a button matters. There is no outlined kind: a button is told from what it is on by a tone, and not by a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// The one thing to do here.
+    /// The one thing to do here: filled (the accent in a scheme that has a colour, the text's own colour in the two that have
+    /// not).
     Primary,
-    /// Something else that can be done.
+    /// Something else that can be done: a tone, no line (the design calls it Quiet).
     Secondary,
-    /// A word that is a button, with nothing round it until it is pointed at.
+    /// A word that is a button, with nothing round it until it is pointed at (the design calls it Ghost).
     Quiet,
 }
 
@@ -51,14 +52,15 @@ pub fn button(id: impl Into<ElementId>, label: &'static str, kind: Kind, theme: 
         .font_weight(FontWeight::MEDIUM);
     match kind {
         Kind::Primary => button.primary(),
-        Kind::Secondary => button,
-        // A word that is a button: the accent's colour, and nothing round it until it is pointed at.
-        Kind::Quiet => button.ghost().text_color(theme.accent),
+        // The colours of the library's secondary are the quiet tones (`theme::apply_component_theme`).
+        Kind::Secondary => button.secondary(),
+        // The same with nothing under it at rest: the tone comes when it is pointed at.
+        Kind::Quiet => button.secondary().bg(gpui_kit::transparent_black()).text_color(theme.text),
     }
 }
 
-/// A word on a small chip, to pick one of a few: the one that is chosen has the accent round it. It is the
-/// library's button as well, a little smaller than the rest.
+/// A word on a small chip, to pick one of a few: the one that is chosen is filled with a tone, the others are words. It is
+/// the library's button as well, a little smaller than the rest.
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bool, theme: Theme) -> Button {
     let chip = Button::new(id)
         .label(label)
@@ -66,8 +68,9 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bo
         .h(px(26.0))
         .px(px(10.0))
         .flex_none()
-        .text_size(px(12.5));
-    if chosen { chip.outline().text_color(theme.accent).border_color(theme.accent) } else { chip }
+        .text_size(px(12.5))
+        .secondary();
+    if chosen { chip.text_color(theme.text) } else { chip.bg(gpui_kit::transparent_black()).text_color(theme.text_dim) }
 }
 
 /// A round button with a picture on it, to close, to add, to open something: the library's button, in the colours
@@ -133,8 +136,8 @@ impl RenderOnce for RoundButton {
         let look = ButtonCustomVariant::new(cx)
             .color(gpui_kit::transparent_black())
             .foreground(theme.text_dim)
-            .hover(theme.pill_hover)
-            .active(theme.pill_active);
+            .hover(design::hover(&theme, Tone::Raised))
+            .active(design::pressed(&theme, Tone::Raised));
         self.button.custom(look)
     }
 }
@@ -400,7 +403,7 @@ pub fn lit(on: bool, since: Option<Duration>, fill: Hsla, radius: f32, id: impl 
         return None;
     }
     let wash = div().absolute().top_0().left_0().size_full().rounded(px(radius)).bg(fill);
-    Some(eased(true, wash, id, LIGHT, |wash: Div, done| wash.opacity(1.0 - settle(done))))
+    Some(eased(true, wash, id, LIGHT, move |wash: Div, done| wash.bg(design::fade(fill, 1.0 - settle(done)))))
 }
 
 /// How far a card of a stagger has come when `done` of the whole is done: the cards start `step` apart, each takes
@@ -450,17 +453,9 @@ pub fn arrive(card: Div, id: &'static str) -> AnyElement {
 }
 
 /// A card that floats above the window: the settings, the welcome. It is
-/// opaque, and the caller says how big it is.
+/// opaque, with a shadow and no line round it, and the caller says how big it is.
 pub fn card(theme: Theme) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .rounded(px(CARD_RADIUS))
-        .bg(theme.overlay)
-        .border_1()
-        .border_color(theme.overlay_border)
-        .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 48.0))
+    div().flex().flex_col().overflow_hidden().rounded(px(CARD_RADIUS)).tone(&theme, Tone::Floating)
 }
 
 /// How tall a row of a menu is.
@@ -486,13 +481,13 @@ pub fn menu_row(
         .flex()
         .items_center()
         .gap(px(8.0))
-        .rounded(px(7.0))
+        .rounded(px(design::R_CONTROL))
         .cursor_pointer()
         .text_size(px(12.5))
         .text_color(if enabled { theme.text } else { theme.text_faint })
-        .when(cursor, |row| row.bg(theme.pill_hover))
-        .hover(|style| style.bg(theme.pill_hover))
-        .active(|style| style.bg(theme.pill_active))
+        .when(cursor, |row| row.selected_tone(&theme, Tone::Floating))
+        .hover_tone(&theme, Tone::Floating)
+        .pressed_tone(&theme, Tone::Floating)
         .children(lead)
         .child(div().flex_1().min_w_0().truncate().child(label.into()))
         .children(hint.map(|hint| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(hint)))
@@ -562,9 +557,10 @@ pub fn menu_overlay(
         .into_any_element()
 }
 
-/// The pill that holds a row of choices (see `segment`).
+/// The pill that holds a row of choices (see `segment`). The caller fills it; `controls::segmented` is the well that is
+/// filled already.
 pub fn segments() -> Div {
-    div().flex_none().flex().items_center().gap(px(2.0)).p(px(2.0)).rounded(px(RADIUS))
+    div().flex_none().flex().items_center().gap(px(2.0)).p(px(2.0)).rounded_full()
 }
 
 /// One choice in the row: the one that is chosen is raised. Colours are the
@@ -574,24 +570,17 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .id(id)
         .h(px(26.0))
         .px(px(12.0))
+        // The room a line of one point was.
+        .mx(px(1.0))
         .flex()
         .items_center()
-        .rounded(px(RADIUS - 2.0))
+        .rounded_full()
         .cursor_pointer()
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
-        .when(active, |segment| {
-            segment
-                .bg(theme.pill_active)
-                .border_1()
-                .border_color(theme.pill_active_border)
-                .text_color(theme.text)
-                .shadow(soft_shadow(theme.card_shadow, 4.0))
-        })
+        .when(active, |segment| segment.bg(theme.pill_active).text_color(theme.text).shadow(soft_shadow(theme.card_shadow, 4.0)))
         .when(!active, |segment| {
             segment
-                .border_1()
-                .border_color(gpui_kit::transparent_black())
                 .text_color(theme.text_dim)
                 .hover(|style| style.bg(theme.pill_hover))
                 .active(|style| style.bg(theme.pill_active))
@@ -599,20 +588,55 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .child(label.into())
 }
 
-/// What shows beside the pointer when it rests on a control: what the control
-/// does, said in a few words, and the key that does the same, so that a
-/// control that is a picture is not a riddle, and the key is learnt from it.
+/// What GPUI waits on its own before it builds a tooltip (its `DEFAULT_TOOLTIP_SHOW_DELAY`). The delay of the policy is counted from
+/// the pointer's arrival, so the tooltip is kept out of sight for what is left of it.
+const GPUI_TIP_DELAY: Duration = Duration::from_millis(500);
+/// How long a pointer rests on a control before its tooltip shows.
+pub const TIP_DELAY: Duration = Duration::from_millis(600);
+/// And on a title that was cut short to fit: a little longer, so that a pointer going down a list does not light every row.
+pub const TIP_DELAY_CUT: Duration = Duration::from_millis(900);
+/// The room round a tooltip: it sits this far from the pointer, down and to the right of it, or up and to the left where the window's
+/// edge is near (GPUI flips it there), and never under it.
+pub const TIP_GAP: f32 = 12.0;
+/// The most a control's tooltip says on its one line.
+pub const TIP_LINE_CHARS: usize = 40;
+
+/// How long a tooltip that GPUI has built is kept out of sight so that it shows `TIP_DELAY` (or `TIP_DELAY_CUT`, for a title cut short)
+/// after the pointer came. Where motion is not wanted, and in a scripted run, it shows at once.
+fn tip_held(cut: bool, moves: bool) -> Duration {
+    if !moves {
+        return Duration::ZERO;
+    }
+    (if cut { TIP_DELAY_CUT } else { TIP_DELAY }).saturating_sub(GPUI_TIP_DELAY)
+}
+
+/// What shows beside the pointer when it rests on a control: what the control does, said in a few words, and the key that does
+/// the same, so that a control that is a picture is not a riddle, and the key is learnt from it. It is the one tooltip of the
+/// window: solid, floating, with no line round it, 12 points from the pointer, after 600 ms. A control that has words of its own
+/// says nothing more than they do, and so has no tooltip; a title that was cut short (`tip_of`) has what was cut.
 pub struct Tip {
     label: SharedString,
     hint: Option<SharedString>,
     key: Option<SharedString>,
     theme: Theme,
+    /// What it says is a title that was cut short to fit: it says all of it, and it waits a little longer.
+    cut: bool,
+    /// How long it is kept out of sight after it was built (`tip_held`).
+    held: Duration,
+}
+
+impl Tip {
+    fn new(label: SharedString, hint: Option<SharedString>, key: Option<SharedString>, theme: Theme, cut: bool) -> Self {
+        Tip { label, hint, key, theme, cut, held: tip_held(cut, moves()) }
+    }
 }
 
 impl Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let (label, hint) = tip_said(&self.label, self.hint.as_deref());
+        // What names a control is on one line of the least that can be said; what was cut from a title is all of it.
+        let label = if self.cut { label } else { tip_words(&label, TIP_LINE_CHARS) };
         let (label, hint) = (SharedString::from(label), hint.map(SharedString::from));
         let most = tip_most(f32::from(crate::scale::viewport(window).width));
         // How wide it would be set on one line decides whether it has to wrap. A width that is not given is worked out
@@ -625,7 +649,7 @@ impl Render for Tip {
             most,
         );
         // Named for the scripted runs of an offscreen build, which check that it is where it should be (see `controls`).
-        crate::probe::named(div(), || "tooltip".to_string())
+        let card = crate::probe::named(div(), || "tooltip".to_string())
             .flex()
             .flex_col()
             .gap(px(3.0))
@@ -633,11 +657,8 @@ impl Render for Tip {
             .when(wraps, |this| this.w(px(most)))
             .px(px(10.0))
             .py(px(7.0))
-            .rounded(px(RADIUS))
-            .bg(tip_fill(theme))
-            .border_1()
-            .border_color(theme.overlay_border)
-            .shadow(soft_shadow(gpui_kit::black().opacity(0.22), 18.0))
+            .rounded(px(design::R_CONTROL))
+            .tone(&theme, Tone::Floating)
             .child(
                 div()
                     .flex()
@@ -651,9 +672,18 @@ impl Render for Tip {
                             .text_color(theme.text)
                             .child(label),
                     )
-                    .children(self.key.clone().map(|key| div().flex_none().pt(px(1.0)).child(key_cap(&key, theme)))),
+                    // The key cap is a little taller than the line it stands beside, and does not make it a line taller.
+                    .children(self.key.clone().map(|key| div().flex_none().h(px(17.0)).flex().items_center().child(crate::controls::keys(&key, &theme)))),
             )
-            .children(hint.map(|hint| tip_line(wraps).text_size(px(11.5)).line_height(px(16.0)).text_color(tip_hint(theme)).child(hint)))
+            .children(hint.map(|hint| tip_line(wraps).text_size(px(11.5)).line_height(px(16.0)).text_color(tip_hint(theme)).child(hint)));
+        // GPUI puts what it is given a point from the pointer and flips it at the window's edge: the gap is part of what it is given,
+        // so the card is TIP_GAP from the pointer on whichever side it falls.
+        let placed = div().p(px(TIP_GAP)).child(card);
+        if self.held.is_zero() {
+            return placed.into_any_element();
+        }
+        // Out of sight (and so not painted at all, with what is in it) until its delay is over.
+        placed.with_animation("tip-held", Animation::new(self.held), |placed, done| if done < 1.0 { placed.invisible() } else { placed }).into_any_element()
     }
 }
 
@@ -665,42 +695,7 @@ fn tip_line(wraps: bool) -> Div {
     if wraps { div().min_w_0().line_clamp(TIP_LINES).text_ellipsis() } else { div().whitespace_nowrap() }
 }
 
-/// The key that does what a control does, as the library's key cap when it can be told as a keystroke (`⇧⌘D`),
-/// and as it was written when it cannot.
-fn key_cap(text: &str, theme: Theme) -> AnyElement {
-    match keystroke_of(text) {
-        Some(stroke) => Kbd::new(stroke).into_any_element(),
-        None => div().text_color(theme.text_faint).font_weight(FontWeight::NORMAL).child(text.to_string()).into_any_element(),
-    }
-}
-
-/// The keystroke that symbols such as `⇧⌘D` stand for: the modifiers in front of the key.
-fn keystroke_of(symbols: &str) -> Option<Keystroke> {
-    let (mut control, mut option, mut shift, mut command) = (false, false, false, false);
-    let mut key = String::new();
-    for ch in symbols.chars() {
-        match ch {
-            '\u{2303}' => control = true,
-            '\u{2325}' => option = true,
-            '\u{21e7}' => shift = true,
-            '\u{2318}' => command = true,
-            other => key.extend(other.to_lowercase()),
-        }
-    }
-    if key.is_empty() {
-        return None;
-    }
-    let mut parts = Vec::new();
-    for (held, name) in [(control, "ctrl"), (option, "alt"), (shift, "shift"), (command, "cmd")] {
-        if held {
-            parts.push(name);
-        }
-    }
-    parts.push(&key);
-    Keystroke::parse(&parts.join("-")).ok()
-}
-
-/// The same for a label that is not known beforehand: the words of a row that was cut short to fit.
+/// The tooltip of a title that was cut short to fit: all of it, a little later than the rest (`TIP_DELAY_CUT`).
 pub fn tip_of(
     label: String,
     hint: Option<&'static str>,
@@ -709,7 +704,7 @@ pub fn tip_of(
     let label = SharedString::from(label);
     move |_, cx| {
         let label = label.clone();
-        cx.new(|_| Tip { label, hint: hint.map(SharedString::from), key: None, theme }).into()
+        cx.new(|_| Tip::new(label, hint.map(SharedString::from), None, theme, true)).into()
     }
 }
 
@@ -722,12 +717,12 @@ pub fn tip_with(
     let (label, hint) = (SharedString::from(label), SharedString::from(hint));
     move |_, cx| {
         let (label, hint) = (label.clone(), hint.clone());
-        cx.new(|_| Tip { label, hint: Some(hint), key: None, theme }).into()
+        cx.new(|_| Tip::new(label, Some(hint), None, theme, true)).into()
     }
 }
 
-/// The tooltip of a control (`.tooltip(tip(..))`): what it is, a line more
-/// about it when that helps, and its key when it has one.
+/// The tooltip of a control (`.tooltip(tip(..))`): what it is on one line of 40 characters at most, a line more about it when
+/// that helps, and its key when it has one.
 pub fn tip(
     label: &'static str,
     hint: Option<&'static str>,
@@ -735,14 +730,18 @@ pub fn tip(
     theme: Theme,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |_, cx| {
-        cx.new(|_| Tip {
-            label: label.into(),
-            hint: hint.map(SharedString::from),
-            key: key.clone().map(SharedString::from),
-            theme,
-        })
-        .into()
+        cx.new(|_| Tip::new(label.into(), hint.map(SharedString::from), key.clone().map(SharedString::from), theme, false)).into()
     }
+}
+
+/// The tooltip of a control that is a picture and has no words of its own (`.tooltip(tip_for_icon(..))`): what it does, in a few
+/// words, and the key that does the same as a key cap. Nothing else: a line that explains it is a control that wants words.
+pub fn tip_for_icon(
+    label: &'static str,
+    shortcut: Option<&str>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    tip(label, None, shortcut.map(str::to_string), theme)
 }
 
 /// A dot of a colour: how something stands.
@@ -844,14 +843,16 @@ pub fn brand_ink(brand: gpui_kit::Hsla, tile: gpui_kit::Hsla, text: gpui_kit::Hs
 /// The disc an agent is told by. With the agent icons `colour`, or for a mark that a person chose, it is the colour, filled,
 /// with its letters or its picture drawn on it in white or dark, whichever reads. With `plain` it is a quiet tile with the same
 /// in the colour of the text, and with `brand` the same with them in the agent's own colour: nothing in the window shouts but
-/// what was asked to. A ring in the colour of how it stands goes round it when it is at work, wants something, or failed. It is
-/// not see-through, so that discs can lie over one another.
+/// what was asked to. How it stands (at work, wants something, failed) is one dot at its corner, in the colour of the state. It
+/// is not see-through, so that discs can lie over one another.
 pub fn disc(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
     let tint = tint.into();
     disc_as(crate::mark::drawn(agent_icons(), tint.chosen), size, tint.rgb, face, ring, theme)
 }
 
-/// A Rex-style rounded-square brand tile for an agent or shell badge.
+/// A rounded-square tile for an agent or a shell: its colour as the tile (or a quiet tile with its colour on it, as the agent
+/// icons are set) and a plain glyph on it. No line goes round it; how the agent stands (`ring`, in the colour of the state) is
+/// one dot at its corner.
 pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
     use crate::theme::mix;
     let tint = tint.into();
@@ -859,16 +860,14 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
     let brand: gpui_kit::Hsla = gpui_kit::rgb(tint.rgb).into();
     let quiet = quiet_tile(theme);
     let is_shell = matches!(face, Face::Glyph(path) if path == crate::assets::PROMPT);
-    let (fill, on, border_col): (gpui_kit::Background, gpui_kit::Hsla, gpui_kit::Hsla) = match look {
-        AgentIcons::Colour => (tile(brand), on_tint(brand), brand.opacity(0.6)),
-        AgentIcons::Plain => (quiet.into(), theme.text, theme.card_border.opacity(0.75)),
-        AgentIcons::Brand if is_shell => (quiet.into(), theme.text_dim, theme.card_border.opacity(0.75)),
-        AgentIcons::Brand => {
-            let ink = brand_ink(brand, quiet, theme.text);
-            (mix(quiet, brand, 0.22).into(), ink, brand.opacity(0.42))
-        }
+    let (fill, on): (gpui_kit::Background, gpui_kit::Hsla) = match look {
+        AgentIcons::Colour => (tile(brand), on_tint(brand)),
+        AgentIcons::Plain => (quiet.into(), theme.text),
+        AgentIcons::Brand if is_shell => (quiet.into(), theme.text_dim),
+        AgentIcons::Brand => (mix(quiet, brand, 0.22).into(), brand_ink(brand, quiet, theme.text)),
     };
     div()
+        .relative()
         .size(px(size))
         .flex_none()
         .flex()
@@ -876,10 +875,6 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
         .justify_center()
         .rounded(px(radius))
         .bg(fill)
-        .map(|box_div| match ring {
-            Some(ring_col) => box_div.border(px(1.5)).border_color(ring_col),
-            None => box_div.border_1().border_color(border_col),
-        })
         .child(match face {
             Face::Initials(letters) => div()
                 .text_size(px(initials_size(size, letters.chars().count())))
@@ -890,6 +885,13 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
             Face::Glyph(path) => crate::workspace::glyph(path, size * 0.56, on).into_any_element(),
             Face::Logo(path) => crate::workspace::glyph(path, size * 0.6, on).into_any_element(),
         })
+        .children(ring.map(|colour| status_dot(size, colour)))
+}
+
+/// How a tile or a disc says how its agent stands: one dot at its corner, in the colour of the state. No ring goes round it.
+fn status_dot(size: f32, colour: gpui_kit::Hsla) -> Div {
+    let across = (size * 0.34).clamp(6.0, 9.0).round();
+    dot(colour, across).absolute().top(px(-across / 4.0)).right(px(-across / 4.0))
 }
 
 /// What a disc is filled with and what is drawn on it, for one of the three looks and an agent's colour.
@@ -903,16 +905,11 @@ fn paint(look: AgentIcons, rgb: u32, theme: Theme) -> (gpui_kit::Background, gpu
     }
 }
 
-/// A disc as one of the three looks draws it.
+/// A disc as one of the three looks draws it, with how its agent stands as one dot at its corner (`status_dot`).
 fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
-    use crate::theme::Appearance;
     let (fill, on) = paint(look, rgb, theme);
-    // The rim that sets a disc off from what is under it.
-    let rim = match theme.appearance {
-        Appearance::Dark => gpui_kit::white().opacity(0.08),
-        Appearance::Light => gpui_kit::black().opacity(0.08),
-    };
     div()
+        .relative()
         .size(px(size))
         .flex_none()
         .flex()
@@ -920,10 +917,6 @@ fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_
         .justify_center()
         .rounded_full()
         .bg(fill)
-        .map(|disc| match ring {
-            Some(ring) => disc.border_2().border_color(ring),
-            None => disc.border_1().border_color(rim),
-        })
         .child(match face {
             Face::Initials(letters) => div()
                 .text_size(px(initials_size(size, letters.chars().count())))
@@ -935,6 +928,7 @@ fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_
             // A logo fills more of its square than a picture does.
             Face::Logo(path) => crate::workspace::glyph(path, size * 0.6, on).into_any_element(),
         })
+        .children(ring.map(|colour| status_dot(size, colour)))
 }
 
 /// A third of a ring that turns while something is at work (a tool that runs, an agent that thinks). Where motion is not
@@ -972,8 +966,8 @@ const TIP_LINES: usize = 6;
 const TIP_CHARS: usize = 420;
 /// How near the edge of the window a tooltip may come.
 const TIP_MARGIN: f32 = 8.0;
-/// What a tooltip takes round its words: the padding on both sides and the hairline.
-const TIP_AROUND: f32 = 22.0;
+/// What a tooltip takes round its words: the padding on both sides.
+const TIP_AROUND: f32 = 20.0;
 /// The room a key cap and the gap before it are given when it is not known how wide the cap is.
 const TIP_KEY: f32 = 70.0;
 
@@ -1043,10 +1037,10 @@ fn tip_measure(window: &Window, text: &str, size: f32, weight: FontWeight) -> f3
     f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(size), &[run], None).width)
 }
 
-/// What a tooltip is filled with: the theme's overlay, and never less than nearly solid, so that it reads over anything
-/// that is under it, a terminal or the desktop through a glass window.
+/// What a tooltip is filled with: what floats (`Tone::Floating`), solid, so that it reads over anything that is under it, a
+/// terminal or the desktop through a glass window.
 pub fn tip_fill(theme: Theme) -> Hsla {
-    Hsla { a: theme.overlay.a.max(0.96), ..theme.overlay }
+    Hsla { a: 1.0, ..design::fill(&theme, Tone::Floating) }
 }
 
 /// The colour of the second line of a tooltip: the theme's dim text, brought towards its text as far as it takes to be
@@ -1265,20 +1259,23 @@ mod tests {
     }
 
     #[test]
-    fn the_key_of_a_tooltip_is_the_keystroke_it_is_written_as() {
-        let stroke = keystroke_of("\u{21e7}\u{2318}D").expect("a key with two modifiers");
-        assert!(stroke.modifiers.shift && stroke.modifiers.platform && !stroke.modifiers.alt && !stroke.modifiers.control);
-        assert_eq!(stroke.key, "d");
-        // Whatever is not a modifier is the key, a comma too.
-        assert_eq!(keystroke_of("\u{2318},").map(|stroke| stroke.key), Some(",".to_string()));
-        // Modifiers alone are no key.
-        assert!(keystroke_of("\u{2318}\u{21e7}").is_none());
-        assert!(keystroke_of("").is_none());
-        // The cap says it as it was written.
-        #[cfg(target_os = "macos")]
-        for written in ["\u{2318}T", "\u{21e7}\u{2318}D", "\u{2318},", "\u{2325}\u{2318}K", "\u{2303}\u{2318}A"] {
-            assert_eq!(Kbd::format(&keystroke_of(written).unwrap()), written);
-        }
+    fn a_tooltip_shows_600_ms_after_the_pointer_came_and_a_title_that_was_cut_900() {
+        // GPUI builds it after 500 ms of its own; what is left is held back.
+        assert_eq!(tip_held(false, true), Duration::from_millis(100));
+        assert_eq!(tip_held(true, true), Duration::from_millis(400));
+        assert_eq!(GPUI_TIP_DELAY + tip_held(false, true), TIP_DELAY);
+        assert_eq!(GPUI_TIP_DELAY + tip_held(true, true), TIP_DELAY_CUT);
+        // Where nothing moves (a script, someone who asked for less) it is there when it is built.
+        assert_eq!((tip_held(false, false), tip_held(true, false)), (Duration::ZERO, Duration::ZERO));
+    }
+
+    #[test]
+    fn what_names_a_control_is_one_short_line_and_what_was_cut_from_a_title_is_all_of_it() {
+        let long = "Open the settings window of this project and its folders";
+        let said = tip_words(long, TIP_LINE_CHARS);
+        assert!(said.chars().count() <= TIP_LINE_CHARS && said.ends_with('\u{2026}'), "{said}");
+        assert_eq!(tip_words("Close the tab", TIP_LINE_CHARS), "Close the tab");
+        assert_eq!(tip_words(long, TIP_CHARS), long);
     }
 
     #[test]
@@ -1514,8 +1511,8 @@ mod tests {
         /// The controls that were drawn are known by one table for the whole process: the tests that read it take turns.
         static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-        /// How wide and how high a tooltip is that says `label`, a line `hint` under it, and has the key `key`: the box with its
-        /// hairline, laid out as the window lays out a tooltip (a root that is asked what the least it needs is).
+        /// How wide and how high a tooltip is that says `label`, a line `hint` under it, and has the key `key`: the box, laid out
+        /// as the window lays out a tooltip (a root that is asked what the least it needs is).
         fn size_of(cx: &mut TestAppContext, label: &str, hint: Option<&str>, key: Option<&str>) -> (f32, f32) {
             let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             cx.update(gpui_kit::init);
@@ -1525,6 +1522,8 @@ mod tests {
                 hint: hint.map(|hint| hint.to_string().into()),
                 key: key.map(|key| key.to_string().into()),
                 theme,
+                cut: true,
+                held: Duration::ZERO,
             };
             let (_, cx) = cx.add_window_view(|_, _| Blank);
             let view = cx.new(|_| tip);
@@ -1534,8 +1533,7 @@ mod tests {
                 cx.draw(point(px(0.0), px(0.0)), AvailableSpace::min_size(), |_, _| view.clone().into_any_element());
                 if let Some(line) = crate::probe::all().lines().find_map(|line| line.strip_prefix("tooltip: ")) {
                     let at: Vec<f32> = line.split_whitespace().filter_map(|number| number.parse().ok()).collect();
-                    // The name marks what is inside the hairline of the box, which is a point on each side.
-                    return (at[2] + 2.0, at[3] + 2.0);
+                    return (at[2], at[3]);
                 }
             }
             panic!("the tooltip of {label:?} was not drawn");
@@ -1546,9 +1544,9 @@ mod tests {
             (got - want).abs() <= 1.5
         }
 
-        /// The padding is 7 over and under, the hairline 1 round it, a line of the label is 17 and a line of the hint 16 with 3
-        /// between: a tooltip is as high as the lines it has, wherever the layout asks how wide it would be.
-        const ONE: f32 = 7.0 + 17.0 + 7.0 + 2.0;
+        /// The padding is 7 over and under, a line of the label is 17 and a line of the hint 16 with 3 between: a tooltip is as
+        /// high as the lines it has, wherever the layout asks how wide it would be.
+        const ONE: f32 = 7.0 + 17.0 + 7.0;
 
         #[gpui_kit::test]
         fn a_tooltip_that_fits_on_a_line_is_as_high_as_its_lines_and_not_as_its_words(cx: &mut TestAppContext) {
@@ -1575,10 +1573,10 @@ mod tests {
         fn a_tooltip_with_more_to_say_than_a_line_holds_wraps_at_its_width_and_is_cut_at_six_lines(cx: &mut TestAppContext) {
             let (width, high) = size_of(cx, &"word ".repeat(60), None, None);
             assert!(is(width, 320.0), "{width}");
-            assert!(is(high, 7.0 + 6.0 * 17.0 + 7.0 + 2.0), "{high}");
+            assert!(is(high, 7.0 + 6.0 * 17.0 + 7.0), "{high}");
             let (width, high) = size_of(cx, "Fork from here", Some(&"another word ".repeat(30)), None);
             assert!(is(width, 320.0), "{width}");
-            assert!(is(high, 7.0 + 17.0 + 3.0 + 6.0 * 16.0 + 7.0 + 2.0), "{high}");
+            assert!(is(high, 7.0 + 17.0 + 3.0 + 6.0 * 16.0 + 7.0), "{high}");
         }
 
         #[gpui_kit::test]
@@ -1630,12 +1628,12 @@ mod tests {
     }
 
     #[test]
-    fn a_tooltip_is_nearly_solid_and_its_second_line_is_read_on_every_look() {
+    fn a_tooltip_is_solid_and_its_second_line_is_read_on_every_look() {
         use crate::theme::{Theme, contrast, over, schemes};
         for scheme in schemes::all() {
             for theme in [Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy()] {
                 let fill = tip_fill(theme);
-                assert!(fill.a >= 0.96, "{}: a tooltip's fill is {}", scheme.name, fill.a);
+                assert_eq!(fill.a, 1.0, "{}: a tooltip's fill is {}", scheme.name, fill.a);
                 // Over the worst there could be (white or black behind it), the words are still readable.
                 for behind in [gpui_kit::white(), gpui_kit::black()] {
                     let ground = over(fill, behind);
@@ -1644,13 +1642,8 @@ mod tests {
                 }
             }
         }
-        // A fill that was clearer than that is brought to it; a solid one is as it was.
-        let mut theme = Theme::from_scheme(schemes::default_for(crate::theme::Appearance::Dark));
-        theme.overlay.a = 0.5;
-        assert_eq!(tip_fill(theme).a, 0.96);
-        theme.overlay.a = 1.0;
-        assert_eq!(tip_fill(theme).a, 1.0);
     }
+
     #[test]
     fn the_three_durations_are_fast_base_and_slow_and_a_loop_is_the_only_long_one() {
         assert_eq!((Motion::FAST, Motion::BASE, Motion::SLOW), (Duration::from_millis(120), Duration::from_millis(180), Duration::from_millis(280)));

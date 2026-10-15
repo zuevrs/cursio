@@ -74,6 +74,7 @@
 //! railpick 2          click the second circle of the pill
 //! railclick card 200 40   click in a window of the rail (`pill` or `card`)
 //! railkey card enter  press a key in a window of the rail
+//! railhover pill 34 36   move the pointer to a point of a window of the rail, without pressing (a picture of a hovered item)
 //! railtype hello      type in the card's reply
 //! railshot card /tmp/c.png [backdrop]   a picture of a window of the rail
 //! railmove 0.2 left   put the rail 0.2 of the way down the edge (0 top, 1 bottom, 0.5
@@ -691,6 +692,32 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     } else {
                         eprintln!("cursio: bad keystroke {rest:?}");
                     }
+                }
+                "railhover" => {
+                    let (which, rest) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let panels = shell.read_with(cx, |shell, _| shell.rail_windows());
+                    let target = match (which, panels) {
+                        ("pill", Ok((Some(pill), _))) => Some(pill),
+                        ("card", Ok((_, Some(card)))) => Some(card),
+                        _ => None,
+                    };
+                    let at = numbers(rest);
+                    let Some(target) = target.filter(|_| at.len() >= 2) else {
+                        eprintln!("cursio: railhover wants a window of the rail (pill or card) and a point");
+                        continue;
+                    };
+                    draw_now(&target, cx);
+                    let _ = target.update(cx, |_, window, cx| {
+                        window.dispatch_event(
+                            PlatformInput::MouseMove(MouseMoveEvent {
+                                position: point(px(at[0]), px(at[1])),
+                                pressed_button: None,
+                                modifiers: Modifiers::none(),
+                            }),
+                            cx,
+                        );
+                    });
+                    draw_now(&target, cx);
                 }
                 "railtype" => {
                     let text = unescape(rest);

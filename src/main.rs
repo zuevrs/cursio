@@ -119,6 +119,8 @@ mod compose;
 #[cfg(feature = "gui")]
 mod controls;
 #[cfg(feature = "gui")]
+mod design;
+#[cfg(feature = "gui")]
 mod assets;
 #[cfg(feature = "gui")]
 mod blocks;
