@@ -185,6 +185,11 @@ impl Workspace {
     /// The design gallery over the window, or not (`Command::DesignGallery`, and the script step `gallery`).
     pub fn show_gallery(&mut self, on: bool, cx: &mut Context<Self>) {
         self.gallery = on;
+        if !on {
+            // What a script knows of the sheet's controls is not to be believed once it is away.
+            crate::probe::forget_named("gallery-");
+            crate::probe::forget_named("tooltip");
+        }
         cx.notify();
     }
 
