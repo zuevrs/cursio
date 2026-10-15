@@ -1,0 +1,737 @@
+//! The Board and the List drawn. The Board is four soft trays on the ground of the window (Needs you, Running, Review, Done) and a
+//! card in the tray its tab belongs to; the List is the same cards as dense rows under the same four headings. A card says what
+//! the agent is doing in a title, two lines and a foot, and nothing more at rest. Pointed at (or reached by the keys) it grows
+//! under the pointer: the model, the last steps of the agent on a thin line, and one quiet button and the one thing to do.
+//! A card never has a stroke: its tray is a well, the card is raised on it, and the place it stands in says what it needs.
+//!
+//! What moves here moves only where motion is wanted (`widgets::moves`): a card grows in 160 ms and cards under it are pushed
+//! down, a card that comes to another place flies there in 220 ms from where it was, and in a scripted run both are done at once.
+
+use super::board::{Act, Delta, Glance};
+use super::motion::{self, FLY, GROW, Tween};
+use super::steps;
+use super::*;
+use crate::design::{self, Tone};
+use std::cell::RefCell;
+
+// ---- the sizes ----------------------------------------------------------------------------------------------------------
+
+/// The line over the trays: "New task", a few words, and the choice of how the tabs are told.
+pub(super) const HEADER_H: f32 = 56.0;
+/// How wide a tray is let be, and the room between trays and between the cards in one.
+const TRAY_MIN: f32 = 200.0;
+const TRAY_MAX: f32 = 380.0;
+const TRAY_GAP: f32 = design::MD;
+const CARD_GAP_Y: f32 = design::SM;
+/// The room round what is in a tray, and the line with its heading.
+const TRAY_PAD: f32 = design::MD;
+const HEAD_H: f32 = 28.0;
+/// A card at rest: the room round it, a line of title, two of words, a line of foot, and the air between.
+const CARD_PAD: f32 = design::MD;
+const TITLE_H: f32 = 20.0;
+const SUMMARY_H: f32 = 32.0;
+const FOOT_H: f32 = 16.0;
+const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H + CARD_PAD;
+/// What a card has under its foot when it grows: the model, one line for each step, the buttons.
+const MODEL_H: f32 = 18.0;
+const STEP_H: f32 = 20.0;
+const BUTTONS_H: f32 = 28.0;
+/// A row of the List.
+const LIST_ROW: f32 = 36.0;
+const LIST_HEAD: f32 = 32.0;
+
+/// How much room a card needs under its foot to say what it says when it is grown: a rule, the model, the steps with the air before
+/// them, and the buttons with the air before them.
+fn grown_room(steps: usize, buttons: bool) -> f32 {
+    let mut room = design::MD + 1.0 + design::MD + MODEL_H;
+    if steps > 0 {
+        room += design::SM + steps as f32 * STEP_H;
+    }
+    if buttons {
+        room += design::MD + BUTTONS_H;
+    }
+    room
+}
+
+/// What a card says at its foot when nothing is known of how long its agent has been so (a shell in a tab has none to ask).
+fn quiet_foot(column: Column) -> &'static str {
+    match column {
+        Column::NeedsInput => "waiting",
+        Column::Working => "running",
+        Column::ReviewReady | Column::IdleDone => "idle",
+    }
+}
+
+/// What a tray says when it has no card: one quiet line, and no picture.
+fn empty_line(column: Column) -> &'static str {
+    match column {
+        Column::NeedsInput => "Nothing needs you",
+        Column::Working => "Nothing is running",
+        Column::ReviewReady => "Nothing to review",
+        Column::IdleDone => "Nothing is done yet",
+    }
+}
+
+/// The picture at the foot of a card, which says where its agent stands without a colour of its own.
+fn foot_glyph(column: Column) -> &'static str {
+    match column {
+        Column::NeedsInput => assets::ALERT,
+        Column::Working => assets::PLAY,
+        Column::ReviewReady => assets::EYE,
+        Column::IdleDone => assets::CHECK,
+    }
+}
+
+// ---- how the trays stand -------------------------------------------------------------------------------------------------
+
+/// Where a card lay at rest in the last frame: its tray, and its corner in the window.
+type Spot = (usize, f32, f32);
+
+/// A card on its way to the place it was given: how far it was from there when it began, and when.
+#[derive(Clone, Copy, Debug)]
+struct Flight {
+    dx: f32,
+    dy: f32,
+    since: Instant,
+}
+
+/// How far a flight still has to go at `now`: all of it at first, none at the end.
+fn flight_at(flight: Option<&Flight>, now: Instant) -> (f32, f32) {
+    let Some(flight) = flight else { return (0.0, 0.0) };
+    let done = now.saturating_duration_since(flight.since).as_secs_f32() / FLY.as_secs_f32();
+    if done >= 1.0 {
+        return (0.0, 0.0);
+    }
+    let left = 1.0 - widgets::settle(done);
+    (flight.dx * left, flight.dy * left)
+}
+
+/// What the trays remember between frames: which card the pointer is on, how far each is grown, and the flights. All of it is
+/// in cells, since a frame is drawn from `&self`.
+#[derive(Default)]
+pub(super) struct Inbox {
+    pointed: Cell<Option<u64>>,
+    /// The keys have moved the cursor, which is what grows its card where the pointer is on none.
+    pub(super) keyed: Cell<bool>,
+    grown: RefCell<HashMap<u64, Tween>>,
+    placed: RefCell<HashMap<u64, Spot>>,
+    flying: RefCell<HashMap<u64, Flight>>,
+}
+
+impl Inbox {
+    /// The pointer came onto the card of tab `id`, or left it.
+    fn point(&self, id: u64, on: bool) {
+        if on {
+            self.pointed.set(Some(id));
+        } else if self.pointed.get() == Some(id) {
+            self.pointed.set(None);
+        }
+    }
+
+    /// The card that is grown: the pointer's, else the one the keys are on once they have moved it.
+    fn open_card(&self, cursor: Option<u64>) -> Option<u64> {
+        motion::grown_card(None, self.pointed.get(), cursor.filter(|_| self.keyed.get()))
+    }
+
+    /// How much of its growth the card of tab `id` has made at `now`, going to `goal` (1 grown, 0 at rest).
+    fn grow(&self, id: u64, goal: f32, over: Duration, now: Instant) -> f32 {
+        let mut grown = self.grown.borrow_mut();
+        let tween = grown.entry(id).or_insert_with(|| Tween::at(0.0, now));
+        tween.go(goal, over, now);
+        tween.value(now)
+    }
+
+    /// Takes the places the cards have this frame, and sends a card from where it was to where it is now when those are not the
+    /// same: it is a card that changed its tray, or one that a card above it left or joined. Where motion is not wanted nothing
+    /// flies. What is gone is forgotten.
+    fn settle(&self, spots: &[(u64, usize, f32, f32)], on: bool, now: Instant) {
+        let mut placed = self.placed.borrow_mut();
+        let mut flying = self.flying.borrow_mut();
+        for &(id, tray, x, y) in spots {
+            if let Some(&(was, wx, wy)) = placed.get(&id)
+                && on
+                && (was != tray || (wx - x).abs() > 0.5 || (wy - y).abs() > 0.5)
+            {
+                let (rx, ry) = flight_at(flying.get(&id), now);
+                flying.insert(id, Flight { dx: wx - x + rx, dy: wy - y + ry, since: now });
+            }
+            placed.insert(id, (tray, x, y));
+        }
+        placed.retain(|id, _| spots.iter().any(|spot| spot.0 == *id));
+        flying.retain(|id, flight| placed.contains_key(id) && now.saturating_duration_since(flight.since) < FLY);
+        self.grown.borrow_mut().retain(|id, _| placed.contains_key(id));
+    }
+
+    /// How far the card of tab `id` still has to fly to its place.
+    fn flight(&self, id: u64, now: Instant) -> (f32, f32) {
+        flight_at(self.flying.borrow().get(&id), now)
+    }
+
+    /// Whether something is still on its way, and so wants another frame: nothing else asks for one.
+    pub(super) fn moving(&self, now: Instant) -> bool {
+        self.grown.borrow().values().any(|tween| tween.moving(now))
+            || self.flying.borrow().values().any(|flight| now.saturating_duration_since(flight.since) < FLY)
+    }
+}
+
+// ---- what a card says ------------------------------------------------------------------------------------------------------
+
+/// What a card or a row says, worked out once for a frame from what the window knows of the tab.
+struct Face {
+    ix: usize,
+    id: u64,
+    column: Column,
+    title: String,
+    /// The project it is in, said only where the Board shows more than one.
+    project: Option<String>,
+    glance: Glance,
+    tile: Option<Div>,
+    /// The foot's words: how long it has been so.
+    foot: String,
+    /// The last steps of the agent, each with how long ago; none is the agent said nothing that is kept.
+    steps: Vec<(String, String)>,
+    /// What the agent is, for the line a grown card has under its rule.
+    agent: Option<String>,
+    asks: bool,
+    reading: Option<Act>,
+}
+
+impl Workspace {
+    /// What the card of the tab at `ix` says, in `column`.
+    fn inbox_face(&self, ix: usize, column: Column, agents: &[rail::Agent], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
+        let tab = &self.tabs[ix];
+        let stand = self.card_stand(ix, agents);
+        let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
+        let agent = stand.pane.or(Some(tab.focused)).and_then(|pane| self.card_agent(pane, agents));
+        let failed = stand.look == Some(rail::Look::Error);
+        let foot = steps::foot_words(column, failed, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string());
+        let now = Instant::now();
+        let mut said: Vec<(String, String)> = self
+            .tab_steps(ix)
+            .into_iter()
+            .map(|(when, text)| (steps::ago_words(now.saturating_duration_since(when).as_secs()), text))
+            .collect();
+        if said.is_empty()
+            && let Some(last) = self.tab_facts(ix, cx).last
+        {
+            said.push((String::new(), widgets::tip_words(&last.text, 80)));
+        }
+        let title = self.tab_label(ix, cx).0;
+        let project = if many { self.card_project(ix, cx).filter(|name| *name != title) } else { None };
+        Face {
+            ix,
+            id: tab.id,
+            column,
+            title,
+            project,
+            glance,
+            tile: stand.disc,
+            foot,
+            steps: said,
+            agent: agent.map(|agent| agent.name.clone()),
+            asks: stand.asks,
+            reading: overview.board.reading(tab.id),
+        }
+    }
+
+    /// The project the tab at `ix` belongs to, by name: the folder it is grouped under (a task is in the project it was made from, not
+    /// in the folder of its copy), else the folder its shell is in. A tab that is in no folder has none.
+    fn card_project(&self, ix: usize, cx: &gpui_kit::App) -> Option<String> {
+        let tab = self.tabs.get(ix)?;
+        self.tab_group(tab)
+            .and_then(|root| root.file_name())
+            .map(|name| name.to_string_lossy().to_string())
+            .or_else(|| self.tab_label(ix, cx).1)
+    }
+
+    /// A button of a grown card or of a row: the one that is the thing to do is the primary.
+    fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let button = widgets::button(
+            (act.slug(), ix),
+            if busy { act.reading() } else { act.label() },
+            if primary { widgets::Kind::Primary } else { widgets::Kind::Secondary },
+            theme,
+        )
+        .when(busy, |button| button.opacity(0.5))
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.board_do(act, ix, window, cx);
+        }));
+        probe::named(button, move || format!("{}-{ix}", act.slug())).into_any_element()
+    }
+
+    /// The buttons a card or a row offers: the quiet one, then the one to do.
+    fn inbox_buttons(&self, face: &Face, cx: &mut Context<Self>) -> Div {
+        let offer = face.glance.offer;
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_end()
+            .gap(px(design::SM))
+            .children(offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), cx)))
+            .children(offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), cx)))
+    }
+
+    /// The click on a card or a row, the middle click, and the pointer coming and going: how the two of them are reached.
+    fn inbox_reach(&self, element: Stateful<Div>, ix: usize, id: u64, cx: &mut Context<Self>) -> Stateful<Div> {
+        element
+            .cursor_pointer()
+            // What is on a card is not "anywhere else".
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_card(ix, window, cx)))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.close_card(ix, event.click_count > 1, window, cx);
+                }),
+            )
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                if let Some(overview) = this.overview.as_ref() {
+                    overview.inbox.point(id, *on);
+                }
+                cx.notify();
+            }))
+    }
+
+    // ---- the Board -------------------------------------------------------------------------------------------------------
+
+    /// One card of a tray, `grown` of the way open, `fly` from where it is to where it was.
+    fn inbox_card(&self, face: Face, grown: f32, fly: (f32, f32), overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let Face { ix, id, column, .. } = face;
+        let picked = overview.cursor == ix;
+        let room = grown_room(face.steps.len(), face.glance.offer.acts().next().is_some());
+        let height = motion::height_of(REST_H, room, grown);
+        let noted = face.glance.noted;
+        let buttons = (grown > 0.0).then(|| self.inbox_buttons(&face, cx));
+        let counts = match face.glance.delta {
+            Delta::Lines(lines) => Some(format!("+{} -{}", lines.added, lines.removed)),
+            Delta::Files(files) => Some(format!("{files} {}", if files == 1 { "file" } else { "files" })),
+            Delta::Unknown | Delta::Clean => None,
+        };
+        let title = div()
+            .h(px(TITLE_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .children(face.tile)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(13.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(SharedString::from(face.title)),
+            )
+            .when(face.asks, |row| row.child(widgets::dot(theme.accent, 6.0)));
+        let summary = div()
+            .h(px(SUMMARY_H))
+            .flex_none()
+            .text_size(px(12.0))
+            .line_height(px(16.0))
+            .text_color(if noted { theme.warn } else { theme.text_dim })
+            .line_clamp(2)
+            .text_ellipsis()
+            .child(SharedString::from(face.glance.said.clone()));
+        let foot = div()
+            .h(px(FOOT_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .text_size(px(11.5))
+            .text_color(theme.text_faint)
+            .child(glyph(foot_glyph(column), controls::ICON_SMALL + 2.0, theme.text_faint))
+            .child(div().min_w_0().truncate().child(SharedString::from(face.foot.clone())))
+            .child(div().flex_1())
+            .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
+            .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))));
+
+        let more = (grown > 0.0).then(|| {
+            let steps_list = (!face.steps.is_empty()).then(|| {
+                let line = design::line(&theme, Tone::Raised);
+                div()
+                    .relative()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .mt(px(design::SM))
+                    .pl(px(design::MD))
+                    // The thin line the steps hang on.
+                    .child(div().absolute().left(px(2.0)).top(px(4.0)).bottom(px(4.0)).w(px(1.0)).bg(line))
+                    .children(face.steps.iter().map(|(ago, text)| {
+                        div()
+                            .h(px(STEP_H))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(design::SM))
+                            .relative()
+                            .child(div().absolute().left(px(-design::MD + 0.5)).size(px(4.0)).rounded_full().bg(theme.text_faint))
+                            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(text.clone())))
+                            .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(ago.clone())))
+                    }))
+            });
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .child(div().h(px(design::MD)).flex_none())
+                .child(design::divider(&theme, Tone::Raised))
+                .child(div().h(px(design::MD)).flex_none())
+                .child(
+                    div()
+                        .h(px(MODEL_H))
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(face.agent.clone().unwrap_or_else(|| "Shell".to_string()))),
+                )
+                .children(steps_list)
+                .child(div().h(px(design::MD)).flex_none())
+                .children(buttons)
+        });
+
+        let card = div()
+            .id(("overview-card", ix))
+            .w_full()
+            .h(px(height))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .p(px(CARD_PAD))
+            .overflow_hidden()
+            .rounded(px(design::R_PANEL))
+            .tone(&theme, Tone::Raised)
+            .hover_tone(&theme, Tone::Raised)
+            .when(picked && overview.inbox.keyed.get(), |card| card.selected_tone(&theme, Tone::Raised))
+            .child(title)
+            .child(div().h(px(design::XS)).flex_none())
+            .child(summary)
+            .child(div().h(px(design::SM)).flex_none())
+            .child(foot)
+            .children(more);
+        let card = self.inbox_reach(card, ix, id, cx);
+        let card = probe::named(card, move || format!("overview-card-{ix}"));
+        let card = probe::named(card, move || format!("overview-tab-{ix}"));
+        if fly == (0.0, 0.0) {
+            return card.into_any_element();
+        }
+        div().w_full().flex_none().relative().left(px(fly.0)).top(px(fly.1)).child(card).into_any_element()
+    }
+
+    /// The Board and the List, in the scroll area of the overview.
+    pub(super) fn render_inbox(&self, viewport: (f32, f32), overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let by_col = self.board_columns(agents, cx);
+        let now = Instant::now();
+        let on = widgets::moves();
+        let many = {
+            let mut names: Vec<String> = (0..self.tabs.len()).filter_map(|ix| self.card_project(ix, cx)).collect();
+            names.sort();
+            names.dedup();
+            names.len() > 1
+        };
+        overview.drawn.set(self.tabs.len());
+        let open = overview.inbox.open_card(self.tabs.get(overview.cursor).map(|tab| tab.id));
+        if overview.mode == ViewMode::List {
+            overview.inbox.settle(&[], on, now);
+            return self.render_list(&by_col, open, overview, agents, many, cx);
+        }
+        let inner = (viewport.0 - 2.0 * PANEL_PAD).max(320.0);
+        let tray_w = ((inner - 3.0 * TRAY_GAP) / 4.0).clamp(TRAY_MIN, TRAY_MAX);
+        let row_w = 4.0 * tray_w + 3.0 * TRAY_GAP;
+        let left = ((viewport.0 - row_w) / 2.0).max(PANEL_PAD);
+        let room = (viewport.1 - self.bar_height() - HEADER_H - PANEL_PAD).max(240.0);
+        // Where each card lies at rest, for the cards that change place to fly from where they were.
+        let mut spots: Vec<(u64, usize, f32, f32)> = Vec::new();
+        for (slot, members) in by_col.iter().enumerate() {
+            for (n, &ix) in members.iter().enumerate() {
+                let x = left + slot as f32 * (tray_w + TRAY_GAP) + TRAY_PAD;
+                spots.push((self.tabs[ix].id, slot, x, TRAY_PAD + HEAD_H + n as f32 * (REST_H + CARD_GAP_Y)));
+            }
+        }
+        overview.inbox.settle(&spots, on, now);
+        let trays: Vec<gpui_kit::AnyElement> = Column::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(slot, column)| {
+                let members = &by_col[slot];
+                let cards: Vec<gpui_kit::AnyElement> = members
+                    .iter()
+                    .map(|&ix| {
+                        let face = self.inbox_face(ix, column, agents, overview, many, cx);
+                        let id = face.id;
+                        let grown = overview.inbox.grow(id, if open == Some(id) { 1.0 } else { 0.0 }, motion::takes(on, GROW), now);
+                        self.inbox_card(face, grown, overview.inbox.flight(id, now), overview, cx)
+                    })
+                    .collect();
+                let tray = div()
+                    .id(column.probe_name())
+                    .w(px(tray_w))
+                    .min_h(px(room))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(CARD_GAP_Y))
+                    .p(px(TRAY_PAD))
+                    .rounded(px(design::R_PANEL))
+                    .tone(&self.theme, Tone::Sunken)
+                    .child(self.tray_heading(column, members.len()))
+                    .when(members.is_empty(), |tray| {
+                        tray.child(div().text_size(px(12.0)).text_color(self.theme.text_faint).child(empty_line(column)))
+                    })
+                    .children(cards);
+                probe::named(tray, move || column.probe_name().to_string()).into_any_element()
+            })
+            .collect();
+        div().w_full().flex().justify_center().pb(px(PANEL_PAD)).child(div().flex().items_start().gap(px(TRAY_GAP)).children(trays)).into_any_element()
+    }
+
+    /// The word over a tray, in plain words, and how many it has as a plain number beside it.
+    fn tray_heading(&self, column: Column, count: usize) -> Div {
+        let theme = self.theme;
+        div()
+            .h(px(HEAD_H - design::XS))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(column.label()))
+            .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(count.to_string())))
+    }
+
+    /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told.
+    pub(super) fn inbox_header(&self, agents: &[rail::Agent], modes: Div, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let words = self.board_alerts(agents, cx).words();
+        let new_task = widgets::button("overview-new-task", "New task", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.board_new_task(window, cx);
+        }));
+        div()
+            .h(px(HEADER_H))
+            .flex_none()
+            .px(px(PANEL_PAD))
+            .flex()
+            .items_center()
+            .gap(px(design::MD))
+            .child(probe::named(new_task, || "overview-new-task".to_string()))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(words)))
+            .child(modes)
+    }
+
+    // ---- the List --------------------------------------------------------------------------------------------------------
+
+    /// The same cards as dense rows under the same headings: the tile, the title, how it stands, and where the buttons come when
+    /// the pointer is on the row.
+    fn render_list(
+        &self,
+        by_col: &[Vec<usize>; 4],
+        open: Option<u64>,
+        overview: &Overview,
+        agents: &[rail::Agent],
+        many: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let sections: Vec<gpui_kit::AnyElement> = Column::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(slot, column)| {
+                let members = &by_col[slot];
+                let rows: Vec<gpui_kit::AnyElement> = members
+                    .iter()
+                    .map(|&ix| {
+                        let face = self.inbox_face(ix, column, agents, overview, many, cx);
+                        let hot = open == Some(face.id);
+                        self.inbox_row(face, hot, overview, cx)
+                    })
+                    .collect();
+                div()
+                    .id(column.probe_name())
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .h(px(LIST_HEAD))
+                            .flex_none()
+                            .px(px(design::MD))
+                            .flex()
+                            .items_center()
+                            .gap(px(design::SM))
+                            .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(column.label()))
+                            .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(members.len().to_string()))),
+                    )
+                    .when(members.is_empty(), |section| {
+                        section.child(div().px(px(design::MD)).pb(px(design::SM)).text_size(px(12.0)).text_color(theme.text_faint).child(empty_line(column)))
+                    })
+                    .children(rows)
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .pb(px(PANEL_PAD))
+            .child(div().w_full().max_w(px(760.0)).px(px(PANEL_PAD)).flex().flex_col().gap(px(design::SM)).children(sections))
+            .into_any_element()
+    }
+
+    /// One row of the List.
+    fn inbox_row(&self, face: Face, hot: bool, overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let Face { ix, id, .. } = face;
+        let picked = overview.cursor == ix;
+        let meta = if hot {
+            self.inbox_buttons(&face, cx).into_any_element()
+        } else {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(design::MD))
+                .text_size(px(11.5))
+                .text_color(theme.text_faint)
+                .children(face.project.clone().map(|name| div().max_w(px(120.0)).truncate().child(SharedString::from(name))))
+                .child(SharedString::from(face.foot.clone()))
+                .into_any_element()
+        };
+        let row = div()
+            .id(("overview-card", ix))
+            .w_full()
+            .h(px(LIST_ROW))
+            .flex_none()
+            .px(px(design::MD))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .overflow_hidden()
+            .rounded(px(design::R_CONTROL))
+            .hover_tone(&theme, Tone::Ground)
+            .when(picked && overview.inbox.keyed.get(), |row| row.selected_tone(&theme, Tone::Ground))
+            .children(face.tile)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(13.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(SharedString::from(face.title)),
+            )
+            .when(face.asks, |row| row.child(widgets::dot(theme.accent, 6.0)))
+            .child(meta);
+        let row = self.inbox_reach(row, ix, id, cx);
+        let row = probe::named(row, move || format!("overview-card-{ix}"));
+        probe::named(row, move || format!("overview-tab-{ix}")).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: Instant, millis: u64) -> Instant {
+        start + Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn a_card_at_rest_has_the_room_its_lines_need_and_a_grown_one_has_more_for_each_thing_it_says() {
+        assert_eq!(REST_H, 12.0 + 20.0 + 4.0 + 32.0 + 8.0 + 16.0 + 12.0);
+        let bare = grown_room(0, false);
+        let with_steps = grown_room(3, false);
+        let with_buttons = grown_room(0, true);
+        assert_eq!(with_steps - bare, design::SM + 3.0 * STEP_H);
+        assert_eq!(with_buttons - bare, design::MD + BUTTONS_H);
+        assert!(grown_room(4, true) > grown_room(1, true));
+    }
+
+    #[test]
+    fn a_tray_with_nothing_in_it_says_so_in_one_quiet_line_per_column() {
+        let lines: Vec<&str> = Column::ALL.into_iter().map(empty_line).collect();
+        assert_eq!(lines, ["Nothing needs you", "Nothing is running", "Nothing to review", "Nothing is done yet"]);
+        assert!(Column::ALL.into_iter().all(|column| !quiet_foot(column).is_empty()));
+        assert_eq!(quiet_foot(Column::ReviewReady), "idle", "the words of the card already say there is something to look over");
+    }
+
+    #[test]
+    fn the_pointer_opens_the_card_it_is_on_and_the_keys_only_once_they_have_moved() {
+        let inbox = Inbox::default();
+        assert_eq!(inbox.open_card(Some(4)), None, "an opening does not open the card the keys are on");
+        inbox.point(7, true);
+        assert_eq!(inbox.open_card(Some(4)), Some(7));
+        inbox.point(9, false);
+        assert_eq!(inbox.open_card(Some(4)), Some(7), "another card that was left does not close this one");
+        inbox.point(7, false);
+        assert_eq!(inbox.open_card(Some(4)), None);
+        inbox.keyed.set(true);
+        assert_eq!(inbox.open_card(Some(4)), Some(4));
+    }
+
+    #[test]
+    fn a_card_grows_in_a_hundred_and_sixty_milliseconds_and_at_once_where_motion_is_not_wanted() {
+        let start = Instant::now();
+        let inbox = Inbox::default();
+        assert_eq!(inbox.grow(1, 1.0, GROW, start), 0.0);
+        let half = inbox.grow(1, 1.0, GROW, at(start, 80));
+        assert!(half > 0.5 && half < 1.0, "{half}");
+        assert!(inbox.moving(at(start, 80)));
+        assert_eq!(inbox.grow(1, 1.0, GROW, at(start, 160)), 1.0);
+        assert!(!inbox.moving(at(start, 160)));
+        let still = Inbox::default();
+        assert_eq!(still.grow(2, 1.0, motion::takes(false, GROW), start), 1.0);
+        assert!(!still.moving(start));
+    }
+
+    #[test]
+    fn a_card_that_changes_its_tray_flies_from_where_it_was_and_one_that_stays_does_not() {
+        let start = Instant::now();
+        let inbox = Inbox::default();
+        let before = [(1, 0, 20.0, 40.0), (2, 1, 300.0, 40.0)];
+        inbox.settle(&before, true, start);
+        assert_eq!(inbox.flight(1, start), (0.0, 0.0), "the first frame has nowhere to come from");
+        // Card 1 goes to the second tray, below card 2.
+        let after = [(2, 1, 300.0, 40.0), (1, 1, 300.0, 160.0)];
+        inbox.settle(&after, true, at(start, 1000));
+        let (dx, dy) = inbox.flight(1, at(start, 1000));
+        assert_eq!((dx, dy), (-280.0, -120.0), "it starts where it was");
+        assert_eq!(inbox.flight(2, at(start, 1000)), (0.0, 0.0));
+        let (mx, _) = inbox.flight(1, at(start, 1110));
+        assert!(mx < 0.0 && mx > -140.0, "ease-out: more than half done at half the time, was {mx}");
+        assert!(inbox.moving(at(start, 1110)));
+        assert_eq!(inbox.flight(1, at(start, 1000 + 220)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn nothing_flies_where_motion_is_not_wanted_and_what_is_gone_is_forgotten() {
+        let start = Instant::now();
+        let inbox = Inbox::default();
+        inbox.settle(&[(1, 0, 20.0, 40.0)], false, start);
+        inbox.settle(&[(1, 1, 300.0, 40.0)], false, at(start, 10));
+        assert_eq!(inbox.flight(1, at(start, 10)), (0.0, 0.0));
+        assert!(!inbox.moving(at(start, 10)));
+        inbox.grow(1, 1.0, GROW, start);
+        inbox.settle(&[], true, at(start, 20));
+        assert!(inbox.grown.borrow().is_empty() && inbox.placed.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_card_that_is_sent_on_again_mid_flight_goes_on_from_where_it_is() {
+        let start = Instant::now();
+        let inbox = Inbox::default();
+        inbox.settle(&[(1, 0, 0.0, 0.0)], true, start);
+        inbox.settle(&[(1, 1, 100.0, 0.0)], true, at(start, 100));
+        let here = inbox.flight(1, at(start, 210));
+        inbox.settle(&[(1, 2, 200.0, 0.0)], true, at(start, 210));
+        let (dx, _) = inbox.flight(1, at(start, 210));
+        assert!((dx - (here.0 - 100.0)).abs() < 0.01, "it was {} from the second place and the third is 100 further: {dx}", here.0);
+    }
+}

@@ -62,6 +62,8 @@ pub(super) struct FactsState {
     reading: Option<Task<()>>,
     /// The last thing each pane's agent said.
     said: HashMap<PaneId, Said>,
+    /// The last few things each pane's agent said, with when this window saw each: what a grown card of the Board lists as steps.
+    steps: HashMap<PaneId, super::overview::steps::Steps>,
 }
 
 /// The last thing a pane's agent said, and the state of the pane it was read at.
@@ -207,6 +209,7 @@ impl Workspace {
         let mut changed = false;
         let panes = &self.panes;
         self.facts.said.retain(|id, _| panes.contains_key(id));
+        self.facts.steps.retain(|id, _| panes.contains_key(id));
         for (id, pane) in panes {
             let terminal = pane.terminal.read(cx);
             let key = last_key(terminal);
@@ -222,11 +225,32 @@ impl Workspace {
                 _ => None,
             };
             changed |= before.is_some_and(|before| before.text != text);
+            // What was said since this window looked is a step; what was there to begin with has no time to say.
+            if before.is_some()
+                && let Some((said, _)) = &text
+            {
+                self.facts.steps.entry(*id).or_default().note(said, Instant::now());
+            }
             self.facts.said.insert(*id, Said { key, text, at });
         }
         if changed {
             cx.notify();
         }
+    }
+
+    /// The last steps the agents of the tab at `ix` took, oldest first, from its pane in front and then its other panes: the first
+    /// that has any.
+    pub(super) fn tab_steps(&self, ix: usize) -> Vec<(Instant, String)> {
+        let Some(tab) = self.tabs.get(ix) else {
+            return Vec::new();
+        };
+        let mut ids = vec![tab.focused];
+        ids.extend(tab.root.leaves().into_iter().filter(|id| *id != tab.focused));
+        ids.iter()
+            .filter_map(|id| self.facts.steps.get(id))
+            .find(|steps| !steps.is_empty())
+            .map(|steps| steps.list().map(|(when, text)| (*when, text.to_string())).collect())
+            .unwrap_or_default()
     }
 
     /// What the tab at `ix` says of itself: from its pane in front, and then its other panes.
