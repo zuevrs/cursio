@@ -92,6 +92,12 @@ impl Options {
         let id = active_session.or(self.resume.as_deref())?;
         self.product()?.resume_with_args(id, &self.command)
     }
+
+    /// Returns the granular `ToolScope` for this session (`none`, `read`, `panes`, `browser`, `git`, `all`, or
+    /// comma-separated combinations like `read,browser,git`).
+    pub fn tool_scope(&self) -> super::tools::ToolScope {
+        super::tools::active_scope_for(self.tools)
+    }
 }
 
 /// What the config says of the checkpoints of a turn, as it is now: the limits to make them within, or none where `checkpoints` is off.
@@ -149,6 +155,7 @@ usage: cursio acp [options] -- AGENT [ARGS…]
 
 /// What the command line comes to.
 pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize) -> Result<Options, String> {
+    super::tools::remember_parsed_scope(None);
     let mut options = Options {
         command: Vec::new(),
         cwd: std::env::current_dir().map_err(|error| format!("no folder to work in: {error}"))?,
@@ -217,8 +224,9 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
             }
             "--tools" => {
                 let word = value("--tools")?;
-                options.tools =
-                    ChatTools::parse(&word).ok_or_else(|| format!("`{word}` is not one of none, read, panes, all"))?;
+                let scope = super::tools::ToolScope::parse(&word)?;
+                options.tools = scope.to_chat_tools();
+                super::tools::remember_parsed_scope(Some(scope));
             }
             "--once" => options.once = true,
             "--list" => options.list = true,

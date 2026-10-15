@@ -121,13 +121,27 @@ impl Options {
                 _ => (item.as_str(), None),
             };
             match name {
-                "--read-only" => options.read_only = true,
+                "--read-only" | "--read" => options.read_only = true,
                 "--panes" => chosen.push(Group::Panes),
                 "--browser" => chosen.push(Group::Browser),
                 "--screen" => chosen.push(Group::Screen),
-                "--project" => chosen.push(Group::Project),
+                "--project" | "--git" => chosen.push(Group::Project),
                 "--publish" => chosen.push(Group::Publish),
                 "--all" => chosen.extend(Group::ALL),
+                "--scope" | "--tools" => {
+                    let value = match inline {
+                        Some(value) => value,
+                        None => items.next().cloned().ok_or_else(|| format!("{name} wants a scope"))?,
+                    };
+                    if let Some(scoped) = Options::from_scope(&value)? {
+                        if scoped.read_only {
+                            options.read_only = true;
+                        }
+                        chosen.extend(scoped.groups);
+                    } else {
+                        options.groups.clear();
+                    }
+                }
                 "--profile" => {
                     let value = match inline {
                         Some(value) => value,
@@ -165,6 +179,52 @@ impl Options {
             options.groups = Group::ALL.into_iter().filter(|group| chosen.contains(group)).collect();
         }
         Ok(options)
+    }
+
+    /// Parses a granular tool scope specification (`none`, `read`, `panes`, `browser`, `git`, `all`, or
+    /// comma-separated combinations like `read,browser,git`) into `Options` for `cursio mcp`, or `Ok(None)` when
+    /// the scope is `none`.
+    #[allow(dead_code)]
+    pub fn from_scope(spec: &str) -> Result<Option<Options>, String> {
+        let trimmed = spec.trim();
+        if trimmed.is_empty() {
+            return Err("scope is empty".to_string());
+        }
+        let mut chosen: Vec<Group> = Vec::new();
+        let mut read_only = false;
+        let mut saw_none = false;
+        let mut saw_all = false;
+        for part in trimmed.split(',') {
+            let word = part.trim().to_ascii_lowercase();
+            match word.as_str() {
+                "none" | "off" => saw_none = true,
+                "read" | "read-only" => read_only = true,
+                "panes" => chosen.push(Group::Panes),
+                "browser" => chosen.push(Group::Browser),
+                "git" | "project" => chosen.push(Group::Project),
+                "screen" => chosen.push(Group::Screen),
+                "publish" => chosen.push(Group::Publish),
+                "all" => saw_all = true,
+                _ => {
+                    return Err(format!(
+                        "`{part}` is not one of none, read, panes, all (or browser, git, project, screen, publish)"
+                    ));
+                }
+            }
+        }
+        if saw_none {
+            if read_only || saw_all || !chosen.is_empty() {
+                return Err("`none` cannot be combined with other tool scopes".to_string());
+            }
+            return Ok(None);
+        }
+        let mut options = Options { read_only, ..Options::default() };
+        if saw_all {
+            options.groups = Group::ALL.to_vec();
+        } else if !chosen.is_empty() {
+            options.groups = Group::ALL.into_iter().filter(|group| chosen.contains(group)).collect();
+        }
+        Ok(Some(options))
     }
 
     /// The words that make `parse` give these options back: what an agent is
@@ -3715,5 +3775,23 @@ mod tests {
         assert_eq!(outcomes.len(), 1);
         assert_eq!(fake.calls().len(), 2);
         assert_eq!(fake.calls()[1].stdin.as_deref(), Some("hello from mcp"));
+    }
+
+    #[test]
+    fn granular_scopes_and_git_flag_select_matching_tool_groups() {
+        assert_eq!(Options::from_scope("none").unwrap(), None);
+        assert!(Options::from_scope("none,git").is_err());
+
+        let git_only = Options::parse(&words(&["--git"])).unwrap();
+        assert_eq!(git_only.groups, vec![Group::Project]);
+        assert!(!git_only.read_only);
+
+        let browser_only = Options::from_scope("browser").unwrap().unwrap();
+        assert_eq!(browser_only.groups, vec![Group::Browser]);
+        assert!(!browser_only.read_only);
+
+        let combo = Options::parse(&words(&["--scope", "read,browser,git"])).unwrap();
+        assert_eq!(combo.groups, vec![Group::Browser, Group::Project]);
+        assert!(combo.read_only);
     }
 }

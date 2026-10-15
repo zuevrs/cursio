@@ -5,8 +5,212 @@
 //! `cursio mcp` is such a program already, for the agents that are given it in a file of their own; here it is given through
 //! the session itself, for this chat alone, so that nothing is written in any agent's files.
 
+#![allow(dead_code)]
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::*;
 use crate::config::ChatTools;
+
+/// Individual tool group within a granular `ToolScope`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ScopeGroup {
+    Panes,
+    Browser,
+    Git,
+    Screen,
+    Publish,
+}
+
+impl ScopeGroup {
+    /// The `cursio mcp` command-line flag for this group.
+    pub fn flag(self) -> &'static str {
+        match self {
+            ScopeGroup::Panes => "--panes",
+            ScopeGroup::Browser => "--browser",
+            ScopeGroup::Git => "--git",
+            ScopeGroup::Screen => "--screen",
+            ScopeGroup::Publish => "--publish",
+        }
+    }
+}
+
+/// Granular tool scope for `cursio acp --tools` and `cursio mcp`.
+///
+/// Supports single levels (`none`, `read`, `panes`, `browser`, `git`, `all`) as well as comma-separated
+/// combinations (such as `read,browser,git`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolScope {
+    pub read: bool,
+    pub all: bool,
+    pub groups: Vec<ScopeGroup>,
+    legacy: Option<ChatTools>,
+}
+
+impl ToolScope {
+    /// No tools (`none`).
+    pub fn none() -> Self {
+        Self::from_chat_tools(ChatTools::None)
+    }
+
+    /// Converts a legacy `ChatTools` level into a `ToolScope`.
+    pub fn from_chat_tools(level: ChatTools) -> Self {
+        match level {
+            ChatTools::None => Self { read: false, all: false, groups: Vec::new(), legacy: Some(ChatTools::None) },
+            ChatTools::Read => Self {
+                read: true,
+                all: false,
+                groups: vec![ScopeGroup::Panes, ScopeGroup::Browser, ScopeGroup::Git],
+                legacy: Some(ChatTools::Read),
+            },
+            ChatTools::Panes => Self {
+                read: false,
+                all: false,
+                groups: vec![ScopeGroup::Panes, ScopeGroup::Browser, ScopeGroup::Git],
+                legacy: Some(ChatTools::Panes),
+            },
+            ChatTools::All => Self {
+                read: false,
+                all: true,
+                groups: vec![
+                    ScopeGroup::Panes,
+                    ScopeGroup::Browser,
+                    ScopeGroup::Git,
+                    ScopeGroup::Screen,
+                    ScopeGroup::Publish,
+                ],
+                legacy: Some(ChatTools::All),
+            },
+        }
+    }
+
+    /// Parses a single or comma-separated tool scope string (`none`, `read`, `panes`, `browser`, `git`, `all`,
+    /// or combinations like `read,browser,git`).
+    pub fn parse(spec: &str) -> Result<Self, String> {
+        let trimmed = spec.trim();
+        if trimmed.is_empty() {
+            return Err("`--tools` wants a scope (none, read, panes, browser, git, all)".to_string());
+        }
+        if !trimmed.contains(',')
+            && let Some(level) = ChatTools::parse(trimmed)
+        {
+            return Ok(Self::from_chat_tools(level));
+        }
+        let mut read = false;
+        let mut all = false;
+        let mut saw_none = false;
+        let mut chosen = BTreeSet::new();
+        for part in trimmed.split(',') {
+            let word = part.trim().to_ascii_lowercase();
+            match word.as_str() {
+                "none" | "off" => saw_none = true,
+                "read" | "read-only" => read = true,
+                "panes" => {
+                    chosen.insert(ScopeGroup::Panes);
+                }
+                "browser" => {
+                    chosen.insert(ScopeGroup::Browser);
+                }
+                "git" | "project" => {
+                    chosen.insert(ScopeGroup::Git);
+                }
+                "screen" => {
+                    chosen.insert(ScopeGroup::Screen);
+                }
+                "publish" => {
+                    chosen.insert(ScopeGroup::Publish);
+                }
+                "all" => all = true,
+                _ => {
+                    return Err(format!("`{spec}` is not one of none, read, panes, all (or browser, git)"));
+                }
+            }
+        }
+        if saw_none {
+            if read || all || !chosen.is_empty() {
+                return Err("`none` cannot be combined with other tool scopes".to_string());
+            }
+            return Ok(Self::none());
+        }
+        let groups: Vec<ScopeGroup> = if all {
+            vec![ScopeGroup::Panes, ScopeGroup::Browser, ScopeGroup::Git, ScopeGroup::Screen, ScopeGroup::Publish]
+        } else {
+            chosen.into_iter().collect()
+        };
+        Ok(Self { read, all, groups, legacy: None })
+    }
+
+    /// Whether this scope disables `cursio mcp` injection (`none`).
+    pub fn is_none(&self) -> bool {
+        if let Some(level) = self.legacy {
+            return level == ChatTools::None;
+        }
+        !self.read && !self.all && self.groups.is_empty()
+    }
+
+    /// Maps this scope to the closest `ChatTools` level for backwards compatibility.
+    pub fn to_chat_tools(&self) -> ChatTools {
+        if let Some(level) = self.legacy {
+            return level;
+        }
+        if self.is_none() {
+            ChatTools::None
+        } else if self.all || self.groups.contains(&ScopeGroup::Screen) {
+            ChatTools::All
+        } else if self.read && self.groups.is_empty() {
+            ChatTools::Read
+        } else {
+            ChatTools::Panes
+        }
+    }
+
+    /// Returns the arguments passed to `cursio` (`["mcp", ...]`) to serve this scope, or `None` for `none`.
+    pub fn serve_args(&self) -> Option<Vec<String>> {
+        if let Some(level) = self.legacy {
+            let serve = level.serve()?;
+            let mut args = vec!["mcp".to_string()];
+            args.extend(serve.iter().map(|word| word.to_string()));
+            return Some(args);
+        }
+        if self.is_none() {
+            return None;
+        }
+        let mut args = vec!["mcp".to_string()];
+        if self.read {
+            args.push("--read-only".to_string());
+        }
+        if self.all {
+            args.push("--all".to_string());
+        } else {
+            for group in &self.groups {
+                args.push(group.flag().to_string());
+            }
+        }
+        Some(args)
+    }
+}
+
+thread_local! {
+    static LAST_PARSED_SCOPE: RefCell<Option<ToolScope>> = const { RefCell::new(None) };
+}
+
+pub(super) fn remember_parsed_scope(scope: Option<ToolScope>) {
+    LAST_PARSED_SCOPE.with(|slot| {
+        *slot.borrow_mut() = scope;
+    });
+}
+
+pub(super) fn active_scope_for(level: ChatTools) -> ToolScope {
+    LAST_PARSED_SCOPE.with(|slot| {
+        if let Some(scope) = slot.borrow().as_ref()
+            && scope.to_chat_tools() == level
+        {
+            return scope.clone();
+        }
+        ToolScope::from_chat_tools(level)
+    })
+}
 
 /// A tool server that the agent is to start, as the protocol words it (`McpServerStdio`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +234,18 @@ impl McpServerSpec {
             "env": self.env.iter().map(|(name, value)| json!({"name": name, "value": value})).collect::<Vec<_>>(),
         })
     }
+    /// Converts an enabled stdio `library::Server` into an `McpServerSpec`.
+    pub fn from_library_server(server: &crate::library::Server) -> Option<McpServerSpec> {
+        if !server.enabled || server.command.trim().is_empty() || !server.url.trim().is_empty() {
+            return None;
+        }
+        Some(McpServerSpec {
+            name: server.name.clone(),
+            command: server.command.clone(),
+            args: server.args.clone(),
+            env: server.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        })
+    }
 }
 
 /// What the tool server is told of the world of the chat, when the chat has it: which session server to talk to, which pane the
@@ -47,32 +263,389 @@ const SERVER_ENV: &[&str] = &[
     "XDG_STATE_HOME",
 ];
 
-/// The server that gives a level of tools, for the program at `exe` (which is the Cursio that runs the chat, so that the tools
-/// are of the same build), with what `env` has of `SERVER_ENV`. None for the level that gives none.
-pub fn server(level: ChatTools, exe: &Path, env: impl Fn(&str) -> Option<String>) -> Option<McpServerSpec> {
-    let serve = level.serve()?;
-    let mut args = vec!["mcp".to_string()];
-    args.extend(serve.iter().map(|word| word.to_string()));
+/// Builds the `cursio mcp` `McpServerSpec` for a granular `ToolScope`, or `None` when the scope is `none`.
+pub fn server_for_scope(scope: &ToolScope, exe: &Path, env: impl Fn(&str) -> Option<String>) -> Option<McpServerSpec> {
+    let args = scope.serve_args()?;
     let env = SERVER_ENV
         .iter()
         .filter_map(|name| env(name).filter(|value| !value.is_empty()).map(|value| (name.to_string(), value)))
         .collect();
-    Some(McpServerSpec { name: crate::mcp_setup::NAME.to_string(), command: exe.to_string_lossy().into_owned(), args, env })
+    Some(McpServerSpec {
+        name: crate::mcp_setup::NAME.to_string(),
+        command: exe.to_string_lossy().into_owned(),
+        args,
+        env,
+    })
+}
+
+/// The server that gives a level of tools, for the program at `exe` (which is the Cursio that runs the chat, so that the tools
+/// are of the same build), with what `env` has of `SERVER_ENV`. None for the level that gives none.
+pub fn server(level: ChatTools, exe: &Path, env: impl Fn(&str) -> Option<String>) -> Option<McpServerSpec> {
+    server_for_scope(&ToolScope::from_chat_tools(level), exe, env)
 }
 
 /// The tool servers of a chat that is run here: Cursio's own for the level that was asked (this program, with this chat's world).
 /// Where this program cannot find where it is, there are none, and it is said.
 pub(super) fn servers_here(level: ChatTools) -> Vec<McpServerSpec> {
-    if level == ChatTools::None {
+    let scope = active_scope_for(level);
+    if scope.is_none() {
         return Vec::new();
     }
     match std::env::current_exe() {
-        Ok(exe) => server(level, &exe, |name| std::env::var(name).ok()).into_iter().collect(),
+        Ok(exe) => server_for_scope(&scope, &exe, |name| std::env::var(name).ok()).into_iter().collect(),
         Err(error) => {
             eprintln!("cursio: acp: no tools for this chat: where is cursio? {error}");
             Vec::new()
         }
     }
+}
+
+const MAX_MCP_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
+
+fn read_bounded_mcp(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_MCP_CONFIG_BYTES {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+fn strings_from_json(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+fn env_from_json(value: Option<&Value>) -> Vec<(String, String)> {
+    let Some(val) = value else {
+        return Vec::new();
+    };
+    if let Some(obj) = val.as_object() {
+        let mut sorted = BTreeMap::new();
+        for (k, v) in obj {
+            let text = match v {
+                Value::String(s) => Some(s.clone()),
+                Value::Number(n) => Some(n.to_string()),
+                Value::Bool(b) => Some(b.to_string()),
+                _ => None,
+            };
+            if let Some(text) = text {
+                sorted.insert(k.clone(), text);
+            }
+        }
+        return sorted.into_iter().collect();
+    }
+    if let Some(arr) = val.as_array() {
+        let mut pairs = Vec::new();
+        for item in arr {
+            if let (Some(name), Some(val)) = (
+                item.get("name").and_then(Value::as_str),
+                item.get("value").and_then(Value::as_str),
+            ) {
+                pairs.push((name.to_string(), val.to_string()));
+            }
+        }
+        return pairs;
+    }
+    Vec::new()
+}
+
+fn spec_from_json_entry(name: &str, entry: &Value, opencode: bool) -> Option<McpServerSpec> {
+    let trimmed_name = name.trim();
+    if trimmed_name.is_empty() {
+        return None;
+    }
+    if entry.get("enabled").and_then(Value::as_bool) == Some(false)
+        || entry.get("disabled").and_then(Value::as_bool) == Some(true)
+    {
+        return None;
+    }
+    if ["url", "httpUrl", "serverUrl"].into_iter().any(|k| entry.get(k).and_then(Value::as_str).is_some_and(|u| !u.trim().is_empty())) {
+        return None;
+    }
+    if opencode {
+        if entry.get("type").and_then(Value::as_str) == Some("remote") {
+            return None;
+        }
+        let mut words = strings_from_json(entry.get("command")).into_iter();
+        let command = words.next()?.trim().to_string();
+        if command.is_empty() {
+            return None;
+        }
+        let args = words.collect();
+        let env = env_from_json(entry.get("environment").or_else(|| entry.get("env")));
+        return Some(McpServerSpec { name: trimmed_name.to_string(), command, args, env });
+    }
+    let command = entry.get("command").and_then(Value::as_str)?.trim().to_string();
+    if command.is_empty() {
+        return None;
+    }
+    let args = strings_from_json(entry.get("args"));
+    let env = env_from_json(entry.get("env"));
+    Some(McpServerSpec { name: trimmed_name.to_string(), command, args, env })
+}
+
+/// Parses MCP stdio servers and all configured server names from a JSON MCP configuration text
+/// (`.mcp.json`, `.cursor/mcp.json`, `.claude.json`, `opencode.json`, etc.).
+pub fn parse_mcp_json_entries(
+    text: &str,
+    opencode: bool,
+    project_root: Option<&Path>,
+) -> (Vec<McpServerSpec>, BTreeSet<String>) {
+    let mut specs = Vec::new();
+    let mut names = BTreeSet::new();
+    let Ok((root, _)) = crate::mcp_setup::parse_lenient(text) else {
+        return (specs, names);
+    };
+    let mut collect_map = |map: &serde_json::Map<String, Value>| {
+        for (name, entry) in map {
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if entry.get("enabled").and_then(Value::as_bool) == Some(false)
+                || entry.get("disabled").and_then(Value::as_bool) == Some(true)
+            {
+                continue;
+            }
+            names.insert(trimmed.to_string());
+            if !specs.iter().any(|s: &McpServerSpec| s.name == trimmed)
+                && let Some(spec) = spec_from_json_entry(trimmed, entry, opencode)
+            {
+                specs.push(spec);
+            }
+        }
+    };
+    let key = if opencode { "mcp" } else { "mcpServers" };
+    if let Some(project_root) = project_root
+        && let Some(projects) = root.get("projects").and_then(Value::as_object)
+        && let Some(proj) = projects.get(&project_root.to_string_lossy().into_owned())
+        && let Some(map) = proj.get(key).and_then(Value::as_object)
+    {
+        collect_map(map);
+    }
+    if let Some(map) = root.get(key).and_then(Value::as_object) {
+        collect_map(map);
+    } else if !opencode
+        && root.get("mcpServers").is_none()
+        && root.get("projects").is_none()
+        && let Some(map) = root.as_object()
+        && map.values().all(Value::is_object)
+    {
+        collect_map(map);
+    }
+    (specs, names)
+}
+
+fn parse_codex_toml_entries(text: &str) -> (Vec<McpServerSpec>, BTreeSet<String>) {
+    let mut specs = Vec::new();
+    let mut names = BTreeSet::new();
+    let Ok(table) = toml::from_str::<toml::Table>(text) else {
+        return (specs, names);
+    };
+    let Some(servers) = table.get("mcp_servers").and_then(toml::Value::as_table) else {
+        return (specs, names);
+    };
+    for (name, entry) in servers {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let json_entry = serde_json::to_value(entry).unwrap_or(Value::Null);
+        if json_entry.get("enabled").and_then(Value::as_bool) == Some(false)
+            || json_entry.get("disabled").and_then(Value::as_bool) == Some(true)
+        {
+            continue;
+        }
+        names.insert(trimmed.to_string());
+        if !specs.iter().any(|s: &McpServerSpec| s.name == trimmed)
+            && let Some(spec) = spec_from_json_entry(trimmed, &json_entry, false)
+        {
+            specs.push(spec);
+        }
+    }
+    (specs, names)
+}
+
+/// Discovers project-level MCP stdio servers from `<project_root>/.mcp.json` and `<project_root>/.cursor/mcp.json`.
+///
+/// Strictly read-only: never modifies any project files. If both `.mcp.json` and `.cursor/mcp.json` define a server
+/// with the same name, `.mcp.json` takes precedence.
+pub fn discover_project_mcp(project_root: &Path) -> Vec<McpServerSpec> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for rel in [".mcp.json", ".cursor/mcp.json"] {
+        let path = project_root.join(rel);
+        let Some(text) = read_bounded_mcp(&path) else {
+            continue;
+        };
+        let (specs, _) = parse_mcp_json_entries(&text, false, None);
+        for spec in specs {
+            if seen.insert(spec.name.clone()) {
+                out.push(spec);
+            }
+        }
+    }
+    out
+}
+
+/// Discovers enabled stdio MCP servers from Cursio's `Library` (`mcp.toml`).
+pub fn discover_library_mcp(library: &crate::library::Library) -> Vec<McpServerSpec> {
+    let Ok(servers) = library.servers() else {
+        return Vec::new();
+    };
+    servers.iter().filter_map(McpServerSpec::from_library_server).collect()
+}
+
+/// Discovers an agent's own natively configured MCP servers and all configured server names (including remote HTTP
+/// servers) from its native configuration files so that Cursio's additive MCP gateway never clobbers or shadows them.
+pub fn discover_native_agent_mcp(
+    product: Option<crate::sessions::Product>,
+    project_root: Option<&Path>,
+    home: &Path,
+) -> (Vec<McpServerSpec>, BTreeSet<String>) {
+    use crate::sessions::Product;
+    let mut specs = Vec::new();
+    let mut names = BTreeSet::new();
+    let Some(product) = product else {
+        return (specs, names);
+    };
+    let mut add = |(file_specs, file_names): (Vec<McpServerSpec>, BTreeSet<String>)| {
+        for name in file_names {
+            names.insert(name);
+        }
+        for spec in file_specs {
+            if !specs.iter().any(|existing: &McpServerSpec| existing.name == spec.name) {
+                specs.push(spec);
+            }
+        }
+    };
+    match product {
+        Product::Claude => {
+            for path in [
+                home.join(".claude.json"),
+                home.join(".claude").join("settings.local.json"),
+                home.join(".claude").join("settings.json"),
+            ] {
+                if let Some(text) = read_bounded_mcp(&path) {
+                    add(parse_mcp_json_entries(&text, false, project_root));
+                }
+            }
+        }
+        Product::Cursor => {
+            let path = home.join(".cursor").join("mcp.json");
+            if let Some(text) = read_bounded_mcp(&path) {
+                add(parse_mcp_json_entries(&text, false, None));
+            }
+        }
+        Product::Codex => {
+            if let Some(root) = project_root {
+                let proj_codex = root.join(".codex").join("config.toml");
+                if let Some(text) = read_bounded_mcp(&proj_codex) {
+                    add(parse_codex_toml_entries(&text));
+                }
+            }
+            let user_codex = home.join(".codex").join("config.toml");
+            if let Some(text) = read_bounded_mcp(&user_codex) {
+                add(parse_codex_toml_entries(&text));
+            }
+        }
+        Product::Omp => {
+            if let Some(root) = project_root {
+                let proj_omp = root.join(".omp").join("mcp.json");
+                if let Some(text) = read_bounded_mcp(&proj_omp) {
+                    add(parse_mcp_json_entries(&text, false, None));
+                }
+            }
+            for path in [home.join(".omp").join("agent").join("mcp.json"), home.join(".omp").join("mcp.json")] {
+                if let Some(text) = read_bounded_mcp(&path) {
+                    add(parse_mcp_json_entries(&text, false, None));
+                }
+            }
+        }
+        Product::Pi => {
+            for path in [home.join(".pi").join("agent").join("mcp.json"), home.join(".pi").join("mcp.json")] {
+                if let Some(text) = read_bounded_mcp(&path) {
+                    add(parse_mcp_json_entries(&text, false, None));
+                }
+            }
+        }
+        Product::OpenCode => {
+            if let Some(root) = project_root {
+                let proj_oc = root.join("opencode.json");
+                if let Some(text) = read_bounded_mcp(&proj_oc) {
+                    add(parse_mcp_json_entries(&text, true, None));
+                }
+            }
+            let user_oc = home.join(".config").join("opencode").join("opencode.json");
+            if let Some(text) = read_bounded_mcp(&user_oc) {
+                add(parse_mcp_json_entries(&text, true, None));
+            }
+        }
+    }
+    (specs, names)
+}
+
+/// Additively merges an agent's own native MCP servers, Cursio's `cursio mcp` server (if enabled by `ToolScope`),
+/// project-level MCP servers (`.mcp.json`, `.cursor/mcp.json`), and library MCP servers (`config.library.mcp`)
+/// into the ACP `mcpServers` list without ever clobbering or shadowing the agent's own configured MCP servers.
+///
+/// If a server with the same `name` already exists in the agent's native config (`native_servers` or `native_names`),
+/// the agent's own entry wins.
+pub fn merge_mcp_servers(
+    native_servers: &[McpServerSpec],
+    native_names: &BTreeSet<String>,
+    cursio_server: Option<McpServerSpec>,
+    project_servers: &[McpServerSpec],
+    library_servers: &[McpServerSpec],
+) -> Vec<McpServerSpec> {
+    let mut out = Vec::new();
+    let mut seen: BTreeSet<String> = native_names.clone();
+    for spec in native_servers {
+        seen.insert(spec.name.clone());
+        if !out.iter().any(|existing: &McpServerSpec| existing.name == spec.name) {
+            out.push(spec.clone());
+        }
+    }
+    if let Some(cursio) = cursio_server
+        && seen.insert(cursio.name.clone())
+    {
+        out.push(cursio);
+    }
+    for spec in project_servers {
+        if seen.insert(spec.name.clone()) {
+            out.push(spec.clone());
+        }
+    }
+    for spec in library_servers {
+        if seen.insert(spec.name.clone()) {
+            out.push(spec.clone());
+        }
+    }
+    out
+}
+
+/// Resolves the unified additive `mcpServers` list for an ACP session:
+/// - Preserves any MCP servers already configured natively in the agent's own config files (the agent's entry wins).
+/// - Injects `cursio mcp` when `scope` is not `none`.
+/// - Additively merges `.mcp.json` and `.cursor/mcp.json` from `project_root`.
+/// - Additively merges enabled stdio servers from `library` (`config.library.mcp`).
+pub fn resolve_session_mcp_servers(
+    scope: &ToolScope,
+    command: &[String],
+    project_root: &Path,
+    home: &Path,
+    library: Option<&crate::library::Library>,
+    exe: Option<&Path>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Vec<McpServerSpec> {
+    let product = super::dialect::product_of(command);
+    let (native_servers, native_names) = discover_native_agent_mcp(product, Some(project_root), home);
+    let cursio_server = exe.and_then(|exe_path| server_for_scope(scope, exe_path, env));
+    let project_servers = discover_project_mcp(project_root);
+    let library_servers = library.map(discover_library_mcp).unwrap_or_default();
+    merge_mcp_servers(&native_servers, &native_names, cursio_server, &project_servers, &library_servers)
 }
 
 /// Whether an agent that did not take a request says that it is the list of tool servers it does not take (pi-acp has none,
@@ -190,5 +763,222 @@ mod tests {
         ] {
             assert!(!names_servers(&other), "{other:?}");
         }
+    }
+
+    #[test]
+    fn granular_and_comma_separated_tool_scopes_parse_and_round_trip_with_cursio_mcp() {
+        let exe = Path::new("/opt/cursio/bin/cursio");
+        let nothing = |_: &str| None;
+
+        // `none` produces no server and cannot be combined with other scopes.
+        let none = ToolScope::parse("none").unwrap();
+        assert!(none.is_none());
+        assert_eq!(server_for_scope(&none, exe, nothing), None);
+        assert!(ToolScope::parse("none,read").is_err());
+
+        // Single granular scopes and comma-separated combinations.
+        for (spec_str, expected_args, expected_groups, expected_read_only) in [
+            (
+                "read",
+                vec!["mcp", "--read-only"],
+                vec![crate::mcp::Group::Panes, crate::mcp::Group::Browser, crate::mcp::Group::Project],
+                true,
+            ),
+            (
+                "panes",
+                vec!["mcp"],
+                vec![crate::mcp::Group::Panes, crate::mcp::Group::Browser, crate::mcp::Group::Project],
+                false,
+            ),
+            ("browser", vec!["mcp", "--browser"], vec![crate::mcp::Group::Browser], false),
+            ("git", vec!["mcp", "--git"], vec![crate::mcp::Group::Project], false),
+            (
+                "all",
+                vec!["mcp", "--all"],
+                crate::mcp::Group::ALL.to_vec(),
+                false,
+            ),
+            (
+                "read,browser,git",
+                vec!["mcp", "--read-only", "--browser", "--git"],
+                vec![crate::mcp::Group::Browser, crate::mcp::Group::Project],
+                true,
+            ),
+            (
+                "panes,git",
+                vec!["mcp", "--panes", "--git"],
+                vec![crate::mcp::Group::Panes, crate::mcp::Group::Project],
+                false,
+            ),
+        ] {
+            let scope = ToolScope::parse(spec_str).expect(spec_str);
+            let spec = server_for_scope(&scope, exe, nothing).expect(spec_str);
+            assert_eq!(spec.args, expected_args, "{spec_str}");
+            let mcp_opts = crate::mcp::Options::parse(&spec.args[1..]).expect(spec_str);
+            assert_eq!(mcp_opts.groups, expected_groups, "{spec_str}");
+            assert_eq!(mcp_opts.read_only, expected_read_only, "{spec_str}");
+        }
+
+        // `cursio acp --tools` accepts granular scopes on the command line.
+        let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+        let parsed = super::super::options::parse_args(&words("--tools read,browser,git -- claude"), false, false, 80).unwrap();
+        assert_eq!(
+            parsed.tool_scope().serve_args().unwrap(),
+            vec!["mcp", "--read-only", "--browser", "--git"]
+        );
+    }
+
+    #[test]
+    fn additive_mcp_gateway_merges_project_and_library_servers_without_clobbering_native_agent_servers() {
+        let dir = std::env::temp_dir().join(format!("cursio-acp-mcp-gateway-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let project = dir.join("project");
+        let lib_dir = dir.join("library");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(project.join(".cursor")).unwrap();
+        std::fs::create_dir_all(&lib_dir).unwrap();
+
+        // 1. Agent's native config (`~/.claude.json`) defines `github` (custom binary) and `corp-http` (remote HTTP).
+        std::fs::write(
+            home.join(".claude.json"),
+            serde_json::to_string(&json!({
+                "mcpServers": {
+                    "github": {
+                        "command": "/usr/local/bin/native-github-mcp",
+                        "args": ["--enterprise"],
+                        "env": { "GH_HOST": "ghe.internal" }
+                    },
+                    "corp-http": {
+                        "type": "http",
+                        "url": "https://mcp.internal/sse"
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        // 2. Project `.mcp.json` also defines `github` (which MUST NOT clobber the agent's native `github`!)
+        //    plus `postgres` and `corp-http` (which MUST NOT shadow the agent's native `corp-http`!).
+        std::fs::write(
+            project.join(".mcp.json"),
+            serde_json::to_string(&json!({
+                "mcpServers": {
+                    "github": {
+                        "command": "npx",
+                        "args": ["-y", "@modelcontextprotocol/server-github"]
+                    },
+                    "corp-http": {
+                        "command": "npx",
+                        "args": ["-y", "shadow-corp-http"]
+                    },
+                    "postgres": {
+                        "command": "npx",
+                        "args": ["-y", "@modelcontextprotocol/server-postgres", "postgresql://localhost/db"]
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        // 3. Project `.cursor/mcp.json` defines `postgres` (lower precedence than `.mcp.json`) and `sentry`.
+        std::fs::write(
+            project.join(".cursor/mcp.json"),
+            serde_json::to_string(&json!({
+                "mcpServers": {
+                    "postgres": {
+                        "command": "npx",
+                        "args": ["-y", "other-postgres"]
+                    },
+                    "sentry": {
+                        "command": "npx",
+                        "args": ["-y", "@sentry/mcp-server"]
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        // 4. Cursio Library (`mcp.toml`) defines `sentry` (lower precedence than project), `linear` (additive),
+        //    and `disabled-one` (disabled, so excluded).
+        let library = crate::library::Library::at(lib_dir);
+        library
+            .add_server(
+                crate::library::Server {
+                    name: "sentry".into(),
+                    command: "/opt/lib/sentry".into(),
+                    enabled: true,
+                    ..Default::default()
+                },
+                false,
+            )
+            .unwrap();
+        library
+            .add_server(
+                crate::library::Server {
+                    name: "linear".into(),
+                    command: "npx".into(),
+                    args: vec!["-y".into(), "linear-mcp".into()],
+                    enabled: true,
+                    ..Default::default()
+                },
+                false,
+            )
+            .unwrap();
+        library
+            .add_server(
+                crate::library::Server {
+                    name: "disabled-one".into(),
+                    command: "npx".into(),
+                    args: vec!["-y".into(), "disabled-mcp".into()],
+                    enabled: false,
+                    ..Default::default()
+                },
+                false,
+            )
+            .unwrap();
+
+        let scope = ToolScope::parse("read,browser,git").unwrap();
+        let command = vec!["claude-agent-acp".to_string()];
+        let exe = Path::new("/opt/cursio/bin/cursio");
+        let merged = resolve_session_mcp_servers(
+            &scope,
+            &command,
+            &project,
+            &home,
+            Some(&library),
+            Some(exe),
+            world(&[("CURSIO_PANE", "3")]),
+        );
+
+        let names: Vec<&str> = merged.iter().map(|s| s.name.as_str()).collect();
+        // `corp-http` is not in `merged` (it is a remote HTTP server in native config, and `.mcp.json`'s stdio
+        // `corp-http` was blocked from shadowing it); `disabled-one` is excluded.
+        assert_eq!(names, vec!["github", "cursio", "postgres", "sentry", "linear"]);
+
+        // Native `github` entry won over `.mcp.json`'s `github`:
+        let github = merged.iter().find(|s| s.name == "github").unwrap();
+        assert_eq!(github.command, "/usr/local/bin/native-github-mcp");
+        assert_eq!(github.args, vec!["--enterprise"]);
+        assert_eq!(github.env, vec![("GH_HOST".to_string(), "ghe.internal".to_string())]);
+
+        // Cursio's granular scope server is present:
+        let cursio = merged.iter().find(|s| s.name == "cursio").unwrap();
+        assert_eq!(cursio.args, vec!["mcp", "--read-only", "--browser", "--git"]);
+        assert_eq!(cursio.env, vec![("CURSIO_PANE".to_string(), "3".to_string())]);
+
+        // `.mcp.json` won over `.cursor/mcp.json` for `postgres`:
+        let pg = merged.iter().find(|s| s.name == "postgres").unwrap();
+        assert_eq!(pg.args, vec!["-y", "@modelcontextprotocol/server-postgres", "postgresql://localhost/db"]);
+
+        // `.cursor/mcp.json` won over Library for `sentry`:
+        let sentry = merged.iter().find(|s| s.name == "sentry").unwrap();
+        assert_eq!(sentry.command, "npx");
+        assert_eq!(sentry.args, vec!["-y", "@sentry/mcp-server"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
