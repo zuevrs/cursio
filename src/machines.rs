@@ -824,7 +824,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 row = row.child(
                     crate::controls::small_button(("machine-close", ix), assets::CLOSE, theme)
                         // The way out shows on the machine in front, and on another while it is pointed at.
-                        .when(!active, |this| this.invisible().group_hover(group, |style| style.visible()))
+                        .when(!active, |this| this.shown_with(group))
                         .on_click(move |_: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             machines.update(cx, |machines, cx| machines.close(ix, cx));
