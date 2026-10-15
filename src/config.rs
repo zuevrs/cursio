@@ -2205,7 +2205,7 @@ impl State {
     /// Rewrites copy roots in saved project lists and `kept_with` links to their main project roots, deduplicating in order
     /// while leaving pane working folders untouched.
     pub fn migrate_projects(&mut self, home: Option<&std::path::Path>) {
-        let mut projects = Vec::with_capacity(self.projects.len());
+        let mut projects: Vec<std::path::PathBuf> = Vec::with_capacity(self.projects.len());
         for path in self.projects.drain(..) {
             let main = crate::projects::main_project_of(&path, home);
             if main != std::path::Path::new("/")
@@ -2216,7 +2216,7 @@ impl State {
             }
         }
         self.projects = projects;
-        let mut folded = Vec::with_capacity(self.folded.len());
+        let mut folded: Vec<std::path::PathBuf> = Vec::with_capacity(self.folded.len());
         for path in self.folded.drain(..) {
             let main = crate::projects::main_project_of(&path, home);
             if !folded.iter().any(|known| crate::projects::same_folder(known, &main)) {
@@ -3298,8 +3298,10 @@ mod tests {
         let live_copy = tmp.join("custom-wt/feat-a");
         std::fs::create_dir_all(repo.join(".git/worktrees/feat-a")).unwrap();
         std::fs::create_dir_all(&live_copy).unwrap();
+        std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         std::fs::write(live_copy.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/feat-a").display())).unwrap();
         std::fs::write(repo.join(".git/worktrees/feat-a/commondir"), "../..\n").unwrap();
+        std::fs::write(repo.join(".git/worktrees/feat-a/HEAD"), "ref: refs/heads/feat-a\n").unwrap();
 
         let archived_copy = tmp.join("app-worktrees/old-task");
         let home = tmp.join("home");
@@ -3319,11 +3321,11 @@ mod tests {
                 focused: 1,
                 name: None,
                 kept_with: Some(live_copy.to_string_lossy().into_owned()),
-                marks: std::collections::HashMap::new(),
+                marks: std::collections::BTreeMap::new(),
                 pinned: false,
                 zoomed: None,
             }],
-            closed_tabs: vec![ClosedTabState {
+            closed_tabs: vec![ClosedTab {
                 title: "old".into(),
                 name: None,
                 kept_with: Some(archived_copy.to_string_lossy().into_owned()),

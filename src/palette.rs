@@ -587,9 +587,9 @@ impl Command {
             Command::HorizontalTabs => "strip top bar row tabs layout horizontal sidebar back default",
             Command::GoToSession => "chat conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search",
             Command::NewTask => {
-                "worktree task branch new git agent parallel own folder checkout feature isolated work start session separate"
+                "copy worktree task branch new git agent parallel own folder checkout feature isolated work start session separate"
             }
-            Command::ArchiveTask => "worktree task branch archive remove delete finish done clean up close git merged folder end",
+            Command::ArchiveTask => "copy worktree task branch archive remove delete finish done clean up close git merged folder end",
             Command::Commit => "git commit message amend staged changes save checkpoint write ship",
             Command::Push => "git push publish upload remote origin branch upstream ship send",
             Command::CreatePullRequest => "git pr pull request github gh review merge draft open ship publish",

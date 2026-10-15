@@ -1780,6 +1780,7 @@ mod tests {
         let copy_repo = dir.join("app-worktrees/feat-x");
         std::fs::create_dir_all(main_repo.join(".git/worktrees/feat-x")).unwrap();
         std::fs::create_dir_all(copy_repo.join("src")).unwrap();
+        std::fs::write(main_repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         std::fs::write(copy_repo.join(".git"), format!("gitdir: {}\n", main_repo.join(".git/worktrees/feat-x").display())).unwrap();
         std::fs::write(main_repo.join(".git/worktrees/feat-x/commondir"), "../..\n").unwrap();
         std::fs::write(main_repo.join(".git/worktrees/feat-x/HEAD"), "ref: refs/heads/feat-x\n").unwrap();
