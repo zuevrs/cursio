@@ -7,6 +7,7 @@
 //! moves and closes the two windows as the agents come and go.
 
 use crate::assets;
+use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::menu::Kind as MenuKind;
 use crate::panel::{self, Look as PanelLook, Native, Shape};
@@ -36,8 +37,8 @@ use std::time::{Duration, Instant};
 
 mod runs;
 
-/// How round the card's corners are.
-const RADIUS: f64 = 18.0;
+/// How round the card's corners are: a panel's (`design::R_PANEL`).
+const RADIUS: f64 = design::R_PANEL as f64;
 
 /// The picture of the button that mutes an agent: the kit's bell, which the app does not draw itself.
 const BELL: &str = "icons/bell.svg";
@@ -158,10 +159,6 @@ pub fn tone(look: Look, theme: &Theme) -> Hsla {
     }
 }
 
-fn wave(delta: f32) -> f32 {
-    1.0 - (delta * 2.0 - 1.0).abs()
-}
-
 // ---- the pill ------------------------------------------------------------
 
 pub struct Pill {
@@ -176,13 +173,12 @@ pub struct Pill {
     _watch: Subscription,
 }
 
-/// How often the rings move: the system's own spinner moves as often, and a
-/// ring that moved more often would cost more than it shows.
+/// How often the arc moves: the system's own spinner moves as often, and an
+/// arc that moved more often would cost more than it shows.
 const TICK: Duration = Duration::from_millis(80);
 
-/// How long a ring takes to turn, and to breathe once.
+/// How long the arc of an agent at work takes to turn once.
 const TURN: Duration = Duration::from_millis(1100);
-const BREATH: Duration = Duration::from_millis(1500);
 
 impl Pill {
     pub fn new(state: Entity<RailState>, cx: &mut Context<Self>) -> Self {
@@ -249,93 +245,79 @@ fn face_of(agent: &Agent) -> Face {
     }
 }
 
-/// How far in from the edge of its slot an agent's disc is: the width of the
-/// ring that says how it is, and a gap of the glass between the two.
-const RING: f32 = 2.0;
-const RING_GAP: f32 = 1.0;
+/// How an agent stands, as the one mark of its tile. What finished or failed stays on the rail until it is seen, so it is news; an agent that
+/// is muted does not pull the rail open, and carries none.
+fn status_of(agent: &Agent) -> Option<crate::mark::Status> {
+    if agent.is_muted() { None } else { crate::mark::Status::of(agent.look, true) }
+}
 
-/// The disc of an agent in a slot of `size`, with the ring of how it stands
-/// laid round it (the slot's own ring, so that the caller can move it).
-fn avatar(agent: &Agent, size: f32, theme: Theme) -> gpui_kit::Div {
-    let inset = RING + RING_GAP;
-    let inner = size - inset * 2.0;
-    // An agent that runs outside Cursio sits in a quiet dark well with its brand glyph (no second inner border ring).
-    // A computer that cannot be reached is fainter still: it is no agent, and nothing is known of it.
-    let faint = match (&agent.gone, &agent.outside) {
-        (Some(_), _) => Some(0.45),
-        (None, Some(outside)) => Some(if outside.quiet_secs.is_some() { 0.58 } else { 0.92 }),
-        (None, None) => None,
-    };
-    if let Some(opacity) = faint {
-        let well = crate::theme::mix(theme.card, theme.text, 0.08);
-        let brand: Hsla = gpui_kit::rgb(agent.tint().rgb).into();
-        let ink = if agent.gone.is_some() {
-            theme.text_dim
-        } else {
-            widgets::brand_ink(brand, well, theme.text)
-        };
-        let face = match agent.logo().filter(|_| agent.gone.is_none()) {
-            Some(path) => glyph(path, inner * 0.62, ink).into_any_element(),
-            None => SharedString::from(agent.monogram()).into_any_element(),
-        };
-        return div()
-            .absolute()
-            .top(px(inset))
-            .left(px(inset))
-            .size(px(inner))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(well)
-            .text_size(px(inner * 0.36))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(ink)
-            .opacity(opacity)
-            .child(face);
+/// The ring that turns for work, a step at a time: twelve to a turn, one at each `TICK`.
+fn turning(colour: Hsla, clock: Duration) -> AnyElement {
+    gpui_kit::svg()
+        .path(assets::ARC)
+        .size(px(12.0))
+        .text_color(colour)
+        .with_transformation(Transformation::rotate(percentage(step_of(clock, TURN))))
+        .into_any_element()
+}
+
+/// The tile of an agent, `size` across: the one every surface has (`mark::tile_with`), with `status` at its corner. An agent that runs
+/// outside Cursio, and the entry of a computer that cannot be reached, sit in a quiet well with their glyph in it and say nothing at
+/// the corner: little or nothing is known of how they are, and the quieter the glyph, the less.
+fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, theme: Theme, clock: Duration) -> gpui_kit::Div {
+    use crate::theme::mix;
+    if agent.gone.is_none() && agent.outside.is_none() {
+        return crate::mark::tile_with(size, agent.tint(), face_of(agent), status, theme, || turning(theme.accent, clock));
     }
-    widgets::disc(inner, agent.tint(), face_of(agent), None, theme)
-        .absolute()
-        .top(px(inset))
-        .left(px(inset))
-        // An agent with nothing to say rests: its colour is a little quieter.
-        .when(agent.look == Look::Idle, |this| this.opacity(0.86))
-}
-
-/// The disc of an agent at the head of its card: the one the pill has, with
-/// the ring of how it stands standing still.
-fn badge(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
-    let size = HEADER as f32 - 2.0;
-    let ring = match agent.look {
-        Look::Working => Some(tone.opacity(0.55)),
-        Look::Waiting | Look::Done | Look::Error => Some(tone),
-        Look::Idle => None,
+    let well = widgets::quiet_tile(theme);
+    let brand: Hsla = gpui_kit::rgb(agent.tint().rgb).into();
+    let ink = if agent.gone.is_some() {
+        mix(theme.text_dim, well, 0.5)
+    } else if agent.outside.as_ref().is_some_and(|outside| outside.quiet_secs.is_some()) {
+        mix(widgets::brand_ink(brand, well, theme.text), well, 0.45)
+    } else {
+        widgets::brand_ink(brand, well, theme.text)
     };
-    div().relative().size(px(size)).flex_none().child(avatar(agent, size, theme)).when_some(ring, |this, ring| {
-        this.child(div().absolute().top_0().left_0().size(px(size)).rounded_full().border_2().border_color(ring))
-    })
-}
-
-/// What lies over the head of a card in the colour of how its agent stands, and
-/// fades out below it: the card says it before a word of it is read.
-fn wash(tone: Hsla, theme: Theme) -> gpui_kit::Div {
-    let strength = match theme.appearance {
-        crate::theme::Appearance::Dark => 0.18,
-        crate::theme::Appearance::Light => 0.10,
+    let face = match agent.logo().filter(|_| agent.gone.is_none()) {
+        Some(path) => glyph(path, size * 0.6, ink).into_any_element(),
+        None => SharedString::from(agent.monogram()).into_any_element(),
     };
-    // It lies inside the border of the card, so its top corners are those of the card less the border.
     div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .w_full()
-        .h(px(HEADER as f32 + INSET as f32 + 44.0))
-        .rounded_t(px(RADIUS as f32 - 1.0))
-        .bg(gpui_kit::linear_gradient(
-            180.0,
-            gpui_kit::linear_color_stop(tone.opacity(strength), 0.0),
-            gpui_kit::linear_color_stop(tone.opacity(0.0), 1.0),
-        ))
+        .relative()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(if size <= 24.0 { design::R_SMALL } else { design::R_CONTROL }))
+        .bg(well)
+        .text_size(px(size * 0.36))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(ink)
+        .child(face)
+}
+
+/// The tile of an agent at the head of its card, the one the pill has: how it stands is said in the line under its name, so the tile
+/// has no mark of its own.
+fn badge(agent: &Agent, theme: Theme) -> gpui_kit::Div {
+    rail_tile(agent, HEADER as f32 - 2.0, None, theme, Duration::ZERO)
+}
+
+/// What the pill and the card cast. Their windows leave `PAD` points of margin round them, and a shadow that goes past it is cut off
+/// by the window's edge and shows as a line there: so it is the soft shadow of what floats, kept inside the margin.
+fn cast(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
+    let dark = theme.appearance == crate::theme::Appearance::Dark;
+    let (near, far) = if dark { (0.34, 0.30) } else { (0.08, 0.16) };
+    [(1.0, 2.0, near), (2.0, 7.0, far)]
+        .into_iter()
+        .map(|(down, blur, alpha)| gpui_kit::BoxShadow {
+            color: gpui_kit::hsla(0.0, 0.0, 0.0, alpha),
+            offset: gpui_kit::point(px(0.0), px(down)),
+            blur_radius: px(blur),
+            spread_radius: px(0.0),
+            inset: false,
+        })
+        .collect()
 }
 
 /// The colour of a limit's bar and arc, from how full it is and whether it is going faster than its time.
@@ -349,158 +331,39 @@ fn limit_tone(part: &crate::limits::Part, theme: &Theme) -> Hsla {
     }
 }
 
-/// The circle of an agent. A ring says how it is: one that turns for work,
-/// one that breathes for a question, a still one for what is over, and a
-/// radial gauge when the agent has told of its limits (`said`). It is lit when
-/// the pointer is on its slot (`group`), and not only when it is on the circle. `kids` is how the panes that stand under
-/// it are (see `rail::arrange`): a dot on its lower left for each.
-#[allow(clippy::too_many_arguments)]
-fn circle(
+/// The item of an agent in the pill: a 36 square with the agent's tile at its middle and how the agent stands as one mark at the tile's
+/// corner. Where the pointer is on its slot (`group`, the words under it too) the square takes a tone, and a stronger one when it is the
+/// one whose card is open: a soft shape under the tile, and no line anywhere. `kids` is how the panes that stand under it are (see
+/// `rail::arrange`): a dot on its lower left for each.
+fn item(
     agent: &Agent,
     chip: Option<&str>,
-    said: Option<&crate::limits::Said>,
     kids: &[Look],
     selected: bool,
     group: &SharedString,
     theme: Theme,
     clock: Duration,
 ) -> gpui_kit::Div {
-    let tone = tone(agent.look, &theme);
-    let size = DOT as f32;
-    let primary = said.and_then(|said| said.five.as_ref().or(said.week.as_ref()));
-    let mut circle = div()
+    let hover = design::hover(&theme, Tone::Floating);
+    let mut item = div()
         .relative()
-        .size(px(size))
+        .size(px(DOT as f32))
         .flex_none()
-        .rounded_full()
-        .border_1()
-        .border_color(if selected { theme.card_focus_border } else { gpui_kit::transparent_black() })
-        // The one whose card is open is lifted off the glass, and marked at
-        // its edge even when it has no ring of its own to show.
-        .when(selected, |this| this.bg(theme.pill_active))
-        .group_hover(group.clone(), |style| style.bg(theme.pill_hover).border_color(theme.accent.opacity(0.65)))
-        .child(avatar(agent, size, theme));
-    let quiet = agent.outside.as_ref().is_some_and(|outside| outside.quiet_secs.is_some());
-    match agent.look {
-        // One that is at work and has said nothing for long stands still: it may not be working at all.
-        Look::Working if quiet => {
-            if let Some(part) = primary {
-                circle = circle.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size(px(size))
-                        .child(crate::widgets::ring(part.percent, size, limit_tone(part, &theme))),
-                );
-            } else {
-                circle = circle.child(
-                    div().absolute().top_0().left_0().size(px(size)).rounded_full().border_2().border_color(tone.opacity(0.22)),
-                );
-            }
-        }
-        Look::Working => {
-            circle = circle
-                .child(match primary {
-                    Some(part) => div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size(px(size))
-                        .child(crate::widgets::ring(part.percent, size, limit_tone(part, &theme).opacity(0.42))),
-                    None => div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size(px(size))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(tone.opacity(0.22)),
-                })
-                .child(
-                    gpui_kit::svg()
-                        .path(assets::ARC)
-                        .size(px(size))
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .text_color(tone)
-                        .with_transformation(Transformation::rotate(percentage(step_of(clock, TURN)))),
-                );
-        }
-        Look::Waiting => {
-            let ring_alpha = if agent.is_muted() { 0.35 } else { 0.4 + 0.6 * wave(turn_of(clock, BREATH)) };
-            circle = circle.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size(px(size))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(tone)
-                    .opacity(ring_alpha),
-            );
-        }
-        Look::Done | Look::Error => {
-            circle = circle.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size(px(size))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(tone.opacity(0.9)),
-            );
-        }
-        Look::Idle => {
-            if let Some(part) = primary {
-                circle = circle.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size(px(size))
-                        .child(crate::widgets::ring(part.percent, size, limit_tone(part, &theme))),
-                );
-            }
-        }
-    }
-    if agent.is_muted() {
-        circle = circle.opacity(0.6);
-    }
-    // A small dot at twelve o'clock when the agent is over pace on its limit, or waiting / finished / failed.
-    let top_dot = if agent.is_muted() {
-        None
-    } else if primary.is_some_and(|part| part.pace == crate::limits::Pace::Over) {
-        Some(theme.warn)
-    } else if matches!(agent.look, Look::Waiting | Look::Done | Look::Error) {
-        Some(tone)
-    } else {
-        None
-    };
-    if let Some(dot_color) = top_dot && chip.is_none() {
-        circle = circle.child(
-            div()
-                .absolute()
-                .top(px(-2.0))
-                .left(px(size / 2.0 - 3.5))
-                .size(px(7.0))
-                .rounded_full()
-                .border_1()
-                .border_color(theme.card)
-                .bg(dot_color),
-        );
-    }
-    // The computer it is on, when that is not this Mac: a few letters on the other corner, for the same pane number
-    // and the same program on two computers are two circles that look alike.
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(design::R_CONTROL))
+        .when(selected, |this| this.selected_tone(&theme, Tone::Floating))
+        .when(!selected, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
+        .child(rail_tile(agent, 24.0, status_of(agent), theme, clock));
+    // The computer it is on, when that is not this Mac: a few letters on the corner, for the same pane number and the same
+    // program on two computers are two items that look alike.
     if let Some(chip) = chip {
-        circle = circle.child(
+        item = item.child(
             div()
                 .absolute()
-                .left(px(-5.0))
-                .top(px(-4.0))
+                .left(px(0.0))
+                .top(px(0.0))
                 .h(px(14.0))
                 .min_w(px(14.0))
                 .px(px(3.0))
@@ -508,8 +371,6 @@ fn circle(
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .border_2()
-                .border_color(theme.overlay)
                 .bg(theme.text_dim)
                 .text_size(px(8.0))
                 .line_height(px(10.0))
@@ -518,25 +379,22 @@ fn circle(
                 .child(SharedString::from(chip.to_string())),
         );
     }
-    // The helpers it has at work (its subagents): how many, as a number on
-    // the corner of its circle. It stays on the ring: what is said of the
-    // agent stands under the circle, in the slot (`slot`).
+    // The helpers it has at work (its subagents): how many, as a number on the corner of its tile. What is said of the agent
+    // stands under the item, in the slot (`slot`).
     let helpers = agent.helpers_at_work();
     if helpers > 0 {
-        circle = circle.child(
+        item = item.child(
             div()
                 .absolute()
-                .right(px(-4.0))
-                .bottom(px(-2.0))
-                .h(px(18.0))
-                .min_w(px(18.0))
+                .right(px(-1.0))
+                .bottom(px(0.0))
+                .h(px(16.0))
+                .min_w(px(16.0))
                 .px(px(2.0))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .border_2()
-                .border_color(theme.overlay)
                 .bg(theme.accent)
                 .text_size(px(9.5))
                 .line_height(px(12.0))
@@ -545,16 +403,16 @@ fn circle(
                 .child(SharedString::from(helpers.min(99).to_string())),
         );
     }
-    for dot in satellites(kids, size, group, &theme) {
-        circle = circle.child(dot);
+    for dot in satellites(kids, DOT as f32, group, &theme) {
+        item = item.child(dot);
     }
-    circle
+    item
 }
 
 /// How many dots a circle shows for the panes that stand under it: the rest are in its card.
 const SATELLITES: usize = 3;
 
-/// A dot on the lower left of a circle for each pane that stands under it (up to `SATELLITES`), in the colour of how it
+/// A dot on the lower left of an item for each pane that stands under it (up to `SATELLITES`), in the colour of how it
 /// stands. They lie along the rim, from the bottom round to the left; the corners of the circle that other things use
 /// (the computer's chip above, the helpers below on the right) stay free. Each is named after its slot, `rail-slot-0-dot-1`.
 fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> Vec<gpui_kit::Div> {
@@ -574,8 +432,6 @@ fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> 
                     .top(px(y - RADIUS))
                     .size(px(RADIUS * 2.0))
                     .rounded_full()
-                    .border_1()
-                    .border_color(theme.card)
                     .bg(tone(*look, theme)),
                 move || name.clone(),
             )
@@ -601,7 +457,7 @@ fn caption(words: SharedString, color: Hsla) -> gpui_kit::Div {
         .child(words)
 }
 
-/// A slot of the pill: the circle of an agent, and under it (in a room of its own, so that nothing lies over the ring
+/// A slot of the pill: the item of an agent, and under it (in a room of its own, so that nothing lies over the ring
 /// or the next slot) the words that tell it from the others. The whole slot is what the pointer picks, so the words
 /// open the card as the circle does.
 #[allow(clippy::too_many_arguments)]
@@ -637,73 +493,27 @@ fn slot(
             .flex_col()
             .items_center()
             .cursor_pointer()
-            .active(|style| style.opacity(0.85))
-            .child(circle(agent, chip, said, kids, selected, &group, theme, clock))
+            .child(item(agent, chip, kids, selected, &group, theme, clock))
             .children(words),
         move || format!("rail-slot-{}", ix + 1),
     )
 }
 
-/// The mark of an agent in the notch: a ring that turns for work, a dot that
-/// breathes for a question, a still one for what is done (green) or failed
-/// (red), and a ring left empty for one that has said nothing.
+/// The mark of an agent in the notch: a dot in the colour of how it stands (the ring that turns, a step at a time, for work), and a quiet
+/// one for an agent that has said nothing.
 fn mark(agent: &Agent, theme: Theme, clock: Duration) -> gpui_kit::Div {
-    let tone = tone(agent.look, &theme);
-    let size = rail::MARK as f32;
-    let slot = div().relative().size(px(size)).flex_none();
-    match agent.look {
-        Look::Working => slot
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size(px(size))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(tone.opacity(0.25)),
-            )
-            .child(
-                gpui_kit::svg()
-                    .path(assets::ARC)
-                    .size(px(size))
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .text_color(tone)
-                    .with_transformation(Transformation::rotate(percentage(step_of(clock, TURN)))),
-            ),
-        Look::Waiting => slot.child(
-            div()
-                .absolute()
-                .top(px(1.5))
-                .left(px(1.5))
-                .size(px(size - 3.0))
-                .rounded_full()
-                .bg(tone)
-                .opacity(0.45 + 0.55 * wave(turn_of(clock, BREATH))),
-        ),
-        Look::Done | Look::Error => slot.child(
-            div().absolute().top(px(1.5)).left(px(1.5)).size(px(size - 3.0)).rounded_full().bg(tone),
-        ),
-        Look::Idle => slot.child(
-            div()
-                .absolute()
-                .top(px(1.5))
-                .left(px(1.5))
-                .size(px(size - 3.0))
-                .rounded_full()
-                .border_2()
-                .border_color(tone.opacity(0.8)),
-        ),
+    use crate::mark::Status;
+    let slot = div().size(px(rail::MARK as f32)).flex_none().flex().items_center().justify_center();
+    match status_of(agent) {
+        Some(Status::Working) => slot.child(turning(theme.accent, clock)),
+        Some(status) => slot.child(widgets::dot(status.colour(theme), 8.0)),
+        None => slot.child(widgets::dot(theme.text_faint, 6.0)),
     }
 }
 
-/// The notch the rail shrinks to when nothing wants the user: a tab of glass
-/// against the edge with a mark for each agent, so that how many there are and
-/// how each is can be seen without the rail opening. The pointer on it opens
-/// it into the pill. The tab is a capsule of which the half at the edge is not
-/// in the window: what is seen is flat against the screen, and round inward.
+/// The notch the rail shrinks to when nothing wants the user: a tab against the edge with a mark for each agent, so that how many
+/// there are and how each is can be seen without the rail opening. The pointer on it opens it into the pill. The tab is a capsule of
+/// which the half at the edge is not in the window: what is seen is flat against the screen, and round inward.
 fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_kit::Div {
     let (shown, more) = rail::marks(agents.len());
     let r = rail::NOTCH as f32 / 2.0;
@@ -718,8 +528,7 @@ fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_ki
         .justify_center()
         .gap(px(rail::MARK_GAP as f32))
         .rounded(px(r))
-        .border_1()
-        .border_color(theme.card_border);
+        .bg(design::fill(&theme, Tone::Floating));
     // The room for the marks is what is seen: the half at the edge is not.
     let tab = match side {
         Side::Left => tab.left(px(-r)).pl(px(r)),
@@ -841,8 +650,8 @@ impl Render for Pill {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
-                    .bg(theme.chip)
+                    .rounded(px(design::R_CONTROL))
+                    .bg(design::hover(&theme, Tone::Floating))
                     .text_size(px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
@@ -858,11 +667,10 @@ impl Render for Pill {
             .flex()
             .flex_col()
             .items_center()
-            .py(px(PILL_PAD as f32 - 1.0))
+            .py(px(PILL_PAD as f32))
             .rounded_full()
-            .border_1()
-            .border_color(theme.card_border)
-            .bg(theme.card)
+            .bg(design::fill(&theme, Tone::Floating))
+            .shadow(cast(&theme))
             .when(shown > 0, |this| {
                 this.child(
                     div()
@@ -1143,7 +951,9 @@ fn helpers_of(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
     block
 }
 
+/// A quiet button of the card: a tone with its words on it, and no line round it.
 fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+    let quiet = design::quiet(&theme);
     div()
         .id(id)
         .h(px(FOOTER as f32))
@@ -1152,17 +962,15 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .flex()
         .items_center()
         .gap(px(6.0))
-        .rounded_full()
-        .bg(theme.chip)
-        .border_1()
-        .border_color(theme.card_border)
+        .rounded(px(design::R_CONTROL))
+        .bg(quiet.fill)
         .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .active(|style| style.bg(theme.pill_active))
+        .hover(move |style| style.bg(quiet.hover))
+        .active(move |style| style.bg(quiet.pressed))
         .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.text_dim)
-        .child(glyph(icon, crate::controls::ICON, theme.text_dim))
+        .text_color(quiet.ink)
+        .child(glyph(icon, crate::controls::ICON, quiet.ink))
         .child(text)
 }
 
@@ -1187,6 +995,7 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
     };
     let button = matches!(silence, Silence::SetUp(_)).then(|| {
         let (pill, key) = (pill.clone(), key.clone());
+        let primary = design::primary(&theme);
         div()
             .id("rail-set-up")
             .h(px(26.0))
@@ -1194,14 +1003,14 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
             .flex_none()
             .flex()
             .items_center()
-            .rounded_full()
-            .bg(theme.accent)
+            .rounded(px(design::R_CONTROL))
+            .bg(primary.fill)
             .text_size(px(12.0))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme.on_fill)
+            .text_color(primary.ink)
             .cursor_pointer()
-            .hover(|style| style.opacity(0.85))
-            .active(|style| style.opacity(0.7))
+            .hover(move |style| style.bg(primary.hover))
+            .active(move |style| style.bg(primary.pressed))
             .child("Set up")
             .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::SetUp(key.clone()), cx))
     });
@@ -1212,10 +1021,8 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
         .flex()
         .items_center()
         .gap(px(10.0))
-        .rounded(px(12.0))
-        .border_1()
-        .border_color(theme.warn.opacity(0.35))
-        .bg(theme.warn.opacity(0.10))
+        .rounded(px(design::R_CONTROL))
+        .tone(&theme, Tone::Sunken)
         .child(
             div()
                 .flex_1()
@@ -1251,8 +1058,12 @@ fn limits_block(
     mono: SharedString,
     theme: Theme,
 ) -> gpui_kit::Div {
+    // Limits that were read a while ago are said in quieter colours (a figure that may have moved), and not in a dimmer card.
+    let stale = said.is_some_and(|s| s.old.is_some());
+    let track = design::fill(&theme, Tone::Sunken);
     let gauge = |label: &'static str, part: &crate::limits::Part| {
         let color = limit_tone(part, &theme);
+        let color = if stale { crate::theme::mix(color, track, 0.45) } else { color };
         div()
             .flex_1()
             .min_w_0()
@@ -1271,7 +1082,7 @@ fn limits_block(
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
+                            .text_color(if stale { theme.text_dim } else { theme.text })
                             .child(SharedString::from(format!("{}%", part.percent))),
                     )
                     .when(part.pace == crate::limits::Pace::Over, |this| {
@@ -1291,7 +1102,7 @@ fn limits_block(
                     .w_full()
                     .h(px(5.0))
                     .rounded_full()
-                    .bg(theme.text_faint.opacity(0.22))
+                    .bg(track)
                     .overflow_hidden()
                     .child(
                         div()
@@ -1311,9 +1122,7 @@ fn limits_block(
                 .flex()
                 .items_center()
                 .rounded_full()
-                .border_1()
-                .border_color(theme.card_border)
-                .bg(theme.card)
+                .tone(&theme, Tone::Sunken)
                 .font_family(mono)
                 .text_size(px(10.5))
                 .font_weight(FontWeight::MEDIUM)
@@ -1330,7 +1139,6 @@ fn limits_block(
         .flex()
         .items_center()
         .gap(px(14.0))
-        .when(said.is_some_and(|s| s.old.is_some()), |this| this.opacity(0.75))
         .children(said.and_then(|s| s.five.as_ref()).map(|part| gauge("5h", part)))
         .children(said.and_then(|s| s.week.as_ref()).map(|part| gauge("7d", part)))
         .when(said.is_none(), |this| {
@@ -1355,18 +1163,16 @@ fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
         .w(px(6.0))
         .h(px(16.0))
         .rounded_full()
-        .border_1()
-        .border_color(theme.card_border)
-        .bg(theme.card);
+        .bg(design::fill(&theme, Tone::Floating));
     match side {
         Side::Left => beak.left(px(PAD as f32 - 3.0)),
         Side::Right => beak.right(px(PAD as f32 - 3.0)),
     }
 }
 
-/// The line between two sections of the card: the colour of its border, and as thin.
-fn hairline(theme: Theme) -> gpui_kit::Div {
-    div().w_full().h(px(HAIRLINE as f32)).flex_none().bg(theme.card_border)
+/// The room a line between two sections of the card was, which is all of it now: the sections of the one surface are told apart by space.
+fn hairline() -> gpui_kit::Div {
+    div().w_full().h(px(HAIRLINE as f32)).flex_none()
 }
 
 /// What the agent said: prose in the card's own voice, as many lines as `rail::lines_of` counted (a line more would be
@@ -1379,7 +1185,7 @@ fn prose(text: String, theme: Theme, tone: Hsla) -> gpui_kit::Div {
         .flex_none()
         .flex()
         .gap(px(10.0))
-        .child(div().w(px(2.0)).h_full().flex_none().rounded_full().bg(tone.opacity(0.7)))
+        .child(div().w(px(2.0)).h_full().flex_none().rounded_full().bg(tone))
         .child(
             div()
                 .flex_1()
@@ -1439,6 +1245,7 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
         };
         let chosen = held_here == Some(ix);
         let stepped_back = held_here.is_some() && !chosen;
+        let (quiet, primary) = (design::quiet(&theme), design::primary(&theme));
         let pill = pill.clone();
         let key = key.clone();
         crate::probe::named(
@@ -1450,20 +1257,11 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .rounded(px(12.0))
-                .border_1()
-                .border_color(if chosen {
-                    tone
-                } else if cursor {
-                    tone.opacity(0.8)
-                } else {
-                    theme.card_border
-                })
-                .bg(if chosen { tone.opacity(0.18) } else { theme.chip })
-                .when(stepped_back, |this| this.opacity(0.45))
+                .rounded(px(design::R_CONTROL))
+                // What is held to be sent is the one thing done here: the primary. The row the keys are on is the one lit a step.
+                .bg(if chosen { primary.fill } else if cursor { quiet.hover } else { quiet.fill })
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .active(|style| style.bg(theme.pill_active))
+                .when(!chosen, |this| this.hover(move |style| style.bg(quiet.hover)).active(move |style| style.bg(quiet.pressed)))
                 .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Answer(key.clone(), ix), cx))
                 .child(
                     div()
@@ -1472,11 +1270,9 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded_full()
-                        .bg(if chosen { tone } else { tone.opacity(0.2) })
                         .text_size(px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if chosen { white() } else { tone })
+                        .text_color(if chosen { primary.ink } else { theme.text_faint })
                         .child(SharedString::from(match menu.kind {
                             MenuKind::YesNo => if ix == 0 { "y" } else { "n" }.to_string(),
                             _ => (ix + 1).to_string(),
@@ -1488,7 +1284,13 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                         .min_w_0()
                         .truncate()
                         .text_size(px(12.5))
-                        .text_color(theme.text)
+                        .text_color(if chosen {
+                            primary.ink
+                        } else if stepped_back {
+                            theme.text_faint
+                        } else {
+                            theme.text
+                        })
                         .child(SharedString::from(option)),
                 )
                 .children(ticked.map(|on| {
@@ -1498,10 +1300,9 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(5.0))
-                        .border_1()
-                        .border_color(if on { tone } else { theme.text_faint })
-                        .when(on, |this| this.bg(tone).child(glyph(assets::CHECK, crate::controls::ICON_SMALL, white())))
+                        .rounded(px(design::R_SMALL))
+                        .bg(if on { tone } else { design::selected(&theme, Tone::Floating) })
+                        .when(on, |this| this.child(glyph(assets::CHECK, crate::controls::ICON_SMALL, white())))
                 })),
             move || format!("rail-ask-{}", ix + 1),
         )
@@ -1521,8 +1322,8 @@ fn screen_view(lines: &[String], mono: SharedString, theme: Theme) -> gpui_kit::
         .justify_end()
         .px(px(10.0))
         .py(px((TAIL_PAD / 2.0) as f32))
-        .rounded(px(10.0))
-        .bg(theme.chip)
+        .rounded(px(design::R_CONTROL))
+        .tone(&theme, Tone::Sunken)
         .font_family(mono)
         .text_size(px(11.0))
         .line_height(px(TAIL_LINE as f32))
@@ -1558,9 +1359,9 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .rounded(px(8.0))
+                .rounded(px(design::R_SMALL))
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
+                .hover_tone(&theme, Tone::Floating)
                 .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
                 .child(div().size(px(7.0)).flex_none().rounded_full().bg(dot))
                 .child(
@@ -1684,9 +1485,9 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .rounded(px(8.0))
+                .rounded(px(design::R_SMALL))
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
+                .hover_tone(&theme, Tone::Floating)
                 .on_click(move |_: &ClickEvent, _, cx| {
                     rail::toggle_expanded(&head);
                     // The card is taller or shorter by it: the shell puts the windows in order again, as it does for a pin.
@@ -1727,18 +1528,17 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .rounded(px(8.0))
+                .rounded(px(design::R_SMALL))
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
+                .hover_tone(&theme, Tone::Floating)
                 .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
-                .child(
-                    div()
-                        .relative()
-                        .size(px(20.0))
-                        .flex_none()
-                        .child(widgets::disc(14.0, kid.tint(), face_of(kid), None, theme).absolute().top(px(3.0)).left(px(3.0)))
-                        .child(div().absolute().top_0().left_0().size(px(20.0)).rounded_full().border_2().border_color(tone.opacity(0.9))),
-                )
+                .child(div().size(px(20.0)).flex_none().flex().items_center().justify_center().child(rail_tile(
+                    kid,
+                    16.0,
+                    status_of(kid),
+                    theme,
+                    Duration::ZERO,
+                )))
                 .child(
                     div()
                         .flex_1()
@@ -1773,7 +1573,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
         })
 }
 
-/// A button inside the capsule the reply is written in: a round picture, as big as the capsule leaves room for.
+/// A button inside the well the reply is written in: a picture, as big as the well leaves room for, and a tone under the pointer.
 fn tool(id: &'static str, icon: &'static str, color: Hsla, theme: Theme) -> Stateful<gpui_kit::Div> {
     div()
         .id(id)
@@ -1782,26 +1582,17 @@ fn tool(id: &'static str, icon: &'static str, color: Hsla, theme: Theme) -> Stat
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(px(design::R_SMALL))
         .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .active(|style| style.bg(theme.pill_active))
+        .hover_tone(&theme, Tone::Sunken)
+        .pressed_tone(&theme, Tone::Sunken)
         .child(glyph(icon, 14.0, color))
 }
 
-/// The capsule of the card's own shape that an answer in flight is told in, in place of the one the reply is written in:
-/// it is as tall, so that the card does not change its height for it.
+/// The well of the card's own shape that an answer in flight is told in, in place of the one the reply is written in: it is as tall,
+/// so that the card does not change its height for it.
 fn capsule(theme: Theme) -> gpui_kit::Div {
-    div()
-        .h(px(REPLY as f32))
-        .w_full()
-        .flex_none()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .border_1()
-        .border_color(theme.card_border)
-        .bg(theme.chip)
+    div().h(px(REPLY as f32)).w_full().flex_none().flex().items_center().rounded(px(design::R_CONTROL)).tone(&theme, Tone::Sunken)
 }
 
 impl CardView {
@@ -1856,6 +1647,7 @@ impl CardView {
                     .child(agent.word()),
             );
 
+        let (pinned_now, muted_now) = (agent.is_pinned(), agent.is_muted());
         let pin = {
             let pinned = agent.is_pinned();
             let pill = pill.clone();
@@ -1868,11 +1660,11 @@ impl CardView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
-                    .when(pinned, |this| this.bg(theme.accent.opacity(0.18)))
+                    .rounded(px(design::R_SMALL))
+                    .when(pinned, |this| this.selected_tone(&theme, Tone::Floating))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .active(|style| style.bg(theme.pill_active))
+                    .hover_tone(&theme, Tone::Floating)
+                    .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
                         if pinned { "Unpin" } else { "Pin" },
                         Some("Keeps it at the top of the rail"),
@@ -1903,10 +1695,10 @@ impl CardView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(design::R_SMALL))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .active(|style| style.bg(theme.pill_active))
+                    .hover_tone(&theme, Tone::Floating)
+                    .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
                         if muted { "Unmute" } else { "Mute" },
                         Some("A muted agent does not pull the rail open, and goes last"),
@@ -1925,7 +1717,7 @@ impl CardView {
                     .map(|this| {
                         if muted {
                             this.px(px(8.0))
-                                .bg(theme.warn.opacity(0.18))
+                                .selected_tone(&theme, Tone::Floating)
                                 .text_size(px(10.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.warn)
@@ -1951,13 +1743,13 @@ impl CardView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(design::R_SMALL))
                     .text_size(px(10.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .active(|style| style.bg(theme.pill_active))
+                    .hover_tone(&theme, Tone::Floating)
+                    .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip("Order of the rail", Some(mode.about()), None, theme))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         pill.update(cx, |state, cx| {
@@ -1983,13 +1775,14 @@ impl CardView {
         );
 
         div()
+            .group("rail-card-head")
             .h(px(HEADER as f32))
             .w_full()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(badge(agent, tone, theme))
+            .child(badge(agent, theme))
             .child(crate::probe::named(
                 div()
                     .flex_1()
@@ -2008,7 +1801,29 @@ impl CardView {
                     .child(subtitle),
                 || "rail-card-title".into(),
             ))
-            .child(div().flex_none().flex().items_center().gap(px(2.0)).child(sort).child(pin).child(mute).child(close))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    // What is done now and then (the order, the pin, the mute) shows while the head is pointed at, or when it is on: the
+                    // card at rest has the name, how it stands, and the way out.
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.0))
+                            .when(!(pinned_now || muted_now), |this| {
+                                this.invisible().group_hover("rail-card-head", |style| style.visible())
+                            })
+                            .child(sort)
+                            .child(pin)
+                            .child(mute),
+                    )
+                    .child(close),
+            )
     }
 
     /// What is under the body. An agent has a capsule to write its answer in, with what belongs to it inside (to open
@@ -2116,7 +1931,7 @@ impl CardView {
                                 .child(SharedString::from(held.words(held.key == key))),
                         )
                         .child(
-                            div().w_full().h(px(3.0)).rounded_full().bg(theme.pill_hover).child(
+                            div().w_full().h(px(3.0)).rounded_full().bg(design::selected(&theme, Tone::Sunken)).child(
                                 div().h_full().rounded_full().bg(tone).with_animation(
                                     ("hold", held.serial),
                                     Animation::new(Duration::from_secs_f32(held.hold.max(0.1))),
@@ -2151,7 +1966,7 @@ impl CardView {
                     .when(tools.contains(&Tool::Stop), |this| {
                         this.child(
                             crate::probe::named(
-                                tool("rail-stop", assets::STOP, theme.danger, theme).bg(theme.danger.opacity(0.14)),
+                                tool("rail-stop", assets::STOP, theme.danger, theme),
                                 || "rail-stop".into(),
                             )
                             .tooltip(widgets::tip("Stop", Some("Tells it to stop what it is doing"), None, theme))
@@ -2164,7 +1979,7 @@ impl CardView {
                     .when(tools.contains(&Tool::Seen), |this| {
                         this.child(
                             crate::probe::named(
-                                tool("rail-seen", assets::CHECK, tone, theme).bg(tone.opacity(0.16)),
+                                tool("rail-seen", assets::CHECK, tone, theme),
                                 || "rail-seen".into(),
                             )
                             .tooltip(widgets::tip("Seen", Some("Takes what it did off the rail"), None, theme))
@@ -2183,11 +1998,12 @@ impl CardView {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded_full()
-                                .bg(if has_text { theme.accent } else { theme.pill_hover })
+                                .rounded(px(design::R_SMALL))
+                                // The one thing to do once there are words: the primary; before that a tone that says it is not yet.
+                                .bg(if has_text { design::primary(&theme).fill } else { design::selected(&theme, Tone::Sunken) })
                                 .when(has_text, |this| this.cursor_pointer())
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
-                                .child(glyph(assets::SEND, 14.0, if has_text { theme.on_fill } else { theme.text_faint })),
+                                .child(glyph(assets::SEND, 14.0, if has_text { design::primary(&theme).ink } else { theme.text_faint })),
                             || "rail-send".into(),
                         ),
                     ),
@@ -2276,14 +2092,12 @@ impl Render for CardView {
                     .gap(px(SECTION as f32))
                     .p(px(INSET as f32))
                     .rounded(px(RADIUS as f32))
-                    .border_1()
-                    .border_color(theme.card_border)
-                    .bg(theme.card)
+                    .bg(design::fill(&theme, Tone::Floating))
+                    .shadow(cast(&theme))
                     .text_color(theme.text)
-                    .when(agent.look != Look::Idle, |this| this.child(wash(tone, theme)))
                     .child(header)
-                    .child(hairline(theme))
-                    .when_some(body, |this, body| this.child(body).child(hairline(theme)))
+                    .child(hairline())
+                    .when_some(body, |this, body| this.child(body).child(hairline()))
                     .child(composer),
                 || "rail-card".into(),
             ))
