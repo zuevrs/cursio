@@ -625,11 +625,14 @@ impl SettingsView {
         let check = check_when(&draft.when, &form.zone, unix_now());
         let problem = draft.problem(&self.other_schedules());
         // One click puts a time in the field for it, and one chooses what starts: the pill of what is typed already is the one picked.
-        let times = div().flex().flex_wrap().items_center().gap(px(6.0)).children(QUICK_TIMES.iter().enumerate().map(|(ix, &(id, label, when))| {
-            self.schedule_pill(("schedule-form-time", ix), format!("schedule-form-time-{id}"), label, draft.when.trim() == when, move |draft| draft.at(when), cx)
+        let pills = || div().flex().flex_wrap().items_center().gap(px(6.0));
+        let times = pills().children(QUICK_TIMES.iter().enumerate().map(|(ix, &(id, label, when))| {
+            let (name, chosen) = (format!("schedule-form-time-{id}"), draft.when.trim() == when);
+            self.schedule_pill(("schedule-form-time", ix), name, label, chosen, move |draft| draft.at(when), cx)
         }));
-        let aims = div().flex().flex_wrap().items_center().gap(px(6.0)).children(QUICK_AIMS.iter().enumerate().map(|(ix, &(id, aim))| {
-            self.schedule_pill(("schedule-form-aim", ix), format!("schedule-form-aim-{id}"), aim.words(), draft.aims_at(aim), move |draft| draft.aiming(aim), cx)
+        let aims = pills().children(QUICK_AIMS.iter().enumerate().map(|(ix, &(id, aim))| {
+            let (name, chosen) = (format!("schedule-form-aim-{id}"), draft.aims_at(aim));
+            self.schedule_pill(("schedule-form-aim", ix), name, aim.words(), chosen, move |draft| draft.aiming(aim), cx)
         }));
         let mono = SharedString::from(self.config.font.family.clone());
         let title = match &form.editing {
