@@ -7,7 +7,11 @@
 //! (for scripts and for an agent's tools), and the window's "New Task" and "Archive Task". Git is always run with its
 //! arguments as a list (a name that a person typed is never part of a shell line), with no password asked, and given
 //! a time to answer. The project's own file, `.cursio/worktree.toml`, can say which more files to copy and which setup
-//! to run: nothing is run that it does not say, and the window shows what it will run before it does.
+//! to run: nothing is run that it does not say, and the window shows what it will run before it does. Its
+//! `.worktreeinclude` names more of what git does not have for a task to take, as a `.gitignore` names what it leaves alone
+//! (`include`).
+
+mod include;
 
 use crate::config::Config;
 use crate::disk;
@@ -346,15 +350,20 @@ pub struct Project {
     pub branch: Option<String>,
     /// The branches, the one touched last first.
     pub branches: Vec<String>,
-    /// The files that will be copied to a task.
+    /// The files that will be copied to a task: the usual ones, the ones `.cursio/worktree.toml` lists and the ones
+    /// `.worktreeinclude` names, that are there and that git does not have.
     pub carry: Vec<String>,
-    /// The untracked cache directories that can be cloned with Copy-on-Write on macOS.
+    /// The untracked cache directories that can be cloned with Copy-on-Write on macOS, and the folders `.worktreeinclude`
+    /// names.
     pub caches: Vec<String>,
+    /// The folders that `.worktreeinclude` names and that are there: they are among `caches` too, and are cloned as those are.
+    /// They are told apart because somebody asked for them: the form says them, and a task made where they cannot be cloned says so.
+    pub include_folders: Vec<String>,
     /// Whether the project's file turns Copy-on-Write on or off (`None` leaves it to the config).
     pub cow: Option<bool>,
     /// What the project says to run in a task once it is made.
     pub setup: Option<String>,
-    /// What is wrong with the project's file, in words.
+    /// What is wrong with the project's files, in words.
     pub trouble: Option<String>,
 }
 
@@ -377,9 +386,18 @@ pub fn look(dir: &Path) -> Result<Project, String> {
         .map(|text| text.lines().map(str::to_string).filter(|name| !name.is_empty()).take(MOST_BRANCHES).collect())
         .unwrap_or_default();
     let (settings, trouble) = read_settings(&top);
-    let carry = carry_list(&top, &settings.copy);
-    let caches = cache_list(&top, &main, &settings.caches);
-    Ok(Project { carry, caches, cow: settings.cow, setup: settings.setup, top, main, branch, branches, trouble })
+    let included = include::find(&top);
+    let listed: Vec<String> = settings.copy.iter().chain(&included.files).cloned().collect();
+    let carry = carry_list(&top, &listed);
+    let folders: Vec<String> = settings.caches.iter().chain(&included.folders).cloned().collect();
+    let caches = cache_list(&top, &main, &folders);
+    // The folders that the file named and that `cache_list` kept: they are there, and git has nothing of them.
+    let include_folders = included.folders.iter().filter(|name| caches.contains(name)).cloned().collect();
+    let trouble = match (trouble, included.trouble) {
+        (Some(settings), Some(included)) => Some(format!("{settings}; {included}")),
+        (one, other) => one.or(other),
+    };
+    Ok(Project { carry, caches, include_folders, cow: settings.cow, setup: settings.setup, top, main, branch, branches, trouble })
 }
 
 /// What more is asked of a plan than the project and a name.
@@ -941,6 +959,12 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
         carry_env_with_cow(&plan.project.top, &created.path, &plan.project.carry, false)
     };
     carried.cloned = clone_caches(&plan.project, &created.path, plan.cow, stop);
+    // A folder that somebody asked for is not copied byte by byte where it cannot be cloned: that is said, and not left to be found out.
+    for name in &plan.project.include_folders {
+        if !carried.cloned.contains(name) {
+            carried.skipped.push((format!("{name}/"), "a folder is cloned with Copy-on-Write, which is off or cannot be done here".to_string()));
+        }
+    }
     let mut notes = Vec::new();
     if let Some(admin) = git_dir_of(&created.path)
         && let Some(mut marker) = read_marker(&admin)
@@ -1194,8 +1218,15 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
     // The tip is its branch, or where its head is when it has none.
     let tip = entry.branch.clone().unwrap_or_else(|| entry.head.clone());
     let count = |args: &[&str]| ask(&main.path, args).ok().and_then(|text| text.parse::<usize>().ok()).unwrap_or(0);
+    // A copied file that is alone in a folder of the task shows as that folder, which says nothing of what else is in it: when
+    // one stands in a folder, git is asked for every untracked file, so that the copied one is known and the others are not hidden.
+    let untracked = if entry.copied.iter().any(|name| name.trim_end_matches('/').contains('/')) {
+        "--untracked-files=all"
+    } else {
+        "--untracked-files=normal"
+    };
     let changed = if entry.path.exists() {
-        run(&entry.path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"], GIT_QUICK)
+        run(&entry.path, &["status", "--porcelain=v1", "-z", untracked], GIT_QUICK)
             .ok()
             .filter(|said| said.ok)
             .map(|said| {
@@ -1303,7 +1334,9 @@ pub const USAGE: &str = "\
        cursio worktree new NAME [--agent AGENT] [--base BRANCH] [--branch NAME] [--setup | --no-setup] [--repo DIR] [--json]
                               a git worktree of its own for a task (next to the
                               project, on a branch cursio/NAME), the project's
-                              .env files copied; with --setup, the setup that
+                              .env files and what .worktreeinclude names (files
+                              as a .gitignore names them, folders cloned) copied;
+                              with --setup, the setup that
                               .cursio/worktree.toml says is run too (the file is
                               the repository's: its command is shown first, and
                               is not run without this; --no-setup is what it does
@@ -2415,6 +2448,116 @@ mod tests {
         assert_eq!(try_clonefile(&dir.join("missing-src"), &existing), Err("it is there already".to_string()));
         assert_eq!(fs::read_to_string(existing.join("keep.txt")).unwrap(), "safe");
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_worktreeinclude_names_more_files_and_folders_for_a_task_to_take_and_what_git_has_is_not_taken() {
+        let Some((dir, top)) = repository("include") else { return };
+        // What the project keeps out of git: files, a file that is alone in a folder, and a folder of keys.
+        fs::write(top.join(".env.production"), "PROD=1\n").unwrap();
+        fs::write(top.join("web/.env.local"), "LOCAL=1\n").unwrap();
+        fs::create_dir_all(top.join(".claude")).unwrap();
+        fs::write(top.join(".claude/settings.local.json"), "{}\n").unwrap();
+        fs::create_dir_all(top.join("certs/old")).unwrap();
+        fs::write(top.join("certs/ca.pem"), "CA\n").unwrap();
+        fs::write(top.join("certs/old/ca.pem"), "OLD\n").unwrap();
+        fs::write(top.join("local.pem"), "KEY\n").unwrap();
+        fs::write(top.join("public.pem"), "PUBLIC\n").unwrap();
+        // One that the list names and that git has: every task has it already.
+        fs::write(top.join(".env.example"), "TOKEN=\n").unwrap();
+        fs::write(
+            top.join(include::FILE),
+            "# what a task needs\n.env*\n!.env.example\n.claude/settings.local.json\ncerts/\n*.pem\n!public.pem\n",
+        )
+        .unwrap();
+        git_ok(&top, &["add", ".env.example", include::FILE]);
+        git_ok(&top, &["commit", "-q", "-m", "the list"]);
+
+        let project = look(&top).unwrap();
+        assert_eq!(project.carry, [".env", ".env.production", "local.pem", "web/.env.local", ".claude/settings.local.json"]);
+        assert_eq!(project.include_folders, ["certs"]);
+        assert_eq!(project.caches, ["certs"], "a folder that is named is cloned as the caches are");
+        assert_eq!(project.trouble, None);
+
+        // By bytes, where there is no Copy-on-Write: the files are copied, and the folder is said not to be.
+        let bytes = plan(&project, "bytes", None, &Options { cow: Some(false), ..Options::default() }).unwrap();
+        let made = make(&bytes, false).unwrap();
+        assert_eq!(made.carried.copied, project.carry);
+        assert!(made.carried.cloned.is_empty());
+        assert_eq!(made.carried.skipped.len(), 1, "{:?}", made.carried.skipped);
+        assert_eq!(made.carried.skipped[0].0, "certs/");
+        assert!(made.carried.skipped[0].1.contains("Copy-on-Write"), "{:?}", made.carried.skipped);
+        for (name, text) in [
+            (".env", "TOKEN=secret\n"),
+            (".env.production", "PROD=1\n"),
+            ("web/.env.local", "LOCAL=1\n"),
+            (".claude/settings.local.json", "{}\n"),
+            ("local.pem", "KEY\n"),
+            (".env.example", "TOKEN=\n"),
+        ] {
+            assert_eq!(fs::read_to_string(made.path.join(name)).unwrap(), text, "{name}");
+        }
+        assert!(!made.path.join("public.pem").exists(), "a file that is left out stays out");
+        assert!(!made.path.join("certs").exists(), "a folder is cloned, and is not copied byte by byte");
+        // What was taken is no work of the task, though one of the files is alone in a folder of the task.
+        let entries = list(&top).unwrap();
+        let task = entries.iter().find(|entry| entry.name == "bytes").unwrap();
+        assert_eq!(task.copied, project.carry);
+        assert_eq!(state_of(task, &entries[0]).changed, 0);
+
+        // With it, where the volume has it, the folder is cloned whole, what is in it too.
+        let cloning = plan(&project, "cloning", None, &Options { cow: Some(true), ..Options::default() }).unwrap();
+        let made_cow = make(&cloning, false).unwrap();
+        assert_eq!(made_cow.carried.copied, project.carry);
+        if cfg!(target_os = "macos") {
+            assert_eq!(made_cow.carried.cloned, ["certs"]);
+            assert!(made_cow.carried.skipped.is_empty(), "{:?}", made_cow.carried.skipped);
+            assert_eq!(fs::read_to_string(made_cow.path.join("certs/ca.pem")).unwrap(), "CA\n");
+            assert_eq!(fs::read_to_string(made_cow.path.join("certs/old/ca.pem")).unwrap(), "OLD\n");
+            let entries = list(&top).unwrap();
+            let task = entries.iter().find(|entry| entry.name == "cloning").unwrap();
+            assert_eq!(state_of(task, &entries[0]).changed, 0, "a folder that was cloned is no work of the task");
+        }
+
+        // On a volume that has none, as the first part of the test: the files are copied, the folder is said not to be.
+        TEST_FORCE_NO_COW.with(|f| f.set(true));
+        let elsewhere = plan(&project, "elsewhere", None, &Options { cow: Some(true), ..Options::default() }).unwrap();
+        let made_elsewhere = make(&elsewhere, false);
+        TEST_FORCE_NO_COW.with(|f| f.set(false));
+        let made_elsewhere = made_elsewhere.unwrap();
+        assert_eq!(made_elsewhere.carried.copied, project.carry);
+        assert!(made_elsewhere.carried.cloned.is_empty());
+        assert_eq!(made_elsewhere.carried.skipped.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["certs/"]);
+        assert_eq!(fs::read_to_string(made_elsewhere.path.join(".claude/settings.local.json")).unwrap(), "{}\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_worktreeinclude_that_is_a_link_or_names_the_way_out_takes_nothing_of_it_and_says_why() {
+        let Some((dir, top)) = repository("include-out") else { return };
+        // A link, even to a good list that stands elsewhere, is not followed.
+        fs::write(dir.join("elsewhere"), ".env*\ncerts/\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere"), top.join(include::FILE)).unwrap();
+        fs::create_dir_all(top.join("certs")).unwrap();
+        fs::write(top.join("certs/ca.pem"), "CA\n").unwrap();
+        fs::write(top.join(".env.production"), "PROD=1\n").unwrap();
+        let project = look(&top).unwrap();
+        assert_eq!(project.carry, [".env"], "only what a task takes by itself");
+        assert!(project.caches.is_empty() && project.include_folders.is_empty());
+        assert!(project.trouble.as_deref().unwrap().contains(".worktreeinclude is not a plain file"), "{:?}", project.trouble);
+        // A list that names the way out, what is above the project and git's own folder names nothing of it.
+        fs::remove_file(top.join(include::FILE)).unwrap();
+        fs::write(dir.join("outside.txt"), "not yours\n").unwrap();
+        fs::write(top.join(include::FILE), "../outside.txt\n/outside.txt\n**/outside.txt\n.git/\n.git/config\n/etc/passwd\n..\n").unwrap();
+        let project = look(&top).unwrap();
+        assert_eq!(project.carry, [".env"]);
+        assert!(project.caches.is_empty() && project.include_folders.is_empty());
+        assert_eq!(project.trouble, None);
+        let made = make(&plan_with(&project, "out", None).unwrap(), false).unwrap();
+        assert_eq!(made.carried.copied, [".env"]);
+        assert!(made.path.join(".git").is_file(), "git's own pointer to the task is as git left it");
+        assert!(!made.path.join("outside.txt").exists(), "what is above the project is not brought in");
         let _ = fs::remove_dir_all(&dir);
     }
 }

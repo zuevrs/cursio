@@ -71,6 +71,15 @@ fn sentence(words: &str) -> String {
     }
 }
 
+/// Names for a line of the form: the first few, and how many more there are (`.worktreeinclude` can name a hundred files).
+fn names_shown(names: &[String]) -> String {
+    const SHOWN: usize = 6;
+    match names.split_at_checked(SHOWN) {
+        Some((first, more)) if !more.is_empty() => format!("{} and {} more", first.join(", "), more.len()),
+        _ => names.join(", "),
+    }
+}
+
 impl Workspace {
     // ---- what is asked ------------------------------------------------------
 
@@ -703,14 +712,14 @@ impl Workspace {
                         }
                     },
                 }
-                lines.push((
-                    if project.carry.is_empty() {
-                        "No file is copied into it.".to_string()
-                    } else {
-                        format!("Copies {} into it.", project.carry.join(", "))
-                    },
-                    Line::Plain,
-                ));
+                // What goes into it besides the files: the folders that `.worktreeinclude` names, which are cloned, not copied.
+                let copies = (!project.carry.is_empty()).then(|| format!("Copies {} into it.", names_shown(&project.carry)));
+                let clones = (!project.include_folders.is_empty())
+                    .then(|| format!("Clones {} into it, with Copy-on-Write.", names_shown(&project.include_folders)));
+                if copies.is_none() && clones.is_none() {
+                    lines.push(("No file is copied into it.".to_string(), Line::Plain));
+                }
+                lines.extend(copies.into_iter().chain(clones).map(|line| (line, Line::Plain)));
                 if let Some(setup) = &project.setup {
                     lines.push((format!("Then runs {setup} in it, once."), Line::Plain));
                 }
@@ -1000,5 +1009,15 @@ mod tests {
         assert_eq!(sentence("a task needs a name"), "A task needs a name.");
         assert_eq!(sentence("é"), "É.");
         assert_eq!(sentence(""), "");
+    }
+
+    #[test]
+    fn a_list_of_names_in_the_form_is_short_and_says_how_many_more_there_are() {
+        let names = |count: usize| (0..count).map(|n| format!("f{n}")).collect::<Vec<_>>();
+        assert_eq!(names_shown(&names(0)), "");
+        assert_eq!(names_shown(&[".env".to_string()]), ".env", "the line a script looks for does not change");
+        assert_eq!(names_shown(&names(6)), "f0, f1, f2, f3, f4, f5");
+        assert_eq!(names_shown(&names(7)), "f0, f1, f2, f3, f4, f5 and 1 more");
+        assert_eq!(names_shown(&names(128)), "f0, f1, f2, f3, f4, f5 and 122 more");
     }
 }
