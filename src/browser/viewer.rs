@@ -103,12 +103,36 @@ impl AgentLog {
 }
 
 /// Builds the JS expression that inspects the DOM element at `(x, y)` CSS pixels.
+/// Pierces open Shadow DOM and skips full-viewport overlay wrappers (`html`, `body`, or a wrapper covering `>= 95%` of the
+/// viewport) when a more specific descendant element sits at `(x, y)`.
 pub fn inspect_js(x: f64, y: f64) -> String {
     let x = if x.is_finite() { x } else { 0.0 };
     let y = if y.is_finite() { y } else { 0.0 };
     format!(
         r#"(() => {{
-  const el = document.elementFromPoint({x}, {y});
+  const deepAt = (px, py) => {{
+    const stack = typeof document.elementsFromPoint === 'function'
+      ? document.elementsFromPoint(px, py)
+      : [document.elementFromPoint(px, py)].filter(Boolean);
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+    const isFullPage = (node) => {{
+      if (!node || !node.getBoundingClientRect) return true;
+      const t = (node.tagName || '').toLowerCase();
+      if (t === 'html' || t === 'body') return true;
+      const b = node.getBoundingClientRect();
+      return b.width >= vw * 0.95 && b.height >= vh * 0.95;
+    }};
+    let pick = stack.find(n => !isFullPage(n)) || stack[0] || document.elementFromPoint(px, py);
+    let guard = 0;
+    while (pick && pick.shadowRoot && typeof pick.shadowRoot.elementFromPoint === 'function' && guard++ < 10) {{
+      const inner = pick.shadowRoot.elementFromPoint(px, py);
+      if (!inner || inner === pick) break;
+      pick = inner;
+    }}
+    return pick;
+  }};
+  const el = deepAt({x}, {y});
   if (!el) return {{ found: false }};
   const tag = (el.tagName || '').toLowerCase();
   const id = el.id || '';
@@ -170,6 +194,54 @@ pub fn inspect_js(x: f64, y: f64) -> String {
   }};
 }})()"#
     )
+}
+
+/// Extracts the element bounding box (`stream::InspectBox`) from the JSON returned by `inspect_js`.
+pub fn parse_inspect_box(value: &Value, x: f64, y: f64) -> Option<stream::InspectBox> {
+    if let Some(s) = value.as_str() {
+        let parsed = serde_json::from_str::<Value>(s).ok()?;
+        return parse_inspect_box(&parsed, x, y);
+    }
+    let obj = value.as_object()?;
+    if obj.get("found").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    let tag = squash(obj.get("tag").and_then(Value::as_str).unwrap_or("div"));
+    let tag = if tag.is_empty() { "div".to_string() } else { tag };
+    let id = squash(obj.get("id").and_then(Value::as_str).unwrap_or(""));
+    let classes: Vec<String> = match obj.get("classes") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(squash)
+            .filter(|c| !c.is_empty())
+            .collect(),
+        Some(Value::String(s)) => s.split_whitespace().map(squash).filter(|c| !c.is_empty()).collect(),
+        _ => Vec::new(),
+    };
+    let mut short = tag.clone();
+    if !id.is_empty() {
+        short.push('#');
+        short.push_str(&id);
+    } else if !classes.is_empty() {
+        short.push('.');
+        short.push_str(&classes.iter().take(2).cloned().collect::<Vec<_>>().join("."));
+    }
+    let selector = squash(obj.get("selector").and_then(Value::as_str).unwrap_or(""));
+    let selector = if selector.is_empty() { short } else { selector };
+    let rect = obj.get("rect").and_then(Value::as_object)?;
+    let rx = rect.get("x").and_then(Value::as_f64).unwrap_or(x);
+    let ry = rect.get("y").and_then(Value::as_f64).unwrap_or(y);
+    let rw = rect.get("width").and_then(Value::as_f64).unwrap_or(0.0);
+    let rh = rect.get("height").and_then(Value::as_f64).unwrap_or(0.0);
+    (rw > 0.0 && rh > 0.0).then_some(stream::InspectBox {
+        tag,
+        selector,
+        x: rx,
+        y: ry,
+        width: rw,
+        height: rh,
+    })
 }
 
 fn bound_html(raw: &str) -> String {
@@ -586,23 +658,36 @@ impl Host {
                 self.cdp.call(Some(&session), "Page.stopLoading", json!({}))?;
             }
             Cmd::InspectAt { x, y } => {
-                let page_url = self
-                    .pages()
-                    .ok()
-                    .and_then(|pages| {
-                        let current = lock(&self.state).tab.as_ref().map(|t| t.target.clone());
-                        pages
-                            .into_iter()
-                            .find(|p| p.get("targetId").and_then(Value::as_str) == current.as_deref())
-                            .and_then(|p| p.get("url").and_then(Value::as_str).map(str::to_string))
-                    })
-                    .unwrap_or_default();
-                let said = self.evaluate(&session, &inspect_js(x, y))?;
-                return format_inspected_element(&said, x, y, &page_url);
+                return self.inspect_at(x, y).map(|(summary, _)| summary);
             }
             other => return Err(format!("not an input: {other:?}")),
         }
         Ok(String::new())
+    }
+
+    fn inspect_at(&self, x: f64, y: f64) -> Result<(String, Option<stream::InspectBox>), String> {
+        let session = self.session_in_use()?;
+        let page_url = self
+            .pages()
+            .ok()
+            .and_then(|pages| {
+                let current = lock(&self.state).tab.as_ref().map(|t| t.target.clone());
+                pages
+                    .into_iter()
+                    .find(|p| p.get("targetId").and_then(Value::as_str) == current.as_deref())
+                    .and_then(|p| p.get("url").and_then(Value::as_str).map(str::to_string))
+            })
+            .unwrap_or_default();
+        let said = self.evaluate(&session, &inspect_js(x, y))?;
+        let rect = parse_inspect_box(&said, x, y);
+        let summary = format_inspected_element(&said, x, y, &page_url)?;
+        Ok((summary, rect))
+    }
+
+    fn inspect_hover(&self, x: f64, y: f64) -> Option<stream::InspectBox> {
+        let session = self.session_in_use().ok()?;
+        let said = self.evaluate(&session, &inspect_js(x, y)).ok()?;
+        parse_inspect_box(&said, x, y)
     }
 
     // ---- the view
@@ -725,6 +810,7 @@ impl Host {
                 | Cmd::InputStop
                 | Cmd::InputCopy { .. }
                 | Cmd::InspectAt { .. }
+                | Cmd::InspectHover { .. }
                 | Cmd::Back
                 | Cmd::Forward
                 | Cmd::Reload
@@ -771,16 +857,20 @@ impl Host {
                 }
                 self.touch();
             }
-            Cmd::InspectAt { .. } => {
-                match self.input(cmd) {
-                    Ok(summary) => {
-                        let _ = tell(out, &Header::Inspected { summary });
+            Cmd::InspectAt { x, y } => {
+                match self.inspect_at(x, y) {
+                    Ok((summary, rect)) => {
+                        let _ = tell(out, &Header::Inspected { summary, rect });
                     }
                     Err(error) => {
                         let _ = tell(out, &Header::Said { ok: false, text: error });
                     }
                 }
                 self.touch();
+            }
+            Cmd::InspectHover { x, y } => {
+                let rect = self.inspect_hover(x, y);
+                let _ = tell(out, &Header::InspectHover { rect });
             }
             Cmd::Back | Cmd::Forward | Cmd::Reload | Cmd::Tab { .. } | Cmd::NewTab { .. } | Cmd::CloseTab { .. } => {
                 if let Err(error) = self.run(cmd) {
@@ -1701,7 +1791,7 @@ mod tests {
         let mut got_errors = None;
         while Instant::now() < until && (got_inspected.is_none() || got_errors.is_none()) {
             match window.messages.recv_timeout(Duration::from_millis(100)).map(|m| m.header) {
-                Ok(Header::Inspected { summary }) => got_inspected = Some(summary),
+                Ok(Header::Inspected { summary, .. }) => got_inspected = Some(summary),
                 Ok(Header::Errors { errors }) => got_errors = Some(errors),
                 _ => {}
             }
@@ -1710,6 +1800,25 @@ mod tests {
         assert!(summary.contains("Element: <button id=\"submit-btn\" class=\"btn cta\">"), "{summary}");
         assert!(summary.contains("Selector: form > button#submit-btn"), "{summary}");
         assert!(summary.contains("Bounds: (40, 80) 120x36px"), "{summary}");
+
+        let hover_box = parse_inspect_box(
+            &json!({
+                "found": true,
+                "tag": "button",
+                "id": "submit-btn",
+                "classes": ["btn", "cta"],
+                "selector": "form > button#submit-btn",
+                "rect": {"x": 40, "y": 80, "width": 120, "height": 36}
+            }),
+            55.0,
+            90.0,
+        )
+        .expect("hover box parsed");
+        assert_eq!(hover_box.tag, "button");
+        assert_eq!(hover_box.selector, "form > button#submit-btn");
+        assert_eq!((hover_box.x, hover_box.y, hover_box.width, hover_box.height), (40.0, 80.0, 120.0, 36.0));
+        let panel_box = stream::rect_to_panel(&hover_box, (640.0, 400.0), (640, 400)).expect("mapped to panel");
+        assert_eq!(panel_box, (40.0, 80.0, 120.0, 36.0));
 
         let errors = got_errors.expect("errors header arrived");
         assert_eq!(errors, vec!["Boom in module (https://example.com/app.js:9)".to_string()]);

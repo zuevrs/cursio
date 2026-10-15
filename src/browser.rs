@@ -952,6 +952,8 @@ pub enum Cmd {
     InputStop,
     /// Inspects the DOM element at `(x, y)` CSS pixels and returns a summary for an agent.
     InspectAt { x: f64, y: f64 },
+    /// Queries the bounding box and selector of the DOM element under the pointer at `(x, y)` CSS pixels during Inspect mode.
+    InspectHover { x: f64, y: f64 },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1378,7 +1380,8 @@ impl Host {
             | Cmd::InputCopy { .. }
             | Cmd::InputStop
             | Cmd::Navigate { .. }
-            | Cmd::InspectAt { .. }) => self.input(input),
+            | Cmd::InspectAt { .. }
+            | Cmd::InspectHover { .. }) => self.input(input),
         };
         let notes: Vec<String> = std::mem::take(&mut lock(&self.state).notes);
         match answer {
