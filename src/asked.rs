@@ -706,7 +706,10 @@ pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: u
     let mut all: Vec<Said> = Vec::new();
     for cache in caches {
         for session in &cache.sessions {
-            let here = roots.iter().any(|root| Path::new(&session.cwd).starts_with(root));
+            let cwd = Path::new(&session.cwd);
+            let here = roots.iter().any(|root| cwd.starts_with(root))
+                || crate::projects::infer_copy_root(cwd)
+                    .is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)));
             let twice = all.iter().any(|one| one.agent == cache.agent && one.id == session.id);
             if !here || twice || known.contains(session.id.as_str()) {
                 continue;

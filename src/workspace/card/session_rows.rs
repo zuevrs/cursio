@@ -788,11 +788,17 @@ impl Workspace {
             Seen::File(past) => card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)),
             Seen::Said(_) => None,
         };
-        // The one thing besides the title: when, or in the list of all folders where (the day is the heading over the row).
+        // The one thing besides the title: when, or in the list of all folders where (the day is the heading over the row). A session that
+        // was in a copy of the project (a task's) says which copy, before when.
+        let when = item.at.map(|at| calm::ago_short(now, at)).unwrap_or_default();
         let meta = if self.session_all() {
             projects::name_of(&item.cwd)
         } else {
-            item.at.map(|at| calm::ago_short(now, at)).unwrap_or_default()
+            match self.sessions_root().and_then(|root| projects::copy_name_in(&root, &item.cwd)) {
+                Some(copy) if when.is_empty() => copy,
+                Some(copy) => format!("{copy} \u{b7} {when}"),
+                None => when,
+            }
         };
         // What a click does, and what the chat button does: from the file, a terminal or a chat; from an agent's answer, a chat
         // (or the agent's own screen, where it has one).

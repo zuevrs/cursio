@@ -916,10 +916,11 @@ impl Workspace {
             return;
         }
         if self.files.sessions.open {
+            let sessions_root = self.sessions_root().unwrap_or_else(|| root.clone());
             self.card_read_marks(cx);
-            self.card_read_earlier(&root, cx);
-            self.card_hear_agents(&root, cx);
-            self.card_read_spend(&root, cx);
+            self.card_read_earlier(&sessions_root, cx);
+            self.card_hear_agents(&sessions_root, cx);
+            self.card_read_spend(&sessions_root, cx);
             self.card_read_limits(cx);
         }
         if self.files.open && self.files.card.view == View::Changes {
@@ -1103,7 +1104,7 @@ impl Workspace {
                 cx.notify();
                 // Only what is shown is looked at: nothing is asked for a panel that is closed.
                 if this.files.sessions.open {
-                    let shown = this.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
+                    let shown = this.sessions_root();
                     if let Some(root) = shown {
                         this.card_hear_agents(&root, cx);
                     }
@@ -1144,11 +1145,23 @@ impl Workspace {
                     let dir = crate::config::data_dir();
                     let mut roots = vec![asked_of.clone()];
                     // (Over there a link is for the computer there to say: it tells the folder as it was asked about.)
-                    if machine.is_none()
-                        && let Ok(real) = asked_of.canonicalize()
-                        && real != asked_of
-                    {
-                        roots.push(real);
+                    if machine.is_none() {
+                        if let Ok(real) = asked_of.canonicalize()
+                            && real != asked_of
+                        {
+                            roots.push(real);
+                        }
+                        for copy in projects::copies_of(&asked_of) {
+                            if let Ok(real) = copy.root.canonicalize()
+                                && real != copy.root
+                                && !roots.contains(&real)
+                            {
+                                roots.push(real);
+                            }
+                            if !roots.contains(&copy.root) {
+                                roots.push(copy.root);
+                            }
+                        }
                     }
                     let caches: Vec<asked::Cache> = askers
                         .iter()
@@ -1255,7 +1268,7 @@ impl Workspace {
                 }
                 cx.notify();
                 let shown = this.files.sessions.open
-                    && this.files.tree.as_ref().is_some_and(|tree| tree.root() == done_root);
+                    && this.sessions_root().as_deref() == Some(done_root.as_path());
                 if shown {
                     this.card_ask_due(&done_root, cx);
                 }
@@ -1267,7 +1280,7 @@ impl Workspace {
 
     /// A click on the row of an agent that is not asked by itself: it is asked now, and the row says so.
     fn ask_by_click(&mut self, name: &str, cx: &mut Context<Self>) {
-        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
+        let Some(root) = self.sessions_root() else { return };
         if self.files.card.asking.iter().any(|asking| asking.name == name && asking.root == root) {
             return;
         }
@@ -1544,10 +1557,10 @@ impl Workspace {
         self.agents(cx)
             .into_iter()
             .filter(|agent| {
-                self.panes
-                    .get(&agent.key.1)
-                    .and_then(|pane| pane.terminal.read(cx).cwd.clone())
-                    .is_some_and(|cwd| projects::contains(root, &cwd))
+                self.panes.get(&agent.key.1).is_some_and(|pane| {
+                    pane.project.as_ref().is_some_and(|found| projects::same_folder(&found.root, root))
+                        || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::belongs_to(root, cwd))
+                })
             })
             .collect()
     }
@@ -1556,7 +1569,7 @@ impl Workspace {
     /// where the panel is, which says how much room a title has before it is cut short.
     pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
+        let Some(root) = self.sessions_root() else {
             return state_block(Phase::Empty, Room::Panel, "Open a folder to see its sessions", &theme)
                 .icon(assets::FOLDER)
                 .named("state-sessions-nofolder")
@@ -2135,8 +2148,9 @@ impl Workspace {
         }
         match view {
             View::Sessions => {
-                if let Some(tree) = &self.files.tree {
-                    let running = self.card_running(tree.root(), cx);
+                let sessions_root = self.sessions_root();
+                if let Some(root) = &sessions_root {
+                    let running = self.card_running(root, cx);
                     let told: Vec<String> =
                         running.iter().map(|agent| format!("{} ({})", agent.title(), agent.look.word())).collect();
                     out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
@@ -2178,8 +2192,8 @@ impl Workspace {
                     out.push_str("sessions earlier: not read over there\n");
                 } else {
                     self.sessions_describe(out, cx);
-                    let earlier = self.files.tree.as_ref().and_then(|tree| self.earlier_all(tree.root(), cx));
-                    let trouble = self.files.tree.as_ref().and_then(|tree| self.earlier_trouble(tree.root()));
+                    let earlier = sessions_root.as_deref().and_then(|root| self.earlier_all(root, cx));
+                    let trouble = sessions_root.as_deref().and_then(|root| self.earlier_trouble(root));
                     match (earlier, trouble) {
                         (Some(_), Some(why)) => out.push_str(&format!("sessions earlier: trouble: {why}\n")),
                         (Some(earlier), None) => {
@@ -2223,7 +2237,7 @@ impl Workspace {
                             if !when.is_empty() {
                                 out.push_str(&format!("sessions asked times: {}\n", when.join("; ")));
                             }
-                            if let Some(shown) = self.files.tree.as_ref().and_then(|tree| self.asked_shown(tree.root()))
+                            if let Some(shown) = sessions_root.as_deref().and_then(|root| self.asked_shown(root))
                                 && shown.folded > 0
                             {
                                 out.push_str(&format!("sessions folded: {}\n", shown.folded));
@@ -2231,8 +2245,8 @@ impl Workspace {
                         }
                         (None, _) => out.push_str("sessions earlier: reading\n"),
                     }
-                    if let Some(tree) = &self.files.tree {
-                        out.push_str(&self.asked_describe(tree.root()));
+                    if let Some(root) = &sessions_root {
+                        out.push_str(&self.asked_describe(root));
                     }
                 }
             }

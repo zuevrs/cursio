@@ -247,6 +247,19 @@ impl Workspace {
         }
     }
 
+    /// The project root whose sessions the left panel shows: for a local pane in a copy, the main project root.
+    pub(super) fn sessions_root(&self) -> Option<PathBuf> {
+        let tree_root = self.files.tree.as_ref()?.root();
+        if self.machine.is_some() {
+            return Some(tree_root.to_path_buf());
+        }
+        if let Some(found) = self.focused_pane().and_then(|pane| pane.project.as_ref()) {
+            return Some(found.root.clone());
+        }
+        let home = crate::procinfo::home();
+        Some(projects::main_project_of(tree_root, home.as_deref()))
+    }
+
     /// Keeps the tree of the project on the folder of the pane in front, for as long as either panel is open: the sessions
     /// are of the project it is in as much as the files are.
     fn follow_files_tree(&mut self, cx: &mut Context<Self>) {
