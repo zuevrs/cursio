@@ -92,10 +92,11 @@ impl Workspace {
     }
 
     /// The button on a pane's header that zooms it, or puts it back when it is the zoomed one.
-    pub(super) fn zoom_button(&self, id: PaneId, zoomed: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn zoom_button(&self, id: PaneId, zoomed: bool, group: SharedString, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         probe::named(
             controls::icon_button(("pane-zoom", id), if zoomed { assets::MINIMIZE } else { assets::MAXIMIZE }, theme)
+                .shown_with(group)
                 .tooltip(widgets::tip(if zoomed { "Unzoom" } else { "Zoom" }, None, Some("\u{21e7}\u{2318}\u{21a9}".to_string()), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();

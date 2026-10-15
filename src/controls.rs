@@ -250,6 +250,7 @@ pub struct IconButton {
     anchor: widgets::Anchor,
     /// It has a tooltip: only then does it draw the mark that says where it is.
     tipped: bool,
+    reveal: Option<SharedString>,
 }
 
 /// An icon button with this picture (a path of the assets).
@@ -278,6 +279,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         lifted: false,
         anchor: widgets::Anchor::default(),
         tipped: false,
+        reveal: None,
     }
 }
 
@@ -334,6 +336,14 @@ impl IconButton {
         self.tipped = true;
         self
     }
+
+    /// Its picture shows only while the group is pointed at (the row or the header it is in). The button itself stays where it is,
+    /// bound and clickable, so a script can press it and a hand that has come to the row needs no second look for it: only the
+    /// picture is left out of the frame, as a hidden thing is.
+    pub fn shown_with(mut self, group: impl Into<SharedString>) -> Self {
+        self.reveal = Some(group.into());
+        self
+    }
 }
 
 impl Styled for IconButton {
@@ -380,7 +390,20 @@ impl RenderOnce for IconButton {
         };
         let el = lit_with(self.el, self.id, self.selected || self.disabled, self.radius, fills, window, cx);
         let mark = self.tipped.then(|| self.anchor.mark());
-        el.when(self.selected, |el| el.selected_tone(&theme, self.on)).child(glyph(self.icon, self.size, colour)).children(mark)
+        let picture = glyph(self.icon, self.size, colour);
+        let picture = match self.reveal {
+            Some(group) => div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .invisible()
+                .group_hover(group, |style| style.visible())
+                .child(picture)
+                .into_any_element(),
+            None => picture.into_any_element(),
+        };
+        el.when(self.selected, |el| el.selected_tone(&theme, self.on)).child(picture).children(mark)
     }
 }
 

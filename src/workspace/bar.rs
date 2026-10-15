@@ -18,7 +18,7 @@ impl Workspace {
             .gap(px(controls::SM))
             .pl(px(10.0))
             .rounded(px(design::R_FULL))
-            .when(row.front, |this| this.tone(&theme, Tone::Raised))
+            .when(row.front, |this| this.picked_pill(&theme))
             .child(self.side_face_small(row))
             .when(!row.pinned, |this| {
                 this.child(
@@ -289,7 +289,7 @@ impl Workspace {
                 .gap(px(controls::SM))
                 .rounded(px(design::R_FULL))
                 .cursor_pointer()
-                .when(active, |this| this.tone(&theme, Tone::Raised));
+                .when(active, |this| this.picked_pill(&theme));
             // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
             let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_FULL, Tone::Ground, &theme, window, cx);
             // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked.
@@ -403,15 +403,14 @@ impl Workspace {
                 }))
                 // The close shows on the tab that is pointed at, in the room the padding leaves it; a pinned tab has none.
                 .when(!renaming && !tab.pinned, |this| {
-                    let on = if active { Tone::Raised } else { Tone::Ground };
-                    let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on);
-                    // On a chip that is lit already by the pointer, its own states are a step further.
-                    let close = if active { close } else { close.lifted() };
+                    // The picked pill is lit one step above the pane's and the one under the pointer is lit already: the close's own
+                    // states are a step further than either.
+                    let on = if active { Tone::Floating } else { Tone::Ground };
+                    let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on).lifted();
                     this.child(
                         div().absolute().top(px(8.0)).right(px(4.0)).child(
                             close
-                                .invisible()
-                                .group_hover(group, |style| style.visible())
+                                .shown_with(group)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
                                     this.request_close_tab(ix, window, cx);

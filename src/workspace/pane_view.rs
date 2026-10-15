@@ -534,11 +534,11 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(2.0))
-            .invisible()
-            .group_hover(group.clone(), |style| style.visible())
-            .when_some(zoom, |this, zoomed| this.child(self.zoom_button(id, zoomed, cx)))
+            // What a pane can do shows while the pointer is on it: the buttons stay where they are, and only their pictures come.
+            .when_some(zoom, |this, zoomed| this.child(self.zoom_button(id, zoomed, group.clone(), cx)))
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
+                    .shown_with(group.clone())
                     .tooltip(widgets::tip("More", Some("Move, services, programs"), None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -548,6 +548,7 @@ impl Workspace {
             ))
             .child(probe::named(
                 controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
+                    .shown_with(group.clone())
                     .tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -558,6 +559,7 @@ impl Workspace {
             ))
             .child(probe::named(
                 controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
+                    .shown_with(group.clone())
                     .tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -567,7 +569,8 @@ impl Workspace {
                 move || format!("pane-split-down-{id}"),
             ))
             .child(probe::named(
-                controls::icon_button(("pane-close", id), assets::CLOSE, theme).on_click(cx.listener(
+                controls::icon_button(("pane-close", id), assets::CLOSE, theme)
+                    .shown_with(group.clone()).on_click(cx.listener(
                     move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close_pane(id, event.click_count() > 1, window, cx);
@@ -1166,8 +1169,11 @@ mod tests {
     #[test]
     fn a_pane_with_only_a_title_and_a_chip_keeps_both_down_to_a_narrow_pane() {
         let at_rest = HeaderChips { heading_chars: 12, form: true, state_chars: Some(6), zoomable: true, ..Default::default() };
-        // At the width of two panes side by side in a small window the chip still has its words.
-        assert_eq!(header_fit(420.0, at_rest).state, ChipFit::Full);
+        // At the width of two panes side by side in a window of nine hundred points the chip still has its words.
+        assert_eq!(header_fit(440.0, at_rest).state, ChipFit::Full);
+        assert_eq!(header_fit(440.0, at_rest).form, ChipFit::Full);
+        // A little narrower, the chip is down to its dot first and the switch of the form keeps its words.
+        assert_eq!(header_fit(420.0, at_rest).state, ChipFit::Icon);
         assert_eq!(header_fit(420.0, at_rest).form, ChipFit::Full);
     }
 

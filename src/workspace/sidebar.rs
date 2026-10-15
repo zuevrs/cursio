@@ -210,7 +210,7 @@ impl Workspace {
             .items_center()
             .gap(px(10.0))
             .rounded(px(design::R_CONTROL))
-            .when(row.front, |this| this.tone(&theme, Tone::Raised))
+            .when(row.front, |this| this.picked_pill(&theme))
             .child(self.side_face_small(row))
             .child(
                 div()
@@ -457,7 +457,8 @@ impl Workspace {
             Some(status @ (mark::Status::Needs | mark::Status::Failed)) => status.colour(theme),
             _ => theme.text_dim,
         };
-        let on = if picked { Tone::Raised } else { Tone::Ground };
+        // What the close stands on: the pill that is picked is lit one step above the pane's, so its states come from the tone above.
+        let on = if picked { Tone::Floating } else { Tone::Ground };
         let title = match field {
             Some(field) => div()
                 .flex_1()
@@ -519,8 +520,7 @@ impl Workspace {
         // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer.
         let age = row.held.filter(|secs| *secs >= 60).map(model::ago);
         let slot = div().relative().flex_none().w(px(32.0)).h_full().when(!renaming, |this| {
-            let close = controls::small_button(("side-close", id), assets::CLOSE, theme).on(on);
-            let close = if picked { close } else { close.lifted() };
+            let close = controls::small_button(("side-close", id), assets::CLOSE, theme).on(on).lifted();
             this.child(
                 div()
                     .absolute()
@@ -535,7 +535,7 @@ impl Workspace {
                     .child(SharedString::from(age.unwrap_or_default())),
             )
             .child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
-                close.invisible().group_hover(group.clone(), |style| style.visible()).on_click(cx.listener(
+                close.shown_with(group.clone()).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close_tab(ix, window, cx);
@@ -578,7 +578,7 @@ impl Workspace {
             .gap(px(10.0))
             .rounded(px(design::R_CONTROL))
             .cursor_pointer()
-            .when(picked, |this| this.tone(&theme, Tone::Raised));
+            .when(picked, |this| this.picked_pill(&theme));
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under).
         let body = controls::lit_on(body, ElementId::from(("side-tab", id)), picked, design::R_CONTROL, Tone::Ground, &theme, window, cx);
         let body = body

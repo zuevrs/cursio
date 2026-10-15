@@ -155,6 +155,13 @@ pub trait Surface: Styled + Sized {
     fn selected_tone(self, theme: &Theme, tone: Tone) -> Self {
         self.bg(selected(theme, tone))
     }
+
+    /// The pill that marks the one picked among its neighbours on the bar or in the sidebar. On paper it is the raised tone,
+    /// white and lifted by its shadow. On a dark scheme the raised tone is the pane's own and a neighbour under the pointer is
+    /// already lighter than it, so the pill is taken one picked step further and stays the strongest thing in its row.
+    fn picked_pill(self, theme: &Theme) -> Self {
+        if theme.appearance == Appearance::Dark { self.selected_tone(theme, Tone::Raised) } else { self.tone(theme, Tone::Raised) }
+    }
 }
 
 impl<T: Styled + Sized> Surface for T {}
