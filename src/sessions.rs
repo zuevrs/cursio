@@ -96,6 +96,88 @@ const TITLE: usize = 90;
 /// that is going on: it is not an earlier one.
 const LIVE: Duration = Duration::from_secs(30);
 
+/// A built-in agent action that Cursio can route to each product's native slash command or CLI/ACP invocation.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeAction {
+    Compact,
+    Review,
+    PrComments,
+    Doctor,
+    Memory,
+    Cost,
+    McpStatus,
+}
+
+#[allow(dead_code)]
+impl NativeAction {
+    pub const ALL: [NativeAction; 7] = [
+        NativeAction::Compact,
+        NativeAction::Review,
+        NativeAction::PrComments,
+        NativeAction::Doctor,
+        NativeAction::Memory,
+        NativeAction::Cost,
+        NativeAction::McpStatus,
+    ];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            NativeAction::Compact => "compact",
+            NativeAction::Review => "review",
+            NativeAction::PrComments => "pr-comments",
+            NativeAction::Doctor => "doctor",
+            NativeAction::Memory => "memory",
+            NativeAction::Cost => "cost",
+            NativeAction::McpStatus => "mcp-status",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            NativeAction::Compact => "Compact Context",
+            NativeAction::Review => "Review Changes",
+            NativeAction::PrComments => "PR Comments",
+            NativeAction::Doctor => "Agent Doctor",
+            NativeAction::Memory => "Project Memory",
+            NativeAction::Cost => "Session Cost",
+            NativeAction::McpStatus => "MCP Status",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<NativeAction> {
+        match word.trim().trim_start_matches('/').to_ascii_lowercase().as_str() {
+            "compact" => Some(NativeAction::Compact),
+            "review" => Some(NativeAction::Review),
+            "pr-comments" | "pr_comments" | "prcomments" => Some(NativeAction::PrComments),
+            "doctor" => Some(NativeAction::Doctor),
+            "memory" => Some(NativeAction::Memory),
+            "cost" => Some(NativeAction::Cost),
+            "mcp" | "mcp-status" | "mcp_status" => Some(NativeAction::McpStatus),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `id` is a safe session identifier that can be passed on a command line.
+pub fn valid_session_id(id: &str) -> bool {
+    !id.is_empty() && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Quotes a command-line word for a POSIX shell only when it contains characters outside `[A-Za-z0-9_./:=@-]`.
+fn shell_word(word: &str) -> String {
+    if !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '=' | '@'))
+    {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
 /// The agents that keep sessions that can be gone back to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -150,7 +232,7 @@ impl Product {
     pub fn resume(self, id: &str) -> Option<String> {
         // Not one that begins with a dash either: typed after `--resume`, `-p` or `--dangerously-skip-permissions` is an option of
         // the agent and not an id (a session file or a far end can say anything for one).
-        if id.is_empty() || id.starts_with('-') || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        if !valid_session_id(id) {
             return None;
         }
         Some(match self {
@@ -164,6 +246,204 @@ impl Product {
             // OpenCode's screen takes `--session` for the id of the session to go on with (it is in its help).
             Product::OpenCode => format!("opencode --session {id}"),
         })
+    }
+
+    /// Maps a built-in `NativeAction` to this product's native slash command or CLI/ACP invocation, or `None` when
+    /// the product has no native equivalent.
+    #[allow(dead_code)]
+    pub fn native_command(self, action: NativeAction) -> Option<&'static str> {
+        match (self, action) {
+            (
+                Product::Claude | Product::Codex | Product::Cursor | Product::Omp | Product::Pi | Product::OpenCode,
+                NativeAction::Compact,
+            ) => Some("/compact"),
+            (
+                Product::Claude | Product::Codex | Product::Cursor | Product::Omp | Product::Pi | Product::OpenCode,
+                NativeAction::Review,
+            ) => Some("/review"),
+            (Product::Claude | Product::Omp, NativeAction::PrComments) => Some("/pr-comments"),
+            (Product::Codex | Product::Cursor | Product::Pi | Product::OpenCode, NativeAction::PrComments) => None,
+            (Product::Claude | Product::Omp, NativeAction::Doctor) => Some("/doctor"),
+            (Product::Codex, NativeAction::Doctor) => Some("/status"),
+            (Product::Cursor, NativeAction::Doctor) => Some("cursor-agent status"),
+            (Product::OpenCode, NativeAction::Doctor) => Some("opencode stats"),
+            (Product::Pi, NativeAction::Doctor) => None,
+            (Product::Claude | Product::Codex | Product::Omp, NativeAction::Memory) => Some("/memory"),
+            (Product::Cursor, NativeAction::Memory) => Some("/rules"),
+            (Product::OpenCode, NativeAction::Memory) => Some("/init"),
+            (Product::Pi, NativeAction::Memory) => None,
+            (Product::Claude | Product::Omp | Product::Pi | Product::OpenCode, NativeAction::Cost) => Some("/cost"),
+            (Product::Codex, NativeAction::Cost) => Some("/status"),
+            (Product::Cursor, NativeAction::Cost) => Some("/usage"),
+            (Product::Claude | Product::Codex | Product::Cursor | Product::Omp | Product::OpenCode, NativeAction::McpStatus) => {
+                Some("/mcp")
+            }
+            (Product::Pi, NativeAction::McpStatus) => None,
+        }
+    }
+
+    /// Extracts 100% of the user's native flags and plugin arguments from an existing TUI or ACP command line,
+    /// stripping only the `cursio acp ... --` wrapper, the leading agent/adapter binary, and any prior session-resume
+    /// flags so that round-trip handoff never duplicates or drops user flags.
+    #[allow(dead_code)]
+    pub fn preserve_native_args<S: AsRef<str>>(self, args: &[S]) -> Vec<String> {
+        let raw: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+        let slice = match raw.iter().position(|&w| w == "--") {
+            Some(sep) if raw[..sep].iter().any(|&w| w == "acp" || w.contains("cursio") || w.contains("CURSIO_BIN")) => {
+                &raw[sep + 1..]
+            }
+            _ => &raw[..],
+        };
+
+        // Strip leading adapter or agent binary prefix.
+        let mut idx = 0;
+        if slice.first() == Some(&"npx") {
+            idx += 1;
+            if slice.get(idx) == Some(&"-y") || slice.get(idx) == Some(&"--yes") {
+                idx += 1;
+            }
+            if slice
+                .get(idx)
+                .is_some_and(|pkg| pkg.contains("acp") || pkg.contains("claude") || pkg.contains("codex") || pkg.contains("pi"))
+            {
+                idx += 1;
+            }
+        } else if let Some(&first) = slice.first() {
+            let base = first.rsplit('/').next().unwrap_or(first);
+            if matches!(
+                base,
+                "claude"
+                    | "claude-agent-acp"
+                    | "codex"
+                    | "codex-acp"
+                    | "omp"
+                    | "pi"
+                    | "pi-acp"
+                    | "cursor-agent"
+                    | "opencode"
+            ) {
+                idx += 1;
+                if matches!(slice.get(idx).copied(), Some("acp" | "--acp")) {
+                    idx += 1;
+                }
+            }
+        }
+
+        let mut out = Vec::new();
+        while idx < slice.len() {
+            let token = slice[idx];
+            if token == "--acp" {
+                idx += 1;
+                continue;
+            }
+            if self == Product::Codex && token == "resume" {
+                idx += 1;
+                if slice.get(idx).is_some_and(|next| valid_session_id(next)) {
+                    idx += 1;
+                }
+                continue;
+            }
+            if matches!(token, "--resume" | "--session" | "-s") {
+                idx += 1;
+                if slice.get(idx).is_some_and(|next| !next.starts_with('-')) {
+                    idx += 1;
+                }
+                continue;
+            }
+            if token.starts_with("--resume=") || token.starts_with("--session=") {
+                idx += 1;
+                continue;
+            }
+            out.push(token.to_string());
+            idx += 1;
+        }
+        out
+    }
+
+    /// Extracts the active session ID from a TUI or ACP command line if one is present and valid.
+    #[allow(dead_code)]
+    pub fn extract_session_id<S: AsRef<str>>(self, args: &[S]) -> Option<String> {
+        let raw: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+        let mut idx = 0;
+        while idx < raw.len() {
+            let token = raw[idx];
+            if matches!(token, "--resume" | "--session" | "-s") {
+                if let Some(&id) = raw.get(idx + 1)
+                    && valid_session_id(id)
+                {
+                    return Some(id.to_string());
+                }
+            } else if let Some(id) = token.strip_prefix("--resume=").or_else(|| token.strip_prefix("--session=")) {
+                if valid_session_id(id) {
+                    return Some(id.to_string());
+                }
+            } else if self == Product::Codex
+                && token == "resume"
+                && let Some(&id) = raw.get(idx + 1)
+                && valid_session_id(id)
+            {
+                return Some(id.to_string());
+            }
+            idx += 1;
+        }
+        None
+    }
+
+    /// Builds the argument list to resume session `id` in this product's native TUI while preserving 100% of the
+    /// user's native flags and plugins from `extra_args`.
+    #[allow(dead_code)]
+    pub fn resume_args<S: AsRef<str>>(self, id: &str, extra_args: &[S]) -> Option<Vec<String>> {
+        if !valid_session_id(id) {
+            return None;
+        }
+        let mut argv: Vec<String> = match self {
+            Product::Claude => vec!["claude".into(), "--resume".into(), id.into()],
+            Product::Codex => vec!["codex".into(), "resume".into(), id.into()],
+            Product::Omp => vec!["omp".into(), "--resume".into(), id.into()],
+            Product::Pi => vec!["pi".into(), "--session".into(), id.into()],
+            Product::Cursor => vec!["cursor-agent".into(), "--resume".into(), id.into()],
+            Product::OpenCode => vec!["opencode".into(), "--session".into(), id.into()],
+        };
+        argv.extend(self.preserve_native_args(extra_args));
+        Some(argv)
+    }
+
+    /// Builds the `cursio acp` argument list to start or load (`session/load`) a session in the Chat UI while
+    /// preserving 100% of the user's native flags and plugins from `extra_args`.
+    #[allow(dead_code)]
+    pub fn acp_args<S: AsRef<str>>(self, session: Option<&str>, extra_args: &[S]) -> Option<Vec<String>> {
+        let (name, adapter_cmd) = self.adapter()?;
+        let mut argv = vec!["acp".to_string(), "--name".to_string(), name.to_string()];
+        if let Some(id) = session {
+            if !valid_session_id(id) {
+                return None;
+            }
+            argv.push("--resume".to_string());
+            argv.push(id.to_string());
+        }
+        argv.push("--".to_string());
+        argv.extend(adapter_cmd.split_whitespace().map(str::to_string));
+        argv.extend(self.preserve_native_args(extra_args));
+        Some(argv)
+    }
+
+    /// Formats the shell command to resume `id` in the native TUI with `extra_args` preserved.
+    #[allow(dead_code)]
+    pub fn resume_with_args<S: AsRef<str>>(self, id: &str, extra_args: &[S]) -> Option<String> {
+        let argv = self.resume_args(id, extra_args)?;
+        Some(argv.iter().map(|w| shell_word(w)).collect::<Vec<_>>().join(" "))
+    }
+
+    /// Formats the shell command to run or resume (`session/load`) a chat via `cursio acp` with `extra_args` preserved.
+    #[allow(dead_code)]
+    pub fn chat_with_args<S: AsRef<str>>(self, session: Option<&str>, extra_args: &[S]) -> Option<String> {
+        let base = self.chat(session)?;
+        let preserved = self.preserve_native_args(extra_args);
+        if preserved.is_empty() {
+            return Some(base);
+        }
+        let tail = preserved.iter().map(|w| shell_word(w)).collect::<Vec<_>>().join(" ");
+        Some(format!("{base} {tail}"))
     }
 }
 
@@ -2804,5 +3084,114 @@ mod tests {
         assert_eq!(populated.omp, omp_prof.dir);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn native_actions_map_each_product_to_its_native_slash_or_cli_invocation() {
+        for action in NativeAction::ALL {
+            assert_eq!(NativeAction::parse(action.word()), Some(action));
+            assert!(!action.title().is_empty());
+        }
+        assert_eq!(Product::Claude.native_command(NativeAction::Compact), Some("/compact"));
+        assert_eq!(Product::Claude.native_command(NativeAction::Review), Some("/review"));
+        assert_eq!(Product::Claude.native_command(NativeAction::PrComments), Some("/pr-comments"));
+        assert_eq!(Product::Claude.native_command(NativeAction::Doctor), Some("/doctor"));
+        assert_eq!(Product::Claude.native_command(NativeAction::Memory), Some("/memory"));
+        assert_eq!(Product::Claude.native_command(NativeAction::Cost), Some("/cost"));
+        assert_eq!(Product::Claude.native_command(NativeAction::McpStatus), Some("/mcp"));
+
+        assert_eq!(Product::Codex.native_command(NativeAction::Compact), Some("/compact"));
+        assert_eq!(Product::Codex.native_command(NativeAction::Review), Some("/review"));
+        assert_eq!(Product::Codex.native_command(NativeAction::PrComments), None);
+        assert_eq!(Product::Codex.native_command(NativeAction::Doctor), Some("/status"));
+        assert_eq!(Product::Codex.native_command(NativeAction::Memory), Some("/memory"));
+        assert_eq!(Product::Codex.native_command(NativeAction::Cost), Some("/status"));
+        assert_eq!(Product::Codex.native_command(NativeAction::McpStatus), Some("/mcp"));
+
+        assert_eq!(Product::Cursor.native_command(NativeAction::Compact), Some("/compact"));
+        assert_eq!(Product::Cursor.native_command(NativeAction::Review), Some("/review"));
+        assert_eq!(Product::Cursor.native_command(NativeAction::Doctor), Some("cursor-agent status"));
+        assert_eq!(Product::Cursor.native_command(NativeAction::Memory), Some("/rules"));
+        assert_eq!(Product::Cursor.native_command(NativeAction::Cost), Some("/usage"));
+        assert_eq!(Product::Cursor.native_command(NativeAction::McpStatus), Some("/mcp"));
+
+        assert_eq!(Product::Omp.native_command(NativeAction::PrComments), Some("/pr-comments"));
+        assert_eq!(Product::Pi.native_command(NativeAction::Compact), Some("/compact"));
+        assert_eq!(Product::Pi.native_command(NativeAction::Cost), Some("/cost"));
+        assert_eq!(Product::OpenCode.native_command(NativeAction::Memory), Some("/init"));
+        assert_eq!(Product::OpenCode.native_command(NativeAction::Doctor), Some("opencode stats"));
+    }
+
+    #[test]
+    fn resume_args_and_acp_args_preserve_all_native_flags_and_round_trip_between_chat_and_tui() {
+        let flags = ["--dangerously-skip-permissions", "--plugin-dir", "/Users/me/.claude/plugins/custom", "--model", "claude-sonnet-4-5"];
+
+        // Chat UI -> Native TUI handoff with active ACP session ID
+        let acp_argv = Product::Claude.acp_args(Some("ses_abc_123"), &flags).unwrap();
+        assert_eq!(
+            acp_argv,
+            [
+                "acp",
+                "--name",
+                "Claude Code",
+                "--resume",
+                "ses_abc_123",
+                "--",
+                "npx",
+                "-y",
+                "@agentclientprotocol/claude-agent-acp",
+                "--dangerously-skip-permissions",
+                "--plugin-dir",
+                "/Users/me/.claude/plugins/custom",
+                "--model",
+                "claude-sonnet-4-5",
+            ]
+        );
+        assert_eq!(Product::Claude.extract_session_id(&acp_argv).as_deref(), Some("ses_abc_123"));
+
+        // Handoff from that ACP invocation to Native TUI preserves 100% of native flags/plugins without duplicating --resume.
+        let tui_argv = Product::Claude.resume_args("ses_abc_123", &acp_argv).unwrap();
+        assert_eq!(
+            tui_argv,
+            [
+                "claude",
+                "--resume",
+                "ses_abc_123",
+                "--dangerously-skip-permissions",
+                "--plugin-dir",
+                "/Users/me/.claude/plugins/custom",
+                "--model",
+                "claude-sonnet-4-5",
+            ]
+        );
+        assert_eq!(Product::Claude.extract_session_id(&tui_argv).as_deref(), Some("ses_abc_123"));
+
+        // Handoff back from Native TUI -> Chat UI (`session/load` via `--resume`) produces the exact same ACP argv.
+        let round_trip_acp = Product::Claude.acp_args(Some("ses_abc_123"), &tui_argv).unwrap();
+        assert_eq!(round_trip_acp, acp_argv);
+
+        // Verify all other products round-trip their native flags cleanly too.
+        for (product, id, extra) in [
+            (Product::Codex, "th_99", &["-m", "o3", "--full-auto"][..]),
+            (Product::Omp, "omp_7", &["--thinking", "high", "--extension", "foo"][..]),
+            (Product::Pi, "pi_3", &["--provider", "anthropic"][..]),
+            (Product::Cursor, "cur_5", &["--model", "sonnet"][..]),
+            (Product::OpenCode, "ses_8", &["--model", "anthropic/claude"][..]),
+        ] {
+            let tui = product.resume_args(id, extra).unwrap();
+            let acp = product.acp_args(Some(id), &tui).unwrap();
+            let tui_again = product.resume_args(id, &acp).unwrap();
+            assert_eq!(tui_again, tui, "{product:?}");
+            assert_eq!(product.extract_session_id(&tui).as_deref(), Some(id), "{product:?}");
+            assert_eq!(product.extract_session_id(&acp).as_deref(), Some(id), "{product:?}");
+            for flag in extra {
+                assert!(tui.iter().any(|w| w == flag), "{product:?} missing {flag} in {tui:?}");
+                assert!(acp.iter().any(|w| w == flag), "{product:?} missing {flag} in {acp:?}");
+            }
+        }
+
+        // Unsafe session IDs are rejected in both resume_args and acp_args.
+        assert!(Product::Claude.resume_args("--bad", &flags).is_none());
+        assert!(Product::Claude.acp_args(Some("bad;rm"), &flags).is_none());
     }
 }
