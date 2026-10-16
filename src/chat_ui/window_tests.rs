@@ -288,8 +288,8 @@ fn a_message_of_more_than_three_and_a_half_lines_is_cut_with_its_corner_and_a_pr
         assert!(boxes.contains_key("msg-fold-0"), "a cut box has a press target");
         assert!(!boxes.contains_key("msg-fold-3"), "a short message has nothing to open: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!((boxes["msg-box-3"].3 - (2.0 * S2 + PROSE * PROSE_LINE)).abs() <= 2.0, "a short message is as high as its line: {:?}", boxes["msg-box-3"]);
-        // The corner stays while the box is cut: its buttons are in the box, at the bottom.
-        for name in ["msg-copy-0", "msg-revert-0", "msg-time-0"] {
+        // The corner stays while the box is cut: its buttons are in the box, at the bottom (no time: a window that was opened on a history does not know it).
+        for name in ["msg-copy-0", "msg-revert-0"] {
             let one = boxes[name];
             assert!(one.1 >= long.1 - 1.0 && one.1 + one.3 <= long.1 + long.3 + 1.0, "{name} is in the cut box: {one:?} in {long:?}");
             assert!(one.1 > long.1 + long.3 / 2.0, "{name} is at the bottom of the cut box: {one:?} in {long:?}");
