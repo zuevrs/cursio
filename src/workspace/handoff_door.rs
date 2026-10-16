@@ -16,6 +16,8 @@ use gpui_kit::{AnyElement, Div, relative};
 
 /// How wide the door is.
 const WIDTH: f32 = 264.0;
+/// How wide what is in a row of it is: the menu pads its rows by 4 pt and a row pads what is in it by 8 pt, each side.
+const INNER: f32 = WIDTH - 24.0;
 
 /// What a door is the door of.
 #[derive(Clone)]
@@ -72,7 +74,7 @@ fn target_row(ix: usize, label: &str, theme: Theme) -> AnyElement {
 
 /// The three levels as one switch: the one that is chosen is a raised pill in the track. A click on one is `choose`.
 fn level_row(mode: HandoffMode, choose: impl Fn(HandoffMode, &mut Window, &mut gpui_kit::App) + Clone + 'static, theme: Theme) -> Div {
-    let mut track = controls::segmented(theme).w_full();
+    let mut track = controls::segmented(theme).w(px(INNER));
     for (ix, level) in HandoffMode::ALL.into_iter().enumerate() {
         let choose = choose.clone();
         let segment = controls::segment(("handoff-door-mode", ix), level.word(), level == mode, theme)
@@ -84,9 +86,10 @@ fn level_row(mode: HandoffMode, choose: impl Fn(HandoffMode, &mut Window, &mut g
     track
 }
 
-/// What the chosen level carries, in a few quiet lines under the switch.
+/// What the chosen level carries, in a few quiet lines under the switch. A row of the menu is as wide as what is in it, so the width is
+/// said (the menu's, less what is round its rows), or the words would not wrap and would run out of the door.
 fn note_row(words: String, theme: Theme) -> Div {
-    div().w_full().min_w_0().pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(SharedString::from(words))
+    div().w(px(INNER)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(SharedString::from(words))
 }
 
 /// The door as a menu of the library. `pick` is what is done when an agent is chosen, and `changed` when the switch was used (the window
