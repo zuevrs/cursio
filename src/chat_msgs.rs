@@ -141,12 +141,7 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
             out.extend([Action::Copy, Action::Quote]);
             if !in_flight {
                 out.push(Action::Pin);
-                if now.open && !now.busy {
-                    out.push(Action::Revert);
-                    if now.can_fork {
-                        out.push(Action::Fork);
-                    }
-                } else if now.open && now.can_fork {
+                if now.open && now.can_fork {
                     out.push(Action::Fork);
                 }
             }
@@ -688,16 +683,26 @@ mod tests {
     const BUSY: Now = Now { open: true, busy: true, can_fork: false };
 
     #[test]
+    fn an_answer_has_no_revert() {
+        use Action::*;
+        let forking = Now { can_fork: true, ..IDLE };
+        assert!(!actions(&said("hello"), false, IDLE).contains(&Revert));
+        assert!(!actions(&said("hello"), false, forking).contains(&Revert));
+        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin]);
+        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Pin, Fork]);
+    }
+
+    #[test]
     fn what_can_be_done_with_a_message_depends_on_who_said_it_and_on_what_the_agent_is_at() {
         use Action::*;
         // The user's message: all of it, when the agent has nothing to do; no new turn can be begun from it while the agent is busy.
         assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Pin, Edit, Again, Revert]);
         assert_eq!(actions(&user("hi"), false, BUSY), [Copy, Quote, Pin]);
-        // The agent's: Revert is offered when idle; Fork is offered when the agent can fork.
-        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin, Revert]);
+        // The agent's: Fork is offered when the agent can fork, and Revert is only on the user's message.
+        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin]);
         let forking = Now { can_fork: true, ..IDLE };
         assert_eq!(actions(&user("hi"), false, forking), [Copy, Quote, Pin, Edit, Again, Revert, Fork]);
-        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Pin, Revert, Fork]);
+        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Pin, Fork]);
         assert_eq!(actions(&said("hello"), false, Now { open: false, ..forking }), [Copy, Quote, Pin]);
     }
 

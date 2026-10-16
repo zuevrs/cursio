@@ -890,13 +890,15 @@ fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill
         crate::probe::forget();
         window.render_frame(cx);
         let all = crate::probe::all();
-        // Both user and assistant messages expose msg-revert-{ix} and msg-fork-{ix}.
+        // User messages expose msg-revert-{ix} and msg-fork-{ix}; assistant messages expose msg-fork-{ix} without msg-revert-{ix}.
         assert!(all.contains("msg-revert-0:"), "missing msg-revert-0 in:\n{all}");
         assert!(all.contains("msg-fork-0:"), "missing msg-fork-0 in:\n{all}");
-        assert!(all.contains("msg-revert-1:"), "missing msg-revert-1 in:\n{all}");
+        assert!(!all.contains("msg-revert-1:"), "unexpected msg-revert-1 in:\n{all}");
         assert!(all.contains("msg-fork-1:"), "missing msg-fork-1 in:\n{all}");
         assert!(all.contains("msg-revert-3:"), "missing msg-revert-3 in:\n{all}");
         assert!(all.contains("msg-fork-3:"), "missing msg-fork-3 in:\n{all}");
+        assert!(!all.contains("msg-revert-5:"), "unexpected msg-revert-5 in:\n{all}");
+        assert!(all.contains("msg-fork-5:"), "missing msg-fork-5 in:\n{all}");
         // Synthesized model/agent switch chip is present.
         assert!(all.contains("chat-setting-model:"), "missing chat-setting-model in:\n{all}");
 
