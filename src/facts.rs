@@ -486,13 +486,17 @@ fn row(label: &'static str, value: impl Into<String>, tone: Tone) -> Row {
 /// The card: what the tab does or waits for, then the last thing its agent said, whole and with who said it and when, and then a
 /// row for each fact that says something, with what the line leaves out (every port, how far the branch is from its remote). The
 /// branch is a row only when it is not the usual one (the project's default, with nothing changed in it says nothing), and the changes
-/// only when there are some. What a later fact adds goes at the end.
+/// only when there are some. The last sentence is not a row when the state has said it already (an agent that works says what it does
+/// and that is also its last word), and a state in a colour of its own (a question to answer, a failure) is the one coloured line:
+/// the changes are said calmly beside it, as the sidebar does for the dot of a branch. What a later fact adds goes at the end.
 pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
     let mut rows = Vec::new();
+    let accent = facts.state.as_ref().is_some_and(|(_, tone)| *tone != Tone::Calm);
+    let said_above = |text: &str| facts.state.as_ref().is_some_and(|(words, _)| !text.is_empty() && words.contains(text));
     if let Some((words, tone)) = &facts.state {
         rows.push(row(STATE, words.clone(), *tone));
     }
-    if let Some(last) = &facts.last {
+    if let Some(last) = facts.last.as_ref().filter(|last| !said_above(&last.text)) {
         let who = match (last.who.as_str(), last.at) {
             ("", None) => String::new(),
             ("", Some(at)) => format!(" ({})", ago(now, at)),
@@ -508,7 +512,8 @@ pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
         }
         if branch.dirty > 0 {
             let many = if branch.dirty == 1 { "file" } else { "files" };
-            rows.push(row("Changes", format!("{} {many} changed", branch.dirty), Tone::Dirty));
+            let tone = if accent { Tone::Calm } else { Tone::Dirty };
+            rows.push(row("Changes", format!("{} {many} changed", branch.dirty), tone));
         }
         let (ahead, behind) = (branch.ahead, branch.behind);
         if ahead > 0 || behind > 0 {
@@ -1066,9 +1071,27 @@ mod tests {
         assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), [STATE, "Last", "Changes"]);
         assert!(rows[0].is_state() && !rows[1].is_state());
         assert_eq!((rows[0].value.as_str(), rows[0].tone), ("Needs you: Edit src/main.rs", Tone::Waiting));
+        // The one coloured line of the card is the question: the changes are said calmly beside it, and in their own colour beside a
+        // state that has none.
+        assert_eq!(rows[2].tone, Tone::Calm);
+        let working = Facts { state: state_line(Some(AgentState::Working), "Editing lib.rs", None, None), ..found.clone() };
+        assert_eq!(card(&working, 160).iter().find(|row| row.label == "Changes").map(|row| row.tone), Some(Tone::Dirty));
         // Without it the card begins with what was said, as it did.
         let quiet = Facts { state: None, ..found };
         assert_eq!(card(&quiet, 160)[0].label, "Last");
+    }
+
+    #[test]
+    fn the_last_sentence_is_not_a_second_row_when_the_state_has_said_it() {
+        let labels = |found: &Facts| card(found, 160).iter().map(|row| row.label).collect::<Vec<_>>();
+        let last = Last { text: "Running cargo test".into(), who: "claude".into(), at: Some(100) };
+        let working = Facts { state: state_line(Some(AgentState::Working), "Running cargo test", None, None), last: Some(last.clone()), ..Facts::default() };
+        assert_eq!(labels(&working), [STATE]);
+        // What the state does not say stays: the sentence of a turn that is over, and any other sentence.
+        let done = Facts { state: state_line(Some(AgentState::Done), "Done", None, None), last: Some(last.clone()), ..Facts::default() };
+        assert_eq!(labels(&done), [STATE, "Last"]);
+        let other = Facts { last: Some(Last { text: "I will run the tests.".into(), ..last }), ..working };
+        assert_eq!(labels(&other), [STATE, "Last"]);
     }
 
     #[test]
