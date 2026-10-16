@@ -225,7 +225,9 @@ impl Agent {
 
     /// What it is called in the rail: its seat, else what it is.
     pub fn title(&self) -> &str {
-        self.seat.as_deref().unwrap_or(&self.name)
+        crate::tabs::non_empty(self.seat.as_deref())
+            .or_else(|| crate::tabs::non_empty(Some(self.name.as_str())))
+            .unwrap_or("Agent")
     }
 
     pub fn monogram(&self) -> String {

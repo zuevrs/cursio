@@ -29,14 +29,16 @@ impl Workspace {
                 }
                 // An agent that says what it is called is that, whatever
                 // program it is that talks to it.
-                let told_by = terminal.chat().map(|chat| chat.who.as_str()).filter(|who| !who.is_empty());
-                let name = match (terminal.status.as_ref().and_then(|status| status.agent.clone()), told_by, process) {
-                    (Some(name), _, _) => name,
-                    (None, Some(who), _) => who.to_string(),
-                    (None, None, Some(process)) if !is_shell(process) => self.program_name(process),
-                    _ if tsp_active => "omp".to_string(),
-                    _ => "Agent".to_string(),
-                };
+                let status_agent = terminal.status.as_ref().and_then(|status| tabs::non_empty(status.agent.as_deref()));
+                let told_by = terminal.chat().and_then(|chat| tabs::non_empty(Some(chat.who.as_str())));
+                let prog = process
+                    .and_then(|process| tabs::non_empty(Some(process)))
+                    .filter(|process| !is_shell(process))
+                    .map(|process| self.program_name(process));
+                let name = tabs::first_non_empty(
+                    [status_agent, told_by, prog.as_deref(), tsp_active.then_some("omp")],
+                    "Agent",
+                );
                 // An agent that says nothing is read from its screen: the line
                 // that says how to stop it is work, a question is a question.
                 // One that went quiet after working is taken to want its user.
@@ -105,22 +107,25 @@ impl Workspace {
                     name,
                     seat: seat.map(|(_, seat)| seat.to_string()),
                     place: match seat {
-                        Some((rig, _)) => Some(rig.to_string()),
-                        None => tab.name.clone().or_else(|| terminal.folder()),
+                        Some((rig, _)) => tabs::non_empty(Some(rig)).map(str::to_string),
+                        None => tabs::non_empty(tab.name.as_deref())
+                            .map(str::to_string)
+                            .or_else(|| terminal.folder().filter(|folder| !folder.trim().is_empty())),
                     },
                     look,
-                    message: status.and_then(|status| status.message.clone()).or_else(|| {
-                        terminal.ask.as_ref().map(|ask| ask.question.clone()).filter(|q| !q.is_empty())
-                    }),
+                    message: status
+                        .and_then(|status| tabs::non_empty(status.message.as_deref()).map(str::to_string))
+                        .or_else(|| terminal.ask.as_ref().and_then(|ask| tabs::non_empty(Some(ask.question.as_str())).map(str::to_string))),
                     task: terminal
                         .chat()
                         .and_then(|chat| chat.goal.as_ref())
                         .map(crate::chat::Goal::rail_words)
-                        .or_else(|| status.and_then(|status| status.task.clone()))
-                        .or_else(|| terminal.tsp().current_task().map(str::to_string)),
-                    activity: status.and_then(|status| status.activity.clone()).or_else(|| {
-                        terminal.tsp().current_activity().map(str::to_string)
-                    }),
+                        .and_then(|words| tabs::non_empty(Some(words.as_str())).map(str::to_string))
+                        .or_else(|| status.and_then(|status| tabs::non_empty(status.task.as_deref()).map(str::to_string)))
+                        .or_else(|| terminal.tsp().current_task().and_then(|task| tabs::non_empty(Some(task)).map(str::to_string))),
+                    activity: status
+                        .and_then(|status| tabs::non_empty(status.activity.as_deref()).map(str::to_string))
+                        .or_else(|| terminal.tsp().current_activity().and_then(|act| tabs::non_empty(Some(act)).map(str::to_string))),
                     for_secs: terminal
                         .status_age()
                         .or_else(|| terminal.running_for())

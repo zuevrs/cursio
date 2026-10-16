@@ -1638,15 +1638,17 @@ impl CardView {
         // What it says of the place gives way when the card is narrow; how it stands is never cut short.
         let about = {
             let mut parts: Vec<String> = Vec::new();
-            if let Some(machine) = agent.machine() {
+            if let Some(machine) = crate::tabs::non_empty(agent.machine()) {
                 parts.push(machine.to_string());
             }
-            if let Some(place) = &agent.place {
-                parts.push(place.clone());
+            if let Some(place) = crate::tabs::non_empty(agent.place.as_deref()) {
+                parts.push(place.to_string());
             }
             // A seat is what it is called; what it is goes in the line under.
-            if agent.seat.is_some() {
-                parts.push(agent.name.clone());
+            if crate::tabs::non_empty(agent.seat.as_deref()).is_some()
+                && let Some(name) = crate::tabs::non_empty(Some(agent.name.as_str()))
+            {
+                parts.push(name.to_string());
             }
             if agent.look != Look::Idle || agent.for_secs >= 60 {
                 parts.push(rail::brief(agent.for_secs));
