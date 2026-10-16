@@ -4577,4 +4577,155 @@ sleep 6
         assert!(String::from_utf8_lossy(&loaded.text).contains("atomic scrollback line"));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn orchestration_caps_enforce_depth_and_plain_shell_root_is_depth_zero() {
+        let dir = folder("orch-depth");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, parent_pane: Option<u32>, input: Option<&str>| match spawn(pane, input) {
+            Request::Spawn(mut spec) => {
+                spec.parent_pane = parent_pane;
+                spec
+            }
+            _ => unreachable!(),
+        };
+        let cfg = config::Config::default();
+        let orch = config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 6 };
+
+        // Plain shell pane 1 (not an agent): spawning a child from it gives depth 0, not 1.
+        let (shell, _) = seated_without_pty(&server, &spec_of(1, None, None));
+        assert!(!shell.is_agent(&lock(&shell.inner), &cfg));
+        assert_eq!(spawn_depth_from(&server.relations(&cfg), 1), 0);
+        assert!(check_orchestration_caps(&orch, &server.relations(&cfg), Some(1)).is_ok());
+
+        // Even when a child later gives the plain shell synthetic "subagent" status, pane 1 stays a non-agent shell.
+        {
+            let mut inner = lock(&shell.inner);
+            inner.last_status_source = Some("subagent");
+            inner.status = Some(crate::wire::PaneStatus {
+                state: AgentState::Working,
+                agent: Some("claude".into()),
+                message: None,
+                task: None,
+                activity: None,
+                subagents: Vec::new(),
+                session: None,
+                serial: 1,
+                doing: None,
+            });
+        }
+        assert!(!shell.is_agent(&lock(&shell.inner), &cfg));
+        assert_eq!(spawn_depth_from(&server.relations(&cfg), 1), 0);
+
+        // Root agent 10 (depth 0) -> child agent 11 (depth 1): allowed under max_depth = 1.
+        let (_root, _) = seated_without_pty(&server, &spec_of(10, None, Some("claude\r")));
+        assert_eq!(agent_depth_of(&server.relations(&cfg), 10), 0);
+        assert_eq!(spawn_depth_from(&server.relations(&cfg), 10), 1);
+        assert!(check_orchestration_caps(&orch, &server.relations(&cfg), Some(10)).is_ok());
+
+        let (_child, _) = seated_without_pty(&server, &spec_of(11, Some(10), Some("claude\r")));
+        assert_eq!(agent_depth_of(&server.relations(&cfg), 11), 1);
+        assert_eq!(spawn_depth_from(&server.relations(&cfg), 11), 2);
+
+        // Child 11 (depth 1) spawning grandchild (depth 2) with max_depth = 1 -> refused.
+        let err = check_orchestration_caps(&orch, &server.relations(&cfg), Some(11)).unwrap_err();
+        assert!(err.starts_with("refused:") && err.contains("orchestration.max_depth"), "{err}");
+
+        // Server::infos populates parent and children.
+        let infos = server.infos();
+        let root_info = infos.iter().find(|i| i.id == 10).unwrap();
+        let child_info = infos.iter().find(|i| i.id == 11).unwrap();
+        assert_eq!(root_info.parent, None);
+        assert_eq!(root_info.children, vec![11]);
+        assert_eq!(child_info.parent, Some(10));
+        assert!(child_info.children.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orchestration_caps_enforce_live_children_and_enabled_flag() {
+        let dir = folder("orch-children");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, parent_pane: Option<u32>, input: Option<&str>| match spawn(pane, input) {
+            Request::Spawn(mut spec) => {
+                spec.parent_pane = parent_pane;
+                spec
+            }
+            _ => unreachable!(),
+        };
+        let cfg = config::Config::default();
+        let orch = config::OrchestrationConfig { enabled: true, max_depth: 2, max_children: 2 };
+        let (_parent, _) = seated_without_pty(&server, &spec_of(1, None, Some("claude\r")));
+
+        // First two children succeed.
+        assert!(check_orchestration_caps(&orch, &server.relations(&cfg), Some(1)).is_ok());
+        let (c1, _) = seated_without_pty(&server, &spec_of(2, Some(1), Some("claude\r")));
+        assert!(check_orchestration_caps(&orch, &server.relations(&cfg), Some(1)).is_ok());
+        let (_c2, _) = seated_without_pty(&server, &spec_of(3, Some(1), Some("claude\r")));
+
+        // Third live child is refused (max_children = 2).
+        let err = check_orchestration_caps(&orch, &server.relations(&cfg), Some(1)).unwrap_err();
+        assert!(err.starts_with("refused:") && err.contains("orchestration.max_children"), "{err}");
+
+        // Once child 2 exits, another spawn is allowed.
+        lock(&c1.inner).exited = Some(0);
+        assert_eq!(live_children_of(&server.relations(&cfg), 1), vec![3]);
+        assert!(check_orchestration_caps(&orch, &server.relations(&cfg), Some(1)).is_ok());
+
+        // When orchestration.enabled = false, any spawn with parent_pane = Some(_) is refused, while None works.
+        let disabled = config::OrchestrationConfig { enabled: false, max_depth: 2, max_children: 6 };
+        let err = check_orchestration_caps(&disabled, &server.relations(&cfg), Some(1)).unwrap_err();
+        assert!(err.starts_with("refused:") && err.contains("orchestration.enabled = true"), "{err}");
+        assert!(check_orchestration_caps(&disabled, &server.relations(&cfg), None).is_ok());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn idempotence_table_returns_existing_pane_or_refuses_different_command() {
+        let dir = folder("orch-idem");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, parent_pane: Option<u32>, input: Option<&str>| match spawn(pane, input) {
+            Request::Spawn(mut spec) => {
+                spec.parent_pane = parent_pane;
+                spec
+            }
+            _ => unreachable!(),
+        };
+        let (_parent, _) = seated_without_pty(&server, &spec_of(1, None, Some("claude\r")));
+        let (_child, _) = seated_without_pty(&server, &spec_of(2, Some(1), Some("claude --print\r")));
+        let now = Instant::now();
+        let mut table = HashMap::new();
+
+        // First call with key "review" -> Fresh; record pane 2.
+        assert_eq!(check_idem_table(&mut table, Some(1), "review", Some("claude --print\r"), now), IdemOutcome::Fresh);
+        table.insert(
+            (Some(1), "review".to_string()),
+            IdemEntry { pane: 2, input: Some("claude --print\r".to_string()), at: now },
+        );
+
+        // Repeat with same (parent, key, command) within TTL -> Replay(2).
+        assert_eq!(
+            check_idem_table(&mut table, Some(1), "review", Some("claude --print\r"), now + Duration::from_secs(5)),
+            IdemOutcome::Replay(2)
+        );
+
+        // Repeat with same (parent, key) but different command -> Mismatch.
+        match check_idem_table(&mut table, Some(1), "review", Some("codex\r"), now + Duration::from_secs(5)) {
+            IdemOutcome::Mismatch(msg) => assert!(msg.starts_with("refused: idempotence key `review`"), "{msg}"),
+            other => panic!("expected Mismatch, got {other:?}"),
+        }
+
+        // Different parent with same key -> Fresh (scoped per parent_pane).
+        assert_eq!(check_idem_table(&mut table, Some(99), "review", Some("codex\r"), now + Duration::from_secs(5)), IdemOutcome::Fresh);
+
+        // After TTL expires, repeating the key gets Fresh.
+        assert_eq!(
+            check_idem_table(&mut table, Some(1), "review", Some("claude --print\r"), now + IDEM_TTL + Duration::from_secs(1)),
+            IdemOutcome::Fresh
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

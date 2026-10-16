@@ -391,4 +391,28 @@ mod tests {
         assert!(!library.is_our_link(&dir.join("sneaky")));
         let _ = std::fs::remove_dir_all(&home);
     }
+
+    #[test]
+    fn builtin_cursio_skill_is_scanned_concise_and_installs_into_agent_skills_folder() {
+        let (home, folders, library) = fixture("builtin-cursio");
+        let scanned = scan(&library);
+        let cursio = scanned.iter().find(|s| s.name == "cursio").expect("built-in cursio skill in scan");
+        assert!(cursio.description.contains("Use only when the user asks you to start, hand work to, or review with another agent."));
+
+        let md = crate::library::builtin_cursio_skill_md();
+        let line_count = md.lines().count();
+        assert!(line_count <= 25, "built-in cursio SKILL.md must be <= 25 lines, got {line_count}");
+        assert!(md.contains("name: cursio") && md.contains("cursio whoami") && md.contains("cursio close --subtree"));
+
+        // Never installed silently: before install, no agent has skills/cursio.
+        assert!(!folders.claude.join("skills/cursio/SKILL.md").exists());
+
+        // Installing creates <agent-dir>/skills/cursio/SKILL.md via symlink to the library's materialized copy.
+        let lines = install(&library, Agent::Claude, &folders, &names(&["cursio"]));
+        assert!(lines.iter().all(|l| !l.bad), "{lines:?}");
+        let installed_md = folders.claude.join("skills/cursio/SKILL.md");
+        assert!(installed_md.is_file());
+        assert_eq!(std::fs::read_to_string(&installed_md).unwrap(), md);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

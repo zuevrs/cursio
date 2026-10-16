@@ -1999,8 +1999,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # cwd = "~/work"
 
 # Subagent orchestration: how far an agent in a pane may go when it starts other
-# panes or agents (`cursio agent start`, `cursio spawn`). `max_depth = 1` lets a
-# root agent start direct subagents, and refuses grandchildren; `max_children = 6`
+# panes or agents (`cursio agent start`, `cursio spawn`). A `max_depth` of 1 lets a
+# root agent start direct subagents, and refuses grandchildren; a `max_children` of 6
 # limits how many live child panes one parent pane may have at once.
 # [orchestration]
 # enabled = true
