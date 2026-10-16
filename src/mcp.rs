@@ -839,12 +839,15 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_wait",
             "Wait for an agent",
-            "Wait until the agent in a pane is done, or waiting for the user, or has failed; or for something else \
-             with `for`. Says how it came out, or that it was not in time: to wait more is to call this again.",
+            "Wait until the agent in a pane (or in several panes with `panes`) is done, or waiting for the user, or has \
+             failed; or for something else with `for`. Says how it came out, or that it was not in time: to wait more \
+             is to call this again.",
             Group::Panes,
             Effect::Reads,
             vec![
-                text("pane", PANE).must(),
+                text("pane", PANE),
+                list("panes", "Several panes to wait for at once, by number or name."),
+                yes("any", "With several panes: return as soon as any one of them is ready."),
                 pick(
                     "for",
                     "What to wait for: done (the agent is no longer working: done, waiting or failed; the default), \
@@ -853,18 +856,38 @@ pub fn pane_tools() -> Vec<Tool> {
                     &["done", "waiting", "working", "error", "exit", "quiet"],
                 ),
                 number("timeout", "Seconds to wait at most (30 when left out)."),
+                number("stalled_after", "Seconds of unchanged screen after which a working pane is reported stalled."),
                 machine(),
             ],
             |params| {
+                let mut targets: Vec<&str> = Vec::new();
+                if let Some(one) = params.some("pane") {
+                    targets.push(one);
+                }
+                for item in params.list("panes") {
+                    let trimmed = item.trim();
+                    if !trimmed.is_empty() && !targets.contains(&trimmed) {
+                        targets.push(trimmed);
+                    }
+                }
+                if targets.is_empty() {
+                    return Err("pane is needed: its number from pane_list, or its name".to_string());
+                }
                 let waits = seconds(params, WAITS, 3600.0);
+                let stalled = params
+                    .number("stalled_after")
+                    .filter(|n| *n > 0.0)
+                    .map(|n| (n.clamp(1.0, 3600.0).round() as u64).to_string());
                 // `done` is what waiting is without being told what for.
                 let goal = params.text("for").filter(|goal| *goal != "done");
                 Ok(Argv::of(&["wait"])
                     .machine(params)
+                    .flag("--any", params.yes("any"))
                     .option("--for", goal)
                     .option("--timeout", Some(waits.to_string()))
+                    .option("--stalled-after", stalled)
                     .word("--")
-                    .word(params.pane()?)
+                    .words(targets)
                     .done(waits + 15)
                     .answering(&[0, 1, 3]))
             },
@@ -915,11 +938,22 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_close",
             "End a pane",
-            "End a pane, and the program in it.",
+            "End a pane, and the program in it. With `subtree`, also ends any child panes started from it.",
             Group::Panes,
             Effect::Does,
-            vec![text("pane", PANE).must(), machine()],
-            |params| Ok(Argv::of(&["close"]).machine(params).word("--").word(params.pane()?).done(30)),
+            vec![
+                text("pane", PANE).must(),
+                yes("subtree", "Also end any child panes started from this pane."),
+                machine(),
+            ],
+            |params| {
+                Ok(Argv::of(&["close"])
+                    .machine(params)
+                    .flag("--subtree", params.yes("subtree"))
+                    .word("--")
+                    .word(params.pane()?)
+                    .done(30))
+            },
         ),
         Tool::new(
             "agent_start",
@@ -987,6 +1021,25 @@ pub fn pane_tools() -> Vec<Tool> {
                     .done(30 + if wait { waits + 15 } else { 0 })
                     .saying(prompt)
                     .answering(&[0, 1, 3]))
+            },
+        ),
+        Tool::new(
+            "agent_explain",
+            "Explain an agent's state",
+            "Why a pane's agent is in the state it is: its hook status, foreground process, screen age, and whether it \
+             looks stalled.",
+            Group::Panes,
+            Effect::Reads,
+            vec![
+                text("pane", "The number pane_list shows, or the name of the pane; left out for this pane."),
+                machine(),
+            ],
+            |params| {
+                let mut argv = Argv::of(&["agent", "explain", "--json"]).machine(params);
+                if let Some(pane) = params.some("pane") {
+                    argv = argv.word("--").word(pane);
+                }
+                Ok(argv.done(30))
             },
         ),
     ]
@@ -2908,6 +2961,7 @@ mod tests {
                     "pane_whoami",
                     "pane_read",
                     "pane_wait",
+                    "agent_explain",
                     "browser_snapshot",
                     "browser_text",
                     "browser_screenshot",
@@ -2925,7 +2979,7 @@ mod tests {
         }
         assert!(looking.contains(&"pane_read"));
         let watching = names(&Options::parse(&words(&["--panes", "--read-only"])).unwrap());
-        assert_eq!(watching, ["pane_list", "pane_whoami", "pane_read", "pane_wait"]);
+        assert_eq!(watching, ["pane_list", "pane_whoami", "pane_read", "pane_wait", "agent_explain"]);
         let seeing = names(&Options::parse(&words(&["--screen", "--read-only"])).unwrap());
         assert_eq!(seeing, ["screen_windows", "screen_screenshot"]);
         let hands = names(&Options::parse(&words(&["--screen"])).unwrap());
@@ -2949,6 +3003,8 @@ mod tests {
         let table: Vec<(&str, Value, Vec<&str>)> = vec![
             ("pane_list", json!({}), vec!["ps", "--json"]),
             ("pane_list", json!({ "machine": "devbox" }), vec!["ps", "--json", "--machine", "devbox"]),
+            ("pane_whoami", json!({}), vec!["whoami", "--json"]),
+            ("pane_whoami", json!({ "machine": "devbox" }), vec!["whoami", "--json", "--machine", "devbox"]),
             ("pane_read", json!({ "pane": 3 }), vec!["read", "--", "3"]),
             ("pane_read", json!({ "pane": "3" }), vec!["read", "--", "3"]),
             (
@@ -2974,21 +3030,31 @@ mod tests {
             ("pane_wait", json!({ "pane": 1, "for": "done" }), vec!["wait", "--timeout", "30", "--", "1"]),
             ("pane_wait", json!({ "pane": 1, "timeout": 99999 }), vec!["wait", "--timeout", "3600", "--", "1"]),
             ("pane_wait", json!({ "pane": 1, "timeout": 0 }), vec!["wait", "--timeout", "1", "--", "1"]),
+            (
+                "pane_wait",
+                json!({ "panes": [2, "reviewer"], "any": true, "stalled_after": 90 }),
+                vec!["wait", "--any", "--timeout", "30", "--stalled-after", "90", "--", "2", "reviewer"],
+            ),
             ("pane_spawn", json!({}), vec!["spawn"]),
             (
                 "pane_spawn",
-                json!({ "name": "web", "cwd": "/tmp", "run": "htop", "machine": "m" }),
-                vec!["spawn", "--machine", "m", "--name", "web", "--cwd", "/tmp", "--run", "htop"],
+                json!({ "name": "web", "cwd": "/tmp", "run": "htop", "idem": "step-1", "machine": "m" }),
+                vec!["spawn", "--machine", "m", "--name", "web", "--cwd", "/tmp", "--run", "htop", "--idem", "step-1"],
             ),
             ("pane_spawn", json!({ "name": "" }), vec!["spawn"]),
             ("pane_name", json!({ "pane": 4, "name": "x y" }), vec!["name", "--", "4", "x y"]),
             ("pane_name", json!({ "pane": 4 }), vec!["name", "--", "4"]),
             ("pane_close", json!({ "pane": "a" }), vec!["close", "--", "a"]),
+            (
+                "pane_close",
+                json!({ "pane": "a", "subtree": true, "machine": "m" }),
+                vec!["close", "--machine", "m", "--subtree", "--", "a"],
+            ),
             ("agent_start", json!({ "command": "claude" }), vec!["agent", "start", "--", "claude"]),
             (
                 "agent_start",
-                json!({ "command": "codex --model x", "prompt": "do it", "name": "n", "cwd": "/p" }),
-                vec!["agent", "start", "--name", "n", "--cwd", "/p", "--prompt", "do it", "--", "codex --model x"],
+                json!({ "command": "codex --model x", "prompt": "do it", "name": "n", "cwd": "/p", "idem": "k1" }),
+                vec!["agent", "start", "--name", "n", "--cwd", "/p", "--idem", "k1", "--prompt", "do it", "--", "codex --model x"],
             ),
             (
                 "agent_start",
@@ -3002,6 +3068,12 @@ mod tests {
                 "agent_prompt",
                 json!({ "pane": 3, "prompt": "go", "wait": "true", "timeout": "30" }),
                 vec!["agent", "prompt", "--wait", "--timeout", "30", "--", "3", "-"],
+            ),
+            ("agent_explain", json!({}), vec!["agent", "explain", "--json"]),
+            (
+                "agent_explain",
+                json!({ "pane": "reviewer", "machine": "m" }),
+                vec!["agent", "explain", "--json", "--machine", "m", "--", "reviewer"],
             ),
         ];
         for (tool, given, expected) in table {
