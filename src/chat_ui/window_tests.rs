@@ -4516,3 +4516,34 @@ fn the_pill_under_the_box_is_not_known_where_it_was_once_it_is_let_go_of(cx: &mu
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_ring_round_the_box_is_drawn_while_the_keyboard_is_in_its_words_and_not_after_it_left(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        let ringed = |view: &Entity<ChatView>, cx: &App| view.read(cx).editing.as_ref().map(|edit| edit.keyed);
+        assert_eq!(ringed(&view, cx), None, "nothing is open at rest");
+        click_named(window, cx, "msg-box-3");
+        let _ = frames_of(window, cx);
+        assert_eq!(ringed(&view, cx), Some(true), "the keyboard is in the words of the box that opened, so the ring is drawn");
+        // The keyboard goes to the field under the conversation: the box stays open, and the ring is not drawn round it.
+        view.update(cx, |view, cx| {
+            let field = view.focus.clone();
+            window.focus(&field, cx);
+        });
+        let _ = frames_of(window, cx);
+        assert_eq!(ringed(&view, cx), Some(false), "no ring while the keyboard is elsewhere");
+        assert!(the_edit_of(&view, cx).is_some(), "and the box is still open");
+        // Back in the words, the ring is back.
+        view.update(cx, |view, cx| {
+            let words = view.editing.as_ref().expect("open").field.clone();
+            words.update(cx, |input, cx| input.focus(window, cx));
+        });
+        let _ = frames_of(window, cx);
+        assert_eq!(ringed(&view, cx), Some(true), "the keyboard came back to the words");
+    })
+    .unwrap();
+}

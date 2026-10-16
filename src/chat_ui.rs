@@ -781,8 +781,8 @@ struct Edit {
     field: Entity<TextareaState>,
     /// The files that go along with it: the message's own, less the ones that were taken off.
     files: Vec<String>,
-    /// The place of the keyboard in the box as a whole, so that its ring is drawn while the keyboard is in the text area.
-    ring: FocusHandle,
+    /// Whether the keyboard was in the words when the window was last drawn (`render` asks): the ring round the box is drawn then.
+    keyed: bool,
     /// What the box listens to in its text area: Return sends, and each change draws it again at the height of its words.
     _listening: Subscription,
 }
@@ -1846,9 +1846,8 @@ impl ChatView {
             InputEvent::Change => this.edit_changed(cx),
             _ => {}
         });
-        let ring = cx.focus_handle();
         field.update(cx, |input, cx| input.focus(window, cx));
-        self.editing = Some(Edit { ix, field, files, ring, _listening: listening });
+        self.editing = Some(Edit { ix, field, files, keyed: false, _listening: listening });
         self.remeasure_message(ix, cx);
         cx.notify();
         true
@@ -4557,6 +4556,11 @@ impl Render for ChatView {
         let ringed = field::ring_shown(self.focus.is_focused(window), window.last_input_was_keyboard());
         if ringed != self.ring.0 {
             self.ring = (ringed, self.ring.1 + 1);
+        }
+        // The box that edits his message has its ring while the keyboard is in its words (the rows are drawn after this, and read it).
+        let in_words = self.editing.as_ref().is_some_and(|edit| gpui_kit::Focusable::focus_handle(&edit.field, cx).is_focused(window));
+        if let Some(edit) = self.editing.as_mut() {
+            edit.keyed = in_words;
         }
         let epoch = self.ring.1;
         let (hidden, ring) = composer_border_colors(self.active_mode_tone(cx), theme);
@@ -8584,7 +8588,7 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
     // Open for editing, the box is the one that edits (`edit_row`): in the message's own place and width.
     let editing = view
         .read_with(cx, |this, cx| {
-            this.editing.as_ref().filter(|edit| edit.ix == ix).map(|edit| (edit.field.clone(), edit.files.clone(), edit.ring.clone(), this.edit_has_words(cx)))
+            this.editing.as_ref().filter(|edit| edit.ix == ix).map(|edit| (edit.field.clone(), edit.files.clone(), edit.keyed, this.edit_has_words(cx)))
         })
         .ok()
         .flatten();
@@ -8692,8 +8696,8 @@ const EDIT_PAD_Y: f32 = 8.0;
 /// Shift and Return begin a new line). Where the files of the turns after it were kept, the question about them is under the box (see
 /// `revert_bar`); else one quiet line says what the agent still has (`edit_box::remembers`). A script knows the box as `msg-edit-box-N`, the
 /// buttons as `msg-edit-send-N` and `msg-edit-cancel-N`, a chip as `msg-edit-file-N-M`, the line as `msg-edit-note-N`.
-fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>, FocusHandle, bool), theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let (field, files, ring, has_words) = editing;
+fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>, bool, bool), theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let (field, files, keyed, has_words) = editing;
     let facts = strip_facts(ix, item, view, cx);
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
     // While the files are asked about, the box says nothing more.
@@ -8772,7 +8776,6 @@ fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>
     let on_escape = view.clone();
     let card = div()
         .id(("msg-edit", ix))
-        .track_focus(&ring)
         .relative()
         .w_full()
         .px(px(S3))
@@ -8783,7 +8786,7 @@ fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>
         .rounded(px(design::R_CONTROL))
         // The box has the tone that his message has, and no frame: the ring is drawn only while the keyboard is in its words.
         .bg(card_ground(theme))
-        .in_focus(move |style| style.shadow(design::focus_ring(&theme)))
+        .when(keyed, move |this| this.shadow(design::focus_ring(&theme)))
         // Escape closes the box and stops there: it is not the stop of the agent.
         .capture_action(move |_: &Escape, window, cx| {
             on_escape.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();
