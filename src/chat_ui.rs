@@ -3036,7 +3036,7 @@ impl ChatView {
         let mut chips = Vec::new();
         for setting in &footer.others {
             let parts = vec![chip_words(chip_label(setting)).into_any_element()];
-            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, bare, theme.pill_hover, setting_menu(setting, theme, &view));
+            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, bare, theme.pill_hover, setting_menu(setting, &view));
             chips.push(chip.into_any_element());
         }
         if chips.is_empty() && picks.is_empty() {
@@ -4744,11 +4744,12 @@ fn agent_face(who: &str) -> widgets::Face {
     }
 }
 
-/// The menu of a setting: its name at the head, then its values, the one that is in use checked. A value is named
-/// `chat-setting-{id}-{value}` for a script to choose it by. (The model has a menu of its own, which has how much it thinks too: `model_menu`.)
+/// The menu of a setting that has none of its own (the sandbox, how the agent asks, what an agent adds): its name at the head, then its
+/// values, the one that is in use checked, each with what the agent says it means in small print under it, on one line and cut short
+/// where it is long. A value is named `chat-setting-{id}-{value}` for a script to choose it by. (The model has a menu of its own with how
+/// much it thinks in it, `model_menu`, and the mode has the one of its kind, `mode_menu`.)
 fn setting_menu(
     setting: &chat::Setting,
-    theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let setting = setting.clone();
@@ -4758,10 +4759,7 @@ fn setting_menu(
         if !setting.choices.is_empty() {
             menu = menu.item(PopupMenuItem::label(SharedString::from(setting.name.clone())));
             for choice in &setting.choices {
-                // The values of a mode are each given the colour of their kind, as a dot before the words (see `ModeTone`); a quiet one has
-                // a dot too, in the faint colour, so that the words of every value begin at one place.
-                let tone = (setting.category == "mode").then(|| mode_tone_of(&choice.value, &choice.name).hue(theme).unwrap_or(theme.text_faint));
-                menu = menu.item(value_item(&view, &setting.id, &choice.value, &choice.name, &choice.note, choice.value == setting.current, tone));
+                menu = menu.item(value_item(&view, &setting.id, &choice.value, &choice.name, &choice.note, choice.value == setting.current));
             }
         }
         menu
@@ -4884,10 +4882,10 @@ fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow,
     })
 }
 
-/// A value in the menu of a setting: its words, and in small print under them what the agent says it means (one line, cut short where it
-/// is long: it never runs against the edge of the menu), a check where it is the one in use, and `chat-setting-{id}-{value}` for a script
-/// to choose it by. A click asks the agent to change the setting `id` to it. `tone` is the dot before the words, for the values of a mode.
-fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool, tone: Option<gpui_kit::Hsla>) -> PopupMenuItem {
+/// A value in the menu of a setting that has none of its own: its words, and in small print under them what the agent says it means (one
+/// line, cut short where it is long: it never runs against the edge of the menu), a check where it is the one in use, and
+/// `chat-setting-{id}-{value}` for a script to choose it by. A click asks the agent to change the setting `id` to it.
+fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool) -> PopupMenuItem {
     let key = format!("chat-setting-{}-{}", id, crate::probe::slug(value, || "value".to_string()));
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let (title, note) = (title.to_string(), note.to_string());
@@ -4901,11 +4899,7 @@ fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, n
             .when(!note.is_empty() && note != title, |this| {
                 this.child(div().w_full().min_w_0().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(short(&note, MENU_NOTE_WORDS))))
             });
-        let row = match tone {
-            Some(hue) => div().w_full().flex().items_center().gap(px(S2)).child(widgets::dot(hue, 6.0)).child(div().flex_1().min_w_0().child(column)),
-            None => column,
-        };
-        named(row, {
+        named(column, {
             let key = key.clone();
             move || key.clone()
         })
