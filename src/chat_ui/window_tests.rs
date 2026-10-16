@@ -3857,6 +3857,34 @@ fn in_the_search_the_arrows_move_over_the_rows_and_not_the_labels_enter_chooses_
 }
 
 #[gpui_kit::test]
+fn what_a_script_types_is_for_the_search_while_the_menu_has_the_keyboard_and_for_the_message_when_it_has_not(cx: &mut TestAppContext) {
+    // The `type` step of a script says words as an input method does: to whatever has the keyboard. With the menu of the model open that
+    // is the field of its search, and the message that is being written is not where the words go; and once the menu is shut, they are.
+    let items = vec![thirty_models(), levels_of("medium")];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    menu_boxes(cx, handle, &terminal, &view, "omp", &items, chip_of(&items, "model"));
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("flash", window, cx))).unwrap();
+    let narrowed = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    assert_eq!(names_with(&narrowed, "chat-setting-model-").len(), 3, "the words went into the search: {narrowed:?}");
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).draft(cx), "", "and none of them into the message");
+        close_menu(window, cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("chat-model-search"), "the menu is shut: {boxes:?}");
+        view.update(cx, |view, cx| view.type_text("hello", window, cx));
+    })
+    .unwrap();
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(view.read(cx).draft(cx), "hello", "with the menu shut the words are the message's");
+        assert!(view.read(cx).model_search.as_ref().is_none_or(|field| field.upgrade().is_none()), "and the field of the search went with its menu");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lines_at_most_and_none_cut(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     // The notes by length: the longest one of all the seven is omp's Plan, which is two lines in this menu and was cut in the old one.
