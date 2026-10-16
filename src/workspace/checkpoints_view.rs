@@ -1269,7 +1269,7 @@ mod tests {
         }
 
         /// The popover of a project, with its list read.
-        fn popover(cx: &mut TestAppContext, keeps: bool, busy: usize, asks: Asks) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<CheckpointsView>) {
+        fn popover(cx: &mut TestAppContext, keeps: bool, busy: usize, asks: Asks) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<CheckpointsView>) {
             let (guard, handle, view) = kit::window(cx, |_, cx| {
                 CheckpointsView::with(PathBuf::from("/stand-in/project"), keeps, busy, 40.0, kit::theme(), "Menlo".into(), asks, cx)
             });

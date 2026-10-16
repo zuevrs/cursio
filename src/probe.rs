@@ -130,3 +130,25 @@ pub fn all() -> String {
         .map(|(name, (x, y, w, h))| format!("{name}: {x:.0} {y:.0} {w:.0} {h:.0}\n"))
         .collect()
 }
+
+/// The controls of a window are known to one registry (`SEEN`) for the whole process: one window test at a time reads or writes it.
+#[cfg(test)]
+pub struct WindowGuard {
+    _mutex: std::sync::MutexGuard<'static, ()>,
+    _file: Option<std::fs::File>,
+}
+
+/// Takes the process-wide window lock (`cursio-window-lock-{pid}`) before a test opens an offscreen window or reads `probe`.
+#[cfg(test)]
+pub fn lock_window() -> WindowGuard {
+    static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
+    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).ok();
+    #[cfg(unix)]
+    if let Some(ref f) = file {
+        unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(f), libc::LOCK_EX) };
+    }
+    let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    WindowGuard { _mutex: mutex, _file: file }
+}
+

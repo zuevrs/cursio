@@ -17,22 +17,8 @@ fn a_file(name: &str) -> PathBuf {
     path
 }
 
-static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-pub(super) struct WindowGuard {
-    _mutex: std::sync::MutexGuard<'static, ()>,
-    _file: Option<std::fs::File>,
-}
-
-fn lock_window() -> WindowGuard {
-    let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
-    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).ok();
-    if let Some(ref f) = file {
-        unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(f), libc::LOCK_EX) };
-    }
-    let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    WindowGuard { _mutex: mutex, _file: file }
-}
+pub(super) use crate::probe::WindowGuard;
+use crate::probe::lock_window;
 
 /// A chat window over the pane of an agent that is ready and has said `said` (the conversation is told from its beginning). The
 /// session is one of this process; when `up` is false it is let go of at once, so that it is down as a far computer's is when its link

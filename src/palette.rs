@@ -3719,7 +3719,7 @@ mod tests {
         }
 
         /// A picker of schemes that opens on the first scheme of the catalog (the one in use), and what it says while it is used.
-        fn themes_window(
+        fn open_themes_window(
             cx: &mut gpui_kit::TestAppContext,
         ) -> (gpui_kit::AnyWindowHandle, Entity<Palette>, std::rc::Rc<std::cell::RefCell<Vec<Heard>>>) {
             let current = schemes::all()[0].id;
@@ -3747,6 +3747,14 @@ mod tests {
             (handle, palette, heard)
         }
 
+        fn themes_window(
+            cx: &mut gpui_kit::TestAppContext,
+        ) -> (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<Palette>, std::rc::Rc<std::cell::RefCell<Vec<Heard>>>) {
+            let guard = crate::probe::lock_window();
+            let (handle, palette, heard) = open_themes_window(cx);
+            (guard, handle, palette, heard)
+        }
+
         /// A key pressed in the palette, as the window gives it to it.
         fn press(cx: &mut gpui_kit::TestAppContext, handle: gpui_kit::AnyWindowHandle, palette: &Entity<Palette>, key: &str) {
             let event = KeyDownEvent {
@@ -3759,7 +3767,7 @@ mod tests {
 
         #[gpui_kit::test]
         fn the_picker_opens_on_the_scheme_in_use_and_says_nothing_until_a_row_is_moved_to(cx: &mut gpui_kit::TestAppContext) {
-            let (_handle, palette, heard) = themes_window(cx);
+            let (_guard, _handle, palette, heard) = themes_window(cx);
             assert!(heard.borrow().is_empty(), "nothing is tried on yet: the first row is what the window wears");
             let told = cx.update(|cx| palette.read(cx).describe(cx));
             assert!(told.starts_with("palette: themes,"), "{told}");
@@ -3768,7 +3776,7 @@ mod tests {
 
         #[gpui_kit::test]
         fn each_move_of_the_keys_over_the_schemes_tells_the_window_the_scheme_to_wear_and_the_ends_join_up(cx: &mut gpui_kit::TestAppContext) {
-            let (handle, palette, heard) = themes_window(cx);
+            let (_guard, handle, palette, heard) = themes_window(cx);
             let ids: Vec<&'static str> = schemes::all().iter().map(|scheme| scheme.id).collect();
             for key in ["down", "down", "up", "ctrl-n", "ctrl-p"] {
                 press(cx, handle, &palette, key);
@@ -3790,7 +3798,7 @@ mod tests {
 
         #[gpui_kit::test]
         fn pointing_at_a_scheme_tries_it_on_once_and_pointing_at_the_same_row_again_says_nothing(cx: &mut gpui_kit::TestAppContext) {
-            let (handle, palette, heard) = themes_window(cx);
+            let (_guard, handle, palette, heard) = themes_window(cx);
             let ids: Vec<&'static str> = schemes::all().iter().map(|scheme| scheme.id).collect();
             cx.update_window(handle, |_, _, cx| {
                 palette.update(cx, |palette, cx| {
@@ -3805,7 +3813,7 @@ mod tests {
 
         #[gpui_kit::test]
         fn typing_tries_on_the_best_match_and_the_keys_then_go_on_from_it(cx: &mut gpui_kit::TestAppContext) {
-            let (handle, palette, heard) = themes_window(cx);
+            let (_guard, handle, palette, heard) = themes_window(cx);
             let entries: Vec<Entry> = schemes::all().iter().map(Entry::scheme).collect();
             let hits = rank(&entries, "nord");
             let (best, next) = (&entries[hits[0].entry].choice, hits.get(1).map(|hit| &entries[hit.entry].choice));
@@ -3820,7 +3828,7 @@ mod tests {
 
         #[gpui_kit::test]
         fn when_what_is_typed_matches_no_scheme_the_window_is_told_to_wear_the_one_that_was_in_use(cx: &mut gpui_kit::TestAppContext) {
-            let (handle, palette, heard) = themes_window(cx);
+            let (_guard, handle, palette, heard) = themes_window(cx);
             let ids: Vec<&'static str> = schemes::all().iter().map(|scheme| scheme.id).collect();
             press(cx, handle, &palette, "down");
             cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.type_text("zzzz", window, cx))).unwrap();
@@ -3835,11 +3843,11 @@ mod tests {
         #[gpui_kit::test]
         fn enter_chooses_the_scheme_on_the_row_and_escape_leaves_the_picker_without_one(cx: &mut gpui_kit::TestAppContext) {
             let ids: Vec<&'static str> = schemes::all().iter().map(|scheme| scheme.id).collect();
-            let (handle, palette, heard) = themes_window(cx);
+            let (_guard, handle, palette, heard) = themes_window(cx);
             press(cx, handle, &palette, "down");
             press(cx, handle, &palette, "enter");
             assert_eq!(*heard.borrow(), [Heard::Preview(ids[1]), Heard::Run(ids[1])], "the row that was tried on is the one that is kept");
-            let (handle, palette, heard) = themes_window(cx);
+            let (handle, palette, heard) = open_themes_window(cx);
             press(cx, handle, &palette, "down");
             press(cx, handle, &palette, "down");
             press(cx, handle, &palette, "escape");
@@ -3848,6 +3856,7 @@ mod tests {
 
         #[gpui_kit::test]
         fn the_rows_of_agents_say_the_forms_they_have_in_words_and_have_no_keys_or_chips_of_their_own(cx: &mut gpui_kit::TestAppContext) {
+            let _guard = crate::probe::lock_window();
             let agents = offered(&["claude", "npx", "dsh", "aider"]);
             let entries: Vec<Entry> =
                 ["Claude Code", "dsh", "Aider"].into_iter().map(|name| Entry::agent(named(&agents, name))).collect();
@@ -3893,6 +3902,7 @@ mod tests {
 
         #[gpui_kit::test]
         fn a_palette_that_is_not_of_schemes_never_asks_the_window_to_change_its_look(cx: &mut gpui_kit::TestAppContext) {
+            let _guard = crate::probe::lock_window();
             let (handle, palette) = cx.update(|cx| {
                 gpui_kit::init(cx);
                 gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {

@@ -10,22 +10,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// The controls of a window are known to one registry for the whole process: one window at a time reads it.
-static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-struct WindowGuard {
-    _mutex: std::sync::MutexGuard<'static, ()>,
-    _file: Option<std::fs::File>,
-}
-
-fn lock_window() -> WindowGuard {
-    let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
-    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).ok();
-    if let Some(ref f) = file {
-        unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(f), libc::LOCK_EX) };
-    }
-    let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    WindowGuard { _mutex: mutex, _file: file }
-}
+use crate::probe::{WindowGuard, lock_window};
 
 fn row(agent: Agent, here: bool, hooks: Standing) -> Row {
     Row {

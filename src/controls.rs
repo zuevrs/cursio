@@ -1397,20 +1397,17 @@ mod state_block_tests {
             }
         }
 
-        /// The controls that were drawn are known by one table for the whole process: the tests that read it take turns.
-        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
         /// Where the block and its buttons were drawn, as `[x, y, w, h]` by name. The window is drawn until they are all
         /// there: a test that sweeps the table takes what was drawn away.
         fn drawn(cx: &mut TestAppContext, room: Room, two: bool) -> BTreeMap<String, [f32; 4]> {
-            let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _guard = crate::probe::lock_window();
             let (handle, _view) = cx.update(|cx| {
                 gpui_kit::init(cx);
                 gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Stage { room, two })).expect("a window")
             });
             let wanted: &[&str] = if two { &["state-test-block", "state-test-first", "state-test-second"] } else { &["state-test-block", "state-test-first"] };
-            crate::probe::forget_named("state-test-");
             for _ in 0..8 {
+                crate::probe::forget_named("state-test-");
                 cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
                 let seen: BTreeMap<String, [f32; 4]> = crate::probe::all()
                     .lines()
@@ -1421,9 +1418,11 @@ mod state_block_tests {
                     })
                     .collect();
                 if wanted.iter().all(|name| seen.contains_key(*name)) {
+                    crate::probe::forget_named("state-test-");
                     return seen;
                 }
             }
+            crate::probe::forget_named("state-test-");
             panic!("the block of {room:?} was not drawn");
         }
 

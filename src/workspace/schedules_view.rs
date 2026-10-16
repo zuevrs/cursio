@@ -699,7 +699,7 @@ mod tests {
             cx: &mut TestAppContext,
             of: &[(&str, &str, bool)],
             refused: usize,
-        ) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<SchedulesView>) {
+        ) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<SchedulesView>) {
             let list = schedules(of);
             let history = if of.is_empty() { Vec::new() } else { stand_load() };
             let (guard, handle, view) = kit::window(cx, |_, cx| SchedulesView::with(list, refused, history, 40.0, kit::theme(), stand_in(), cx));

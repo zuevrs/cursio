@@ -2758,15 +2758,11 @@ mod tests {
 
     /// The controls that were drawn are known by one table for the whole process: the tests that read it take turns.
     #[cfg(feature = "offscreen")]
-    fn one_at_a_time() -> (std::sync::MutexGuard<'static, ()>, std::fs::File) {
+    fn one_at_a_time() -> (crate::probe::WindowGuard, std::sync::MutexGuard<'static, ()>) {
         static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let window = crate::probe::lock_window();
         let guard = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
-        let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).unwrap();
-        unsafe {
-            libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&file), libc::LOCK_EX);
-        }
-        (guard, file)
+        (window, guard)
     }
 
     /// What the last frame drew of the controls that begin with `rail-`, by name: x, y, width and height in points.
