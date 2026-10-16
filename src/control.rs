@@ -2128,6 +2128,19 @@ mod tests {
 
     #[test]
     fn what_a_menu_asks_is_said_in_a_line() {
+        fn asked(menu: &menu::Menu) -> String {
+            let options: Vec<String> = menu
+                .options
+                .iter()
+                .enumerate()
+                .map(|(at, option)| format!("{}. {}", at + 1, clip(option, 48)))
+                .collect();
+            let question = menu
+                .question
+                .as_deref()
+                .map_or("to choose".to_string(), |question| format!("\"{}\"", clip(question, 120)));
+            format!("{question} [{}]", options.join(" | "))
+        }
         let menu = menu::find("  Update available · 0.160.1 → 9.9.9\n  Release notes: x\n\n› 1. Update now\n  2. Skip\n\n  enter continue · esc skip\n")
             .expect("a menu");
         assert_eq!(asked(&menu), "\"Update available · 0.160.1 → 9.9.9\" [1. Update now | 2. Skip]");

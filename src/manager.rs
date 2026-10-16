@@ -1,13 +1,10 @@
-//! Multi-agent manager roster, shared ask queue, OpenRig typing guard, and team rig presets.
+//! Multi-agent manager roster, shared ask queue, and team rig presets.
 //!
 //! This module sits between the session server's panes (`wire::PaneInfo`), the unified waiting queue
 //! (`waiting::Queue`), and multi-agent rigs (`rigs`, `config::RigConfig`):
 //! - `ManagerRoster` aggregates active agent panes across tabs, git worktrees, and machines into a
 //!   single view with normalized status (`Working | Waiting | Idle | Failed`), branch/worktree context,
 //!   and a shared ask queue so a user or lead agent can inspect and answer any worker's pending ask.
-//! - `TypingGuard` tracks the last human keystroke timestamp per pane and retains automated messages
-//!   (MCP `pane_send`, handoffs, rig prompts) in a FIFO queue when a human typed within the cooldown
-//!   window (5 seconds by default), flushing them once the cooldown expires or when the user flushes.
 //! - `TeamPreset` provides built-in multi-agent team templates (`Starter: Builder + Reviewer` and
 //!   `Lead + 2 Workers`) and generates `RigConfig` / `rigs::Plan` launch plans with coordinated
 //!   role prompts (`dev-build`, `dev-review`, `dev-lead`).
@@ -18,12 +15,9 @@ use crate::sessions::Product;
 use crate::waiting::{Key, Place, Queue, Refused, Standing, Taken, Waiting};
 use crate::wire::{AgentState, PaneInfo};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::{Duration, Instant};
-
-/// Default human-typing cooldown during which automated messages to a pane are held back.
-pub const DEFAULT_TYPING_COOLDOWN: Duration = Duration::from_secs(5);
+use std::time::Instant;
 
 /// Role prompt identifier for an implementation / builder seat.
 pub const ROLE_DEV_BUILD: &str = "dev-build";
@@ -422,213 +416,6 @@ fn command_slug(command: &str) -> String {
     base.to_ascii_lowercase()
 }
 
-// ---- OpenRig Typing Guard -----------------------------------------------------------------------
-
-/// Origin of an automated message gated by `TypingGuard`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AutomatedSource {
-    McpSend,
-    McpPrompt,
-    Handoff,
-    RigPrompt,
-}
-
-/// An automated message held in `TypingGuard`'s retained queue while a human is typing in the pane.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RetainedMessage {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub machine: Option<String>,
-    pub pane: u32,
-    pub text: String,
-    pub enter: bool,
-    pub source: AutomatedSource,
-    pub seq: u64,
-}
-
-/// Outcome of submitting an automated message through `TypingGuard::send_or_retain`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GuardOutcome {
-    /// No active human typing cooldown on this pane: deliver these messages in order (any previously
-    /// retained messages for the pane whose cooldown has now expired, followed by the new message).
-    Deliver(Vec<RetainedMessage>),
-    /// A human typed in this pane within the cooldown window: the message was retained in the queue.
-    Retained {
-        remaining: Duration,
-        retained_count: usize,
-    },
-}
-
-/// Per-pane human keystroke tracker and automated-message retention queue.
-///
-/// Prevents automated handoffs, MCP `pane_send` / `agent_prompt` calls, and rig prompts from
-/// interleaving with active human typing in a pane.
-#[derive(Clone, Debug)]
-pub struct TypingGuard {
-    cooldown: Duration,
-    last_human_input_at: HashMap<Key, Instant>,
-    retained: HashMap<Key, VecDeque<RetainedMessage>>,
-    seq: u64,
-}
-
-impl Default for TypingGuard {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TypingGuard {
-    /// Creates a `TypingGuard` with the default 5-second cooldown (`DEFAULT_TYPING_COOLDOWN`).
-    pub fn new() -> Self {
-        Self::with_cooldown(DEFAULT_TYPING_COOLDOWN)
-    }
-
-    /// Creates a `TypingGuard` with a custom human-typing cooldown.
-    pub fn with_cooldown(cooldown: Duration) -> Self {
-        TypingGuard {
-            cooldown,
-            last_human_input_at: HashMap::new(),
-            retained: HashMap::new(),
-            seq: 0,
-        }
-    }
-
-    /// Returns the configured human-typing cooldown duration.
-    pub fn cooldown(&self) -> Duration {
-        self.cooldown
-    }
-
-    /// Updates the human-typing cooldown duration.
-    pub fn set_cooldown(&mut self, cooldown: Duration) {
-        self.cooldown = cooldown;
-    }
-
-    /// Whether any human input timestamps or retained messages are currently tracked.
-    pub fn is_empty(&self) -> bool {
-        self.last_human_input_at.is_empty() && self.retained.is_empty()
-    }
-
-    /// Records a human keystroke on `(machine, pane)` at `now`.
-    pub fn record_human_input(&mut self, machine: Option<&str>, pane: u32, now: Instant) {
-        let key = (machine.map(str::to_string), pane);
-        self.last_human_input_at.insert(key, now);
-    }
-
-    /// Returns the last human keystroke timestamp recorded for `(machine, pane)`.
-    pub fn last_human_input_at(&self, machine: Option<&str>, pane: u32) -> Option<Instant> {
-        let key = (machine.map(str::to_string), pane);
-        self.last_human_input_at.get(&key).copied()
-    }
-
-    /// Returns the remaining cooldown duration if a human typed in `(machine, pane)` within `self.cooldown` of `now`.
-    pub fn remaining_cooldown(&self, machine: Option<&str>, pane: u32, now: Instant) -> Option<Duration> {
-        let last = self.last_human_input_at(machine, pane)?;
-        let elapsed = now.saturating_duration_since(last);
-        (elapsed < self.cooldown).then(|| self.cooldown - elapsed)
-    }
-
-    /// Whether `(machine, pane)` is currently within the human-typing cooldown window at `now`.
-    pub fn is_cooling_down(&self, machine: Option<&str>, pane: u32, now: Instant) -> bool {
-        self.remaining_cooldown(machine, pane, now).is_some()
-    }
-
-    /// Submits an automated message for `(machine, pane)` at `now`.
-    ///
-    /// If a human typed in the target pane within `self.cooldown`, the message is appended to the
-    /// pane's `retained` queue and `GuardOutcome::Retained` is returned. Otherwise, any previously
-    /// retained messages for the pane are drained first, followed by the new message, and returned
-    /// in `GuardOutcome::Deliver`.
-    pub fn send_or_retain(
-        &mut self,
-        machine: Option<&str>,
-        pane: u32,
-        text: impl Into<String>,
-        enter: bool,
-        source: AutomatedSource,
-        now: Instant,
-    ) -> GuardOutcome {
-        self.seq += 1;
-        let msg = RetainedMessage {
-            machine: machine.map(str::to_string),
-            pane,
-            text: text.into(),
-            enter,
-            source,
-            seq: self.seq,
-        };
-        let key = (machine.map(str::to_string), pane);
-        if let Some(remaining) = self.remaining_cooldown(machine, pane, now) {
-            let queue = self.retained.entry(key).or_default();
-            queue.push_back(msg);
-            let retained_count = queue.len();
-            return GuardOutcome::Retained { remaining, retained_count };
-        }
-        let mut ready: Vec<RetainedMessage> = self
-            .retained
-            .remove(&key)
-            .map(|q| q.into_iter().collect())
-            .unwrap_or_default();
-        ready.push(msg);
-        GuardOutcome::Deliver(ready)
-    }
-
-    /// Flushes and returns all retained messages across all panes whose typing cooldown has expired at `now`,
-    /// ordered by their arrival sequence number.
-    pub fn flush_expired(&mut self, now: Instant) -> Vec<RetainedMessage> {
-        let expired_keys: Vec<Key> = self
-            .retained
-            .keys()
-            .filter(|(machine, pane)| !self.is_cooling_down(machine.as_deref(), *pane, now))
-            .cloned()
-            .collect();
-        let mut out = Vec::new();
-        for key in expired_keys {
-            if let Some(queue) = self.retained.remove(&key) {
-                out.extend(queue);
-            }
-        }
-        out.sort_by_key(|m| m.seq);
-        out
-    }
-
-    /// Immediately flushes all retained messages for `(machine, pane)` (e.g. when triggered by the user)
-    /// and clears the active cooldown for that pane.
-    pub fn flush_pane(&mut self, machine: Option<&str>, pane: u32) -> Vec<RetainedMessage> {
-        let key = (machine.map(str::to_string), pane);
-        self.last_human_input_at.remove(&key);
-        self.retained
-            .remove(&key)
-            .map(|q| q.into_iter().collect())
-            .unwrap_or_default()
-    }
-
-    /// Immediately flushes all retained messages across all panes and clears all cooldowns.
-    pub fn flush_all(&mut self) -> Vec<RetainedMessage> {
-        self.last_human_input_at.clear();
-        let mut out: Vec<RetainedMessage> = self
-            .retained
-            .drain()
-            .flat_map(|(_, q)| q.into_iter())
-            .collect();
-        out.sort_by_key(|m| m.seq);
-        out
-    }
-
-    /// Returns the currently retained messages for `(machine, pane)` without removing them.
-    pub fn retained_for(&self, machine: Option<&str>, pane: u32) -> Vec<&RetainedMessage> {
-        let key = (machine.map(str::to_string), pane);
-        self.retained
-            .get(&key)
-            .map(|q| q.iter().collect())
-            .unwrap_or_default()
-    }
-
-    /// Total number of retained messages waiting across all panes.
-    pub fn retained_count(&self) -> usize {
-        self.retained.values().map(VecDeque::len).sum()
-    }
-}
-
 // ---- Team Rig Presets ---------------------------------------------------------------------------
 
 /// Built-in multi-agent team template kind.
@@ -1011,6 +798,7 @@ mod tests {
     use super::*;
     use crate::waiting::{self, Item, Kind, Pick, Route, Source};
     use crate::wire::PaneStatus;
+    use std::time::Duration;
 
     fn sample_pane(
         id: u32,
@@ -1154,94 +942,8 @@ mod tests {
         assert_eq!(taken.carry.label, "Allow once");
 
         // A second answer to the same ask is refused by the shared queue.
-        let second = roster.answer_worker(&mut queue, "2", "1", now + Duration::from_secs(2));
+        let second = roster.answer_worker(&mut queue, "2", "1", now + std::time::Duration::from_secs(2));
         assert!(matches!(second, Err(Refused::Already { .. })));
-    }
-
-    #[test]
-    fn typing_guard_retains_automated_messages_during_5s_cooldown_and_flushes_in_order() {
-        let mut guard = TypingGuard::new();
-        assert_eq!(guard.cooldown(), Duration::from_secs(5));
-        let t0 = Instant::now();
-
-        // Without recent human input, automated messages deliver immediately.
-        let immediate = guard.send_or_retain(
-            None,
-            7,
-            "initial prompt",
-            true,
-            AutomatedSource::RigPrompt,
-            t0,
-        );
-        assert!(matches!(immediate, GuardOutcome::Deliver(ref msgs) if msgs.len() == 1 && msgs[0].text == "initial prompt"));
-
-        // Human types in pane 7 at t0 + 1s.
-        let t_key = t0 + Duration::from_secs(1);
-        guard.record_human_input(None, 7, t_key);
-        assert!(guard.is_cooling_down(None, 7, t_key + Duration::from_secs(2)));
-        assert!(!guard.is_cooling_down(None, 8, t_key + Duration::from_secs(2)));
-
-        // Automated MCP send and handoff to pane 7 within 5s are retained in FIFO order.
-        let held1 = guard.send_or_retain(
-            None,
-            7,
-            "automated handoff 1",
-            true,
-            AutomatedSource::Handoff,
-            t_key + Duration::from_secs(2),
-        );
-        assert_eq!(
-            held1,
-            GuardOutcome::Retained {
-                remaining: Duration::from_secs(3),
-                retained_count: 1,
-            }
-        );
-
-        let held2 = guard.send_or_retain(
-            None,
-            7,
-            "automated mcp send 2",
-            true,
-            AutomatedSource::McpSend,
-            t_key + Duration::from_secs(4),
-        );
-        assert_eq!(
-            held2,
-            GuardOutcome::Retained {
-                remaining: Duration::from_secs(1),
-                retained_count: 2,
-            }
-        );
-        assert_eq!(guard.retained_count(), 2);
-
-        // Before 5s cooldown expires, flush_expired returns nothing.
-        assert!(guard.flush_expired(t_key + Duration::from_millis(4999)).is_empty());
-        assert_eq!(guard.retained_count(), 2);
-
-        // At t_key + 5s, cooldown expires and flush_expired drains both retained messages in FIFO order.
-        let flushed = guard.flush_expired(t_key + Duration::from_secs(5));
-        assert_eq!(flushed.len(), 2);
-        assert_eq!(flushed[0].text, "automated handoff 1");
-        assert_eq!(flushed[1].text, "automated mcp send 2");
-        assert_eq!(guard.retained_count(), 0);
-
-        // Explicit user flush (`flush_pane`) releases retained messages immediately even mid-cooldown.
-        let t_key2 = t0 + Duration::from_secs(10);
-        guard.record_human_input(None, 7, t_key2);
-        guard.send_or_retain(
-            None,
-            7,
-            "urgent message",
-            true,
-            AutomatedSource::McpPrompt,
-            t_key2 + Duration::from_secs(1),
-        );
-        assert_eq!(guard.retained_count(), 1);
-        let user_flushed = guard.flush_pane(None, 7);
-        assert_eq!(user_flushed.len(), 1);
-        assert_eq!(user_flushed[0].text, "urgent message");
-        assert!(!guard.is_cooling_down(None, 7, t_key2 + Duration::from_secs(1)));
     }
 
     #[test]

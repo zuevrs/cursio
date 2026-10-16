@@ -1487,7 +1487,7 @@ impl Server {
             let recent = inner
                 .last_human_key_at
                 .is_some_and(|at| now.saturating_duration_since(at) < HUMAN_TYPING_COOLDOWN);
-            !inner.exited.is_some() && !recent && pane.target_input_state(&inner) == TargetInputState::Idle
+            inner.exited.is_none() && !recent && pane.target_input_state(&inner) == TargetInputState::Idle
         };
         if !ready {
             return;
@@ -5586,8 +5586,10 @@ sleep 6
             }
             _ => unreachable!(),
         };
-        let (parent, parent_rx) = seated_without_pty(&server, &spec_of(1, None, Some("claude\r")));
-        let (child, _child_rx) = seated_without_pty(&server, &spec_of(2, Some(1), Some("codex\r")));
+        let (parent, _extra) = seated_without_pty(&server, &spec_of(1, None, Some("claude\r")));
+        let (parent_tx, parent_rx) = mpsc::channel::<Vec<u8>>();
+        *lock(&parent.input) = parent_tx;
+        let (child, _child_extra) = seated_without_pty(&server, &spec_of(2, Some(1), Some("codex\r")));
 
         // Put parent in Working state first.
         server.apply_said(
@@ -5709,14 +5711,18 @@ sleep 6
         // Integration check on Server: `--when idle` holds in the 16-item per-pane inbox and flushes when idle & after 5 s cooldown.
         let dir = folder("orch2-typing-guard");
         let Some((_path, server)) = serve_with(&dir, None) else { return };
-        let (caller_pane, _) = seated_without_pty(&server, match spawn(1, Some("claude\r")) {
-            Request::Spawn(spec) => &spec.clone(),
+        let spec1 = match spawn(1, Some("claude\r")) {
+            Request::Spawn(spec) => spec,
             _ => unreachable!(),
-        });
-        let (target_pane, target_rx) = seated_without_pty(&server, match spawn(2, Some("codex\r")) {
-            Request::Spawn(spec) => &spec.clone(),
+        };
+        let (caller_pane, _) = seated_without_pty(&server, &spec1);
+        let spec2 = match spawn(2, Some("codex\r")) {
+            Request::Spawn(spec) => spec,
             _ => unreachable!(),
-        });
+        };
+        let (target_pane, _) = seated_without_pty(&server, &spec2);
+        let (target_tx, target_rx) = mpsc::channel::<Vec<u8>>();
+        *lock(&target_pane.input) = target_tx;
         let _ = caller_pane;
         let now = Instant::now();
         lock(&target_pane.inner).last_human_key_at = Some(now);
