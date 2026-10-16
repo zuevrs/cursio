@@ -55,7 +55,8 @@
 //!                     told in between): what a window costs while a program streams into it
 //! strip /tmp/s 0 75 150 300   pictures of the window taken that many milliseconds after the step began: kept in memory
 //!                     and written as /tmp/s-<ms>.png afterwards, so that writing one does not slow the next, and /tmp/s.txt says
-//!                     when each was really taken (a picture of a move; needs the `offscreen` feature; `CURSIO_MOTION=1` for a move)
+//!                     when each was really taken (a picture of a move; needs the `offscreen` feature; `CURSIO_MOTION=1` for a move;
+//!                     `CURSIO_STRIP_BACKDROP=0f1014` lays them over that colour and not the light one, for a dark window)
 //! frametimes 20 /tmp/f.txt   draw a frame every 16 ms for 20 seconds, as a window that is looked at does, and write how long
 //!                     the frames took: `frames=N p50=.. p95=.. max=.. mean=..` in milliseconds (what a stream costs a frame)
 //! render /tmp/s.png [backdrop]   draw a frame to a file, over a colour such
@@ -269,7 +270,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                     let mut said = String::new();
                     for (moment, at, mut image) in taken {
-                        over_backdrop(&mut image, 0xd7dae0);
+                        over_backdrop(&mut image, strip_backdrop(std::env::var("CURSIO_STRIP_BACKDROP").ok().as_deref()));
                         if let Err(error) = image.save(format!("{prefix}-{moment}.png")) {
                             eprintln!("cursio: cannot write {prefix}-{moment}.png: {error}");
                         }
@@ -1328,6 +1329,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
     .detach();
 }
 
+/// What the pictures of a `strip` are laid over: the light backdrop that `render` takes unless it is told another, or the colour that
+/// `CURSIO_STRIP_BACKDROP` names (hex, as `render` takes it). The pane card is not opaque, so a dark window over the light backdrop
+/// washes out the first frames of a move, which is where a card that comes in is looked at.
+#[cfg(feature = "offscreen")]
+fn strip_backdrop(named: Option<&str>) -> u32 {
+    named.and_then(|hex| u32::from_str_radix(hex.trim().trim_start_matches('#'), 16).ok()).unwrap_or(0xd7dae0)
+}
+
 /// The window is see-through where the glass would be; for a picture, that is
 /// put over a plain colour.
 #[cfg(feature = "offscreen")]
@@ -2143,6 +2152,16 @@ mod tests {
         assert!(said.ends_with("row 30") && said.contains("row 19 | row 20") && !said.contains("row 18"), "{said}");
         assert!(gave_up(&wait, "").ends_with("(nothing)"));
         assert!(!said.contains('\n'), "one line");
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[test]
+    fn a_strip_is_laid_over_the_light_backdrop_unless_a_colour_is_named() {
+        assert_eq!(strip_backdrop(None), 0xd7dae0);
+        assert_eq!(strip_backdrop(Some("0f1014")), 0x0f1014);
+        assert_eq!(strip_backdrop(Some(" #0F1014 ")), 0x0f1014);
+        assert_eq!(strip_backdrop(Some("dark")), 0xd7dae0, "a word that is no colour is the default, not black");
+        assert_eq!(strip_backdrop(Some("")), 0xd7dae0);
     }
 
     #[test]
