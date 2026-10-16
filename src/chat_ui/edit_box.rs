@@ -1,11 +1,12 @@
 //! What editing his message where it stands takes (`transcript_edit_box`), as plain data and plain functions with no window, so that
-//! it is tested without one: whether a message can be opened as an edit box, and what saying it again would cut from the list and
-//! ask about the files. The window's side (the click, the box, what Send does) is `ChatView` in `chat_ui.rs`.
+//! it is tested without one: whether a message can be opened as an edit box, what saying it again would cut from the list and ask
+//! about the files, what a press on the box is (a click or the start of a drag), and the one quiet line under the box. The window's
+//! side (the click, the box, what Send does) is `ChatView` in `chat_ui.rs`.
 
 use super::ChatView;
 use crate::chat::Item;
-use crate::chat_checkpoint::Turn;
-use crate::chat_msgs::Now;
+use crate::chat_checkpoint::{self, Turn};
+use crate::chat_msgs::{Action, Now, actions};
 
 /// What sending an edited message does to the conversation and to the files.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,22 +18,47 @@ pub(super) struct EditPlan {
     pub files_at_stake: Vec<Turn>,
 }
 
-/// Whether the message `item` can be opened as an edit box now.
-pub(super) fn editable(item: &Item, _now: &Now) -> bool {
-    matches!(item, Item::User { .. })
+/// Whether the message `item` can be opened as an edit box now: it is his, it has been said (a message that waits for its turn has the
+/// line over the field to be changed in), it has words or files, and the agent is up and idle. It is the very condition of the arrow
+/// back under the message (`Action::Revert`), asked of `chat_msgs::actions` itself, so that the two cannot part: the box does what the
+/// arrow does (the conversation goes back to before the message), and says the new words from there.
+pub(super) fn editable(item: &Item, now: &Now) -> bool {
+    matches!(item, Item::User { .. }) && actions(item, false, *now).contains(&Action::Revert)
 }
 
-/// What sending an edit of the message at `ix` would cut and ask: the plan, from the items.
-pub(super) fn edit_plan(items: &[Item], ix: usize, _local: bool) -> EditPlan {
-    let _ = ChatView::turn_keep_for_revert;
-    EditPlan { keep: ix, files_at_stake: Vec::new() }
+/// What sending an edit of the message at `ix` would cut and ask: the plan, from the items. `local` is whether the files are on this
+/// computer. The arrow back and this plan share their two questions (what is before the message, which turns' files would go back),
+/// so that what the box cuts is what the arrow cuts.
+pub(super) fn edit_plan(items: &[Item], ix: usize, local: bool) -> EditPlan {
+    let keep = ChatView::turn_keep_for_revert(items, ix);
+    let files_at_stake = if local { chat_checkpoint::turns_to_undo(items, keep) } else { Vec::new() };
+    EditPlan { keep, files_at_stake }
 }
+
+/// The one quiet line under the box while the agent does not yet start again from before the message (the next slice, which makes it
+/// forget what came after, changes this and nothing else): it still remembers what came after. None where nothing came after the message,
+/// so that there is nothing to remember.
+pub(super) fn remembers(items: &[Item], ix: usize) -> Option<&'static str> {
+    (items.len() > ix + 1).then_some("The agent still remembers what came after")
+}
+
+/// How far, in points, the pointer may move between the press and the release for the two to be a click: a hand is not still, and a
+/// drag that selects words moves far more than this before it has selected any.
+pub(super) const CLICK_SLOP: f32 = 4.0;
+
+/// Whether a press at `down` and its release at `up` (window points) are a click that opens the edit box, and not the end of a drag
+/// that selected words: the pointer did not move more than `CLICK_SLOP`, and no words are selected where it was let go.
+pub(super) fn is_a_click(down: (f32, f32), up: (f32, f32), selected: bool) -> bool {
+    !selected && (up.0 - down.0).hypot(up.1 - down.1) <= CLICK_SLOP
+}
+
+/// The most rows that the words of the box grow to before they scroll inside it.
+pub(super) const MOST_ROWS: usize = 10;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::How;
-    use crate::chat_msgs::{Action, actions};
     use std::path::PathBuf;
 
     fn said(text: &str) -> Item {
@@ -114,7 +140,8 @@ mod tests {
             for open in [false, true] {
                 for busy in [false, true] {
                     let now = Now { open, busy, can_fork: false };
-                    assert_eq!(editable(item, &now), actions(item, false, now).contains(&Action::Revert), "{item:?} with {now:?}");
+                    let arrow = matches!(item, Item::User { .. }) && actions(item, false, now).contains(&Action::Revert);
+                    assert_eq!(editable(item, &now), arrow, "{item:?} with {now:?}");
                 }
             }
         }
@@ -164,7 +191,24 @@ mod tests {
         for ix in [0, 4, 8] {
             let keep = ChatView::turn_keep_for_revert(&items, ix);
             assert_eq!(edit_plan(&items, ix, true).keep, keep);
-            assert_eq!(edit_plan(&items, ix, true).files_at_stake, crate::chat_checkpoint::turns_to_undo(&items, keep));
+            assert_eq!(edit_plan(&items, ix, true).files_at_stake, chat_checkpoint::turns_to_undo(&items, keep));
         }
+    }
+
+    #[test]
+    fn the_quiet_line_says_what_the_agent_still_has_when_something_came_after_the_message() {
+        let items = three_turns();
+        assert_eq!(remembers(&items, 4), Some("The agent still remembers what came after"));
+        assert_eq!(remembers(&items, 8), Some("The agent still remembers what came after"), "its own answer came after it");
+        assert_eq!(remembers(&[said("alone")], 0), None, "nothing came after the message: nothing to remember");
+    }
+
+    #[test]
+    fn a_press_that_does_not_move_is_a_click_and_one_that_moves_or_selects_is_not() {
+        assert!(is_a_click((100.0, 80.0), (100.0, 80.0), false));
+        assert!(is_a_click((100.0, 80.0), (102.0, 81.0), false), "a hand is not still");
+        assert!(!is_a_click((100.0, 80.0), (140.0, 80.0), false), "a drag along the words selects them");
+        assert!(!is_a_click((100.0, 80.0), (100.0, 120.0), false), "a drag down the words too");
+        assert!(!is_a_click((100.0, 80.0), (100.0, 80.0), true), "words were selected where it was let go: that press was a selection");
     }
 }
