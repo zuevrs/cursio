@@ -370,8 +370,9 @@ fn build_hover_arts(
         .collect()
 }
 
-/// What shows when a tab is rested on: its live miniature, its name, how it is, and a row for each fact, the ports as
-/// links to the pages that listen there.
+/// What shows when a tab is rested on: its name, what it does or waits for in the colour of how it stands, a row for each fact
+/// that says something (the last sentence first, the ports as links to the pages that listen there), and for a program that has the
+/// whole screen its live miniature.
 struct FactsCard {
     label: SharedString,
     hint: Option<SharedString>,
@@ -389,7 +390,10 @@ impl Render for FactsCard {
         let theme = self.theme;
         let (local, tab) = (self.local, self.tab);
         let arts = build_hover_arts(&self.panes, theme, cx);
-        let rows = self.rows.iter().cloned().map(|row| {
+        // How the tab stands has the whole width under the name, in its tone; each other fact is a row of its own.
+        let state = self.rows.first().filter(|row| row.is_state()).cloned();
+        let has_rows = self.rows.iter().any(|row| !row.is_state());
+        let rows = self.rows.iter().filter(|row| !row.is_state()).cloned().map(|row| {
             let tone = match row.tone {
                 facts::Tone::Calm => theme.text,
                 facts::Tone::Dirty => theme.warn,
@@ -467,13 +471,42 @@ impl Render for FactsCard {
                     .text_color(theme.text)
                     .child(self.label.clone()),
             )
+            .children(state.map(|row| {
+                let tone = match row.tone {
+                    facts::Tone::Calm => widgets::tip_hint(theme),
+                    facts::Tone::Dirty => theme.warn,
+                    facts::Tone::Failing => theme.danger,
+                    facts::Tone::Waiting => theme.waiting,
+                };
+                // What asks for the person or has failed is a little heavier than the quiet words of what works: it is read first.
+                let loud = row.tone != facts::Tone::Calm;
+                probe::named(
+                    div()
+                        .min_w_0()
+                        .line_clamp(4)
+                        .text_ellipsis()
+                        .text_size(px(11.5))
+                        .line_height(px(16.0))
+                        .text_color(tone)
+                        .when(loud, |this| this.font_weight(gpui_kit::FontWeight::MEDIUM))
+                        .child(SharedString::from(row.value)),
+                    move || format!("tab-card-state-{tab}"),
+                )
+            }))
             .children(self.hint.clone().map(|hint| {
                 div().min_w_0().line_clamp(2).text_ellipsis().text_size(px(11.5)).line_height(px(16.0)).text_color(widgets::tip_hint(theme)).child(hint)
             }))
-            .when(!self.rows.is_empty(), |this| {
-                this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).children(rows)
-            })
+            .when(has_rows, |this| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).children(rows))
     }
+}
+
+/// What goes under the name of a card when it has no line of how the tab stands: the hint the place gives (the folder, on the strip),
+/// and not what the `Last` row says already. With a state line the hint is not wanted: the line is what the tab says under its name.
+fn hint_of(hint: Option<String>, found: &Facts) -> Option<String> {
+    if found.state.is_some() {
+        return None;
+    }
+    hint.filter(|hint| !said_on_last_row(hint, found.last.as_ref())).filter(|hint| !hint.trim().is_empty())
 }
 
 /// Whether a line that would stand under the name of a tab says what the card's `Last` row already says: it is the first sentence
@@ -487,7 +520,35 @@ fn said_on_last_row(hint: &str, last: Option<&Last>) -> bool {
     last.text.starts_with(&said)
 }
 
+/// How a tab stands, for its card.
+struct CardState {
+    /// What it does or waits for, in the colour of how it stands (`facts::state_line`); none for a tab with nothing to say.
+    line: Option<(String, facts::Tone)>,
+}
+
 impl Workspace {
+    /// How the tab with the id `tab` stands, as its card says it: what the vertical sidebar's row of it says under its name (the
+    /// pane that speaks for the tab, in the words every place has for an agent, but not cut to one line: a question is read whole
+    /// here), and the last step it took for when that says no more than that it works. None when the tab is gone.
+    fn card_state(&self, id: u64, cx: &gpui_kit::App) -> Option<CardState> {
+        let (ix, tab) = self.tabs.iter().enumerate().find(|(_, tab)| tab.id == id)?;
+        let agents = self.agents(cx);
+        let badges = self.badges(&tab.root.leaves(), &agents);
+        let agent_of = |pane: PaneId| agents.iter().find(|agent| agent.key == (self.machine.clone(), pane));
+        // The pane that speaks for the tab is the one the sidebar picks: what asks, then what failed, then what is done, then what works.
+        let lead = badges.iter().min_by_key(|badge| (badge.look.urgency(), agent_of(badge.pane).is_none(), badge.pane != tab.focused))?;
+        // A tab with no agent has its folder where an agent's words are: that says where it is, and not how it stands.
+        let (said, held) = match agent_of(lead.pane) {
+            Some(agent) => {
+                let sentence = agent.say_with(lead.look, agent.message.as_deref(), |view| view.sentence());
+                (crate::sidebar::second_line(lead.look, &sentence, agent.task.as_deref()), Some(agent.for_secs))
+            }
+            None => (String::new(), None),
+        };
+        let step = self.tab_steps(ix).pop().map(|(_, step)| step);
+        Some(CardState { line: facts::state_line(lead.look.state(), &said, step.as_deref(), held) })
+    }
+
     /// The card of the tab at `ix`, for what shows when it is rested on, or none when the tab has nothing to say of itself.
     /// It stays when the pointer goes onto it, which is what makes a link in it something to click.
     pub(super) fn facts_card(
@@ -495,13 +556,16 @@ impl Workspace {
         ix: usize,
         label: String,
         hint: Option<String>,
-        cx: &gpui_kit::App,
+        cx: &Context<Self>,
     ) -> Option<impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static> {
         let found = self.tab_facts(ix, cx);
         let inactive = ix != self.active && !self.tabs.get(ix).is_some_and(|tab| tab.pinned);
         if found.is_empty() && !inactive {
             return None;
         }
+        // How the tab stands is asked of the window when the card opens and not at every frame: it is what the sidebar's row says of
+        // it, which costs a look at every agent.
+        let (workspace, id) = (cx.weak_entity(), self.tabs.get(ix)?.id);
         let panes: Vec<(Rect, gpui_kit::WeakEntity<Terminal>, bool)> = self
             .tabs
             .get(ix)
@@ -518,13 +582,15 @@ impl Workspace {
             })
             .unwrap_or_default();
         let (theme, local) = (self.theme, self.machine.is_none());
-        // What the agent said last has a row of its own below, and the line a tab gives when its agent is done is those same
-        // words: the card says them once.
-        let hint = hint.filter(|hint| !said_on_last_row(hint, found.last.as_ref())).map(SharedString::from).filter(|hint| !hint.is_empty());
         let label = SharedString::from(label);
         Some(move |_: &mut Window, cx: &mut gpui_kit::App| {
+            let mut found = found.clone();
+            found.state = workspace.read_with(&*cx, |this, cx| this.card_state(id, cx)).ok().flatten().and_then(|state| state.line);
+            // What the agent said last has a row of its own, and the line a tab gives when its agent is done is those same words:
+            // the card says them once.
+            let hint = hint_of(hint.clone(), &found).map(SharedString::from);
             let rows = facts::card(&found, unix_now());
-            let (label, hint, panes) = (label.clone(), hint.clone(), panes.clone());
+            let (label, panes) = (label.clone(), panes.clone());
             cx.new(|cx| {
                 let tick = widgets::moves().then(|| {
                     cx.spawn(async move |this, cx| {
@@ -554,8 +620,9 @@ impl Workspace {
         let now = unix_now();
         (0..self.tabs.len())
             .map(|ix| {
-                let found = self.tab_facts(ix, cx);
+                let mut found = self.tab_facts(ix, cx);
                 let line = facts::plain(&facts::line(&found, self.config.tab_facts, 80));
+                found.state = self.tabs.get(ix).and_then(|tab| self.card_state(tab.id, cx)).and_then(|state| state.line);
                 let card: Vec<String> = facts::card(&found, now).into_iter().map(|row| format!("{}: {}", row.label, row.value)).collect();
                 format!("tab {ix}: {line} || {}\n", card.join(" | "))
             })
@@ -589,6 +656,22 @@ mod tests {
         assert!(!said_on_last_row("Нормально — жду задачу.", None));
         assert!(!said_on_last_row("  ", last.as_ref()));
         assert!(!said_on_last_row("", None));
+    }
+
+    #[test]
+    fn a_card_with_a_state_line_has_no_hint_under_the_name_and_one_without_keeps_the_folder_unless_the_last_row_says_it() {
+        let folder = || Some("alpha".to_string());
+        let with = |state: Option<(String, facts::Tone)>, last| Facts { state, last, ..Facts::default() };
+        let waiting = Some(("Needs you: Edit src/main.rs".to_string(), facts::Tone::Waiting));
+        // The line of how the tab stands is what it says under its name: the folder (or the words a sidebar row has) would say it twice.
+        assert_eq!(hint_of(folder(), &with(waiting.clone(), None)), None);
+        assert_eq!(hint_of(Some("Needs you: Edit src/main.rs".to_string()), &with(waiting, None)), None);
+        // A shell has no such line, and its folder is the line.
+        assert_eq!(hint_of(folder(), &with(None, None)).as_deref(), Some("alpha"));
+        // What the `Last` row says is not said twice, and a blank is no hint.
+        assert_eq!(hint_of(Some("Done: all green.".to_string()), &with(None, said("Done: all green."))), None);
+        assert_eq!(hint_of(Some("  ".to_string()), &with(None, None)), None);
+        assert_eq!(hint_of(None, &with(None, None)), None);
     }
 
     #[test]
