@@ -1,0 +1,500 @@
+//! A pane that is switched between the conversation and the agent's own screen, until the other form has drawn.
+//!
+//! The switch drops the pane and opens another, which is given the command of the other form (`forms::switch_form_with`), and what that
+//! pane is before the agent is up is a bare shell: the folder for its name, the prompt for its tile, an empty screen, then the line that is
+//! typed into it. None of that is what was asked for, and it goes by in half a second or two. So the new pane keeps what the old one wore
+//! (`Switching`: the name and the tile, which its head and its tab go on showing) and, in the place of the screen, shows one card in the
+//! look of the chat's own wait (`chat_states::waiting_room`). The card comes in over `COMES_IN` and, when the other form has drawn, goes
+//! out over `GOES_OUT` while the real thing comes in under it, so that it is one movement and not a blink. `switch_cover` says what is
+//! shown, from what the window sees of the pane and never from the clock alone, except to give up; `pane_view.rs` draws the layer.
+
+use super::*;
+use crate::chat_states::{self, Look};
+use alacritty_terminal::term::TermMode;
+use gpui_kit::AnyElement;
+
+/// What the conversation's composer takes at the foot of the pane while a session loads, in points: the conversation centres its own wait
+/// above it, so a card that is to be followed by that wait stands that much higher than the middle of the body, and the one does not
+/// jump when the other takes over.
+const CHAT_ROOM: f32 = 156.0;
+/// How long the card waits for the other form before it gives way to whatever the pane is by then.
+pub(super) const GIVES_UP_AFTER: Duration = Duration::from_secs(6);
+/// How long the card takes to come in, and to go out again. A fade, and no longer: the pane under it is already there.
+pub(super) const COMES_IN: Duration = widgets::Motion::FAST;
+pub(super) const GOES_OUT: Duration = widgets::Dur::NORMAL;
+/// How often a pane that is switched is looked at: a conversation tells the window at once, a screen that took over does not.
+const WATCH: Duration = Duration::from_millis(33);
+/// How long the note stays that says a form did not come up.
+const NOTE_LASTS: Duration = Duration::from_secs(8);
+
+/// What a pane keeps of itself from the press that switched it until the other form has drawn.
+pub(super) struct Switching {
+    /// The form that is being opened.
+    pub(super) to: Form,
+    /// When it was asked for.
+    pub(super) since: Instant,
+    /// The agent, as the card names it.
+    pub(super) agent: String,
+    /// What the head and the tab of the pane said, and the tile they wore, before the press: they go on saying it.
+    pub(super) name: String,
+    pub(super) face: widgets::Face,
+    pub(super) tint: widgets::Tint,
+    /// When the card began to go out. The window sets it at the first look that finds the other form drawn.
+    pub(super) left: Option<Instant>,
+    /// What opens the form it came from: the way out when the other one does not come up.
+    pub(super) back: Option<WayBack>,
+}
+
+/// What it takes to open a form again: the command, and where and at which session.
+#[derive(Clone)]
+pub(super) struct WayBack {
+    pub(super) command: String,
+    pub(super) cwd: Option<PathBuf>,
+    pub(super) session: Option<String>,
+}
+
+impl Switching {
+    pub(super) fn new(to: Form, agent: &str, name: String, face: widgets::Face, tint: widgets::Tint, since: Instant) -> Switching {
+        Switching { to, since, agent: agent.to_string(), name, face, tint, left: None, back: None }
+    }
+
+    /// What the card says while the other form is on its way.
+    pub(super) fn words(&self) -> String {
+        match self.to {
+            Form::Terminal => format!("Opening {} in its own screen...", self.agent),
+            Form::Chat => "Opening the chat...".to_string(),
+        }
+    }
+
+    /// What the card says when the pane ended before the other form was up.
+    fn failure(&self) -> String {
+        match self.to {
+            Form::Terminal => format!("{} could not open its own screen: the pane ended first.", self.agent),
+            Form::Chat => format!("{} could not open the chat: the pane ended first.", self.agent),
+        }
+    }
+
+    /// The quiet note that says why the card gave way to what is there.
+    fn gave_up(&self) -> String {
+        let secs = GIVES_UP_AFTER.as_secs();
+        match self.to {
+            Form::Terminal => format!("{} has not opened its own screen in {secs} seconds. This is the pane as it is.", self.agent),
+            Form::Chat => format!("The chat has not opened in {secs} seconds. This is the pane as it is."),
+        }
+    }
+
+    /// What the button says that opens the form it came from.
+    pub(super) fn way_back_label(&self) -> &'static str {
+        match self.to {
+            Form::Terminal => "Back to the chat",
+            Form::Chat => "Back to its own screen",
+        }
+    }
+
+    /// The tile of the pane as the tab and the head draw it while it is switched: the one it had.
+    pub(super) fn badge(&self, pane: PaneId) -> Badge {
+        Badge {
+            pane,
+            face: self.face.clone(),
+            tint: self.tint,
+            look: rail::Look::Idle,
+            unseen: false,
+            said: format!("{} \u{b7} {}", self.agent, self.words().trim_end_matches('.')),
+        }
+    }
+}
+
+/// What a pane that was switched shows in the place of its body.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Cover {
+    /// Nothing: no switch, or the other form has drawn.
+    None,
+    /// The card, with the words it says.
+    Card { words: String },
+    /// The pane ended before the other form was up: what went wrong. The way to the other form is `Switching::way_back_label`.
+    Failed { why: String },
+    /// The other form was not up in `GIVES_UP_AFTER`: the card gives way to what is there, and this is the quiet note that says why.
+    GaveUp { note: String },
+}
+
+/// What a pane that is switched covers its body with. `own_form_drawn` is whether the form that was asked for has drawn (a conversation
+/// that began to tell, a screen that took over from the shell), `failed` whether the pane ended before it did.
+pub(super) fn switch_cover(switching: Option<&Switching>, own_form_drawn: bool, failed: bool, now: Instant) -> Cover {
+    let Some(switching) = switching else {
+        return Cover::None;
+    };
+    if own_form_drawn || switching.left.is_some() {
+        return Cover::None;
+    }
+    if failed {
+        return Cover::Failed { why: switching.failure() };
+    }
+    if now.saturating_duration_since(switching.since) >= GIVES_UP_AFTER {
+        return Cover::GaveUp { note: switching.gave_up() };
+    }
+    Cover::Card { words: switching.words() }
+}
+
+/// How long a program that is no shell may be in front, with nothing to say that it has drawn, before whatever it shows is taken for its
+/// screen: an agent that draws among the lines of the shell and leaves the cursor where it was has no better sign than that.
+const SCREEN_WAIT: Duration = Duration::from_secs(2);
+
+/// Whether the agent's own screen is up: the program has taken the whole screen (`alt_screen`), or a program that is no shell is in front and
+/// has put the cursor away (`cursor_hidden`, as an agent that draws its own does) or has had `SCREEN_WAIT` (`ran`). A program that is only
+/// in front is not enough: the shell has typed its name, and nothing of it is drawn yet.
+pub(super) fn screen_is_up(alt_screen: bool, cursor_hidden: bool, process: Option<&str>, ran: Duration) -> bool {
+    let program = process.is_some_and(|name| !is_shell(name));
+    alt_screen || (program && (cursor_hidden || ran >= SCREEN_WAIT))
+}
+
+/// Whether the card has been in long enough to go out: a form that is up before the card has come in (a conversation, which a warm
+/// shell starts in a few tens of milliseconds) is let in after it, so that the card is not a flash that goes before it is there, and
+/// what goes out has come in whole. Where nothing moves there is nothing to wait for.
+fn card_has_come_in(since: Instant, now: Instant, moves: bool) -> bool {
+    !moves || now.saturating_duration_since(since) >= COMES_IN
+}
+
+/// How the live body of a pane (its screen or its conversation) is drawn while the pane is switched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Live {
+    /// As it always is: no switch, or it is over.
+    Whole,
+    /// Laid out, so that the program is told the room it has, and neither drawn nor answered to: the card stands in its place.
+    Hidden,
+    /// Coming in while the card goes out.
+    Arriving,
+}
+
+impl Live {
+    /// The body in this state. Where it is `Whole` this is the body itself and nothing around it.
+    pub(super) fn wrap(self, id: PaneId, body: impl IntoElement + 'static) -> AnyElement {
+        match self {
+            Live::Whole => body.into_any_element(),
+            Live::Hidden => div().size_full().invisible().child(body).into_any_element(),
+            Live::Arriving => widgets::eased(true, div().size_full().child(body), ("switch-live-in", id), GOES_OUT, |live, done| {
+                live.opacity(widgets::settle(done))
+            }),
+        }
+    }
+}
+
+/// What `render_pane` lays over and under the body of a pane: how the body is drawn, and the card over it.
+pub(super) struct Layer {
+    pub(super) live: Live,
+    pub(super) card: Option<AnyElement>,
+}
+
+impl Pane {
+    /// What the pane still wears of itself, if it is switched and the card has not begun to go out: from then on the pane is the new
+    /// form and what it says of itself is true again (its tile has its dot, its head the name of the program).
+    pub(super) fn held(&self) -> Option<&Switching> {
+        self.switching.as_ref().filter(|held| held.left.is_none())
+    }
+}
+
+impl Workspace {
+    /// What the head and the tab of the pane `id` call it: the name it had while it is switched, else the program's.
+    pub(super) fn head_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
+        match self.panes.get(&id) {
+            Some(pane) => pane.held().map_or_else(|| pane.terminal.read(cx).heading(), |held| held.name.clone()),
+            None => String::new(),
+        }
+    }
+
+    /// What the pane `id` wears now, to give to the pane that takes its place when its agent is switched to the other form.
+    pub(super) fn hold_for_switch(&self, id: PaneId, switch: &Switch, back: Option<WayBack>, cx: &gpui_kit::App) -> Option<Switching> {
+        let badge = self.badges(&[id], &self.agents(cx)).into_iter().next()?;
+        let mut held = Switching::new(switch.from.other(), switch.product.name(), self.head_name(id, cx), badge.face, badge.tint, Instant::now());
+        held.back = back;
+        Some(held)
+    }
+
+    /// From now on the pane `id` is switched: it wears what `held` says, and is looked at until the other form has drawn.
+    pub(super) fn begin_switching(&mut self, id: PaneId, held: Switching, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return;
+        };
+        pane.switching = Some(held);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(WATCH).await;
+                if !this.update(cx, |this, cx| this.watch_switch(id, cx)).unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// What the window sees of a pane that is switched: whether the form that was asked for has drawn, and whether the pane ended first.
+    fn switch_seen(&self, id: PaneId, cx: &gpui_kit::App) -> (bool, bool) {
+        let Some(pane) = self.panes.get(&id) else {
+            return (false, false);
+        };
+        let Some(held) = pane.switching.as_ref() else {
+            return (false, false);
+        };
+        let terminal = pane.terminal.read(cx);
+        let drawn = match held.to {
+            Form::Chat => pane.chat.is_some(),
+            Form::Terminal => {
+                let mode = terminal.mode();
+                let ran = terminal.program_began().elapsed().unwrap_or_default();
+                screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), terminal.process.as_deref(), ran)
+            }
+        };
+        (drawn && card_has_come_in(held.since, Instant::now(), widgets::moves()), terminal.exited.is_some())
+    }
+
+    /// One look at a pane that is switched, and whether it still is: the card goes out once the other form has drawn (or the wait is
+    /// given up, which the pane says in a quiet note), and the pane lets go of what it wore when the card is gone.
+    fn watch_switch(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
+        let now = Instant::now();
+        let (drawn, failed) = self.switch_seen(id, cx);
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return false;
+        };
+        let verdict = switch_cover(pane.switching.as_ref(), drawn, failed, now);
+        let Some(held) = pane.switching.as_mut() else {
+            return false;
+        };
+        match verdict {
+            Cover::Card { .. } | Cover::Failed { .. } => true,
+            Cover::GaveUp { note } => {
+                held.left = Some(now);
+                self.say_for(id, note, false, NOTE_LASTS, cx);
+                cx.notify();
+                true
+            }
+            Cover::None => match held.left {
+                // Where nothing moves the card is gone with the look that finds the form drawn; where it does, the look that finds it drawn
+                // starts the going out, which takes `GOES_OUT`.
+                None if !widgets::moves() => {
+                    pane.switching = None;
+                    cx.notify();
+                    false
+                }
+                None => {
+                    held.left = Some(now);
+                    cx.notify();
+                    true
+                }
+                Some(at) if now.saturating_duration_since(at) >= GOES_OUT + WATCH || !widgets::moves() => {
+                    pane.switching = None;
+                    cx.notify();
+                    false
+                }
+                Some(_) => true,
+            },
+        }
+    }
+
+    /// The card that is drawn over a pane that is switched, and how its body is drawn under it.
+    pub(super) fn switch_layer(&self, id: PaneId, cx: &mut Context<Self>) -> Layer {
+        let whole = Layer { live: Live::Whole, card: None };
+        let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
+            return whole;
+        };
+        let theme = self.theme;
+        let (drawn, failed) = self.switch_seen(id, cx);
+        let look = Look { theme, dim: theme.text_dim, red: theme.danger };
+        let tile = || widgets::disc(32.0, held.tint, held.face.clone(), None, theme);
+        // The card is the chat's own wait (`chat_states::waiting_room`), and where the conversation is what opens it stands where the
+        // conversation's own wait will stand.
+        let waiting_room = |words: String| {
+            let room = chat_states::waiting_room(tile(), words.into(), look, "switch-cover-card", "switch-cover-spin");
+            if held.to == Form::Chat { room.bottom(px(CHAT_ROOM)) } else { room }
+        };
+        match switch_cover(Some(held), drawn, failed, Instant::now()) {
+            Cover::Card { words } => {
+                let room = waiting_room(words);
+                let card = widgets::eased(widgets::moves(), room, ("switch-card-in", id), COMES_IN, |room, done| {
+                    room.opacity(widgets::settle(done))
+                });
+                Layer { live: Live::Hidden, card: Some(card) }
+            }
+            Cover::Failed { why } => {
+                let button = widgets::button(("switch-cover-back", id), held.way_back_label(), widgets::Kind::Secondary, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.switch_back(id, window, cx)));
+                let room = div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.0))
+                    .px(px(24.0))
+                    .text_center()
+                    .child(tile())
+                    .child(div().text_size(px(14.0)).text_color(theme.text).child(SharedString::from(why)))
+                    .children(held.back.as_ref().map(|_| probe::named(div().pt(px(4.0)).child(button), || "switch-cover-back".to_string())));
+                Layer { live: Live::Hidden, card: Some(probe::named(room, || "switch-cover-failed".to_string()).into_any_element()) }
+            }
+            // The other form has drawn, or the wait was given up: the card goes out while the body comes in. Where nothing moves, it is gone.
+            Cover::None | Cover::GaveUp { .. } if !widgets::moves() => whole,
+            Cover::None | Cover::GaveUp { .. } => {
+                let room = waiting_room(held.words());
+                let card = widgets::eased(true, room, ("switch-card-out", id), GOES_OUT, |room, done| {
+                    room.opacity(1.0 - widgets::settle(done))
+                });
+                Layer { live: Live::Arriving, card: Some(card) }
+            }
+        }
+    }
+
+    /// The way out of a pane that ended before the other form was up: the form it came from, in the place of the pane, which wears the
+    /// same name and tile again while that one opens.
+    pub(super) fn switch_back(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
+            return;
+        };
+        let Some(back) = held.back.clone() else {
+            return;
+        };
+        let again = Switching::new(held.to.other(), &held.agent, held.name.clone(), held.face.clone(), held.tint, Instant::now());
+        if let Some(new) = self.replace_pane(id, format!("{}\r", back.command), back.cwd, back.session, window, cx) {
+            self.begin_switching(new, again, cx);
+        }
+    }
+
+    /// What a script reads of a pane that is switched: the name its head says, the tile of its tab, and what is drawn over its body.
+    pub(super) fn switching_report(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        let pane = self.panes.get(&id)?;
+        let held = pane.switching.as_ref()?;
+        let tile = self.badges(&[id], &self.agents(cx)).first().map(|badge| match &badge.face {
+            widgets::Face::Logo(logo) => format!("logo {logo}"),
+            widgets::Face::Initials(letters) => format!("letters {letters}"),
+            widgets::Face::Glyph(path) if *path == assets::PROMPT => "prompt".to_string(),
+            widgets::Face::Glyph(_) => "glyph".to_string(),
+        });
+        let (drawn, failed) = self.switch_seen(id, cx);
+        let cover = match switch_cover(Some(held), drawn, failed, Instant::now()) {
+            Cover::None if held.left.is_some() => "going out".to_string(),
+            Cover::None => "none".to_string(),
+            Cover::Card { words } => format!("card {words:?}"),
+            Cover::Failed { why } => format!("failed {why:?}"),
+            Cover::GaveUp { .. } => "gave up".to_string(),
+        };
+        Some(format!(
+            "switching to {}: head {:?}, tab tile {}, {cover}",
+            held.to.word(),
+            held.name,
+            tile.unwrap_or_else(|| "none".to_string())
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(to: Form, since: Instant) -> Switching {
+        Switching::new(to, "omp", "omp".to_string(), widgets::Face::Logo("omp"), widgets::Tint::from(0x5b8def), since)
+    }
+
+    #[test]
+    fn a_pane_that_is_not_switched_has_no_card() {
+        let now = Instant::now();
+        for (drawn, failed) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert_eq!(switch_cover(None, drawn, failed, now), Cover::None);
+        }
+    }
+
+    #[test]
+    fn the_card_is_there_from_the_press_and_says_what_is_opened() {
+        let began = Instant::now();
+        let to_screen = held(Form::Terminal, began);
+        assert_eq!(switch_cover(Some(&to_screen), false, false, began), Cover::Card { words: "Opening omp in its own screen...".to_string() });
+        let to_chat = held(Form::Chat, began);
+        assert_eq!(switch_cover(Some(&to_chat), false, false, began), Cover::Card { words: "Opening the chat...".to_string() });
+        // And it stays while the form takes its time, up to the last moment before it gives up.
+        let late = began + GIVES_UP_AFTER - Duration::from_millis(1);
+        assert!(matches!(switch_cover(Some(&to_screen), false, false, late), Cover::Card { .. }));
+    }
+
+    #[test]
+    fn the_card_is_gone_at_the_first_look_that_finds_the_other_form_drawn() {
+        let began = Instant::now();
+        let switching = held(Form::Terminal, began);
+        assert!(matches!(switch_cover(Some(&switching), false, false, began + Duration::from_millis(40)), Cover::Card { .. }));
+        assert_eq!(switch_cover(Some(&switching), true, false, began + Duration::from_millis(41)), Cover::None);
+        // A form that drew, and then the pane ended, is not a start that failed.
+        assert_eq!(switch_cover(Some(&switching), true, true, began + Duration::from_millis(900)), Cover::None);
+        // Once it has begun to go out it does not come back, whatever the screen does next.
+        let mut going = held(Form::Chat, began);
+        going.left = Some(began + Duration::from_millis(50));
+        assert_eq!(switch_cover(Some(&going), false, false, began + Duration::from_millis(60)), Cover::None);
+    }
+
+    #[test]
+    fn after_six_seconds_the_card_gives_way_and_says_why() {
+        let began = Instant::now();
+        let screen = held(Form::Terminal, began);
+        match switch_cover(Some(&screen), false, false, began + GIVES_UP_AFTER) {
+            Cover::GaveUp { note } => assert_eq!(note, "omp has not opened its own screen in 6 seconds. This is the pane as it is."),
+            other => panic!("{other:?}"),
+        }
+        let chat = held(Form::Chat, began);
+        match switch_cover(Some(&chat), false, false, began + GIVES_UP_AFTER + Duration::from_secs(3)) {
+            Cover::GaveUp { note } => assert_eq!(note, "The chat has not opened in 6 seconds. This is the pane as it is."),
+            other => panic!("{other:?}"),
+        }
+        // A form that drew in time says nothing of the wait, however late the window looks.
+        assert_eq!(switch_cover(Some(&chat), true, false, began + Duration::from_secs(30)), Cover::None);
+    }
+
+    #[test]
+    fn a_pane_that_ended_first_shows_what_failed_and_the_way_to_the_other_form() {
+        let began = Instant::now();
+        let screen = held(Form::Terminal, began);
+        assert_eq!(
+            switch_cover(Some(&screen), false, true, began + Duration::from_millis(300)),
+            Cover::Failed { why: "omp could not open its own screen: the pane ended first.".to_string() }
+        );
+        // It stays what it is, with no giving up: the person is to choose.
+        assert!(matches!(switch_cover(Some(&screen), false, true, began + Duration::from_secs(60)), Cover::Failed { .. }));
+        assert_eq!(screen.way_back_label(), "Back to the chat");
+        assert_eq!(held(Form::Chat, began).way_back_label(), "Back to its own screen");
+    }
+
+    #[test]
+    fn a_form_that_is_up_early_waits_for_the_card_to_come_in_where_things_move() {
+        let since = Instant::now();
+        let ms = Duration::from_millis;
+        assert!(!card_has_come_in(since, since + ms(50), true), "up at 50 ms: the card is half in, let it come in first");
+        assert!(!card_has_come_in(since, since + ms(119), true));
+        assert!(card_has_come_in(since, since + COMES_IN, true), "in whole at 120 ms: it may go out");
+        assert!(card_has_come_in(since, since + ms(50), false), "nothing moves: nothing to wait for");
+    }
+
+    #[test]
+    fn the_screen_is_up_when_the_program_took_it_or_has_put_the_cursor_away_or_has_had_its_time() {
+        let at_once = Duration::from_millis(80);
+        // The shell is in front, and has typed the name: nothing is drawn yet, whatever the cursor does.
+        assert!(!screen_is_up(false, false, None, at_once));
+        assert!(!screen_is_up(false, false, Some("zsh"), Duration::from_secs(9)));
+        assert!(!screen_is_up(false, true, Some("-zsh"), Duration::from_secs(9)));
+        // The program is in front, and that is all that is known: it is booting.
+        assert!(!screen_is_up(false, false, Some("omp"), at_once));
+        assert!(!screen_is_up(false, false, Some("omp"), SCREEN_WAIT - Duration::from_millis(1)));
+        // It took the whole screen, or put the cursor away to draw its own, or has had its time.
+        assert!(screen_is_up(true, false, Some("omp"), at_once));
+        assert!(screen_is_up(true, false, None, at_once));
+        assert!(screen_is_up(false, true, Some("omp"), at_once));
+        assert!(screen_is_up(false, false, Some("omp"), SCREEN_WAIT));
+    }
+
+    #[test]
+    fn a_pane_that_is_switched_wears_the_tile_and_name_it_had() {
+        let switching = held(Form::Terminal, Instant::now());
+        let badge = switching.badge(7);
+        assert_eq!(badge.pane, 7);
+        assert!(matches!(badge.face, widgets::Face::Logo("omp")));
+        assert_eq!(badge.tint, widgets::Tint::from(0x5b8def));
+        assert_eq!(badge.look, rail::Look::Idle);
+        assert_eq!(badge.said, "omp \u{b7} Opening omp in its own screen");
+        assert_eq!(switching.name, "omp");
+    }
+}

@@ -481,6 +481,7 @@ impl Workspace {
                 mark: Mark::default(),
                 project: None,
                 _subscriptions: subscriptions,
+                switching: None,
             },
         );
         id

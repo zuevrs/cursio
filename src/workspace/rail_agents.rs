@@ -264,6 +264,11 @@ impl Workspace {
             .iter()
             .filter_map(|id| {
                 let pane = self.panes.get(id)?;
+                // A pane that is switched between the conversation and the agent's own screen wears the tile it had until the other form
+                // has drawn: for that while it is a shell, which is nothing that was asked for (`switch_cover`).
+                if let Some(held) = pane.held() {
+                    return Some(held.badge(*id));
+                }
                 match agents.iter().find(|agent| agent.key == (self.machine.clone(), *id)) {
                     Some(agent) => {
                         // What the queue of asks says of the pane has the last word on whether the tab needs the user.

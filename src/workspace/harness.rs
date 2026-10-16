@@ -301,6 +301,10 @@ impl Workspace {
                         if tab.zoomed == Some(id) {
                             link.push_str(" [zoomed]");
                         }
+                        // What a pane that is being switched shows in the place of what it is (see `switch_cover`).
+                        if let Some(report) = self.switching_report(id, cx) {
+                            link.push_str(&format!(" [{report}]"));
+                        }
                         (terminal.heading(), link)
                     })
                     .unwrap_or_default();
