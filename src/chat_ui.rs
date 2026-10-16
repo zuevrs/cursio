@@ -16,6 +16,7 @@
 
 use crate::acp::{Detail, Step, StepStatus};
 use crate::actions::{FindNext, FindPrevious, OfferAccept, OfferClose, OfferDown, OfferUp, OpenFind};
+use crate::activity;
 use crate::assets;
 use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
 use crate::chat_msgs::{self, Action};
@@ -5118,66 +5119,20 @@ fn kind_icon(kind: &str) -> &'static str {
     }
 }
 
-/// What a run of tools did, in a line, in Cursor's words: `Explored 4 files, 2 searches, ran 1 command`, by the kinds of the tools, in
-/// one order whatever the order they came in: what was looked at, what was fetched, what was run, what was changed, who was started.
-/// Thinking is not counted when anything else was done (the time of the run says it); it is the line when it is all there is.
-fn fold_words(kinds: &[&str]) -> String {
-    let count = |wanted: &[&str]| kinds.iter().filter(|kind| wanted.contains(kind)).count();
-    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    let mut explored: Vec<String> = Vec::new();
-    let (files, searches) = (count(&["read"]), count(&["search"]));
-    if files > 0 {
-        explored.push(plural(files, "file", "files"));
-    }
-    if searches > 0 {
-        explored.push(plural(searches, "search", "searches"));
-    }
-    let mut words: Vec<String> = Vec::new();
-    if !explored.is_empty() {
-        words.push(format!("explored {}", explored.join(", ")));
-    }
-    let known = ["read", "search", "fetch", "execute", "edit", "delete", "move", "write", "think", chat_tools::SUBAGENT];
-    for (n, verb, one, many) in [
-        (count(&["fetch"]), "fetched", "page", "pages"),
-        (count(&["execute"]), "ran", "command", "commands"),
-        (count(&["edit", "write", "delete", "move"]), "edited", "file", "files"),
-        (count(&[chat_tools::SUBAGENT]), "started", "subagent", "subagents"),
-        (kinds.iter().filter(|kind| !known.contains(kind)).count(), "used", "other tool", "other tools"),
-    ] {
-        if n > 0 {
-            words.push(format!("{verb} {}", plural(n, one, many)));
+/// What a run of items did, counted: its tools that are not steps of a child agent (`child` says, by the place of an item among all
+/// of them, which are; `first` is the place of the first of `items`) and its thoughts. The words of the count are the model's
+/// (`activity::fold_line`): the rail, the Board and the tabs say what a whole turn did with the same ones.
+fn run_tally(items: &[Item], first: usize, child: impl Fn(usize) -> bool) -> activity::Tally {
+    let mut tally = activity::Tally::default();
+    for (at, item) in items.iter().enumerate() {
+        match item {
+            Item::Tool(_) if child(first + at) => {}
+            Item::Tool(tool) => activity::count_tool(&mut tally, tool),
+            Item::Thought(_) => tally.note(activity::Verb::Think),
+            _ => {}
         }
     }
-    let thoughts = count(&["think"]);
-    if words.is_empty() && thoughts > 0 {
-        words.push(if thoughts == 1 { "thought".to_string() } else { format!("thought {thoughts} times") });
-    }
-    let mut line = words.join(", ");
-    if !line.is_empty() {
-        let first = line[..1].to_uppercase();
-        line.replace_range(..1, &first);
-    }
-    line
-}
-
-/// What the line of a folded run says: how long the agent worked when that is told, joined with what its tools did (`Worked for 45s · ran 4 commands, read 2 files`)
-/// when the run had tools other than thinking, or what the tools did alone when the turn had more than one run or is still going.
-fn fold_line_words(worked: Option<u64>, kinds: &[&str]) -> String {
-    let summary = fold_words(kinds);
-    match worked {
-        Some(secs) => {
-            let time = worked_words(secs);
-            if kinds.iter().any(|&kind| kind != "think") && !summary.is_empty() {
-                let mut rest = summary;
-                let first = rest[..1].to_lowercase();
-                rest.replace_range(..1, &first);
-                format!("{time} \u{b7} {rest}")
-            } else {
-                time
-            }
-        }
-        None => summary,
-    }
+    tally
 }
 
 /// What the agent said in the turn that the footer at `footer` ends, to be copied: its messages, with a blank line between them,
@@ -7825,29 +7780,19 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
 #[allow(clippy::too_many_arguments)]
 fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
-    let kinds: Vec<String> = view
+    let tally = view
         .read_with(cx, |this, cx| {
             this.terminal
                 .read(cx)
                 .chat()
                 .map(|log| {
-                    log.items
-                        .iter()
-                        .enumerate()
-                        .skip(ix)
-                        .take(count)
-                        .filter_map(|(at, item)| match item {
-                            Item::Tool(_) if this.tree.parent(at).is_some() => None,
-                            Item::Tool(tool) => Some(tool.kind.clone()),
-                            Item::Thought(_) => Some("think".to_string()),
-                            _ => None,
-                        })
-                        .collect()
+                    let rest = log.items.get(ix..).unwrap_or(&[]);
+                    run_tally(&rest[..count.min(rest.len())], ix, |at| this.tree.parent(at).is_some())
                 })
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    let words = fold_line_words(worked, &kinds.iter().map(String::as_str).collect::<Vec<_>>());
+    let words = activity::fold_line(worked.map(worked_words), &tally);
     let toggle = view.clone();
     // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
     // its words start where the words of the answer and the face over them start.
@@ -9116,22 +9061,46 @@ mod tests {
         assert!(words.len() > MOST_PIECE && pieces(words).len() >= 2);
     }
 
+    /// A call of the edit tool that changed `path` by these many lines.
+    fn edit_of(id: &str, path: &str, added: usize, removed: usize) -> Item {
+        let Item::Tool(mut edit) = tool(id, &format!("Edit {path}"), "edit", ToolState::Done) else { unreachable!() };
+        edit.details.push(Detail::File(path.into()));
+        edit.details.extend((0..added).map(|n| Detail::Added(format!("new {n}"))));
+        edit.details.extend((0..removed).map(|n| Detail::Removed(format!("old {n}"))));
+        Item::Tool(edit)
+    }
+
     #[test]
-    fn what_a_run_did_is_said_by_the_kinds_of_its_tools() {
-        assert_eq!(fold_words(&["execute", "execute", "read", "execute", "read", "execute"]), "Explored 2 files, ran 4 commands");
-        assert_eq!(fold_words(&["read", "read", "search", "search", "execute"]), "Explored 2 files, 2 searches, ran 1 command");
-        assert_eq!(fold_words(&["edit", "move", "delete"]), "Edited 3 files");
-        assert_eq!(fold_words(&["search", "fetch", "think", "other", "mcp"]), "Explored 1 search, fetched 1 page, used 2 other tools");
-        assert_eq!(fold_words(&["think"]), "Thought");
-        assert_eq!(fold_words(&["think", "think"]), "Thought 2 times", "thinking is said only when it is all that was done");
-        assert_eq!(fold_words(&[]), "");
-        // When the turn is over and had one run, its line tells both how long it worked and what tools it used.
-        assert_eq!(
-            fold_line_words(Some(45), &["execute", "execute", "read"]),
-            "Worked for 45s \u{b7} explored 1 file, ran 2 commands"
-        );
-        assert_eq!(fold_line_words(Some(12), &["think", "think"]), "Worked for 12s");
-        assert_eq!(fold_line_words(None, &["execute", "read"]), "Explored 1 file, ran 1 command");
+    fn a_run_is_said_in_the_words_that_the_rail_says_of_the_same_turn() {
+        // One turn of one run, the way a tool-heavy agent has it: the chat's line over the run and the card that the rail, the Board and
+        // a tab's hover give the finished agent come to the same words, because one function says them.
+        let items = vec![
+            user("fix the lexer"),
+            Item::Thought("where is it".into()),
+            tool("1", "Read src/lexer.rs", "read", ToolState::Done),
+            tool("2", "Read src/token.rs", "read", ToolState::Done),
+            tool("3", "grep TODO", "search", ToolState::Done),
+            edit_of("4", "src/lexer.rs", 15, 2),
+            edit_of("5", "src/token.rs", 3, 1),
+            tool("6", "cargo test", "execute", ToolState::Done),
+            Item::Said("Fixed.".into()),
+            footer(),
+        ];
+        let tally = run_tally(&items[1..8], 1, |_| false);
+        let fold = activity::fold_line(Some(worked_words(45)), &tally);
+        assert_eq!(fold, "Worked for 45s \u{b7} explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files");
+        let doing = activity::of_items(&items, false);
+        let done = activity::View { state: Some(crate::wire::AgentState::Done), doing: Some(&doing), message: Some("Fixed."), quiet: Duration::ZERO };
+        assert_eq!(done.card().head, "Done \u{b7} explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files");
+        assert_eq!(done.line(), "Done \u{b7} +18 -3 in 2 files");
+        // Said without the time and the state they are the same sentence.
+        assert_eq!(activity::fold_line(None, &tally), "Explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files");
+        assert_eq!(doing.tally.words(), activity::fold_line(None, &tally));
+        // What a child agent did is not counted in the run of its parent.
+        let child = |at: usize| at == 2;
+        assert_eq!(run_tally(&items[1..5], 1, child).words(), "Explored 1 file, 1 search");
+        // A run that only thought says nothing but its time.
+        assert_eq!(activity::fold_line(Some(worked_words(12)), &run_tally(&items[1..2], 1, |_| false)), "Worked for 12s");
     }
 
     #[test]

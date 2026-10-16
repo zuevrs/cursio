@@ -1,0 +1,1381 @@
+//! One picture of what an agent is doing, in the same words wherever it is shown (the rail, the Board, a tab's hover, a Sessions
+//! row, a notification, the chat's fold line), made from two kinds of source and with no window: the typed steps that hooks tell
+//! the server (`hooks`: tool names and what they were given), and the items of a chat (`chat::Item`).
+//!
+//! The pieces, small to large: an `Act` is a verb and what it was done to; a `Tally` counts what a turn did (`Explored 4 files,
+//! 2 searches, ran 1 command · +18 -3 in 2 files`, the words that the chat's fold line says too: `fold_words` lives here); a
+//! `Tracker` takes the words of a hook, one by one, and keeps what runs now; a `Doing` is what the tracker (or a chat) comes to
+//! and travels over the wire; a `View` is a `Doing` seen with how the agent stands, and says it in three sizes (`chip` at most 16
+//! characters, `line` at most 40, `card` two lines). `Stand` and `rank` are the one order of what a person looks at first.
+
+use crate::acp::Detail;
+use crate::chat::{AskKind, Item, Tool, ToolState};
+use crate::facts::{cut_chars, cut_middle};
+use crate::wire::AgentState;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+/// The kind that says a call starts a child agent (see `acp::child`).
+pub const SUBAGENT: &str = "subagent";
+
+/// Seconds after the last word at which what an agent "does now" stops being known: a step that ended, or a guess at thinking.
+/// An agent that says nothing for this long while it works is at work, and that is all that is said of it.
+pub const LAPSE: u32 = 30;
+
+/// The most characters of a chip, and of a line.
+pub const CHIP: usize = 16;
+pub const LINE: usize = 40;
+
+/// The most characters of what an act was done to that is kept: the rest is for a window to cut, and the wire to be spared.
+const KEPT: usize = 160;
+/// How many calls at once a tracker knows of, and how many files of one turn it tells apart.
+const RUNNING: usize = 8;
+const FILES: usize = 64;
+/// How far back a chat is read for its last turn: the items of a turn are few; a pathological one is not read to its start.
+const TURN: usize = 4096;
+
+// ---- what a call is ----------------------------------------------------------------------------------------------------
+
+/// What a call of a tool is, one set for the kinds an ACP agent gives its tools and for the names of the tools of hooks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verb {
+    Think,
+    Read,
+    Search,
+    Fetch,
+    Run,
+    Edit,
+    Agent,
+    Other,
+}
+
+impl Verb {
+    /// The verb of the kind that an ACP agent gives a tool (`execute`, `read`, `edit` ...). What is not known is `Other`.
+    pub fn of_kind(kind: &str) -> Verb {
+        match kind {
+            "read" => Verb::Read,
+            "search" => Verb::Search,
+            "fetch" => Verb::Fetch,
+            "execute" => Verb::Run,
+            "edit" | "write" | "delete" | "move" => Verb::Edit,
+            SUBAGENT => Verb::Agent,
+            "think" => Verb::Think,
+            _ => Verb::Other,
+        }
+    }
+
+    /// The verb of the name of a tool of a hook (`Bash`, `Read`, `apply_patch` ...), and none for a tool that is no work to be told
+    /// of (a plan being kept).
+    pub fn of_tool(tool: &str) -> Option<Verb> {
+        Some(match tool {
+            "apply_patch" | "Edit" | "MultiEdit" | "NotebookEdit" | "Write" => Verb::Edit,
+            "Bash" | "BashOutput" | "PowerShell" | "exec_command" | "shell" | "shell_command" | "write_stdin" => Verb::Run,
+            "Read" | "read_file" | "view_image" => Verb::Read,
+            "Grep" | "Glob" | "grep_files" | "search_query" | "list_dir" | "WebSearch" | "web_search" => Verb::Search,
+            "WebFetch" => Verb::Fetch,
+            "Task" | "Agent" | "spawn_agent" | "spawnAgent" => Verb::Agent,
+            "TodoWrite" | "TaskCreate" | "TaskUpdate" | "TaskList" | "update_plan" | "ExitPlanMode" | "AskUserQuestion"
+            | "request_user_input" => return None,
+            _ => Verb::Other,
+        })
+    }
+
+    /// What it says while it is going on: `Reading`.
+    fn going(self) -> &'static str {
+        match self {
+            Verb::Think => "Thinking",
+            Verb::Read => "Reading",
+            Verb::Search => "Searching",
+            Verb::Fetch => "Fetching",
+            Verb::Run | Verb::Agent => "Running",
+            Verb::Edit => "Editing",
+            Verb::Other => "Using",
+        }
+    }
+
+    /// What several of them at once are: `3 files`.
+    fn several(self, n: u32) -> String {
+        let (one, many) = match self {
+            Verb::Think => ("thought", "thoughts"),
+            Verb::Read | Verb::Edit => ("file", "files"),
+            Verb::Search => ("pattern", "patterns"),
+            Verb::Fetch => ("page", "pages"),
+            Verb::Run => ("command", "commands"),
+            Verb::Agent => ("subagent", "subagents"),
+            Verb::Other => ("tool", "tools"),
+        };
+        format!("{n} {}", if n == 1 { one } else { many })
+    }
+}
+
+/// One thing an agent does: a verb and what it is done to (a path, a pattern, a command, an address, the kind of a helper; empty when
+/// the agent did not say).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Act {
+    pub verb: Verb,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub what: String,
+}
+
+impl Act {
+    pub fn new(verb: Verb, what: &str) -> Act {
+        Act { verb, what: one_line(what, KEPT) }
+    }
+
+    /// The act of a call in a chat: by its kind, and what its title says it was done to.
+    pub fn of_tool(tool: &Tool) -> Act {
+        Act::new(Verb::of_kind(&tool.kind), &object_of(&tool.kind, &tool.title))
+    }
+}
+
+/// What a title of a tool call says the call was done to: the title without the word that the agent put first when that word is the
+/// verb of the call (`Read src/main.rs` is `src/main.rs`; agents word the verb as they like), and a command without the quotes
+/// that the agent may have put round it.
+pub fn object_of(kind: &str, title: &str) -> String {
+    let title = title.trim();
+    let verbs: &[&str] = match kind {
+        "execute" => &["run", "running", "ran", "bash", "shell", "execute", "$"],
+        "read" => &["read", "reading", "view", "open", "cat"],
+        "edit" | "write" => &[
+            "edit", "editing", "edited", "write", "writing", "wrote", "create", "creating", "created", "update", "updating", "modify",
+            "patch", "apply",
+        ],
+        "delete" => &["delete", "deleting", "remove", "removing", "rm"],
+        "move" => &["move", "moving", "rename", "renaming", "mv"],
+        "search" => &["grep", "glob", "search", "searching", "searched", "find", "list", "ls", "websearch"],
+        "fetch" => &["fetch", "fetching", "fetched", "webfetch", "web"],
+        _ => &[],
+    };
+    let first = title.split_whitespace().next().map(|word| word.trim_end_matches(':').to_lowercase());
+    let object = match first {
+        Some(word) if verbs.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
+        _ => title,
+    };
+    let object = if kind == "execute" { object.trim_matches('`').trim() } else { object };
+    if object.is_empty() { title } else { object }.to_string()
+}
+
+// ---- what a turn did ----------------------------------------------------------------------------------------------------
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// What a turn did, counted, in the words the chat's fold line has always used. The sizes of the edits are those that were told: an
+/// edit that did not tell its size is counted as a file edited and has no `+ -`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tally {
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub read: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub searched: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fetched: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ran: u32,
+    /// Calls that changed files.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub edited: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub agents: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub other: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub thoughts: u32,
+    /// Lines added and taken away by the edits whose size was told, and how many files the edits were in.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub added: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub removed: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub files: u32,
+    /// The files that were told apart, to count each once; not sent: the count is.
+    #[serde(skip)]
+    paths: Vec<String>,
+}
+
+impl Tally {
+    /// The counts of a list of tool kinds, as the fold line of a run of tools has them.
+    pub fn of_kinds(kinds: &[&str]) -> Tally {
+        let mut tally = Tally::default();
+        for kind in kinds {
+            tally.note(Verb::of_kind(kind));
+        }
+        tally
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Tally::default()
+    }
+
+    /// Nothing was done but thinking (or nothing at all): the time of a run says that, and its words need not.
+    fn only_thinking(&self) -> bool {
+        self.read + self.searched + self.fetched + self.ran + self.edited + self.agents + self.other == 0
+    }
+
+    /// One more call of this kind. A call that changed files is `edit`, which knows which and how much.
+    pub fn note(&mut self, verb: Verb) {
+        match verb {
+            Verb::Think => self.thoughts += 1,
+            Verb::Read => self.read += 1,
+            Verb::Search => self.searched += 1,
+            Verb::Fetch => self.fetched += 1,
+            Verb::Run => self.ran += 1,
+            Verb::Edit => self.edited += 1,
+            Verb::Agent => self.agents += 1,
+            Verb::Other => self.other += 1,
+        }
+    }
+
+    /// A call that changed these files (each once, however often), by this many lines added and taken away when it said.
+    pub fn edit(&mut self, paths: &[&str], size: Option<(u32, u32)>) {
+        self.edited += 1;
+        for path in paths.iter().filter(|path| !path.is_empty()) {
+            if self.paths.len() < FILES && !self.paths.iter().any(|known| known == path) {
+                self.paths.push((*path).to_string());
+                self.files += 1;
+            }
+        }
+        if let Some((added, removed)) = size {
+            self.added = self.added.saturating_add(added);
+            self.removed = self.removed.saturating_add(removed);
+        }
+    }
+
+    /// `+18 -3 in 2 files`, when the sizes of edits were told.
+    fn changed(&self) -> Option<String> {
+        (self.added + self.removed > 0).then(|| {
+            let files = if self.files > 0 { self.files } else { self.edited.max(1) };
+            format!("+{} -{} in {}", self.added, self.removed, plural(files, "file", "files"))
+        })
+    }
+
+    /// What was done, in a line, in Cursor's words: `Explored 4 files, 2 searches, ran 1 command · +18 -3 in 2 files`, in one order
+    /// whatever the order the calls came in: what was looked at, what was fetched, what was run, what was changed, who was started.
+    /// Thinking is not counted when anything else was done (the time of the run says it); it is the line when it is all there is.
+    /// Nothing done is an empty line.
+    pub fn words(&self) -> String {
+        let mut words: Vec<String> = Vec::new();
+        let mut explored: Vec<String> = Vec::new();
+        if self.read > 0 {
+            explored.push(plural(self.read, "file", "files"));
+        }
+        if self.searched > 0 {
+            explored.push(plural(self.searched, "search", "searches"));
+        }
+        if !explored.is_empty() {
+            words.push(format!("explored {}", explored.join(", ")));
+        }
+        let changed = self.changed();
+        for (n, verb, one, many) in [
+            (self.fetched, "fetched", "page", "pages"),
+            (self.ran, "ran", "command", "commands"),
+            (if changed.is_some() { 0 } else { self.edited }, "edited", "file", "files"),
+            (self.agents, "started", "subagent", "subagents"),
+            (self.other, "used", "other tool", "other tools"),
+        ] {
+            if n > 0 {
+                words.push(format!("{verb} {}", plural(n, one, many)));
+            }
+        }
+        if words.is_empty() && changed.is_none() && self.thoughts > 0 {
+            words.push(if self.thoughts == 1 { "thought".to_string() } else { format!("thought {} times", self.thoughts) });
+        }
+        let mut line = words.join(", ");
+        if let Some(changed) = changed {
+            line = if line.is_empty() { changed } else { format!("{line} \u{b7} {changed}") };
+        }
+        capital(&line)
+    }
+
+    /// The most that fits a line of 40 characters: what was changed when that is known, else the first of what was done.
+    fn short(&self) -> Option<String> {
+        self.changed().or_else(|| {
+            let words = self.words();
+            words.split(", ").next().map(|first| first.to_lowercase()).filter(|first| !first.is_empty())
+        })
+    }
+}
+
+/// What a run of tools did, from the kinds of the tools: the words of the chat's fold line (`Explored 4 files, ran 1 command`).
+pub fn fold_words(kinds: &[&str]) -> String {
+    Tally::of_kinds(kinds).words()
+}
+
+/// What the line of a folded run of a chat says: how long the agent worked when that is told (`Worked for 45s`), joined with what
+/// its tools did (`Worked for 45s · ran 4 commands, read 2 files`) when the run had tools other than thinking, or what the tools
+/// did alone when the turn had more than one run or is still going. `worked` is the words of the time.
+pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
+    let summary = tally.words();
+    match worked {
+        Some(time) if !tally.only_thinking() && !summary.is_empty() => format!("{time} \u{b7} {}", lower(&summary)),
+        Some(time) => time,
+        None => summary,
+    }
+}
+
+fn plural(n: u32, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+fn lower(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The first line of a text, its blanks made single and the whole cut to `most` characters.
+fn one_line(text: &str, most: usize) -> String {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    cut_chars(&line, most)
+}
+
+// ---- what is done now, and what a turn came to --------------------------------------------------------------------------
+
+/// What an agent does now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Now {
+    /// Between steps, or at a step that nothing was told of.
+    Thinking,
+    /// At a step: the one that began last, and how many of that verb go on at once (1 for one alone).
+    At {
+        act: Act,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        same: u32,
+    },
+    /// It asks the user something: the question.
+    Asks(String),
+    /// It asks to be allowed something: what it means to do (`run cargo test`).
+    Approval(String),
+}
+
+/// What an agent does and what its turn has done: what travels over the wire to a window (`PaneStatus.doing`), made by a `Tracker`
+/// where hooks arrive or by `of_items` from a chat.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Doing {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<Now>,
+    /// What this turn has done so far; what the last one did when the agent is done.
+    #[serde(default, skip_serializing_if = "Tally::is_empty")]
+    pub tally: Tally,
+    /// After this many seconds without a word `now` is no longer what is known (a step that ended, a guess at thinking); a step that
+    /// is going on, and a question, are true until the next word and have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lapse: Option<u32>,
+}
+
+/// What a hook said about a tool call or a question, in the typed form that the server's tracker takes (`Request::Status.act`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Note {
+    /// A tool call began.
+    Begin(Act),
+    /// A tool call ended (it did, or failed), with how many lines it added and took away when it was an edit that told.
+    End {
+        act: Act,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<(u32, u32)>,
+    },
+    /// The agent asks the user something.
+    Asks(String),
+    /// The agent asks to be allowed something.
+    Approval(String),
+}
+
+/// The words of the hooks of one agent, taken one by one, and what they come to: what is going on now and what the turn has done.
+/// Bounded: a tab that has worked all day holds no more than one that has just begun.
+#[derive(Clone, Debug, Default)]
+pub struct Tracker {
+    state: Option<AgentState>,
+    /// Calls that began and have not ended, oldest first.
+    running: Vec<Act>,
+    /// The call that ended last.
+    last: Option<Act>,
+    /// The agent says when a call begins: what is not going on is then thinking, and not the step that ended.
+    begins: bool,
+    asks: Option<Now>,
+    tally: Tally,
+}
+
+impl Tracker {
+    /// An agent said how it is: `state` (none: it is nothing in particular now), what it said (`message`), whether this is a new turn
+    /// (`fresh`: what it was asked came with it), and the typed `note` of a call or a question when it had one.
+    pub fn hear(&mut self, state: Option<AgentState>, message: Option<&str>, fresh: bool, note: Option<Note>) {
+        let before = self.state;
+        let at_work = state == Some(AgentState::Working);
+        // A turn begins with what the user asked, or with work after an agent that was done, failed or was nothing: the counts of
+        // the last one are not of this one. Work after a question is the turn going on.
+        if fresh || (at_work && matches!(before, None | Some(AgentState::Done | AgentState::Error))) {
+            *self = Tracker::default();
+        }
+        self.state = state;
+        match state {
+            None | Some(AgentState::Done | AgentState::Error) => {
+                // What ran is over: a call that never said it ended is not still going on.
+                self.running.clear();
+                self.asks = None;
+                if state.is_none() {
+                    *self = Tracker::default();
+                }
+            }
+            Some(AgentState::Working) => self.asks = None,
+            Some(AgentState::Waiting) => {
+                self.asks = Some(match &note {
+                    Some(Note::Approval(what)) => Now::Approval(one_line(what, KEPT)),
+                    Some(Note::Asks(question)) => Now::Asks(one_line(question, KEPT)),
+                    _ => Now::Asks(message.map(|said| one_line(said, KEPT)).unwrap_or_default()),
+                });
+            }
+        }
+        match note {
+            Some(Note::Begin(act)) => {
+                self.begins = true;
+                if self.running.len() == RUNNING {
+                    self.running.remove(0);
+                }
+                self.running.push(act);
+            }
+            Some(Note::End { act, size }) => {
+                let at = self.running.iter().rposition(|going| *going == act).or_else(|| self.running.iter().rposition(|going| going.verb == act.verb));
+                if let Some(at) = at {
+                    self.running.remove(at);
+                }
+                match act.verb {
+                    Verb::Edit => self.tally.edit(&[act.what.as_str()], size),
+                    verb => self.tally.note(verb),
+                }
+                self.last = Some(act);
+            }
+            Some(Note::Asks(_) | Note::Approval(_)) | None => {}
+        }
+    }
+
+    /// What the words so far come to.
+    pub fn doing(&self) -> Doing {
+        let (now, lapse) = match self.state {
+            None | Some(AgentState::Done | AgentState::Error) => (None, None),
+            Some(AgentState::Waiting) => (self.asks.clone(), None),
+            Some(AgentState::Working) => match self.running.last() {
+                Some(act) => {
+                    let same = self.running.iter().filter(|going| going.verb == act.verb).count() as u32;
+                    (Some(Now::At { act: act.clone(), same }), None)
+                }
+                None if self.begins => (Some(Now::Thinking), Some(LAPSE)),
+                None => match &self.last {
+                    Some(act) => (Some(Now::At { act: act.clone(), same: 1 }), Some(LAPSE)),
+                    None => (None, None),
+                },
+            },
+        };
+        Doing { now, tally: self.tally.clone(), lapse }
+    }
+}
+
+// ---- what a chat is doing ------------------------------------------------------------------------------------------------
+
+/// What a chat is doing, from the items of its last turn (and no further back: the transcript is not read): what is going on, what
+/// the turn has done, what is asked. `working` is whether the agent is at work.
+pub fn of_items(items: &[Item], working: bool) -> Doing {
+    let from = items.len().saturating_sub(TURN);
+    let turn = &items[from..];
+    let start = turn.iter().rposition(|item| matches!(item, Item::User { .. })).map_or(0, |at| at + 1);
+    let turn = &turn[start..];
+    let mut tally = Tally::default();
+    let mut running: Vec<Act> = Vec::new();
+    let mut asks: Option<Now> = None;
+    for item in turn {
+        match item {
+            Item::Tool(tool) if tool.parent.is_none() => {
+                if tool.state == ToolState::Running {
+                    running.push(Act::of_tool(tool));
+                } else {
+                    count_tool(&mut tally, tool);
+                }
+            }
+            Item::Thought(_) => tally.note(Verb::Think),
+            Item::Ask(ask) if ask.answer.is_none() => {
+                asks = Some(match ask.what {
+                    AskKind::Permission => Now::Approval(one_line(&ask.title, KEPT)),
+                    AskKind::Question => Now::Asks(one_line(&ask.title, KEPT)),
+                    AskKind::Plan => Now::Asks("approve the plan".to_string()),
+                });
+            }
+            _ => {}
+        }
+    }
+    if running.len() > RUNNING {
+        running.drain(..running.len() - RUNNING);
+    }
+    let now = match (asks, running.last()) {
+        (Some(ask), _) => Some(ask),
+        (None, Some(act)) => {
+            let same = running.iter().filter(|going| going.verb == act.verb).count() as u32;
+            Some(Now::At { act: act.clone(), same })
+        }
+        (None, None) if working => Some(Now::Thinking),
+        (None, None) => None,
+    };
+    Doing { now, tally, lapse: None }
+}
+
+/// One more call of a tool of a chat in a tally: an edit by the files it changed and by how much, any other by its kind. The chat's
+/// fold line and what a window says of the whole turn count a call in this one way.
+pub fn count_tool(tally: &mut Tally, tool: &Tool) {
+    match Verb::of_kind(&tool.kind) {
+        Verb::Edit => {
+            let paths = edit_paths(tool);
+            tally.edit(&paths.iter().map(String::as_str).collect::<Vec<_>>(), edit_size(tool));
+        }
+        verb => tally.note(verb),
+    }
+}
+
+/// The files that a call of an edit tool changed: those its details name, else the one its title says.
+fn edit_paths(tool: &Tool) -> Vec<String> {
+    let named: Vec<String> = tool
+        .details
+        .iter()
+        .filter_map(|detail| match detail {
+            Detail::File(path) if !path.trim().is_empty() => Some(path.trim().to_string()),
+            _ => None,
+        })
+        .collect();
+    if named.is_empty() { vec![object_of(&tool.kind, &tool.title)] } else { named }
+}
+
+/// How many lines an edit added and took away, when what is shown of the change is all of it (a change of which some is not in
+/// sight has no size to give).
+fn edit_size(tool: &Tool) -> Option<(u32, u32)> {
+    let sized = tool.details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
+    if !sized || tool.details.iter().any(|detail| matches!(detail, Detail::More(_))) {
+        return None;
+    }
+    let (mut added, mut removed) = (0u32, 0u32);
+    for detail in &tool.details {
+        match detail {
+            Detail::Added(_) => added += 1,
+            Detail::Removed(_) => removed += 1,
+            _ => {}
+        }
+    }
+    Some((added, removed))
+}
+
+// ---- how it is said ------------------------------------------------------------------------------------------------------
+
+/// The five words for how an agent stands, which the rail, the Board, the Sessions panel and the tabs all use: none is an agent that
+/// runs and has said nothing.
+pub fn state_word(state: Option<AgentState>) -> &'static str {
+    match state {
+        Some(AgentState::Working) => "Working",
+        Some(AgentState::Waiting) => "Needs you",
+        Some(AgentState::Done) => "Done",
+        Some(AgentState::Error) => "Failed",
+        None => "Idle",
+    }
+}
+
+/// A path cut in the middle to at most `most` characters, keeping the name of the file whole when it can be: `src/…/lexer.rs`.
+pub fn cut_path(path: &str, most: usize) -> String {
+    if path.chars().count() <= most {
+        return path.to_string();
+    }
+    let (folder, name) = match path.rfind('/') {
+        Some(at) if at + 1 < path.len() => (&path[..at], &path[at + 1..]),
+        _ => return cut_middle(path, most),
+    };
+    let name_len = name.chars().count();
+    // `…/` stands for what is left out, and `/…/` when a head of the folders is kept.
+    if name_len + 2 > most {
+        return cut_middle(name, most);
+    }
+    let room = most.saturating_sub(name_len + 3);
+    let mut head = String::new();
+    for part in folder.split('/') {
+        let next = if head.is_empty() { part.to_string() } else { format!("{head}/{part}") };
+        if next.chars().count() > room {
+            break;
+        }
+        head = next;
+    }
+    if head.is_empty() { format!("\u{2026}/{name}") } else { format!("{head}/\u{2026}/{name}") }
+}
+
+/// The last part of a path, which a person calls the file.
+fn base(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}
+
+/// What an act says while it is going on, in at most `room` characters when `room` is given; the chip says the least that is telling.
+/// `same` is how many of its verb go on at once.
+fn going_words(act: &Act, same: u32, room: Option<usize>, chip: bool) -> String {
+    let verb = act.verb.going();
+    if same > 1 {
+        return format!("{verb} {}", act.verb.several(same));
+    }
+    let what = act.what.trim();
+    let object: String = match act.verb {
+        Verb::Think => return verb.to_string(),
+        Verb::Agent if chip => return "Subagent".to_string(),
+        Verb::Agent if what.is_empty() => return "Running a subagent".to_string(),
+        Verb::Agent => return cut_chars(&format!("Running the {what} subagent"), room.unwrap_or(usize::MAX)),
+        Verb::Search if chip => return verb.to_string(),
+        Verb::Read | Verb::Edit if chip => base(what).to_string(),
+        Verb::Run | Verb::Other if chip => what.split_whitespace().next().unwrap_or("").to_string(),
+        _ => what.to_string(),
+    };
+    if object.is_empty() {
+        return verb.to_string();
+    }
+    let head = if act.verb == Verb::Search { format!("{verb} for") } else { verb.to_string() };
+    let object = match room {
+        Some(room) => {
+            let left = room.saturating_sub(head.chars().count() + 1);
+            if matches!(act.verb, Verb::Read | Verb::Edit) && !chip { cut_path(&object, left) } else { cut_chars(&object, left) }
+        }
+        None => object,
+    };
+    if object.is_empty() { verb.to_string() } else { format!("{head} {object}") }
+}
+
+fn now_words(now: &Now, size: Size) -> String {
+    match (now, size) {
+        (Now::Thinking, _) => "Thinking".to_string(),
+        (Now::At { act, same }, Size::Chip) => cut_middle(&going_words(act, *same, None, true), CHIP),
+        (Now::At { act, same }, Size::Line) => going_words(act, *same, Some(LINE), false),
+        (Now::At { act, same }, Size::Card) => going_words(act, *same, Some(CARD_HEAD), false),
+        (Now::Asks(question), Size::Chip) => {
+            let _ = question;
+            "Needs you".to_string()
+        }
+        (Now::Asks(question), Size::Line) => asked("Needs you", question, LINE),
+        (Now::Asks(question), Size::Card) => asked("Needs you", question, CARD_HEAD),
+        (Now::Approval(_), Size::Chip) => "Needs approval".to_string(),
+        (Now::Approval(what), Size::Line) => asked("Needs approval", what, LINE),
+        (Now::Approval(what), Size::Card) => asked("Needs approval", what, CARD_HEAD),
+    }
+}
+
+/// `Needs you: Allow Bash(git push)?`, cut to `most` characters at the end of the question.
+fn asked(head: &str, question: &str, most: usize) -> String {
+    let question = question.trim();
+    if question.is_empty() {
+        return head.to_string();
+    }
+    let left = most.saturating_sub(head.chars().count() + 2);
+    if left < 4 {
+        return head.to_string();
+    }
+    format!("{head}: {}", cut_chars(question, left))
+}
+
+/// The most characters of the first line of a card.
+const CARD_HEAD: usize = 72;
+/// The most characters of the second.
+const CARD_MORE: usize = 160;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Size {
+    Chip,
+    Line,
+    Card,
+}
+
+/// How an agent is, with what it does and what it said, ready to be said in three sizes. `doing` is none for a server that does not
+/// say (an older one) and for an agent that has no hooks: the words are then made of the state and of what it said.
+#[derive(Clone, Copy, Debug)]
+pub struct View<'a> {
+    /// None is an agent that runs and has said nothing.
+    pub state: Option<AgentState>,
+    pub doing: Option<&'a Doing>,
+    /// What it asks, what failed, what it ended with, or what it says it is at.
+    pub message: Option<&'a str>,
+    /// How long it has been since a word of it was heard.
+    pub quiet: Duration,
+}
+
+/// A card: its first line, which says how it stands or what it does, and the second, which says more of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub head: String,
+    pub more: Option<String>,
+}
+
+impl Card {
+    /// The card of what asks, or failed: `word` and what it says go on one line when they fit whole (`line`, which has them cut), and
+    /// else the word is the head and what it says, whole, is under it.
+    fn asking(word: &str, text: Option<&str>, line: String) -> Card {
+        match text.map(|text| one_line(text, CARD_MORE)).filter(|text| !text.is_empty()) {
+            Some(text) if line.ends_with(text.as_str()) => Card { head: line, more: None },
+            Some(text) => Card { head: word.to_string(), more: Some(text) },
+            None => Card { head: line, more: None },
+        }
+    }
+
+    /// Both lines, one under the other.
+    pub fn text(&self) -> String {
+        match &self.more {
+            Some(more) => format!("{}\n{more}", self.head),
+            None => self.head.clone(),
+        }
+    }
+
+    /// Both lines, in one: `Needs you · Allow Bash(git push)?`.
+    pub fn joined(&self) -> String {
+        match &self.more {
+            Some(more) => format!("{} \u{b7} {more}", self.head),
+            None => self.head.clone(),
+        }
+    }
+}
+
+impl View<'_> {
+    /// What is going on, when it is known and still true: not a step that ended long ago.
+    fn live(&self) -> Option<&Now> {
+        let doing = self.doing?;
+        let now = doing.now.as_ref()?;
+        match (self.state, now) {
+            (Some(AgentState::Working), Now::Thinking | Now::At { .. }) => {}
+            (Some(AgentState::Waiting), Now::Asks(_) | Now::Approval(_)) => {}
+            _ => return None,
+        }
+        doing.lapse.is_none_or(|lapse| self.quiet.as_secs() < u64::from(lapse)).then_some(now)
+    }
+
+    fn said(&self, most: usize) -> Option<String> {
+        self.message.map(|said| one_line(said, most)).filter(|said| !said.is_empty())
+    }
+
+    fn size(&self, size: Size) -> String {
+        let word = state_word(self.state);
+        match self.state {
+            Some(AgentState::Working) => match self.live() {
+                Some(now) => now_words(now, size),
+                None if size == Size::Chip => word.to_string(),
+                // What it says it is at is what is known of an agent that says nothing of its steps (or whose step is old); one
+                // that says nothing at all is at work, and that is all that is said.
+                None => self.said(if size == Size::Line { LINE } else { CARD_HEAD }).unwrap_or_else(|| word.to_string()),
+            },
+            Some(AgentState::Waiting) => match (self.live(), size) {
+                (Some(now), size) => now_words(now, size),
+                (None, Size::Chip) => word.to_string(),
+                (None, size) => {
+                    let most = if size == Size::Line { LINE } else { CARD_HEAD };
+                    asked(word, self.message.unwrap_or(""), most)
+                }
+            },
+            Some(AgentState::Done) => {
+                let tally = self.doing.map(|doing| &doing.tally);
+                match (size, tally) {
+                    (Size::Chip, _) => word.to_string(),
+                    (Size::Line, Some(tally)) => match tally.short() {
+                        Some(short) => cut_chars(&format!("{word} \u{b7} {short}"), LINE),
+                        None => word.to_string(),
+                    },
+                    (Size::Card, Some(tally)) if !tally.is_empty() => format!("{word} \u{b7} {}", lower(&tally.words())),
+                    _ => word.to_string(),
+                }
+            }
+            Some(AgentState::Error) => match (size, self.said(if size == Size::Line { LINE } else { CARD_HEAD })) {
+                (Size::Chip, _) | (_, None) => word.to_string(),
+                (size, Some(said)) => asked(word, &said, if size == Size::Line { LINE } else { CARD_HEAD }),
+            },
+            None => word.to_string(),
+        }
+    }
+
+    /// At most 16 characters: where there is little room. `Reading lexer.rs`, `Needs you`, `Done`.
+    pub fn chip(&self) -> String {
+        self.size(Size::Chip)
+    }
+
+    /// At most 40 characters: one line of a list. `Reading src/…/lexer.rs`, `Needs you: Allow Bash(git push)?`.
+    pub fn line(&self) -> String {
+        self.size(Size::Line)
+    }
+
+    /// Two lines: what it says and a little more. What it does with what the turn has done so far; what it asks with the question
+    /// whole; what it ended with after what it did.
+    pub fn card(&self) -> Card {
+        let head = self.size(Size::Card);
+        match self.state {
+            Some(AgentState::Working) => {
+                let more = self.doing.map(|doing| doing.tally.words()).filter(|words| !words.is_empty());
+                Card { head, more }
+            }
+            Some(AgentState::Waiting) => {
+                let (word, text) = match self.live() {
+                    Some(Now::Approval(what)) => ("Needs approval", Some(what.as_str())),
+                    Some(Now::Asks(question)) => ("Needs you", Some(question.as_str())),
+                    _ => ("Needs you", self.message),
+                };
+                Card::asking(word, text, head)
+            }
+            Some(AgentState::Error) => Card::asking("Failed", self.message, head),
+            Some(AgentState::Done) => {
+                // What it ended with, under what it did.
+                let more = self.said(CARD_MORE);
+                Card { head, more }
+            }
+            None => Card { head, more: None },
+        }
+    }
+}
+
+// ---- the one order -------------------------------------------------------------------------------------------------------
+
+/// How an agent stands for the purpose of order: what a person should look at first comes first (Cursor's order: it needs
+/// attention, it failed, it finished while they were away, it is at work, it is a draft, it is done and was seen).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Stand {
+    NeedsYou,
+    Failed,
+    Unread,
+    Running,
+    Draft,
+    Done,
+}
+
+impl Stand {
+    /// How an agent that says `state` stands, when what it ended with has not been looked at if `unseen`. None is an agent that runs
+    /// and has said nothing (a draft); with `unseen` it is a pane that rang for the user.
+    pub fn of(state: Option<AgentState>, unseen: bool) -> Stand {
+        match state {
+            Some(AgentState::Waiting) => Stand::NeedsYou,
+            Some(AgentState::Error) => Stand::Failed,
+            Some(AgentState::Done) if unseen => Stand::Unread,
+            Some(AgentState::Done) => Stand::Done,
+            Some(AgentState::Working) => Stand::Running,
+            None if unseen => Stand::Unread,
+            None => Stand::Draft,
+        }
+    }
+
+    /// Lower is more pressing.
+    pub fn rank(self) -> u8 {
+        self as u8
+    }
+
+    /// Whether it wants a look: it asks, it failed, or it ended while the user was away.
+    pub fn wants_a_look(self) -> bool {
+        self <= Stand::Unread
+    }
+}
+
+/// The rank of an agent: the one number that every list of agents is put in order by.
+pub fn rank(state: Option<AgentState>, unseen: bool) -> u8 {
+    Stand::of(state, unseen).rank()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::Ask;
+
+    fn act(verb: Verb, what: &str) -> Act {
+        Act::new(verb, what)
+    }
+
+    fn begin(verb: Verb, what: &str) -> Option<Note> {
+        Some(Note::Begin(act(verb, what)))
+    }
+
+    fn end(verb: Verb, what: &str) -> Option<Note> {
+        Some(Note::End { act: act(verb, what), size: None })
+    }
+
+    fn working() -> Option<AgentState> {
+        Some(AgentState::Working)
+    }
+
+    /// The three sizes of how a tracker stands, as a window would say them `quiet` after the last word.
+    fn said(tracker: &Tracker, state: Option<AgentState>, message: Option<&str>, quiet: u64) -> (String, String, String) {
+        let doing = tracker.doing();
+        let view = View { state, doing: Some(&doing), message, quiet: Duration::from_secs(quiet) };
+        (view.chip(), view.line(), view.card().text())
+    }
+
+    // ---- the chat's fold line: the words are these, wherever they come from
+
+    #[test]
+    fn the_fold_line_says_what_a_run_did_in_one_order() {
+        assert_eq!(fold_words(&["execute", "execute", "read", "execute", "read", "execute"]), "Explored 2 files, ran 4 commands");
+        assert_eq!(fold_words(&["read", "read", "search", "search", "execute"]), "Explored 2 files, 2 searches, ran 1 command");
+        assert_eq!(fold_words(&["edit", "move", "delete"]), "Edited 3 files");
+        assert_eq!(fold_words(&["search", "fetch", "think", "other", "mcp"]), "Explored 1 search, fetched 1 page, used 2 other tools");
+        assert_eq!(fold_words(&["think"]), "Thought");
+        assert_eq!(fold_words(&["think", "think"]), "Thought 2 times", "thinking is said only when it is all that was done");
+        assert_eq!(fold_words(&["subagent", "subagent"]), "Started 2 subagents");
+        assert_eq!(fold_words(&[]), "");
+    }
+
+    #[test]
+    fn the_size_of_the_changes_is_said_after_the_rest_and_replaces_the_count_of_edits() {
+        let mut tally = Tally::of_kinds(&["read", "read", "read", "read", "search", "search", "execute"]);
+        tally.edit(&["src/a.rs"], Some((10, 2)));
+        tally.edit(&["src/b.rs"], Some((8, 1)));
+        tally.edit(&["src/a.rs"], None);
+        assert_eq!(tally.words(), "Explored 4 files, 2 searches, ran 1 command \u{b7} +18 -3 in 2 files");
+        let mut only = Tally::default();
+        only.edit(&["x"], Some((1, 0)));
+        assert_eq!(only.words(), "+1 -0 in 1 file");
+        let mut unsized_edit = Tally::default();
+        unsized_edit.edit(&["x"], None);
+        unsized_edit.edit(&["y"], None);
+        assert_eq!(unsized_edit.words(), "Edited 2 files", "an edit that told no size is a file edited");
+    }
+
+    #[test]
+    fn the_fold_line_joins_the_time_with_what_was_done() {
+        let tally = Tally::of_kinds(&["execute", "execute", "read"]);
+        assert_eq!(fold_line(Some("Worked for 45s".into()), &tally), "Worked for 45s \u{b7} explored 1 file, ran 2 commands");
+        let thoughts = Tally::of_kinds(&["think", "think"]);
+        assert_eq!(fold_line(Some("Worked for 12s".into()), &thoughts), "Worked for 12s");
+        assert_eq!(fold_line(None, &Tally::of_kinds(&["execute", "read"])), "Explored 1 file, ran 1 command");
+        assert_eq!(fold_line(None, &thoughts), "Thought 2 times");
+        assert_eq!(fold_line(Some("Worked for 3s".into()), &Tally::default()), "Worked for 3s");
+    }
+
+    // ---- a table of what hooks say, and the words of it
+
+    #[test]
+    fn a_table_of_events_and_the_words_they_come_to() {
+        // (what was heard, the chip, the line, the card) at once, for an agent that says when a tool begins.
+        let mut tracker = Tracker::default();
+        tracker.hear(working(), None, true, None);
+        assert_eq!(said(&tracker, working(), None, 0).1, "Working");
+        tracker.hear(working(), None, false, begin(Verb::Read, "src/parser/lexer.rs"));
+        assert_eq!(said(&tracker, working(), None, 1), ("Reading lexer.rs".to_string(), "Reading src/parser/lexer.rs".to_string(), "Reading src/parser/lexer.rs".to_string()));
+        tracker.hear(working(), None, false, end(Verb::Read, "src/parser/lexer.rs"));
+        // Between two tools it thinks.
+        assert_eq!(said(&tracker, working(), None, 1).1, "Thinking");
+        tracker.hear(working(), None, false, begin(Verb::Edit, "src/lib.rs"));
+        assert_eq!(said(&tracker, working(), None, 1).0, "Editing lib.rs");
+        assert_eq!(said(&tracker, working(), None, 1).1, "Editing src/lib.rs");
+        tracker.hear(working(), None, false, Some(Note::End { act: act(Verb::Edit, "src/lib.rs"), size: Some((18, 3)) }));
+        tracker.hear(working(), None, false, begin(Verb::Run, "cargo test --workspace"));
+        assert_eq!(said(&tracker, working(), None, 1).0, "Running cargo");
+        assert_eq!(said(&tracker, working(), None, 1).1, "Running cargo test --workspace");
+        tracker.hear(working(), None, false, begin(Verb::Search, "TODO"));
+        assert_eq!(said(&tracker, working(), None, 1).0, "Searching");
+        assert_eq!(said(&tracker, working(), None, 1).1, "Searching for TODO");
+        // The card says the turn so far under what is going on.
+        assert_eq!(said(&tracker, working(), None, 1).2, "Searching for TODO\nExplored 1 file \u{b7} +18 -3 in 1 file");
+        tracker.hear(Some(AgentState::Done), Some("Fixed the lexer."), false, None);
+        let done = said(&tracker, Some(AgentState::Done), Some("Fixed the lexer."), 1);
+        assert_eq!(done.0, "Done");
+        assert_eq!(done.1, "Done \u{b7} +18 -3 in 1 file");
+        // The head of a finished card is the words of the chat's fold line, and what the agent ended with is under it.
+        assert_eq!(done.2, "Done \u{b7} explored 1 file \u{b7} +18 -3 in 1 file\nFixed the lexer.");
+    }
+
+    #[test]
+    fn a_question_and_an_approval_say_what_they_ask() {
+        let mut tracker = Tracker::default();
+        tracker.hear(working(), None, true, begin(Verb::Run, "git push"));
+        tracker.hear(Some(AgentState::Waiting), Some("Wants to run git push"), false, Some(Note::Approval("run git push".into())));
+        let words = said(&tracker, Some(AgentState::Waiting), Some("Wants to run git push"), 40);
+        assert_eq!(words.0, "Needs approval");
+        assert_eq!(words.1, "Needs approval: run git push");
+        assert_eq!(words.2, "Needs approval: run git push", "the card does not say it twice when the head has it whole");
+        tracker.hear(Some(AgentState::Waiting), Some("Which branch?"), false, Some(Note::Asks("Which branch should the fix go on?".into())));
+        let words = said(&tracker, Some(AgentState::Waiting), Some("Which branch?"), 400);
+        assert_eq!(words.0, "Needs you");
+        assert_eq!(words.1, "Needs you: Which branch should the fix\u{2026}", "a line has 40 characters, and the question is cut at its end, not after a space");
+        assert!(words.1.chars().count() <= LINE);
+        assert_eq!(words.2, "Needs you: Which branch should the fix go on?");
+        // A question that is long is whole on the second line of the card.
+        let long = "Which of the three branches that the review named should the fix for the lexer go on, and should it be rebased first?";
+        tracker.hear(Some(AgentState::Waiting), None, false, Some(Note::Asks(long.into())));
+        let doing = tracker.doing();
+        let card = View { state: Some(AgentState::Waiting), doing: Some(&doing), message: None, quiet: Duration::ZERO }.card();
+        assert_eq!((card.head.as_str(), card.more.as_deref()), ("Needs you", Some(long)));
+        // The answer came: the call that was asked for goes on, and nothing is asked.
+        tracker.hear(working(), None, false, None);
+        assert_eq!(said(&tracker, working(), None, 0).1, "Running git push");
+    }
+
+    #[test]
+    fn a_question_that_a_hook_did_not_type_is_what_it_said() {
+        let mut tracker = Tracker::default();
+        tracker.hear(Some(AgentState::Waiting), Some("Codex wants to run cargo test"), false, None);
+        let words = said(&tracker, Some(AgentState::Waiting), Some("Codex wants to run cargo test"), 3);
+        assert_eq!(words.1, "Needs you: Codex wants to run cargo test");
+        // An older server says nothing of what it does: the words are made of the state and of what was said.
+        let view = View { state: Some(AgentState::Waiting), doing: None, message: Some("Codex wants to run cargo test"), quiet: Duration::ZERO };
+        assert_eq!(view.line(), "Needs you: Codex wants to run cargo test");
+        assert_eq!(view.chip(), "Needs you");
+        let nothing = View { state: Some(AgentState::Waiting), doing: None, message: None, quiet: Duration::ZERO };
+        assert_eq!((nothing.chip(), nothing.line()), ("Needs you".to_string(), "Needs you".to_string()));
+    }
+
+    #[test]
+    fn calls_that_overlap_are_counted_and_end_one_by_one() {
+        let mut tracker = Tracker::default();
+        tracker.hear(working(), None, true, begin(Verb::Read, "a.rs"));
+        tracker.hear(working(), None, false, begin(Verb::Read, "b.rs"));
+        tracker.hear(working(), None, false, begin(Verb::Read, "c.rs"));
+        assert_eq!(said(&tracker, working(), None, 0).1, "Reading 3 files");
+        assert_eq!(said(&tracker, working(), None, 0).0, "Reading 3 files");
+        tracker.hear(working(), None, false, end(Verb::Read, "b.rs"));
+        assert_eq!(said(&tracker, working(), None, 0).1, "Reading 2 files", "two are still going on");
+        tracker.hear(working(), None, false, end(Verb::Read, "a.rs"));
+        assert_eq!(said(&tracker, working(), None, 0).1, "Reading c.rs", "and now the one that is left");
+        // Of calls of two kinds the one that began last is said.
+        tracker.hear(working(), None, false, begin(Verb::Run, "cargo build"));
+        assert_eq!(said(&tracker, working(), None, 0).1, "Running cargo build");
+        tracker.hear(working(), None, false, end(Verb::Run, "cargo build"));
+        assert_eq!(said(&tracker, working(), None, 0).1, "Reading c.rs", "the call that is left is said again");
+        tracker.hear(working(), None, false, end(Verb::Read, "c.rs"));
+        assert_eq!(said(&tracker, working(), None, 0).1, "Thinking");
+        assert_eq!(tracker.doing().tally.words(), "Explored 3 files, ran 1 command");
+        // The end of a call that began under another way of wording it still ends the call of its kind.
+        tracker.hear(working(), None, false, begin(Verb::Edit, "src/a.rs"));
+        tracker.hear(working(), None, false, end(Verb::Edit, "/abs/src/a.rs"));
+        assert_eq!(said(&tracker, working(), None, 0).1, "Thinking");
+    }
+
+    #[test]
+    fn what_is_done_now_lapses_after_thirty_seconds_without_a_word() {
+        // An agent that says only when a call ended: the step stays for a while and then it is at work.
+        let mut ends = Tracker::default();
+        ends.hear(working(), None, true, None);
+        ends.hear(working(), None, false, end(Verb::Read, "src/lib.rs"));
+        assert_eq!(said(&ends, working(), None, 29).1, "Reading src/lib.rs");
+        assert_eq!(said(&ends, working(), None, 30).1, "Working");
+        assert_eq!(said(&ends, working(), None, 30).0, "Working");
+        assert_eq!(said(&ends, working(), None, 900).2, "Working\nExplored 1 file");
+        // One that says when a call begins is thinking between two, and that lapses too; a call that goes on does not.
+        let mut begins = Tracker::default();
+        begins.hear(working(), None, true, begin(Verb::Run, "cargo test"));
+        assert_eq!(said(&begins, working(), None, 600).1, "Running cargo test");
+        begins.hear(working(), None, false, end(Verb::Run, "cargo test"));
+        assert_eq!(said(&begins, working(), None, 5).1, "Thinking");
+        assert_eq!(said(&begins, working(), None, 31).1, "Working");
+        // A question does not lapse.
+        begins.hear(Some(AgentState::Waiting), None, false, Some(Note::Asks("Go on?".into())));
+        assert_eq!(said(&begins, Some(AgentState::Waiting), None, 3600).1, "Needs you: Go on?");
+    }
+
+    #[test]
+    fn a_new_turn_forgets_the_last_and_a_finished_one_keeps_what_it_did() {
+        let mut tracker = Tracker::default();
+        tracker.hear(working(), None, true, None);
+        tracker.hear(working(), None, false, end(Verb::Read, "a.rs"));
+        tracker.hear(Some(AgentState::Done), Some("ok"), false, None);
+        let done = tracker.doing();
+        assert_eq!(done.now, None);
+        assert_eq!(done.tally.words(), "Explored 1 file");
+        // A call that never said it ended is not going on after the turn is over.
+        tracker.hear(working(), None, true, begin(Verb::Run, "sleep 100"));
+        tracker.hear(Some(AgentState::Done), None, false, None);
+        assert_eq!(tracker.doing().now, None);
+        // Work that comes after "done" (an agent without a prompt hook) is a new turn, and the counts begin again.
+        tracker.hear(working(), None, false, end(Verb::Search, "x"));
+        assert_eq!(tracker.doing().tally.words(), "Explored 1 search");
+        // Work after a question is the same turn.
+        tracker.hear(Some(AgentState::Waiting), None, false, Some(Note::Approval("run ls".into())));
+        tracker.hear(working(), None, false, end(Verb::Run, "ls"));
+        assert_eq!(tracker.doing().tally.words(), "Explored 1 search, ran 1 command");
+        // Nothing in particular: all is forgotten.
+        tracker.hear(None, None, false, None);
+        assert_eq!(tracker.doing(), Doing::default());
+    }
+
+    #[test]
+    fn many_tabs_and_a_long_day_hold_what_is_bounded() {
+        let mut tracker = Tracker::default();
+        tracker.hear(working(), None, true, None);
+        for n in 0..10_000 {
+            tracker.hear(working(), None, false, begin(Verb::Read, &format!("f{n}.rs")));
+        }
+        assert!(tracker.running.len() <= RUNNING);
+        for n in 0..10_000 {
+            let mut size = Some((1, 1));
+            if n % 2 == 0 {
+                size = None;
+            }
+            tracker.hear(working(), None, false, Some(Note::End { act: act(Verb::Edit, &format!("f{n}.rs")), size }));
+        }
+        let doing = tracker.doing();
+        assert!(tracker.tally.paths.len() <= FILES);
+        assert_eq!(doing.tally.edited, 10_000);
+        assert!(doing.tally.files as usize <= FILES);
+        // Two hundred tabs, each in its own state, come out in one order that does not depend on the order they were met in.
+        let states = [Some(AgentState::Working), Some(AgentState::Waiting), Some(AgentState::Done), Some(AgentState::Error), None];
+        let mut tabs: Vec<(usize, u8)> = (0..200).map(|tab| (tab, rank(states[tab % 5], tab % 3 == 0))).collect();
+        tabs.sort_by_key(|(tab, rank)| (*rank, *tab));
+        assert!(tabs.windows(2).all(|pair| pair[0].1 <= pair[1].1));
+        assert_eq!(tabs[0].1, 0, "what asks is first");
+    }
+
+    // ---- the sizes, the cuts
+
+    #[test]
+    fn sizes_are_kept_and_paths_are_cut_in_the_middle() {
+        let long = "crates/very_long_name/src/parser/expression_lexer_with_a_long_name.rs";
+        let mut tracker = Tracker::default();
+        tracker.hear(working(), None, true, begin(Verb::Read, long));
+        let (chip, line, card) = said(&tracker, working(), None, 0);
+        assert!(chip.chars().count() <= CHIP, "{chip}");
+        assert!(line.chars().count() <= LINE, "{line}");
+        assert!(line.starts_with("Reading ") && line.contains('\u{2026}') && line.ends_with(".rs"), "{line}");
+        // The card has more room, and the name of the file is whole in both.
+        assert_eq!(card, "Reading crates/very_long_name/src/\u{2026}/expression_lexer_with_a_long_name.rs");
+        assert!(card.chars().count() <= CARD_HEAD);
+        assert_eq!(cut_path("src/parser/lexer.rs", 40), "src/parser/lexer.rs");
+        assert_eq!(cut_path("src/parser/expression/lexer.rs", 19), "src/\u{2026}/lexer.rs");
+        assert_eq!(cut_path("a/b/c/d/e/f/lexer.rs", 15), "a/b/\u{2026}/lexer.rs");
+        assert_eq!(cut_path("a/b/c/d/e/f/lexer.rs", 10), "\u{2026}/lexer.rs");
+        assert_eq!(cut_path("lexer.rs", 3), "l\u{2026}s");
+        // A name with no folder is cut as a word is.
+        assert!(cut_path("a_really_quite_long_file_name_without_a_folder.rs", 20).chars().count() <= 20);
+        // A command is cut at its end, where the least of it is.
+        let mut run = Tracker::default();
+        run.hear(working(), None, true, begin(Verb::Run, "cargo test --workspace --all-features -- --nocapture --test-threads=1"));
+        let (chip, line, _) = said(&run, working(), None, 0);
+        assert_eq!(chip, "Running cargo");
+        assert!(line.starts_with("Running cargo test --workspace") && line.chars().count() <= LINE && line.ends_with('\u{2026}'), "{line}");
+        // The chip of a call of several is the same words as its line.
+        let mut many = Tracker::default();
+        many.hear(working(), None, true, begin(Verb::Edit, "a"));
+        many.hear(working(), None, false, begin(Verb::Edit, "b"));
+        assert_eq!(said(&many, working(), None, 0).0, "Editing 2 files");
+    }
+
+    #[test]
+    fn plurals_are_right_and_no_words_end_in_dots() {
+        assert_eq!(fold_words(&["read"]), "Explored 1 file");
+        assert_eq!(fold_words(&["read", "read"]), "Explored 2 files");
+        assert_eq!(fold_words(&["search"]), "Explored 1 search");
+        assert_eq!(fold_words(&["execute"]), "Ran 1 command");
+        assert_eq!(fold_words(&["fetch", "fetch"]), "Fetched 2 pages");
+        let mut tally = Tally::default();
+        tally.edit(&["a"], Some((1, 1)));
+        assert_eq!(tally.words(), "+1 -1 in 1 file");
+        tally.edit(&["b"], Some((1, 1)));
+        assert_eq!(tally.words(), "+2 -2 in 2 files");
+        for act in [Verb::Think, Verb::Read, Verb::Search, Verb::Fetch, Verb::Run, Verb::Edit, Verb::Agent, Verb::Other] {
+            for what in ["", "src/lib.rs", "x y z"] {
+                let mut tracker = Tracker::default();
+                tracker.hear(working(), None, true, begin(act, what));
+                let (chip, line, card) = said(&tracker, working(), None, 0);
+                for text in [chip, line, card] {
+                    assert!(!text.ends_with('.') && !text.contains("..."), "{text}");
+                    assert!(text.chars().all(|c| (c as u32) < 0x2000 || c == '\u{2026}' || c == '\u{b7}'), "no emoji: {text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_an_agent_without_hooks_says_is_what_it_says() {
+        // The stand-ins of the scenes say a state and a few words, and no more.
+        let at_work = View { state: Some(AgentState::Working), doing: None, message: Some("Refactoring the parser"), quiet: Duration::ZERO };
+        assert_eq!((at_work.chip(), at_work.line()), ("Working".to_string(), "Refactoring the parser".to_string()));
+        // A server that says what it does and nothing of a step says the same: what it said is what it is at.
+        let known = Doing::default();
+        let hook = View { state: Some(AgentState::Working), doing: Some(&known), message: Some("Refactoring the parser"), quiet: Duration::ZERO };
+        assert_eq!(hook.line(), "Refactoring the parser");
+        let silent = View { state: Some(AgentState::Working), doing: Some(&known), message: None, quiet: Duration::ZERO };
+        assert_eq!(silent.line(), "Working");
+        let done = View { state: Some(AgentState::Done), doing: None, message: Some("Updated the docs"), quiet: Duration::ZERO };
+        assert_eq!(done.card(), Card { head: "Done".into(), more: Some("Updated the docs".into()) });
+        let failed = View { state: Some(AgentState::Error), doing: None, message: Some("cargo build failed: 3 errors"), quiet: Duration::ZERO };
+        assert_eq!(failed.line(), "Failed: cargo build failed: 3 errors");
+        assert_eq!(failed.chip(), "Failed");
+        let idle = View { state: None, doing: None, message: None, quiet: Duration::ZERO };
+        assert_eq!((idle.chip(), idle.line(), idle.card().text()), ("Idle".to_string(), "Idle".to_string(), "Idle".to_string()));
+    }
+
+    // ---- a chat
+
+    fn tool(id: &str, kind: &str, title: &str, state: ToolState) -> Item {
+        Item::Tool(Tool {
+            id: id.into(),
+            title: title.into(),
+            kind: kind.into(),
+            state,
+            details: Vec::new(),
+            whole: Vec::new(),
+            parent: None,
+            agent: None,
+            args: None,
+        })
+    }
+
+    fn edit(id: &str, title: &str, lines: &[Detail]) -> Item {
+        let Item::Tool(mut tool) = tool(id, "edit", title, ToolState::Done) else { unreachable!() };
+        tool.details = lines.to_vec();
+        Item::Tool(tool)
+    }
+
+    fn user() -> Item {
+        Item::User { text: "go".into(), queued: false, files: Vec::new() }
+    }
+
+    #[test]
+    fn a_chat_is_read_for_its_last_turn_only() {
+        let items = vec![
+            user(),
+            tool("1", "execute", "ls", ToolState::Done),
+            Item::Said("done".into()),
+            user(),
+            tool("2", "read", "Read src/lib.rs", ToolState::Done),
+            tool("3", "read", "Read src/main.rs", ToolState::Running),
+            Item::Thought("hm".into()),
+        ];
+        let doing = of_items(&items, true);
+        assert_eq!(doing.tally.words(), "Explored 1 file");
+        assert_eq!(doing.now, Some(Now::At { act: act(Verb::Read, "src/main.rs"), same: 1 }));
+        // Nothing runs and it works: it thinks. Nothing runs and it does not: nothing is going on.
+        let between = vec![user(), tool("1", "read", "Read a", ToolState::Done)];
+        assert_eq!(of_items(&between, true).now, Some(Now::Thinking));
+        assert_eq!(of_items(&between, false).now, None);
+        // A step of a child agent is not a step of this one.
+        let Item::Tool(mut child) = tool("c", "execute", "ls", ToolState::Running) else { unreachable!() };
+        child.parent = Some("1".into());
+        assert_eq!(of_items(&[user(), Item::Tool(child)], true).now, Some(Now::Thinking));
+    }
+
+    #[test]
+    fn a_chat_that_asks_says_what_it_asks() {
+        let ask = |what, title: &str| {
+            Item::Ask(Ask { id: 1, what, title: title.into(), details: Vec::new(), offers: Vec::new(), shape: Default::default(), answer: None })
+        };
+        let permission = of_items(&[user(), ask(AskKind::Permission, "run cargo test")], true);
+        assert_eq!(permission.now, Some(Now::Approval("run cargo test".into())));
+        let question = of_items(&[user(), ask(AskKind::Question, "Which branch?")], true);
+        let view = View { state: Some(AgentState::Waiting), doing: Some(&question), message: None, quiet: Duration::ZERO };
+        assert_eq!(view.line(), "Needs you: Which branch?");
+        let answered = Item::Ask(Ask {
+            id: 1,
+            what: AskKind::Question,
+            title: "Which branch?".into(),
+            details: Vec::new(),
+            offers: Vec::new(),
+            shape: Default::default(),
+            answer: Some(crate::chat::Answer { label: None, ok: true }),
+        });
+        assert_eq!(of_items(&[user(), answered], false).now, None);
+    }
+
+    #[test]
+    fn a_turn_of_a_chat_and_a_turn_of_hooks_come_to_the_same_words() {
+        // One turn, as a chat has it and as hooks tell it.
+        let diff = [Detail::File("src/lib.rs".into()), Detail::Removed("a".into()), Detail::Added("b".into()), Detail::Added("c".into())];
+        let items = vec![
+            user(),
+            tool("1", "read", "Read src/lib.rs", ToolState::Done),
+            tool("2", "read", "Read src/main.rs", ToolState::Done),
+            tool("3", "search", "Grep TODO", ToolState::Done),
+            edit("4", "Edit src/lib.rs", &diff),
+            tool("5", "execute", "`cargo test`", ToolState::Done),
+        ];
+        let chat = of_items(&items, false);
+        let mut tracker = Tracker::default();
+        tracker.hear(working(), None, true, None);
+        for (verb, what) in [(Verb::Read, "src/lib.rs"), (Verb::Read, "src/main.rs"), (Verb::Search, "TODO")] {
+            tracker.hear(working(), None, false, begin(verb, what));
+            tracker.hear(working(), None, false, end(verb, what));
+        }
+        tracker.hear(working(), None, false, Some(Note::End { act: act(Verb::Edit, "src/lib.rs"), size: Some((2, 1)) }));
+        tracker.hear(working(), None, false, end(Verb::Run, "cargo test"));
+        let hooks = tracker.doing();
+        assert_eq!(chat.tally, hooks.tally);
+        assert_eq!(chat.tally.words(), "Explored 2 files, 1 search, ran 1 command \u{b7} +2 -1 in 1 file");
+        // And a finished agent of either says them the same under the one word.
+        for doing in [&chat, &hooks] {
+            let view = View { state: Some(AgentState::Done), doing: Some(doing), message: None, quiet: Duration::ZERO };
+            assert_eq!(view.card().head, "Done \u{b7} explored 2 files, 1 search, ran 1 command \u{b7} +2 -1 in 1 file");
+        }
+        // The chat's own fold line has the words too.
+        assert_eq!(
+            fold_line(Some("Worked for 45s".into()), &chat.tally),
+            "Worked for 45s \u{b7} explored 2 files, 1 search, ran 1 command \u{b7} +2 -1 in 1 file"
+        );
+    }
+
+    #[test]
+    fn the_object_of_a_title_is_what_the_row_of_the_tool_says() {
+        assert_eq!(object_of("read", "Read src/main.rs"), "src/main.rs");
+        assert_eq!(object_of("read", "src/main.rs"), "src/main.rs");
+        assert_eq!(object_of("execute", "`cargo test`"), "cargo test");
+        assert_eq!(object_of("execute", "Run `cargo test`"), "cargo test");
+        assert_eq!(object_of("edit", "Editing: src/lib.rs"), "src/lib.rs");
+        assert_eq!(object_of("search", "Grep TODO"), "TODO");
+        assert_eq!(object_of("read", "Read"), "Read", "a title that is only the verb is left whole");
+        assert_eq!(object_of("other", "Using github"), "Using github");
+    }
+
+    // ---- the order and the wire
+
+    #[test]
+    fn one_order_puts_what_asks_first_and_what_is_done_and_seen_last() {
+        let order = [
+            Stand::of(Some(AgentState::Waiting), false),
+            Stand::of(Some(AgentState::Error), true),
+            Stand::of(Some(AgentState::Done), true),
+            Stand::of(Some(AgentState::Working), false),
+            Stand::of(None, false),
+            Stand::of(Some(AgentState::Done), false),
+        ];
+        assert_eq!(order, [Stand::NeedsYou, Stand::Failed, Stand::Unread, Stand::Running, Stand::Draft, Stand::Done]);
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1] && pair[0].rank() < pair[1].rank()));
+        assert_eq!(rank(None, true), Stand::Unread.rank(), "a shell that rang is unread");
+        assert!(Stand::Unread.wants_a_look() && !Stand::Running.wants_a_look());
+    }
+
+    #[test]
+    fn a_doing_goes_over_the_wire_small_and_an_old_shape_still_reads() {
+        let mut tracker = Tracker::default();
+        tracker.hear(working(), None, true, begin(Verb::Read, "src/lib.rs"));
+        let doing = tracker.doing();
+        let json = serde_json::to_string(&doing).unwrap();
+        assert_eq!(json, r#"{"now":{"at":{"act":{"verb":"read","what":"src/lib.rs"}}}}"#);
+        assert_eq!(serde_json::from_str::<Doing>(&json).unwrap(), doing);
+        assert_eq!(serde_json::from_str::<Doing>("{}").unwrap(), Doing::default());
+        let mut done = Tracker::default();
+        done.hear(working(), None, true, Some(Note::End { act: act(Verb::Edit, "a"), size: Some((4, 1)) }));
+        done.hear(Some(AgentState::Done), None, false, None);
+        let json = serde_json::to_string(&done.doing()).unwrap();
+        let back: Doing = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.tally.words(), "+4 -1 in 1 file", "the count of files crosses the wire, the list of them does not");
+        let note = Note::End { act: act(Verb::Run, "ls"), size: None };
+        assert_eq!(serde_json::from_str::<Note>(&serde_json::to_string(&note).unwrap()).unwrap(), note);
+        assert_eq!(serde_json::to_string(&Note::Asks("x?".into())).unwrap(), r#"{"asks":"x?"}"#);
+    }
+
+    #[test]
+    fn a_question_from_a_far_computer_is_said_as_one_here_is() {
+        // What a far server sends (the question came in its `Reply::Info`) and what this window makes of it.
+        let far: Doing = serde_json::from_str(r#"{"now":{"asks":"Allow Bash(git push --force)?"}}"#).unwrap();
+        let view = View { state: Some(AgentState::Waiting), doing: Some(&far), message: Some("Claude needs your permission"), quiet: Duration::from_secs(90) };
+        assert_eq!(view.line(), "Needs you: Allow Bash(git push --force)?");
+        assert_eq!(view.chip(), "Needs you");
+        // A far server that is older says the state and a message: the same head, the message for the rest.
+        let old = View { state: Some(AgentState::Waiting), doing: None, message: Some("Allow Bash(git push --force)?"), quiet: Duration::from_secs(90) };
+        assert_eq!(old.line(), view.line());
+    }
+}

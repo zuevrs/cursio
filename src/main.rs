@@ -16,6 +16,7 @@ extern crate gpui_kit as gpui;
 // The session server, and the protocol it is spoken to in.
 mod accounts;
 mod acp;
+mod activity;
 mod agent_sense;
 mod agents;
 mod ask;
