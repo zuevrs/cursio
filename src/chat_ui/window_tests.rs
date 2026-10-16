@@ -578,45 +578,8 @@ fn a_message_too_long_for_the_program_to_take_stays_in_the_field_and_the_chat_sa
 
 #[gpui_kit::test]
 fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &mut TestAppContext) {
-    let items = vec![
-        chat::Setting {
-            id: "mode".into(),
-            name: "Mode".into(),
-            category: "mode".into(),
-            current: "auto".into(),
-            choices: vec![chat::Choose { value: "auto".into(), name: "Auto (balanced)".into(), note: String::new(), group: String::new() }],
-        },
-        chat::Setting {
-            id: "model".into(),
-            name: "Model".into(),
-            category: "model".into(),
-            current: "opus".into(),
-            choices: vec![chat::Choose { value: "opus".into(), name: "Claude 4.5 Opus (extended)".into(), note: String::new(), group: String::new() }],
-        },
-        chat::Setting {
-            id: "effort".into(),
-            name: "Effort".into(),
-            category: "thought_level".into(),
-            current: "high".into(),
-            choices: vec![chat::Choose { value: "high".into(), name: "High effort".into(), note: String::new(), group: String::new() }],
-        },
-        chat::Setting {
-            id: "sandbox".into(),
-            name: "Sandbox".into(),
-            category: "other".into(),
-            current: "ws".into(),
-            choices: vec![chat::Choose { value: "ws".into(), name: "workspace-write".into(), note: String::new(), group: String::new() }],
-        },
-        chat::Setting {
-            id: "approval".into(),
-            name: "Approval".into(),
-            category: "other".into(),
-            current: "ask".into(),
-            choices: vec![chat::Choose { value: "ask".into(), name: "on-request".into(), note: String::new(), group: String::new() }],
-        },
-    ];
     let said = vec![
-        Event::Settings { items },
+        Event::Settings { items: five_settings() },
         Event::Usage { used: 42_000, size: 100_000, cost: None },
         Event::User { text: "check the build and update the parser".into(), queued: false, files: Vec::new() },
         Event::Thought { text: "First I should inspect `src/main.rs` and run tests.".into() },
@@ -661,10 +624,13 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
         Event::User { text: "and then run the unit tests".into(), queued: true, files: Vec::new() },
     ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    // By appearance and width: how many rows of controls the card has under its line of text.
+    let mut bar_rows_at = std::collections::BTreeMap::new();
     for appearance in [Appearance::Dark, Appearance::Light] {
         for width in [360.0f32, 520.0, 860.0] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
+                window.bounds_changed(cx);
                 view.update(cx, |view, cx| {
                     view.set_theme(Theme::new(appearance), cx);
                     // Open the run of work at index 1 so the timeline items inside it are laid out.
@@ -685,24 +651,35 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 let chat_box = boxes.get("chat").expect("chat pane bounds");
                 let field_box = boxes.get("chat-field").expect("chat-field bounds");
                 let strip_box = boxes.get("plan-strip").expect("docked plan-strip bounds");
-                let (field_left, _, field_w, _) = *field_box;
+                let (field_left, field_top, field_w, field_h) = *field_box;
                 let field_right = field_left + field_w;
                 assert!(field_w <= COLUMN + 1.0, "composer width {field_w} exceeds COLUMN at {width}px");
                 if width >= 860.0 {
                     assert!((field_w - COLUMN).abs() <= 2.0, "composer width {field_w} should equal COLUMN at {width}px");
                 }
-                // `plan-strip` docks directly onto `chat-field` with matching horizontal edges: the field is measured inside its 1 pt
-                // frame, and the strip (one step up from the pane, with no stroke of its own) is as wide as that frame is.
+                // `plan-strip` docks directly onto `chat-field` with matching horizontal edges: the card has no frame, so what is measured
+                // is its own edge, and the strip (one step up from the pane, with no stroke of its own) is as wide as the card is.
                 assert!(
-                    (strip_box.0 - (field_left - 1.0)).abs() <= 1.0,
+                    (strip_box.0 - field_left).abs() <= 0.5,
                     "plan-strip left {} aligns with chat-field {field_left} at {width}px",
                     strip_box.0
                 );
                 assert!(
-                    (strip_box.2 - (field_w + 2.0)).abs() <= 1.0,
+                    (strip_box.2 - field_w).abs() <= 0.5,
                     "plan-strip width {} matches chat-field {field_w} at {width}px",
                     strip_box.2
                 );
+                // The empty card is a line of text over its rows of controls, as `field.rs` counts them: the controls wrap in a narrow pane.
+                // What is suggested or attached stands above the text, inside the card; it is whatever room lies between the top and the text.
+                let bar_rows = rows_of(&boxes, &bar_names(&boxes));
+                let above_text = boxes["chat-input"].1 - field_top - field::TOP;
+                assert!(above_text >= -0.5, "the text starts under the top of the card at {width}px: {above_text}");
+                let want = field::height(field::REST_ROWS, bar_rows, field::LINE) + above_text;
+                assert!(
+                    (field_h - want).abs() <= 0.5,
+                    "the card is {field_h} high with {bar_rows} rows of controls and {above_text} above the text at {width}px, {appearance:?}, and should be {want}"
+                );
+                bar_rows_at.insert((format!("{appearance:?}"), width as u32), bar_rows);
                 // Composer controls stay horizontally inside `chat-field` and do not overlap each other.
                 let composer_names: Vec<_> = boxes
                     .keys()
@@ -750,6 +727,139 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
             .unwrap();
         }
     }
+    // The narrower the pane, the more rows the five settings take under the line of text, and never fewer; the card has as many rows of
+    // controls as it is given (asserted above, for every width).
+    for appearance in ["Dark", "Light"] {
+        let at = |width: u32| bar_rows_at[&(appearance.to_string(), width)];
+        assert!(at(360) >= at(520) && at(520) >= at(860), "{appearance}: the narrower the pane, the more rows: {:?}", [at(360), at(520), at(860)]);
+    }
+}
+
+/// The five settings of the layout test, as a session lists them: words long enough that a narrow pane has to wrap the chips.
+fn five_settings() -> Vec<chat::Setting> {
+    vec![
+        setting("mode", "Mode", "mode", "auto", "Auto (balanced)"),
+        setting("model", "Model", "model", "opus", "Claude 4.5 Opus (extended)"),
+        setting("effort", "Effort", "thought_level", "high", "High effort"),
+        setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),
+        setting("approval", "Approval", "other", "ask", "on-request"),
+    ]
+}
+
+/// `rows` short lines, each of which is one row of the field.
+fn written(rows: usize) -> String {
+    (1..=rows).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n")
+}
+
+/// The boxes the window draws with `text` in the field. The field takes its height from what is written when the text is laid out, a
+/// frame after it was set: the window is drawn twice before the boxes are forgotten, and once after.
+fn drawn_with(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+    view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value(text, window, cx)));
+    window.render_frame(cx);
+    window.render_frame(cx);
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// Whether two boxes (x, y, width, height) are the same one, to a hundredth of a point.
+fn same_box(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
+    (a.0 - b.0).abs() <= 0.01 && (a.1 - b.1).abs() <= 0.01 && (a.2 - b.2).abs() <= 0.01 && (a.3 - b.3).abs() <= 0.01
+}
+
+#[gpui_kit::test]
+fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_row_written_up_to_ten(cx: &mut TestAppContext) {
+    // The three chips that a session of Claude Code has, with the attach, the voice and the send: one row of controls in a pane of 860.
+    let items = vec![
+        setting("mode", "Mode", "mode", "default", "Default"),
+        setting("model", "Model", "model", "sonnet", "Claude Sonnet"),
+        setting("effort", "Effort", "thought_level", "default", "Default"),
+    ];
+    let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let mut seen = Vec::new();
+        for rows in [0usize, 1, 5, 10, 14] {
+            let boxes = drawn_with(&view, &written(rows), window, cx);
+            let field = boxes["chat-field"];
+            let bar = bar_names(&boxes);
+            let control_rows = rows_of(&boxes, &bar);
+            assert_eq!(control_rows, 1, "the controls are one row in a pane of 860 points: {bar:?}");
+            let want = field::height(rows, control_rows, field::LINE);
+            assert!((field.3 - want).abs() <= 0.5, "{rows} rows are written: the card is {} high and should be {want}", field.3);
+            let (input, transcript) = (boxes["chat-input"], boxes["chat-transcript"]);
+            let shown = rows.clamp(field::REST_ROWS, field::MAX_ROWS) as f32 * field::LINE;
+            assert!((input.3 - shown).abs() <= 0.5, "the text is {} high for {rows} rows of {}: the kit leaves nothing above or under it", input.3, field::LINE);
+            seen.push((rows, field, transcript));
+        }
+        let height_of = |rows: usize| seen.iter().find(|(at, ..)| *at == rows).map(|(_, field, _)| field.3).unwrap();
+        assert!(height_of(0) <= 76.5 && height_of(1) <= 76.5, "an empty field is a line over its controls, not {} high", height_of(0));
+        assert!(height_of(5) <= 154.5, "five rows written make a card of {}", height_of(5));
+        assert!((height_of(14) - height_of(10)).abs() <= 0.5, "past ten rows the text scrolls and the card stays {}, not {}", height_of(10), height_of(14));
+        // The card stays on the foot of the pane and grows upwards, and the transcript above it gives up what the card takes.
+        let (_, base_field, base_transcript) = seen[0];
+        for (rows, field, transcript) in &seen {
+            assert!(((field.1 + field.3) - (base_field.1 + base_field.3)).abs() <= 0.5, "the foot of the card moved with {rows} rows: {field:?} against {base_field:?}");
+            assert!(((transcript.3 + field.3) - (base_transcript.3 + base_field.3)).abs() <= 1.0, "the transcript does not give up what the card takes with {rows} rows: {transcript:?}");
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_ring_is_drawn_over_the_edge_of_the_field_only_while_the_keyboard_has_it_and_takes_no_room(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        let draw = |window: &mut Window, cx: &mut App| {
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            boxes_drawn()
+        };
+        let press = |window: &mut Window, cx: &mut App| {
+            let keystroke = gpui_kit::Keystroke::parse("right").unwrap();
+            let key = gpui_kit::KeyDownEvent { keystroke, is_held: false, prefer_character_input: false };
+            window.dispatch_event(gpui_kit::PlatformInput::KeyDown(key), cx);
+        };
+        let point = |window: &mut Window, cx: &mut App| {
+            let moved = gpui_kit::MouseMoveEvent { position: gpui_kit::point(px(10.0), px(10.0)), pressed_button: None, modifiers: gpui_kit::Modifiers::none() };
+            window.dispatch_event(gpui_kit::PlatformInput::MouseMove(moved), cx);
+        };
+
+        // The pane opened with the focus in the field and nothing but the mouse was used: a field that is pointed at has no ring.
+        let rest = draw(window, cx);
+        assert!(focus.is_focused(window), "the field has the focus when the pane opens");
+        assert!(!rest.contains_key("chat-ring"), "a field that opened with the focus has no ring: {:?}", rest.keys().collect::<Vec<_>>());
+
+        // A key: the ring is drawn over the edge of the card, and nothing inside the card moved for it.
+        press(window, cx);
+        let typed = draw(window, cx);
+        let card = typed["chat-field"];
+        let ring = typed.get("chat-ring").copied().expect("the keyboard has the field: its ring is drawn");
+        assert!((ring.0 - (card.0 + 1.0)).abs() <= 0.5 && (ring.1 - (card.1 + 1.0)).abs() <= 0.5, "the ring is at the edge of the card: {ring:?} in {card:?}");
+        assert!((ring.2 - (card.2 - 2.0)).abs() <= 0.5 && (ring.3 - (card.3 - 2.0)).abs() <= 0.5, "the ring is the card's size, less its own line: {ring:?} in {card:?}");
+        for name in ["chat-field", "chat-input", "chat-send"] {
+            assert!(same_box(rest[name], typed[name]), "{name} moved for the ring: {:?} then {:?}", rest[name], typed[name]);
+        }
+
+        // The mouse is used: the ring is gone, and the field keeps the focus.
+        point(window, cx);
+        assert!(!draw(window, cx).contains_key("chat-ring"), "pointing at anything takes the ring away");
+        assert!(focus.is_focused(window), "the field keeps the focus: only the ring is gone");
+
+        // A key brings it back, and a field that lost the focus has none, whatever was typed last.
+        press(window, cx);
+        assert!(draw(window, cx).contains_key("chat-ring"), "a key brings the ring back");
+        window.blur(cx);
+        assert!(!focus.is_focused(window));
+        assert!(!draw(window, cx).contains_key("chat-ring"), "a field that lost the focus has no ring");
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]

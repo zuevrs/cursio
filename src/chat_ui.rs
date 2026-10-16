@@ -58,6 +58,7 @@ mod ask_card;
 mod ask_dock;
 mod context;
 mod cursor;
+mod field;
 mod find;
 mod govern;
 mod handoff_bar;
@@ -113,7 +114,8 @@ const FIND_BAR: f32 = 34.0;
 const SHIELD: &str = "cursio/mark-shield.svg";
 /// How many lines of a change are shown before the way to all of them.
 const CUT_DIFF: usize = 12;
-/// The radius of the composer card (`12.0`).
+/// The radius of what docks onto the composer card (`12.0`): the queued strip and the roster of the agents. The card itself is a panel
+/// (`design::R_PANEL`, 14); these two still wait for it (`composer_docks`).
 const ROUND: f32 = 12.0;
 /// The room above the first row of the list for the drawer of to-dos, which is docked there over the list and is as high as its head when it is shut.
 const TODOS_ROOM: f32 = 40.0;
@@ -516,8 +518,9 @@ pub struct ChatView {
     arrived: HashMap<usize, (u64, Instant)>,
     /// Whether there is nothing written yet.
     empty: bool,
-    /// Whether the field was seen with the keyboard in it, and how many times that changed: the ring round it fades from one state to
-    /// the other, once for each change (see `widgets::eased`). The same for the send button, which is lit when there is something to send.
+    /// Whether the ring was shown round the field (it has the keyboard, and the keyboard is what was used last: `field::ring_shown`), and
+    /// how many times that changed: the ring fades from one state to the other, once for each change (see `widgets::eased`). The same
+    /// for the send button, which is lit when there is something to send.
     ring: (bool, u32),
     morph: Morph,
     /// What the field says when nothing is written: whom it speaks to, or what it is wanted for.
@@ -753,7 +756,7 @@ impl ChatView {
     pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, local: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .auto_grow(2, 8)
+                .auto_grow(field::REST_ROWS, field::MAX_ROWS)
                 .submit_on_enter(true)
                 .placeholder("Ask anything")
         });
@@ -2694,7 +2697,7 @@ impl ChatView {
         self.add_text(&format!("Fix `{cmd}` (exit {code})"), window, cx);
     }
 
-    /// The tone of the active composer mode: what its chip and the outline of the field are tinted with.
+    /// The tone of the active composer mode: what its chip is tinted with. The field itself has no tint of the mode.
     pub(crate) fn active_mode_tone(&self, cx: &App) -> ModeTone {
         let Some(log) = self.terminal.read(cx).chat() else {
             return ModeTone::Quiet;
@@ -4125,20 +4128,21 @@ impl Render for ChatView {
             .children(chips);
         let right = div().flex_none().h(px(SEND)).flex().items_center().gap(px(S1)).children(voice).child(action.ml(px(S1)));
         // The two groups stand on the same line, the bottom one when the chips take more than one: the send is where the eye ends.
+        // Nothing above them (the text has its own room under it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
         let bottom = div()
             .w_full()
             .min_w_0()
-            .min_h(px(30.0))
-            .px(px(S2))
-            .py(px(3.0))
+            .px(px(field::SIDE_CONTROLS))
+            .pb(px(field::BOTTOM))
             .flex()
             .items_end()
             .gap(px(S1))
             .child(left)
             .child(right);
+        // The text stands `field::SIDE` from the edge of the card: what the kit leaves at the side of its smallest textarea is part of that.
         let input = div()
             .min_w_0()
-            .py(px(2.0))
+            .px(px(field::SIDE - field::KIT_SIDE))
             .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
             .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
             .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
@@ -4171,7 +4175,17 @@ impl Render for ChatView {
                     cx.stop_propagation();
                 }
             }))
-            .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
+            // The smallest size is the one that has nothing above and below the text; the line is `field::LINE`, not the kit's 20 points.
+            .child(
+                Textarea::new(&self.composer)
+                    .appearance(false)
+                    .bordered(false)
+                    .disabled(!usable)
+                    .xsmall()
+                    .text_size(px(PROSE))
+                    .line_height(px(field::LINE)),
+            );
+        let input = named(input, || "chat-input".to_string());
         // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card; the pills of the changes
         // stand over it, the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
         // under it, sticks to the top of the list.
@@ -4214,50 +4228,66 @@ impl Render for ChatView {
                 }),
             )
         };
-        // The composer is one elevated card: a surface fill, a subtle border, and while focused a ring in the accent, which fades in and out.
-        let focused = self.focus.is_focused(window);
-        if focused != self.ring.0 {
-            self.ring = (focused, self.ring.1 + 1);
+        // The composer is one card, as thin as Cursor's: its fill is its edge, with no frame at rest and no tint of the mode. While the
+        // keyboard has the field, a ring of one point in the accent is drawn over that edge, and fades in and out. It is an overlay of its
+        // own, so that it takes no room: nothing inside the card moves for the ring, nor for the outline of a file dragged over it.
+        let ringed = field::ring_shown(self.focus.is_focused(window), window.last_input_was_keyboard());
+        if ringed != self.ring.0 {
+            self.ring = (ringed, self.ring.1 + 1);
         }
         let epoch = self.ring.1;
-        let (idle, ringed) = composer_border_colors(self.active_mode_tone(cx), theme);
-        let (from, to) = if focused { (idle, ringed) } else { (ringed, idle) };
+        let (hidden, ring) = composer_border_colors(self.active_mode_tone(cx), theme);
+        let (from, to) = if ringed { (hidden, ring) } else { (ring, hidden) };
         let top_area = div()
             .w_full()
             .min_w_0()
             .flex()
             .flex_col()
-            .px(px(S3))
-            .pt(px(S2))
-            .pb(px(S1))
-            .children(files)
+            .pt(px(field::TOP))
+            .pb(px(field::GAP))
+            .children(files.map(|files| div().px(px(field::SIDE)).child(files)))
             .child(input);
-        let field = div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .when(has_cap, |this| this.rounded_b(px(ROUND)))
-            .when(!has_cap, |this| this.rounded(px(ROUND)))
-            .bg(field_ground(theme))
+        // The card is a panel (14). The strips that dock onto it (`queued_strip`, the roster of the agents) still round with `ROUND`.
+        let radius = design::R_PANEL;
+        let outline = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .when(has_cap, |this| this.rounded_b(px(radius)))
+            .when(!has_cap, |this| this.rounded(px(radius)))
             .border_1()
             .border_color(to)
             // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
-            .when(self.local, |this| {
-                this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent).border_2())
-                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
-            })
-            .child(top_area)
-            .child(bottom);
-        // Known by name, so that a script can see that what is in the field stays in it (the lint of the layout reads it).
-        let field = named(field, || "chat-field".to_string());
-        let field = if epoch == 0 {
-            field.into_any_element()
+            .when(self.local, |this| this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent).border_2()));
+        // Known by name while it is drawn, so that a script can see that the keyboard has the field.
+        let outline = if ringed { named(outline, || "chat-ring".to_string()) } else { outline };
+        let outline = if epoch == 0 {
+            outline.into_any_element()
         } else {
-            widgets::eased(widgets::moves(), field, ("chat-ring", epoch as usize), widgets::Dur::FAST, move |field, time| {
-                field.border_color(mix(from, to, widgets::settle(time)))
+            widgets::eased(widgets::moves(), outline, ("chat-ring", epoch as usize), widgets::Dur::FAST, move |outline, time| {
+                outline.border_color(mix(from, to, widgets::settle(time)))
             })
         };
+        let field = div()
+            .w_full()
+            .min_w_0()
+            // Never thinner than an empty field is: a line of text over a row of the controls.
+            .min_h(px(field::height(field::REST_ROWS, 1, field::LINE)))
+            .relative()
+            .flex()
+            .flex_col()
+            .when(has_cap, |this| this.rounded_b(px(radius)))
+            .when(!has_cap, |this| this.rounded(px(radius)))
+            .bg(field_ground(theme))
+            .when(self.local, |this| {
+                this.on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
+            })
+            .child(top_area)
+            .child(bottom)
+            .child(outline);
+        // Known by name, so that a script can see that what is in the field stays in it (the lint of the layout reads it).
+        let field = named(field, || "chat-field".to_string());
         let composer = in_column(
             div()
                 .flex()
@@ -4516,10 +4546,10 @@ fn risk_of(value: &str, name: &str) -> Risk {
     }
 }
 
-/// Composer card outline tint according to the active mode setting.
+/// The tint of the chip of the active mode setting of the composer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModeTone {
-    /// A mode that none of the others names (`Default`): no colour, the chip is quiet and the outline is the usual one.
+    /// A mode that none of the others names (`Default`): no colour, the chip is quiet.
     Quiet,
     /// Asking, chatting, reading: green.
     Ask,
@@ -4540,7 +4570,7 @@ impl ModeTone {
     #[cfg(test)]
     const ALL: [ModeTone; 7] = [ModeTone::Quiet, ModeTone::Ask, ModeTone::Plan, ModeTone::Spec, ModeTone::Debug, ModeTone::Edit, ModeTone::Free];
 
-    /// The colour of the tone, which its chip is tinted with and its outline is drawn in; none for a quiet mode. Cursor tells its modes
+    /// The colour of the tone, which its chip is tinted with; none for a quiet mode. Cursor tells its modes
     /// apart by colour (Ask green, Plan yellow, Spec cyan, Debug red, Agent in the accent): the green, red and accent are the
     /// scheme's own, and the yellow and the cyan are the yellow and the cyan of its terminal, which every scheme has.
     fn hue(self, theme: Theme) -> Option<gpui_kit::Hsla> {
@@ -4594,19 +4624,12 @@ fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hs
     }
 }
 
-/// Returns `(idle_border, focused_border)` for the composer card given the tone of the active mode.
-pub(crate) fn composer_border_colors(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    match tone {
-        ModeTone::Quiet | ModeTone::Edit => (theme.card_border, theme.accent),
-        ModeTone::Free => {
-            let coral: gpui_kit::Hsla = gpui_kit::rgb(0xe8765a).into();
-            (mix(theme.card_border, coral, 0.55), coral)
-        }
-        _ => {
-            let hue = tone.hue(theme).unwrap_or(theme.accent);
-            (mix(theme.card_border, hue, 0.55), hue)
-        }
-    }
+/// Returns `(hidden, shown)`: the colours of the ring round the composer card, as it is before the keyboard has the field and while it
+/// has it. The answer is the same for every tone of the mode, on purpose: the mode is said by its chip (`mode_chip_look`), and a card that
+/// changed its edge with the mode too would say it twice. `hidden` is the accent with no opacity, so that the ring comes and goes without
+/// another colour passing through it.
+pub(crate) fn composer_border_colors(_tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    (gpui_kit::Hsla { a: 0.0, ..theme.accent }, theme.accent)
 }
 
 /// Extracts up to 3 recent file paths and the latest failed command `(cmd, exit_code)` from the chat transcript.
@@ -10037,7 +10060,7 @@ mod tests {
     }
 
     #[test]
-    fn composer_mode_outline_and_derived_context_suggestions_reflect_mode_and_recent_tools() {
+    fn the_mode_tints_no_edge_of_the_composer_and_derived_context_suggestions_reflect_recent_tools() {
         assert_eq!(mode_tone_of("default", "Default"), ModeTone::Quiet);
         assert_eq!(mode_tone_of("acceptEdits", "Accept Edits"), ModeTone::Edit);
         assert_eq!(mode_tone_of("plan", "Plan Mode"), ModeTone::Plan);
@@ -10045,14 +10068,10 @@ mod tests {
         assert_eq!(mode_tone_of("bypassPermissions", "Bypass Permissions"), ModeTone::Free);
 
         let theme = Theme::new(Appearance::Dark);
-        let (std_idle, std_focus) = composer_border_colors(ModeTone::Quiet, theme);
-        let (plan_idle, plan_focus) = composer_border_colors(ModeTone::Plan, theme);
-        let (free_idle, free_focus) = composer_border_colors(ModeTone::Free, theme);
-        assert_eq!((std_idle, std_focus), (theme.card_border, theme.accent));
-        assert_ne!(plan_idle, std_idle, "Plan mode tints the idle composer border");
-        assert_ne!(plan_focus, std_focus, "Plan mode tints the focused composer border");
-        assert_ne!(free_idle, std_idle, "Free/Auto mode tints the idle composer border");
-        assert_ne!(free_focus, plan_focus, "Free/Auto mode has its own coral tint distinct from Plan");
+        let quiet = composer_border_colors(ModeTone::Quiet, theme);
+        for tone in ModeTone::ALL {
+            assert_eq!(composer_border_colors(tone, theme), quiet, "{tone:?} leaves the edge of the card as it is: the mode is the chip's to say");
+        }
 
         let mut log = chat::ChatLog::default();
         log.apply(chat::Event::ToolBegan {
@@ -10123,16 +10142,15 @@ mod tests {
     }
 
     #[test]
-    fn the_outline_of_the_field_takes_the_colour_of_the_mode() {
-        let theme = Theme::new(Appearance::Dark);
-        let ansi = |at: usize| crate::theme::to_hsla(theme.term.ansi[at]);
-        for (tone, hue) in [(ModeTone::Ask, theme.ok), (ModeTone::Plan, ansi(3)), (ModeTone::Spec, ansi(6)), (ModeTone::Debug, theme.danger)] {
-            let (idle, focus) = composer_border_colors(tone, theme);
-            assert_eq!(focus, hue, "{tone:?} rings in its own colour when the field has the keyboard");
-            assert_ne!(idle, theme.card_border, "{tone:?} tints the line of the field at rest");
-        }
-        for tone in [ModeTone::Quiet, ModeTone::Edit] {
-            assert_eq!(composer_border_colors(tone, theme), (theme.card_border, theme.accent), "{tone:?} is the usual outline, ringed in the accent");
+    fn the_ring_of_the_field_is_the_accent_in_every_mode_and_in_every_scheme_and_is_nothing_before_it_comes() {
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            for tone in ModeTone::ALL {
+                let (hidden, ring) = composer_border_colors(tone, theme);
+                assert_eq!(ring, theme.accent, "{tone:?} rings in the accent when the keyboard has the field ({})", scheme.id);
+                assert_eq!(hidden.a, 0.0, "{tone:?} has no line at all before the ring comes ({})", scheme.id);
+                assert_eq!((hidden.h, hidden.s, hidden.l), (ring.h, ring.s, ring.l), "the ring fades in from nothing, not from another colour ({})", scheme.id);
+            }
         }
     }
 
