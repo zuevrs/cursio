@@ -4763,18 +4763,25 @@ fn setting_menu(
 /// model is ONE line (its name, and a brain after the name where the agent says that it thinks), in groups where the agent has them,
 /// each told by a quiet label; what the agent says of a model is the tooltip of its row and never a line under it. Then, set apart,
 /// the levels of how much it thinks (and the agent's note where it has none to choose). A part that the agent has nothing for is not there.
-/// A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
+/// A list of more than eight models has a field at its head to search it with (`model_search`). A value is named
+/// `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
 fn model_menu(
     control: &chat_options::ModelControl,
     _who: &str,
     theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let control = control.clone();
+    let control = Arc::new(control.clone());
     let view = view.clone();
-    move |menu, _, _| {
-        let menu = menu.min_w(px(MODEL_MENU_MIN)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
-        model_items(menu, &control, "", theme, &view)
+    move |menu, window, cx| {
+        // A menu that is searched is as wide as it may be from the start, so that it does not narrow and widen as words are typed.
+        let least = if control.searchable { MODEL_MENU_MAX } else { MODEL_MENU_MIN };
+        let menu = menu.min_w(px(least)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        let fill = {
+            let (control, view) = (control.clone(), view.clone());
+            move |menu: PopupMenu, query: &str| model_items(menu, &control, query, theme, &view)
+        };
+        if control.searchable { model_search::with_field(menu, window, cx, theme, fill) } else { fill(menu, "") }
     }
 }
 
