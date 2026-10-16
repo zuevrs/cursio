@@ -1312,8 +1312,9 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
         window.render_frame(cx);
     })
     .unwrap();
-    // The body goes the way it came, which takes a moment where motion is wanted: after it, the rows are gone.
-    cx.executor().advance_clock(std::time::Duration::from_millis(400));
+    // The body goes the way it came, which takes a moment where motion is wanted (the move runs on the clock of the machine, as the window's
+    // frames do, and not on the one of the test): after it, the rows are gone.
+    std::thread::sleep(widgets::Dur::DRAWER + widgets::Dur::SLOWER);
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

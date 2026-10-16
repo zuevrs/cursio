@@ -402,15 +402,6 @@ pub fn eased<E: IntoElement + 'static>(
     .into_any_element()
 }
 
-/// How far above its place what is disclosed (the body of a tool, the rows of a fold) starts, in points.
-pub const DRIFT: f32 = 3.0;
-
-/// Where what is disclosed is, against its place, when `done` of its arrival is done: `DRIFT` points above it at the start, quick at
-/// first and settling, and in it at the end. It is an offset of the drawing (`relative().top(..)`), so nothing under it is moved.
-pub fn drift(done: f32) -> f32 {
-    -DRIFT * (1.0 - settle(done))
-}
-
 /// A wash of `fill` over a row that fades away in `LIGHT`: what lights a row once, as its agent begins to ask for the user.
 /// `since` is how long ago it began; a row that began longer ago than the wash lasts, and a run where motion is not wanted
 /// (`on` is false), get nothing, so that the row is the plain one.
@@ -1299,19 +1290,194 @@ impl Motion {
     }
 }
 
+/// Cursor's durations, number for number (`motion.durationMs` of its tokens), so that a move of the chat is named "150 ms outStrong" and
+/// has no number of its own. `Motion` above is the chrome's older three, and stays for the rest of the window.
+pub struct Dur;
+
+// The table is Cursor's whole, whether or not each of its entries is the time of a move yet.
+#[allow(dead_code)]
+impl Dur {
+    /// What answers at once.
+    pub const INSTANT: Duration = Duration::from_millis(50);
+    /// What answers a pointer.
+    pub const FAST: Duration = Duration::from_millis(100);
+    /// What opens or shuts, and what arrives: the usual move.
+    pub const NORMAL: Duration = Duration::from_millis(150);
+    /// What is a little more than a gesture.
+    pub const SLOW: Duration = Duration::from_millis(200);
+    /// The longest of a move that is followed by the eye: a line that rolls to the next.
+    pub const SLOWER: Duration = Duration::from_millis(300);
+    /// The to-do drawer, which is the one surface of the table that has a time that is not a token: 250 ms.
+    pub const DRAWER: Duration = Duration::from_millis(250);
+    /// One sweep of the shimmer of a word that says that something is at work (`shimmerCycle`).
+    pub const SHIMMER: Duration = Duration::from_millis(2000);
+    /// The least time that a status of a rolling line stays before the line rolls to the next (`textRollHoldMin`).
+    pub const HOLD: Duration = Duration::from_millis(1200);
+    /// How long a button says that it did what it was pressed for (`Copied`) before it is the button again. A dwell, not a move.
+    pub const CONFIRM: Duration = Duration::from_millis(1600);
+}
+
+/// A curve of Cursor's table: a cubic bezier, `(x1, y1, x2, y2)` as CSS says it. What is moved asks `at` where it samples a curve
+/// by hand, and gives `easing` to `Animation::with_easing` where GPUI runs the animation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Curve(pub f32, pub f32, pub f32, pub f32);
+
+#[allow(dead_code)]
+impl Curve {
+    /// CSS `ease`, the default.
+    pub const EASE: Curve = Curve(0.25, 0.1, 0.25, 1.0);
+    pub const EASE_IN: Curve = Curve(0.42, 0.0, 1.0, 1.0);
+    pub const EASE_OUT: Curve = Curve(0.0, 0.0, 0.58, 1.0);
+    /// What the shimmer and the to-do drawer run on: slow at both ends.
+    pub const EASE_IN_OUT: Curve = Curve(0.42, 0.0, 0.58, 1.0);
+    pub const IN_STRONG: Curve = Curve(0.895, 0.03, 0.685, 0.22);
+    /// What opens and shuts: quick, and settling for the rest of its time.
+    pub const OUT_STRONG: Curve = Curve(0.165, 0.84, 0.44, 1.0);
+    pub const OUT_CUBIC: Curve = Curve(0.215, 0.61, 0.355, 1.0);
+    /// What arrives from a little below: the line at the end of a turn, a question.
+    pub const OUT_QUINT: Curve = Curve(0.16, 1.0, 0.3, 1.0);
+    pub const IN_OUT_STRONG: Curve = Curve(0.77, 0.0, 0.175, 1.0);
+    /// What rolls: a line that gives way to the next.
+    pub const SPRING_SMOOTH: Curve = Curve(0.22, 1.0, 0.36, 1.0);
+    pub const SPRING_STANDARD: Curve = Curve(0.2, 0.0, 0.0, 1.0);
+    pub const MATERIAL_EMPHASIZED: Curve = Curve(0.4, 0.0, 0.2, 1.0);
+
+    /// How far along its way something is when `time` of its time is gone: 0 at the start and exactly 1 at the end (a thing must come to
+    /// rest in its place to the last bit), and what is asked from before or after is the start or the end.
+    pub fn at(self, time: f32) -> f32 {
+        if time <= 0.0 || time.is_nan() {
+            return 0.0;
+        }
+        if time >= 1.0 {
+            return 1.0;
+        }
+        let Curve(x1, y1, x2, y2) = self;
+        gpui_kit::base::animation::cubic_bezier(x1, y1, x2, y2)(time)
+    }
+
+    /// The curve as GPUI's `Animation::with_easing` takes one.
+    pub fn easing(self) -> impl Fn(f32) -> f32 + 'static {
+        move |time| self.at(time)
+    }
+
+    /// How far along a thing is that goes the other way (a drawer that shuts, a line that leaves): the curve of its way back, which is
+    /// the curve of the way there seen from its far end, so that opening and shutting are one move and not two.
+    pub fn back(self, time: f32) -> f32 {
+        1.0 - self.at(time)
+    }
+}
+
+/// `n` milliseconds, for a test that sets the time of what it tests: the files of the chat write no number of milliseconds of their own.
+#[cfg(test)]
+pub(crate) const fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+/// What a move is: how long it takes and the curve that it takes it on. Each move of the chat is one of these, named here once, so that
+/// the table says what moves how and a call site names the move and not its numbers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tempo {
+    pub time: Duration,
+    pub curve: Curve,
+}
+
+#[allow(dead_code)]
+impl Tempo {
+    /// What opens and shuts (a tool's card, a thought, a line of work): height, clearness and the turn of its chevron, 150 ms outStrong.
+    pub const OPEN: Tempo = Tempo { time: Dur::NORMAL, curve: Curve::OUT_STRONG };
+    /// The drawer of to-dos, 250 ms ease-in-out.
+    pub const DRAWER: Tempo = Tempo { time: Dur::DRAWER, curve: Curve::EASE_IN_OUT };
+    /// What comes up from a little below (the line at the end of a turn, a question), 150 ms outQuint.
+    pub const ARRIVE: Tempo = Tempo { time: Dur::NORMAL, curve: Curve::OUT_QUINT };
+    /// A line that gives way to the next, 300 ms springSmooth.
+    pub const ROLL: Tempo = Tempo { time: Dur::SLOWER, curve: Curve::SPRING_SMOOTH };
+    /// The sweep of a word that says that something is at work, 2000 ms ease-in-out.
+    pub const SHIMMER: Tempo = Tempo { time: Dur::SHIMMER, curve: Curve::EASE_IN_OUT };
+    /// A row that comes into the conversation, and what answers a pointer: 100 ms outCubic.
+    pub const COME: Tempo = Tempo { time: Dur::FAST, curve: Curve::OUT_CUBIC };
+    /// What comes and goes over the conversation (the pill that is the way to the latest), 200 ms outStrong.
+    pub const PILL: Tempo = Tempo { time: Dur::SLOW, curve: Curve::OUT_STRONG };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const CURVES: [(&str, Curve); 12] = [
+        ("ease", Curve::EASE),
+        ("ease-in", Curve::EASE_IN),
+        ("ease-out", Curve::EASE_OUT),
+        ("ease-in-out", Curve::EASE_IN_OUT),
+        ("inStrong", Curve::IN_STRONG),
+        ("outStrong", Curve::OUT_STRONG),
+        ("outCubic", Curve::OUT_CUBIC),
+        ("outQuint", Curve::OUT_QUINT),
+        ("inOutStrong", Curve::IN_OUT_STRONG),
+        ("springSmooth", Curve::SPRING_SMOOTH),
+        ("springStandard", Curve::SPRING_STANDARD),
+        ("materialEmphasized", Curve::MATERIAL_EMPHASIZED),
+    ];
+
     #[test]
-    fn what_is_disclosed_starts_a_few_points_above_its_place_and_ends_in_it() {
-        assert_eq!(drift(0.0), -DRIFT);
-        assert_eq!(drift(1.0), 0.0);
-        assert_eq!(drift(2.0), 0.0, "past the end it stays in its place");
-        assert_eq!(drift(-1.0), -DRIFT, "before the start it is where it begins");
-        let steps: Vec<f32> = (0..=10).map(|step| drift(step as f32 / 10.0)).collect();
-        assert!(steps.windows(2).all(|pair| pair[0] <= pair[1] && pair[1] <= 0.0), "it only ever comes down to its place: {steps:?}");
-        assert!(drift(0.5) > -DRIFT / 2.0, "it is quick at first, and has done most of its way by the half");
+    fn the_durations_are_the_numbers_of_cursors_table() {
+        let ms = |dur: Duration| dur.as_millis();
+        assert_eq!(
+            [Dur::INSTANT, Dur::FAST, Dur::NORMAL, Dur::SLOW, Dur::SLOWER].map(ms),
+            [50, 100, 150, 200, 300],
+            "instant, fast, normal, slow, slower"
+        );
+        assert_eq!((ms(Dur::DRAWER), ms(Dur::SHIMMER), ms(Dur::HOLD)), (250, 2000, 1200));
+    }
+
+    #[test]
+    fn every_curve_starts_at_nothing_ends_at_all_of_it_and_only_goes_forward() {
+        for (name, curve) in CURVES {
+            assert_eq!(curve.at(0.0), 0.0, "{name} starts at nothing, exactly");
+            assert_eq!(curve.at(1.0), 1.0, "{name} ends at all of it, exactly");
+            assert_eq!(curve.at(-3.0), 0.0, "{name}: before the start is the start");
+            assert_eq!(curve.at(7.0), 1.0, "{name}: after the end is the end");
+            let steps: Vec<f32> = (0..=200).map(|step| curve.at(step as f32 / 200.0)).collect();
+            assert!(steps.windows(2).all(|pair| pair[1] >= pair[0] - 1e-5), "{name} never goes back: {steps:?}");
+            assert!(steps.iter().all(|value| (0.0..=1.0).contains(value)), "{name} stays between its two ends");
+        }
+    }
+
+    #[test]
+    fn the_curves_are_the_shapes_their_names_say() {
+        // What eases out has done most of its way early; what eases in has done little of it; in-out is even about the middle.
+        for curve in [Curve::OUT_STRONG, Curve::OUT_CUBIC, Curve::OUT_QUINT, Curve::SPRING_SMOOTH] {
+            assert!(curve.at(0.25) > 0.5, "{curve:?} has done most of its way by a quarter of its time");
+        }
+        assert!(Curve::IN_STRONG.at(0.25) < 0.1, "easing in is slow at first");
+        for curve in [Curve::EASE_IN_OUT, Curve::IN_OUT_STRONG] {
+            assert!(curve.at(0.1) < 0.1, "{curve:?} is slow at first");
+            assert!(curve.at(0.9) > 0.9, "{curve:?} is nearly done before the end");
+        }
+        assert!((Curve::EASE_IN_OUT.at(0.5) - 0.5).abs() < 0.01, "ease-in-out is half way at half its time");
+        // The reference values of CSS: `ease` at 0.5 is 0.8024.
+        assert!((Curve::EASE.at(0.5) - 0.8024).abs() < 1e-3);
+        // `easing` is `at`, for the animations that GPUI runs.
+        let easing = Curve::OUT_STRONG.easing();
+        assert_eq!((easing(0.0), easing(1.0), easing(0.3)), (0.0, 1.0, Curve::OUT_STRONG.at(0.3)));
+    }
+
+    #[test]
+    fn a_thing_that_goes_back_takes_the_same_curve_the_other_way() {
+        for (name, curve) in CURVES {
+            assert_eq!((curve.back(0.0), curve.back(1.0)), (1.0, 0.0), "{name} shuts from all of it to nothing");
+            assert!((curve.at(0.3) + curve.back(0.3) - 1.0).abs() < 1e-6, "{name}: the two ways are the two halves of one");
+        }
+    }
+
+    #[test]
+    fn each_move_of_the_chat_is_a_time_and_a_curve_of_the_table() {
+        // The numbers of the CSV of Cursor's motion, surface by surface.
+        assert_eq!((Tempo::OPEN.time, Tempo::OPEN.curve), (Dur::NORMAL, Curve::OUT_STRONG), "collapsible groups and the fold: 150 ms outStrong");
+        assert_eq!((Tempo::DRAWER.time, Tempo::DRAWER.curve), (Dur::DRAWER, Curve::EASE_IN_OUT), "the to-do bar: 250 ms ease-in-out");
+        assert_eq!((Tempo::ARRIVE.time, Tempo::ARRIVE.curve), (Dur::NORMAL, Curve::OUT_QUINT), "the tray: 150 ms outQuint");
+        assert_eq!((Tempo::ROLL.time, Tempo::ROLL.curve), (Dur::SLOWER, Curve::SPRING_SMOOTH), "the roll: 300 ms springSmooth");
+        assert_eq!((Tempo::SHIMMER.time, Tempo::SHIMMER.curve), (Dur::SHIMMER, Curve::EASE_IN_OUT), "the shimmer: 2000 ms ease-in-out");
+        assert!(Dur::HOLD > Tempo::ROLL.time, "a status is held for longer than the roll that brings it takes");
     }
 
     #[test]
