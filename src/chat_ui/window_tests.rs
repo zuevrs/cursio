@@ -389,17 +389,21 @@ fn the_strip_names_the_computer_of_a_remote_session_and_a_long_name_neither_wide
                 crate::probe::forget();
                 window.render_frame(cx);
                 let boxes = boxes_drawn();
-                (boxes["chat-footer-env"], boxes["chat-footer-bar"], boxes["chat-usage"])
+                (boxes.get("chat-footer-env").copied(), boxes["chat-footer-bar"], boxes["chat-usage"])
             })
             .unwrap()
         };
         let (here, _, _) = measure(cx, true, None);
-        let (named, strip, ring) = measure(cx, false, Some(long));
-        let (short, ..) = measure(cx, false, Some("devbox"));
+        assert!(here.is_none(), "a local session does not draw chat-footer-env at {width}px: {here:?}");
+        let (Some(named), strip, ring) = measure(cx, false, Some(long)) else {
+            panic!("a remote session draws chat-footer-env at {width}px");
+        };
+        let (Some(short), ..) = measure(cx, false, Some("devbox")) else {
+            panic!("a remote session draws chat-footer-env at {width}px");
+        };
         assert!(named.0 >= strip.0 - 1.0 && named.0 + named.2 <= ring.0 + 1.0, "the chip of a long name ends before the ring at {width}px: {named:?} {ring:?}");
         assert!(named.2 <= COMPUTER_MAX + 80.0, "a long name is cut: the chip is {} wide at {width}px", named.2);
         assert!(named.2 > short.2 && short.2 > 0.0, "the chip holds the name it was given: {} against {} at {width}px", named.2, short.2);
-        assert!(here.2 > 0.0 && (here.2 - short.2).abs() > 1.0, "This Mac and a computer's name are not the same words at {width}px: {here:?} {short:?}");
     }
 }
 
@@ -1115,7 +1119,11 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
         crate::probe::forget();
         window.render_frame(cx);
         let all = crate::probe::all();
-        assert!(all.contains("chat-env-pill:"), "missing chat-env-pill in:\n{all}");
+        assert!(!all.contains("chat-env-pill:"), "chat-env-pill is gone in:\n{all}");
+        assert!(!all.contains("chat-env-"), "chat-env-* rows are gone in:\n{all}");
+        assert!(!all.contains("chat-footer-env:"), "a local chat has no chat-footer-env in:\n{all}");
+        assert!(!all.contains("chat-footer-branch:"), "chat-footer-branch is gone in:\n{all}");
+        assert!(all.contains("chat-find-open:"), "missing chat-find-open in:\n{all}");
         // A row of the queue offers the one next thing and a menu for the rest; what the menu holds is drawn when it is open.
         for i in [0, 1] {
             assert!(all.contains(&format!("queue-send-now-{i}:")), "missing queue-send-now-{i} in:\n{all}");
@@ -1170,6 +1178,27 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
             view.unqueue(0, "First queued follow-up".into(), cx);
         });
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 1);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_computer_chip(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        let boxes = drawn_boxes(window, cx);
+        assert!(!boxes.contains_key("chat-env-pill"), "chat-env-pill is gone: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(!boxes.contains_key("chat-footer-bar"), "an empty local chat with no tools has no strip: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(boxes.contains_key("chat-find-open"), "the find button stays in the header");
+
+        view.update(cx, |view, cx| {
+            view.local = false;
+            view.set_machine(Some("devbox".to_string()), cx);
+        });
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-footer-bar"), "a remote chat draws the strip");
+        assert!(boxes.contains_key("chat-footer-env"), "a remote chat draws chat-footer-env");
     })
     .unwrap();
 }
@@ -2062,10 +2091,12 @@ fn the_strip_under_the_field_has_the_checkpoints_of_a_project_on_a_branch_and_a_
         crate::probe::forget();
         window.render_frame(cx);
         let boxes = boxes_drawn();
+        assert!(!boxes.contains_key("chat-footer-branch"), "the branch chip is gone from the strip");
+        assert!(!boxes.contains_key("chat-footer-env"), "a local chat does not draw chat-footer-env");
         let footer: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-footer")).collect();
         let named = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn; the strip has {footer:?}"));
-        let (chip, strip, branch, ring) = (named("chat-footer-checkpoints"), named("chat-footer-bar"), named("chat-footer-branch"), named("chat-usage"));
-        assert!(chip.0 >= branch.0 + branch.2 - 1.0, "it comes after the branch and the environment: {chip:?} {branch:?}");
+        let (chip, strip, ring) = (named("chat-footer-checkpoints"), named("chat-footer-bar"), named("chat-usage"));
+        assert!(chip.0 >= strip.0 - 1.0, "it starts inside the strip: {chip:?} {strip:?}");
         assert!(chip.0 + chip.2 <= ring.0 + 1.0, "it ends before the ring: {chip:?} {ring:?}");
         assert!((chip.1 + chip.3 / 2.0 - (strip.1 + strip.3 / 2.0)).abs() <= 2.0, "it is on the line of the strip: {chip:?} {strip:?}");
 
@@ -2100,7 +2131,7 @@ fn the_strip_under_the_field_has_the_checkpoints_of_a_project_on_a_branch_and_a_
         crate::probe::forget();
         window.render_frame(cx);
         let boxes = boxes_drawn();
-        assert!(boxes.contains_key("chat-footer-env"), "the rest of the strip is there: {:?}", boxes.keys().filter(|name| name.starts_with("chat-footer")).collect::<Vec<_>>());
+        assert!(!boxes.contains_key("chat-footer-env"), "a local chat has no chat-footer-env: {:?}", boxes.keys().filter(|name| name.starts_with("chat-footer")).collect::<Vec<_>>());
         assert!(!boxes.contains_key("chat-footer-checkpoints"), "a folder with no branch has no checkpoints to open");
     })
     .unwrap();
@@ -2652,7 +2683,7 @@ fn header_bar_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: 
         crate::probe::forget();
         window.render_frame(cx);
         let all = crate::probe::all();
-        assert!(all.contains("chat-env-pill:"), "expected header_bar env pill in:\n{all}");
+        assert!(all.contains("chat-find-open:"), "expected the header_bar's Find button in:\n{all}");
         assert!(!all.contains("chat-pins:"), "unexpected chat-pins chip in:\n{all}");
         assert!(!all.contains("msg-pin-0:"), "unexpected msg-pin-0 in:\n{all}");
     })

@@ -559,26 +559,13 @@ pub(super) fn computer_words(local: bool, machine: Option<&str>) -> String {
     machine.map(str::trim).filter(|name| !name.is_empty()).unwrap_or("Remote").to_string()
 }
 
-/// How the link to the session is put in its status: a session here is on no wire; one on another computer is over SSH, to that computer.
-fn link_words(local: bool, machine: Option<&str>) -> String {
-    match (local, machine.map(str::trim).filter(|name| !name.is_empty())) {
-        (true, _) => "<1ms local".to_string(),
-        (false, Some(name)) => format!("{name} over SSH"),
-        (false, None) => "Remote SSH".to_string(),
-    }
-}
-
-/// Where the session works and how it is doing: what the pill of the header and the strip under the field both say.
+/// Where the session works and how it is doing: what the strip under the field says.
 pub(super) struct Surroundings {
-    pub cwd: String,
     /// What git says the folder is on. None for a folder with no branch and for a session on another computer (git is asked here only).
     pub branch: Option<String>,
     /// The servers of tools that the session has used, `cursio mcp` first when the chat was started with tools.
     pub mcp_servers: Vec<String>,
     pub link: super::strip::LinkState,
-    pub status: String,
-    pub dot: gpui_kit::Hsla,
-    pub session: Option<String>,
 }
 
 /// What the tip of the pill of tools says for a level of the chat's tools: the groups of tools that `cursio mcp` is started with for it,
@@ -897,8 +884,7 @@ impl ChatView {
     /// Where the session works and how it is doing. The branch is asked of git once for each folder, and the servers of tools are read
     /// from the tools that the log has gained since the last time.
     pub(super) fn surroundings(&mut self, cx: &mut Context<Self>) -> Option<Surroundings> {
-        let theme = self.theme;
-        let (cwd, items_len, link, status, dot, session) = {
+        let (cwd, items_len, link) = {
             let term = self.terminal.read(cx);
             let log = term.chat()?;
             let cwd = if !log.cwd.is_empty() {
@@ -907,28 +893,7 @@ impl ChatView {
                 term.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
             };
             let link_state = super::strip::LinkState::from_flags(term.lost, term.reconnecting, log.over, log.working.is_some());
-            let link = link_words(self.local, self.machine.as_deref());
-            let status = if term.lost {
-                "Disconnected".to_string()
-            } else if term.reconnecting {
-                "Reconnecting\u{2026}".to_string()
-            } else if log.over {
-                "Ended".to_string()
-            } else if log.working.is_some() {
-                format!("Connected \u{b7} Working ({link})")
-            } else if log.ready {
-                format!("Connected \u{b7} {link}")
-            } else {
-                "Starting\u{2026}".to_string()
-            };
-            let dot = if term.lost || log.over {
-                theme.text_faint
-            } else if term.reconnecting {
-                theme.warn
-            } else {
-                theme.ok
-            };
-            (cwd, log.items.len(), link_state, status, dot, log.session.clone())
+            (cwd, log.items.len(), link_state)
         };
         let branch = if self.local && !cwd.is_empty() {
             match &self.cached_branch {
@@ -965,7 +930,7 @@ impl ChatView {
             }
             self.cached_mcp_servers.0 = items_len;
         }
-        Some(Surroundings { cwd, branch, mcp_servers: self.cached_mcp_servers.1.clone(), link, status, dot, session })
+        Some(Surroundings { branch, mcp_servers: self.cached_mcp_servers.1.clone(), link })
     }
 
     /// The two pills over the top left of the field when the conversation has changed files that nothing has been asked to commit:
@@ -1275,16 +1240,13 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_names_this_mac_or_the_computer_the_agent_is_on_and_says_the_link_to_it() {
+    fn the_strip_names_this_mac_or_the_computer_the_agent_is_on() {
         assert_eq!(computer_words(true, None), "This Mac");
         assert_eq!(computer_words(true, Some("devbox")), "This Mac", "a session here is here, whatever the window is called");
         assert_eq!(computer_words(false, Some("devbox")), "devbox");
         assert_eq!(computer_words(false, Some("  build box  ")), "build box", "the blanks round a name are not part of it");
         assert_eq!(computer_words(false, None), "Remote", "a computer that is not named is not given a name");
         assert_eq!(computer_words(false, Some("   ")), "Remote");
-        assert_eq!(link_words(true, None), "<1ms local");
-        assert_eq!(link_words(false, Some("devbox")), "devbox over SSH");
-        assert_eq!(link_words(false, None), "Remote SSH");
     }
 
     #[test]
