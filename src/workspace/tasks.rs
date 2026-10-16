@@ -107,9 +107,12 @@ enum Delivery {
 
 #[allow(dead_code)]
 fn how_words_go(command: &str) -> Delivery {
-    match program_of(command) {
-        "claude" | "codex" | "cursor-agent" | "droid" | "opencode" | "gemini" => Delivery::Typed,
-        _ => Delivery::Copied,
+    if agents::form_of(command) == Form::Chat {
+        Delivery::WhenUp
+    } else if agents::first_words_flag(program_of(command)).is_some() {
+        Delivery::Typed
+    } else {
+        Delivery::Copied
     }
 }
 
@@ -124,11 +127,8 @@ fn start_line(command: &str, prompt: &str) -> (String, bool) {
     if words.is_empty() || words.starts_with('-') {
         return (plain, false);
     }
-    let flag = match program_of(command) {
-        "claude" | "codex" | "cursor-agent" | "droid" => "",
-        "opencode" => "--prompt ",
-        "gemini" => "-i ",
-        _ => return (plain, false),
+    let Some(flag) = agents::first_words_flag(program_of(command)) else {
+        return (plain, false);
     };
     match crate::view::shell_quote(&words) {
         Some(quoted) => (format!("{command} {flag}{quoted}\r"), true),
