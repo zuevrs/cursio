@@ -110,21 +110,30 @@ const COMPUTER_MAX: f32 = 140.0;
 /// of a model or a mode would take the room of the others.
 const CHIP_WORDS: usize = 22;
 /// How many characters of the note under a value the menu of a setting shows: it is one line in a menu that is 320 points wide at most.
-/// (The menu of the model does not cut a note: it wraps it or has it as a tooltip.)
+/// (The menus of the model and of the mode do not cut a note: they wrap it or have it as a tooltip.)
 const MENU_NOTE_WORDS: usize = 42;
 /// How high a row of one line is in a menu: what the kit gives every row. A row of a menu that Cursio draws is at least this high, so that
 /// a line is a line whatever is said of it, and a script or a test reads the height of a row as the number of lines it has.
 const MENU_ROW: f32 = 26.0;
-/// How big the name of a value is in a menu (a model, a level).
+/// How big the name of a value is in a menu (a model, a level, a mode), and the line it is set on where a second line stands under it.
 const MENU_WORDS: f32 = 12.5;
+const MENU_WORDS_LINE: f32 = 18.0;
 /// How high a line of the small print of a menu is: given, so that how tall a note is says how many lines it has.
 const MENU_SMALL_LINE: f32 = 15.0;
 /// How wide the menu of the model is: it holds the longest of the names of models that agents have, and no more.
 const MODEL_MENU_MIN: f32 = 260.0;
 const MODEL_MENU_MAX: f32 = 340.0;
+/// How wide the menu of the mode is: as wide as the longest note of the seven agents (85 characters, omp's Plan) needs for two lines in
+/// a font as wide as the one the window tests are drawn in (every character 0.6 of its size), with some room to spare: 340 was two
+/// points short of two lines for it there. A real font is narrower than that, and the note has more room still.
+const MODE_MENU_MIN: f32 = 260.0;
+const MODE_MENU_MAX: f32 = 352.0;
 /// What the padding of a row and the place of its check take of the width of a menu: a line of words is told how wide it may be (a
 /// menu is as wide as its widest row, and a row that is told nothing is as wide as its words are long).
 const MENU_ROW_AROUND: f32 = 44.0;
+/// The dot of a mode, and how wide its note may be: what is left of the menu when the padding, the dot and its gap are taken.
+const MODE_DOT: f32 = 6.0;
+const MODE_NOTE_MAX: f32 = MODE_MENU_MAX - MENU_ROW_AROUND - MODE_DOT - S2;
 /// The brain that follows the name of a model that thinks (one of the pictures a mark can have, as the shield is), and how big it is.
 const BRAIN: &str = "cursio/mark-brain.svg";
 const BRAIN_SIZE: f32 = 13.0;
@@ -3020,7 +3029,7 @@ impl ChatView {
             // do what it likes is in the colour of a warning, filled, so that it is not missed.
             let (ink, fill, hover) = mode_chip_look(mode_tone_of(&setting.current, setting.current_name()), theme);
             let parts = vec![glyph(SHIELD, 13.0, ink).into_any_element(), chip_words(control.chip.clone()).text_color(ink).into_any_element()];
-            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, setting_menu(setting, theme, &view));
+            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, mode_menu(control, theme, &view));
             // And the mode is the option of the mode.
             picks.push(named(chip, || "chat-opt-mode".to_string()).into_any_element());
         }
@@ -4808,6 +4817,71 @@ fn model_items(
         });
     }
     menu
+}
+
+/// The menu of the mode. Each value is the dot of its kind's colour (`ModeTone`) and its name on one line, and under the name, as far
+/// as the agent has words for it, what it means, in small print on as many lines as it takes, which are two for the longest of the notes
+/// that the agents have: the menu is as wide as that takes (`MODE_MENU_MIN` to `MODE_MENU_MAX`) and a note is never cut with an ellipsis.
+/// It has no title: the chip says what it is. A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting.
+fn mode_menu(
+    control: &chat_options::ModeControl,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let control = control.clone();
+    let view = view.clone();
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(MODE_MENU_MIN)).max_w(px(MODE_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        for row in &control.rows {
+            menu = menu.item(mode_item(&view, &control.id, row, theme));
+        }
+        menu
+    }
+}
+
+/// A value of the mode: a dot before its name, which is one line, and under the name what it means. The dot is in the middle of the line
+/// of the name, not of the row; the note begins where the name does and is as wide as the menu lets it be (it is told how wide, as the
+/// note under the levels is: see `note_item`). The parts are `chat-mode-dot-{value}`, `chat-mode-title-{value}` and `chat-mode-note-{value}`.
+fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow, theme: Theme) -> PopupMenuItem {
+    let slug = crate::probe::slug(&row.value, || "value".to_string());
+    let hue = mode_tone_of(&row.value, &row.title).hue(theme).unwrap_or(theme.text_faint);
+    let key = format!("chat-setting-{id}-{slug}");
+    let (view, id, value) = (view.clone(), id.to_string(), row.value.clone());
+    let (title, note) = (SharedString::from(row.title.clone()), SharedString::from(row.note.clone()));
+    PopupMenuItem::element(move |_, _| {
+        let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).child(title.clone()), {
+            let slug = slug.clone();
+            move || format!("chat-mode-title-{slug}")
+        });
+        let note = (!note.is_empty()).then(|| {
+            let slug = slug.clone();
+            named(
+                div().max_w(px(MODE_NOTE_MAX)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note.clone()),
+                move || format!("chat-mode-note-{slug}"),
+            )
+        });
+        let dot = named(widgets::dot(hue, MODE_DOT).mt(px((MENU_WORDS_LINE - MODE_DOT) / 2.0)), {
+            let slug = slug.clone();
+            move || format!("chat-mode-dot-{slug}")
+        });
+        let row = div()
+            .w_full()
+            .min_h(px(MENU_ROW))
+            .py(px(S1))
+            .flex()
+            .items_start()
+            .gap(px(S2))
+            .child(dot)
+            .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(note));
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .checked(row.current)
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+    })
 }
 
 /// A value in the menu of a setting: its words, and in small print under them what the agent says it means (one line, cut short where it

@@ -3856,3 +3856,46 @@ fn in_the_search_the_arrows_move_over_the_rows_and_not_the_labels_enter_chooses_
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lines_at_most_and_none_cut(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    // The notes by length: the longest one of all the seven is omp's Plan, which is two lines in this menu and was cut in the old one.
+    let mut longest: Option<(usize, f32, String)> = None;
+    let mut widest = 0.0f32;
+    for (agent, who, items) in the_seven() {
+        let Some(mode) = crate::chat_options::footer(who, &items).mode else {
+            assert_eq!(who, "Pi", "{agent}: only Pi has no mode");
+            continue;
+        };
+        let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &mode.id));
+        for row in &mode.rows {
+            let slug = crate::probe::slug(&row.value, || "value".to_string());
+            let (line, dot, title) = (format!("chat-setting-{}-{slug}", mode.id), format!("chat-mode-dot-{slug}"), format!("chat-mode-title-{slug}"));
+            let (line, dot, title) = (boxes[&line], boxes[&dot], boxes[&title]);
+            // The dot is before the name and in the middle of its line, and the name is one line.
+            assert!(dot.0 + dot.2 <= title.0 + 0.5, "{agent}: {}: the dot is before the name: {dot:?} {title:?}", row.value);
+            assert!(((dot.1 + dot.3 / 2.0) - (title.1 + title.3 / 2.0)).abs() <= 1.5, "{agent}: {}: the dot is in the middle of the line of the name: {dot:?} {title:?}", row.value);
+            assert!(title.3 <= 22.0, "{agent}: {}: the name is one line: {title:?}", row.value);
+            widest = widest.max(line.2);
+            let note = boxes.get(&format!("chat-mode-note-{slug}")).copied();
+            assert_eq!(note.is_some(), !row.note.is_empty(), "{agent}: {}: a note is under the name where the agent has words for it: {boxes:?}", row.value);
+            let Some(note) = note else { continue };
+            assert!(note.1 >= title.1 + title.3 - 0.5, "{agent}: {}: the note is under the name: {note:?} {title:?}", row.value);
+            assert!((note.0 - title.0).abs() <= 0.5, "{agent}: {}: and begins where the name does: {note:?} {title:?}", row.value);
+            assert!(
+                note.3 >= NOTE_LINE - 0.5 && note.3 <= 2.0 * NOTE_LINE + 0.5,
+                "{agent}: {}: the note of {} characters is one or two lines of small print, none cut: note {note:?} row {line:?} title {title:?}",
+                row.value,
+                row.note.chars().count()
+            );
+            assert!(note.0 + note.2 <= line.0 + line.2 + 0.5, "{agent}: {}: the note stays in its row: {note:?} {line:?}", row.value);
+            if longest.as_ref().is_none_or(|(chars, ..)| row.note.chars().count() > *chars) {
+                longest = Some((row.note.chars().count(), note.3, format!("{agent}: {}", row.value)));
+            }
+        }
+    }
+    let (chars, height, which) = longest.expect("the seven have notes");
+    assert!(height > NOTE_LINE + 0.5 && height <= 2.0 * NOTE_LINE + 0.5, "the longest note ({which}, {chars} characters) is whole on two lines: {height} high");
+    assert!((200.0..=360.0).contains(&widest), "the menu is as wide as its rows need, between 260 and 360 with its padding: a row is {widest} wide");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
