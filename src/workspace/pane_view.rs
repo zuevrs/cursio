@@ -762,6 +762,11 @@ impl Workspace {
         // A program that looks like an agent, and is not known to be one.
         let suggestion = self.suggestion(id).filter(|_| exited.is_none() && !lost);
         let group = SharedString::from(format!("pane-{id}"));
+        // The door of a hand-off, which is the name of the agent in the head: where there is one, and where it opens (design points, as
+        // the rest of the head is: under the tile, a hair below the head).
+        let door = self.has_door(id, cx);
+        let door_at = gpui_kit::point(gpui_kit::px(rect.x + 14.0), gpui_kit::px(rect.y + HEADER_HEIGHT + 2.0));
+        let name_group = SharedString::from(format!("pane-name-{id}"));
         let multiple = self.layout.panes.len() > 1;
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
         let zoom = self.zoom_state(id);
@@ -938,6 +943,29 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .cursor_grab()
+                        // The name of an agent that another agent could take the session from is the door of a hand-off: a click opens it
+                        // under the head, and a small caret says so while the name is pointed at (it is drawn outside the name's own room,
+                        // in the gap before the next piece, so that the head is as it was).
+                        .when(door, |name| {
+                            name.group(name_group.clone())
+                                .relative()
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_hand_off_door(id, door_at, window, cx);
+                                }))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .bottom_0()
+                                        .right(px(-8.0))
+                                        .flex()
+                                        .items_center()
+                                        .invisible()
+                                        .group_hover(name_group.clone(), |style| style.visible())
+                                        .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_dim)),
+                                )
+                        })
                         .on_drag(DraggedPane { id, label: drag_label }, {
                             let this = cx.entity().downgrade();
                             move |carried, _, _, cx| {
