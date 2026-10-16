@@ -294,22 +294,23 @@ fn a_message_of_more_than_three_and_a_half_lines_is_cut_with_its_corner_and_a_pr
             assert!(one.1 >= long.1 - 1.0 && one.1 + one.3 <= long.1 + long.3 + 1.0, "{name} is in the cut box: {one:?} in {long:?}");
             assert!(one.1 > long.1 + long.3 / 2.0, "{name} is at the bottom of the cut box: {one:?} in {long:?}");
         }
-        // The box is a plain element, not one of the kit's: it is pressed where a script would press it, at the middle of its last drawn box.
-        click_on(window, cx, "msg-fold-0");
+        // A press does this while the agent works (an idle chat edits the message instead: see `edit_box`); the box is turned over by its fold.
+        view.update(cx, |view, cx| view.toggle(&user_box::key(0), 0, cx));
         assert!(view.read(cx).is_open(&user_box::key(0), false), "a press opens it");
         let opened = frames_of(window, cx);
         assert!(opened["msg-box-0"].3 >= 40.0 * PROSE * PROSE_LINE, "open, the box holds its 40 lines: {:?}", opened["msg-box-0"]);
         assert!(opened["msg-box-3"].1 > opened["msg-box-0"].1 + 40.0 * PROSE * PROSE_LINE, "what follows is pushed down: {:?} {:?}", opened["msg-box-0"], opened["msg-box-3"]);
         let corner_open = opened["msg-revert-0"];
         assert!(corner_open.1 + corner_open.3 <= opened["msg-box-0"].1 + opened["msg-box-0"].3 + 1.0 && corner_open.1 > opened["msg-box-0"].1 + 40.0 * PROSE * PROSE_LINE - 2.0 * STRIP, "the corner is at the foot of the open box: {corner_open:?}");
-        click_on(window, cx, "msg-fold-0");
+        view.update(cx, |view, cx| view.toggle(&user_box::key(0), 0, cx));
         assert!(!view.read(cx).is_open(&user_box::key(0), false), "a second press cuts it again");
         let again = frames_of(window, cx);
         assert!((again["msg-box-0"].3 - cut).abs() <= 2.0, "cut again: {:?}", again["msg-box-0"]);
         // A press on a button of the corner is the button's own: the box does not open under it.
         let arrow = again["msg-copy-0"];
-        window.click(("msg-action", 0usize), cx);
+        click_named(window, cx, "msg-copy-0");
         assert!(!view.read(cx).is_open(&user_box::key(0), false), "Copy did not open the box that it is in: {arrow:?}");
+        assert!(view.read(cx).editing.is_none(), "nor did it edit the message that it is in: {arrow:?}");
     })
     .unwrap();
 }
@@ -3145,6 +3146,499 @@ fn an_agent_with_nothing_to_choose_has_its_name_in_the_chip_of_the_model_as_a_la
     assert!(!boxes.contains_key("chat-model-level"), "and nothing after it: the agent says nothing of thinking: {boxes:?}");
     assert!(names_with(&boxes, "chat-setting-model-").is_empty() && names_with(&boxes, "chat-setting-agent-").is_empty(), "the press opened no row: {boxes:?}");
     assert!(!boxes.contains_key("chat-model-thinking") && !boxes.contains_key("chat-model-search"), "and no part of a menu: {boxes:?}");
+}
+
+/// A press and a let-go at the middle of the control that a script knows by `name`. The elements of this window are not registered with the
+/// kit's observation by their ids, so a test finds them by the name that they were drawn under: the frame is drawn again first, so that
+/// what it knows is where things are now.
+fn click_named(window: &mut Window, cx: &mut App, name: &str) {
+    let _ = frames_of(window, cx);
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    let position = gpui_kit::point(px(x), px(y));
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false }),
+        cx,
+    );
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 }),
+        cx,
+    );
+    window.render_frame(cx);
+}
+
+/// Three turns of a conversation as the window hears it: his message, the answer, the end of the turn and, where `kept`, the line of the files
+/// that the turn changed (what it can be taken back by). With those lines his messages are the items 0, 4 and 8; without, 0, 3 and 6.
+fn three_turns(kept: bool) -> Vec<Event> {
+    let mut said = Vec::new();
+    for (n, words) in ["first", "second", "third"].into_iter().enumerate() {
+        said.push(Event::User { text: words.into(), queued: false, files: Vec::new() });
+        said.push(Event::Said { text: format!("Answer {n}."), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+        if kept {
+            said.push(Event::Checkpoint { turn: n as u32 + 1, scope: "chat".into(), root: "/nowhere/project".into(), files: 1 });
+        }
+    }
+    said
+}
+
+/// What the box that edits his message says now: its message, its words and where the caret is in them (none when it is closed).
+fn the_edit_of(view: &Entity<ChatView>, cx: &App) -> Option<(usize, String, usize)> {
+    let view = view.read(cx);
+    let edit = view.editing.as_ref()?;
+    let field = edit.field.read(cx);
+    Some((edit.ix, field.value().to_string(), field.cursor()))
+}
+
+#[gpui_kit::test]
+fn a_press_on_his_message_opens_the_box_that_edits_it_in_its_own_place_and_what_is_written_under_the_conversation_stays(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("half a thought", window, cx)));
+        let at_rest = frames_of(window, cx);
+        assert!(at_rest.keys().all(|name| !name.starts_with("msg-edit")), "nothing is open at rest: {:?}", at_rest.keys().collect::<Vec<_>>());
+        let card = at_rest["msg-box-3"];
+        click_named(window, cx, "msg-box-3");
+        assert_eq!(the_edit_of(&view, cx), Some((3, "second".to_string(), "second".len())), "a press opens the message, the caret at the end of its words");
+        let open = frames_of(window, cx);
+        for name in ["msg-edit-box-3", "msg-edit-send-3", "msg-edit-cancel-3", "msg-box-0", "msg-box-6"] {
+            assert!(open.contains_key(name), "missing {name} in {:?}", open.keys().collect::<Vec<_>>());
+        }
+        assert!(!open.contains_key("msg-box-3"), "the box that edits stands where the card stood, not beside it");
+        let edit = open["msg-edit-box-3"];
+        assert!((edit.0 - card.0).abs() <= 1.5 && (edit.2 - card.2).abs() <= 1.5, "as wide as the card was, and where it stood: {edit:?} for {card:?}");
+        assert!((edit.1 - card.1).abs() <= 1.5, "it begins at the top that the card had: {edit:?} for {card:?}");
+        let (send, cancel) = (open["msg-edit-send-3"], open["msg-edit-cancel-3"]);
+        for button in [send, cancel] {
+            assert!(
+                button.0 >= edit.0 && button.0 + button.2 <= edit.0 + edit.2 + 1.0 && button.1 >= edit.1 && button.1 + button.3 <= edit.1 + edit.3 + 1.0,
+                "the buttons are inside the box: {button:?} in {edit:?}"
+            );
+        }
+        assert!(send.0 > cancel.0 && send.1 > edit.1 + edit.3 / 2.0, "Cancel and then Send, at the bottom right: {cancel:?} {send:?} in {edit:?}");
+        assert!(edit.0 + edit.2 - (send.0 + send.2) < 2.0 * S4, "Send is at the right edge of the box: {send:?} in {edit:?}");
+        assert_eq!(view.read(cx).draft(cx), "half a thought", "what was written under the conversation is not touched");
+        assert!(open["msg-edit-note-3"].1 > edit.1 + edit.3 - 1.0, "the quiet line is under the box: {:?}", open.get("msg-edit-note-3"));
+        // Another is opened by the way in, not by a press: the first one is as he said it again, and the box of the last message has the
+        // answer to it still to remember.
+        view.update(cx, |view, cx| {
+            assert!(view.open_edit(6, window, cx));
+        });
+        let last = frames_of(window, cx);
+        assert!(last.contains_key("msg-edit-box-6") && !last.contains_key("msg-edit-box-3"), "one box at a time: {:?}", last.keys().collect::<Vec<_>>());
+        assert!(last.contains_key("msg-edit-note-6"), "the answer to the last message came after it: {:?}", last.keys().collect::<Vec<_>>());
+        assert!(last.contains_key("msg-box-3"), "the one that was open is as he said it again");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_drag_over_his_words_selects_them_and_does_not_open_the_box(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let card = frames_of(window, cx)["msg-box-3"];
+        let y = card.1 + card.3 / 2.0;
+        window.drag(gpui_kit::point(px(card.0 + 18.0), px(y)), gpui_kit::point(px(card.0 + 120.0), px(y)), cx);
+        assert_eq!(the_edit_of(&view, cx), None, "a drag is a selection and not a press");
+        click_named(window, cx, "msg-box-3");
+        assert_eq!(the_edit_of(&view, cx).map(|edit| edit.0), Some(3), "and a press, after it, still opens the box");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn his_message_is_not_edited_while_the_agent_works_and_a_long_one_then_folds_as_it_did(cx: &mut TestAppContext) {
+    let mut said = vec![
+        Event::User { text: a_message_of_lines(40), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        Event::User { text: "and the tests".into(), queued: false, files: Vec::new() },
+    ];
+    said.extend([Event::Started, Event::Working { doing: Some("Inspecting".into()), secs: 2 }]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(900.0)));
+        window.bounds_changed(cx);
+        let busy = frames_of(window, cx);
+        assert!(busy.contains_key("msg-fold-0"), "a long message has its press target while the agent works");
+        click_named(window, cx, "msg-box-0");
+        assert_eq!(the_edit_of(&view, cx), None, "no box opens while the agent works");
+        assert!(view.read(cx).is_open(&user_box::key(0), false), "the press folds the long message as it did");
+        view.update(cx, |view, cx| assert!(!view.open_edit(0, window, cx), "nor by any other way in"));
+        click_named(window, cx, "msg-box-3");
+        assert_eq!(the_edit_of(&view, cx), None, "nor on the message that the agent works on");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn escape_and_cancel_close_the_box_and_what_was_written_in_it_is_gone(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("something else", window, cx));
+        });
+        window.press("escape", cx);
+        assert_eq!(the_edit_of(&view, cx), None, "Escape closes the box");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 9, "and nothing was cut");
+        assert!(view.read(cx).focus.is_focused(window), "the keyboard is back in the field under the conversation");
+        let closed = frames_of(window, cx);
+        assert!(closed.contains_key("msg-box-3") && !closed.contains_key("msg-edit-box-3"), "his message is as he said it: {:?}", closed.keys().collect::<Vec<_>>());
+        click_named(window, cx, "msg-box-3");
+        assert_eq!(the_edit_of(&view, cx), Some((3, "second".to_string(), 6)), "opened again it holds what he said and not what was written");
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-edit-cancel-3");
+        assert_eq!(the_edit_of(&view, cx), None, "Cancel closes it too");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 9);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_box_goes_when_a_turn_begins_or_the_message_is_taken_back_or_another_is_opened(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        assert!(the_edit_of(&view, cx).is_some());
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::User { text: "go on".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: None, secs: 1 }], cx)
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        assert_eq!(the_edit_of(&view, cx), None, "a turn that began closed the box");
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Said { text: "ok".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        assert!(view.update(cx, |view, cx| view.open_edit(3, window, cx)));
+        view.update(cx, |view, cx| view.revert_to_here(6, false, window, cx));
+        assert_eq!(the_edit_of(&view, cx), None, "the arrow on another message closed it");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn send_cuts_the_list_before_the_message_and_says_the_edited_words_in_one_step_with_no_frame_that_shows_the_old_message(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("half a thought", window, cx)));
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("second, better", window, cx));
+        });
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-edit-send-3");
+        // At once: the box is closed, the list ends before the message, and the words were said.
+        assert_eq!(the_edit_of(&view, cx), None, "the box closed");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 3, "the list was cut before his message: its words go with the cut");
+        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("second, better"), "the edited words were said");
+        assert_eq!(view.read(cx).recall.said.len(), 4, "once");
+        assert_eq!(view.read(cx).draft(cx), "half a thought", "and the field under the conversation was not used for it");
+        // The first frame after it shows neither the old message nor the box.
+        let first = frames_of(window, cx);
+        assert!(!first.contains_key("msg-box-3") && !first.keys().any(|name| name.starts_with("msg-edit")), "no flash of the old message or of the box: {:?}", first.keys().collect::<Vec<_>>());
+        assert!(first.contains_key("msg-box-0"), "what was before it stays");
+        // The agent echoes what it was told; the list goes on from there.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::User { text: "second, better".into(), queued: false, files: Vec::new() }], cx));
+        let items = terminal.read(cx).chat().unwrap().items.clone();
+        assert!(matches!(items.get(3), Some(Item::User { text, .. }) if text == "second, better"), "the new message is the next one: {items:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn return_sends_the_box_and_shift_return_begins_another_line(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        window.press("shift-enter", cx);
+        assert!(the_edit_of(&view, cx).is_some_and(|(_, words, _)| words == "second\n"), "Shift and Return add a line: {:?}", the_edit_of(&view, cx));
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 9, "and nothing was sent");
+        window.input("again", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    // What the field tells of Return reaches the window when the update that pressed it is over.
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(the_edit_of(&view, cx), None, "Return sent it");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 3);
+        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("second\nagain"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn nothing_is_sent_from_a_box_that_has_nothing_in_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("  ", window, cx));
+        });
+        window.press("enter", cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-edit-send-3");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, _, cx| {
+        assert!(the_edit_of(&view, cx).is_some(), "the box stays");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 9, "the list is whole");
+        assert_eq!(view.read(cx).recall.said.len(), 3, "nothing was said: only the three that were");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn where_the_turns_after_it_kept_files_send_asks_first_with_three_buttons_and_each_of_them_does_its_own(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(true));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-4");
+        assert_eq!(the_edit_of(&view, cx).map(|edit| edit.0), Some(4));
+        click_named(window, cx, "msg-edit-send-4");
+        // Nothing has changed yet: the question comes first, under the box.
+        let items = terminal.read(cx).chat().unwrap().items.len();
+        assert_eq!(items, 12, "the list is whole until the files are answered");
+        assert!(view.read(cx).revert_ask.as_ref().is_some_and(|ask| ask.ix == 4 && ask.then == Then::Send), "the question is asked for this box");
+        assert!(the_edit_of(&view, cx).is_some(), "and the box stays under it");
+        let asked = frames_of(window, cx);
+        for name in ["msg-revert-yes-4", "msg-revert-keep-4", "msg-revert-cancel-4"] {
+            assert!(asked.contains_key(name), "missing {name} in {:?}", asked.keys().collect::<Vec<_>>());
+        }
+        let edit = asked["msg-edit-box-4"];
+        assert!(asked["msg-revert-yes-4"].1 >= edit.1 + edit.3 - 1.0, "the question is under the box: {:?} under {edit:?}", asked["msg-revert-yes-4"]);
+        let bar = asked["msg-revert-confirm-4"];
+        for name in ["msg-revert-yes-4", "msg-revert-keep-4", "msg-revert-cancel-4"] {
+            let one = asked[name];
+            assert!(one.0 >= bar.0 && one.0 + one.2 <= bar.0 + bar.2 + 1.0, "{name} is inside the question: {one:?} in {bar:?}");
+        }
+        assert!(!asked.contains_key("msg-edit-note-4"), "the quiet line gives way to the question");
+        // Return does not answer it.
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 12, "Return picks none of the three");
+        assert!(view.read(cx).revert_ask.is_some() && the_edit_of(&view, cx).is_some(), "the question and the box are as they were");
+        // Cancel lets the question go and leaves the box with its words.
+        click_named(window, cx, "msg-revert-cancel-4");
+        assert!(view.read(cx).revert_ask.is_none(), "Cancel lets the question go: {}", view.read(cx).revert_line());
+        assert!(the_edit_of(&view, cx).is_some(), "and leaves the box as it was");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 12);
+        // Keep the files: the list is cut before the message and the words are said.
+        click_named(window, cx, "msg-edit-send-4");
+        click_named(window, cx, "msg-revert-keep-4");
+        assert_eq!(the_edit_of(&view, cx), None, "the box is gone");
+        assert!(view.read(cx).revert_ask.is_none());
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 4, "the list ends with the first turn and its line of files");
+        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("second"), "the words were said again");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn on_another_computer_send_cuts_and_says_without_asking_about_files(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(true));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        view.update(cx, |view, _| view.local = false);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-4");
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-edit-send-4");
+        assert!(view.read(cx).revert_ask.is_none(), "files on another computer are not asked about");
+        assert_eq!(the_edit_of(&view, cx), None);
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 4);
+        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("second"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_files_of_his_message_ride_above_its_words_and_each_one_comes_off_with_its_x(cx: &mut TestAppContext) {
+    let (one, two) = (a_file("one.txt"), a_file("two.txt"));
+    let said = vec![
+        Event::User { text: "look at these".into(), queued: false, files: vec![one.to_str().unwrap().into(), two.to_str().unwrap().into()] },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-0");
+        let open = frames_of(window, cx);
+        let (edit, first, second) = (open["msg-edit-box-0"], open["msg-edit-file-0-0"], open["msg-edit-file-0-1"]);
+        assert!(first.1 >= edit.1 - 1.0 && first.1 + first.3 <= edit.1 + edit.3 && second.1 + second.3 <= edit.1 + edit.3, "the chips are in the box: {first:?} {second:?} in {edit:?}");
+        // Taking one off leaves the other, and that is what is said.
+        view.update(cx, |view, cx| {
+            view.edit_drop(0, cx);
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("look at the other one", window, cx));
+        });
+        let one_left = frames_of(window, cx);
+        assert!(one_left.contains_key("msg-edit-file-0-0") && !one_left.contains_key("msg-edit-file-0-1"), "one chip is left: {:?}", one_left.keys().collect::<Vec<_>>());
+        click_named(window, cx, "msg-edit-send-0");
+        let items = terminal.read(cx).chat().unwrap().items.len();
+        assert_eq!(items, 0, "the list is cut before the message that was first");
+        assert_eq!(the_edit_of(&view, cx), None);
+        assert_eq!(view.read(cx).recall.said.last().map(String::as_str), Some("look at the other one"));
+        // With neither words nor a file there is nothing to say again.
+        view.update(cx, |view, cx| view.edit_send(0, "  ".into(), Vec::new(), window, cx));
+        assert_eq!(view.read(cx).recall.said.len(), 2, "the message was said once and the empty one not at all");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn opening_the_box_does_not_move_what_is_on_the_screen_of_a_reader_who_scrolled_up(cx: &mut TestAppContext) {
+    let mut said = vec![
+        Event::User { text: a_message_of_lines(40), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    for n in 0..16 {
+        said.push(Event::User { text: format!("Question {n}"), queued: false, files: Vec::new() });
+        said.push(Event::Said { text: format!("Paragraph {n}: {}", "word ".repeat(30)), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(640.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        let row = view.read(cx).list_row_of(30).expect("a row");
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(row, cx)));
+        let _ = frames_of(window, cx);
+        let before = frames_of(window, cx);
+        assert!(view.read(cx).list.read(cx).is_scrolled_up(), "the reader is not at the end");
+        let place = before.get("msg-box-30").copied().expect("the message is on the screen");
+        // The long message, far above the screen, is opened to be edited, and then closed again.
+        view.update(cx, |view, cx| assert!(view.open_edit(0, window, cx)));
+        for _ in 0..2 {
+            let _ = frames_of(window, cx);
+        }
+        let during = frames_of(window, cx).get("msg-box-30").copied().expect("still on the screen");
+        assert!(view.read(cx).list.read(cx).is_scrolled_up(), "opening a box above does not take the reader to the end");
+        assert!((during.1 - place.1).abs() <= 1.0, "what is on the screen did not move when the box above it opened: {place:?} then {during:?}");
+        view.update(cx, |view, cx| view.close_edit(Some(window), cx));
+        for _ in 0..2 {
+            let _ = frames_of(window, cx);
+        }
+        let after = frames_of(window, cx).get("msg-box-30").copied().expect("still on the screen");
+        assert!((after.1 - place.1).abs() <= 1.0, "nor when it closed: {place:?} then {after:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_box_that_grows_with_its_words_stops_at_ten_rows_and_scrolls_after_them(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: a_message_of_lines(40), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(900.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-0");
+        let _ = frames_of(window, cx);
+        let long = frames_of(window, cx)["msg-edit-box-0"];
+        view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("short", window, cx));
+        });
+        let _ = frames_of(window, cx);
+        let short = frames_of(window, cx)["msg-edit-box-0"];
+        assert!(long.3 > short.3 + 5.0 * PROSE * PROSE_LINE, "40 lines are a taller box than one: {long:?} and {short:?}");
+        assert!(long.3 <= short.3 + 10.0 * PROSE * PROSE_LINE, "but no more than ten rows taller than a line: {long:?} and {short:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_buttons_in_the_corner_of_his_box_are_their_own_and_open_no_box_and_the_arrow_still_takes_it_back(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-copy-3");
+        assert_eq!(the_edit_of(&view, cx), None, "Copy is not a press on the box");
+        click_named(window, cx, "msg-quote-3");
+        assert_eq!(the_edit_of(&view, cx), None, "nor is Quote");
+        click_named(window, cx, "msg-revert-3");
+        assert_eq!(the_edit_of(&view, cx), None, "nor is the arrow");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 3, "the arrow cut the list before his message, as it did");
+        assert!(view.read(cx).draft(cx).contains("second"), "and put his words in the field: {:?}", view.read(cx).draft(cx));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_card_of_the_prompt_that_sticks_to_the_top_offers_no_edit(cx: &mut TestAppContext) {
+    let mut said = Vec::new();
+    for turn in 0..6 {
+        said.push(Event::User { text: format!("Prompt number {turn}: please do the thing"), queued: false, files: Vec::new() });
+        said.push(Event::Said { text: format!("Answer {turn}\n\n{}", "A line of the answer, which goes on a little.\n\n".repeat(16)), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(520.0)));
+        window.bounds_changed(cx);
+        for _ in 0..3 {
+            let _ = frames_of(window, cx);
+        }
+        assert!(boxes_drawn().contains_key("chat-sticky-prompt"), "the prompt sticks: {:?}", boxes_drawn().keys().collect::<Vec<_>>());
+        click_named(window, cx, "chat-sticky-prompt");
+        assert_eq!(the_edit_of(&view, cx), None, "a press on the card of the prompt that sticks edits nothing");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_arrow_on_another_message_closes_the_box_and_asks_its_own_question(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(true));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-4");
+        assert_eq!(the_edit_of(&view, cx).map(|edit| edit.0), Some(4));
+        view.update(cx, |view, cx| view.begin_revert(8, window, cx));
+        assert_eq!(the_edit_of(&view, cx), None, "the arrow on the last message closed the box on the second");
+        assert!(view.read(cx).revert_ask.as_ref().is_some_and(|ask| ask.ix == 8 && ask.then == Then::Revert), "and asked its own question, of two buttons");
+        let asked = frames_of(window, cx);
+        assert!(asked.contains_key("msg-revert-yes-8") && asked.contains_key("msg-revert-cancel-8") && !asked.contains_key("msg-revert-keep-8"), "{:?}", asked.keys().collect::<Vec<_>>());
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 12, "nothing was cut");
+    })
+    .unwrap();
 }
 
 // ---- what docks to the card: the roster, the working line, the plan, the queued lines and the list of offers ----------------------
