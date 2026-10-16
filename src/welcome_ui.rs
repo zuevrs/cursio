@@ -3,7 +3,7 @@
 //! one for all of them; the look and the way of working (a colour scheme, where the tabs are, how agents start, what chats are given);
 //! a first tab, in a folder, with an agent; and the keys that work from anywhere, which can be tried and changed here.
 //!
-//! Nothing is changed before a click, and a click on "Set up hooks" (or on the one for every agent) shows what would change before
+//! Nothing is changed before a click, and a click on "Set up status" (or on the one for every agent) shows what would change before
 //! it asks to go on. The choices of the look and the keys are settings: each is written when it is clicked, as the settings window
 //! writes it, and the settings have them all later. What the agents' programs say of themselves is asked in the background: the
 //! window never waits for one.
@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 mod window_tests;
 
 /// When what would change was put under an agent's button, and what the buttons that answer it do with a click. The button of
-/// "Set up hooks" is replaced by "Cancel" and "Apply" in the same place, so the second click of a double click on it lands on
+/// "Set up status" is replaced by "Cancel" and "Apply" in the same place, so the second click of a double click on it lands on
 /// "Apply", which writes the agent's settings file before a word of what was shown can have been read. The answer therefore
 /// takes no click for a moment after it is shown, and none that is a repeat of a click within one gesture (a double click's
 /// second).
