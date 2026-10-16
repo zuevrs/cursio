@@ -340,6 +340,81 @@ impl Tree {
         tree
     }
 
+    /// Rebuilds the tree from `from` onward when earlier turns are unchanged.
+    /// `from` must be the start of a turn (e.g. a non-queued `Item::User` or `0`).
+    pub fn of_from(items: &[Item], from: usize, prev: &Tree) -> Tree {
+        if from == 0 || from > prev.parent.len() || from > items.len() {
+            return Self::of(items);
+        }
+        let mut tree = Tree {
+            parent: Vec::with_capacity(items.len()),
+            steps: HashMap::new(),
+            over: Vec::with_capacity(items.len()),
+        };
+        tree.parent.extend_from_slice(&prev.parent[..from]);
+        tree.parent.resize(items.len(), None);
+        tree.over.extend_from_slice(&prev.over[..from]);
+        tree.over.resize(items.len(), false);
+        for (&parent, steps) in &prev.steps {
+            if parent < from {
+                let kept: Vec<usize> = steps.iter().copied().filter(|&step| step < from).collect();
+                if !kept.is_empty() {
+                    tree.steps.insert(parent, kept);
+                }
+            }
+        }
+        let mut starts: HashMap<(usize, &str), usize> = HashMap::new();
+        let mut turn_of = vec![0usize; items.len() - from];
+        let mut turn = from;
+        for (offset, item) in items[from..].iter().enumerate() {
+            let at = from + offset;
+            if matches!(item, Item::User { queued: false, .. }) {
+                turn = at + 1;
+            }
+            turn_of[offset] = turn;
+            if let Item::Tool(tool) = item
+                && starts_child(tool)
+            {
+                starts.insert((turn, tool.id.as_str()), at);
+            }
+        }
+        for (offset, item) in items[from..].iter().enumerate() {
+            let at = from + offset;
+            let Item::Tool(tool) = item else { continue };
+            let Some(parent) = tool.parent.as_deref().and_then(|id| starts.get(&(turn_of[offset], id))).copied() else { continue };
+            if parent != at {
+                tree.parent[at] = Some(parent);
+            }
+        }
+        for at in from..items.len() {
+            let (mut up, mut hops) = (tree.parent[at], 0);
+            while let Some(parent) = up {
+                hops += 1;
+                if parent == at || hops > 32 {
+                    tree.parent[at] = None;
+                    break;
+                }
+                up = tree.parent[parent];
+            }
+        }
+        for (offset, parent) in tree.parent[from..].iter().enumerate() {
+            if let Some(parent) = parent {
+                tree.steps.entry(*parent).or_default().push(from + offset);
+            }
+        }
+        let mut closed = false;
+        for (offset, item) in items[from..].iter().enumerate().rev() {
+            let at = from + offset;
+            tree.over[at] = closed;
+            match item {
+                Item::Footer { .. } => closed = true,
+                Item::User { queued: false, .. } => closed = false,
+                _ => {}
+            }
+        }
+        tree
+    }
+
     /// The call that the item is a step of.
     pub fn parent(&self, at: usize) -> Option<usize> {
         self.parent.get(at).copied().flatten()

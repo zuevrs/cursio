@@ -221,7 +221,16 @@ pub(super) fn recorded(row: AnyElement, ix: usize, seen: &Seen, view: &WeakEntit
                     if seen.borrow_mut().note(ix, f32::from(bounds.top()), f32::from(bounds.bottom())) {
                         let view = view.clone();
                         cx.defer(move |cx| {
-                            view.update(cx, |_, cx| cx.notify()).ok();
+                            view.update(cx, |this, cx| {
+                                if this.from > 0 && ix <= this.from + 4 && this.list.read(cx).is_scrolled_up() {
+                                    let len = this.terminal.read(cx).chat().map_or(0, |log| log.items.len());
+                                    let to = chat_msgs::window(len, this.from, chat_msgs::STEP).start;
+                                    this.widen_to(to, cx);
+                                } else {
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
                         });
                     }
                 },
@@ -731,7 +740,7 @@ fn usage_ring(
 }
 
 /// Estimates the share of context used by messages, tool calls/outputs, and system/MCP instructions (summing to 100%).
-fn context_breakdown(items: &[Item]) -> (u64, u64, u64) {
+pub(super) fn context_breakdown(items: &[Item]) -> (u64, u64, u64) {
     let mut msg_chars: u64 = 0;
     let mut tool_chars: u64 = 0;
     for item in items {
@@ -877,7 +886,12 @@ impl ChatView {
         let theme = self.theme;
         let (due_changes, localhost) = {
             let log = self.terminal.read(cx).chat()?;
-            (self.pills.due(&log.items), session_localhost_url(&log.items))
+            let localhost = if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                self.render_summary.localhost_url.clone()
+            } else {
+                session_localhost_url(&log.items)
+            };
+            (self.pills.due(&log.items), localhost)
         };
         if working || (due_changes.is_none() && localhost.is_none()) {
             return None;
@@ -1070,7 +1084,15 @@ impl ChatView {
             let term = self.terminal.read(cx);
             let log = term.chat();
             let u = log.and_then(|log| log.usage.clone());
-            let b = log.map(|log| context_breakdown(&log.items)).unwrap_or((50, 30, 20));
+            let b = log
+                .map(|log| {
+                    if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                        self.render_summary.context_breakdown
+                    } else {
+                        context_breakdown(&log.items)
+                    }
+                })
+                .unwrap_or((50, 30, 20));
             (u, b)
         };
         let ring = usage_ring(usage.as_ref(), breakdown, theme, &view, can_compact, cx);

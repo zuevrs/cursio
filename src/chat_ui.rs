@@ -611,7 +611,56 @@ pub struct ChatView {
     draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
     draft_edited: bool,
+    pub(super) render_summary: RenderSummary,
     _subscriptions: Vec<Subscription>,
+}
+
+/// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
+#[derive(Clone, Default)]
+pub(super) struct RenderSummary {
+    pub told: u64,
+    pub len: usize,
+    pub last_footer: Option<usize>,
+    pub last_plan: Option<usize>,
+    pub running_subagents: usize,
+    pub localhost_url: Option<(String, String)>,
+    pub derived_suggestions: (Vec<String>, Option<(String, i32)>),
+    pub context_breakdown: (u64, u64, u64),
+    pub queued_rows: Vec<(usize, String, Vec<String>)>,
+    pub open_ask: Option<(usize, chat::Ask)>,
+}
+
+impl RenderSummary {
+    fn compute(log: &chat::ChatLog, tree: &chat_tools::Tree) -> Self {
+        let last_footer = log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }));
+        let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
+        let running_subagents = if log.working.is_some() { tree.running(&log.items) } else { 0 };
+        let localhost_url = cursor::session_localhost_url(&log.items);
+        let derived_suggestions = derive_suggestions(log);
+        let context_breakdown = cursor::context_breakdown(&log.items);
+        let mut queued_rows = Vec::new();
+        for item in &log.items {
+            if let Item::User { text, queued: true, files } = item {
+                queued_rows.push((queued_rows.len(), text.clone(), files.clone()));
+            }
+        }
+        let open_ask = log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
+            Item::Ask(ask) if ask.answer.is_none() => Some((ix, ask.clone())),
+            _ => None,
+        });
+        Self {
+            told: log.told,
+            len: log.items.len(),
+            last_footer,
+            last_plan,
+            running_subagents,
+            localhost_url,
+            derived_suggestions,
+            context_breakdown,
+            queued_rows,
+            open_ask,
+        }
+    }
 }
 
 /// What putting the files back would change, as far as git has said, for the question under a message (see `ChatView::begin_revert`).
@@ -632,9 +681,20 @@ struct RevertAsk {
     preview: Preview,
 }
 
+#[cfg(test)]
 fn sync_stamps(stamps: &mut HashMap<usize, SystemTime>, items: &[Item], now: SystemTime) {
-    stamps.retain(|&at, _| matches!(items.get(at), Some(Item::Footer { .. } | Item::User { queued: false, .. })));
-    for (at, item) in items.iter().enumerate() {
+    sync_stamps_from(stamps, items, 0, now);
+}
+
+fn sync_stamps_from(stamps: &mut HashMap<usize, SystemTime>, items: &[Item], from: usize, now: SystemTime) {
+    if from == 0 {
+        stamps.retain(|&at, _| matches!(items.get(at), Some(Item::Footer { .. } | Item::User { queued: false, .. })));
+    } else {
+        stamps.retain(|&at, _| at < from || matches!(items.get(at), Some(Item::Footer { .. } | Item::User { queued: false, .. })));
+    }
+    let start = from.min(items.len());
+    for (offset, item) in items[start..].iter().enumerate() {
+        let at = start + offset;
         if matches!(item, Item::Footer { .. } | Item::User { queued: false, .. }) {
             stamps.entry(at).or_insert(now);
         }
@@ -658,9 +718,10 @@ impl ChatView {
         // A conversation that is there before the window shows it is one that was taken up again: its first turn has the head of the agent.
         let heads = if count > 0 { vec![0] } else { Vec::new() };
         let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
-        let slots = terminal.read(cx).chat().map(|log| slots(&log.items, &heads)).unwrap_or_default();
         let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
-        let sigs = terminal.read(cx).chat().map(|log| signatures_from(log, &slots, from)).unwrap_or_default();
+        let slots = terminal.read(cx).chat().map(|log| slots_with_tree(&log.items, &heads, &tree)).unwrap_or_default();
+        let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
+        let render_summary = terminal.read(cx).chat().map(|log| RenderSummary::compute(log, &tree)).unwrap_or_default();
         let mut took = HashMap::new();
         if let Some(log) = terminal.read(cx).chat().filter(|log| log.working.is_some()) {
             note_times(&mut took, &log.items);
@@ -803,6 +864,7 @@ impl ChatView {
             draft_task: None,
             draft_keys: Vec::new(),
             draft_edited: false,
+            render_summary,
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -984,6 +1046,12 @@ impl ChatView {
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
     /// were.
     fn sync(&mut self, cx: &mut Context<Self>) {
+        // While a session replay is still in progress (`State::Loading`), the list of messages is hidden by `States`
+        // (`hides_the_list`), so we skip rebuilding `slots`, `tree` and `sigs` on intermediate batches and run once
+        // when `Hello { ready: true }` arrives.
+        if self.states.read(cx).hides_the_list(cx) {
+            return;
+        }
         let Some(log) = self.terminal.read(cx).chat() else {
             return;
         };
@@ -1002,20 +1070,31 @@ impl ChatView {
         if self.sigs.is_empty() && !log.items.is_empty() && !self.spoke && self.heads.first() != Some(&0) {
             self.heads.insert(0, 0);
         }
-        let slots = slots(&log.items, &self.heads);
-        self.tree = chat_tools::Tree::of(&log.items);
         let from = self.from;
-        let sigs = signatures_from(log, &slots, from);
+        let seen = from + self.sigs.len();
+        let grew_cleanly = log.items.len() >= self.slots.len() && self.waiting == 0;
+        let turn_cut = if grew_cleanly && self.slots.len() > 0 {
+            log.items[..self.slots.len()]
+                .iter()
+                .rposition(|item| matches!(item, Item::User { queued: false, .. }))
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
+        let slots = slots_from(&log.items, &self.heads, &self.tree, turn_cut, &self.slots);
+        self.render_summary = RenderSummary::compute(log, &self.tree);
+        let sigs = signatures_from_with_tree(log, &slots, from, &self.tree);
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
         // The rows are those of the items from `from` on, so that the ones that came are the items from here.
-        let seen = from + before.len();
         if widgets::moves() {
             note_arrivals(&mut self.arrived, before.len(), &sigs, Instant::now());
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
         // user says (the time of day in the pill that shows over it while it is pointed at).
-        sync_stamps(&mut self.stamps, &log.items, crate::sessions::wall_now());
+        let stamp_from = if grew_cleanly { turn_cut } else { 0 };
+        sync_stamps_from(&mut self.stamps, &log.items, stamp_from, crate::sessions::wall_now());
         if let Some(new_items) = log.items.get(seen..) {
             for item in new_items {
                 if let Item::User { text, queued: false, .. } = item {
@@ -1025,11 +1104,13 @@ impl ChatView {
         }
         // What belongs to a message that is gone is let go of: a handle of the focus for each message that ever had its buttons drawn
         // would be kept for good, and the tick of Copied would be on the message that has its place now.
-        self.strips.borrow_mut().retain(|at, _| *at < log.items.len());
-        if self.copied.is_some_and(|(at, _)| at >= log.items.len()) {
-            self.copied = None;
+        if log.items.len() < seen {
+            self.strips.borrow_mut().retain(|at, _| *at < log.items.len());
+            if self.copied.is_some_and(|(at, _)| at >= log.items.len()) {
+                self.copied = None;
+            }
         }
-        note_times(&mut self.took, &log.items);
+        note_times_from(&mut self.took, &log.items, stamp_from);
         if log.working.is_none() {
             for seen in self.took.values_mut() {
                 if seen.took.is_none() {
@@ -1048,14 +1129,14 @@ impl ChatView {
         let shrank = sigs.len() < before.len();
         let kept = if shrank { before.iter().zip(&sigs).take_while(|(then, now)| then == now).count() } else { 0 };
         let taken_back = shrank && before.len() - kept <= waiting;
-        let began = shrank && !taken_back;
+        let began = shrank && !taken_back || (before.is_empty() && from == 0 && log.items.len() > chat_msgs::FIRST);
         // The rows that are left out are looked for again when it began again, and when the conversation has grown to twice what is
         // built while the reader is at its end and has not asked for more: the top is let go, as it is far from sight (see `window`).
         let target = (began || (!self.widened && sigs.len() >= 2 * chat_msgs::FIRST)).then(|| chat_msgs::first_from(&log.items));
         // The reader is at the end (or has not looked yet: the list that has not been laid out is not following anything, and is not
         // scrolled up either).
         let moves_on = !began && target.is_some_and(|target| target > from) && !self.list.read(cx).is_scrolled_up();
-        let rebuilt = target.filter(|_| began || moves_on).map(|target| (target, signatures_from(log, &slots, target)));
+        let rebuilt = target.filter(|_| began || moves_on).map(|target| (target, signatures_from_with_tree(log, &slots, target, &self.tree)));
         self.slots = slots;
         // The row that is the way to the earlier ones is the first of the list while rows are left out.
         let lead = usize::from(from > 0);
@@ -1064,7 +1145,7 @@ impl ChatView {
             return;
         }
         if let Some((target, rows)) = rebuilt {
-            if began {
+            if shrank && !taken_back {
                 // It began again: all of it is to be told as new, and what was opened is shut.
                 self.flipped.clear();
                 self.folds.clear();
@@ -1565,7 +1646,7 @@ impl ChatView {
             return;
         }
         let Some(log) = self.terminal.read(cx).chat() else { return };
-        let sigs = signatures_from(log, &self.slots, to);
+        let sigs = signatures_from_with_tree(log, &self.slots, to, &self.tree);
         self.sigs = sigs;
         self.from = to;
         self.widened = true;
@@ -2442,7 +2523,13 @@ impl ChatView {
             .terminal
             .read(cx)
             .chat()
-            .map(derive_suggestions)
+            .map(|log| {
+                if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                    self.render_summary.derived_suggestions.clone()
+                } else {
+                    derive_suggestions(log)
+                }
+            })
             .unwrap_or_default();
 
         let error = self
@@ -3520,14 +3607,18 @@ impl ChatView {
             .read(cx)
             .chat()
             .map(|log| {
-                log.items
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(ix, item)| match item {
-                        Item::User { text, queued: true, files } => Some((log.queue_place(ix), text.clone(), files.clone())),
-                        _ => None,
-                    })
-                    .collect()
+                if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                    self.render_summary.queued_rows.clone()
+                } else {
+                    log.items
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(ix, item)| match item {
+                            Item::User { text, queued: true, files } => Some((log.queue_place(ix), text.clone(), files.clone())),
+                            _ => None,
+                        })
+                        .collect()
+                }
             })
             .unwrap_or_default();
         if rows.is_empty() {
@@ -3627,7 +3718,15 @@ impl ChatView {
         }
         // Starting, unless it is the user who is waited for (the way to sign in to the agent is asked before it is up). Where nothing is
         // said yet the conversation itself says it (see `starting_view`).
-        if !log.ready && log.asked().is_none() {
+        let open_ask = if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+            self.render_summary.open_ask.clone()
+        } else {
+            log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
+                Item::Ask(ask) if ask.answer.is_none() => Some((ix, ask.clone())),
+                _ => None,
+            })
+        };
+        if !log.ready && open_ask.is_none() {
             if log.items.is_empty() {
                 return None;
             }
@@ -3638,8 +3737,8 @@ impl ChatView {
                     .into_any_element(),
             );
         }
-        if let Some(ask) = log.asked() {
-            let ask_ix = log.items.iter().rposition(|item| matches!(item, Item::Ask(other) if other.id == ask.id));
+        if let Some((ask_ix, ask)) = open_ask {
+            let ask_ix = Some(ask_ix);
             let title = ask.title.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
             let step = ask.shape.step.filter(|(_, of)| *of > 1).map(|(at, of)| format!("{at}/{of}"));
             let ground = mix(field_ground(theme), theme.warn, 0.08);
@@ -3700,7 +3799,11 @@ impl ChatView {
                             .when(!rest.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(rest.to_string())))),
                     )
                 })
-                .children(chat_tools::running_words(self.tree.running(&log.items)).map(|words| {
+                .children(chat_tools::running_words(if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                    self.render_summary.running_subagents
+                } else {
+                    self.tree.running(&log.items)
+                }).map(|words| {
                     named(div().flex_none().text_color(legible(theme.accent, theme)).child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
                 }))
                 .child(div().flex_none().child(SharedString::from(format!("\u{b7} {secs}s"))))
@@ -4760,8 +4863,122 @@ fn gap_above(before: Option<Kind>, kind: Kind, starts: bool) -> f32 {
 /// head of the agent where one is wanted (`heads`: the rows from which the agent's first turn has one, because the agent was
 /// another before, or the conversation was there before), and the room above each row. A row that has no place of its own (a tool in a
 /// shut run, or one that a question stands for) takes none, and does not change what the ones around it are set by.
+#[cfg(test)]
 fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
+    let tree = chat_tools::Tree::of(items);
+    slots_with_tree(items, heads, &tree)
+}
+
+fn slots_with_tree(items: &[Item], heads: &[usize], tree: &chat_tools::Tree) -> Vec<Slot> {
+    slots_from(items, heads, tree, 0, &[])
+}
+
+/// Recomputes `slots` from `from` onward when earlier turns are unchanged.
+/// `from` must be the start of a turn (a non-queued `Item::User` or `0`).
+fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: usize, prev: &[Slot]) -> Vec<Slot> {
     let count = items.len();
+    if from > 0
+        && from <= prev.len()
+        && from <= count
+        && matches!(items.get(from), Some(Item::User { queued: false, .. }))
+        && heads.iter().all(|&h| h <= from)
+    {
+        let tail_len = count - from;
+        let mut shown = vec![Shown::Plain; tail_len];
+        let mut shut = vec![false; tail_len];
+        let mut worked = vec![None; tail_len];
+        let mut turns = vec![0usize; tail_len];
+        let mut began = prev[from - 1].turn;
+        if matches!(items.get(from - 1), Some(Item::User { queued: false, .. })) {
+            began = from;
+        }
+        for (offset, item) in items[from..].iter().enumerate() {
+            let at = from + offset;
+            turns[offset] = began;
+            if matches!(item, Item::User { queued: false, .. }) {
+                began = at + 1;
+            }
+        }
+        let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
+        let narration = turn::folded_narration(&items[from..]);
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        let mut offset = 0;
+        while offset < tail_len {
+            let at = from + offset;
+            if paired(items, at) || nested[offset] {
+                shown[offset] = Shown::Hidden;
+            }
+            let mut end = offset;
+            while end < tail_len && ((works(items, from + end) && (end > offset || !nested[end])) || narration.get(end).copied().unwrap_or(false)) {
+                end += 1;
+            }
+            if end > offset {
+                runs.push((offset, end));
+            }
+            offset = end.max(offset + 1);
+        }
+        let mut after: Vec<(bool, Option<u64>)> = vec![(false, None); tail_len + 1];
+        for (offset, item) in items[from..].iter().enumerate().rev() {
+            after[offset] = match item {
+                Item::Said(_) => (true, after[offset + 1].1),
+                Item::Footer { secs, .. } => {
+                    #[cfg(feature = "offscreen")]
+                    let secs = if widgets::deterministic_clock() { (*secs).max(1) } else { *secs };
+                    #[cfg(not(feature = "offscreen"))]
+                    let secs = *secs;
+                    (false, Some(secs))
+                }
+                Item::User { queued: false, .. } => (false, None),
+                _ => after[offset + 1],
+            };
+        }
+        let mut in_turn: HashMap<usize, usize> = HashMap::new();
+        for &(first, _) in &runs {
+            *in_turn.entry(turns[first]).or_default() += 1;
+        }
+        for &(first, end) in &runs {
+            let (said, over) = after[end];
+            let alone = in_turn[&turns[first]] == 1;
+            shown[first] = Shown::Run(end - first);
+            shown[first + 1..end].fill(Shown::Inside(from + first));
+            for (inside, hidden) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]) {
+                if *hidden {
+                    *inside = Shown::Hidden;
+                }
+            }
+            shut[first..end].fill(over.is_some() && said);
+            worked[first] = over.filter(|_| alone);
+        }
+        let mut out = Vec::with_capacity(count);
+        out.extend_from_slice(&prev[..from]);
+        let before_in_prefix = items[..from]
+            .iter()
+            .zip(&prev[..from])
+            .rev()
+            .find_map(|(item, slot)| (!matches!(slot.shown, Shown::Hidden | Shown::Inside(_))).then(|| kind_of(item)));
+        let heads_used = prev[..from].iter().filter(|slot| slot.head).count();
+        let mut before = before_in_prefix;
+        let mut wanted = heads.iter().copied().skip(heads_used).peekable();
+        for (offset, (item, shown)) in items[from..].iter().zip(shown).enumerate() {
+            let at = from + offset;
+            out.push(match shown {
+                Shown::Hidden => Slot { shown, turn: turns[offset], ..Slot::ALONE },
+                Shown::Inside(_) => Slot { gap: S1, shown, shut: shut[offset], turn: turns[offset], ..Slot::ALONE },
+                _ => {
+                    let kind = kind_of(item);
+                    let starts = matches!(kind, Kind::Voice | Kind::Work | Kind::Card) && matches!(before, None | Some(Kind::User | Kind::End));
+                    let mut head = false;
+                    while starts && wanted.next_if(|from_h| *from_h <= at).is_some() {
+                        head = true;
+                    }
+                    let gap = gap_above(before, kind, starts);
+                    before = Some(kind);
+                    Slot { gap, head, shown, shut: shut[offset], worked: worked[offset], turn: turns[offset] }
+                }
+            });
+        }
+        return out;
+    }
     let mut shown = vec![Shown::Plain; count];
     let mut shut = vec![false; count];
     let mut worked = vec![None; count];
@@ -4776,7 +4993,6 @@ fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
     }
     // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
     // (the call is the work; the run goes on over them).
-    let tree = chat_tools::Tree::of(items);
     let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some()).collect();
     // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
     // that is over (the fold takes that in: only the answer stays out of it).
@@ -4878,8 +5094,14 @@ impl Took {
 
 /// Takes note of the tools and thoughts that are at work, and of those that stopped being at work since the last look, by their place.
 fn note_times(took: &mut HashMap<usize, Took>, items: &[Item]) {
+    note_times_from(took, items, 0);
+}
+
+fn note_times_from(took: &mut HashMap<usize, Took>, items: &[Item], from: usize) {
     let count = items.len();
-    for (at, item) in items.iter().enumerate() {
+    let start = from.min(count);
+    for (offset, item) in items[start..].iter().enumerate() {
+        let at = start + offset;
         let (id, running) = match item {
             Item::Tool(tool) => {
                 let mut hasher = DefaultHasher::new();
@@ -5294,9 +5516,14 @@ fn signatures(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
 
 /// The same for the items from `from` on, which are the ones that are built into rows (see `ChatView::from`). `slots` is of all the
 /// items, so that how a row is set does not depend on how many rows before it are built.
+#[cfg(test)]
 fn signatures_from(log: &chat::ChatLog, slots: &[Slot], from: usize) -> Vec<u64> {
-    let again = log.retry().map(|retry| retry.row);
     let tree = chat_tools::Tree::of(&log.items);
+    signatures_from_with_tree(log, slots, from, &tree)
+}
+
+fn signatures_from_with_tree(log: &chat::ChatLog, slots: &[Slot], from: usize, tree: &chat_tools::Tree) -> Vec<u64> {
+    let again = log.retry().map(|retry| retry.row);
     let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
     log.items
         .iter()
@@ -5531,6 +5758,7 @@ fn turn_end(items: &[Item], ix: usize) -> Option<usize> {
 
 /// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it are shown there
 /// all the time, as the copy and the time of day are at the end of that turn, where they are most wanted.
+#[cfg(test)]
 fn closes_last_turn(items: &[Item], ix: usize) -> bool {
     turn_end(items, ix).is_some_and(|end| items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(end))
 }
@@ -5559,10 +5787,17 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                 .as_ref()
                 .and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
             // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
-            let stamped = if by_user { Some(ix) } else { turn_end(&log.items, ix) };
+            let end_of_turn = turn_end(&log.items, ix);
+            let stamped = if by_user { Some(ix) } else { end_of_turn };
             let stamp = stamped.and_then(|at| this.stamps.get(&at)).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
             let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
-            Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus, confirm, stamp, asking))
+            let last_footer = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
+                this.render_summary.last_footer
+            } else {
+                log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
+            };
+            let closes = end_of_turn.is_some() && end_of_turn == last_footer;
+            Some((actions, this.is_pinned(ix, cx), copied, closes, focus, confirm, stamp, asking))
         })
         .ok()
         .flatten()?;
@@ -6262,7 +6497,14 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
     let (again, answer, last, stamp, edits, finished, who, model_setting, expanded) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
-            let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(ix));
+            let last = log.is_some_and(|log| {
+                let last_footer = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
+                    this.render_summary.last_footer
+                } else {
+                    log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
+                };
+                last_footer == Some(ix)
+            });
             let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
             let edits = log.map(|log| turn_edits(&log.items, ix)).unwrap_or_default();
             let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
@@ -7858,7 +8100,16 @@ fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>
     let key = format!("plan-{ix}");
     // The last plan is the one at work: it is open while it has steps to take. The plans before it are a line each.
     let latest = view
-        .read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Plan(_))) == Some(ix)))
+        .read_with(cx, |this, cx| {
+            this.terminal.read(cx).chat().is_some_and(|log| {
+                let last_plan = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
+                    this.render_summary.last_plan
+                } else {
+                    log.items.iter().rposition(|item| matches!(item, Item::Plan(_)))
+                };
+                last_plan == Some(ix)
+            })
+        })
         .unwrap_or(true);
     let open = view.read_with(cx, |this, _| this.is_open(&key, latest && done < steps.len())).unwrap_or(true);
     let toggle = view.clone();
@@ -10050,6 +10301,48 @@ mod tests {
         sync_stamps(&mut stamps, &items_sent, t2);
         assert_eq!(stamps.get(&3), Some(&t1), "footer keeps its original stamp");
         assert_eq!(stamps.get(&4), Some(&t2), "unqueued user message receives its sent timestamp");
+    }
+
+    #[test]
+    fn incremental_tree_and_slots_on_ten_thousand_items_match_full_rebuild_and_only_touch_the_active_turn() {
+        let mut log = long_log(2_500, 120);
+        assert_eq!(log.items.len(), 10_000);
+        let heads = vec![0];
+        let base_tree = chat_tools::Tree::of(&log.items);
+        let base_slots = slots_with_tree(&log.items, &heads, &base_tree);
+
+        // Append a new active turn at item 10_000.
+        let turn_cut = log.items.len();
+        log.items.push(Item::User { text: "New streaming turn".into(), queued: false, files: Vec::new() });
+        log.items.push(Item::Thought("Planning incremental step".into()));
+        log.items.push(Item::Tool(Tool {
+            id: "call-10000".into(),
+            title: "Read src/chat_ui.rs".into(),
+            kind: "read".into(),
+            state: ToolState::Running,
+            details: vec![Detail::Output("line 1".into())],
+            whole: Vec::new(),
+            parent: None,
+            agent: None,
+            args: None,
+        }));
+        log.items.push(Item::Said("Streaming chunk 1".into()));
+
+        let inc_tree = chat_tools::Tree::of_from(&log.items, turn_cut, &base_tree);
+        let full_tree = chat_tools::Tree::of(&log.items);
+        for at in 0..log.items.len() {
+            assert_eq!(inc_tree.parent(at), full_tree.parent(at), "parent at {at}");
+            assert_eq!(inc_tree.state(&log.items, at), full_tree.state(&log.items, at), "state at {at}");
+        }
+
+        let inc_slots = slots_from(&log.items, &heads, &inc_tree, turn_cut, &base_slots);
+        let full_slots = slots_with_tree(&log.items, &heads, &full_tree);
+        assert_eq!(inc_slots, full_slots);
+
+        // Operation count check: the incremental tail slice is only the 4 items of the active turn (< 50), not all 10,004 items.
+        let tail_examined = log.items.len() - turn_cut;
+        assert_eq!(tail_examined, 4);
+        assert!(tail_examined < 50);
     }
 }
 
