@@ -865,49 +865,68 @@ pub fn wait_for(
     let mut by_screen = wait.goal == Goal::Quiet;
     let mut ever_said = false;
     let mut saw_program = false;
-    loop {
-        let Reply::Panes(panes) = line.call(&Request::List)? else {
-            return Ok(Err("the server answered something else".into()));
-        };
-        let Some(info) = panes.into_iter().find(|info| info.id == pane) else {
-            return Ok(Err(format!("pane {pane} is gone")));
-        };
-        ever_said |= info.status.is_some();
-        if !by_screen && reached(wait.goal, &info, wait.after) {
-            return Ok(Ok(Ended::Reached(Box::new(info))));
-        }
-        // What was running in front has ended, and the shell is back: there
-        // is nobody left to say anything.
-        if !procinfo::is_shell(&info.process) {
-            saw_program = true;
-        } else if saw_program && info.exited.is_none() && info.status.is_none() && wait.goal != Goal::Exit {
-            return Ok(Ok(Ended::Returned));
-        }
-        if let Some(code) = info.exited {
-            return Ok(Ok(if wait.goal == Goal::Exit {
-                Ended::Reached(Box::new(info))
-            } else {
-                Ended::Exited(code)
-            }));
-        }
-        if !by_screen && wait.fall_back && !ever_said && started.elapsed() >= GRACE {
-            note("the agent does not say how it is (see `cursio hooks`): watching its screen instead");
-            by_screen = true;
-        }
-        // The screen is watched from the start when it may be what decides,
-        // so that it is known when it last moved.
-        if (by_screen || wait.fall_back)
-            && let Reply::Text { text, .. } = line.call(&Request::Read { pane, lines: 0, marked: false })? {
+    let caller = mine();
+    if let Some(from) = caller {
+        let _ = line.call(&Request::Explain {
+            pane: Some(0),
+            waiting_from: Some(from),
+            waiting_on: vec![pane],
+        });
+    }
+    let result = (|| -> std::io::Result<Result<Ended, String>> {
+        loop {
+            let Reply::Panes(panes) = line.call(&Request::List)? else {
+                return Ok(Err("the server answered something else".into()));
+            };
+            let Some(info) = panes.into_iter().find(|info| info.id == pane) else {
+                return Ok(Err(format!("pane {pane} is gone")));
+            };
+            ever_said |= info.status.is_some();
+            if !by_screen && reached(wait.goal, &info, wait.after) {
+                return Ok(Ok(Ended::Reached(Box::new(info))));
+            }
+            // What was running in front has ended, and the shell is back: there
+            // is nobody left to say anything.
+            if !procinfo::is_shell(&info.process) {
+                saw_program = true;
+            } else if saw_program && info.exited.is_none() && info.status.is_none() && wait.goal != Goal::Exit {
+                return Ok(Ok(Ended::Returned));
+            }
+            if let Some(code) = info.exited {
+                return Ok(Ok(if wait.goal == Goal::Exit {
+                    Ended::Reached(Box::new(info))
+                } else {
+                    Ended::Exited(code)
+                }));
+            }
+            if !by_screen && wait.fall_back && !ever_said && started.elapsed() >= GRACE {
+                note("the agent does not say how it is (see `cursio hooks`): watching its screen instead");
+                by_screen = true;
+            }
+            // The screen is watched from the start when it may be what decides,
+            // so that it is known when it last moved.
+            if (by_screen || wait.fall_back)
+                && let Reply::Text { text, .. } = line.call(&Request::Read { pane, lines: 0, marked: false })?
+            {
                 let still = watch.still(text, Instant::now(), QUIET);
                 if by_screen && still {
                     return Ok(Ok(Ended::Reached(Box::new(info))));
                 }
             }
-        if wait.timeout.is_some_and(|limit| started.elapsed() >= limit) {
-            return Ok(Ok(Ended::TimedOut(Box::new(info))));
+            if wait.timeout.is_some_and(|limit| started.elapsed() >= limit) {
+                return Ok(Ok(Ended::TimedOut(Box::new(info))));
+            }
+            std::thread::sleep(POLL);
         }
-        std::thread::sleep(POLL);
+    })();
+    if let Some(from) = caller {
+        let _ = line.call(&Request::Explain {
+            pane: Some(0),
+            waiting_from: Some(from),
+            waiting_on: Vec::new(),
+        });
     }
+    result
 }
 
 // ---- the commands --------------------------------------------------------------------------
@@ -1597,7 +1616,19 @@ fn wait(rest: &[String]) -> Done {
 }
 
 fn fetch_explained(line: &mut Line, single: Option<u32>) -> Result<Vec<PaneExplain>, String> {
-    match line.call(&Request::Explain { pane: single }).map_err(io)? {
+    fetch_explained_waiting(line, single, None, Vec::new())
+}
+
+fn fetch_explained_waiting(
+    line: &mut Line,
+    single: Option<u32>,
+    waiting_from: Option<u32>,
+    waiting_on: Vec<u32>,
+) -> Result<Vec<PaneExplain>, String> {
+    match line
+        .call(&Request::Explain { pane: single, waiting_from, waiting_on })
+        .map_err(io)?
+    {
         Reply::Explained(items) => Ok(items),
         Reply::Error { message, .. } => Err(message),
         _ => {
@@ -1638,52 +1669,63 @@ fn wait_rich(
     as_json: bool,
 ) -> Done {
     let started = Instant::now();
-    loop {
-        let single = (targets.len() == 1).then(|| targets[0]);
-        let explained = fetch_explained(line, single)?;
-        if let Some((pane_id, st, exp)) = evaluate_wait_panes(targets, &explained, wanted, any, stalled_after) {
-            let code = st.exit_code();
-            if as_json {
-                let body = json!({
-                    "pane": pane_id,
-                    "state": st.word(),
-                    "exit_code": code,
-                    "timed_out": false,
-                    "silence_secs": exp.as_ref().map(|e| e.silence_secs),
-                    "message": exp.as_ref().and_then(|e| e.message.as_deref()),
-                    "ask": exp.as_ref().and_then(|e| e.active_ask.as_deref()),
-                });
-                println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
-            } else {
-                let detail = exp
-                    .as_ref()
-                    .and_then(|e| e.active_ask.as_deref().or(e.message.as_deref()))
-                    .map(|m| format!(": {}", clip(m, 200)))
-                    .unwrap_or_default();
-                if targets.len() > 1 {
-                    println!("pane {pane_id} {}{detail}", st.word());
+    let caller = mine();
+    let result = (|| -> Done {
+        loop {
+            let single = (targets.len() == 1).then(|| targets[0]);
+            let explained = fetch_explained_waiting(line, single, caller, targets.to_vec())?;
+            if let Some((pane_id, st, exp)) = evaluate_wait_panes(targets, &explained, wanted, any, stalled_after) {
+                let code = st.exit_code();
+                if as_json {
+                    let body = json!({
+                        "pane": pane_id,
+                        "state": st.word(),
+                        "exit_code": code,
+                        "timed_out": false,
+                        "silence_secs": exp.as_ref().map(|e| e.silence_secs),
+                        "message": exp.as_ref().and_then(|e| e.message.as_deref()),
+                        "ask": exp.as_ref().and_then(|e| e.active_ask.as_deref()),
+                    });
+                    println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
                 } else {
-                    println!("{}{detail}", st.word());
+                    let detail = exp
+                        .as_ref()
+                        .and_then(|e| e.active_ask.as_deref().or(e.message.as_deref()))
+                        .map(|m| format!(": {}", clip(m, 200)))
+                        .unwrap_or_default();
+                    if targets.len() > 1 {
+                        println!("pane {pane_id} {}{detail}", st.word());
+                    } else {
+                        println!("{}{detail}", st.word());
+                    }
                 }
+                return Ok(code);
             }
-            return Ok(code);
-        }
-        if timeout.is_some_and(|limit| started.elapsed() >= limit) {
-            if as_json {
-                let body = json!({
-                    "panes": targets,
-                    "state": "timeout",
-                    "exit_code": EXIT_TIMEOUT,
-                    "timed_out": true,
-                });
-                println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
-            } else {
-                eprintln!("cursio: timed out waiting for pane(s) {:?}", targets);
+            if timeout.is_some_and(|limit| started.elapsed() >= limit) {
+                if as_json {
+                    let body = json!({
+                        "panes": targets,
+                        "state": "timeout",
+                        "exit_code": EXIT_TIMEOUT,
+                        "timed_out": true,
+                    });
+                    println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
+                } else {
+                    eprintln!("cursio: timed out waiting for pane(s) {:?}", targets);
+                }
+                return Ok(EXIT_TIMEOUT);
             }
-            return Ok(EXIT_TIMEOUT);
+            std::thread::sleep(POLL);
         }
-        std::thread::sleep(POLL);
+    })();
+    if let Some(from) = caller {
+        let _ = line.call(&Request::Explain {
+            pane: Some(0),
+            waiting_from: Some(from),
+            waiting_on: Vec::new(),
+        });
     }
+    result
 }
 
 /// How many lines of what is new on the screen are told.

@@ -460,6 +460,10 @@ pub enum Request {
     Explain {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waiting_from: Option<u32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        waiting_on: Vec<u32>,
     },
     /// Terminate a pane and all descendant panes in its subtree cleanly.
     CloseSubtree { pane: u32 },

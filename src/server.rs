@@ -196,6 +196,10 @@ struct PaneInner {
     /// When the pane's agent status was last updated, and by which signal (`"hook"`, `"osc"`, `"screen"`).
     last_status_at: Option<Instant>,
     last_status_source: Option<&'static str>,
+    /// The pane's own agent state (excluding synthetic `"subagent"` status updates).
+    own_state: Option<AgentState>,
+    /// When a human last typed in this pane via a window (`Incoming::Input`).
+    last_human_key_at: Option<Instant>,
     /// When the pane or its latest turn started, for reporting elapsed duration to its parent.
     turn_started_at: Instant,
 }
@@ -489,6 +493,7 @@ pub(crate) fn format_merged_child_reports(reports: &[ChildReport], dropped: usiz
 }
 
 /// Merges child reports whose timestamps fall within `REPORT_MERGE_WINDOW` (2 s) of the first report in a batch.
+#[cfg(test)]
 pub(crate) fn merge_child_reports(reports: &[ChildReport], mut dropped: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -539,6 +544,114 @@ pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
     )
 }
 
+/// Maximum number of pending child reports (or queued idle inputs) held per pane.
+pub(crate) const INBOX_CAPACITY: usize = 16;
+
+/// Cooldown after a human types in a pane before automated reports or `--when idle` inputs are delivered.
+pub(crate) const HUMAN_TYPING_COOLDOWN: Duration = Duration::from_secs(5);
+
+/// Minimum interval between `[cursio]` parent reports delivered to a single terminal parent pane.
+pub(crate) const REPORT_MIN_INTERVAL: Duration = Duration::from_secs(15);
+
+/// Rolling window for the per-parent hourly report cap.
+pub(crate) const REPORT_HOURLY_WINDOW: Duration = Duration::from_secs(3600);
+
+/// Maximum number of `[cursio]` parent reports delivered to a single terminal parent pane per hour.
+pub(crate) const REPORT_MAX_PER_HOUR: usize = 30;
+
+/// Per-parent inbox and rate limiter for `[cursio]` child reports delivered to a terminal parent.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ParentReportBox {
+    pub pending: std::collections::VecDeque<ChildReport>,
+    pub dropped: usize,
+    pub sent_at: std::collections::VecDeque<Instant>,
+}
+
+impl ParentReportBox {
+    pub fn enqueue(&mut self, report: ChildReport) {
+        if self.pending.len() >= INBOX_CAPACITY {
+            self.pending.pop_front();
+            self.dropped += 1;
+        }
+        self.pending.push_back(report);
+    }
+
+    fn prune_window(&mut self, now: Instant) {
+        while self
+            .sent_at
+            .front()
+            .is_some_and(|&t| now.saturating_duration_since(t) >= REPORT_HOURLY_WINDOW)
+        {
+            self.sent_at.pop_front();
+        }
+    }
+
+    pub fn next_wakeup_delay(
+        &mut self,
+        parent_idle: bool,
+        last_human_key_at: Option<Instant>,
+        now: Instant,
+    ) -> Option<Duration> {
+        if self.pending.is_empty() || !parent_idle {
+            return None;
+        }
+        self.prune_window(now);
+        let mut wait = Duration::ZERO;
+        if let Some(human_at) = last_human_key_at {
+            let elapsed = now.saturating_duration_since(human_at);
+            if elapsed < HUMAN_TYPING_COOLDOWN {
+                wait = wait.max(HUMAN_TYPING_COOLDOWN - elapsed);
+            }
+        }
+        if let Some(&last_sent) = self.sent_at.back() {
+            let elapsed = now.saturating_duration_since(last_sent);
+            if elapsed < REPORT_MIN_INTERVAL {
+                wait = wait.max(REPORT_MIN_INTERVAL - elapsed);
+            }
+        }
+        if self.sent_at.len() >= REPORT_MAX_PER_HOUR
+            && let Some(&oldest) = self.sent_at.front()
+        {
+            let elapsed = now.saturating_duration_since(oldest);
+            if elapsed < REPORT_HOURLY_WINDOW {
+                wait = wait.max(REPORT_HOURLY_WINDOW - elapsed);
+            }
+        }
+        Some(wait)
+    }
+
+    /// If `parent_idle` is true, the human has not typed within 5 s, and the rate limit
+    /// (1 per 15 s, 30 per hour) allows it, drains and merges the pending reports into one
+    /// `[cursio]` message and records its send timestamp.
+    pub fn poll_ready(
+        &mut self,
+        parent_idle: bool,
+        last_human_key_at: Option<Instant>,
+        now: Instant,
+    ) -> Option<String> {
+        let delay = self.next_wakeup_delay(parent_idle, last_human_key_at, now)?;
+        if !delay.is_zero() {
+            return None;
+        }
+        let mut items = Vec::new();
+        if let Some(first) = self.pending.pop_front() {
+            items.push(first);
+            while let Some(next) = self.pending.front() {
+                if next.at.saturating_duration_since(items.last().unwrap().at) <= REPORT_MERGE_WINDOW
+                    || now.saturating_duration_since(next.at) >= REPORT_MERGE_WINDOW
+                {
+                    items.push(self.pending.pop_front().unwrap());
+                } else {
+                    break;
+                }
+            }
+        }
+        let dropped = std::mem::take(&mut self.dropped);
+        self.sent_at.push_back(now);
+        Some(format_merged_child_reports(&items, dropped))
+    }
+}
+
 impl Pane {
     fn write(&self, bytes: Vec<u8>) {
         if !bytes.is_empty() {
@@ -586,6 +699,22 @@ impl Pane {
             || self.started_as_agent
             || self.chat.is_some()
             || is_agent_process(&inner.process, config)
+    }
+
+    /// Whether this pane's own agent is idle (`AgentState::Done` and not waiting on an Ask or screen menu).
+    fn is_own_agent_idle(&self, inner: &PaneInner) -> bool {
+        let own = if inner.last_status_source == Some("subagent") {
+            inner.own_state
+        } else {
+            inner.status.as_ref().map(|s| s.state).or(inner.own_state)
+        };
+        if own != Some(AgentState::Done) {
+            return false;
+        }
+        if inner.ask.is_some() {
+            return false;
+        }
+        menu::find(&snapshot::text_marked(&inner.term, 0)).is_none()
     }
 }
 
@@ -669,6 +798,10 @@ pub struct Server {
     tmux: Mutex<tmuxsrv::Links>,
     /// Idempotence keys `(parent_pane, key) -> IdemEntry`, kept for 10 minutes.
     idem: Mutex<HashMap<(Option<u32>, String), IdemEntry>>,
+    /// Per-parent inbox and rate limiter for `[cursio]` reports delivered to terminal parents.
+    parent_reports: Mutex<HashMap<u32, ParentReportBox>>,
+    /// Live `cursio wait` registrations: `client_id -> (caller_pane, target_panes)`.
+    live_waits: Mutex<HashMap<u64, (u32, Vec<u32>)>>,
 }
 
 impl Server {
@@ -696,7 +829,31 @@ impl Server {
             }),
             tmux: Mutex::new(tmuxsrv::Links::default()),
             idem: Mutex::new(HashMap::new()),
+            parent_reports: Mutex::new(HashMap::new()),
+            live_waits: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Registers or clears a live `cursio wait` call from `caller_pane` on `targets` for `client_id`.
+    pub(crate) fn set_live_wait(&self, client_id: u64, caller_pane: u32, targets: Vec<u32>) {
+        let mut guard = lock(&self.live_waits);
+        if targets.is_empty() {
+            guard.remove(&client_id);
+        } else {
+            guard.insert(client_id, (caller_pane, targets));
+        }
+    }
+
+    /// Clears any live `cursio wait` registrations held by `client_id`.
+    pub(crate) fn clear_client_waits(&self, client_id: u64) {
+        lock(&self.live_waits).remove(&client_id);
+    }
+
+    /// Returns true when `caller_pane` is currently inside a live `cursio wait` on `target_pane`.
+    pub(crate) fn is_waiting_on(&self, caller_pane: u32, target_pane: u32) -> bool {
+        lock(&self.live_waits)
+            .values()
+            .any(|(caller, targets)| *caller == caller_pane && targets.contains(&target_pane))
     }
 
     /// What colour a program is told when it asks for one that nobody has set.
@@ -842,6 +999,8 @@ impl Server {
                 unsaved: false,
                 last_status_at: None,
                 last_status_source: None,
+                own_state: None,
+                last_human_key_at: None,
                 turn_started_at: Instant::now(),
             }),
             master: spawned.master,
@@ -1081,6 +1240,7 @@ impl Server {
                 inner.turn_started_at = Instant::now();
             }
             inner.status = status;
+            inner.own_state = inner.status.as_ref().map(|s| s.state);
             inner.last_status_at = Some(Instant::now());
             if inner.last_status_source.is_none() {
                 inner.last_status_source = Some("hook");
@@ -1102,6 +1262,51 @@ impl Server {
         inner.broadcast_reply(&reply);
         if !repeat {
             self.propagate_to_parent(pane, inner);
+            if pane.chat.is_none() {
+                self.flush_parent_inbox_locked(pane, inner, Instant::now());
+            }
+        }
+    }
+
+    /// Flushes any queued `[cursio]` parent reports for a terminal parent pane while its `PaneInner` is locked.
+    fn flush_parent_inbox_locked(&self, parent: &Pane, parent_inner: &PaneInner, now: Instant) {
+        if parent.chat.is_some() || parent_inner.exited.is_some() {
+            return;
+        }
+        let parent_idle = parent.is_own_agent_idle(parent_inner);
+        let last_human = parent_inner.last_human_key_at;
+        let ready = lock(&self.parent_reports)
+            .get_mut(&parent.id)
+            .and_then(|b| b.poll_ready(parent_idle, last_human, now));
+        if let Some(text) = ready {
+            let bracketed = parent_inner
+                .term
+                .mode()
+                .contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
+            self.say_on(parent, bracketed, &text, true, |_| {});
+        }
+    }
+
+    /// Flushes any queued `[cursio]` parent reports for `parent_id` if it is an idle terminal parent.
+    pub(crate) fn flush_parent_inbox(&self, parent_id: u32, now: Instant) {
+        let Some(parent) = self.pane(parent_id) else {
+            return;
+        };
+        if parent.chat.is_some() {
+            return;
+        }
+        let (exited, parent_idle, last_human) = {
+            let inner = lock(&parent.inner);
+            (inner.exited.is_some(), parent.is_own_agent_idle(&inner), inner.last_human_key_at)
+        };
+        if exited {
+            return;
+        }
+        let ready = lock(&self.parent_reports)
+            .get_mut(&parent_id)
+            .and_then(|b| b.poll_ready(parent_idle, last_human, now));
+        if let Some(text) = ready {
+            self.say(parent_id, &text, true, |_| {});
         }
     }
 
@@ -1190,6 +1395,9 @@ impl Server {
                     let asked_words = wake.ask.as_deref().unwrap_or("Needs input");
                     let summary = format!("Subagent pane {} ({who}) needs input: {asked_words}", wake.child_pane);
                     if !parent_busy {
+                        if parent_inner.last_status_source != Some("subagent") {
+                            parent_inner.own_state = parent_inner.status.as_ref().map(|s| s.state);
+                        }
                         let helpers = parent_inner
                             .status
                             .as_ref()
@@ -1217,6 +1425,12 @@ impl Server {
                 if parent.chat.is_some() && !parent_inner.chat_over {
                     let cmd = crate::chat::input_command(&crate::chat::Input::SubagentWake(wake.clone()));
                     parent.write(cmd.into_bytes());
+                } else if parent.chat.is_none() && !self.is_waiting_on(parent_id, child.id) {
+                    lock(&self.parent_reports)
+                        .entry(parent_id)
+                        .or_default()
+                        .enqueue(child_report);
+                    self.flush_parent_inbox_locked(&parent, &parent_inner, now);
                 }
                 parent_inner.broadcast_reply(&Reply::SubagentWake(wake.clone()));
             } else {
@@ -1373,6 +1587,7 @@ impl Server {
         let Some(pane) = lock(&self.panes).remove(&id) else {
             return false;
         };
+        lock(&self.parent_reports).remove(&id);
         crate::asked::clear_subagent_asks_for(id);
         if let Some(parent_id) = pane.parent_pane
             && let Some(parent) = self.pane(parent_id)
@@ -1870,20 +2085,32 @@ impl Server {
             }
             inner.term.mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE)
         };
+        self.say_on(&pane, bracketed, text, enter, done);
+    }
+
+    fn say_on(
+        &self,
+        pane: &Pane,
+        bracketed: bool,
+        text: &str,
+        enter: bool,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) {
         let bytes = say_bytes(text, bracketed);
         pane.write(bytes);
         if !enter {
             return done(Ok(()));
         }
+        let id = pane.id;
+        let target = self.pane(id);
         let spawned = std::thread::Builder::new()
             .name(format!("pane {id} return"))
-            .spawn({
-                let pane = pane.clone();
-                move || {
-                    std::thread::sleep(SAY_DELAY);
-                    pane.write(b"\r".to_vec());
-                    done(Ok(()));
+            .spawn(move || {
+                std::thread::sleep(SAY_DELAY);
+                if let Some(target) = target {
+                    target.write(b"\r".to_vec());
                 }
+                done(Ok(()));
             });
         // Out of threads: the paste is in, and the Return is not worth a wait.
         if spawned.is_err() {
@@ -1984,14 +2211,23 @@ impl Server {
                 // command line does.
                 client.reply(&Reply::Ok);
             }
-            Request::Explain { pane } => match self.explain(pane) {
-                Ok(items) => {
-                    client.reply(&Reply::Explained(items));
+            Request::Explain { pane, waiting_from, waiting_on } => {
+                if let Some(from) = waiting_from {
+                    self.set_live_wait(client.id, from, waiting_on);
                 }
-                Err(message) => {
-                    client.reply(&Reply::Error { pane, message });
+                if pane == Some(0) && waiting_from.is_some() {
+                    client.reply(&Reply::Explained(Vec::new()));
+                } else {
+                    match self.explain(pane) {
+                        Ok(items) => {
+                            client.reply(&Reply::Explained(items));
+                        }
+                        Err(message) => {
+                            client.reply(&Reply::Error { pane, message });
+                        }
+                    }
                 }
-            },
+            }
             Request::Palette { colors } => {
                 *lock(&self.palette) = colors
                     .into_iter()
@@ -2135,6 +2371,7 @@ impl Server {
                 }
                 Ok(Incoming::Input { pane, data }) => {
                     if let Some(pane) = self.pane(pane) {
+                        lock(&pane.inner).last_human_key_at = Some(Instant::now());
                         // The screen is looked at before the keys reach the program, not
                         // after: one that answers at once (a menu that is answered is gone
                         // from the screen in a moment) would else have changed it already,
@@ -2149,6 +2386,7 @@ impl Server {
 
         // The window is gone; what it was watching carries on.
         client.disconnect();
+        self.clear_client_waits(client.id);
         lock(&self.clients).retain(|other| other.id != client.id);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         for pane in panes {
@@ -2206,6 +2444,8 @@ impl tmuxsrv::Host for Server {
                 unsaved: false,
                 last_status_at: None,
                 last_status_source: None,
+                own_state: None,
+                last_human_key_at: None,
                 turn_started_at: Instant::now(),
             }),
             master,
@@ -2621,12 +2861,15 @@ fn watch_panes(server: Arc<Server>) {
                 }
                 if forgotten {
                     inner.status = None;
+                    inner.own_state = None;
                     inner.trail.clear();
                     inner.tracker = Tracker::default();
                 }
                 let reply = pane.info_reply(&inner);
                 inner.broadcast_reply(&reply);
             }
+            drop(inner);
+            server.flush_parent_inbox(pane.id, now);
         }
     }
 }
@@ -4429,6 +4672,8 @@ sleep 6
                 unsaved: false,
                 last_status_at: None,
                 last_status_source: None,
+                own_state: None,
+                last_human_key_at: None,
                 turn_started_at: Instant::now(),
             }),
             master: File::open("/dev/null").unwrap(),
@@ -5024,5 +5269,153 @@ sleep 6
             merged[1],
             "[cursio] pane 9 (pi) finished in 30s. Its last answer: \"third later\" (read all of it: cursio read 9)"
         );
+    }
+
+    #[test]
+    fn parent_report_inbox_enforces_15s_rate_limit_30_per_hour_cap_and_16_item_dropped_count() {
+        let t0 = Instant::now();
+        let make = |pane: u32, detail: &str, at: Instant| ChildReport {
+            child_pane: pane,
+            child_name: "codex".into(),
+            state: AgentState::Done,
+            duration: Duration::from_secs(5),
+            detail: detail.into(),
+            at,
+        };
+
+        // 1. 15 s minimum interval and 5 s human typing cooldown.
+        let mut inbox = ParentReportBox::default();
+        inbox.enqueue(make(2, "first", t0));
+        // Held when parent is not idle.
+        assert!(inbox.poll_ready(false, None, t0).is_none());
+        // Held when human typed 2 s ago (< 5 s cooldown).
+        assert!(inbox.poll_ready(true, Some(t0), t0 + Duration::from_secs(2)).is_none());
+        // Delivered once human cooldown (5 s) passes and parent is idle.
+        let msg1 = inbox.poll_ready(true, Some(t0), t0 + Duration::from_secs(5)).expect("delivered after 5s");
+        assert!(msg1.contains("pane 2 (codex) finished in 5s"));
+
+        // Next report 4 s later is held by the 15 s rate limit; a third 6 s later merges with it at +15 s.
+        let t_sent = t0 + Duration::from_secs(5);
+        inbox.enqueue(make(3, "second", t_sent + Duration::from_secs(4)));
+        assert!(inbox.poll_ready(true, None, t_sent + Duration::from_secs(4)).is_none());
+        inbox.enqueue(make(4, "third", t_sent + Duration::from_secs(6)));
+        assert!(inbox.poll_ready(true, None, t_sent + Duration::from_secs(14)).is_none());
+        let msg2 = inbox
+            .poll_ready(true, None, t_sent + Duration::from_secs(15))
+            .expect("delivered at 15s interval");
+        assert!(msg2.starts_with("[cursio] 2 agents finished: pane 3 (codex)"));
+        assert!(msg2.contains("pane 4 (codex)"));
+
+        // 2. 16-item inbox capacity with oldest-dropped count.
+        let mut overflow = ParentReportBox::default();
+        for idx in 1..=20 {
+            overflow.enqueue(make(idx, &format!("ans-{idx}"), t0));
+        }
+        assert_eq!(overflow.pending.len(), INBOX_CAPACITY);
+        assert_eq!(overflow.dropped, 4);
+        let msg_overflow = overflow.poll_ready(true, None, t0).expect("flush overflow");
+        assert!(msg_overflow.starts_with("[cursio] 16 agents finished: pane 5 (codex)"));
+        assert!(!msg_overflow.contains("pane 4 (codex)"));
+        assert!(msg_overflow.ends_with("(+4 earlier reports dropped)"), "{msg_overflow}");
+        assert_eq!(overflow.dropped, 0);
+
+        // 3. 30 per hour cap.
+        let mut hourly = ParentReportBox::default();
+        for i in 0..REPORT_MAX_PER_HOUR {
+            let now = t0 + Duration::from_secs((i as u64) * 20);
+            hourly.enqueue(make(100 + i as u32, "ok", now));
+            assert!(hourly.poll_ready(true, None, now).is_some(), "send {i} should succeed");
+        }
+        // 31st within the hour (at 30 * 20 = 600 s < 3600 s) is held even though >= 15 s since the 30th.
+        let t_blocked = t0 + Duration::from_secs(30 * 20);
+        hourly.enqueue(make(200, " thirty-first", t_blocked));
+        assert!(hourly.poll_ready(true, None, t_blocked).is_none());
+        // Once 3600 s from t0 elapses, the first slot expires and the 31st is delivered.
+        let msg31 = hourly
+            .poll_ready(true, None, t0 + REPORT_HOURLY_WINDOW)
+            .expect("delivered after 1h window rolls");
+        assert!(msg31.contains("pane 200 (codex)"));
+    }
+
+    #[test]
+    fn terminal_parent_delivery_suppresses_during_live_wait_and_flushes_on_idle() {
+        let dir = folder("orch2-term-parent");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, parent_pane: Option<u32>, input: Option<&str>| match spawn(pane, input) {
+            Request::Spawn(mut spec) => {
+                spec.parent_pane = parent_pane;
+                spec
+            }
+            _ => unreachable!(),
+        };
+        let (parent, parent_rx) = seated_without_pty(&server, &spec_of(1, None, Some("claude\r")));
+        let (child, _child_rx) = seated_without_pty(&server, &spec_of(2, Some(1), Some("codex\r")));
+
+        // Put parent in Working state first.
+        server.apply_said(
+            &parent,
+            &mut lock(&parent.inner),
+            Said { state: Some(AgentState::Working), agent: Some("claude".into()), ..Said::nothing() },
+        );
+
+        // 1. Live `wait` suppression: when parent (pane 1) is waiting on child (pane 2),
+        // child finishing does not enqueue or type a report into parent.
+        server.set_live_wait(77, 1, vec![2]);
+        assert!(server.is_waiting_on(1, 2));
+        server.apply_said(
+            &child,
+            &mut lock(&child.inner),
+            Said {
+                state: Some(AgentState::Done),
+                agent: Some("codex".into()),
+                message: Some("suppressed answer".into()),
+                ..Said::nothing()
+            },
+        );
+        assert!(parent_rx.try_recv().is_err());
+        assert!(
+            lock(&server.parent_reports)
+                .get(&1)
+                .is_none_or(|b| b.pending.is_empty())
+        );
+        server.clear_client_waits(77);
+        assert!(!server.is_waiting_on(1, 2));
+
+        // 2. When parent is Working and not in `wait`, child finishing queues in parent's inbox
+        // and is delivered as soon as parent transitions to Done.
+        server.apply_said(
+            &child,
+            &mut lock(&child.inner),
+            Said { state: Some(AgentState::Working), agent: Some("codex".into()), ..Said::nothing() },
+        );
+        server.apply_said(
+            &child,
+            &mut lock(&child.inner),
+            Said {
+                state: Some(AgentState::Done),
+                agent: Some("codex".into()),
+                message: Some("queued while parent busy".into()),
+                ..Said::nothing()
+            },
+        );
+        assert!(parent_rx.try_recv().is_err(), "must not type into Working parent");
+        assert_eq!(lock(&server.parent_reports).get(&1).map(|b| b.pending.len()), Some(1));
+
+        // Parent finishes its turn -> inbox flushes immediately into parent's pty input.
+        server.apply_said(
+            &parent,
+            &mut lock(&parent.inner),
+            Said { state: Some(AgentState::Done), agent: Some("claude".into()), ..Said::nothing() },
+        );
+        let written = parent_rx.recv_timeout(Duration::from_secs(1)).expect("report written to parent");
+        let text = String::from_utf8_lossy(&written);
+        assert!(
+            text.contains("[cursio] pane 2 (codex) finished in ")
+                && text.contains("queued while parent busy")
+                && text.contains("cursio read 2"),
+            "unexpected parent input: {text:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
