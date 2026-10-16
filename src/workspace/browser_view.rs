@@ -447,30 +447,65 @@ fn browser_target_order(focused: PaneId, leaves: &[PaneId], agents: &[PaneId]) -
 
 /// A line over the top of the page that says what the next click or drag there does.
 fn browser_banner(id: &'static str, words: &'static str, theme: &Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
-        .absolute()
-        .top(px(10.0))
-        .left(px(12.0))
-        .right(px(12.0))
-        .px(px(12.0))
-        .py(px(7.0))
-        .rounded(px(design::R_CONTROL))
-        .tone(theme, Tone::Floating)
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(8.0))
-        .text_size(px(12.0))
-        .text_color(theme.text)
-        .child(words)
+    probe::named(
+        div()
+            .id(id)
+            .absolute()
+            .top(px(10.0))
+            .left(px(12.0))
+            .right(px(12.0))
+            .px(px(12.0))
+            .py(px(7.0))
+            .rounded(px(design::R_CONTROL))
+            .tone(theme, Tone::Floating)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .text_size(px(12.0))
+            .text_color(theme.text)
+            .child(words),
+        move || id.to_string(),
+    )
+}
+
+/// Whether there is a page to pick from (or one is being opened or reconnected): not `about:blank` unless a navigation is in flight.
+fn page_ready_for_inspect(conn: &Conn, at: &At, pending: Option<&str>) -> bool {
+    let blank = !at.loading
+        && pending.is_none_or(|url| url.is_empty() || url == "about:blank")
+        && (at.url.is_empty() || at.url == "about:blank");
+    matches!(conn, Conn::Live(_) | Conn::Starting) && !blank
+}
+
+/// Keeps a known non-blank address when an early frame or state arrives before the host's tab lookup or while a navigation is starting.
+fn merge_frame_at(current: &At, incoming: At) -> At {
+    let current_real = !current.url.is_empty() && current.url != "about:blank";
+    if current_real && (incoming.url.is_empty() || (incoming.url == "about:blank" && current.loading)) {
+        At {
+            tab: incoming.tab,
+            url: current.url.clone(),
+            title: if incoming.title.is_empty() { current.title.clone() } else { incoming.title },
+            loading: current.loading || incoming.loading,
+        }
+    } else {
+        incoming
+    }
 }
 
 /// Whether a line said in the foot is information (what to do next, what was sent) and not a refusal: it is not drawn as a trouble.
 fn is_info_notice(text: &str) -> bool {
-    ["Click any element", "Inspect", "Sent ", "Open a page first", "Drag over the page", "Cutting out", "Area screenshot"]
-        .iter()
-        .any(|begin| text.starts_with(begin))
+    [
+        "Click any element",
+        "Hover to highlight",
+        "Inspect",
+        "Sent ",
+        "Open a page first",
+        "Drag over the page",
+        "Cutting out",
+        "Area screenshot",
+    ]
+    .iter()
+    .any(|begin| text.starts_with(begin))
 }
 
 impl Workspace {
@@ -541,7 +576,17 @@ impl Workspace {
 
     /// Toggles DOM element inspect mode (`"browser-inspect"`).
     pub(super) fn toggle_browser_inspect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.browser_page_ready() {
+        let ready = self.browser_page_ready();
+        log::info!(
+            "toggle_browser_inspect: ready={} inspect_mode_before={} picture={} url={:?} loading={} pending={:?}",
+            ready,
+            self.browser.inspect_mode,
+            self.browser.picture.is_some(),
+            self.browser.at.url,
+            self.browser.at.loading,
+            self.browser.pending,
+        );
+        if !ready {
             self.browser.inspect_mode = false;
             self.browser.inspect_hover = None;
             self.browser_edit_address(window, cx);
@@ -561,10 +606,9 @@ impl Workspace {
         }
     }
 
-    /// Whether there is a page to pick from: the view is open, a picture of it has come, and it is not the blank page.
+    /// Whether there is a page to pick from: the view is open (or reconnecting), and it is not the blank page.
     fn browser_page_ready(&self) -> bool {
-        let blank = !self.browser.at.loading && (self.browser.at.url.is_empty() || self.browser.at.url == "about:blank");
-        matches!(self.browser.conn, Conn::Live(_)) && self.browser.picture.is_some() && !blank
+        page_ready_for_inspect(&self.browser.conn, &self.browser.at, self.browser.pending.as_deref())
     }
 
     /// The Area button (`"browser-area-shot"`): the next drag over the page picks a part of it, and the picture of that part goes
@@ -834,7 +878,7 @@ impl Workspace {
             cx.drop_image(old.image, None);
         }
         browser.tabs.clear();
-        browser.at = At::default();
+        browser.at.loading = false;
         browser.agent = AgentSeen::default();
         browser.said = None;
         browser.inspect_mode = false;
@@ -877,10 +921,24 @@ impl Workspace {
                 // never answers Idle, so this does not go round again.
                 if self.browser.pending.is_some() {
                     self.browser_begin(true, cx);
+                } else {
+                    self.browser.at = At::default();
+                    self.browser.inspect_mode = false;
+                    self.browser.inspect_hover = None;
                 }
             }
-            Reached::NoBrowser => self.browser.conn = Conn::NoBrowser,
-            Reached::Failed(error) => self.browser.conn = Conn::Failed(error),
+            Reached::NoBrowser => {
+                self.browser.conn = Conn::NoBrowser;
+                self.browser.at = At::default();
+                self.browser.inspect_mode = false;
+                self.browser.inspect_hover = None;
+            }
+            Reached::Failed(error) => {
+                self.browser.conn = Conn::Failed(error);
+                self.browser.at.loading = false;
+                self.browser.inspect_mode = false;
+                self.browser.inspect_hover = None;
+            }
             Reached::Live(link, stream) => self.browser_live(link, stream, cx),
         }
         cx.notify();
@@ -974,15 +1032,18 @@ impl Workspace {
                 if let Some(old) = self.browser.picture.replace(picture) {
                     cx.drop_image(old.image, None);
                 }
-                self.browser.at = At { tab, url, title, loading };
+                self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
                 self.browser_send(Cmd::ViewFrameAck { seq });
             }
             Event::Header(header) => match header {
                 Header::Tabs { tabs } => self.browser.tabs = tabs,
-                Header::State { tab, url, title, loading } => self.browser.at = At { tab, url, title, loading },
+                Header::State { tab, url, title, loading } => {
+                    self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
+                }
                 Header::Agent { busy, lines, ring } => self.browser_agent_said(busy, lines, ring, cx),
                 Header::Said { ok, text } => {
                     if !ok {
+                        self.browser.at.loading = false;
                         self.browser_say(text, cx);
                     }
                 }
@@ -1279,12 +1340,20 @@ impl Workspace {
         }
         match address_meets(&self.browser.conn) {
             Meets::Send => {
+                self.browser.at.url = url.clone();
+                self.browser.at.loading = true;
                 if let Conn::Live(live) = &self.browser.conn {
                     live.send(Cmd::Navigate { url });
                 }
             }
-            Meets::Keep => self.browser.pending = Some(url),
+            Meets::Keep => {
+                self.browser.at.url = url.clone();
+                self.browser.at.loading = true;
+                self.browser.pending = Some(url);
+            }
             Meets::KeepAndStart => {
+                self.browser.at.url = url.clone();
+                self.browser.at.loading = true;
                 self.browser.pending = Some(url);
                 self.browser_begin(true, cx);
             }
@@ -1329,9 +1398,14 @@ impl Workspace {
 
     /// The point of the page that is under a point of the window.
     fn browser_point(&self, position: gpui_kit::Point<gpui_kit::Pixels>, clamp: bool) -> Option<(f64, f64)> {
-        let picture = self.browser.picture.as_ref()?;
+        let viewport = self
+            .browser
+            .picture
+            .as_ref()
+            .map(|picture| (picture.vw, picture.vh))
+            .or_else(|| (self.browser.asked.0 > 0 && self.browser.asked.1 > 0).then_some(self.browser.asked))?;
         let (left, top, width, height) = self.browser.area.get();
-        stream::to_page((f32::from(position.x) - left, f32::from(position.y) - top), (width, height), (picture.vw, picture.vh), clamp)
+        stream::to_page((f32::from(position.x) - left, f32::from(position.y) - top), (width, height), viewport, clamp)
     }
 
     fn browser_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -2755,6 +2829,7 @@ mod tests {
     fn what_is_said_in_the_foot_is_told_from_a_refusal() {
         for info in [
             "Click any element on the page to inspect it for the agent",
+            "Hover to highlight an element, pick one to send it to the agent",
             "Inspecting element\u{2026}",
             "Sent 2 console errors to the agent",
             "Open a page first, then click Area to pick a part of it",
@@ -2767,6 +2842,34 @@ mod tests {
         for trouble in ["That part is too small: drag over a larger part of the page", "Could not keep the picture: no room", "not understood: x"] {
             assert!(!is_info_notice(trouble), "{trouble}");
         }
+    }
+
+    #[test]
+    fn inspect_is_ready_when_a_page_was_just_opened_or_the_card_reopened_before_a_frame() {
+        let blank_at = At { tab: 1, url: "about:blank".into(), title: String::new(), loading: false };
+        let empty_at = At::default();
+        let loaded_at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+        let loading_at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: String::new(), loading: true };
+
+        assert!(!page_ready_for_inspect(&Conn::Idle, &loaded_at, None));
+        assert!(!page_ready_for_inspect(&Conn::Off, &loaded_at, None));
+        assert!(!page_ready_for_inspect(&Conn::Starting, &blank_at, None));
+        assert!(!page_ready_for_inspect(&Conn::Starting, &empty_at, None));
+
+        assert!(page_ready_for_inspect(&Conn::Starting, &loaded_at, None));
+        assert!(page_ready_for_inspect(&Conn::Starting, &loading_at, None));
+        assert!(page_ready_for_inspect(&Conn::Starting, &empty_at, Some("http://127.0.0.1:3000/")));
+
+        let navigating = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: String::new(), loading: true };
+        let stale_blank = At { tab: 1, url: "about:blank".into(), title: String::new(), loading: false };
+        let merged = merge_frame_at(&navigating, stale_blank);
+        assert_eq!(merged.url, "http://127.0.0.1:3000/");
+        assert!(merged.loading);
+
+        let initial_empty = At { tab: 1, url: String::new(), title: String::new(), loading: false };
+        let merged_reopen = merge_frame_at(&loaded_at, initial_empty);
+        assert_eq!(merged_reopen.url, "http://127.0.0.1:3000/");
+        assert_eq!(merged_reopen.title, "App");
     }
 
     #[test]

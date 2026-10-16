@@ -24,7 +24,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(500);
 /// How soon after a navigation it is looked at again.
 const LOOK_SOON: Duration = Duration::from_millis(150);
 /// How long a page that is not painting is waited for before it is photographed once, so that a still page is not left blank.
-const FIRST_WITHIN: Duration = Duration::from_millis(600);
+const FIRST_WITHIN: Duration = Duration::from_millis(120);
 
 // ---- what the agent did, in words --------------------------------------------------------
 
@@ -1028,7 +1028,33 @@ impl Host {
                 }
                 aimed = Some((session.clone(), Instant::now(), true));
                 now_at.loading = false;
+                looked_at = Instant::now() - LOOK_EVERY;
                 look_now = true;
+                if let Some((tabs, at)) = self.look_at_tabs() {
+                    now_at.tab = at;
+                    if let Some(current) = tabs.iter().find(|tab| tab.current) {
+                        now_at.title = current.title.clone();
+                        now_at.url = current.url.clone();
+                    }
+                    if told_tabs.as_ref() != Some(&tabs) {
+                        if tell(out, &Header::Tabs { tabs: tabs.clone() }).is_err() {
+                            ended = Some("the window went away".to_string());
+                            break;
+                        }
+                        told_tabs = Some(tabs);
+                    }
+                    let state = (now_at.tab, now_at.url.clone(), now_at.title.clone(), now_at.loading);
+                    if told_state.as_ref() != Some(&state) {
+                        let header = Header::State { tab: state.0, url: state.1.clone(), title: state.2.clone(), loading: state.3 };
+                        if tell(out, &header).is_err() {
+                            ended = Some("the window went away".to_string());
+                            break;
+                        }
+                        told_state = Some(state);
+                    }
+                    looked_at = Instant::now();
+                    look_now = false;
+                }
             }
             let waiting = gate.wait(Instant::now()).map_or(POLL, |wait| wait.clamp(Duration::from_millis(1), POLL));
             let mut news: Vec<Wake> = Vec::new();
@@ -1072,10 +1098,28 @@ impl Host {
                         }
                         "Page.frameStoppedLoading" | "Page.loadEventFired" => {
                             now_at.loading = false;
+                            looked_at = Instant::now() - LOOK_EVERY;
                             look_now = true;
+                            if let Some(aimed) = aimed.as_mut() {
+                                aimed.1 = Instant::now();
+                                aimed.2 = true;
+                            }
                             Ok(())
                         }
                         "Page.frameNavigated" | "Page.navigatedWithinDocument" => {
+                            let top_frame = event.params.get("frame").and_then(|frame| frame.get("parentId")).is_none();
+                            if top_frame
+                                && let Some(url) = event
+                                    .params
+                                    .get("frame")
+                                    .and_then(|frame| frame.get("url"))
+                                    .or_else(|| event.params.get("url"))
+                                    .and_then(Value::as_str)
+                                && !url.is_empty()
+                            {
+                                now_at.url = url.to_string();
+                            }
+                            looked_at = Instant::now() - LOOK_EVERY;
                             look_now = true;
                             Ok(())
                         }
