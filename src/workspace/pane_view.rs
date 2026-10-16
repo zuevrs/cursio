@@ -97,14 +97,15 @@ pub(super) enum HeaderMenuDo {
     Close,
 }
 
-/// How a pane stands, as the dot of its state chip draws it.
+/// How a pane stands, as the colour of the words of its state chip: the words are said only where the colour of the tile's dot is
+/// too little.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Dot {
-    Working,
+pub(super) enum Stand {
     /// It waits for the person.
     Needs,
     Failed,
-    Done,
+    /// It was stopped: said quietly.
+    Stopped,
 }
 
 /// How an agent stands, from the word the header keeps for it (`working`, `waiting`, `done`, `failed`, and `stopped`, which is how a chat
@@ -149,62 +150,77 @@ fn ended_says(said: Option<&str>, ended: Option<crate::chat::How>) -> (Option<&s
 /// What the one chip of a pane's header says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StateChip {
-    /// How the pane stands, as a dot; none when nothing is said of how it is.
-    pub dot: Option<Dot>,
-    /// The words after the dot.
+    /// How the pane stands, which is the colour of the words; none when the chip has no words.
+    pub stand: Option<Stand>,
+    /// The words.
     pub text: Option<String>,
 }
 
-/// The one chip of a pane's header: the dot says how the pane stands (what the agent says of itself, or that the pane ended), and the
-/// words say where it is, the branch. A pane that waits for the person or failed says that in words instead, so that nothing
-/// that needs a look is left to a colour alone: `chip` is the words every place has for it (`activity::View::chip`); so does a chat
-/// whose last turn was stopped (`stopped`). `running` keeps the chip when the pane has no more to say: it holds a second dot.
-pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool, branch: Option<&str>, running: bool) -> Option<StateChip> {
-    let dot = if broken {
-        Some(Dot::Failed)
-    } else {
-        match said {
-            Some("working") => Some(Dot::Working),
-            Some("waiting") => Some(Dot::Needs),
-            Some("failed") => Some(Dot::Failed),
-            Some("done" | "stopped") => Some(Dot::Done),
-            _ => None,
-        }
-    };
-    let text = match (dot, said) {
-        (Some(Dot::Needs | Dot::Failed), Some(_)) if !broken => Some(chip.to_string()),
+/// The one chip of a pane's header, and only for what needs words: how the pane stands is the dot of its tile, and the chip is left to
+/// a pane that waits for the person or failed (`chip` is the words every place has for it, `activity::View::chip`) and to a chat
+/// whose last turn was stopped (`Stopped`), so that nothing that needs a look is left to a colour alone. A pane that works, is done or
+/// is well has no chip, and one that ended says how on the line (`exited with code 1`) and by the dot of its tile. `running` keeps
+/// the chip when the pane has no more to say: it holds the second, small dot of what runs in the pane.
+pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool, running: bool) -> Option<StateChip> {
+    let (stand, text) = match said.filter(|_| !broken) {
+        Some("waiting") => (Some(Stand::Needs), Some(chip.to_string())),
+        Some("failed") => (Some(Stand::Failed), Some(chip.to_string())),
         // A chat whose last turn was stopped says it in a word, as one that failed does: the feed has the rest.
-        (Some(Dot::Done), Some("stopped")) if !broken => Some("Stopped".to_string()),
-        _ => branch.map(str::to_string),
+        Some("stopped") => (Some(Stand::Stopped), Some("Stopped".to_string())),
+        _ => (None, None),
     };
-    (dot.is_some() || text.is_some() || running).then_some(StateChip { dot, text })
+    (text.is_some() || running).then_some(StateChip { stand, text })
 }
 
-/// What the chip folds away, in a line for its tooltip: how the pane stands and what the agent does (`activity::View::line`), the
-/// branch, the subagents at work, what runs.
-pub(super) fn state_words(said: Option<&str>, branch: Option<&str>, helpers: usize, running: Option<&str>) -> String {
+/// What the tile says in its tooltip, in a line: how the pane stands and what the agent does (`activity::View::line`), what the head had
+/// no room for (the folder, the branch, the agent's last sentence), the subagents at work, what runs.
+pub(super) fn state_words(said: Option<&str>, folder: Option<&str>, branch: Option<&str>, helpers: usize, running: Option<&str>, sentence: Option<&str>) -> String {
     let helpers = (helpers > 0).then(|| format!("{helpers} subagent{}", if helpers == 1 { "" } else { "s" }));
-    [said.map(str::to_string), branch.map(str::to_string), helpers, running.map(str::to_string)]
+    [said, folder, branch]
         .into_iter()
+        .map(|words| words.map(str::to_string))
+        .chain([helpers, running.map(str::to_string), sentence.map(str::to_string)])
         .flatten()
         .collect::<Vec<_>>()
         .join(" \u{b7} ")
+}
+
+/// What became of a pane that is no longer as it was, in the words of its line: the session server went away, cannot be reached, is
+/// being reached again, or the program ended with a code. A pane that is well has none.
+fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits_for_a_person: bool) -> Option<String> {
+    match (exited, lost) {
+        _ if lost => Some("the session server went away".to_string()),
+        _ if reconnecting && waits_for_a_person => Some("cannot reach the session server".to_string()),
+        _ if reconnecting => Some("reconnecting to the session server\u{2026}".to_string()),
+        (Some(code), _) => Some(format!("exited with code {code}")),
+        _ => None,
+    }
+}
+
+/// What the quiet line of a pane's head has to say, before the width of the pane is asked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct QuietWords {
+    /// Where the pane is (the folder), or what became of it.
+    pub place: Option<String>,
+    /// The branch of the project the pane is in.
+    pub branch: Option<String>,
+    /// The last thing the agent said.
+    pub sentence: Option<String>,
+}
+
+/// The words of the quiet line: where the pane is, its branch, and what the agent said last. What became of a pane is all it says:
+/// where the pane was and what it said are over.
+pub(super) fn quiet_words(ended: Option<String>, folder: Option<String>, branch: Option<String>, sentence: Option<String>) -> QuietWords {
+    match ended {
+        Some(ended) => QuietWords { place: Some(ended), branch: None, sentence: None },
+        None => QuietWords { place: folder, branch, sentence },
+    }
 }
 
 /// The colours of the primary button of a chip ("Set up", "Track"), in the pill's own words.
 fn primary_colours(theme: &Theme) -> widgets::Colours {
     let primary = design::primary(theme);
     widgets::Colours { fill: primary.fill, text: primary.ink, hover: primary.hover, press: primary.pressed }
-}
-
-/// Cuts a word to at most `keep` letters and an ellipsis when it is longer.
-fn ellipsised_word(word: &str, keep: usize) -> String {
-    let chars: Vec<char> = word.chars().collect();
-    if chars.len() <= keep {
-        word.to_string()
-    } else {
-        format!("{}\u{2026}", chars[..keep.max(1)].iter().collect::<String>())
-    }
 }
 
 /// What a piece of the head gives up when the head is too narrow, the first of them first.
@@ -378,10 +394,11 @@ const FOLDER_LETTERS: usize = 24;
 const BRANCH_LETTERS: usize = 16;
 /// What a sentence of the agent needs to be worth reading, with the gap before it.
 const SENTENCE_ROOM: f32 = 168.0;
-/// The Chat | Terminal control with a glyph and a word in each half, with a shorter word for the second, and with the glyphs alone.
-const FORM_FULL: f32 = 178.0;
-const FORM_ELLIPSIS: f32 = 150.0;
-const FORM_GLYPHS: f32 = 64.0;
+/// The Chat | Terminal control with a glyph and a word in each half (measured: 168), with a shorter word for the second, and with the
+/// glyphs alone (measured: 56). A little over what they were measured at, so that the head is never short of room.
+const FORM_FULL: f32 = 170.0;
+const FORM_ELLIPSIS: f32 = 152.0;
+const FORM_GLYPHS: f32 = 58.0;
 
 impl Workspace {
     /// The lines the pane's menu gets: what the header does not carry (the services of the project, what runs in the pane), and the
@@ -396,14 +413,18 @@ impl Workspace {
         let shows_chat = pane.shows_chat();
         let switch_to = self.form_to_switch_to(id, cx);
         let has_form_switch = forms::shows_form_switch(switch_to);
-        let (heading, exited, lost, status, process) = {
+        let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
                 terminal.heading(),
+                terminal.short_dir(),
                 terminal.exited,
                 terminal.lost,
+                terminal.reconnecting,
                 terminal.status.clone(),
                 terminal.process.clone(),
+                // The head leaves what a card asks to the card (see `render_pane`).
+                shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some()),
             )
         };
         let silence = self
@@ -423,11 +444,18 @@ impl Workspace {
                 None => None,
             },
         }
-        .filter(|_| exited.is_none() && !lost);
+        .filter(|_| exited.is_none() && !lost && !asking);
         let ended = if shows_chat { pane.terminal.read(cx).chat().and_then(ended_badly) } else { None };
-        let said = ended_says(said, ended).0;
+        let (said, keeps_line) = ended_says(said, ended);
         let chip = self.pane_says(id, said.map(state_of_word), cx, |view| view.chip());
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
+        let sentence = status
+            .as_ref()
+            .and_then(|status| status.message.as_deref())
+            .map(|message| crate::activity::said_words(message).into_owned())
+            .filter(|_| !asking && keeps_line);
+        let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
+        let quiet = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person), dir, branch, sentence);
         let helpers = if exited.is_none() && !lost {
             status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count())
         } else {
@@ -441,21 +469,22 @@ impl Workspace {
         let services = self.pane_has_services(id, shows_chat, dead, cx);
         // The dot is for what is heavy; the menu lists what runs however light it is.
         let dotted = running.as_ref().is_some_and(|running| running.loud);
-        let state = state_chip(said, &chip, dead, branch.as_deref(), dotted);
+        let state = state_chip(said, &chip, dead, dotted);
+        let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         let fit = header_fit(
             width,
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
                 form: has_form_switch,
-                state_chars: state.as_ref().map(|chip| chip.text.as_deref().map_or(0, |text| text.chars().count())),
+                state_chars: state.as_ref().map(|chip| letters(&chip.text)),
                 running: dotted,
                 silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
                 suggestion: suggestion.is_some(),
                 zoomable: zoom.is_some(),
-                folder_chars: 0,
-                branch_chars: 0,
-                sentence_chars: 0,
+                folder_chars: letters(&quiet.place),
+                branch_chars: letters(&quiet.branch),
+                sentence_chars: letters(&quiet.sentence),
             },
         );
         let mut rows = Vec::new();
@@ -491,12 +520,14 @@ impl Workspace {
             rows.push(("Track as agent".to_string(), "track-agent".to_string(), HeaderMenuDo::Track(program.clone()), true));
             rows.push(("Not an agent".to_string(), "not-agent".to_string(), HeaderMenuDo::NotAnAgent(program), true));
         }
-        if fit.state == ChipFit::Hidden
-            && let Some(branch) = branch
+        if fit.branch == ChipFit::Hidden
+            && let Some(branch) = quiet.branch
         {
             rows.push((format!("Branch: {branch}"), "branch".to_string(), HeaderMenuDo::Info, false));
         }
+        // The words of the chip had no room: the tile says it by its colour and its tooltip, and the menu in words.
         if fit.state == ChipFit::Hidden
+            && state.is_some()
             && let Some(word) = said
         {
             rows.push((format!("Status: {word}"), "status".to_string(), HeaderMenuDo::Info, false));
@@ -547,43 +578,34 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The one chip of a pane's header: a dot for how the agent stands (the colour is all it says while it is well), the branch, or the
-    /// word when it needs the person, and a second small dot while something runs in the pane. `words` is everything it folds away,
-    /// for its tooltip.
+    /// The one chip of a pane's header, for what needs words: that the pane waits for the person, that it failed, that it was stopped,
+    /// and a second small dot while something runs in the pane. How the pane stands is the dot of its tile, and what the tile says
+    /// besides is in its tooltip.
     fn state_chip_view(
         &self,
         id: PaneId,
         chip: &StateChip,
         fit: ChipFit,
         running: Option<&Running>,
-        words: String,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let quiet = design::quiet(&theme);
-        let (dot, ink) = match chip.dot {
-            Some(Dot::Working) => (Some(theme.accent), theme.text_dim),
-            Some(Dot::Needs) => (Some(theme.warn), theme.warn),
-            Some(Dot::Failed) => (Some(theme.danger), theme.danger),
-            Some(Dot::Done) => (Some(theme.text_dim), theme.text_dim),
-            None => (None, theme.text_dim),
+        let ink = match chip.stand {
+            Some(Stand::Needs) => theme.warn,
+            Some(Stand::Failed) => theme.danger,
+            Some(Stand::Stopped) | None => theme.text_dim,
         };
-        let text = chip.text.as_deref().map(|text| match fit {
-            ChipFit::Full => text.to_string(),
-            ChipFit::Ellipsis => ellipsised_word(text, 7),
-            ChipFit::Icon | ChipFit::Hidden => String::new(),
-        });
-        // A branch with no dot before it, in a chip that has no room for words, is still said by its picture.
-        let picture = dot.is_none() && chip.text.is_some() && matches!(fit, ChipFit::Icon);
-        let dot_view = dot.map(|color| div().size(px(6.0)).flex_none().rounded_full().bg(color));
-        let text_view = text.filter(|text| !text.is_empty()).map(|text| div().min_w_0().truncate().child(SharedString::from(text)));
+        // Words have no shorter form: they are there, or the head has no room for them and the dot of what runs is all that is left.
+        let words = chip.text.as_deref().filter(|_| matches!(fit, ChipFit::Full | ChipFit::Ellipsis));
+        let text_view = words.map(|text| div().min_w_0().truncate().child(SharedString::from(text.to_string())));
         probe::named(
             div()
                 .id(("pane-state", id))
                 .flex_none()
                 .max_w(px(180.0))
                 .h(px(20.0))
-                .pl(px(8.0))
+                .pl(px(if words.is_some() { 8.0 } else { 3.0 }))
                 .pr(px(if running.is_some() { 3.0 } else { 8.0 }))
                 .flex()
                 .items_center()
@@ -593,9 +615,6 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(ink)
-                .tooltip(widgets::tip_of(words, None, theme))
-                .children(dot_view)
-                .when(picture, |this| this.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim)))
                 .children(text_view)
                 .children(running.map(|running| self.running_dot(id, running, cx))),
             move || format!("pane-state-{id}"),
@@ -748,6 +767,8 @@ impl Workspace {
         let zoom = self.zoom_state(id);
         let banner = self.link_banner(id, cx);
         let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
+        // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane.
+        let words = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person), dir, branch.clone(), said_message.clone());
 
         let drag_label = SharedString::from(heading.clone());
         let active_said = said.filter(|_| exited.is_none() && !lost);
@@ -765,21 +786,22 @@ impl Workspace {
             probe::forget_exact(&format!("pane-proc-{id}"));
         }
         let (chip, line) = self.pane_says(id, active_said.map(|(word, _)| state_of_word(word)), cx, |view| (view.chip(), view.line()));
-        let state = state_chip(active_said.map(|(word, _)| word), &chip, dead, branch.as_deref(), dotted.is_some());
+        let state = state_chip(active_said.map(|(word, _)| word), &chip, dead, dotted.is_some());
+        let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         let fit = header_fit(
             rect.w,
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
                 form: has_form_switch,
-                state_chars: state.as_ref().map(|chip| chip.text.as_deref().map_or(0, |text| text.chars().count())),
+                state_chars: state.as_ref().map(|chip| letters(&chip.text)),
                 running: dotted.is_some(),
                 silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
                 suggestion: suggestion.is_some(),
                 zoomable: zoom.is_some(),
-                folder_chars: 0,
-                branch_chars: 0,
-                sentence_chars: 0,
+                folder_chars: letters(&words.place),
+                branch_chars: letters(&words.branch),
+                sentence_chars: letters(&words.sentence),
             },
         );
         if !has_form_switch || fit.form == ChipFit::Hidden {
@@ -852,15 +874,19 @@ impl Workspace {
         } else {
             chip.clone()
         };
-        let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| {
-            let words = state_words(
-                active_said.map(|_| told.as_str()),
-                branch.as_deref(),
-                active_helpers,
-                dotted.map(|running| running.label.as_str()),
-            );
-            self.state_chip_view(id, &chip, fit.state, dotted, words, cx)
-        });
+        let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| self.state_chip_view(id, &chip, fit.state, dotted, cx));
+        // The pane's dot is the tile's: what the tab says of it, and that it ended when it did. What the head had no room for is the
+        // tile's tooltip, with what the chip used to fold away.
+        let tile_status = if dead { Some(mark::Status::Failed) } else { tile.status };
+        let shown = |on: ChipFit, words: &Option<String>| words.as_deref().filter(|_| on == ChipFit::Hidden).map(str::to_string);
+        let tile_words = state_words(
+            active_said.map(|_| told.as_str()),
+            shown(fit.folder, &words.place).as_deref(),
+            shown(fit.branch, &words.branch).as_deref(),
+            active_helpers,
+            dotted.map(|running| running.label.as_str()),
+            shown(fit.sentence, &words.sentence).as_deref(),
+        );
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -884,16 +910,14 @@ impl Workspace {
                     this.open_pane_menu(id, event.position, window, cx);
                 }),
             )
-            // The tile the tab has for the pane, before its name: an agent's own, or the picture of the program that runs in it.
+            // The tile the tab has for the pane, before its name: an agent's own, or the picture of the program that runs in it, and how the
+            // pane stands as its dot.
             .child(probe::named(
-                div().id(("pane-head-tile", id)).flex_none().child(mark::tile(
-                    tabs::DISC,
-                    tile.tint,
-                    tile.face,
-                    None,
-                    theme,
-                    ("pane-head-mark", id),
-                )),
+                div()
+                    .id(("pane-head-tile", id))
+                    .flex_none()
+                    .when(!tile_words.is_empty(), |this| this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)))
+                    .child(mark::tile(tabs::DISC, tile.tint, tile.face, tile_status, theme, ("pane-head-mark", id))),
                 move || format!("pane-head-tile-{id}"),
             ))
             // What the pane is called is what it is picked up by: carried to another tab, or against another pane. It is one element,
@@ -1110,31 +1134,39 @@ impl Workspace {
                     )
                 }
             })
-            .child(
+            // The quiet line: where the pane is and its branch, as bright as the name is dim or bright (both follow the focus), then what the
+            // agent said last, quieter still. What had no room is the tile's tooltip. A pane that ended says what became of it here.
+            .child({
+                let place = [
+                    words.place.as_deref().filter(|_| fit.folder != ChipFit::Hidden),
+                    words.branch.as_deref().filter(|_| fit.branch != ChipFit::Hidden),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" \u{b7} ");
                 div()
                     .flex_1()
                     .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_ellipsis()
                     .text_size(px(12.5))
-                    // The path is the name's other half, as bright as the name is dim or bright: both follow the focus.
-                    .text_color(if (said_message.is_some() && exited.is_none() && !lost) || focused {
-                        theme.text_dim
-                    } else {
-                        theme.text_faint
+                    .when(!place.is_empty(), |line| {
+                        line.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(if focused { theme.text_dim } else { theme.text_faint })
+                                .child(SharedString::from(place)),
+                        )
                     })
-                    .child(SharedString::from(match (exited, dir) {
-                        _ if lost => "the session server went away".to_string(),
-                        _ if reconnecting && waits_for_a_person => "cannot reach the session server".to_string(),
-                        _ if reconnecting => "reconnecting to the session server…".to_string(),
-                        (Some(code), _) => format!("exited with code {code}"),
-                        // What the agent says matters more than where it is.
-                        (None, _) if said_message.is_some() => said_message.clone().unwrap_or_default(),
-                        (None, Some(dir)) => dir,
-                        (None, None) => String::new(),
-                    })),
-            )
+                    .when_some(words.sentence.clone().filter(|_| fit.sentence != ChipFit::Hidden), |line, sentence| {
+                        line.child(div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence)))
+                    })
+            })
             // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched
             // between its conversation and its own screen; a chat-only agent has no terminal form to switch to.
             .when(has_form_switch && fit.form != ChipFit::Hidden, |this| {
@@ -1146,21 +1178,32 @@ impl Workspace {
                         }
                     })
                 };
+                // A glyph on each half, and its word beside it while there is room: the words go first, the glyphs stay.
+                let half = |name: &'static str, picture: &'static str, word: Option<&'static str>, tip: Option<&'static str>, active: bool| {
+                    let ink = if active { theme.text } else { theme.text_dim };
+                    let segment = controls::segment((name, id), "", active, theme)
+                        .when(word.is_none(), |segment| segment.px(px(6.0)))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .child(glyph(picture, controls::ICON_SMALL, ink))
+                                .children(word.map(|word| div().child(word))),
+                        );
+                    match tip {
+                        Some(tip) => segment.tooltip(widgets::tip(tip, None, None, theme)),
+                        None => segment,
+                    }
+                };
                 let chat_seg = match fit.form {
-                    ChipFit::Full | ChipFit::Ellipsis => controls::segment(("pane-view-chat", id), "Chat", shows_chat, theme),
-                    ChipFit::Icon | ChipFit::Hidden => controls::segment(("pane-view-chat", id), "", shows_chat, theme)
-                        .px(px(6.0))
-                        .child(glyph(assets::CHAT, controls::ICON_SMALL, if shows_chat { theme.text } else { theme.text_dim }))
-                        .tooltip(widgets::tip("Chat", None, None, theme)),
+                    ChipFit::Full | ChipFit::Ellipsis => half("pane-view-chat", assets::CHAT, Some("Chat"), None, shows_chat),
+                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-chat", assets::CHAT, None, Some("Chat"), shows_chat),
                 };
                 let screen_seg = match fit.form {
-                    ChipFit::Full => controls::segment(("pane-view-screen", id), "Terminal", !shows_chat, theme),
-                    ChipFit::Ellipsis => controls::segment(("pane-view-screen", id), "Term\u{2026}", !shows_chat, theme)
-                        .tooltip(widgets::tip("Terminal", None, None, theme)),
-                    ChipFit::Icon | ChipFit::Hidden => controls::segment(("pane-view-screen", id), "", !shows_chat, theme)
-                        .px(px(6.0))
-                        .child(glyph(assets::PROMPT, controls::ICON_SMALL, if !shows_chat { theme.text } else { theme.text_dim }))
-                        .tooltip(widgets::tip("Terminal", None, None, theme)),
+                    ChipFit::Full => half("pane-view-screen", assets::PROMPT, Some("Terminal"), None, !shows_chat),
+                    ChipFit::Ellipsis => half("pane-view-screen", assets::PROMPT, Some("Term\u{2026}"), Some("Terminal"), !shows_chat),
+                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-screen", assets::PROMPT, None, Some("Terminal"), !shows_chat),
                 };
                 this.child(
                     controls::segmented(theme)
@@ -1370,11 +1413,14 @@ mod tests {
             (middle.branch, middle.folder, middle.form, middle.buttons),
             (ChipFit::Full, ChipFit::Full, ChipFit::Full, Buttons::Full)
         );
-        // 360: the folder, and the two glyphs of the control; the branch and the words are gone, the buttons are behind the `...`.
+        // 360: the folder, and the two glyphs of the control; the sentence, the branch and the words are gone.
         let narrow = header_fit(360.0, head);
         assert_eq!((narrow.sentence, narrow.branch), (ChipFit::Hidden, ChipFit::Hidden));
-        assert_eq!((narrow.folder, narrow.form, narrow.buttons), (ChipFit::Full, ChipFit::Icon, Buttons::Folded));
+        assert_eq!((narrow.folder, narrow.form), (ChipFit::Full, ChipFit::Icon));
         assert!(narrow.heading_max >= 36.0, "the name keeps room: {}", narrow.heading_max);
+        // Narrower, the buttons that no one sees at rest go behind the `...` before the folder goes.
+        let narrower = header_fit(330.0, head);
+        assert_eq!((narrower.folder, narrower.form, narrower.buttons), (ChipFit::Full, ChipFit::Icon, Buttons::Folded));
     }
 
     #[test]
@@ -1474,27 +1520,36 @@ mod tests {
     }
 
     #[test]
-    fn the_state_chip_is_one_dot_and_one_set_of_words_and_a_pane_at_rest_has_none() {
-        // Nothing to say: no chip at all.
-        assert_eq!(state_chip(None, "", false, None, false), None);
-        // A shell in a repo: the branch, and no dot.
-        assert_eq!(state_chip(None, "", false, Some("main"), false), Some(StateChip { dot: None, text: Some("main".into()) }));
-        // An agent at work: the dot says it and the words say where; the word "working" is for the tooltip.
+    fn the_state_chip_has_words_only_for_what_needs_them_and_a_pane_at_rest_or_at_work_has_none() {
+        // Nothing to say: no chip at all. How a pane that works or is done stands is the dot of its tile.
+        assert_eq!(state_chip(None, "", false, false), None);
+        assert_eq!(state_chip(Some("working"), "Reading lib.rs", false, false), None);
+        assert_eq!(state_chip(Some("done"), "Done", false, false), None);
+        // What needs the person is said in words, and so is a failure.
         assert_eq!(
-            state_chip(Some("working"), "Reading lib.rs", false, Some("main"), false),
-            Some(StateChip { dot: Some(Dot::Working), text: Some("main".into()) })
+            state_chip(Some("waiting"), "Needs you", false, false),
+            Some(StateChip { stand: Some(Stand::Needs), text: Some("Needs you".into()) })
         );
-        assert_eq!(state_chip(Some("done"), "Done", false, Some("main"), false).unwrap().dot, Some(Dot::Done));
-        // What needs the person is said in words, whatever the branch is.
-        assert_eq!(
-            state_chip(Some("waiting"), "Needs you", false, Some("main"), false),
-            Some(StateChip { dot: Some(Dot::Needs), text: Some("Needs you".into()) })
-        );
-        assert_eq!(state_chip(Some("failed"), "Failed", false, None, false).unwrap().text.as_deref(), Some("Failed"));
-        // A pane that ended is a red dot, and the line after the chip says how.
-        assert_eq!(state_chip(None, "", true, None, false), Some(StateChip { dot: Some(Dot::Failed), text: None }));
-        // Something that runs keeps the chip alive with its second dot.
-        assert_eq!(state_chip(None, "", false, None, true), Some(StateChip { dot: None, text: None }));
+        assert_eq!(state_chip(Some("failed"), "Failed", false, false).unwrap().text.as_deref(), Some("Failed"));
+        // A pane that ended has no chip: its tile has the red dot, and its line says how.
+        assert_eq!(state_chip(None, "", true, false), None);
+        assert_eq!(state_chip(Some("waiting"), "Needs you", true, false), None);
+        // Something that runs keeps the chip alive with its second dot, and says nothing in words.
+        assert_eq!(state_chip(None, "", false, true), Some(StateChip { stand: None, text: None }));
+        assert_eq!(state_chip(Some("working"), "Reading lib.rs", false, true), Some(StateChip { stand: None, text: None }));
+    }
+
+    #[test]
+    fn what_became_of_a_pane_is_all_its_line_says_and_a_pane_that_is_well_says_where_it_is() {
+        assert_eq!(ended_words(None, false, false, false), None);
+        assert_eq!(ended_words(Some(1), false, false, false).as_deref(), Some("exited with code 1"));
+        assert_eq!(ended_words(Some(0), true, false, false).as_deref(), Some("the session server went away"), "a lost pane is lost, whatever its code");
+        assert_eq!(ended_words(None, false, true, false).as_deref(), Some("reconnecting to the session server\u{2026}"));
+        assert_eq!(ended_words(None, false, true, true).as_deref(), Some("cannot reach the session server"));
+        let well = quiet_words(None, Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
+        assert_eq!((well.place.as_deref(), well.branch.as_deref(), well.sentence.as_deref()), (Some("~/projects/alpha"), Some("main"), Some("Done")));
+        let ended = quiet_words(ended_words(Some(1), false, false, false), Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
+        assert_eq!((ended.place.as_deref(), ended.branch, ended.sentence), (Some("exited with code 1"), None, None));
     }
 
     fn told_log(events: Vec<crate::chat::Event>) -> crate::chat::ChatLog {
@@ -1543,25 +1598,25 @@ mod tests {
         assert_eq!(ended_says(Some("working"), Some(How::Stopped)), (Some("working"), true));
         assert_eq!(ended_says(Some("waiting"), Some(How::Failed)), (Some("waiting"), true));
         assert_eq!(ended_says(None, Some(How::Stopped)), (None, true));
-        // The chip: a dot that is as quiet as a pane that is done, and the one word. The branch is in its tooltip.
+        // The chip: the one word, as quiet as a pane that is done for a stop, and in the colour of a failure for one. A pane that is done has none.
         assert_eq!(state_of_word("stopped"), AgentState::Done);
-        assert_eq!(state_chip(Some("stopped"), "Done", false, Some("main"), false), Some(StateChip { dot: Some(Dot::Done), text: Some("Stopped".into()) }));
-        assert_eq!(state_chip(Some("failed"), "Failed", false, Some("main"), false), Some(StateChip { dot: Some(Dot::Failed), text: Some("Failed".into()) }));
-        assert_eq!(state_chip(Some("done"), "Done", false, Some("main"), false), Some(StateChip { dot: Some(Dot::Done), text: Some("main".into()) }));
-        assert_eq!(state_chip(Some("stopped"), "Done", true, None, false), Some(StateChip { dot: Some(Dot::Failed), text: None }), "a pane that ended says how it ended");
+        assert_eq!(state_chip(Some("stopped"), "Done", false, false), Some(StateChip { stand: Some(Stand::Stopped), text: Some("Stopped".into()) }));
+        assert_eq!(state_chip(Some("failed"), "Failed", false, false), Some(StateChip { stand: Some(Stand::Failed), text: Some("Failed".into()) }));
+        assert_eq!(state_chip(Some("done"), "Done", false, false), None);
+        assert_eq!(state_chip(Some("stopped"), "Done", true, false), None, "a pane that ended says how it ended on its line");
         // The words of the chip and of the engine's stop are one: a stop is not `Cancelled` anywhere that a person reads.
         assert_eq!(crate::activity::said_words("Cancelled"), "Stopped");
     }
 
     #[test]
-    fn the_tooltip_of_the_chip_says_what_it_folds_away_in_order() {
-        assert_eq!(state_words(None, None, 0, None), "");
-        assert_eq!(state_words(Some("working"), Some("main"), 0, None), "working \u{b7} main");
+    fn the_tooltip_of_the_tile_says_what_the_head_had_no_room_for_in_order() {
+        assert_eq!(state_words(None, None, None, 0, None, None), "");
+        assert_eq!(state_words(Some("working"), None, Some("main"), 0, None, None), "working \u{b7} main");
         assert_eq!(
-            state_words(Some("working"), Some("main"), 2, Some("node \u{b7} 340 MB")),
-            "working \u{b7} main \u{b7} 2 subagents \u{b7} node \u{b7} 340 MB"
+            state_words(Some("working"), Some("~/projects/alpha"), Some("main"), 2, Some("node \u{b7} 340 MB"), Some("Reading lib.rs")),
+            "working \u{b7} ~/projects/alpha \u{b7} main \u{b7} 2 subagents \u{b7} node \u{b7} 340 MB \u{b7} Reading lib.rs"
         );
-        assert_eq!(state_words(None, None, 1, None), "1 subagent");
+        assert_eq!(state_words(None, None, None, 1, None, None), "1 subagent");
     }
 
     #[test]
@@ -1576,11 +1631,5 @@ mod tests {
         // Narrower still, the words go (the tile says it by its dot and its tooltip) and the control stays.
         let narrowest = header_fit(300.0, at_rest);
         assert_eq!((narrowest.state, narrowest.form), (ChipFit::Hidden, ChipFit::Icon));
-    }
-
-    #[test]
-    fn ellipsised_word_shortens_only_when_longer_than_the_cap() {
-        assert_eq!(ellipsised_word("main", 6), "main");
-        assert_eq!(ellipsised_word("par/scale2-very-long-branch", 7), "par/sca\u{2026}");
     }
 }
