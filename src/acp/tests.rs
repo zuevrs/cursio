@@ -5370,3 +5370,97 @@ fn send_now_while_the_agent_is_starting_leaves_the_message_first_in_line_and_ask
     assert_eq!(prompts_sent(&talk), ["two"]);
     assert_eq!(waiting(&talk), ["one"]);
 }
+
+#[test]
+fn pi_acp_session_new_synthesizes_a_mode_setting_from_legacy_thinking_modes() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+            "protocolVersion": 1,
+            "agentInfo": {"name": "pi-acp", "version": "0.0.25"},
+            "agentCapabilities": {"loadSession": true},
+            "authMethods": []
+        }
+    }));
+    // Shape from pi-acp 0.0.25 dist/index.js:2735-2791 (getSessionConfiguration + buildConfigOptions + getThinkingState):
+    // configOptions has only "model" and "thought_level" (no "mode"), while legacy "modes" holds the thinking levels.
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+            "sessionId": "pi-s1",
+            "configOptions": [
+                {
+                    "type": "select",
+                    "id": "model",
+                    "category": "model",
+                    "name": "Model",
+                    "description": "Select the model for this session",
+                    "currentValue": "anthropic/claude-sonnet-4-5",
+                    "options": [
+                        {"value": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "description": null}
+                    ]
+                },
+                {
+                    "type": "select",
+                    "id": "thought_level",
+                    "category": "thought_level",
+                    "name": "Thinking",
+                    "description": "Set the reasoning effort for this session",
+                    "currentValue": "medium",
+                    "options": [
+                        {"value": "off", "name": "Thinking: off", "description": null},
+                        {"value": "minimal", "name": "Thinking: minimal", "description": null},
+                        {"value": "low", "name": "Thinking: low", "description": null},
+                        {"value": "medium", "name": "Thinking: medium", "description": null},
+                        {"value": "high", "name": "Thinking: high", "description": null},
+                        {"value": "xhigh", "name": "Thinking: xhigh", "description": null}
+                    ]
+                }
+            ],
+            "models": {
+                "currentModelId": "anthropic/claude-sonnet-4-5",
+                "availableModels": [
+                    {"modelId": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "description": null}
+                ]
+            },
+            "modes": {
+                "currentModeId": "medium",
+                "availableModes": [
+                    {"id": "off", "name": "Thinking: off", "description": null},
+                    {"id": "minimal", "name": "Thinking: minimal", "description": null},
+                    {"id": "low", "name": "Thinking: low", "description": null},
+                    {"id": "medium", "name": "Thinking: medium", "description": null},
+                    {"id": "high", "name": "Thinking: high", "description": null},
+                    {"id": "xhigh", "name": "Thinking: xhigh", "description": null}
+                ]
+            }
+        }
+    }));
+    let items = talk
+        .heard()
+        .into_iter()
+        .find_map(|ev| match ev {
+            chat::Event::Settings { items } => Some(items),
+            _ => None,
+        })
+        .expect("settings event from session/new");
+    let summary: Vec<(&str, &str, &str, &str)> = items
+        .iter()
+        .map(|s| (s.id.as_str(), s.category.as_str(), s.current.as_str(), s.current_name()))
+        .collect();
+    // learn_settings (src/acp/engine/session.rs:520-539) synthesizes a third "mode" setting from said["modes"]
+    // because configOptions has no "mode", duplicating the thinking level as both "thought_level" and "mode".
+    assert_eq!(
+        summary,
+        vec![
+            ("mode", "mode", "medium", "Thinking: medium"),
+            ("model", "model", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5"),
+            ("thought_level", "thought_level", "medium", "Thinking: medium"),
+        ]
+    );
+}
+
