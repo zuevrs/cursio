@@ -442,12 +442,12 @@ impl Workspace {
             Some(lines) => (
                 format!("Send {lines}"),
                 format!("Send {lines} to the agent"),
-                format!("Puts {name} with {lines}, and those lines, on the line of the agent in front, for you to add to and send"),
+                format!("Puts {name} with {lines} on the agent’s line, to add to and send"),
             ),
             None => (
                 "Send to agent".to_string(),
                 "Send to the agent".to_string(),
-                format!("Puts {name} on the line of the agent in front. Click the number of a line to send that one: Shift for a run of them"),
+                format!("Puts {name} on the agent’s line. Click a line number for one line, Shift for a run"),
             ),
         };
         let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_send(window, cx));

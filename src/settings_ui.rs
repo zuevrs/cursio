@@ -2289,7 +2289,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Programs that are agents",
-                "Cursio follows the agents it knows by name, and any program added here.",
+                "Programs Cursio follows as agents, besides those it knows",
             ))
             .when(!listed.is_empty(), |column| column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips)))
             .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
@@ -2366,7 +2366,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "How they start",
-                "On: Enter in the palette starts a chat, Alt-Enter the terminal. Off: the other way round.",
+                "On: Enter starts a chat, Alt-Enter the terminal. Off: the other way round",
             ))
             .when(none, |column| {
                 column.child(self.list_card(vec![div().child(
@@ -2432,7 +2432,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Programs for the palette",
-                "What the palette (⌘P) starts in a new tab, typed as in a terminal.",
+                "Started from the palette in a new tab",
             ))
             .when(!listed.is_empty(), |column| column.child(self.list_card(listed)))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
@@ -2742,7 +2742,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Folders to look in",
-                "Projects you have worked in are listed; folders named here are searched too (\u{2318}O).",
+                "Folders named here are searched for projects too (\u{2318}O)",
             ))
             .child(self.list_card(if rows.is_empty() {
                 vec![div().child(
@@ -2790,7 +2790,7 @@ impl SettingsView {
         if self.config.region.enabled {
             items.push(self.row(
                 "Talk after the frame",
-                "Starts dictation once the frame is drawn",
+                "",
                 "voice microphone region screenshot",
                 self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx),
             ));
@@ -2818,7 +2818,7 @@ impl SettingsView {
         items.extend(self.region_items(cx));
         items.push(self.row(
             "Try it now",
-            "Does what the key does",
+            "",
             "point screen frame picture region screenshot show agent button",
             named(
                 widgets::button("region-now", "Point at the screen", Kind::Secondary, theme)
@@ -2849,7 +2849,7 @@ impl SettingsView {
         items.extend(vec![
             Item::Heading("Give agents tools"),
             Item::About(
-                "Lets an agent run other agents in panes and use the browser; the screen, mouse and keyboard only if you allow it.",
+                "What an agent may do in Cursio",
             ),
             self.row_told(
                 "What they can do",
@@ -2915,7 +2915,7 @@ impl SettingsView {
         ));
         items.push(self.row_told(
             "Next agent that waits",
-            self.shortcut_detail(Shortcut::NextWaiting, "Goes to the agent that waited longest; again, the next"),
+            self.shortcut_detail(Shortcut::NextWaiting, "Press again for the next"),
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             self.shortcut(Shortcut::NextWaiting, cx),
         ));
@@ -3079,11 +3079,11 @@ impl SettingsView {
             Item::Heading("The rail"),
             self.row(
                 "Rail",
-                "A mark per agent at the screen edge; Smart: only while Cursio is behind",
+                "Smart shows it only while Cursio is behind",
                 "edge pill strip notch smart auto always never off point at it to open it in front too",
                 show,
             ),
-            self.row("Rail side", "Or drag it to move it", "left right edge drag move across", side),
+            self.row("Rail side", "", "left right edge drag move across", side),
             self.row(
                 "Rail position",
                 "",

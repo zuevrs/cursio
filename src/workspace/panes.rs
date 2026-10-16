@@ -571,7 +571,7 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Upload(machine, files.to_vec(), folder.to_string_lossy().into_owned()))
             }
             _ => cx.emit(WorkspaceEvent::Tell(
-                "This tab does not say which folder it is in, so the files were not sent: Send file, in the computer's row of the settings, asks for one."
+                "This tab has no folder, so nothing was sent: Send file, in the computer’s row of Settings, asks for one."
                     .to_string(),
             )),
         }

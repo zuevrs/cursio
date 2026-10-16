@@ -25,8 +25,7 @@ const MOST_DRAWN: usize = 1500;
 const LINE: f32 = 20.0;
 
 /// What is said when something is to be put on the line of a pane that would run it.
-const NOT_HERE: &str = "The pane in front does not keep pasted text in one piece: the lines would run there as commands. \
-                        Bring an agent in front, and send it again.";
+const NOT_HERE: &str = "The pane in front would run pasted lines as commands: bring an agent in front and send again.";
 
 /// How tall the head of the overlay is: the same as the heads of the docks beside it (`files_view::DOCK_HEAD`), so that the
 /// lines under them meet.
@@ -1105,7 +1104,7 @@ impl Workspace {
         let theme = self.theme;
         let (added, removed) = hunk.counts();
         let help = match target {
-            Target::Agent => ("Hand this piece to the agent in front", "It is put on the line of that pane, for you to add to and send"),
+            Target::Agent => ("Hand this piece to the agent in front", "It goes on that pane’s line, to add to and send"),
             Target::Line => ("Put this piece on the line in front", "It is not run: it waits there for you"),
             Target::Nowhere => ("The pane in front does not take it", "Bring an agent in front: it would run there as lines that are typed"),
         };
@@ -1355,7 +1354,7 @@ impl Workspace {
     /// The button that hands the comments to the agent in front, or says that it cannot.
     fn review_send_button(&self, id: &'static str, target: Target, label: &str, cx: &mut Context<Self>) -> widgets::Pill {
         let help = match target {
-            Target::Agent => ("Hand the comments to the agent in front", "They are put on the line of that pane as one message, for you to add to and send"),
+            Target::Agent => ("Hand the comments to the agent in front", "They go on that pane’s line as one message, to add to and send"),
             Target::Line => ("Put the comments on the line in front", "They are not run: they wait there for you"),
             Target::Nowhere => ("The pane in front does not take them", "Bring an agent in front: it would run there as lines that are typed"),
         };

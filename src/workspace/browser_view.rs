@@ -1691,11 +1691,11 @@ impl Workspace {
             Conn::Off | Conn::Idle => {
                 let has_local_port = !self.browser_local_ports(cx).is_empty();
                 let how = if self.machine.is_some() {
-                    "Type localhost:PORT or an address above to forward and open it here, or click Open in Browser Panel above."
+                    "Type an address above, or localhost:PORT to forward it."
                 } else if has_local_port {
-                    "Type an address above, click a detected local port above, or let an agent open one: cursio browser open example.com"
+                    "Type an address or click a port above."
                 } else {
-                    "Type an address above, or let an agent open one: cursio browser open example.com"
+                    "Type an address above, or let an agent open one."
                 };
                 div()
                     .flex_1()
@@ -1984,7 +1984,7 @@ impl Workspace {
                 self.browser.inspect_mode,
                 (
                     "Inspect element for agent",
-                    "Click any element on the page to send its DOM selector, bounds, styles and HTML to the active agent",
+                    "Click an element to send it to the agent",
                 ),
                 |this, window, cx| this.toggle_browser_inspect(window, cx),
                 cx,
@@ -1995,7 +1995,7 @@ impl Workspace {
                 self.browser.pick.is_on(),
                 (
                     "Send part of the page to the agent",
-                    "Drag a rectangle over the page: its picture, the address and the console errors go to the active agent",
+                    "Drag over the page to send that part to the agent",
                 ),
                 |this, window, cx| this.toggle_browser_area(window, cx),
                 cx,
@@ -2229,7 +2229,7 @@ impl Workspace {
                             div().size_full().flex().flex_col().child(
                                 state_block(Phase::Empty, Room::Page, "Open a page", &theme)
                                     .icon(assets::GLOBE)
-                                    .hint("Type an address above, or let an agent open one: cursio browser open example.com"),
+                                    .hint("Type an address above, or let an agent open one."),
                             ),
                         )
                     } else {
@@ -2244,14 +2244,14 @@ impl Workspace {
                 .when(self.browser.inspect_mode, |page| {
                     page.child(browser_banner(
                         "browser-inspect-banner",
-                        "Inspect mode: click any element on the page to send its DOM selector, bounds, styles & HTML to the agent (Esc to cancel)",
+                        "Click an element to send it to the agent (Esc cancels)",
                         &theme,
                     ))
                 })
                 .when(self.browser.pick.is_on(), |page| {
                     page.child(browser_banner(
                         "browser-area-banner",
-                        "Area mode: drag over the page to send that part of it, with its address and console errors, to the agent (Esc to cancel)",
+                        "Drag over the page to send that part to the agent (Esc cancels)",
                         &theme,
                     ))
                 })

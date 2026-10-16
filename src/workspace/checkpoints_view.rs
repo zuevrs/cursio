@@ -564,7 +564,7 @@ impl CheckpointsView {
             Listing::Failed(why) => vec![self.message("The checkpoints could not be read", why.clone(), None)],
             Listing::Read(turns) if turns.rows.is_empty() && !self.keeps => vec![self.message(
                 "Checkpoints are off",
-                "Turn on Keep checkpoints and each turn an agent takes in a project is saved, so that its files can be put back.".to_string(),
+                "Turn on Keep checkpoints to save each turn, so its files can be put back.".to_string(),
                 Some(self.settings_button(cx)),
             )],
             Listing::Read(turns) if turns.rows.is_empty() => vec![self.message(

@@ -239,7 +239,7 @@ impl SettingsView {
 
         vec![
             Item::Heading("Browser"),
-            Item::About("Agents use a Chromium with its own profile: what they sign in to is not in yours."),
+            Item::About("Agents use a profile of their own: your sign-ins are not shared"),
             self.row(
                 "Open browser panel",
                 "Auto opens it when an agent opens a page",

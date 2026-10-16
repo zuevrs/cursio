@@ -531,7 +531,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Chat agents",
-                "Agents Cursio draws as chats. Check runs one once, with nothing to do, to see what it needs; nothing runs until you press it.",
+                "Check runs an agent once, with nothing to do, to see what it needs",
             ))
             .child(if empty {
                 self.list_card(vec![div().child(
@@ -886,7 +886,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(self.block_title(
                 "Add an agent of your own",
-                "The command that runs a chat agent. It runs as given, never in a shell, so a pipe or $ is refused. A known agent’s name is replaced.",
+                "The command that runs a chat agent, as given and never in a shell",
             ))
             .child(div().flex().child(named(
                 widgets::button("catalogue-add", "Add an agent\u{2026}", Kind::Secondary, theme)

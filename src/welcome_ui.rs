@@ -199,14 +199,14 @@ fn cockpit_picks(config: &Config, on: bool) -> Vec<Pick> {
 fn cockpit_words(config: &Config) -> (&'static str, &'static str) {
     let level = if config.chat_tools == ChatTools::None { ChatTools::of(config.tools.set) } else { config.chat_tools };
     let tools = match level {
-        ChatTools::None | ChatTools::Panes => "Chats may run agents in Cursio\u{2019}s panes and use its own browser, with none of yours in it",
-        ChatTools::Read => "Chats may look at the panes, the browser and the project: nothing is typed, clicked or changed",
+        ChatTools::None | ChatTools::Panes => "Chats may run agents in panes and use Cursio’s own browser",
+        ChatTools::Read => "Chats may look at the panes, browser and project; nothing is changed",
         ChatTools::All => "Chats may also see the screen, use the mouse and keyboard, and commit, push and open pull requests",
     };
     let checkpoints = if config.checkpoints_in_chats() {
-        "A checkpoint is kept at each turn, so that a turn can be taken back from the chat"
+        "A checkpoint is kept at each turn, so a turn can be taken back"
     } else {
-        "Turn it on to keep a checkpoint at each turn, so that a turn can be taken back from the chat"
+        "Turn it on to keep a checkpoint at each turn, so a turn can be taken back"
     };
     (tools, checkpoints)
 }
@@ -276,12 +276,12 @@ impl Step {
     fn line(self) -> &'static str {
         match self {
             Step::Agents => {
-                "The coding agents on this Mac, and how each one stands."
+                "Coding agents on this Mac"
             }
-            Step::FirstTab => "A folder, and an agent to start in it.",
-            Step::Hints => "Keys that work from anywhere, and what dictation will ask for.",
+            Step::FirstTab => "A folder and an agent",
+            Step::Hints => "Keys that work from anywhere",
             Step::Look => {
-                "How Cursio looks and how you work in it. Each choice is saved as you click it."
+                "How Cursio looks and works. Choices are saved as you click."
             }
         }
     }
@@ -1087,11 +1087,11 @@ impl WelcomeView {
         };
         let (detail, color) = match (phase, &row.hooks) {
             (Phase::NotFound, _) if firstrun::install_line(agent).is_some() => {
-                ("Not found on this Mac. Install shows the command, and copies it.".to_string(), theme.text_dim)
+                ("Not found on this Mac. Install shows the command.".to_string(), theme.text_dim)
             }
             (Phase::NotFound, _) => ("Not found on this Mac".to_string(), theme.text_dim),
             (Phase::NeedsSignIn, _) => (
-                "Signed out. Sign in opens its own sign-in in a terminal tab: Cursio does not see what you type there.".to_string(),
+                "Signed out. Sign in opens its own sign-in in a terminal tab; Cursio does not see it.".to_string(),
                 theme.text_dim,
             ),
             (_, Standing::Trouble(problem)) => (problem.clone(), theme.danger),
@@ -1202,8 +1202,7 @@ impl WelcomeView {
                             )
                             .child(
                                 div().pt(px(2.0)).text_size(px(11.0)).text_color(theme.text_dim).child(
-                                    "Copied. Cursio does not run it by itself: paste it in a terminal, or use Open in Terminal. Then open \
-                                     this again.",
+                                    "Copied: paste it in a terminal, or use Open in Terminal. Then open this again.",
                                 ),
                             )
                     })
@@ -1358,8 +1357,7 @@ impl WelcomeView {
                 (
                     "Set up every agent found here".to_string(),
                     format!(
-                        "{}: lets Cursio see when each works, waits or is done. What changes is shown first; nothing is \
-                         written until you Apply.",
+                        "{}: lets Cursio see when each works, waits or is done. Nothing is written until you Apply.",
                         names.join(", ")
                     ),
                     Some(false),
@@ -1368,7 +1366,7 @@ impl WelcomeView {
             Everyone::Agree(count) => (
                 "Nothing is written yet".to_string(),
                 format!(
-                    "{} would be set up: what changes is under each one. Apply writes them, and keeps each file as it was beside it.",
+                    "{} would be set up: what changes is under each one. Apply writes them and keeps the old files.",
                     agents_count(count)
                 ),
                 Some(true),
@@ -1440,10 +1438,10 @@ impl WelcomeView {
         self.body()
             .children(banner)
             .child(self.note(
-                "Set up writes to each agent's own settings; the old file is kept beside it, and Take out puts it back.",
+                "Set up writes to each agent’s settings and keeps the old file; Take out puts it back.",
             ))
             .when(none_here, |body| {
-                body.child(self.note("No coding agent was found on this Mac yet. Install shows how to get one."))
+                body.child(self.note("No coding agent found on this Mac. Install shows how to get one."))
             })
             .children(agent_rows)
     }
@@ -1496,7 +1494,7 @@ impl WelcomeView {
             .when(signed_out, |body| {
                 body.child(self.note("It says it is signed out: go back to sign in first, or sign in inside it."))
             })
-            .child(self.note("Start opens the tab and runs the agent in it, as the palette would. You can change it all there later."))
+            .child(self.note("Start opens a tab with the agent. You can change it all in Settings later."))
     }
 
     /// The terminals that left settings, each with the click that reads it. Nothing is read before.
@@ -1636,7 +1634,7 @@ impl WelcomeView {
         let now = firstrun::experience(&self.config, &capable);
         let enabled = now.is_some();
         let said = match now {
-            None => "No agent on this Mac has a chat form that can run yet. Settings, Agents has it agent by agent when one does.".to_string(),
+            None => "No agent on this Mac can run as a chat yet. Settings, Agents lists them when one can.".to_string(),
             Some(Experience::Mixed) => format!(
                 "Some of them are chats and some are not: pick one to make them all so ({}).",
                 capable.iter().map(|agent| agent.title()).collect::<Vec<_>>().join(", ")
@@ -1752,8 +1750,7 @@ impl WelcomeView {
             .when(others, |body| {
                 body.child(self.section("Bring your look along"))
                     .child(self.note(
-                        "These files exist, and Cursio has not opened them. Look at it reads one (nothing in it is run) and shows what would \
-                         come along; nothing changes until you press Import there.",
+                        "These files exist, and Cursio has not opened them. Look at it reads one and shows what would come along; nothing changes until you press Import.",
                     ))
                     .children(rows)
                     .child(self.note("The config is copied before anything is written, and Settings, Appearance, Import has Undo import."))
@@ -1808,7 +1805,7 @@ impl WelcomeView {
         .into_any_element();
         self.body()
             .children(self.trouble_note())
-            .child(self.note("Click a key to change it, then press the keys you want instead. The cross turns it off."))
+            .child(self.note("Click a key, then press the keys you want. The cross turns it off."))
             .child(self.key_row(
                 Key { which: Shortcut::Window, name: "window", ix: 0, title: "Show Cursio", on: config.hotkey.enabled, spec: &config.hotkey.key },
                 "From anywhere; again, to send it away",
