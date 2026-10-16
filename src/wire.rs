@@ -358,10 +358,29 @@ pub enum Request {
     Rename { pane: u32, name: Option<String> },
     /// Says something to the program in a pane, as pasting does it; with
     /// `enter` it is ended with Return, a moment later.
-    Say { pane: u32, text: String, enter: bool },
+    Say {
+        pane: u32,
+        text: String,
+        enter: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        when_idle: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
+    },
     /// Presses keys in a pane one after another, by their names (`enter`,
     /// `ctrl-c`, `down`): what the program receives depends on its modes.
-    Keys { pane: u32, keys: Vec<String> },
+    Keys {
+        pane: u32,
+        keys: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        when_idle: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
+    },
     /// Start receiving a pane's output, beginning with its whole screen.
     /// A size of zero means "keep the pane as it is".
     Attach {
@@ -1129,8 +1148,21 @@ mod tests {
             Request::Read { pane: 5, lines: 0, marked: true },
             Request::Rename { pane: 5, name: Some("build".into()) },
             Request::Rename { pane: 5, name: None },
-            Request::Say { pane: 2, text: "run the tests".into(), enter: true },
-            Request::Keys { pane: 2, keys: vec!["down".into(), "enter".into()] },
+            Request::Say {
+                pane: 2,
+                text: "run the tests".into(),
+                enter: true,
+                from: None,
+                when_idle: false,
+                force: false,
+            },
+            Request::Keys {
+                pane: 2,
+                keys: vec!["down".into(), "enter".into()],
+                from: None,
+                when_idle: false,
+                force: false,
+            },
             Request::Hello { version: VERSION, outside: true, native: false },
             Request::Hello { version: VERSION, outside: false, native: false },
             Request::Hello { version: VERSION, outside: true, native: true },

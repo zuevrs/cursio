@@ -651,6 +651,68 @@ impl ParentReportBox {
     }
 }
 
+/// Whether a `Say` or `Keys` request came from a human or from an agent pane (`CURSIO_PANE`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InputCaller {
+    Human,
+    Agent,
+}
+
+/// Target pane state for the server's typing guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TargetInputState {
+    Idle,
+    Working,
+    WaitingForPerson,
+}
+
+/// Decision made by the server's typing guard for `Say` / `Keys`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum InputDecision {
+    Send,
+    HoldUntilIdle,
+    Refuse(String),
+}
+
+/// Input queued with `--when idle` in the server's per-pane inbox (bounded at 16).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum HeldInput {
+    Say { text: String, enter: bool },
+    Keys { keys: Vec<String> },
+}
+
+/// Pure decision table for `Request::Say` and `Request::Keys`.
+pub(crate) fn decide_input(
+    caller: InputCaller,
+    target: TargetInputState,
+    human_typed_recently: bool,
+    when_idle: bool,
+    force: bool,
+) -> InputDecision {
+    let can_force = force && caller == InputCaller::Human;
+    if target == TargetInputState::WaitingForPerson {
+        if can_force {
+            return InputDecision::Send;
+        }
+        return InputDecision::Refuse("refused: the agent is waiting for you; answer it first".into());
+    }
+    if human_typed_recently {
+        if can_force {
+            return InputDecision::Send;
+        }
+        if when_idle {
+            return InputDecision::HoldUntilIdle;
+        }
+        return InputDecision::Refuse(
+            "refused: the user is typing in that pane; pass --when idle to queue until idle".into(),
+        );
+    }
+    if target == TargetInputState::Working && when_idle && !can_force {
+        return InputDecision::HoldUntilIdle;
+    }
+    InputDecision::Send
+}
+
 impl Pane {
     fn write(&self, bytes: Vec<u8>) {
         if !bytes.is_empty() {
@@ -714,6 +776,28 @@ impl Pane {
             return false;
         }
         menu::find(&snapshot::text_marked(&inner.term, 0)).is_none()
+    }
+
+    /// Classifies this pane's state for the server's typing guard.
+    fn target_input_state(&self, inner: &PaneInner) -> TargetInputState {
+        if inner.ask.is_some() {
+            return TargetInputState::WaitingForPerson;
+        }
+        let own = if inner.last_status_source == Some("subagent") {
+            inner.own_state
+        } else {
+            inner.status.as_ref().map(|s| s.state).or(inner.own_state)
+        };
+        if own == Some(AgentState::Waiting) {
+            return TargetInputState::WaitingForPerson;
+        }
+        if menu::find(&snapshot::text_marked(&inner.term, 0)).is_some() {
+            return TargetInputState::WaitingForPerson;
+        }
+        if own == Some(AgentState::Working) {
+            return TargetInputState::Working;
+        }
+        TargetInputState::Idle
     }
 }
 
@@ -799,6 +883,8 @@ pub struct Server {
     idem: Mutex<HashMap<(Option<u32>, String), IdemEntry>>,
     /// Per-parent inbox and rate limiter for `[cursio]` reports delivered to terminal parents.
     parent_reports: Mutex<HashMap<u32, ParentReportBox>>,
+    /// Per-pane inbox of inputs queued with `--when idle` (up to 16 per pane).
+    held_inputs: Mutex<HashMap<u32, std::collections::VecDeque<HeldInput>>>,
     /// Live `cursio wait` registrations: `client_id -> (caller_pane, target_panes)`.
     live_waits: Mutex<HashMap<u64, (u32, Vec<u32>)>>,
 }
@@ -829,6 +915,7 @@ impl Server {
             tmux: Mutex::new(tmuxsrv::Links::default()),
             idem: Mutex::new(HashMap::new()),
             parent_reports: Mutex::new(HashMap::new()),
+            held_inputs: Mutex::new(HashMap::new()),
             live_waits: Mutex::new(HashMap::new()),
         })
     }
@@ -1284,6 +1371,7 @@ impl Server {
                 .contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
             self.say_on(parent, bracketed, &text, true, |_| {});
         }
+        self.flush_held_inputs_locked(parent, parent_inner, now);
     }
 
     /// Flushes any queued `[cursio]` parent reports for `parent_id` if it is an idle terminal parent.
@@ -1306,6 +1394,115 @@ impl Server {
             .and_then(|b| b.poll_ready(parent_idle, last_human, now));
         if let Some(text) = ready {
             self.say(parent_id, &text, true, |_| {});
+        }
+        self.flush_held_inputs(parent_id, now);
+    }
+
+    /// Evaluates the server's typing guard for `target_id` and either allows immediate send,
+    /// queues `held` in the pane's 16-item inbox (`--when idle`), or returns a `"refused: ..."` error.
+    pub(crate) fn gate_input(
+        &self,
+        target_id: u32,
+        from: Option<u32>,
+        when_idle: bool,
+        force: bool,
+        held: HeldInput,
+        now: Instant,
+    ) -> InputDecision {
+        let caller = match from {
+            Some(caller_id) => {
+                let config = config::Config::load().0;
+                match self.pane(caller_id) {
+                    Some(caller_pane) => {
+                        if caller_pane.is_agent(&lock(&caller_pane.inner), &config) {
+                            InputCaller::Agent
+                        } else {
+                            InputCaller::Human
+                        }
+                    }
+                    None => InputCaller::Agent,
+                }
+            }
+            None => InputCaller::Human,
+        };
+        let Some(target) = self.pane(target_id) else {
+            return InputDecision::Send;
+        };
+        let (state, human_typed_recently) = {
+            let inner = lock(&target.inner);
+            let recent = inner
+                .last_human_key_at
+                .is_some_and(|at| now.saturating_duration_since(at) < HUMAN_TYPING_COOLDOWN);
+            (target.target_input_state(&inner), recent)
+        };
+        let decision = decide_input(caller, state, human_typed_recently, when_idle, force);
+        if decision == InputDecision::HoldUntilIdle {
+            let mut guard = lock(&self.held_inputs);
+            let queue = guard.entry(target_id).or_default();
+            if queue.len() >= INBOX_CAPACITY {
+                queue.pop_front();
+            }
+            queue.push_back(held);
+        }
+        decision
+    }
+
+    fn flush_held_inputs_locked(&self, pane: &Pane, inner: &PaneInner, now: Instant) {
+        if inner.exited.is_some() {
+            return;
+        }
+        let recent = inner
+            .last_human_key_at
+            .is_some_and(|at| now.saturating_duration_since(at) < HUMAN_TYPING_COOLDOWN);
+        if recent || pane.target_input_state(inner) != TargetInputState::Idle {
+            return;
+        }
+        let items: Vec<HeldInput> = lock(&self.held_inputs)
+            .remove(&pane.id)
+            .map(IntoIterator::into_iter)
+            .into_iter()
+            .flatten()
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        let bracketed = inner
+            .term
+            .mode()
+            .contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
+        for item in items {
+            match item {
+                HeldInput::Say { text, enter } => self.say_on(pane, bracketed, &text, enter, |_| {}),
+                HeldInput::Keys { keys } => self.press(pane.id, keys, |_| {}),
+            }
+        }
+    }
+
+    pub(crate) fn flush_held_inputs(&self, pane_id: u32, now: Instant) {
+        let Some(pane) = self.pane(pane_id) else {
+            return;
+        };
+        let ready = {
+            let inner = lock(&pane.inner);
+            let recent = inner
+                .last_human_key_at
+                .is_some_and(|at| now.saturating_duration_since(at) < HUMAN_TYPING_COOLDOWN);
+            !inner.exited.is_some() && !recent && pane.target_input_state(&inner) == TargetInputState::Idle
+        };
+        if !ready {
+            return;
+        }
+        let items: Vec<HeldInput> = lock(&self.held_inputs)
+            .remove(&pane_id)
+            .map(IntoIterator::into_iter)
+            .into_iter()
+            .flatten()
+            .collect();
+        for item in items {
+            match item {
+                HeldInput::Say { text, enter } => self.say(pane_id, &text, enter, |_| {}),
+                HeldInput::Keys { keys } => self.press(pane_id, keys, |_| {}),
+            }
         }
     }
 
@@ -1587,6 +1784,7 @@ impl Server {
             return false;
         };
         lock(&self.parent_reports).remove(&id);
+        lock(&self.held_inputs).remove(&id);
         crate::asked::clear_subagent_asks_for(id);
         if let Some(parent_id) = pane.parent_pane
             && let Some(parent) = self.pane(parent_id)
@@ -2162,26 +2360,67 @@ impl Server {
                     client.reply(&Reply::Error { pane: Some(pane), message });
                 }
             },
-            Request::Say { pane, text, enter } => {
-                let client = client.clone();
-                self.say(pane, &text, enter, move |result| {
-                    match result {
-                        Ok(()) => client.reply(&Reply::Ok),
-                        Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
-                    };
-                });
-            }
-            Request::Keys { pane, keys } => {
-                let client = client.clone();
-                if let Some(pane) = self.pane(pane) {
-                    self.after_input(&pane);
+            Request::Say { pane, text, enter, from, when_idle, force } => {
+                match self.gate_input(
+                    pane,
+                    from,
+                    when_idle,
+                    force,
+                    HeldInput::Say { text: text.clone(), enter },
+                    Instant::now(),
+                ) {
+                    InputDecision::Refuse(message) => {
+                        client.reply(&Reply::Error { pane: Some(pane), message });
+                    }
+                    InputDecision::HoldUntilIdle => {
+                        client.reply(&Reply::Ok);
+                    }
+                    InputDecision::Send => {
+                        let client = client.clone();
+                        self.say(pane, &text, enter, move |result| {
+                            match result {
+                                Ok(()) => client.reply(&Reply::Ok),
+                                Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
+                            };
+                        });
+                    }
                 }
-                self.press(pane, keys, move |result| {
-                    match result {
-                        Ok(()) => client.reply(&Reply::Ok),
-                        Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
-                    };
-                });
+            }
+            Request::Keys { pane, keys, from, when_idle, force } => {
+                if let Some(unknown) = keys.iter().find(|key| control::key_bytes(key, false).is_none()) {
+                    client.reply(&Reply::Error {
+                        pane: Some(pane),
+                        message: format!("{unknown} is not a key"),
+                    });
+                    return true;
+                }
+                match self.gate_input(
+                    pane,
+                    from,
+                    when_idle,
+                    force,
+                    HeldInput::Keys { keys: keys.clone() },
+                    Instant::now(),
+                ) {
+                    InputDecision::Refuse(message) => {
+                        client.reply(&Reply::Error { pane: Some(pane), message });
+                    }
+                    InputDecision::HoldUntilIdle => {
+                        client.reply(&Reply::Ok);
+                    }
+                    InputDecision::Send => {
+                        let client = client.clone();
+                        if let Some(pane) = self.pane(pane) {
+                            self.after_input(&pane);
+                        }
+                        self.press(pane, keys, move |result| {
+                            match result {
+                                Ok(()) => client.reply(&Reply::Ok),
+                                Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
+                            };
+                        });
+                    }
+                }
             }
             Request::Attach { pane, cols, rows, cell_w, cell_h } => {
                 let size = (cols > 0 && rows > 0).then_some(Size { cols, rows, cell_w, cell_h });
@@ -4177,7 +4416,7 @@ sleep 6
 
         // Said with the Return: the shell runs it, and the answer comes back
         // only after the Return has gone out.
-        window.send(&Request::Say { pane, text: "echo said-$((6*7))".into(), enter: true });
+        window.send(&Request::Say { pane, text: "echo said-$((6*7))".into(), enter: true, from: None, when_idle: false, force: false });
         assert!(window.wait_for(Duration::from_secs(5), |reply| matches!(reply, Reply::Ok).then_some(())).is_some());
         window
             .read_until(pane, 0, Duration::from_secs(8), |text| {
@@ -4186,8 +4425,8 @@ sleep 6
             .expect("the shell ran what was said");
 
         // Said without it: it waits at the prompt, and can be added to.
-        window.send(&Request::Say { pane, text: "echo then".into(), enter: false });
-        window.send(&Request::Say { pane, text: "-$((7*7))".into(), enter: true });
+        window.send(&Request::Say { pane, text: "echo then".into(), enter: false, from: None, when_idle: false, force: false });
+        window.send(&Request::Say { pane, text: "-$((7*7))".into(), enter: true, from: None, when_idle: false, force: false });
         window
             .read_until(pane, 0, Duration::from_secs(8), |text| {
                 text.lines().any(|line| line == "then-49")
@@ -4195,7 +4434,7 @@ sleep 6
             .expect("the two pieces made one line");
 
         // A pane that is not there, and one whose program has ended.
-        window.send(&Request::Say { pane: 999, text: "x".into(), enter: false });
+        window.send(&Request::Say { pane: 999, text: "x".into(), enter: false, from: None, when_idle: false, force: false });
         assert!(
             window
                 .wait_for(Duration::from_secs(3), |reply| match reply {
@@ -4204,7 +4443,7 @@ sleep 6
                 })
                 .is_some()
         );
-        window.send(&Request::Say { pane, text: "exit".into(), enter: true });
+        window.send(&Request::Say { pane, text: "exit".into(), enter: true, from: None, when_idle: false, force: false });
         let _ = window.wait_for(Duration::from_secs(5), |reply| matches!(reply, Reply::Ok).then_some(()));
         let mut ended = false;
         for _ in 0..100 {
@@ -4216,7 +4455,7 @@ sleep 6
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(ended, "the shell exited");
-        window.send(&Request::Say { pane, text: "x".into(), enter: false });
+        window.send(&Request::Say { pane, text: "x".into(), enter: false, from: None, when_idle: false, force: false });
         let message = window
             .wait_for(Duration::from_secs(3), |reply| match reply {
                 Reply::Error { pane: Some(from), message } if *from == pane => Some(message.clone()),
@@ -5414,6 +5653,118 @@ sleep 6
                 && text.contains("cursio read 2"),
             "unexpected parent input: {text:?}"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn typing_guard_decision_table_and_per_pane_inbox_cover_all_states_flags_and_callers() {
+        let waiting_err =
+            InputDecision::Refuse("refused: the agent is waiting for you; answer it first".into());
+        let typing_err = InputDecision::Refuse(
+            "refused: the user is typing in that pane; pass --when idle to queue until idle".into(),
+        );
+
+        // Row 1: Idle (no recent human typing) -> Send across Default, --when idle, --force for both Agent and Human.
+        for caller in [InputCaller::Agent, InputCaller::Human] {
+            assert_eq!(decide_input(caller, TargetInputState::Idle, false, false, false), InputDecision::Send);
+            assert_eq!(decide_input(caller, TargetInputState::Idle, false, true, false), InputDecision::Send);
+            assert_eq!(decide_input(caller, TargetInputState::Idle, false, false, true), InputDecision::Send);
+        }
+
+        // Row 2: Working (no recent human typing) -> Default Send, --when idle HoldUntilIdle, --force Send (Human) / Hold or Send.
+        for caller in [InputCaller::Agent, InputCaller::Human] {
+            assert_eq!(decide_input(caller, TargetInputState::Working, false, false, false), InputDecision::Send);
+            assert_eq!(
+                decide_input(caller, TargetInputState::Working, false, true, false),
+                InputDecision::HoldUntilIdle
+            );
+            assert_eq!(decide_input(caller, TargetInputState::Working, false, false, true), InputDecision::Send);
+        }
+
+        // Row 3: Waiting for the person -> Refuse on Default and --when idle; --force Refuses Agent, Sends Human.
+        for caller in [InputCaller::Agent, InputCaller::Human] {
+            assert_eq!(decide_input(caller, TargetInputState::WaitingForPerson, false, false, false), waiting_err);
+            assert_eq!(decide_input(caller, TargetInputState::WaitingForPerson, false, true, false), waiting_err);
+        }
+        assert_eq!(
+            decide_input(InputCaller::Agent, TargetInputState::WaitingForPerson, false, false, true),
+            waiting_err
+        );
+        assert_eq!(
+            decide_input(InputCaller::Human, TargetInputState::WaitingForPerson, false, false, true),
+            InputDecision::Send
+        );
+
+        // Row 4: Person typed within last 5 s -> Default Refuse, --when idle HoldUntilIdle, --force Refuses Agent, Sends Human.
+        for target in [TargetInputState::Idle, TargetInputState::Working] {
+            for caller in [InputCaller::Agent, InputCaller::Human] {
+                assert_eq!(decide_input(caller, target, true, false, false), typing_err);
+                assert_eq!(decide_input(caller, target, true, true, false), InputDecision::HoldUntilIdle);
+            }
+            assert_eq!(decide_input(InputCaller::Agent, target, true, false, true), typing_err);
+            assert_eq!(decide_input(InputCaller::Human, target, true, false, true), InputDecision::Send);
+        }
+
+        // Integration check on Server: `--when idle` holds in the 16-item per-pane inbox and flushes when idle & after 5 s cooldown.
+        let dir = folder("orch2-typing-guard");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let (caller_pane, _) = seated_without_pty(&server, match spawn(1, Some("claude\r")) {
+            Request::Spawn(spec) => &spec.clone(),
+            _ => unreachable!(),
+        });
+        let (target_pane, target_rx) = seated_without_pty(&server, match spawn(2, Some("codex\r")) {
+            Request::Spawn(spec) => &spec.clone(),
+            _ => unreachable!(),
+        });
+        let _ = caller_pane;
+        let now = Instant::now();
+        lock(&target_pane.inner).last_human_key_at = Some(now);
+        server.apply_said(
+            &target_pane,
+            &mut lock(&target_pane.inner),
+            Said { state: Some(AgentState::Working), agent: Some("codex".into()), ..Said::nothing() },
+        );
+
+        // Agent caller without --when idle is refused while human typed < 5s ago.
+        assert_eq!(
+            server.gate_input(
+                2,
+                Some(1),
+                false,
+                false,
+                HeldInput::Say { text: "nope".into(), enter: true },
+                now + Duration::from_secs(2),
+            ),
+            typing_err
+        );
+
+        // Agent caller with --when idle is held in `held_inputs` (capped at 16).
+        for idx in 1..=18 {
+            assert_eq!(
+                server.gate_input(
+                    2,
+                    Some(1),
+                    true,
+                    false,
+                    HeldInput::Say { text: format!("msg-{idx}"), enter: false },
+                    now + Duration::from_secs(2),
+                ),
+                InputDecision::HoldUntilIdle
+            );
+        }
+        assert_eq!(lock(&server.held_inputs).get(&2).map(|q| q.len()), Some(INBOX_CAPACITY));
+        assert!(target_rx.try_recv().is_err());
+
+        // Once 5 s human cooldown passes and target transitions to Done, held inputs flush in order (msg-3..=msg-18).
+        lock(&target_pane.inner).last_human_key_at = Some(now - HUMAN_TYPING_COOLDOWN - Duration::from_secs(1));
+        server.apply_said(
+            &target_pane,
+            &mut lock(&target_pane.inner),
+            Said { state: Some(AgentState::Done), agent: Some("codex".into()), ..Said::nothing() },
+        );
+        let first_flushed = target_rx.recv_timeout(Duration::from_secs(1)).expect("first held input flushed");
+        assert_eq!(String::from_utf8_lossy(&first_flushed), "msg-3");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1358,8 +1358,18 @@ fn read(rest: &[String]) -> Done {
     }
 }
 
+fn parse_when_idle(args: &Args) -> Result<bool, String> {
+    match args.option(&["--when"]).map(str::trim) {
+        None | Some("now") => Ok(false),
+        Some("idle") => Ok(true),
+        Some(other) => Err(format!("{other} is not a value for --when (idle, now)")),
+    }
+}
+
 fn send(rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--no-enter"], &[])?;
+    let args = Args::read(rest, &["--no-enter", "--force"], &["--when"])?;
+    let when_idle = parse_when_idle(&args)?;
+    let force = args.flag(&["--force"]);
     let mut words = args.words.iter();
     let pane = words.next();
     let text: Vec<&String> = words.collect();
@@ -1375,20 +1385,41 @@ fn send(rest: &[String]) -> Done {
     }
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
-    say(&mut line, pane, &text, !args.flag(&["--no-enter"]))?;
+    say_with(&mut line, pane, &text, !args.flag(&["--no-enter"]), mine(), when_idle, force)?;
     Ok(0)
 }
 
 /// Says something to the program in a pane.
 pub fn say(line: &mut Line, pane: u32, text: &str, enter: bool) -> Result<(), String> {
+    say_with(line, pane, text, enter, mine(), false, false)
+}
+
+fn say_with(
+    line: &mut Line,
+    pane: u32,
+    text: &str,
+    enter: bool,
+    from: Option<u32>,
+    when_idle: bool,
+    force: bool,
+) -> Result<(), String> {
     expect_ok(
-        line.call(&Request::Say { pane, text: text.to_string(), enter })
-            .map_err(io)?,
+        line.call(&Request::Say {
+            pane,
+            text: text.to_string(),
+            enter,
+            from,
+            when_idle,
+            force,
+        })
+        .map_err(io)?,
     )
 }
 
 fn keys(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &[])?;
+    let args = Args::read(rest, &["--force"], &["--when"])?;
+    let when_idle = parse_when_idle(&args)?;
+    let force = args.flag(&["--force"]);
     let mut words = args.words.iter();
     let pane = words.next();
     let keys: Vec<String> = words.cloned().collect();
@@ -1400,7 +1431,16 @@ fn keys(rest: &[String]) -> Done {
     }
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
-    expect_ok(line.call(&Request::Keys { pane, keys }).map_err(io)?)?;
+    expect_ok(
+        line.call(&Request::Keys {
+            pane,
+            keys,
+            from: mine(),
+            when_idle,
+            force,
+        })
+        .map_err(io)?,
+    )?;
     Ok(0)
 }
 
@@ -1524,7 +1564,16 @@ fn answer(rest: &[String]) -> Done {
             Err(format!("cannot tell which of the options is the picked one in pane {pane}, so how far to go to {at}"))
         }
         Answering::Press { at, option, keys } => {
-            expect_ok(line.call(&Request::Keys { pane, keys }).map_err(io)?)?;
+            expect_ok(
+                line.call(&Request::Keys {
+                    pane,
+                    keys,
+                    from: None,
+                    when_idle: false,
+                    force: true,
+                })
+                .map_err(io)?,
+            )?;
             println!("chose {at}. {option}");
             Ok(0)
         }
@@ -1982,11 +2031,13 @@ fn agent_start(rest: &[String]) -> Done {
         return Ok(0);
     };
     wait_until_up(&mut line, pane)?;
-    prompt_agent(&mut line, pane, prompt, args.flag(&["--wait"]), timeout)
+    prompt_agent(&mut line, pane, prompt, args.flag(&["--wait"]), timeout, false, false)
 }
 
 fn agent_prompt(rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--wait"], &["--timeout"])?;
+    let args = Args::read(rest, &["--wait", "--force"], &["--timeout", "--when"])?;
+    let when_idle = parse_when_idle(&args)?;
+    let force = args.flag(&["--force"]);
     let mut words = args.words.iter();
     let pane = words.next();
     let text: Vec<&str> = words.map(String::as_str).collect();
@@ -2003,20 +2054,20 @@ fn agent_prompt(rest: &[String]) -> Done {
     let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
-    prompt_agent(&mut line, pane, &text, args.flag(&["--wait"]), timeout)
-}
-
-/// What a menu on the screen asks, in a line.
-fn asked(menu: &menu::Menu) -> String {
-    let options: Vec<String> =
-        menu.options.iter().enumerate().map(|(at, option)| format!("{}. {}", at + 1, clip(option, 48))).collect();
-    let question = menu.question.as_deref().map_or("to choose".to_string(), |question| format!("\"{}\"", clip(question, 120)));
-    format!("{question} [{}]", options.join(" | "))
+    prompt_agent(&mut line, pane, &text, args.flag(&["--wait"]), timeout, when_idle, force)
 }
 
 /// Gives an agent work, and with `wait` waits until it has done it, or wants
 /// something.
-fn prompt_agent(line: &mut Line, pane: u32, text: &str, wait: bool, timeout: Option<Duration>) -> Done {
+fn prompt_agent(
+    line: &mut Line,
+    pane: u32,
+    text: &str,
+    wait: bool,
+    timeout: Option<Duration>,
+    when_idle: bool,
+    force: bool,
+) -> Done {
     // What the agent said before is not what it says about this.
     let before = panes_of(line)?
         .iter()
@@ -2027,18 +2078,9 @@ fn prompt_agent(line: &mut Line, pane: u32, text: &str, wait: bool, timeout: Opt
         Reply::Text { text, .. } => Some(text),
         _ => None,
     };
-    // Something is being asked on the screen (a permission, "do you trust this
-    // folder", a notice of an update): the text typed now would answer it, and
-    // its Enter would choose what the cursor is on. That is not giving a task.
-    if let Some(menu) = baseline.as_deref().and_then(menu::find) {
-        return Err(format!(
-            "the agent is asking {}; answer that first (`cursio keys {pane} ...`), and then give it the task",
-            asked(&menu)
-        ));
-    }
     // What is new on the screen later is told from this, and is without marks.
     let baseline = baseline.map(|text| menu::plain(&text));
-    say(line, pane, text, true)?;
+    say_with(line, pane, text, true, mine(), when_idle, force)?;
     if !wait {
         return Ok(0);
     }
