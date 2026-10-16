@@ -3367,7 +3367,7 @@ impl ChatView {
         self.cancelled_subagents.insert(id.clone());
         let _ = self.terminal.read(cx).send_chat(&chat::Input::CancelSubagent { id: id.clone() });
         self.terminal.update(cx, |terminal, cx| {
-            terminal.note(&format!("Cancelled subagent {agent}#{id}"), cx);
+            terminal.note(&format!("Stopped subagent {agent}#{id}"), cx);
         });
         cx.notify();
     }
