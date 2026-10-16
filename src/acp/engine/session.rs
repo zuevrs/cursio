@@ -429,6 +429,7 @@ impl Engine {
             let hint = self.look.dim("Ctrl-C stops what it is doing \u{b7} Ctrl-D leaves");
             self.note(out, &hint);
         }
+        self.restore_queue(out);
         self.enter(Phase::Idle);
         self.next(out);
     }

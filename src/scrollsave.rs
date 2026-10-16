@@ -306,6 +306,213 @@ pub fn replay(saved: &Saved) -> Vec<u8> {
     out
 }
 
+/// The most bytes a composer draft file holds (64 KiB).
+pub const DRAFT_MAX_BYTES: usize = 64 * 1024;
+/// How many draft files are kept at most before the oldest go.
+const DRAFT_MAX_FILES: usize = 256;
+
+/// Where the composer drafts are kept, under the state folder.
+pub fn drafts_folder(state: &Path) -> PathBuf {
+    state.join("drafts")
+}
+
+/// The file of a draft, named by the hex FNV-1a checksum of its key so no path or session characters reach the filesystem.
+pub fn draft_path(state: &Path, key: &str) -> PathBuf {
+    drafts_folder(state).join(format!("{:016x}.draft", checksum(key.as_bytes())))
+}
+
+/// Truncates `text` to at most `most` bytes on a UTF-8 character boundary.
+pub fn cap_draft_str(text: &str, most: usize) -> &str {
+    let mut at = most.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    &text[..at]
+}
+
+/// Writes a composer draft for each key in `keys`, or removes the files when `text` is empty or whitespace.
+/// Bounded to `DRAFT_MAX_BYTES` and mode `0600`.
+pub fn write_draft_in(state: &Path, keys: &[String], text: &str) -> std::io::Result<()> {
+    if text.trim().is_empty() {
+        clear_draft_in(state, keys);
+        return Ok(());
+    }
+    let capped = cap_draft_str(text, DRAFT_MAX_BYTES);
+    let mut last_kept = None;
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        let target = draft_path(state, key);
+        write_atomic_file(&target, capped.as_bytes(), 0o600)?;
+        last_kept = Some(target);
+    }
+    prune_drafts(state, last_kept.as_deref());
+    Ok(())
+}
+
+/// Reads the first available composer draft for `keys`, capped to `DRAFT_MAX_BYTES`.
+pub fn read_draft_in(state: &Path, keys: &[String]) -> Option<String> {
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        let target = draft_path(state, key);
+        let Ok(meta) = fs::metadata(&target) else {
+            continue;
+        };
+        if meta.len() == 0 || meta.len() > DRAFT_MAX_BYTES as u64 * 2 {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&target) else {
+            continue;
+        };
+        let Ok(text) = String::from_utf8(bytes) else {
+            let _ = fs::remove_file(&target);
+            continue;
+        };
+        if !text.trim().is_empty() {
+            return Some(cap_draft_str(&text, DRAFT_MAX_BYTES).to_string());
+        }
+    }
+    None
+}
+
+/// Removes the composer draft files for `keys`.
+pub fn clear_draft_in(state: &Path, keys: &[String]) {
+    for key in keys {
+        if !key.is_empty() {
+            let _ = fs::remove_file(draft_path(state, key));
+        }
+    }
+}
+
+fn prune_drafts(state: &Path, keep: Option<&Path>) {
+    let Ok(entries) = fs::read_dir(drafts_folder(state)) else {
+        return;
+    };
+    let now = SystemTime::now();
+    let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let file = entry.path();
+        let Some(name) = file.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let modified = meta.modified().unwrap_or(now);
+        if name.ends_with(".part") {
+            if now.duration_since(modified).unwrap_or_default() > Duration::from_secs(60) {
+                let _ = fs::remove_file(&file);
+            }
+            continue;
+        }
+        if !name.ends_with(".draft") {
+            continue;
+        }
+        if Some(file.as_path()) != keep && now.duration_since(modified).unwrap_or_default() > MAX_AGE {
+            let _ = fs::remove_file(&file);
+            continue;
+        }
+        files.push((modified, file));
+    }
+    if files.len() <= DRAFT_MAX_FILES {
+        return;
+    }
+    files.sort_by_key(|(modified, _)| *modified);
+    let mut count = files.len();
+    for (_, file) in files {
+        if count <= DRAFT_MAX_FILES {
+            break;
+        }
+        if Some(file.as_path()) == keep {
+            continue;
+        }
+        if fs::remove_file(&file).is_ok() {
+            count -= 1;
+        }
+    }
+}
+
+/// A message waiting in the queue of a chat (`cursio acp`), persisted on disk so it survives a crash of the server or
+/// `cursio acp` and comes back on `session/load` without sending on its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct QueuedLine {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// The most bytes a persisted queue file holds (256 KiB).
+pub const QUEUE_MAX_BYTES: u64 = 256 * 1024;
+
+/// Where persisted chat queues are kept, under the state folder.
+pub fn queues_folder(state: &Path) -> PathBuf {
+    state.join("queues")
+}
+
+/// The file of a chat's queue, named by the hex FNV-1a checksum of its key.
+pub fn queue_path(state: &Path, key: &str) -> PathBuf {
+    queues_folder(state).join(format!("{:016x}.queue.json", checksum(key.as_bytes())))
+}
+
+/// Writes the queue of a chat for each key in `keys`, or removes the files when `items` is empty.
+pub fn write_queue_in(state: &Path, keys: &[String], items: &[QueuedLine]) -> std::io::Result<()> {
+    if items.is_empty() {
+        clear_queue_in(state, keys);
+        return Ok(());
+    }
+    let bytes = serde_json::to_vec(items).map_err(std::io::Error::other)?;
+    if bytes.len() as u64 > QUEUE_MAX_BYTES {
+        return Ok(());
+    }
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        let target = queue_path(state, key);
+        write_atomic_file(&target, &bytes, 0o600)?;
+    }
+    Ok(())
+}
+
+/// Reads the first available persisted queue for `keys`.
+pub fn read_queue_in(state: &Path, keys: &[String]) -> Vec<QueuedLine> {
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        let target = queue_path(state, key);
+        let Ok(meta) = fs::metadata(&target) else {
+            continue;
+        };
+        if meta.len() == 0 || meta.len() > QUEUE_MAX_BYTES {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&target) else {
+            continue;
+        };
+        match serde_json::from_slice::<Vec<QueuedLine>>(&bytes) {
+            Ok(items) if !items.is_empty() => return items,
+            Ok(_) => continue,
+            Err(_) => {
+                let _ = fs::remove_file(&target);
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// Removes the persisted queue files for `keys`.
+pub fn clear_queue_in(state: &Path, keys: &[String]) {
+    for key in keys {
+        if !key.is_empty() {
+            let _ = fs::remove_file(queue_path(state, key));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,6 +700,49 @@ mod tests {
         File::options().write(true).open(&part).unwrap().set_modified(SystemTime::now() - Duration::from_secs(600)).unwrap();
         prune(&state, TOTAL_CAP, MAX_AGE, None);
         assert!(!part.exists());
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn composer_drafts_and_chat_queues_round_trip_with_private_modes_and_caps() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let state = folder_for("drafts-queues");
+        let keys = vec!["chat-session::s-1".to_string(), "chat-cwd::Claude:~/proj".to_string()];
+
+        // 1. Draft round-trip and mode 0600.
+        write_draft_in(&state, &keys, "half-typed prompt\nsecond line").unwrap();
+        let file = draft_path(&state, &keys[0]);
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(drafts_folder(&state)).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(read_draft_in(&state, &[keys[1].clone()]).as_deref(), Some("half-typed prompt\nsecond line"));
+
+        // 2. Empty/whitespace draft removes the files.
+        write_draft_in(&state, &keys, "   \n  ").unwrap();
+        assert!(!file.exists());
+        assert_eq!(read_draft_in(&state, &keys), None);
+
+        // 3. Oversized draft is capped on a UTF-8 char boundary.
+        let huge = "\u{2026}".repeat(DRAFT_MAX_BYTES);
+        write_draft_in(&state, &keys, &huge).unwrap();
+        let back = read_draft_in(&state, &keys).unwrap();
+        assert!(((DRAFT_MAX_BYTES - 3)..=DRAFT_MAX_BYTES).contains(&back.len()));
+        clear_draft_in(&state, &keys);
+        assert_eq!(read_draft_in(&state, &keys), None);
+
+        // 4. Persisted queue round-trip, mode 0600, and clear on empty.
+        let qkeys = vec!["queue-session:s-1".to_string(), "queue-cwd:Claude:/tmp/proj".to_string()];
+        let items = vec![
+            QueuedLine { text: "first queued".into(), files: vec!["/tmp/a.rs".into()] },
+            QueuedLine { text: "second queued".into(), files: Vec::new() },
+        ];
+        write_queue_in(&state, &qkeys, &items).unwrap();
+        let qfile = queue_path(&state, &qkeys[0]);
+        assert_eq!(fs::metadata(&qfile).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(read_queue_in(&state, &[qkeys[1].clone()]), items);
+        write_queue_in(&state, &qkeys, &[]).unwrap();
+        assert!(!qfile.exists());
+        assert!(read_queue_in(&state, &qkeys).is_empty());
+
         let _ = fs::remove_dir_all(&state);
     }
 }

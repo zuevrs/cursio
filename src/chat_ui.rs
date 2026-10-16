@@ -608,6 +608,9 @@ pub struct ChatView {
     find_field: Entity<Field>,
     find_told: u64,
     prefill_seq: u64,
+    draft_task: Option<gpui_kit::Task<()>>,
+    draft_keys: Vec<String>,
+    draft_edited: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -685,9 +688,12 @@ impl ChatView {
                         this.empty = empty;
                         cx.notify();
                     }
+                    this.draft_edited = true;
+                    this.draft_touch(cx);
                     this.offer(cx);
                 }
                 InputEvent::Focus => cx.emit(ChatEvent::Focused),
+                InputEvent::Blur => this.draft_save_now(cx),
                 _ => {}
             }),
             // What the program tells, and what the pane does, change what is shown.
@@ -695,6 +701,7 @@ impl ChatView {
                 this.sync(cx);
                 this.find_refresh(cx);
                 this.pins_read(cx);
+                this.draft_restore(window, cx);
                 this.address(window, cx);
                 this.auto_allow(cx);
                 this.handoff_refresh(cx);
@@ -793,6 +800,9 @@ impl ChatView {
             find_field,
             find_told: told_at_first,
             prefill_seq: 0,
+            draft_task: None,
+            draft_keys: Vec::new(),
+            draft_edited: false,
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -810,6 +820,7 @@ impl ChatView {
                 view.recall.push(&text);
             }
         }
+        view.draft_restore(window, cx);
         view
     }
 
@@ -875,6 +886,9 @@ impl ChatView {
         }
         let text = text.to_string();
         self.composer.update(cx, |input, cx| input.replace(text, window, cx));
+        self.empty = self.composer.read(cx).value().trim().is_empty();
+        self.draft_edited = true;
+        self.draft_save_now(cx);
         cx.notify();
     }
 
@@ -892,12 +906,79 @@ impl ChatView {
             input.set_cursor_position(end_of(&draft), window, cx);
             input.insert(more, window, cx);
         });
+        self.empty = self.composer.read(cx).value().trim().is_empty();
+        self.draft_edited = true;
+        self.draft_save_now(cx);
         cx.notify();
     }
 
     /// What is written, for a test to read.
     pub fn draft(&self, cx: &App) -> String {
         self.composer.read(cx).value().to_string()
+    }
+
+    fn current_draft_keys(&self, cx: &App) -> Vec<String> {
+        let machine = self.machine.as_deref().unwrap_or("");
+        let term = self.terminal.read(cx);
+        let mut keys = Vec::new();
+        if let Some(session) = term.session().filter(|s| !s.is_empty()) {
+            keys.push(format!("chat-session:{machine}:{session}"));
+        }
+        keys.push(format!("chat-pane:{machine}:{}", term.pane_id()));
+        if let Some(old) = term.revive {
+            keys.push(format!("chat-pane:{machine}:{old}"));
+        }
+        if let Some(log) = term.chat()
+            && !log.who.is_empty()
+            && !log.cwd.is_empty()
+        {
+            keys.push(format!("chat-cwd:{machine}:{}:{}", log.who, log.cwd));
+        }
+        keys
+    }
+
+    fn draft_touch(&mut self, cx: &mut Context<Self>) {
+        if self.draft_task.is_some() {
+            return;
+        }
+        self.draft_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.draft_task = None;
+                this.draft_save_now(cx);
+            });
+        }));
+    }
+
+    pub(crate) fn draft_save_now(&mut self, cx: &App) {
+        let mut keys = self.current_draft_keys(cx);
+        for old in &self.draft_keys {
+            if !keys.contains(old) {
+                keys.push(old.clone());
+            }
+        }
+        self.draft_keys = keys.clone();
+        let text = self.composer.read(cx).value().to_string();
+        let _ = crate::scrollsave::write_draft_in(&crate::config::data_dir(), &keys, &text);
+    }
+
+    fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft_edited || !self.empty {
+            return;
+        }
+        let keys = self.current_draft_keys(cx);
+        if keys == self.draft_keys {
+            return;
+        }
+        self.draft_keys = keys.clone();
+        let Some(saved) = crate::scrollsave::read_draft_in(&crate::config::data_dir(), &keys) else {
+            return;
+        };
+        self.composer.update(cx, |input, cx| {
+            input.set_value(saved.clone(), window, cx);
+            input.set_cursor_position(end_of(&saved), window, cx);
+        });
+        self.empty = saved.trim().is_empty();
     }
 
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
@@ -1033,8 +1114,17 @@ impl ChatView {
             return;
         }
         let asked = self.terminal.read(cx).chat().and_then(|log| log.asked().filter(|ask| ask.shape.free.is_some()).cloned());
-        // Files alone can be sent; an answer is words.
+        // Files alone can be sent; an answer is words. When the field is empty and queued messages wait while the agent is idle
+        // (for instance, a queue that came back on `session/load` after a crash), Return or Send starts the front queued message.
         if text.is_empty() && (asked.is_some() || self.files.is_empty()) {
+            let can_start_queued = asked.is_none()
+                && self.terminal.read(cx).chat().is_some_and(|log| {
+                    log.working.is_none() && log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. }))
+                });
+            if can_start_queued && self.tell(&chat::Input::QueueMove { from: 0, to: 0 }, cx) {
+                self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+                cx.notify();
+            }
             return;
         }
         // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
@@ -1058,7 +1148,16 @@ impl ChatView {
             return;
         }
         self.recall.at = None;
+        self.draft_task = None;
+        let mut keys = self.current_draft_keys(cx);
+        for old in &self.draft_keys {
+            if !keys.contains(old) {
+                keys.push(old.clone());
+            }
+        }
+        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &keys);
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        self.draft_edited = false;
         // What was said is at the end of it.
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         self.empty = true;
@@ -3746,7 +3845,13 @@ impl Render for ChatView {
             })
         };
 
-        let sending = (!self.empty || !self.files.is_empty()) && usable;
+        let has_waiting_queue = !working
+            && self
+                .terminal
+                .read(cx)
+                .chat()
+                .is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. })));
+        let sending = (!self.empty || !self.files.is_empty() || has_waiting_queue) && usable;
         // While the agent works or waits to be answered and there is nothing to send, the button is the way to stop it, as Escape is.
         let busy = working || terminal.read(cx).chat().is_some_and(|log| log.asked().is_some());
         let stopping = busy && !sending;
