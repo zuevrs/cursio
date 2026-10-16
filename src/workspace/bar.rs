@@ -1089,8 +1089,9 @@ impl Workspace {
 const BOARD_ICON: &str = assets::KANBAN;
 /// A new task is written to an agent: the pen on a square. The branch is the picture of a branch.
 const NEW_TASK_ICON: &str = assets::SQUARE_PEN;
-/// Every tab as a card: four equal squares, the kit's own, for the grid of miniatures that Show All Tabs opens.
-const ALL_TABS_ICON: &str = "icons/layout-grid.svg";
+/// Every tab as a card: a card with two behind it (Lucide's gallery-vertical-end, in the kit's default set), for the cards that Show
+/// All Tabs opens. The kit's four panels are not it: they would be taken for the Board's.
+const ALL_TABS_ICON: &str = "icons/gallery-vertical-end.svg";
 
 /// What the Board button says when it is rested on: what waits for the person, or else what the Board is.
 fn board_hint(alerts: Alerts) -> String {
