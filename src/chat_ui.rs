@@ -6874,7 +6874,8 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
         );
     let rows = open.then(|| {
         let dirs = cursor::dirs_shown(&files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>());
-        let shown = files.iter().take(MOST_EDITED).enumerate().map(|(at, file)| {
+        let plan = turn::card_rows(files.len(), false, MOST_EDITED);
+        let shown = files.iter().take(plan.shown).enumerate().map(|(at, file)| {
             let key = format!("edit-{ix}-{at}");
             let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
             let name = file.path.rsplit('/').next().unwrap_or(&file.path).to_string();
@@ -6929,8 +6930,8 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                     this.child(named(body, move || format!("chat-edit-diff-{ix}-{at}")))
                 })
         });
-        div().w_full().flex().flex_col().pb(px(S1)).children(shown).when(files.len() > MOST_EDITED, |this| {
-            this.child(div().w_full().px(px(S3)).py(px(S1)).text_size(px(META)).text_color(dim).child(SharedString::from(turn::more_words(files.len() - MOST_EDITED))))
+        div().w_full().flex().flex_col().pb(px(S1)).children(shown).when_some(plan.more, |this, more| {
+            this.child(div().w_full().px(px(S3)).py(px(S1)).text_size(px(META)).text_color(dim).child(SharedString::from(turn::more_words(more))))
         })
     });
     named(
