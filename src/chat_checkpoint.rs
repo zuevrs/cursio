@@ -6,9 +6,6 @@ use crate::chat::Item;
 use crate::checkpoint::{self, Checkpoint, Report, Why};
 use std::path::{Path, PathBuf};
 
-/// How many paths a list names before it says how many more there are.
-pub const MOST_PATHS: usize = 8;
-
 /// What is said of a turn whose checkpoints are not there any more.
 const GONE: &str = "The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.";
 
@@ -222,6 +219,38 @@ pub fn done_words(report: &Report, again: bool) -> String {
     said
 }
 
+/// What an undo of a turn did, as the line of the conversation says it: "3 files restored". The files that the turn made and that were
+/// taken away are restored to what they were (to not being there). What was changed since is kept, and said so, and so is what could not be
+/// put back. An undo is not taken back from the conversation: this is the end of it.
+pub fn restored_words(report: &Report) -> String {
+    let put = report.restored.len() + report.deleted.len();
+    let kept = report.conflicts().len();
+    let left = report.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack)).count();
+    let mut said = if put == 0 { "Nothing restored".to_string() } else { format!("{put} {} restored", files(put)) };
+    if kept > 0 {
+        said.push_str(&format!(", {kept} you changed {} kept", if kept == 1 { "was" } else { "were" }));
+    }
+    if left > 0 {
+        said.push_str(&format!(", {left} could not be put back"));
+    }
+    said
+}
+
+/// What the line under a turn says when files were changed since the turn ended: they are left as they are. `rest` is how many files an
+/// undo would still put back; with none, the line says that there is nothing else to do.
+pub fn changed_since_words(changed: &[String], rest: usize) -> String {
+    let name = |path: &String| Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+    let who = match changed {
+        [one] => format!("{} changed", name(one)),
+        many => format!("{} files changed", many.len()),
+    };
+    match (rest, changed.len()) {
+        (0, _) => format!("{who} since this turn: there is nothing else to put back"),
+        (_, 1) => format!("{who} since this turn, so it stays as it is"),
+        _ => format!("{who} since this turn, so they stay as they are"),
+    }
+}
+
 /// The way back from an undo: the checkpoints around it, when it wrote anything and both could be made.
 pub fn way_back(report: &Report) -> Option<Box<(Checkpoint, Checkpoint)>> {
     Some(Box::new((report.before.clone()?, report.after.clone()?)))
@@ -230,12 +259,6 @@ pub fn way_back(report: &Report) -> Option<Box<(Checkpoint, Checkpoint)>> {
 /// "file" or "files", for `count` of them.
 pub fn files(count: usize) -> &'static str {
     if count == 1 { "file" } else { "files" }
-}
-
-/// The paths a list names, and how many more there are than it names.
-pub fn shown(paths: &[String]) -> (&[String], usize) {
-    let named = paths.len().min(MOST_PATHS);
-    (&paths[..named], paths.len() - named)
 }
 
 /// The limits of the checkpoints as plain values: how many files, how much in all, and how large a file may be.
@@ -256,11 +279,11 @@ fn grouped(number: u64) -> String {
     out
 }
 
-/// What a turn that was kept says of itself under its end: "Checkpoint kept · 3 files changed".
+/// What a turn that was kept says of itself under its end: "3 files changed". A turn that changed none says nothing.
 pub fn row_words(changed: usize) -> String {
     match changed {
-        0 => "Checkpoint kept \u{b7} no files changed".to_string(),
-        count => format!("Checkpoint kept \u{b7} {count} {} changed", files(count)),
+        0 => String::new(),
+        count => format!("{count} {} changed", files(count)),
     }
 }
 
@@ -338,15 +361,6 @@ mod tests {
     }
 
     #[test]
-    fn a_list_names_at_most_eight_paths_and_counts_the_rest() {
-        let paths: Vec<String> = (0..11).map(|n| format!("f{n}")).collect();
-        let (named, more) = shown(&paths);
-        assert_eq!((named.len(), more), (8, 3));
-        assert_eq!(shown(&paths[..8]).1, 0);
-        assert_eq!(shown(&[]).0.len(), 0);
-    }
-
-    #[test]
     fn the_way_back_needs_both_checkpoints_that_an_undo_made() {
         let both = Report { before: Some(checkpoint(1)), after: Some(checkpoint(2)), ..Report::default() };
         assert_eq!(way_back(&both).map(|pair| (pair.0.n, pair.1.n)), Some((1, 2)));
@@ -365,10 +379,38 @@ mod tests {
     }
 
     #[test]
-    fn the_row_under_a_turn_says_how_many_files_it_changed() {
-        assert_eq!(row_words(3), "Checkpoint kept \u{b7} 3 files changed");
-        assert_eq!(row_words(1), "Checkpoint kept \u{b7} 1 file changed");
-        assert_eq!(row_words(0), "Checkpoint kept \u{b7} no files changed");
+    fn the_row_under_a_turn_says_how_many_files_it_changed_and_says_nothing_for_none() {
+        assert_eq!(row_words(3), "3 files changed");
+        assert_eq!(row_words(1), "1 file changed");
+        assert_eq!(row_words(0), "");
+    }
+
+    #[test]
+    fn what_an_undo_did_is_said_as_files_restored_and_what_stayed() {
+        let report = |restored: &[&str], deleted: &[&str], skipped: Vec<Skipped>| Report {
+            restored: restored.iter().map(|path| path.to_string()).collect(),
+            deleted: deleted.iter().map(|path| path.to_string()).collect(),
+            skipped,
+            ..Report::default()
+        };
+        let changed = |path: &str| Skipped { path: path.into(), why: Why::Changed };
+        assert_eq!(restored_words(&report(&["a", "b"], &["c"], vec![])), "3 files restored");
+        assert_eq!(restored_words(&report(&["a"], &[], vec![])), "1 file restored");
+        assert_eq!(restored_words(&report(&["a", "b"], &[], vec![changed("d")])), "2 files restored, 1 you changed was kept");
+        assert_eq!(restored_words(&report(&["a"], &[], vec![changed("d"), changed("e")])), "1 file restored, 2 you changed were kept");
+        assert_eq!(restored_words(&report(&[], &[], vec![changed("a")])), "Nothing restored, 1 you changed was kept");
+        let failed = Skipped { path: "x".into(), why: Why::Failed("no".into()) };
+        assert_eq!(restored_words(&report(&["a"], &[], vec![failed])), "1 file restored, 1 could not be put back");
+    }
+
+    #[test]
+    fn files_changed_since_are_said_in_words_with_the_names_of_one_and_the_count_of_many() {
+        let one = ["src/main.rs".to_string()];
+        assert_eq!(changed_since_words(&one, 2), "main.rs changed since this turn, so it stays as it is");
+        assert_eq!(changed_since_words(&one, 0), "main.rs changed since this turn: there is nothing else to put back");
+        let many = ["a".to_string(), "b/c".to_string(), "d".to_string()];
+        assert_eq!(changed_since_words(&many, 1), "3 files changed since this turn, so they stay as they are");
+        assert_eq!(changed_since_words(&many, 0), "3 files changed since this turn: there is nothing else to put back");
     }
 
     #[test]

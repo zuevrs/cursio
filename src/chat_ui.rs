@@ -46,6 +46,7 @@ use gpui_kit::{
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
     HighlightStyle, StyleRefinement, StyledText, Subscription, WeakEntity, Window, div, relative, rems,
 };
+use crate::design::{Surface as _, Tone};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -281,6 +282,92 @@ fn picture_on(item: &ClipboardItem) -> Option<Picture> {
     })
 }
 
+/// The picture before a row of the offers: what kind of thing it is, as the pill of a mention shows it.
+fn offer_icon(offer: &Offer) -> &'static str {
+    match offer {
+        Offer::Command(_) => assets::COMMAND,
+        Offer::Skill(_) => assets::ZAP,
+        Offer::File(_) => assets::FILE,
+        Offer::Folder(_) => assets::FOLDER,
+        Offer::Context(chat_offer::Context::Terminal) => assets::PROMPT,
+        Offer::Context(_) => assets::GIT_BRANCH,
+        Offer::Url(_) => assets::GLOBE,
+        Offer::Symbol(_) => assets::FILE_CODE,
+        Offer::Hint(hint) => match hint.word {
+            "folder:" => assets::FOLDER,
+            "symbol:" => assets::FILE_CODE,
+            _ => assets::GLOBE,
+        },
+    }
+}
+
+/// The files or folders that were copied in the Finder, when that is what is on the clipboard: their paths, whatever the clipboard says
+/// beside them (the Finder puts their names there as words, which are not what the person means).
+fn paths_on(item: &ClipboardItem) -> Option<Vec<PathBuf>> {
+    item.entries().iter().find_map(|entry| match entry {
+        ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths.paths().to_vec()),
+        _ => None,
+    })
+}
+
+/// Paths as words of a message, as a paste of them is: one after the other with a space between, a path that has a space in it in quotes.
+fn path_words(paths: &[PathBuf]) -> String {
+    let words: Vec<String> = paths
+        .iter()
+        .map(|path| {
+            let text = path.to_string_lossy();
+            if text.contains(char::is_whitespace) { format!("\"{text}\"") } else { text.into_owned() }
+        })
+        .collect();
+    words.join(" ")
+}
+
+/// Whether the file is a picture, as the agents that take pictures are given one: by its ending.
+fn is_picture(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| matches!(extension.to_string_lossy().to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
+}
+
+/// Why a file is not attached, when it is not: it is over the most that goes with any message, or it is a picture (`picture` is set only
+/// where the agent takes none, which the window knows from `Event::Takes`). None when it is to go.
+fn refusal_words(name: &str, size: u64, picture: bool, who: &str) -> Option<String> {
+    if size > chat::MOST_FILE {
+        Some(format!("{name} is larger than {} MB, so it was not attached", chat::MOST_FILE >> 20))
+    } else if picture {
+        let who = if who.is_empty() { "The agent" } else { who };
+        Some(format!("{who} takes no pictures, so {name} was not attached"))
+    } else {
+        None
+    }
+}
+
+/// What shows over the chip of a picture while the pointer rests on it: the picture, larger than the chip can show it.
+struct PicturePreview {
+    path: PathBuf,
+    theme: Theme,
+}
+
+impl Render for PicturePreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::{ObjectFit, StyledImage as _, img};
+        // The gap from the pointer is part of what a tooltip is given (see `widgets::Tip`).
+        div().p(px(12.0)).child(
+            div()
+                .p(px(S1))
+                .rounded(px(CARD))
+                .tone(&self.theme, Tone::Floating)
+                .child(img(self.path.clone()).w(px(280.0)).h(px(200.0)).rounded(px(S2)).object_fit(ObjectFit::Contain)),
+        )
+    }
+}
+
+/// The tooltip of a picture's chip: the picture itself (see `PicturePreview`).
+fn picture_tip(path: PathBuf, theme: Theme) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
+    move |_, cx| {
+        let path = path.clone();
+        cx.new(|_| PicturePreview { path, theme }).into()
+    }
+}
+
 /// Where the pictures that were pasted are kept: among the temporary files of the user, which the system clears in time.
 fn pasted_dir() -> PathBuf {
     std::env::temp_dir().join("cursio-pasted")
@@ -441,6 +528,9 @@ pub struct ChatView {
     machine: Option<String>,
     /// What is offered for the word that is being written, if there is a word to complete.
     offering: Option<Offering>,
+    /// Pictures that were not attached because the agent takes none (see `Event::Takes`): each is offered as a path instead, as a pill
+    /// over the field, until it is taken, or the message is sent.
+    path_offers: Vec<String>,
     /// What is shown while the conversation goes back to a session, and when it cannot (see `chat_states`).
     states: Entity<States>,
     /// The files of the project of the agent, by their paths from where it works: asked for at the first `@`.
@@ -473,7 +563,7 @@ pub struct ChatView {
     strips: RefCell<HashMap<usize, FocusHandle>>,
     /// The sheet over the conversation in which a turn is taken back, while there is one (see `undo`), and how many were opened, to tell
     /// a reading that comes for a sheet that was shut since from the one that is wanted.
-    undo: Option<undo::Sheet>,
+    undo: Option<undo::Undoing>,
     undid: u64,
     /// Per-hunk accept/reject decisions (`(tool_id, hunk_index) -> HunkState`).
     hunk_states: HashMap<(String, usize), chat_tools::HunkState>,
@@ -664,6 +754,7 @@ impl ChatView {
             local,
             machine: None,
             offering: None,
+            path_offers: Vec::new(),
             states,
             index: None,
             indexed_for: None,
@@ -957,6 +1048,7 @@ impl ChatView {
                 let sent = self.tell(&chat::Input::Say { text: text.clone(), files }, cx);
                 if sent {
                     self.files.clear();
+                    self.path_offers.clear();
                     self.spoke = true;
                     self.recall.push(&text);
                 }
@@ -1724,42 +1816,64 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Steers the running turn immediately with the queued message at `place` (`Send Now`).
-    pub(crate) fn queue_send_now(&mut self, place: usize, text: String, files: Vec<String>, cx: &mut Context<Self>) {
-        let say = chat::Input::Say { text: text.clone(), files };
-        if chat::too_long_to_say(&say) {
-            self.tell(&say, cx);
+    /// "Send now" on the message that waits at `place` among those that wait: the program asks the agent to stop what it is doing and
+    /// says this message first (`Engine::send_now`); the others stay queued, in their order. The window moves nothing itself: it is told
+    /// of each move, as of everything else that goes on in the program.
+    pub(crate) fn queue_send_now(&mut self, place: usize, text: String, cx: &mut Context<Self>) {
+        if !self.tell(&chat::Input::SendNow { at: place, text }, cx) {
             return;
         }
-        let working = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some());
-        if working {
-            for i in (1..=place).rev() {
-                self.queue_move(i, i - 1, cx);
-            }
-            if self.terminal.read(cx).chat().is_some_and(can_cancel_for_send_now) {
-                self.tell(&chat::Input::QueueMove { from: 0, to: 0 }, cx);
-            }
-            cx.notify();
-            return;
-        }
-        if !self.unqueue(place, text, cx) {
-            return;
-        }
-        self.tell(&say, cx);
+        self.sync(cx);
         cx.notify();
+    }
+
+    /// "Send now" from the menu of the message at row `ix`, when it is one that waits.
+    fn send_now_message(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let Some(Item::User { text, queued: true, .. }) = log.items.get(ix) else { return };
+        let (place, text) = (log.queue_place(ix), text.clone());
+        self.queue_send_now(place, text, cx);
     }
 
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
     /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
     /// clipboard it is the field's. Only where the files are the agent's too.
-    fn paste_picture(&mut self, cx: &mut Context<Self>) -> bool {
+    ///
+    /// Files that were copied in the Finder (and folders) paste as their paths, where the person would otherwise get their names alone.
+    fn paste_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.local {
             return false;
         }
-        let Some(picture) = cx.read_from_clipboard().as_ref().and_then(picture_on) else { return false };
+        let item = cx.read_from_clipboard();
+        if let Some(paths) = item.as_ref().and_then(paths_on) {
+            let words = path_words(&paths);
+            self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+            return true;
+        }
+        let Some(picture) = item.as_ref().and_then(picture_on) else { return false };
         let Ok(path) = keep_picture(&picture, &pasted_dir()) else { return false };
         self.attach(&[path], cx);
         true
+    }
+
+    /// Paths that were dropped on the field: files go along with the message, a folder is its path in the words, as a paste of one is.
+    fn drop_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| path.is_dir());
+        if !folders.is_empty() {
+            let words = path_words(&folders);
+            self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+        }
+        self.attach(&files, cx);
+    }
+
+    /// A picture that was not attached is offered as its path, in the words of the message.
+    fn use_path_offer(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix < self.path_offers.len() {
+            let path = self.path_offers.remove(ix);
+            let words = path_words(&[PathBuf::from(path)]);
+            self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+            cx.notify();
+        }
     }
 
     /// Where the agent works is where the pane is; what the conversation says of it is for reading, and is the way to it when the
@@ -2080,13 +2194,15 @@ impl ChatView {
                     .gap(px(S3))
                     .rounded(px(S2))
                     .cursor_pointer()
-                    .when(chosen, |this| this.bg(theme.row_selected))
-                    .hover(|style| style.bg(theme.pill_hover))
+                    .when(chosen, |this| this.selected_tone(&theme, Tone::Floating))
+                    .hover_tone(&theme, Tone::Floating)
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
+                    // What kind of thing it is, as the pill of a mention shows it.
+                    .child(div().flex_none().child(glyph(offer_icon(offer), 14.0, dim(theme))))
                     .child(
                         div()
                             .flex_none()
@@ -2132,10 +2248,7 @@ impl ChatView {
                 .flex_col()
                 .gap(px(1.0))
                 .rounded(px(CARD))
-                .border_1()
-                .border_color(theme.overlay_border)
-                .bg(theme.overlay)
-                .shadow_md()
+                .tone(&theme, Tone::Floating)
                 .children(rows)
                 .child(
                     div()
@@ -2167,15 +2280,30 @@ impl ChatView {
     }
 
     /// Files that go along with the next message: only files, each once, and not so many.
+    ///
+    /// What the agent cannot be given is not attached, and a line says so: a file over the most that goes with a message (`chat::MOST_FILE`),
+    /// and a picture where the agent takes none, which is offered as its path instead (`path_offers`).
     pub fn attach(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         if !self.local {
             return;
         }
+        let (who, no_images) = self.terminal.read(cx).chat().map_or((String::new(), false), |log| (log.who.clone(), log.no_images));
         for path in paths {
             let (Some(text), Ok(meta)) = (path.to_str(), std::fs::metadata(path)) else {
                 continue;
             };
-            if meta.is_file() && self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == text) {
+            if !meta.is_file() {
+                continue;
+            }
+            let name = path.file_name().map_or_else(|| text.to_string(), |name| name.to_string_lossy().into_owned());
+            if let Some(words) = refusal_words(&name, meta.len(), no_images && is_picture(path), &who) {
+                if no_images && is_picture(path) && meta.len() <= chat::MOST_FILE && !self.path_offers.iter().any(|offered| offered == text) {
+                    self.path_offers.push(text.to_string());
+                }
+                self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                continue;
+            }
+            if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == text) {
                 self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
             }
         }
@@ -2310,7 +2438,7 @@ impl ChatView {
         } else {
             self.active_suggestions(cx)
         };
-        if self.files.is_empty() && self.mentions.reading.is_empty() && suggested_files.is_empty() && suggested_error.is_none() {
+        if self.files.is_empty() && self.mentions.reading.is_empty() && self.path_offers.is_empty() && suggested_files.is_empty() && suggested_error.is_none() {
             return None;
         }
         let theme = self.theme;
@@ -2335,7 +2463,7 @@ impl ChatView {
                     let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme)
                         .on_click(remove.clone())
                         .on_remove(remove);
-                    named(div().flex_none().child(card), move || format!("chat-file-{at}")).into_any_element()
+                    named(with_preview(card, &file.path, ("chat-file-chip", at), theme), move || format!("chat-file-{at}")).into_any_element()
                 }
             }
         });
@@ -2426,6 +2554,34 @@ impl ChatView {
                 .child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label)));
             named(div().flex_none().child(pill), move || format!("chat-suggest-file-{ix}")).into_any_element()
         });
+        // A picture that was not attached, offered as its path: a pill in a tone, with the picture's name, which puts the path in the words.
+        let path_offers = self.path_offers.iter().enumerate().map(|(ix, path)| {
+            let view = view.clone();
+            let name = Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+            let label = format!("Add the path of {name}");
+            named(
+                div()
+                    .id(("chat-path-offer", ix))
+                    .flex_none()
+                    .h(px(PILL))
+                    .px(px(S2))
+                    .max_w(px(260.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .rounded(px(6.0))
+                    .cursor_pointer()
+                    .bg(theme.pill_active)
+                    .hover(move |style| style.bg(theme.pill_hover))
+                    .on_click(move |_: &ClickEvent, window, cx| {
+                        view.update(cx, |this, cx| this.use_path_offer(ix, window, cx)).ok();
+                    })
+                    .child(glyph(assets::FILE, 12.0, dim))
+                    .child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label))),
+                move || format!("chat-path-offer-{ix}"),
+            )
+            .into_any_element()
+        });
         let error_suggestion = suggested_error.map(|(cmd, code)| {
             let view = view.clone();
             let label = format!("{} (exit {code})", short(&cmd, 24));
@@ -2493,6 +2649,7 @@ impl ChatView {
                 .pr(px(6.0))
                 .children(cards)
                 .children(reading)
+                .children(path_offers)
                 .children(file_suggestions)
                 .children(error_suggestion)
                 .into_any_element(),
@@ -2832,9 +2989,9 @@ impl ChatView {
                 let said = Item::Undone {
                     turn: turn.n,
                     again: false,
-                    words: crate::chat_checkpoint::done_words(&report, false),
+                    words: crate::chat_checkpoint::restored_words(&report),
                     root: turn.root.to_string_lossy().into_owned(),
-                    around: crate::chat_checkpoint::way_back(&report),
+                    around: None,
                 };
                 self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
                 self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
@@ -3299,88 +3456,36 @@ impl ChatView {
                     } else {
                         format!("{file_count} attached {}", if file_count == 1 { "file" } else { "files" })
                     };
-                    let (v_up, v_down, v_edit, v_send, v_rm) = (
-                        view.clone(),
-                        view.clone(),
-                        view.clone(),
-                        view.clone(),
-                        view.clone(),
-                    );
-                    let (t_edit, f_edit) = (text.clone(), files.clone());
-                    let (t_send, f_send) = (text.clone(), files);
-                    let t_rm = text;
-                    let can_up = place > 0;
-                    let can_down = place + 1 < total;
+                    let group: SharedString = format!("queued-{n}").into();
+                    let menu = queue_menu(n, place, total, text.clone(), files, &view);
+                    // The one next thing, and a menu for the rest, show when the pointer is on the row: at rest a row is the words that wait.
+                    let ways = div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(S1))
+                        .opacity(0.0)
+                        .group_hover(group.clone(), |style| style.opacity(1.0))
+                        .child(send_now_button(("queue-send-now", n), place, text, theme, &view))
+                        .child(named(
+                            div().flex_none().child(more_button(("queue-more", n), theme, cx).dropdown_menu_with_anchor(Anchor::BottomRight, menu)),
+                            move || format!("queue-more-{n}"),
+                        ));
                     div()
+                        .id(("queued-row", n))
+                        .group(group)
                         .w_full()
                         .h(px(28.0))
                         .px(px(S3))
                         .flex()
                         .items_center()
                         .gap(px(S2))
-                        .when(n > 0, |this| this.border_t_1().border_color(theme.card_border))
                         .text_size(px(META))
                         .text_color(dim)
+                        .hover(move |style| style.bg(theme.pill_hover))
                         .child(glyph(assets::STEER, 12.0, theme.text_faint))
-                        .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Queued"))
                         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(summary)))
-                        .child(
-                            div()
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .gap(px(2.0))
-                                .child(named(
-                                    round_button(("queue-up", n), assets::CHEVRON_UP, theme, 20.0)
-                                        .when(!can_up, |b| b.opacity(0.35))
-                                        .tooltip(widgets::tip("Move up", Some("Send before the previous queued message"), None, theme))
-                                        .on_click(move |_: &ClickEvent, _, cx| {
-                                            if can_up {
-                                                v_up.update(cx, |this, cx| this.queue_move(place, place - 1, cx)).ok();
-                                            }
-                                        }),
-                                    move || format!("queue-up-{n}"),
-                                ))
-                                .child(named(
-                                    round_button(("queue-down", n), assets::CHEVRON_DOWN, theme, 20.0)
-                                        .when(!can_down, |b| b.opacity(0.35))
-                                        .tooltip(widgets::tip("Move down", Some("Send after the next queued message"), None, theme))
-                                        .on_click(move |_: &ClickEvent, _, cx| {
-                                            if can_down {
-                                                v_down.update(cx, |this, cx| this.queue_move(place, place + 1, cx)).ok();
-                                            }
-                                        }),
-                                    move || format!("queue-down-{n}"),
-                                ))
-                                .child(named(
-                                    round_button(("queue-edit", n), assets::PENCIL, theme, 20.0)
-                                        .tooltip(widgets::tip("Edit", Some("Move back to the composer to edit"), None, theme))
-                                        .on_click(move |_: &ClickEvent, window, cx| {
-                                            v_edit
-                                                .update(cx, |this, cx| this.queue_edit(place, t_edit.clone(), f_edit.clone(), window, cx))
-                                                .ok();
-                                        }),
-                                    move || format!("queue-edit-{n}"),
-                                ))
-                                .child(named(
-                                    round_button(("queue-send-now", n), assets::PLAY, theme, 20.0)
-                                        .tooltip(widgets::tip("Send Now", Some("Steer the running turn immediately"), None, theme))
-                                        .on_click(move |_: &ClickEvent, _, cx| {
-                                            v_send
-                                                .update(cx, |this, cx| this.queue_send_now(place, t_send.clone(), f_send.clone(), cx))
-                                                .ok();
-                                        }),
-                                    move || format!("queue-send-now-{n}"),
-                                ))
-                                .child(named(
-                                    round_button(("queue-remove", n), assets::CLOSE, theme, 20.0)
-                                        .tooltip(widgets::tip("Remove", Some("Take it back out of the queue"), None, theme))
-                                        .on_click(move |_: &ClickEvent, _, cx| {
-                                            v_rm.update(cx, |this, cx| this.unqueue(place, t_rm.clone(), cx)).ok();
-                                        }),
-                                    move || format!("queue-remove-{n}"),
-                                )),
-                        )
+                        .child(ways)
                 }))
                 .into_any_element(),
         )
@@ -3518,10 +3623,6 @@ fn doing_parts(doing: &str) -> (&str, &str) {
     }
 }
 
-fn can_cancel_for_send_now(log: &chat::ChatLog) -> bool {
-    log.working.as_ref().is_some_and(|w| w.doing.as_deref() != Some("cancelling\u{2026}"))
-}
-
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
@@ -3535,6 +3636,8 @@ impl Render for ChatView {
         forget_named("queue-edit-");
         forget_named("queue-send-now-");
         forget_named("queue-remove-");
+        forget_named("queue-more-");
+        forget_named("chat-send-now-");
         forget_named("chat-env-pill");
         forget_named("chat-find-");
         forget_named("chat-retry");
@@ -3805,8 +3908,8 @@ impl Render for ChatView {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(cx.listener(|this, _: &Paste, _, cx| {
-                if this.paste_picture(cx) {
+            .capture_action(cx.listener(|this, _: &Paste, window, cx| {
+                if this.paste_picture(window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -3880,7 +3983,7 @@ impl Render for ChatView {
             // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
             .when(self.local, |this| {
                 this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent).border_2())
-                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.attach(dropped.paths(), cx)))
+                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
             })
             .child(top_area)
             .child(bottom);
@@ -4008,8 +4111,7 @@ impl Render for ChatView {
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
-                        .child(self.states.clone())
-                        .children(self.undo_sheet(cx)),
+                        .child(self.states.clone()),
                 )
                 .child(composer)
                 .children(selection),
@@ -5378,6 +5480,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                 Action::Again => "icons/rotate-cw.svg",
                 Action::Revert => assets::UNDO,
                 Action::Fork => assets::GIT_BRANCH,
+                Action::SendNow => assets::PLAY,
             };
             let on = view.clone();
             let button = round_button(("msg-action", ix * 8 + n), icon, theme, STRIP)
@@ -5392,6 +5495,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                         Action::Again => this.repeat_message(ix, cx),
                         Action::Revert => this.begin_revert(ix, window, cx),
                         Action::Fork => this.fork_message(ix, cx),
+                        Action::SendNow => this.send_now_message(ix, cx),
                     })
                     .ok();
                 });
@@ -5610,6 +5714,77 @@ fn revert_bar(ix: usize, preview: &Preview, theme: Theme, view: &WeakEntity<Chat
 
 /// How many of the files that a revert would change are named in its question before the rest are counted.
 const REVERT_FILES_SHOWN: usize = 5;
+
+/// The small round button that opens a menu: three dots, no outline, a tone under it while the pointer is on it.
+fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
+    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
+    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(20.0)).w(px(20.0)).px(px(0.0)).rounded(px(10.0)).tab_stop(false).child(glyph(assets::MORE, 14.0, theme.text_faint))
+}
+
+/// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
+/// the other messages stay where they are. A quiet word that is drawn when the pointer is on the message, not a button with an outline.
+fn send_now_button(id: (&'static str, usize), place: usize, text: String, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (view, n) = (view.clone(), id.1);
+    named(
+        Button::new(id)
+            .label("Send now")
+            .ghost()
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(PILL - 2.0))
+            .px(px(S2))
+            .rounded(px(PILL / 2.0))
+            .text_size(px(META))
+            .text_color(theme.text)
+            .tab_stop(false)
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
+            }),
+        move || format!("{}-{n}", id.0),
+    )
+    .into_any_element()
+}
+
+/// What the menu on a row of the queue offers besides "Send now": to change the words (they go back to the field), to go before the
+/// message above or after the one below, or to be taken back out of the queue. `n` is the row, `place` its place among those that wait.
+fn queue_menu(
+    n: usize,
+    place: usize,
+    total: usize,
+    text: String,
+    files: Vec<String>,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let view = view.clone();
+    move |mut menu, _, _| {
+        let mut rows = vec![("Edit", "queue-edit")];
+        if place > 0 {
+            rows.push(("Move up", "queue-up"));
+        }
+        if place + 1 < total {
+            rows.push(("Move down", "queue-down"));
+        }
+        rows.push(("Take it back", "queue-remove"));
+        for (label, name) in rows {
+            let (view, text, files) = (view.clone(), text.clone(), files.clone());
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).child(label), move || format!("{name}-{n}")))
+                    .on_click(move |_, window, cx| {
+                        view.update(cx, |this, cx| match name {
+                            "queue-edit" => this.queue_edit(place, text.clone(), files.clone(), window, cx),
+                            "queue-up" => this.queue_move(place, place - 1, cx),
+                            "queue-down" => this.queue_move(place, place + 1, cx),
+                            _ => {
+                                this.unqueue(place, text.clone(), cx);
+                            }
+                        })
+                        .ok();
+                    }),
+            );
+        }
+        menu
+    }
+}
 
 /// What the menu beside the copy of a message offers: the words, or the Markdown.
 fn copy_menu(ix: usize, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
@@ -5855,7 +6030,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                     undo::checkpoint_row(ix, crate::chat_checkpoint::Turn { root: root.into(), scope: scope.clone(), n: *turn }, *files, theme, view, cx)
                 }
             }
-            Item::Undone { turn, again, words, around, .. } => undo::undone_row(ix, *turn, *again, words, around.is_some(), theme, view, cx),
+            Item::Undone { words, .. } => undo::undone_row(words, theme),
         }
     };
     // Where motion is wanted, a row that has just come fades in, and so do the rows under a line of work that was just opened.
@@ -6974,6 +7149,12 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
     named(card, move || format!("chat-code-{id}")).into_any_element()
 }
 
+/// The chip of a file in a box that is no wider than it: a picture's chip shows the picture, larger, where the pointer rests on it.
+fn with_preview(card: Attachment, path: &str, id: (&'static str, usize), theme: Theme) -> gpui_kit::Stateful<Div> {
+    let chip = div().id(id).flex_none().child(card);
+    if is_picture(Path::new(path)) { chip.tooltip(picture_tip(PathBuf::from(path), theme)) } else { chip }
+}
+
 /// A file, as a card: a picture of it when it is one, else what kind it is. What it weighs in the message that it goes along with is a
 /// badge beside its name (see `weight_words`), so that the weight is seen before the message is sent.
 fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
@@ -6990,7 +7171,8 @@ fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static 
         AttachmentMedia::new().child(glyph(assets::FILE, 14.0, theme.text_dim))
     };
     let kind = if extension.is_empty() { "File".to_string() } else { extension.to_ascii_uppercase() };
-    attachment_card(name, path.to_string(), media, kind, size, lines, id, theme)
+    // A picture shows itself where it is rested on (see `with_preview`), instead of saying where it is.
+    attachment_card(name, if image { String::new() } else { path.to_string() }, media, kind, size, lines, id, theme)
 }
 
 /// What an `@` mention read for the message (the changes, the terminal, a folder, a page, a symbol), as a card like a file's: the
@@ -7022,7 +7204,7 @@ fn attachment_card(name: String, tip: String, media: AttachmentMedia, kind: Stri
     Attachment::new()
         .id(id)
         .with_size(Size::XSmall)
-        .tooltip(SharedString::from(tip))
+        .when(!tip.is_empty(), |card| card.tooltip(SharedString::from(tip)))
         .media(media)
         .content(
             AttachmentContent::new()
@@ -7060,9 +7242,11 @@ fn bytes_shown(bytes: u64) -> String {
 }
 
 /// What the user said, in a quiet card of its own that is no wider than three quarters of the column, at its right edge. `queued` is the
-/// place of a message that waits for its turn among those that wait: it says that it will steer the conversation when the agent is
-/// free, over a card that is muted, and has a way to be taken back.
+/// place of a message that waits for its turn among those that wait: it says that it waits, over a card that is muted, and with the
+/// pointer on it offers to be said now ("Send now") or taken back.
 fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    // What a message that waits offers is drawn while the pointer is on any of it: its words as much as the line over them.
+    let group: SharedString = format!("waiting-{ix}").into();
     // One lit step over the pane, and no frame.
     let bubble = div()
         .max_w(relative(BUBBLE))
@@ -7076,17 +7260,31 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .whitespace_normal()
         .child(SharedString::from(text.to_string()));
     // What went along is above the words, at the same edge.
-    let cards = files.iter().enumerate().map(|(at, path)| div().flex_none().child(file_card(path, None, None, ("user-file", ix * 100 + at), theme)));
+    let cards = files.iter().enumerate().map(|(at, path)| with_preview(file_card(path, None, None, ("user-file", ix * 100 + at), theme), path, ("user-file-chip", ix * 100 + at), theme));
     div()
         .w_full()
         .flex()
         .flex_col()
         .items_end()
         .gap(px(S2))
+        .group(group.clone())
         .when(!files.is_empty(), |this| this.child(div().max_w(relative(BUBBLE)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
         .when_some(queued, |this, place| {
-            let (v_send, v_rm) = (view.clone(), view.clone());
-            let (said_send, said_rm, files_send) = (text.to_string(), text.to_string(), files.to_vec());
+            let (view, said) = (view.clone(), text.to_string());
+            let ways = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .opacity(0.0)
+                .group_hover(group.clone(), |style| style.opacity(1.0))
+                .child(send_now_button(("chat-send-now", ix), place, said.clone(), theme, &view))
+                .child(named(
+                    round_button(("chat-unqueue", ix), assets::CLOSE, theme, 20.0).on_click(move |_: &ClickEvent, _, cx| {
+                        view.update(cx, |this, cx| this.unqueue(place, said.clone(), cx)).ok();
+                    }),
+                    move || format!("chat-unqueue-{ix}"),
+                ));
             this.child(
                 div()
                     .flex()
@@ -7095,24 +7293,8 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
                     .text_size(px(META))
                     .text_color(dim(theme))
                     .child(glyph(assets::STEER, 12.0, theme.text_faint))
-                    .child("Steering conversation")
-                    .child(named(
-                        round_button(("chat-send-now", ix), assets::PLAY, theme, 20.0)
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                v_send
-                                    .update(cx, |this, cx| this.queue_send_now(place, said_send.clone(), files_send.clone(), cx))
-                                    .ok();
-                            }),
-                        move || format!("chat-send-now-{ix}"),
-                    ))
-                    .child(named(
-                        round_button(("chat-unqueue", ix), assets::CLOSE, theme, 20.0)
-                            .tooltip(widgets::tip("Take it back", Some("It is not said to the agent"), None, theme))
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                v_rm.update(cx, |this, cx| this.unqueue(place, said_rm.clone(), cx)).ok();
-                            }),
-                        move || format!("chat-unqueue-{ix}"),
-                    )),
+                    .child("Queued")
+                    .child(ways),
             )
         })
         .when(!text.trim().is_empty() || queued.is_some(), |this| this.child(bubble))
@@ -8208,6 +8390,50 @@ mod tests {
         let jpeg = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Jpeg, vec![1]);
         assert_eq!(picture_on(&ClipboardItem::new_image(&jpeg)).map(|picture| picture.extension), Some("jpg"));
         assert_eq!(picture_on(&ClipboardItem { entries: vec![] }), None);
+    }
+
+    #[test]
+    fn files_copied_in_the_finder_paste_as_their_paths_and_not_as_their_names() {
+        let copied = ClipboardItem {
+            entries: vec![
+                ClipboardEntry::ExternalPaths(ExternalPaths(vec![PathBuf::from("/Users/me/notes.txt"), PathBuf::from("/Users/me/My Folder")].into())),
+                // The Finder puts the names beside them as words, which are not what the person means.
+                ClipboardEntry::from("notes.txt".to_string()),
+            ],
+        };
+        let paths = paths_on(&copied).expect("the paths");
+        assert_eq!(path_words(&paths), "/Users/me/notes.txt \"/Users/me/My Folder\"", "a path with a space is in quotes");
+        assert_eq!(paths_on(&ClipboardItem::new_string("words".to_string())), None, "words are pasted as words");
+        assert_eq!(paths_on(&ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths::default())] }), None);
+        // A picture copied in the Finder is a file there: its path is what is pasted, as for any other.
+        assert_eq!(picture_on(&copied), None);
+    }
+
+    #[test]
+    fn a_file_that_cannot_go_along_says_why_and_a_picture_is_what_an_agent_that_takes_none_refuses() {
+        assert_eq!(refusal_words("a.txt", 10, false, "Pi"), None);
+        assert_eq!(refusal_words("a.png", 10, true, "Pi").as_deref(), Some("Pi takes no pictures, so a.png was not attached"));
+        assert_eq!(refusal_words("a.png", 10, true, "").as_deref(), Some("The agent takes no pictures, so a.png was not attached"));
+        assert_eq!(refusal_words("big.mov", chat::MOST_FILE + 1, false, "Pi").as_deref(), Some("big.mov is larger than 50 MB, so it was not attached"));
+        assert_eq!(refusal_words("big.mov", chat::MOST_FILE, false, "Pi"), None, "the most is allowed");
+        for name in ["a.PNG", "b.jpg", "c.jpeg", "d.gif", "e.webp"] {
+            assert!(is_picture(Path::new(name)), "{name}");
+        }
+        assert!(!is_picture(Path::new("notes.md")) && !is_picture(Path::new("png")));
+    }
+
+    #[test]
+    fn every_row_of_the_offers_has_the_picture_of_its_kind() {
+        use chat_offer::{Context, Hint};
+        let hint = |word| Offer::Hint(Hint { word, about: "" });
+        assert_eq!(offer_icon(&Offer::File("a".into())), assets::FILE);
+        assert_eq!(offer_icon(&Offer::Folder("a".into())), assets::FOLDER);
+        assert_eq!(offer_icon(&Offer::Context(Context::Terminal)), assets::PROMPT);
+        assert_eq!(offer_icon(&Offer::Context(Context::Diff)), assets::GIT_BRANCH);
+        assert_eq!(offer_icon(&Offer::Url("u".into())), assets::GLOBE);
+        assert_eq!(offer_icon(&hint("folder:")), assets::FOLDER);
+        assert_eq!(offer_icon(&hint("symbol:")), assets::FILE_CODE);
+        assert_eq!(offer_icon(&hint("url:")), assets::GLOBE);
     }
 
     #[test]
@@ -9512,12 +9738,6 @@ mod tests {
         let (files, err) = derive_suggestions(&log);
         assert_eq!(files, vec!["src/chat_ui.rs".to_string()]);
         assert_eq!(err, Some(("cargo test --locked".to_string(), 101)));
-
-        assert!(!can_cancel_for_send_now(&log));
-        log.apply(chat::Event::Working { doing: Some("thinking".into()), secs: 1 });
-        assert!(can_cancel_for_send_now(&log));
-        log.apply(chat::Event::Working { doing: Some("cancelling\u{2026}".into()), secs: 2 });
-        assert!(!can_cancel_for_send_now(&log), "must not send a second Cancel while already cancelling");
     }
 
     #[test]

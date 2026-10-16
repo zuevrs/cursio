@@ -374,6 +374,10 @@ pub enum Event {
     EditorText {
         text: String,
     },
+    /// Whether the agent says that it takes pictures in a prompt (`promptCapabilities.image`): a picture that is pasted or dropped on
+    /// a chat whose agent does not is not sent, and the window says so. It is a thing about the agent and no part of the conversation:
+    /// told once, after `initialize`, and what is told last is what is.
+    Takes { image: bool },
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -582,6 +586,9 @@ pub enum Input {
     CancelSubagent { id: String },
     /// Steer a running subagent (`omp --mode rpc`: `steer_subagent`).
     SteerSubagent { id: String, message: String },
+    /// "Send now": the message that waits at this place (or, if the queue has moved, the first that waits with these words) goes
+    /// before the others, and the turn that goes on is asked to stop for it. The others stay queued, in their order.
+    SendNow { at: usize, text: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -590,6 +597,17 @@ pub enum Input {
 pub fn event_command(token: &Token, event: &Event) -> String {
     format!("\x1b]{EVENT_CODE};{};{}\x07", token.reveal(), serde_json::to_string(event).unwrap_or_default())
 }
+
+/// Where what an `@` mention read for a message (the changes, the terminal, a page) is kept for it, among the temporary files: the
+/// window writes it there, and the program that tells the agent knows by the place that it is Cursio's own text and not a file of
+/// the person's.
+pub fn context_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("cursio-context")
+}
+
+/// The most that a file may weigh to go along with a message at all. A larger one is refused with a line, where it is attached and
+/// again where the message is made.
+pub const MOST_FILE: u64 = 50 << 20;
 
 /// An input as it is written to the program.
 pub fn input_command(input: &Input) -> String {
@@ -855,6 +873,9 @@ pub struct ChatLog {
     /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
     /// `Event::Forkable`). It stays false for an agent that does not say so.
     pub can_fork: bool,
+    /// The agent says that it takes no pictures in a prompt (see `Event::Takes`): a picture is then not offered to it. Until it says
+    /// anything it is taken to take them, so that nothing is refused for what is not known.
+    pub no_images: bool,
     /// Where an ask was answered from when it was not here, by the ask's number (see `answered_elsewhere`): the line of its answer says so.
     pub answered_from: Vec<(u64, String)>,
     /// Optimistic unqueue and queue-swap counts applied locally via `spent(...)` before `cursio acp` echoes the event back.
@@ -899,9 +920,10 @@ impl ChatLog {
         match event {
             Event::Reset => {
                 // What the agent can do is not part of what was said, and is not told again with it.
-                *self = ChatLog { told: self.told, can_fork: self.can_fork, ..ChatLog::default() };
+                *self = ChatLog { told: self.told, can_fork: self.can_fork, no_images: self.no_images, ..ChatLog::default() };
             }
             Event::Forkable { can } => self.set_can_fork(can),
+            Event::Takes { image } => self.no_images = !image,
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
                 // the conversation once the agent is up; what went wrong (`bad`) stays.

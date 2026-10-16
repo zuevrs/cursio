@@ -2073,6 +2073,7 @@ pub fn translate_chat_input_to_rpc(input: &chat::Input, streaming: bool) -> Vec<
             RpcCommand::RemoveQueuedMessage { message: text.clone(), queue: QueuedMessageKind::Steering },
         ],
         chat::Input::QueueMove { from, to } if from == to => vec![RpcCommand::PromoteQueuedMessage { message: String::new() }],
+        chat::Input::SendNow { text, .. } => vec![RpcCommand::PromoteQueuedMessage { message: text.clone() }],
         chat::Input::Goal { op, objective } => GoalOp::parse(op)
             .map(|op| RpcCommand::Goal {
                 op,

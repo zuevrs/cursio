@@ -126,11 +126,15 @@ impl Engine {
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
-        self.can_image = can.get("promptCapabilities").and_then(|prompts| prompts.get("image")).and_then(Value::as_bool).unwrap_or(false);
+        let prompts = can.get("promptCapabilities").unwrap_or(&Value::Null);
+        self.can_image = prompts.get("image").and_then(Value::as_bool).unwrap_or(false);
+        self.can_embed = prompts.get("embeddedContext").and_then(Value::as_bool).unwrap_or(false);
         self.fork_method = fork_method_of(can);
         self.can_fork = self.fork_method.is_some();
         // A window that is told that it can makes a button of it; it is told once per connection, and again to a window that comes later.
         self.window(out, chat::Event::Forkable { can: self.can_fork });
+        // And whether it takes pictures, so that one that it would not take is not offered to it.
+        self.window(out, chat::Event::Takes { image: self.can_image });
         self.ways = auth_methods_of(&result);
         self.methods = self.ways.iter().map(|way| (way.id.clone(), way.name.clone())).collect();
         match self.opts.auth.clone() {

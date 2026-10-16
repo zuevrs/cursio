@@ -92,7 +92,7 @@ impl Workspace {
     pub(super) fn open_more_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let facts = MoreFacts {
             remote: self.machine.is_some(),
-            keeps_checkpoints: self.config.checkpoints,
+            keeps_checkpoints: self.config.checkpoints_in_chats(),
             schedules: schedules_view::bar_words(self.config.schedules.list.len(), self.run_news()),
             region_key: self.config.region.enabled.then(|| crate::settings_ui::describe_key(true, &self.config.region.key)),
             computers: self.machines.read(cx).unopened().next().is_some(),

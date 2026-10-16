@@ -64,6 +64,7 @@ impl Engine {
         self.window(out, chat::Event::Started);
         self.cancelling = None;
         self.cancel_said = false;
+        self.hurry = Hurry::default();
         self.thought_of = false;
         self.doing = None;
         self.steered.clear();
@@ -144,6 +145,13 @@ impl Engine {
                     .to_string();
                 (self.look.green("\u{2713}"), words, AgentState::Done, answer)
             }
+            // A turn that was stopped so that a message could go first says so, and not that it was cancelled.
+            (_, "cancelled") if self.hurry.cut() => (
+                self.look.yellow("\u{25a0}"),
+                "Stopped to send your message".to_string(),
+                AgentState::Done,
+                "Stopped to send your message".to_string(),
+            ),
             (_, "cancelled") => (
                 self.look.yellow("\u{25a0}"),
                 "cancelled".to_string(),
@@ -194,6 +202,7 @@ impl Engine {
         self.tell(Told { state: Some(state), message: Some(said), ..Told::default() }, out);
         self.doing = None;
         self.cancelling = None;
+        self.hurry = Hurry::default();
         if self.opts.once {
             self.leave(if good { 0 } else { 1 }, out);
             return;
@@ -228,7 +237,7 @@ impl Engine {
     }
 
     /// Stops the active turn. When `drop_waiting` is true (a normal Stop), drops all queued follow-ups;
-    /// when false (`Send Now` steer), preserves the queue so `next()` immediately begins the front item.
+    /// when false ("Send now", see `send_now`), preserves the queue so `next()` immediately begins the front item.
     pub(super) fn cancel_turn(&mut self, drop_waiting: bool, out: &mut Vec<Out>) {
         // The way to sign in that is asked is no work of the agent's to stop: it is given up.
         if self.asks.front().is_some_and(|pending| matches!(pending.what, What::SignIn { .. })) {
@@ -239,7 +248,15 @@ impl Engine {
         };
         if self.cancelling.is_some() {
             if drop_waiting {
-                self.leave(130, out);
+                // A turn that is being stopped for a message sent now is not yet one that the person stopped: this Stop is their first,
+                // and drops what waits (that message too). The next one leaves, as it does.
+                if self.hurry.cutting() {
+                    let dropped = self.drop_queue(out);
+                    self.hurry = Hurry::default();
+                    self.dropped_note(dropped, out);
+                } else {
+                    self.leave(130, out);
+                }
             }
             return;
         }
@@ -265,6 +282,11 @@ impl Engine {
         self.window_works(out, Some("cancelling\u{2026}".to_string()));
         let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
         self.line(out, Block::Tool, &shown);
+        self.dropped_note(dropped, out);
+    }
+
+    /// What the screen says of the messages that waited and were dropped by a Stop.
+    fn dropped_note(&mut self, dropped: usize, out: &mut Vec<Out>) {
         if dropped > 0 {
             let words = if dropped == 1 { "1 message that waited was dropped".to_string() } else { format!("{dropped} messages that waited were dropped") };
             let shown = self.look.dim(&format!("  {words}"));
@@ -272,33 +294,60 @@ impl Engine {
         }
     }
 
-    /// Promotes the queued message at `place` to the front of `self.queue` and either steers the running
-    /// `omp --mode rpc` turn directly (`promote_queued_message` / `steer`) or cancels the active turn
-    /// without dropping the remaining waiting messages (`Send Now`).
-    pub(super) fn steer(&mut self, place: usize, out: &mut Vec<Out>) {
-        if place >= self.queue.len() {
+    /// "Send now": the message that waits at `at` (or the first with these `text` words, if the queue has moved) goes before the others
+    /// that wait, and the turn that goes on is asked to stop for it. The others stay queued, in their order. A turn that is at work is
+    /// asked to stop once, by the first press; a message pressed after it goes behind the ones that were pressed before it, and the
+    /// same message pressed twice is one press. When the turn ends (stopped, or by itself, whichever comes first) the front of the queue
+    /// is what goes next, which is how this is no queue of its own.
+    pub(super) fn send_now(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
+        let Some(place) = self.queued_at(at, text) else { return };
+        if matches!(self.phase, Phase::Turn(_)) && self.steer_in_agent(place, out) {
             return;
         }
+        let Pressed::Moved { to, stop } = self.hurry.press(place, self.queue.len(), self.now) else { return };
+        for i in (to + 1..=place).rev() {
+            self.queue.swap(i, i - 1);
+            self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
+        }
+        match self.phase {
+            Phase::Turn(_) if stop && self.cancelling.is_some() => {
+                // It was asked to stop and has not: it is asked again.
+                if let Some(session) = &self.session {
+                    out.push(Out::Agent(notice("session/cancel", json!({"sessionId": session}))));
+                }
+                self.cancelling = Some(self.now);
+            }
+            Phase::Turn(_) if stop => self.cancel_turn(false, out),
+            // Nothing is at work: it is what comes next, and is begun.
+            Phase::Idle => self.next(out),
+            // The agent is starting, or the person is signing in: it waits where it is, first in line.
+            _ => {}
+        }
+    }
+
+    /// The one place where an agent's own way to take a message while it is at work plugs in: omp's steer (`omp --mode rpc` takes the
+    /// message into the turn that is at work: `promote_queued_message`), and the prompt during a turn that the adapters of Claude Code and
+    /// Codex advertise (`_meta.steering`, not used yet). It returns true when the agent was given the message that way: the turn then
+    /// goes on, and the message leaves the queue and is told to the window as begun.
+    /// False, which it is for every other agent, is the way that every ACP agent has: the turn is cancelled (`session/cancel`)
+    /// and the message goes first when it ends.
+    fn steer_in_agent(&mut self, place: usize, out: &mut Vec<Out>) -> bool {
+        if !self.opts.omp_rpc || place >= self.queue.len() {
+            return false;
+        }
+        // It goes first, as the window has the queue, and then it leaves it, as the agent has it.
         for i in (1..=place).rev() {
             self.queue.swap(i, i - 1);
             self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
         }
-        if matches!(self.phase, Phase::Turn(_)) {
-            if self.opts.omp_rpc
-                && let Some(saying) = self.queue.pop_front()
-            {
-                if !saying.text.trim().is_empty() {
-                    self.steered.push(saying.text.clone());
-                    out.push(Out::Agent(notice("omp/promote_queued_message", json!({"message": saying.text}))));
-                }
-                self.window(out, chat::Event::Started);
-                self.window_works(out, self.doing.clone());
-                return;
-            }
-            self.cancel_turn(false, out);
-        } else if self.phase == Phase::Idle {
-            self.next(out);
+        let Some(saying) = self.queue.pop_front() else { return false };
+        if !saying.text.trim().is_empty() {
+            self.steered.push(saying.text.clone());
+            out.push(Out::Agent(notice("omp/promote_queued_message", json!({"message": saying.text}))));
         }
+        self.window(out, chat::Event::Started);
+        self.window_works(out, self.doing.clone());
+        true
     }
 
     /// Handles a wake event from a child subagent pane (`Waiting` / `Done` / `Error`), surfacing any
@@ -371,7 +420,31 @@ impl Engine {
         }
     }
 
+    /// Splits what goes along with a message from what this agent cannot be given: a picture for an agent that takes none, and a file
+    /// that is too large for any message. The window says so before it comes to this where it knows what the agent takes; this keeps
+    /// a message that was written before it knew from going without its file and saying nothing.
+    fn sendable(&self, files: Vec<String>) -> (Vec<String>, Vec<String>) {
+        let takes = self.takes();
+        let (mut kept, mut left) = (Vec::new(), Vec::new());
+        for path in files {
+            let file = Path::new(&path);
+            let name = file.file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+            // A file that is not there is not sent either, and says nothing: it is as it was.
+            match std::fs::metadata(file).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()) {
+                Some(size) if dialect::shape_of(mime_of(&name), size, false, takes) == dialect::Shape::Left => {
+                    left.push(dialect::left_words(&name, size, &self.who));
+                }
+                _ => kept.push(path),
+            }
+        }
+        (kept, left)
+    }
+
     pub(super) fn said(&mut self, line: String, files: Vec<String>, out: &mut Vec<Out>) {
+        let (files, left) = self.sendable(files);
+        for text in left {
+            self.window(out, chat::Event::Note { text, bad: true });
+        }
         if line.trim().is_empty() && files.is_empty() {
             return;
         }
@@ -389,16 +462,23 @@ impl Engine {
         }
     }
 
-    /// What goes to the agent of what the user said: the words, and each file as the agent can take it. A picture
-    /// goes in itself where the agent takes pictures; any other file, and a picture that is too large, goes as a
-    /// link to it, which every agent takes, and the agent opens as it opens any file.
+    /// What the agent says it takes in a prompt (see `dialect::Takes`).
+    fn takes(&self) -> dialect::Takes {
+        dialect::Takes { image: self.can_image, embedded: self.can_embed, link_keeps_address: dialect::link_keeps_address(&self.opts.command) }
+    }
+
+    /// What goes to the agent of what the user said: the words, and each file as the agent can take it (`dialect::shape_of` says
+    /// which way). A picture goes in itself where the agent takes pictures; what an `@` mention read goes in the message as text where the
+    /// agent takes that; any other file, and a picture that is too large, goes as a link to it, which every agent takes, and the agent
+    /// opens as it opens any file; to an agent whose link loses its address (omp) the path goes in words.
     fn prompt_of(&self, message: &Saying) -> Value {
         let mut blocks = Vec::new();
         if !message.text.trim().is_empty() {
             blocks.push(json!({"type": "text", "text": message.text}));
         }
+        let takes = self.takes();
         for path in &message.files {
-            blocks.extend(self.file_block(path));
+            blocks.extend(self.file_block(path, takes));
         }
         if blocks.is_empty() {
             blocks.push(json!({"type": "text", "text": message.text}));
@@ -406,21 +486,33 @@ impl Engine {
         Value::Array(blocks)
     }
 
-    fn file_block(&self, path: &str) -> Option<Value> {
+    fn file_block(&self, path: &str, takes: dialect::Takes) -> Option<Value> {
         let file = Path::new(path);
         let name = file.file_name()?.to_string_lossy().into_owned();
         let size = std::fs::metadata(file).ok().filter(|meta| meta.is_file())?.len();
         let mime = mime_of(&name);
-        if let Some(mime) = mime.filter(|mime| mime.starts_with("image/") && self.can_image && size <= MOST_IMAGE)
-            && let Ok(bytes) = std::fs::read(file)
-        {
-            return Some(json!({"type": "image", "data": crate::mcp::base64(&bytes), "mimeType": mime}));
+        let link = |takes: dialect::Takes| {
+            if !takes.link_keeps_address {
+                return json!({"type": "text", "text": format!("Attached file: {path}")});
+            }
+            let mut link = json!({"type": "resource_link", "uri": file_uri(file), "name": name, "size": size});
+            if let Some(mime) = mime {
+                link["mimeType"] = json!(mime);
+            }
+            link
+        };
+        match dialect::shape_of(mime, size, file.starts_with(chat::context_dir()), takes) {
+            dialect::Shape::Left => None,
+            dialect::Shape::Image => match std::fs::read(file) {
+                Ok(bytes) => Some(json!({"type": "image", "data": crate::mcp::base64(&bytes), "mimeType": mime.unwrap_or("image/png")})),
+                Err(_) => Some(link(takes)),
+            },
+            dialect::Shape::Embedded => match std::fs::read_to_string(file) {
+                Ok(text) => Some(json!({"type": "resource", "resource": {"uri": file_uri(file), "mimeType": mime.unwrap_or("text/plain"), "text": text}})),
+                Err(_) => Some(link(takes)),
+            },
+            dialect::Shape::Link | dialect::Shape::Path => Some(link(takes)),
         }
-        let mut link = json!({"type": "resource_link", "uri": file_uri(file), "name": name, "size": size});
-        if let Some(mime) = mime {
-            link["mimeType"] = json!(mime);
-        }
-        Some(link)
     }
 
     // ---- time
@@ -465,6 +557,11 @@ impl Engine {
                         let shown = self.look.dim("  it is not stopping: Ctrl-C again leaves");
                         self.note(out, &shown);
                     }
+                if self.hurry.late(self.now) {
+                    let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
+                    let words = format!("{who} has not stopped. Your message stays in the queue and goes when the turn ends.");
+                    self.window(out, chat::Event::Note { text: words, bad: true });
+                }
                 if self.opts.interactive && self.asks.is_empty() && self.page.fresh {
                     let frame = SPIN[(self.now.as_millis() / 120) as usize % SPIN.len()];
                     let doing = self
@@ -489,6 +586,90 @@ impl Engine {
         };
         let words = self.with_first_printed(words);
         self.fatal(words, out);
+    }
+}
+
+/// How long the agent has to stop for a message that was sent now, before the person is told that it has not and that the message
+/// waits for the turn to end.
+const SEND_NOW_WITHIN: Duration = Duration::from_secs(10);
+
+/// What is known of the messages that were asked to go first ("Send now"): how many of those that wait are such, at the front of the
+/// queue and in the order they were asked, and since when the turn is being stopped for them. The place in the queue is what says
+/// which messages they are, so one that the person moves or takes back is simply where it is, and there is no second queue.
+#[derive(Debug, Default)]
+pub(super) struct Hurry {
+    first: usize,
+    since: Option<Duration>,
+    told_late: bool,
+}
+
+/// What a press of "Send now" comes to.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Pressed {
+    /// There is no such message, or it is among the first already: the same press twice is one (and a press after the agent was late is
+    /// another).
+    Nothing,
+    /// The message goes to place `to` of the queue, behind those that were pressed before it. `stop`: the turn is asked to stop, which
+    /// the first press does, and a press after the agent was told to be late does again.
+    Moved { to: usize, stop: bool },
+}
+
+impl Hurry {
+    /// A press on the message at `place` of a queue of `len` messages, at `now`.
+    pub(super) fn press(&mut self, place: usize, len: usize, now: Duration) -> Pressed {
+        if place >= len {
+            return Pressed::Nothing;
+        }
+        if place < self.first {
+            // The same press again is nothing, unless the agent was told to be late: then it is the person asking it once more.
+            if !self.told_late {
+                return Pressed::Nothing;
+            }
+            self.since = Some(now);
+            self.told_late = false;
+            return Pressed::Moved { to: place, stop: true };
+        }
+        let to = self.first;
+        self.first += 1;
+        let stop = self.since.is_none() || self.told_late;
+        if stop {
+            self.since = Some(now);
+            self.told_late = false;
+        }
+        Pressed::Moved { to, stop }
+    }
+
+    /// The message at `place` of the queue was taken back.
+    pub(super) fn taken_back(&mut self, place: usize) {
+        if place < self.first {
+            self.first -= 1;
+        }
+    }
+
+    /// All that waited is gone (Stop): the turn that ends is cancelled, and is not said to have been stopped for a message.
+    pub(super) fn emptied(&mut self) {
+        self.first = 0;
+    }
+
+    /// Whether the turn that ends now was stopped for a message that waits.
+    pub(super) fn cut(&self) -> bool {
+        self.first > 0 && self.since.is_some()
+    }
+
+    /// Whether the turn is being stopped for a message at all: the agent was asked to, and the turn has not ended.
+    pub(super) fn cutting(&self) -> bool {
+        self.since.is_some()
+    }
+
+    /// Whether the agent has had its time to stop and has not, said once for each press that asked it to.
+    pub(super) fn late(&mut self, now: Duration) -> bool {
+        match self.since {
+            Some(since) if self.first > 0 && !self.told_late && now.saturating_sub(since) > SEND_NOW_WITHIN => {
+                self.told_late = true;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -542,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn steer_promotes_queued_message_and_cancels_turn_without_dropping_remaining_queue() {
+    fn send_now_promotes_queued_message_and_cancels_turn_without_dropping_remaining_queue() {
         let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
         opts.chat = true;
         let mut engine = Engine::new(opts);
@@ -553,12 +734,70 @@ mod tests {
         engine.queue.push_back(Saying { text: "third".into(), files: Vec::new() });
 
         let mut out = Vec::new();
-        engine.steer(1, &mut out);
+        engine.send_now(1, "second", &mut out);
         // "second" is promoted to the front of the queue, and "first" and "third" are preserved.
         let texts: Vec<&str> = engine.queue.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(texts, vec!["second", "first", "third"]);
         assert!(engine.cancelling.is_some(), "active turn should be cancelling");
         assert!(!out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Unqueued { .. }))), "must not drop queued items");
+    }
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn hurry_a_press_moves_the_message_behind_those_pressed_before_and_asks_once() {
+        let mut hurry = Hurry::default();
+        assert!(!hurry.cut(), "nothing was asked yet");
+        // The third of four that wait is pressed: it goes to the front, and the turn is asked to stop.
+        assert_eq!(hurry.press(2, 4, secs(1)), Pressed::Moved { to: 0, stop: true });
+        // Another is pressed while the agent is stopping: it goes behind the first, and the agent is not asked again.
+        assert_eq!(hurry.press(3, 4, secs(2)), Pressed::Moved { to: 1, stop: false });
+        assert!(hurry.cut());
+    }
+
+    #[test]
+    fn hurry_the_same_message_pressed_twice_is_one_press() {
+        let mut hurry = Hurry::default();
+        assert_eq!(hurry.press(1, 3, secs(0)), Pressed::Moved { to: 0, stop: true });
+        // It is at the front now: a second press finds it there and does nothing.
+        assert_eq!(hurry.press(0, 3, secs(1)), Pressed::Nothing);
+        // A place that is not there is nothing either.
+        assert_eq!(hurry.press(3, 3, secs(1)), Pressed::Nothing);
+    }
+
+    #[test]
+    fn hurry_queue_edits_while_it_stops_keep_the_count_of_those_that_go_first() {
+        let mut hurry = Hurry::default();
+        hurry.press(2, 3, secs(0));
+        hurry.press(2, 3, secs(0));
+        // One of those that go first is taken back: one is left. One that goes later is nothing to it.
+        hurry.taken_back(0);
+        assert_eq!(hurry.press(1, 2, secs(1)), Pressed::Moved { to: 1, stop: false });
+        hurry.taken_back(2);
+        assert!(hurry.cut());
+        // Stop drops all that waited: what ends is cancelled, not stopped for a message.
+        hurry.emptied();
+        assert!(!hurry.cut());
+    }
+
+    #[test]
+    fn hurry_an_agent_that_is_slow_is_told_of_once_and_asked_again_by_the_next_press() {
+        let mut hurry = Hurry::default();
+        hurry.press(1, 3, secs(0));
+        assert!(!hurry.late(secs(10)), "its time is not over yet");
+        assert!(hurry.late(secs(11)));
+        assert!(!hurry.late(secs(30)), "said once");
+        // A press after that asks it again, and its time begins again.
+        assert_eq!(hurry.press(2, 3, secs(31)), Pressed::Moved { to: 1, stop: true });
+        assert!(!hurry.late(secs(40)));
+        assert!(hurry.late(secs(42)));
+        // The message that was hurried first is pressed once more, with the agent late again: it asks once more, and does not move it.
+        assert_eq!(hurry.press(0, 3, secs(50)), Pressed::Moved { to: 0, stop: true });
+        assert!(!hurry.late(secs(55)), "its time begins again");
+        // While it is being asked, the same press is nothing.
+        assert_eq!(hurry.press(0, 3, secs(56)), Pressed::Nothing);
     }
 
     #[test]

@@ -916,12 +916,10 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
         window.render_frame(cx);
         let all = crate::probe::all();
         assert!(all.contains("chat-env-pill:"), "missing chat-env-pill in:\n{all}");
+        // A row of the queue offers the one next thing and a menu for the rest; what the menu holds is drawn when it is open.
         for i in [0, 1] {
-            assert!(all.contains(&format!("queue-up-{i}:")), "missing queue-up-{i} in:\n{all}");
-            assert!(all.contains(&format!("queue-down-{i}:")), "missing queue-down-{i} in:\n{all}");
-            assert!(all.contains(&format!("queue-edit-{i}:")), "missing queue-edit-{i} in:\n{all}");
             assert!(all.contains(&format!("queue-send-now-{i}:")), "missing queue-send-now-{i} in:\n{all}");
-            assert!(all.contains(&format!("queue-remove-{i}:")), "missing queue-remove-{i} in:\n{all}");
+            assert!(all.contains(&format!("queue-more-{i}:")), "missing queue-more-{i} in:\n{all}");
         }
 
         // Reordering: move item 1 up to 0.
@@ -934,13 +932,21 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
             assert_eq!(log.items[2], Item::User { text: "First queued follow-up".into(), queued: true, files: Vec::new() });
         }
 
-        // Send Now on item 1 ("First queued follow-up") promotes it to index 0 while preserving "Second queued follow-up".
+        // The program tells of the move that was made, which the window had made already.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::QueueMoved { from: 1, to: 0 }], cx));
+        // Send now on the message at place 1 ("First queued follow-up") is said to the program, which moves it to the front and tells the
+        // window; the window moves nothing by itself.
         view.update(cx, |view, cx| {
-            view.queue_send_now(1, "First queued follow-up".into(), Vec::new(), cx);
+            view.queue_send_now(1, "First queued follow-up".into(), cx);
         });
         {
             let log = terminal.read(cx).chat().unwrap();
-            assert_eq!(log.items.len(), 3, "both queued items remain in transcript across Send Now");
+            assert_eq!(log.items[1], Item::User { text: "Second queued follow-up".into(), queued: true, files: Vec::new() });
+        }
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::QueueMoved { from: 1, to: 0 }], cx));
+        {
+            let log = terminal.read(cx).chat().unwrap();
+            assert_eq!(log.items.len(), 3, "both queued items remain in transcript across Send now");
             assert_eq!(log.items[1], Item::User { text: "First queued follow-up".into(), queued: true, files: Vec::new() });
             assert_eq!(log.items[2], Item::User { text: "Second queued follow-up".into(), queued: true, files: Vec::new() });
         }
@@ -2233,4 +2239,53 @@ fn stop_resolves_open_ask_as_not_answered_and_ends_with_stopped_and_try_again_ke
         assert!(all.contains("chat-error-copy-request-id:"), "missing chat-error-copy-request-id in:\n{all}");
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_picture_for_an_agent_that_takes_none_is_offered_as_its_path_and_a_large_file_is_refused(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::Hello { who: "Cursor Agent".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-pics".into()) },
+        Event::Takes { image: false },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let dir = std::env::temp_dir().join(format!("cursio-attach-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (shot, huge, note) = (dir.join("shot.png"), dir.join("huge.bin"), dir.join("note.txt"));
+    std::fs::write(&shot, [0x89, b'P', b'N', b'G']).unwrap();
+    std::fs::write(&note, "hello").unwrap();
+    std::fs::File::create(&huge).unwrap().set_len(crate::chat::MOST_FILE + 1).unwrap();
+    let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.attach(&[shot.clone(), huge.clone(), note.clone()], cx));
+        view.update(cx, |view, _| {
+            // Only the file goes along; the picture is offered as its path, and the large one is refused.
+            assert_eq!(view.attached(), vec![text(&note)]);
+            assert_eq!(view.path_offers, vec![text(&shot)]);
+        });
+        {
+            let log = terminal.read(cx).chat().unwrap();
+            let said: Vec<&str> = log.items.iter().filter_map(|item| if let Item::Note { text, .. } = item { Some(text.as_str()) } else { None }).collect();
+            assert!(said.contains(&"Cursor Agent takes no pictures, so shot.png was not attached"), "{said:?}");
+            assert!(said.contains(&"huge.bin is larger than 50 MB, so it was not attached"), "{said:?}");
+        }
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(crate::probe::all().contains("chat-path-offer-0:"), "the offer is a pill over the field:\n{}", crate::probe::all());
+        // Taking the offer puts the path in the words, and the offer is gone.
+        view.update(cx, |view, cx| {
+            view.use_path_offer(0, window, cx);
+            assert_eq!(view.composer.read(cx).value().as_ref(), text(&shot));
+            assert!(view.path_offers.is_empty());
+        });
+        // An agent that takes pictures is given the picture as any file.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Takes { image: true }], cx));
+        view.update(cx, |view, cx| {
+            view.attach(&[shot.clone()], cx);
+            assert_eq!(view.attached(), vec![text(&note), text(&shot)]);
+            assert!(view.path_offers.is_empty());
+        });
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&dir).ok();
 }
