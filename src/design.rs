@@ -248,6 +248,35 @@ pub fn divider(theme: &Theme, on: Tone) -> Div {
     div().flex_none().w_full().h(px(1.0)).bg(line(theme, on))
 }
 
+// ---- the picked tab ---------------------------------------------------------------------------------------------------
+
+/// What the pill of the picked tab is made of: a fill that is lit from above, going from `top` down to `bottom`, and the shadow
+/// that lifts it off the bar. The strip's chips and the sidebar's rows have this one look (`Surface::picked_pill`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickedLook {
+    pub top: Hsla,
+    pub bottom: Hsla,
+    pub shadow: BoxShadow,
+}
+
+/// The pill of the picked tab on this theme, said once. On a dark window it is the tone a picked thing has always had at its
+/// foot and a little lighter above, with a close shadow of black. On paper it is the pane's own white, a hair deeper at its foot:
+/// it cannot be lighter than the pane, so a fainter shadow does the lifting. On the glass the pill is thin, so that it takes the
+/// tint of the desktop behind it (the text's colour on a dark scheme, the paper on a light one): after the ground, the one fill
+/// of the window that is see-through. Its words are held to the worst desktop there could be (`tests`).
+pub fn picked_look(theme: &Theme) -> PickedLook {
+    let paper = fill(theme, Tone::Raised);
+    match (theme.glass, theme.appearance == Appearance::Dark) {
+        (true, true) => PickedLook { top: theme.text.opacity(0.24), bottom: theme.text.opacity(0.13), shadow: cast(2.0, 7.0, 0.30) },
+        (true, false) => PickedLook { top: paper.opacity(0.85), bottom: paper.opacity(0.62), shadow: cast(2.0, 7.0, 0.18) },
+        (false, true) => {
+            let picked = selected(theme, Tone::Raised);
+            PickedLook { top: mix(picked, theme.text, 0.055), bottom: mix(picked, theme.text, 0.015), shadow: cast(2.0, 7.0, 0.50) }
+        }
+        (false, false) => PickedLook { top: paper, bottom: mix(paper, black(), 0.035), shadow: cast(2.0, 7.0, 0.16) },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
