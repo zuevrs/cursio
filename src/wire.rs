@@ -322,10 +322,16 @@ pub struct Elsewhere {
 pub enum Request {
     /// `outside` is a window saying it wants to hear of the agents that run outside Cursio: a server that does not
     /// know the word does not mind it, and says nothing of them.
+    ///
+    /// `native` is a window that draws the document of a program that speaks the Tern Surface Protocol itself
+    /// (`tsp::NATIVE`) and wants to be told it, with `Reply::Surface`: a server that does not know the word does not mind it
+    /// and says nothing, and a window that does not say it is told nothing a build before could not read.
     Hello {
         version: u32,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         outside: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        native: bool,
     },
     Spawn(Spawn),
     /// A new pane that no window asked for: answered with `Launched`.
@@ -610,6 +616,9 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<u32>,
     },
+    /// What became of the document that the program in `pane` describes (`tsp::Native`): told only to a window that said
+    /// `native` in its greeting, first as a snapshot, then change by change.
+    Surface { pane: u32, news: crate::tsp::Native },
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -1042,8 +1051,9 @@ mod tests {
             Request::Rename { pane: 5, name: None },
             Request::Say { pane: 2, text: "run the tests".into(), enter: true },
             Request::Keys { pane: 2, keys: vec!["down".into(), "enter".into()] },
-            Request::Hello { version: VERSION, outside: true },
-            Request::Hello { version: VERSION, outside: false },
+            Request::Hello { version: VERSION, outside: true, native: false },
+            Request::Hello { version: VERSION, outside: false, native: false },
+            Request::Hello { version: VERSION, outside: true, native: true },
             outside_word(),
             Request::Runs { news: true },
             Request::Runs { news: false },
@@ -1091,6 +1101,20 @@ mod tests {
             Reply::Panes(vec![info]),
             Reply::Elsewhere(vec![elsewhere_row()]),
             Reply::Elsewhere(Vec::new()),
+            Reply::Surface {
+                pane: 7,
+                news: crate::tsp::Native::Snapshot {
+                    structured: true,
+                    surfaces: vec![crate::tsp::Opened {
+                        id: "s:1".into(),
+                        mode: "screen".into(),
+                        listen: true,
+                        ops: vec![serde_json::json!(["add", "main", "s:1", null, { "id": "main", "k": "col" }])],
+                    }],
+                },
+            },
+            Reply::Surface { pane: 7, news: crate::tsp::Native::Frame { sf: "s:1".into(), ops: Vec::new() } },
+            Reply::Surface { pane: 7, news: crate::tsp::Native::Close { id: "s:1".into() } },
             Reply::Runs(vec![crate::runs::Run {
                 id: 4,
                 schedule: "nightly".into(),
@@ -1168,13 +1192,18 @@ mod tests {
         assert!(serde_json::from_str::<OldRequest>(&word).is_err());
         // The greeting of a window that does not ask is what every build before this sent, byte for byte; and one that
         // asks says more, which an old server does not mind.
-        let plain = serde_json::to_string(&Request::Hello { version: VERSION, outside: false }).unwrap();
+        let plain = serde_json::to_string(&Request::Hello { version: VERSION, outside: false, native: false }).unwrap();
         assert_eq!(plain, format!(r#"{{"Hello":{{"version":{VERSION}}}}}"#));
-        let asks = serde_json::to_string(&Request::Hello { version: VERSION, outside: true }).unwrap();
+        let asks = serde_json::to_string(&Request::Hello { version: VERSION, outside: true, native: false }).unwrap();
         assert!(matches!(serde_json::from_str::<OldRequest>(&asks), Ok(OldRequest::Hello { .. })), "{asks}");
         // The greeting of an old window is a window that does not ask.
-        assert_eq!(serde_json::from_str::<Request>(&plain).unwrap(), Request::Hello { version: VERSION, outside: false });
-        assert_eq!(serde_json::from_str::<Request>(&asks).unwrap(), Request::Hello { version: VERSION, outside: true });
+        assert_eq!(serde_json::from_str::<Request>(&plain).unwrap(), Request::Hello { version: VERSION, outside: false, native: false });
+        assert_eq!(serde_json::from_str::<Request>(&asks).unwrap(), Request::Hello { version: VERSION, outside: true, native: false });
+        // A window that draws the document says so on top of that, which an old server does not mind either; one that does
+        // not say it is not told, whatever the server is.
+        let draws = serde_json::to_string(&Request::Hello { version: VERSION, outside: true, native: true }).unwrap();
+        assert!(matches!(serde_json::from_str::<OldRequest>(&draws), Ok(OldRequest::Hello { .. })), "{draws}");
+        assert_eq!(serde_json::from_str::<Request>(&draws).unwrap(), Request::Hello { version: VERSION, outside: true, native: true });
         // A word with only what it must have is read, and what a later build adds is left.
         let least = r#"{"Outside":{"agent":"Codex","key":"k","state":null}}"#;
         let Request::Outside { agent, state, host, pid, .. } = serde_json::from_str::<Request>(least).unwrap() else {

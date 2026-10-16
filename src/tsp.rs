@@ -359,36 +359,55 @@ impl Filter {
 pub use crate::tsp_cards::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
+pub(crate) enum Mode {
     Inline,
     Screen,
     Flow,
 }
 
-struct SurfaceNode {
-    kind: String,
-    props: Map<String, Value>,
-    children: Vec<String>,
-    parent: Option<String>,
+impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Inline => "inline",
+            Mode::Screen => "screen",
+            Mode::Flow => "flow",
+        }
+    }
+
+    fn of(name: &str) -> Option<Mode> {
+        match name {
+            "inline" => Some(Mode::Inline),
+            "screen" => Some(Mode::Screen),
+            "flow" => Some(Mode::Flow),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) struct SurfaceNode {
+    pub(crate) kind: String,
+    pub(crate) props: Map<String, Value>,
+    pub(crate) children: Vec<String>,
+    pub(crate) parent: Option<String>,
 }
 
 impl SurfaceNode {
-    fn role(&self) -> Option<&str> {
+    pub(crate) fn role(&self) -> Option<&str> {
         self.props.get("role").and_then(Value::as_str)
     }
 
-    fn hidden(&self) -> bool {
+    pub(crate) fn hidden(&self) -> bool {
         self.props.get("hidden").and_then(Value::as_bool) == Some(true)
     }
 }
 
 /// One surface the program opened: the tree of nodes it has described, by id.
-struct Surface {
-    id: String,
-    mode: Mode,
+pub(crate) struct Surface {
+    pub(crate) id: String,
+    pub(crate) mode: Mode,
     /// Whether the program reads what is said to it. One that does not gets no acknowledgements.
-    listen: bool,
-    nodes: HashMap<String, SurfaceNode>,
+    pub(crate) listen: bool,
+    pub(crate) nodes: HashMap<String, SurfaceNode>,
 }
 
 impl Surface {
@@ -569,6 +588,11 @@ impl Surface {
 #[derive(Default)]
 pub struct Doc {
     surfaces: Vec<Surface>,
+    /// Counts what a window has applied (`apply_native`), so that what is drawn from the document is made again only when
+    /// it has changed.
+    rev: u64,
+    /// Whether the program said, in its query, that it hears what a window that draws the document says back (`NATIVE`).
+    structured: bool,
 }
 
 impl Doc {
@@ -577,7 +601,7 @@ impl Doc {
     }
 
     /// The surface that is shown: a full-screen one when there is one, and else the last the program opened.
-    fn live(&self) -> Option<&Surface> {
+    pub(crate) fn live(&self) -> Option<&Surface> {
         self.surfaces.iter().rev().find(|surface| surface.mode == Mode::Screen).or(self.surfaces.last())
     }
 
@@ -597,6 +621,190 @@ impl Doc {
     }
 }
 
+// ---- the document, for a window that draws it ------------------------------------------------
+
+/// What the server and a window that draws the document itself (`tsp_native`) say to each other. A window says it in its
+/// greeting (`Request::Hello`); a program may list it among the `features` of its query to be told, with its hello, that the
+/// window says back what it did (`Input`) and not only keys. A change that an older side would misread is a new number.
+pub const NATIVE: &str = "tsp-native-1";
+
+/// A surface as a window is told of it: how it was opened, and the operations that build what it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opened {
+    pub id: String,
+    pub mode: String,
+    pub listen: bool,
+    pub ops: Vec<Value>,
+}
+
+/// News of the document for a window that draws it. The window holds what the server holds by applying these in order, and
+/// starts from a `Snapshot`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Native {
+    /// Everything as it is now: what the window held is dropped. A window that looks at a pane for the first time is told
+    /// this, and so is one that is back after its connection broke, which cannot know what it missed. Nothing in `surfaces`
+    /// says the program has closed everything.
+    Snapshot { structured: bool, surfaces: Vec<Opened> },
+    /// The program opened a surface (`o`).
+    Open(Opened),
+    /// The operations of a frame (`f`), as the server was given them.
+    Frame { sf: String, ops: Vec<Value> },
+    /// The program closed a surface (`x`).
+    Close { id: String },
+    /// Whether the program hears what the window says back (see `NATIVE`).
+    Structured(bool),
+}
+
+impl Surface {
+    /// The operations that build this surface as it is, from nothing: its own properties, then one `add` for each node, a
+    /// parent before its children, in the order they are shown. They are flat on purpose: a node with its children inside it
+    /// is as deep in JSON as it is in the tree, and a tree at the deepest it may be would not be read back (serde_json stops
+    /// at 128 levels).
+    fn rebuild(&self) -> Vec<Value> {
+        let mut ops = Vec::new();
+        if let Some(root) = self.nodes.get(&self.id).filter(|root| !root.props.is_empty()) {
+            ops.push(json!(["set", self.id, root.props]));
+        }
+        self.walk(&self.id, &mut |id, node| {
+            if let Some(parent) = node.parent.as_deref().filter(|_| id != self.id) {
+                ops.push(json!(["add", id, parent, null, { "id": id, "k": node.kind, "p": node.props }]));
+            }
+        });
+        ops
+    }
+}
+
+impl Doc {
+    /// What is open, as a window that looks now is told of it.
+    pub fn snapshot(&self) -> Vec<Opened> {
+        self.surfaces
+            .iter()
+            .map(|surface| Opened { id: surface.id.clone(), mode: surface.mode.name().into(), listen: surface.listen, ops: surface.rebuild() })
+            .collect()
+    }
+
+    /// Takes in what the server said, as the server did: what does not apply is left, as it was left there.
+    pub fn apply_native(&mut self, news: &Native) {
+        match news {
+            Native::Snapshot { structured, surfaces } => {
+                self.surfaces.clear();
+                self.structured = *structured;
+                for opened in surfaces {
+                    self.restore(opened);
+                }
+            }
+            Native::Open(opened) => self.restore(opened),
+            Native::Frame { sf, ops } => {
+                if let Some(surface) = self.surface_mut(sf) {
+                    for op in ops {
+                        let _ = surface.apply(op);
+                    }
+                }
+            }
+            Native::Close { id } => self.close(id),
+            Native::Structured(on) => self.structured = *on,
+        }
+        self.rev = self.rev.wrapping_add(1);
+    }
+
+    fn restore(&mut self, opened: &Opened) {
+        let Some(mode) = Mode::of(&opened.mode) else { return };
+        self.open(&opened.id, mode, opened.listen);
+        if let Some(surface) = self.surface_mut(&opened.id) {
+            for op in &opened.ops {
+                let _ = surface.apply(op);
+            }
+        }
+    }
+
+    /// Forgets all of it: the program is gone.
+    pub fn clear(&mut self) {
+        self.apply_native(&Native::Snapshot { structured: false, surfaces: Vec::new() });
+    }
+
+    /// How many pieces of news have been applied.
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    /// Whether the program hears what the window says back, and not only keys.
+    pub fn structured(&self) -> bool {
+        self.structured
+    }
+}
+
+/// What a window that draws the document says back to a program that said it hears it (`structured`): the shapes are this
+/// build's (`tsp-native-1`), for the protocol's text says nothing of what a terminal sends of a pointer, a key or an edit.
+/// Positions in a text are UTF-16 units, as in the `splice` operation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input {
+    /// A click on a node: what the node says that it does (`actions.click`), where in it, and with what button.
+    Pointer { id: String, act: Option<String>, button: &'static str, x: f32, y: f32 },
+    /// A key, as the window names it (`enter`, `escape`, `up`, `a`...), with the modifiers held and the text it types.
+    Key { key: String, mods: Vec<&'static str>, text: Option<String> },
+    /// What was written in a field: where, how much of what was there was taken out, what was put in, and the whole text.
+    Edit { id: String, at: usize, removed: usize, inserted: String, text: String, cursor: usize, anchor: usize },
+}
+
+/// What `input` is, written as the message `e` the program reads, for the surface `sf`.
+pub fn input_wire(sf: &str, input: &Input) -> Vec<u8> {
+    let body = match input {
+        Input::Pointer { id, act, button, x, y } => {
+            let mut body = json!({ "ev": "pointer", "sf": sf, "id": id, "btn": button, "x": x, "y": y });
+            if let Some(act) = act {
+                body["do"] = json!(act);
+            }
+            body
+        }
+        Input::Key { key, mods, text } => {
+            let mut body = json!({ "ev": "key", "sf": sf, "key": key, "mods": mods });
+            if let Some(text) = text {
+                body["text"] = json!(text);
+            }
+            body
+        }
+        Input::Edit { id, at, removed, inserted, text, cursor, anchor } => json!({
+            "ev": "edit", "sf": sf, "id": id, "at": at, "del": removed, "ins": inserted, "text": text, "cursor": cursor, "anchor": anchor,
+        }),
+    };
+    wire('e', &body)
+}
+
+/// The keys that make what a program holds in a field (`old`, its caret `cursor` in UTF-16 units, or at the end) into `new`,
+/// for a program that hears only keys: the caret goes to the end of what changed, what was there is taken out with
+/// backspaces, and what is new is typed. A program that reads a line of keys cannot be told more.
+pub fn edit_keys(old: &str, cursor: Option<usize>, new: &str) -> Vec<Press> {
+    let (before, after): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    let head = before.iter().zip(&after).take_while(|(a, b)| a == b).count();
+    let tail = before[head..].iter().rev().zip(after[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let (gone, put) = (&before[head..before.len() - tail], &after[head..after.len() - tail]);
+    let here = match cursor {
+        None => before.len(),
+        Some(units) => {
+            let mut at = 0usize;
+            let mut seen = 0usize;
+            for ch in &before {
+                if seen >= units {
+                    break;
+                }
+                seen += ch.len_utf16();
+                at += 1;
+            }
+            at
+        }
+    };
+    let end = before.len() - tail;
+    let mut keys = Vec::new();
+    keys.extend(std::iter::repeat_n(if end >= here { Press::Right } else { Press::Left }, end.abs_diff(here)));
+    if !gone.is_empty() {
+        keys.push(Press::Text("\x7f".repeat(gone.len())));
+    }
+    if !put.is_empty() {
+        keys.push(Press::Text(put.iter().collect()));
+    }
+    keys
+}
+
 // ---- the terminal's side of the conversation -------------------------------------------------
 
 /// What came of some output: what the emulator is to parse, and what the program is to be told.
@@ -605,6 +813,8 @@ pub struct Fed {
     pub clean: Vec<u8>,
     /// In the order it is to be written: the replies to what was asked, what went wrong, and the acknowledgements.
     pub reply: Vec<u8>,
+    /// What the document became, for the windows that draw it.
+    pub native: Vec<Native>,
 }
 
 struct Joined {
@@ -625,6 +835,8 @@ pub struct Tsp {
     shown: Vec<String>,
     painted: bool,
     dirty: bool,
+    /// Whether the program listed `NATIVE` among its features: its hello then says that a window may be told.
+    structured: bool,
 }
 
 impl Tsp {
@@ -638,6 +850,7 @@ impl Tsp {
             shown: Vec::new(),
             painted: false,
             dirty: false,
+            structured: false,
         }
     }
 
@@ -656,7 +869,7 @@ impl Tsp {
                 Piece::Bytes(bytes) => fed.clean.extend_from_slice(&bytes),
                 Piece::Message(message) => {
                     if let Some(whole) = self.join(message, &mut fed.reply) {
-                        self.hear(whole, &mut fed.reply, &mut applied);
+                        self.hear(whole, &mut fed.reply, &mut applied, &mut fed.native);
                     }
                 }
             }
@@ -707,7 +920,7 @@ impl Tsp {
         }
     }
 
-    fn hear(&mut self, message: Message, reply: &mut Vec<u8>, applied: &mut Vec<(String, u64)>) {
+    fn hear(&mut self, message: Message, reply: &mut Vec<u8>, applied: &mut Vec<(String, u64)>, news: &mut Vec<Native>) {
         let verb = message.verb;
         // A palette, a stylesheet and a blob are for a terminal that draws more than text; the program is not told so,
         // as the protocol says of what a terminal does not know.
@@ -722,19 +935,20 @@ impl Tsp {
             }
         };
         match verb {
-            'q' => self.query(&body, reply),
-            'o' => self.open(&body, reply),
-            'f' => self.frame(&body, reply, applied),
+            'q' => self.query(&body, reply, news),
+            'o' => self.open(&body, reply, news),
+            'f' => self.frame(&body, reply, applied, news),
             _ => {
                 if let Some(id) = body.get("id").and_then(Value::as_str) {
                     self.doc.close(id);
                     self.dirty = true;
+                    news.push(Native::Close { id: id.to_string() });
                 }
             }
         }
     }
 
-    fn query(&mut self, body: &Value, reply: &mut Vec<u8>) {
+    fn query(&mut self, body: &Value, reply: &mut Vec<u8>, news: &mut Vec<Native>) {
         // The only other question, which blobs are held, gets no answer, as for a terminal that holds none.
         if body.get("q").and_then(Value::as_str) != Some("hello") {
             return;
@@ -744,10 +958,15 @@ impl Tsp {
         if !speaks {
             return;
         }
-        reply.extend(wire('r', &hello(self.size, self.dark)));
+        let structured = body.get("features").and_then(Value::as_array).is_some_and(|all| all.iter().any(|f| f.as_str() == Some(NATIVE)));
+        if structured != self.structured {
+            self.structured = structured;
+            news.push(Native::Structured(structured));
+        }
+        reply.extend(wire('r', &hello(self.size, self.dark, structured)));
     }
 
-    fn open(&mut self, body: &Value, reply: &mut Vec<u8>) {
+    fn open(&mut self, body: &Value, reply: &mut Vec<u8>, news: &mut Vec<Native>) {
         let Some(id) = body.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) else {
             reply.extend(error_event(None, None, None, "o without an id"));
             return;
@@ -771,9 +990,10 @@ impl Tsp {
         }
         self.doc.open(id, mode, listen);
         self.dirty = true;
+        news.push(Native::Open(Opened { id: id.to_string(), mode: mode.name().into(), listen, ops: Vec::new() }));
     }
 
-    fn frame(&mut self, body: &Value, reply: &mut Vec<u8>, applied: &mut Vec<(String, u64)>) {
+    fn frame(&mut self, body: &Value, reply: &mut Vec<u8>, applied: &mut Vec<(String, u64)>, news: &mut Vec<Native>) {
         let (Some(sf), Some(s), Some(ops)) = (
             body.get("sf").and_then(Value::as_str),
             body.get("s").and_then(Value::as_u64),
@@ -792,6 +1012,7 @@ impl Tsp {
             }
         }
         self.dirty = true;
+        news.push(Native::Frame { sf: sf.to_string(), ops: ops.clone() });
         if surface.listen {
             match applied.iter_mut().find(|(seen, _)| seen == sf) {
                 Some((_, highest)) => *highest = (*highest).max(s),
@@ -820,6 +1041,11 @@ impl Tsp {
     /// starts in the pane next is asked again.
     pub fn reset(&mut self) {
         *self = Tsp::new(self.size, self.dark);
+    }
+
+    /// The document as it is, for a window that looks at the pane now (`Native::Snapshot`).
+    pub fn snapshot(&self) -> Native {
+        Native::Snapshot { structured: self.structured, surfaces: self.doc.snapshot() }
     }
 
     /// The Ask dialog the program has open, for a window to draw.
@@ -867,14 +1093,16 @@ impl Tsp {
 
 /// What a terminal says of itself when it is asked. `kinds` is what `lines` can write: the program falls back, per kind, on
 /// what it can describe with these.
-fn hello(size: Size, dark: bool) -> Value {
+fn hello(size: Size, dark: bool, structured: bool) -> Value {
     json!({
         "r": "hello",
         "v": 1,
         "term": "cursio",
         "ver": env!("CARGO_PKG_VERSION"),
         "kinds": KINDS,
-        "features": [],
+        // What is not claimed is not done: `edit`, `undo` and `send` are what a terminal that edits for the program says, and
+        // the shapes of their events are not in what this build has of the protocol. `NATIVE` only when the program asked.
+        "features": if structured { json!([NATIVE]) } else { json!([]) },
         "apc": APC_ASKED,
         "credits": CREDITS,
         "cols": size.cols,
@@ -1973,6 +2201,204 @@ mod tests {
         // A segment with no `;` after it is the body.
         assert_eq!(Message::parse(b"b;id=ab").unwrap().body, b"id=ab");
         assert!(Message::parse(b"").is_none() && Message::parse(b"1;x").is_none() && Message::parse(b"fx;").is_none());
+    }
+
+    /// What a window holds after it was told `news`, in order.
+    fn window_of(news: &[Native]) -> Doc {
+        let mut window = Doc::default();
+        for one in news {
+            window.apply_native(one);
+        }
+        window
+    }
+
+    fn drawn(tsp: &mut Tsp) -> Vec<Native> {
+        let mut told = feed(tsp, 'o', json!({ "id": "s:1", "mode": "screen" })).native;
+        told.extend(
+            feed(tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": [
+                ["add", "main", "s:1", null, { "id": "main", "k": "col", "c": [
+                    { "id": "t1", "k": "text", "p": { "text": "one" } },
+                    { "id": "t2", "k": "text", "p": { "text": "two" } },
+                ] }],
+                ["add", "dock", "s:1", null, { "id": "dock", "k": "col" }],
+            ] }))
+            .native,
+        );
+        told
+    }
+
+    #[test]
+    fn a_window_that_starts_from_a_snapshot_and_takes_the_changes_holds_what_the_server_holds() {
+        let mut tsp = Tsp::new(SIZE, true);
+        let told = drawn(&mut tsp);
+        // A window that looks now starts from the snapshot; one that was there from the first word has all of what was said.
+        let mut late = window_of(&[tsp.snapshot()]);
+        let mut early = window_of(&told);
+        let changes = [
+            json!({ "sf": "s:1", "s": 2, "ops": [["text", "t1", "append", " more"], ["add", "t3", "main", "t2", { "id": "t3", "k": "badge", "p": { "text": "new" } }]] }),
+            json!({ "sf": "s:1", "s": 3, "ops": [["move", "t2", "dock", null], ["set", "t1", { "tone": "accent" }], ["del", "t3"]] }),
+            json!({ "sf": "s:1", "s": 4, "ops": [["splice", "t2", 1, 1, "WO"], ["add", "e", "dock", null, { "id": "e", "k": "editor", "p": { "text": "typed", "cursor": 5 } }]] }),
+        ];
+        for body in changes {
+            for news in feed(&mut tsp, 'f', body).native {
+                late.apply_native(&news);
+                early.apply_native(&news);
+            }
+        }
+        assert_eq!(late.snapshot(), tsp.doc.snapshot());
+        assert_eq!(early.snapshot(), tsp.doc.snapshot());
+        // Each window got the revision of each piece of news, so that what is drawn from it is made again when it changed.
+        assert!(late.rev() >= 4 && early.rev() > late.rev());
+        // The things the changes did are in it: text appended, a node moved out of the transcript, one deleted.
+        let live = late.live().expect("a surface is open");
+        let prop = |id: &str, name: &str| live.nodes.get(id).and_then(|node| node.props.get(name)).and_then(Value::as_str).map(str::to_string);
+        assert_eq!(prop("t1", "text").as_deref(), Some("one more"));
+        assert_eq!(prop("t2", "text").as_deref(), Some("tWOo"));
+        assert_eq!(live.nodes["main"].children, ["t1"]);
+        assert_eq!(live.nodes["dock"].children, ["t2", "e"]);
+        assert!(!live.nodes.contains_key("t3"));
+    }
+
+    #[test]
+    fn a_window_that_looks_late_or_again_is_told_all_of_it_and_what_it_held_is_dropped() {
+        let mut tsp = Tsp::new(SIZE, true);
+        drawn(&mut tsp);
+        // A window that was there before the connection broke holds something older, and something that is gone now.
+        let mut back = Doc::default();
+        back.apply_native(&Native::Open(Opened { id: "old".into(), mode: "inline".into(), listen: true, ops: Vec::new() }));
+        back.apply_native(&Native::Frame { sf: "old".into(), ops: vec![json!(["add", "x", "old", null, { "id": "x", "k": "text", "p": { "text": "stale" } }])] });
+        back.apply_native(&tsp.snapshot());
+        assert_eq!(back.snapshot(), tsp.doc.snapshot());
+        assert!(back.live().is_some_and(|surface| surface.id == "s:1" && surface.mode == Mode::Screen));
+        // The program closed its surface while the window was away: an empty snapshot says so.
+        assert!(feed(&mut tsp, 'x', json!({ "id": "s:1" })).native == [Native::Close { id: "s:1".into() }]);
+        back.apply_native(&tsp.snapshot());
+        assert!(!back.is_open() && back.live().is_none());
+        // And when the program is gone without closing it, the server forgets and the window with it.
+        drawn(&mut tsp);
+        tsp.reset();
+        let mut window = window_of(&[tsp.snapshot()]);
+        assert!(!window.is_open());
+        window.apply_native(&Native::Open(Opened { id: "z".into(), mode: "flow".into(), listen: false, ops: Vec::new() }));
+        window.clear();
+        assert!(!window.is_open());
+    }
+
+    #[test]
+    fn a_surface_opened_in_a_mode_takes_the_place_of_the_one_there_and_the_window_does_the_same() {
+        let mut tsp = Tsp::new(SIZE, true);
+        let mut told = drawn(&mut tsp);
+        told.extend(feed(&mut tsp, 'o', json!({ "id": "s:2", "mode": "screen" })).native);
+        told.extend(feed(&mut tsp, 'o', json!({ "id": "s:3", "mode": "inline" })).native);
+        let window = window_of(&told);
+        assert_eq!(window.snapshot(), tsp.doc.snapshot());
+        assert_eq!(window.snapshot().iter().map(|opened| opened.id.as_str()).collect::<Vec<_>>(), ["s:2", "s:3"]);
+        assert_eq!(window_of(&[tsp.snapshot()]).snapshot(), window.snapshot());
+        // A surface that is adopted is not opened, and an operation for one that is not open is not forwarded.
+        assert!(feed(&mut tsp, 'o', json!({ "id": "s:9", "adopt": true })).native.is_empty());
+        assert!(feed(&mut tsp, 'f', json!({ "sf": "nope", "s": 1, "ops": [] })).native.is_empty());
+    }
+
+    #[test]
+    fn a_tree_as_deep_as_it_may_be_and_a_text_as_long_as_it_may_be_travel_in_a_snapshot() {
+        let mut tsp = Tsp::new(SIZE, true);
+        let mut told = feed(&mut tsp, 'o', json!({ "id": "s:1", "mode": "screen" })).native;
+        // `MAX_DEPTH` levels under the surface, each added under the one before it (a program cannot nest them in one
+        // message either: JSON stops at 128 levels).
+        let last = format!("n{}", MAX_DEPTH - 1);
+        let ops: Vec<Value> = (0..MAX_DEPTH)
+            .map(|level| {
+                let (id, parent) = (format!("n{level}"), if level == 0 { "s:1".to_string() } else { format!("n{}", level - 1) });
+                json!(["add", id, parent, null, { "id": id, "k": if level + 1 == MAX_DEPTH { "md" } else { "col" } }])
+            })
+            .collect();
+        told.extend(feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": ops })).native);
+        assert_eq!(tsp.doc.live().map(|surface| surface.nodes.len()), Some(MAX_DEPTH + 1));
+        // One level more is refused, and the window is told the frame as the server was, and refuses it too.
+        let deeper = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 2, "ops": [["add", "x", last, null, { "id": "x", "k": "text" }]] }));
+        assert!(events(&deeper.reply).iter().any(|event| event["ev"] == "error"));
+        told.extend(deeper.native);
+        // The deepest holds the most that a text may: sent as a program sends what is larger than one string, in pieces.
+        let whole = json!({ "sf": "s:1", "s": 3, "ops": [["text", last, "set", "x".repeat(MAX_TEXT)]] }).to_string();
+        let pieces: Vec<&[u8]> = whole.as_bytes().chunks(100_000).collect();
+        for (at, piece) in pieces.iter().enumerate() {
+            let more = if at + 1 < pieces.len() { "m=1;" } else { "" };
+            let mut bytes = format!("\x1b_tsp;f;c=big;{more}").into_bytes();
+            bytes.extend_from_slice(piece);
+            bytes.extend_from_slice(b"\x1b\\");
+            let fed = tsp.feed(&bytes);
+            assert!(fed.reply.is_empty() || events(&fed.reply).iter().all(|event| event["ev"] == "ack"));
+            told.extend(fed.native);
+        }
+        let text_of = |doc: &Doc| doc.live().and_then(|surface| surface.nodes.get(&last)).and_then(|node| node.props.get("text")).and_then(Value::as_str).map(str::len);
+        assert_eq!(text_of(&tsp.doc), Some(MAX_TEXT));
+        // A window that looks now, and one that was told all along, hold it, to the byte.
+        let late = window_of(&[tsp.snapshot()]);
+        assert_eq!((late.live().map(|surface| surface.nodes.len()), text_of(&late)), (Some(MAX_DEPTH + 1), Some(MAX_TEXT)));
+        assert_eq!(late.snapshot(), tsp.doc.snapshot());
+        assert_eq!(window_of(&told).snapshot(), tsp.doc.snapshot());
+        // The snapshot is a message like the rest: it goes through the wire and comes back whole.
+        let sent = serde_json::to_string(&tsp.snapshot()).unwrap();
+        assert_eq!(serde_json::from_str::<Native>(&sent).unwrap(), tsp.snapshot());
+        // One more byte is refused by the server, as it is by every window.
+        let over = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 4, "ops": [["text", last, "append", "y"]] }));
+        assert!(events(&over.reply).iter().any(|event| event["ev"] == "error"));
+        assert_eq!(text_of(&tsp.doc), Some(MAX_TEXT));
+    }
+
+    #[test]
+    fn a_program_is_told_that_a_window_says_more_than_keys_only_when_it_asked_to_be() {
+        let mut tsp = Tsp::new(SIZE, true);
+        // Omp's own query lists what it can do for a terminal that edits, and the reply is what it always was.
+        let plain = feed(&mut tsp, 'q', json!({ "q": "hello", "v": [1], "features": ["edit", "undo", "send"] }));
+        assert_eq!(events(&plain.reply)[0]["features"], json!([]));
+        assert!(plain.native.is_empty() && matches!(tsp.snapshot(), Native::Snapshot { structured: false, .. }));
+        let asked = feed(&mut tsp, 'q', json!({ "q": "hello", "v": [1], "features": ["edit", NATIVE] }));
+        assert_eq!(events(&asked.reply)[0]["features"], json!([NATIVE]));
+        assert_eq!(asked.native, [Native::Structured(true)]);
+        assert!(matches!(tsp.snapshot(), Native::Snapshot { structured: true, .. }));
+        assert!(window_of(&[tsp.snapshot()]).structured() && window_of(&asked.native).structured());
+    }
+
+    #[test]
+    fn what_a_window_says_back_is_a_message_the_program_reads() {
+        let pointer = Input::Pointer { id: "i1".into(), act: Some("pick".into()), button: "left", x: 3.0, y: 4.5 };
+        assert_eq!(events(&input_wire("s:1", &pointer))[0], json!({ "ev": "pointer", "sf": "s:1", "id": "i1", "btn": "left", "x": 3.0, "y": 4.5, "do": "pick" }));
+        let bare = Input::Pointer { id: "i2".into(), act: None, button: "right", x: 0.0, y: 0.0 };
+        assert!(events(&input_wire("s:1", &bare))[0].get("do").is_none());
+        let key = Input::Key { key: "enter".into(), mods: vec!["shift"], text: None };
+        assert_eq!(events(&input_wire("s:1", &key))[0], json!({ "ev": "key", "sf": "s:1", "key": "enter", "mods": ["shift"] }));
+        let typed = Input::Key { key: "a".into(), mods: Vec::new(), text: Some("a".into()) };
+        assert_eq!(events(&input_wire("s:1", &typed))[0]["text"], json!("a"));
+        let edit = Input::Edit { id: "e".into(), at: 2, removed: 1, inserted: "xy".into(), text: "abxyd".into(), cursor: 4, anchor: 4 };
+        assert_eq!(
+            events(&input_wire("s:1", &edit))[0],
+            json!({ "ev": "edit", "sf": "s:1", "id": "e", "at": 2, "del": 1, "ins": "xy", "text": "abxyd", "cursor": 4, "anchor": 4 })
+        );
+        // A message in a string of its own, in the form the program reads every other.
+        let bytes = input_wire("s:1", &key);
+        assert!(bytes.starts_with(b"\x1b_tsp;e;{") && bytes.ends_with(b"\x1b\\"));
+    }
+
+    #[test]
+    fn what_was_written_in_a_field_is_told_to_a_program_that_hears_keys_as_keys() {
+        let typed = |text: &str| Press::Text(text.to_string());
+        // At the end: what is typed.
+        assert_eq!(edit_keys("ab", None, "abc"), vec![typed("c")]);
+        // In the middle, the caret at the end: back to there, and typed.
+        assert_eq!(edit_keys("ac", None, "abc"), vec![Press::Left, typed("b")]);
+        // Taken out: a backspace each.
+        assert_eq!(edit_keys("abc", Some(3), "ab"), vec![typed("\x7f")]);
+        assert_eq!(edit_keys("abc", Some(1), "bc"), vec![typed("\x7f")]);
+        // A word replaced: the caret after it, what was there taken out, the new word typed.
+        assert_eq!(edit_keys("hello world", Some(11), "hello there"), vec![typed(&"\x7f".repeat(5)), typed("there")]);
+        // The program's caret is told in UTF-16 units and the moves are of characters: an emoji is two units and one move.
+        assert_eq!(edit_keys("\u{1f600}!", Some(2), "\u{1f600}x!"), vec![typed("x")]);
+        assert_eq!(edit_keys("\u{1f600}!", Some(3), "\u{1f600}x!"), vec![Press::Left, typed("x")]);
+        // Nothing changed, nothing to say.
+        assert!(edit_keys("same", Some(4), "same").is_empty());
+        // A caret to the right of where the change is goes right first.
+        assert_eq!(edit_keys("abc", Some(0), "abXc"), vec![Press::Right, Press::Right, typed("X")]);
     }
 
     #[test]

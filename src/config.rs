@@ -1237,6 +1237,10 @@ pub struct Config {
     /// The agents that are started as a terminal that speaks the Tern Surface Protocol (see `tsp`): omp then describes its
     /// screen and Cursio draws its Ask dialog itself. Off unless an agent is named here.
     pub tsp_agents: Vec<String>,
+    /// Whether the document of a program that speaks that protocol is drawn by the window (`tsp_view`) and not written as plain
+    /// text into the pane's screen. On unless it is turned off, and only for a pane that is started as a `tsp_agents` agent; the
+    /// text is what an older window or server still shows.
+    pub tsp_native: bool,
     /// Folders whose folders that have a git repository in them are the
     /// projects Cursio knows before they were worked in (`~` is the home
     /// folder). The settings add and take out one at a time.
@@ -1328,6 +1332,7 @@ impl Default for Config {
             checkpoints_max_files: None,
             checkpoints_max_mib: None,
             tsp_agents: Vec::new(),
+            tsp_native: true,
             project_roots: Vec::new(),
             machines: Vec::new(),
             forwards: Vec::new(),
@@ -1811,6 +1816,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # its Ask dialog itself (the rest of the screen is shown as plain text). Not on by
 # default: it has only been tried against stand-ins.
 # tsp_agents = ["omp"]
+# What such an agent describes is drawn by the window (cards, lists, a text field of its own);
+# false writes it as plain text into the pane's screen instead.
+# tsp_native = true
 
 # Folders whose folders that have a git repository in them are your projects
 # before you have worked in them: they are listed in the projects (the chip in
