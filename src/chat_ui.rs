@@ -1060,6 +1060,14 @@ impl ChatView {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // Where the keyboard is in the box that edits his message, the words are for it, not for the field under the conversation.
+        if let Some(field) = self.editing.as_ref().map(|edit| edit.field.clone())
+            && gpui_kit::Focusable::focus_handle(&field, cx).is_focused(window)
+        {
+            let text = text.to_string();
+            field.update(cx, |input, cx| input.replace(text, window, cx));
+            return;
+        }
         let text = text.to_string();
         self.composer.update(cx, |input, cx| input.replace(text, window, cx));
         self.empty = self.composer.read(cx).value().trim().is_empty();
