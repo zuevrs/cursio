@@ -1913,6 +1913,7 @@ fn what_can_be_changed_is_told_to_a_window_and_the_user_changes_it() {
     assert_eq!(items[2].choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["true", "false"]);
     assert_eq!(items[0].current_name(), "Default");
     assert_eq!(items[1].choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["m1", "m2"]);
+    assert_eq!(items[1].choices.iter().map(|choice| choice.group.as_str()).collect::<Vec<_>>(), ["Group", "Group"]);
     assert_eq!(items[0].choices[1].note, "Read-only planning");
     // A change is asked of the agent, and the window is told that it is so at once.
     talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });

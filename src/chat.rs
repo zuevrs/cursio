@@ -192,6 +192,9 @@ pub struct Choose {
     /// What it means, when the agent says.
     #[serde(default)]
     pub note: String,
+    /// The section title when the agent groups its options.
+    #[serde(default)]
+    pub group: String,
 }
 
 /// A command that the agent has of its own, which a message that begins with `/` runs: `/compact`, `/review`.
@@ -1939,7 +1942,7 @@ mod tests {
                     name: "Model".into(),
                     category: "model".into(),
                     current: "a".into(),
-                    choices: vec![Choose { value: "a".into(), name: "A".into(), note: String::new() }],
+                    choices: vec![Choose { value: "a".into(), name: "A".into(), note: String::new(), group: String::new() }],
                 }],
             },
             Event::Ask {

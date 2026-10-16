@@ -8932,7 +8932,7 @@ mod tests {
     }
 
     fn model_setting(current: &str, name: &str) -> chat::Setting {
-        let choice = |value: &str, name: &str| chat::Choose { value: value.to_string(), name: name.to_string(), note: String::new() };
+        let choice = |value: &str, name: &str| chat::Choose { value: value.to_string(), name: name.to_string(), note: String::new(), group: String::new() };
         chat::Setting {
             id: "model".to_string(),
             name: "Model".to_string(),
@@ -10245,7 +10245,7 @@ mod tests {
             name: "Sandbox".into(),
             category: "other".into(),
             current: "a".into(),
-            choices: vec![chat::Choose { value: "a".into(), name: long.into(), note: String::new() }],
+            choices: vec![chat::Choose { value: "a".into(), name: long.into(), note: String::new(), group: String::new() }],
         };
         let label = chip_label(&setting);
         assert_eq!(label, format!("Sandbox: {}", short(long, CHIP_WORDS)));

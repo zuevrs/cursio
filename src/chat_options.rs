@@ -526,4 +526,27 @@ mod tests {
         assert_eq!(legacy.len(), 1);
         assert_eq!((legacy[0].id.as_str(), legacy[0].current.as_str()), ("mode", "ask"));
     }
+
+    #[test]
+    fn grouped_select_options_preserve_group_titles_and_old_json_defaults_group_to_empty() {
+        let old: crate::chat::Choose = serde_json::from_str(r#"{"value":"m1","name":"Model 1"}"#).unwrap();
+        assert_eq!(old.group, "");
+        assert_eq!(old.note, "");
+
+        let items = fixtures::learned(&fixtures::dsh());
+        let model = items.iter().find(|s| s.id == "model").expect("dsh model setting");
+        let groups: Vec<(&str, &str, &str)> = model
+            .choices
+            .iter()
+            .map(|c| (c.value.as_str(), c.name.as_str(), c.group.as_str()))
+            .collect();
+        assert_eq!(
+            groups,
+            vec![
+                ("deepseek/deepseek-chat", "DeepSeek V3", "DeepSeek"),
+                ("deepseek/deepseek-reasoner", "DeepSeek R1", "DeepSeek"),
+                ("anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5", "Anthropic"),
+            ]
+        );
+    }
 }

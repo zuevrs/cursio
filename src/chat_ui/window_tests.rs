@@ -253,7 +253,7 @@ fn setting(id: &str, name: &str, category: &str, current: &str, shown: &str) -> 
         name: name.into(),
         category: category.into(),
         current: current.into(),
-        choices: vec![chat::Choose { value: current.into(), name: shown.into(), note: String::new() }],
+        choices: vec![chat::Choose { value: current.into(), name: shown.into(), note: String::new(), group: String::new() }],
     }
 }
 
@@ -584,35 +584,35 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
             name: "Mode".into(),
             category: "mode".into(),
             current: "auto".into(),
-            choices: vec![chat::Choose { value: "auto".into(), name: "Auto (balanced)".into(), note: String::new() }],
+            choices: vec![chat::Choose { value: "auto".into(), name: "Auto (balanced)".into(), note: String::new(), group: String::new() }],
         },
         chat::Setting {
             id: "model".into(),
             name: "Model".into(),
             category: "model".into(),
             current: "opus".into(),
-            choices: vec![chat::Choose { value: "opus".into(), name: "Claude 4.5 Opus (extended)".into(), note: String::new() }],
+            choices: vec![chat::Choose { value: "opus".into(), name: "Claude 4.5 Opus (extended)".into(), note: String::new(), group: String::new() }],
         },
         chat::Setting {
             id: "effort".into(),
             name: "Effort".into(),
             category: "thought_level".into(),
             current: "high".into(),
-            choices: vec![chat::Choose { value: "high".into(), name: "High effort".into(), note: String::new() }],
+            choices: vec![chat::Choose { value: "high".into(), name: "High effort".into(), note: String::new(), group: String::new() }],
         },
         chat::Setting {
             id: "sandbox".into(),
             name: "Sandbox".into(),
             category: "other".into(),
             current: "ws".into(),
-            choices: vec![chat::Choose { value: "ws".into(), name: "workspace-write".into(), note: String::new() }],
+            choices: vec![chat::Choose { value: "ws".into(), name: "workspace-write".into(), note: String::new(), group: String::new() }],
         },
         chat::Setting {
             id: "approval".into(),
             name: "Approval".into(),
             category: "other".into(),
             current: "ask".into(),
-            choices: vec![chat::Choose { value: "ask".into(), name: "on-request".into(), note: String::new() }],
+            choices: vec![chat::Choose { value: "ask".into(), name: "on-request".into(), note: String::new(), group: String::new() }],
         },
     ];
     let said = vec![
@@ -1007,7 +1007,7 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spinner_renders(cx: &mut TestAppContext) {
-    let choose = |value: &str, name: &str| chat::Choose { value: value.into(), name: name.into(), note: String::new() };
+    let choose = |value: &str, name: &str| chat::Choose { value: value.into(), name: name.into(), note: String::new(), group: String::new() };
     let said = vec![
         Event::Hello { who: "Cursor Agent".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-suggest".into()) },
         Event::Settings {
