@@ -434,8 +434,8 @@ const KEEPING: [&str; 8] = [
     "chat-setting-approval",
 ];
 
-/// What holds of the bar at any width that has one row of it: every control is as high as the send (the stop, which is smaller, is in the
-/// middle of the row), 8 in from the sides and the foot of the card, 4 from the next at the left and at the right, none over another and
+/// What holds of the bar at any width that has one row of it: every control is as high as the send, and the round ones as wide (the stop,
+/// which is smaller, is in the middle of the row), 8 in from the sides and the foot of the card, 4 from the next at the left and at the right, none over another and
 /// none out of the card; and what ends the bar is the ring, the voice and the send, in that order. Returns the controls, from the left.
 fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let field = boxes["chat-field"];
@@ -448,6 +448,10 @@ fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     for (at, (name, b)) in bar.iter().enumerate() {
         let high = if name.as_str() == "chat-stop" { STOP_TARGET } else { slots::HEIGHT };
         assert!((b.3 - high).abs() <= 0.5, "{name} is {} high, not {high} {when}: {b:?}", b.3);
+        // The round buttons keep their size, whatever the pane: the send and the stop are what a hand aims at.
+        if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-more") {
+            assert!((b.2 - high).abs() <= 0.5, "{name} is {} wide, not {high} {when}: {b:?}", b.2);
+        }
         assert!((b.1 + b.3 / 2.0 - middle).abs() <= 0.5, "{name} is not in the middle of the row, {} from the foot of the card, {when}: {b:?} {field:?}", field.1 + field.3 - (b.1 + b.3));
         assert!(b.0 >= field.0 + field::SIDE_CONTROLS - 0.5 && b.0 + b.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{name} is not 8 in from the sides of the card {when}: {b:?} {field:?}");
         if let Some((next, n)) = bar.get(at + 1) {
