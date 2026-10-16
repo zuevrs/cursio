@@ -1,4 +1,5 @@
 use super::*;
+use crate::design::{self, Surface as _, Tone};
 
 impl Workspace {
     #[allow(clippy::too_many_arguments)]
@@ -714,7 +715,14 @@ impl Workspace {
             return None;
         }
         let (label, rss, _) = summarize_pane_procs(&self.cached_pane_procs(id, false))?;
-        Some(Running { label, hot: rss >= 1024 * 1024 * 1024, services: self.pane_has_services(id, shows_chat, dead, cx) })
+        // The header's dot is for what is heavy (`show_proc_chip`) or what is being looked at; the menu lists the programs all the same.
+        let looked_at = matches!(pane_hud_popover(), Some(PaneHudPopover::Processes(open) | PaneHudPopover::Services(open)) if open == id);
+        Some(Running {
+            label,
+            hot: rss >= 1024 * 1024 * 1024,
+            services: self.pane_has_services(id, shows_chat, dead, cx),
+            loud: looked_at || show_proc_chip(&pane_proc_sample(id)),
+        })
     }
 
     /// Whether the project of a pane has services to start from it (`Services` in the pane's menu): a shell or a screen on this
@@ -744,6 +752,8 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Vec<gpui_kit::AnyElement> {
         let mut overlays: Vec<gpui_kit::AnyElement> = Vec::new();
+        // The views of the panes are drawn after this: a failed block says "Fix with agent" at rest only when there is an agent.
+        crate::view::set_agent_around(self.agent_around(cx));
         if dead {
             return overlays;
         }
@@ -776,6 +786,22 @@ impl Workspace {
         overlays
     }
 
+    /// Whether there is an agent in this window that the error of a failed command could be taken to: a pane that is one's (it
+    /// said how it is, tells a conversation, or runs a program that is known as one). A failed block has its "Fix with agent" at
+    /// rest only then; without one it is in the block's list, the same, for when one is started.
+    pub(super) fn agent_around(&self, cx: &gpui_kit::App) -> bool {
+        self.panes.values().any(|pane| {
+            let terminal = pane.terminal.read(cx);
+            terminal.exited.is_none()
+                && !terminal.lost
+                && (pane.shows_chat()
+                    || terminal.chat().is_some()
+                    || terminal.status.is_some()
+                    || terminal.is_tsp_active()
+                    || terminal.process.as_deref().is_some_and(|process| self.is_agent(process)))
+        })
+    }
+
     fn should_show_selection_pill_on_pane(&self, id: PaneId, focused: bool, cx: &gpui_kit::App) -> bool {
         if focused {
             return true;
@@ -792,6 +818,9 @@ impl Workspace {
         tab.root.leaves().into_iter().find(has_selection) == Some(id)
     }
 
+    /// What a project runs, as a list (`pane-services-popover-{id}`): a floating card of rows of 28 points. A click on a row runs it
+    /// in this pane (with the Command or Option key, in a tab of its own); the ghost button at the row's end, which is there while
+    /// the row is pointed at, runs it in a tab of its own.
     fn render_services_popover(
         &self,
         id: PaneId,
@@ -812,21 +841,23 @@ impl Workspace {
                 let slug = probe::slug(&svc.name, || format!("svc-{ix}"));
                 let run_service = svc.clone();
                 let tab_service = svc.clone();
-                let badge = svc.source.label();
+                let key = id * 1000 + ix as u32;
+                let group = SharedString::from(format!("pane-service-{key}"));
+                let tab_slug = slug.clone();
                 let row = probe::named(
                     div()
-                        .id(("pane-service-row", id * 1000 + ix as u32))
+                        .id(("pane-service-row", key))
+                        .group(group.clone())
                         .relative()
                         .w_full()
-                        .px(px(8.0))
-                        .py(px(5.0))
-                        .rounded(px(5.0))
+                        .h(px(controls::MENU_ROW))
+                        .px(px(design::SM))
+                        .rounded(px(controls::RADIUS))
                         .flex()
                         .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
+                        .gap(px(design::SM))
                         .cursor_pointer()
-                        .hover(move |s| s.bg(theme.pill_hover))
+                        .hover_tone(&theme, Tone::Floating)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -837,117 +868,50 @@ impl Workspace {
                         )
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(1.0))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(5.0))
-                                        .child(
-                                            div()
-                                                .text_size(px(12.0))
-                                                .text_color(theme.text)
-                                                .child(SharedString::from(svc.name.clone())),
-                                        )
-                                        .child(
-                                            div()
-                                                .px(px(4.5))
-                                                .py(px(1.0))
-                                                .rounded(px(3.5))
-                                                .bg(theme.pill_active)
-                                                .text_size(px(9.5))
-                                                .text_color(theme.text_faint)
-                                                .child(badge),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .text_size(px(10.5))
-                                        .text_color(theme.text_dim)
-                                        .child(SharedString::from(svc.command.clone())),
-                                ),
+                                .flex_none()
+                                .text_size(px(12.5))
+                                .text_color(theme.text)
+                                .child(SharedString::from(svc.name.clone())),
                         )
                         .child(
-                            probe::named(
-                                div()
-                                    .id(("pane-service-tab-btn", id * 1000 + ix as u32))
-                                    .relative()
-                                    .flex_none()
-                                    .px(px(6.0))
-                                    .py(px(2.0))
-                                    .rounded(px(4.0))
-                                    .border_1()
-                                    .border_color(theme.card_border)
-                                    .bg(theme.card)
-                                    .hover(move |s| s.bg(theme.pill_active).text_color(theme.text))
-                                    .text_size(px(10.0))
-                                    .text_color(theme.text_dim)
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            cx.stop_propagation();
-                                            this.launch_pane_service(id, &tab_service, true, window, cx);
-                                        }),
-                                    )
-                                    .child("Tab"),
-                                {
-                                    let slug = slug.clone();
-                                    move || format!("pane-service-tab-{id}-{slug}")
-                                },
-                            ),
-                        ),
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(svc.command.clone())),
+                        )
+                        .child(probe::named(
+                            controls::icon_button(("pane-service-tab-btn", key), assets::PLUS, theme)
+                                .on(Tone::Floating)
+                                .lifted()
+                                .tip("Run in a new tab", None)
+                                .invisible()
+                                .group_hover(group, |style| style.visible())
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.launch_pane_service(id, &tab_service, true, window, cx);
+                                    }),
+                                ),
+                            move || format!("pane-service-tab-{id}-{tab_slug}"),
+                        )),
                     move || format!("pane-service-run-{id}-{slug}"),
                 );
                 row.into_any_element()
             })
             .collect();
 
-        Some(
-            probe::named(
-                div()
-                    .id(("pane-services-popover", id))
-                    .absolute()
-                    .top(px(4.0))
-                    .right(px(10.0))
-                    .w(px(268.0))
-                    .max_h(px(260.0))
-                    .overflow_y_scroll()
-                    .p(px(6.0))
-                    .rounded(px(8.0))
-                    .bg(theme.overlay)
-                    .border_1()
-                    .border_color(theme.overlay_border)
-                    .shadow(soft_shadow(theme.card_shadow, 18.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .px(px(6.0))
-                            .py(px(3.0))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .text_size(px(10.5))
-                            .text_color(theme.text_faint)
-                            .child("PROJECT SERVICES")
-                            .child("Click \u{b7} Tab"),
-                    )
-                    .children(rows),
-                move || format!("pane-services-popover-{id}"),
-            )
-            .into_any_element(),
-        )
+        Some(probe::named(hud_card("pane-services-popover", id, 268.0, &theme).children(rows), move || {
+            format!("pane-services-popover-{id}")
+        })
+        .into_any_element())
     }
 
+    /// What runs under the pane's shell, as a list (`pane-proc-popover-{id}`): a floating card of rows of 28 points, each with the
+    /// memory it holds and one ghost button that stops it.
     fn render_processes_popover(&self, id: PaneId, cx: &Context<Self>) -> Option<gpui_kit::AnyElement> {
         let procs = self.cached_pane_procs(id, false);
         if procs.is_empty() {
@@ -960,122 +924,53 @@ impl Workspace {
                 let target_pid = proc_stat.pid;
                 let proc_name = proc_stat.name.clone();
                 let rss = proc_stat.rss_human();
-                let row = div()
-                    .id(("pane-proc-row", id * 10_000 + (target_pid % 10_000)))
+                let key = id * 10_000 + (target_pid % 10_000);
+                div()
+                    .id(("pane-proc-row", key))
                     .w_full()
-                    .px(px(8.0))
-                    .py(px(5.0))
-                    .rounded(px(5.0))
+                    .h(px(controls::MENU_ROW))
+                    .px(px(design::SM))
+                    .rounded(px(controls::RADIUS))
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .hover(move |s| s.bg(theme.pill_hover))
+                    .gap(px(design::SM))
+                    .hover_tone(&theme, Tone::Floating)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(px(12.0))
-                                    .text_color(theme.text)
-                                    .child(SharedString::from(proc_stat.name)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .text_color(theme.text_faint)
-                                    .child(SharedString::from(format!("PID {target_pid}"))),
-                            ),
+                            .truncate()
+                            .text_size(px(12.5))
+                            .text_color(theme.text)
+                            .child(SharedString::from(proc_stat.name)),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(theme.text_dim)
-                                    .child(SharedString::from(rss)),
-                            )
-                            .child(
-                                probe::named(
-                                    div()
-                                        .id(("pane-proc-stop", id * 10_000 + (target_pid % 10_000)))
-                                        .relative()
-                                        .px(px(6.5))
-                                        .py(px(2.0))
-                                        .rounded(px(4.0))
-                                        .cursor_pointer()
-                                        .border_1()
-                                        .border_color(theme.danger.opacity(0.4))
-                                        .bg(theme.danger.opacity(0.12))
-                                        .hover(move |s| s.bg(theme.danger.opacity(0.24)))
-                                        .text_size(px(10.5))
-                                        .text_color(theme.danger)
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                                cx.stop_propagation();
-                                                this.stop_pane_child_process(id, target_pid, &proc_name, cx);
-                                            }),
-                                        )
-                                        .child("Stop"),
-                                    move || format!("pane-proc-stop-{id}-{target_pid}"),
-                                ),
+                    .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(rss)))
+                    .child(probe::named(
+                        controls::icon_button(("pane-proc-stop", key), assets::STOP, theme)
+                            .on(Tone::Floating)
+                            .lifted()
+                            .tip("Stop", None)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.stop_pane_child_process(id, target_pid, &proc_name, cx);
+                                }),
                             ),
-                    );
-                row.into_any_element()
+                        move || format!("pane-proc-stop-{id}-{target_pid}"),
+                    ))
+                    .into_any_element()
             })
             .collect();
 
-        Some(
-            probe::named(
-                div()
-                    .id(("pane-proc-popover", id))
-                    .absolute()
-                    .top(px(4.0))
-                    .right(px(10.0))
-                    .w(px(264.0))
-                    .max_h(px(240.0))
-                    .overflow_y_scroll()
-                    .p(px(6.0))
-                    .rounded(px(8.0))
-                    .bg(theme.overlay)
-                    .border_1()
-                    .border_color(theme.overlay_border)
-                    .shadow(soft_shadow(theme.card_shadow, 18.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .px(px(6.0))
-                            .py(px(3.0))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .text_size(px(10.5))
-                            .text_color(theme.text_faint)
-                            .child("ACTIVE PROCESSES")
-                            .child("RSS \u{b7} Stop"),
-                    )
-                    .children(rows),
-                move || format!("pane-proc-popover-{id}"),
-            )
-            .into_any_element(),
-        )
+        Some(probe::named(hud_card("pane-proc-popover", id, 264.0, &theme).children(rows), move || {
+            format!("pane-proc-popover-{id}")
+        })
+        .into_any_element())
     }
 
+    /// What can be done with what is selected (`pane-selection-actions`): three ghost buttons on a floating capsule, the one that
+    /// takes the selection to the agent in the accent.
     fn render_selection_action_pill(
         &self,
         id: PaneId,
@@ -1090,23 +985,16 @@ impl Workspace {
                 div()
                     .id(btn_id)
                     .relative()
-                    .px(px(8.0))
-                    .py(px(3.5))
-                    .rounded(px(5.0))
+                    .h(px(controls::ICON_BUTTON))
+                    .px(px(design::SM))
+                    .flex()
+                    .items_center()
+                    .rounded(px(controls::RADIUS))
                     .cursor_pointer()
-                    .bg(if accent {
-                        theme.accent.opacity(0.16)
-                    } else {
-                        gpui_kit:: Hsla::transparent_black()
-                    })
-                    .hover(move |s| {
-                        s.bg(if accent {
-                            theme.accent.opacity(0.28)
-                        } else {
-                            theme.pill_hover
-                        })
-                    })
-                    .text_size(px(11.5))
+                    .hover_tone(&theme, Tone::Floating)
+                    .pressed_tone(&theme, Tone::Floating)
+                    .text_size(px(12.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if accent { theme.accent } else { theme.text })
                     .child(label),
                 move || probe_name.to_string(),
@@ -1119,16 +1007,12 @@ impl Workspace {
                 .absolute()
                 .top(px(top_y))
                 .right(px(14.0))
-                .px(px(4.0))
-                .py(px(3.0))
-                .rounded(px(7.0))
-                .bg(theme.overlay)
-                .border_1()
-                .border_color(theme.overlay_border)
-                .shadow(soft_shadow(theme.card_shadow, 14.0))
+                .p(px(design::XS))
+                .rounded(px(controls::RADIUS_CARD))
+                .tone(&theme, Tone::Floating)
                 .flex()
                 .items_center()
-                .gap(px(3.0))
+                .gap(px(2.0))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     action_btn(("pane-sel-send", id), "Send to Agent", "pane-sel-send", true).on_mouse_down(
@@ -1231,12 +1115,14 @@ impl Workspace {
             } else {
                 Vec::new()
             };
+            let sample = sample_of(hud.procs.get(&id).map(|cached| (&cached.list[..], cached.at, cached.sample)), &list, now);
             hud.procs.insert(
                 id,
                 CachedProcs {
                     shell_pid,
                     at: now,
                     list: list.clone(),
+                    sample,
                     pinned_for_test: false,
                 },
             );
@@ -1444,6 +1330,8 @@ pub(super) struct Running {
     pub hot: bool,
     /// The project of the pane has services to start: the dot opens them, and else the programs.
     pub services: bool,
+    /// The header says it with a dot: what runs is heavy, or its list is open. Else the pane's menu is the only place that lists it.
+    pub loud: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1464,6 +1352,8 @@ struct CachedProcs {
     shell_pid: u32,
     at: Instant,
     list: Vec<crate::project::ProcStat>,
+    /// What the list says of how heavy it is (`sample_of`).
+    sample: ProcSample,
     pinned_for_test: bool,
 }
 
@@ -1522,12 +1412,15 @@ pub(crate) fn set_pane_procs_for_test(id: PaneId, shell_pid: u32, procs: Vec<cra
         if shell_pid > 0 {
             hud.shell_pids.insert(id, shell_pid);
         }
+        let at = Instant::now();
+        let sample = sample_of(None, &procs, at);
         hud.procs.insert(
             id,
             CachedProcs {
                 shell_pid,
-                at: Instant::now(),
+                at,
                 list: procs,
+                sample,
                 pinned_for_test: true,
             },
         );
@@ -1592,6 +1485,85 @@ pub(crate) fn resolve_services_for_dir(
 /// (10 seconds) has elapsed since the previous sample.
 pub(crate) fn should_sample_procs(last_sampled: Option<Instant>, now: Instant, force: bool) -> bool {
     force || last_sampled.is_none_or(|at| now.saturating_duration_since(at) >= PROC_SAMPLE_EVERY)
+}
+
+/// The share of one core, in per cent, that what runs in a pane must have used for its process chip to show: a core that is busy
+/// the whole time is 100.
+pub(crate) const BUSY_CPU: f32 = 80.0;
+/// How long the share is taken over at least (a span shorter than this says nothing: a build that starts is busy for a moment).
+pub(crate) const BUSY_FOR: Duration = Duration::from_secs(5);
+/// The memory, in all, at which the process chip shows, and is tinted as a warning: a gigabyte.
+pub(crate) const BUSY_RSS: u64 = 1024 * 1024 * 1024;
+
+/// How heavy what runs under a pane's shell was when it was looked at last.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ProcSample {
+    /// How many processes there are under the shell.
+    pub count: usize,
+    /// The memory they hold, in all.
+    pub rss_bytes: u64,
+    /// What they used of one core, in per cent, over the last `BUSY_FOR` or more: the span between this sample and the one before
+    /// it, or what that one said when the span was too short, and 0 until there is one.
+    pub cpu: f32,
+}
+
+/// Whether the process chip is in the pane's header: only when what runs there is heavy, a processor kept busy or a gigabyte
+/// held. It is also there while its list is open, however light that is (the caller says so), but never on its own at rest.
+pub(crate) fn show_proc_chip(sample: &ProcSample) -> bool {
+    sample.count > 0 && (sample.cpu >= BUSY_CPU || sample.rss_bytes >= BUSY_RSS)
+}
+
+/// The share of one core, in per cent, that these processes used over `span`, given what they were at the last look. A process that
+/// was not there then began within the span, and all of its time is the span's; one that is gone has said nothing and counts for none.
+pub(crate) fn cpu_share(before: &[crate::project::ProcStat], now: &[crate::project::ProcStat], span: Duration) -> f32 {
+    let spent: u64 = now
+        .iter()
+        .map(|proc| match before.iter().find(|earlier| earlier.pid == proc.pid) {
+            Some(earlier) => proc.cpu_ms.saturating_sub(earlier.cpu_ms),
+            None => proc.cpu_ms,
+        })
+        .sum();
+    spent as f32 / span.as_millis().max(1) as f32 * 100.0
+}
+
+/// What the list `now` says of how heavy it is, given the sample before it (its list, when it was taken and what it said).
+pub(crate) fn sample_of(
+    before: Option<(&[crate::project::ProcStat], Instant, ProcSample)>,
+    now: &[crate::project::ProcStat],
+    at: Instant,
+) -> ProcSample {
+    let cpu = match before {
+        Some((list, since, sample)) => {
+            let span = at.saturating_duration_since(since);
+            if span >= BUSY_FOR { cpu_share(list, now, span) } else { sample.cpu }
+        }
+        None => 0.0,
+    };
+    ProcSample { count: now.len(), rss_bytes: now.iter().map(|proc| proc.rss_bytes).sum(), cpu }
+}
+
+/// What the pane was last found to be running, as `sample_of` says (nothing, when it has not been looked at).
+pub(crate) fn pane_proc_sample(id: PaneId) -> ProcSample {
+    PANE_HUD.with(|hud| hud.borrow().procs.get(&id).map(|cached| cached.sample).unwrap_or_default())
+}
+
+/// The card that a list of the header opens, at the top right of the pane's body: floating, with no line around it, and room for
+/// rows of 28 points (they are set by the caller).
+fn hud_card(kind: &'static str, pane: PaneId, width: f32, theme: &Theme) -> Stateful<gpui_kit::Div> {
+    div()
+        .id((kind, pane))
+        .absolute()
+        .top(px(design::XS))
+        .right(px(design::MD))
+        .w(px(width))
+        .max_h(px(controls::MENU_ROW * 8.0 + design::SM))
+        .overflow_y_scroll()
+        .p(px(design::XS))
+        .rounded(px(controls::RADIUS_CARD))
+        .tone(theme, Tone::Floating)
+        .flex()
+        .flex_col()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
 /// Summarises active child processes for the pane header chip: returns
@@ -1772,6 +1744,70 @@ mod tests {
         assert!(!should_sample_procs(Some(t0), t0 + Duration::from_secs(9), false));
         assert!(should_sample_procs(Some(t0), t0 + Duration::from_secs(10), false));
         assert!(should_sample_procs(Some(t0), t0 + Duration::from_secs(1), true));
+    }
+
+    fn proc(pid: u32, rss_mb: u64, cpu_ms: u64) -> ProcStat {
+        ProcStat { pid, ppid: 1, name: format!("p{pid}"), rss_bytes: rss_mb * 1024 * 1024, cpu_ms }
+    }
+
+    #[test]
+    fn the_process_chip_shows_for_a_busy_processor_or_a_gigabyte_and_for_nothing_lighter() {
+        let sample = |count, rss_mb: u64, cpu| ProcSample { count, rss_bytes: rss_mb * 1024 * 1024, cpu };
+        // Nothing runs: no chip, whatever the numbers were.
+        assert!(!show_proc_chip(&ProcSample::default()));
+        assert!(!show_proc_chip(&sample(0, 4096, 400.0)), "nothing runs");
+        // Light work is not worth a chip.
+        assert!(!show_proc_chip(&sample(1, 40, 3.0)));
+        assert!(!show_proc_chip(&sample(3, 900, 79.9)), "just under both limits");
+        // A processor kept busy: 80 per cent of a core, and more.
+        assert!(show_proc_chip(&sample(1, 40, BUSY_CPU)));
+        assert!(show_proc_chip(&sample(2, 40, 250.0)), "two cores at work");
+        // A gigabyte held, however idle.
+        assert!(show_proc_chip(&sample(1, 1024, 0.0)));
+        assert!(!show_proc_chip(&sample(1, 1023, 0.0)));
+        assert_eq!(BUSY_RSS, 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn the_share_of_the_processor_is_taken_over_a_span_of_five_seconds_or_more_and_carried_over_a_shorter_one() {
+        let t0 = Instant::now();
+        let before = vec![proc(10, 50, 1_000), proc(11, 50, 500)];
+        let first = sample_of(None, &before, t0);
+        assert_eq!(first, ProcSample { count: 2, rss_bytes: 100 * 1024 * 1024, cpu: 0.0 }, "the first look has no span");
+
+        // Ten seconds later: 8.5 s more for the first, 0.5 s for the second, 9 of 10 s is 90 per cent.
+        let later = vec![proc(10, 50, 9_500), proc(11, 60, 1_000)];
+        let at = t0 + Duration::from_secs(10);
+        let busy = sample_of(Some((&before, t0, first)), &later, at);
+        assert!((busy.cpu - 90.0).abs() < 0.01, "{busy:?}");
+        assert_eq!(busy.rss_bytes, 110 * 1024 * 1024);
+        assert!(show_proc_chip(&busy));
+
+        // Asked again at once (a list was opened): the span is too short to say anything, and the sample before stands.
+        let now = t0 + Duration::from_secs(10) + Duration::from_millis(300);
+        let again = sample_of(Some((&later, at, busy)), &later, now);
+        assert_eq!(again.cpu, busy.cpu);
+        let short = sample_of(Some((&before, t0, first)), &later, t0 + BUSY_FOR - Duration::from_millis(1));
+        assert_eq!(short.cpu, 0.0, "four seconds and a bit are not five");
+        assert!(sample_of(Some((&before, t0, first)), &later, t0 + BUSY_FOR).cpu > 0.0);
+
+        // A process that began within the span is all within it; one that is gone counts for none.
+        let fresh = vec![proc(12, 10, 6_000)];
+        let share = cpu_share(&before, &fresh, Duration::from_secs(10));
+        assert!((share - 60.0).abs() < 0.01, "{share}");
+        assert_eq!(cpu_share(&before, &[], Duration::from_secs(10)), 0.0);
+        // A clock that stood still, or went back, divides by nothing and says nothing.
+        assert!(cpu_share(&before, &later, Duration::ZERO).is_finite());
+    }
+
+    #[test]
+    fn a_pane_that_was_never_looked_at_has_no_heavy_processes() {
+        assert_eq!(pane_proc_sample(987_654), ProcSample::default());
+        set_pane_procs_for_test(987_655, 77_000, vec![proc(77_001, 1500, 10)]);
+        let sample = pane_proc_sample(987_655);
+        assert!(show_proc_chip(&sample), "a gigabyte and a half is heavy: {sample:?}");
+        forget_pane_hud(987_655);
+        assert_eq!(pane_proc_sample(987_655), ProcSample::default());
     }
 
     #[test]

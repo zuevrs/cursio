@@ -258,7 +258,9 @@ impl Workspace {
         // What runs in the pane, and what its project can start: the header has them as a dot at most, the menu has the lines.
         let running = self.pane_running(id, f32::INFINITY, shows_chat, dead, cx);
         let services = self.pane_has_services(id, shows_chat, dead, cx);
-        let state = state_chip(said, dead, branch.as_deref(), running.is_some());
+        // The dot is for what is heavy; the menu lists what runs however light it is.
+        let dotted = running.as_ref().is_some_and(|running| running.loud);
+        let state = state_chip(said, dead, branch.as_deref(), dotted);
         let fit = header_fit(
             width,
             HeaderChips {
@@ -266,7 +268,7 @@ impl Workspace {
                 zoomed: zoom == Some(true),
                 form: has_chat || switch_to.is_some(),
                 state_chars: state.as_ref().map(|chip| chip.text.as_deref().map_or(0, |text| text.chars().count())),
-                running: running.is_some(),
+                running: dotted,
                 silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
                 suggestion: suggestion.is_some(),
                 zoomable: zoom.is_some(),
@@ -590,8 +592,10 @@ impl Workspace {
             probe::forget_named(&format!("pane-services-{id}"));
             probe::forget_named(&format!("pane-proc-{id}"));
         }
-        // The one chip of the header: how the pane stands, where it is, whether something runs in it.
-        let state = state_chip(active_said.map(|(word, _)| word), dead, branch.as_deref(), running.is_some());
+        // The one chip of the header: how the pane stands, where it is, whether something heavy runs in it (the pane's menu lists
+        // what runs however light it is).
+        let dotted = running.as_ref().filter(|running| running.loud);
+        let state = state_chip(active_said.map(|(word, _)| word), dead, branch.as_deref(), dotted.is_some());
         let fit = header_fit(
             rect.w,
             HeaderChips {
@@ -599,7 +603,7 @@ impl Workspace {
                 zoomed: zoom == Some(true),
                 form: has_chat || switch_to.is_some(),
                 state_chars: state.as_ref().map(|chip| chip.text.as_deref().map_or(0, |text| text.chars().count())),
-                running: running.is_some(),
+                running: dotted.is_some(),
                 silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
                 suggestion: suggestion.is_some(),
                 zoomable: zoom.is_some(),
@@ -610,9 +614,9 @@ impl Workspace {
                 active_said.map(|(word, _)| word),
                 branch.as_deref(),
                 active_helpers,
-                running.as_ref().map(|running| running.label.as_str()),
+                dotted.map(|running| running.label.as_str()),
             );
-            self.state_chip_view(id, &chip, fit.state, running.as_ref(), words, cx)
+            self.state_chip_view(id, &chip, fit.state, dotted, words, cx)
         });
         let header = div()
             .h(px(HEADER_HEIGHT))

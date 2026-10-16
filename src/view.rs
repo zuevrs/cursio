@@ -8,6 +8,8 @@ use crate::actions::{
 use crate::cmdblocks::{self, Action, Part, Status, Tick};
 use crate::complete::{self, Candidate, Choices};
 use crate::compose;
+use crate::controls;
+use crate::design::{self, Surface as _, Tone};
 use crate::element::TerminalElement;
 use crate::findbar::{FindBar, FindEvent};
 use crate::history;
@@ -21,20 +23,22 @@ use crate::procinfo::is_shell;
 use crate::session::Proxy;
 use crate::suggest::{self, Effect, Suggestion, Typing};
 use crate::terminal::Terminal;
-use crate::theme::Theme;
+use crate::theme::{Theme, contrast, mix, over};
+use crate::widgets;
 use alacritty_terminal::grid::{Dimensions as _, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Term, TermMode};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarHandle};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta,
-    ScrollWheelEvent, SharedString, Size, Styled, Subscription, Task, UTF16Selection, Window, div, point,
-    px, size,
+    AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, ExternalPaths,
+    FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
+    Render, ScrollDelta, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
+    UTF16Selection, Window, div, point, px, size,
 };
 use std::cell::Cell;
 use std::ops::Range;
@@ -218,10 +222,15 @@ pub struct TerminalView {
     /// The link under the pointer while ⌘ is held.
     pub hover_link: Option<Link>,
     pointer: Option<Point<Pixels>>,
-    /// The rows of the view where a block begins, as the last frame found them, and the row the pointer is on: the chips
-    /// are laid again only when the pointer comes to a row that has one or leaves it.
-    tick_rows: Vec<i32>,
-    hover_row: Option<i32>,
+    /// The rows of the view that each block takes, first to last, as the last frame found them, and the block (the row it
+    /// began on) that the pointer is on: the controls of a block are laid again only when the pointer comes to a block or
+    /// leaves it.
+    block_spans: Vec<(i32, i32)>,
+    hover_block: Option<i32>,
+    /// Which blocks the last frame drew (`block_key`), for the list of a block to go when the block does.
+    block_keys: Vec<i64>,
+    /// The list that Copy or More of a block opened, while it is open.
+    block_menu: Option<BlockMenu>,
     pub(crate) had_tsp_cards: bool,
     /// Toggled smart output lenses on command blocks, keyed by stable block key.
     active_lenses: std::collections::HashMap<i64, (crate::blocks::OutputLens, String)>,
@@ -294,8 +303,10 @@ impl TerminalView {
             prompt_bar_events: None,
             hover_link: None,
             pointer: None,
-            tick_rows: Vec::new(),
-            hover_row: None,
+            block_spans: Vec::new(),
+            hover_block: None,
+            block_keys: Vec::new(),
+            block_menu: None,
             had_tsp_cards: false,
             active_lenses: std::collections::HashMap::new(),
             selecting: false,
@@ -624,6 +635,10 @@ impl TerminalView {
     }
 
     pub(crate) fn key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // The list that a block opened has the keyboard: its keys are the list's, and the program does not hear them.
+        if self.block_menu.is_some() {
+            return;
+        }
         let keystroke = &event.keystroke;
         let modifiers = &keystroke.modifiers;
         let mode = self.mode(cx);
@@ -1294,17 +1309,8 @@ impl TerminalView {
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .rounded(px(12.0))
-            .bg(theme.overlay)
-            .border_1()
-            .border_color(theme.overlay_border)
-            .shadow(vec![BoxShadow {
-                color: gpui_kit::black().opacity(0.18),
-                offset: point(px(0.0), px(6.0)),
-                blur_radius: px(20.0),
-                spread_radius: px(0.0),
-                inset: false,
-            }])
+            .rounded(px(controls::RADIUS_CARD))
+            .tone(&theme, Tone::Floating)
             .text_size(px(13.0))
             .text_color(theme.text)
             // The pane behind is not for the mouse while it is over the dialog.
@@ -1412,7 +1418,7 @@ impl TerminalView {
         let inside = self.geometry.bounds.contains(&event.position);
         self.pointer = inside.then_some(event.position);
         self.update_link(event.modifiers.platform && event.pressed_button.is_none(), cx);
-        self.hover_blocks(inside, event.position, cx);
+        self.hover_blocks(event.position, cx);
 
         if self.selecting && event.pressed_button == Some(MouseButton::Left) {
             // Dragging past the top or bottom edge scrolls the history, and goes on doing so while the pointer rests there.
@@ -1612,6 +1618,88 @@ impl TerminalView {
 /// frames all that time.
 const BREATHES: std::time::Duration = std::time::Duration::from_secs(20);
 
+/// How many breaths there are in that time (one a second), and how far a breath goes towards the ground at the deepest.
+const BREATHS_IN_ALL: f32 = 20.0;
+const BREATH: f32 = 0.6;
+
+/// How wide the mark of a block is, and the room it is clicked in (the padding of the pane, left of the text).
+const STRIP: f32 = 4.0;
+const STRIP_ROOM: f32 = 12.0;
+
+/// What stands on a block: the capsule of ghost buttons is 24 points tall with 2 round each of its 20-point buttons, and the
+/// chip is 22. A list of a block is 176 points wide at the least.
+const CAPSULE: f32 = 24.0;
+const CAPSULE_PAD: f32 = 2.0;
+const CHIP: f32 = 22.0;
+const MENU_WIDTH: f32 = 176.0;
+const COPY_ICON: &str = "icons/copy.svg";
+
+/// How far a tone of the ground goes towards the text for the strip of a block that ended well, at rest and while the pointer
+/// is on the block, at the least; and how well a strip must read against the ground (the web's ratio of two colours), which
+/// carries it further on a scheme whose text is itself not far from its ground.
+const STRIP_REST: (f32, f32) = (0.30, 2.0);
+const STRIP_LIT: (f32, f32) = (0.55, 3.0);
+const STRIP_SEEN: f32 = 3.0;
+
+/// Whether there is an agent in the window that a failed command's error can be taken to: said by the window each time it
+/// draws its panes (`Workspace::agent_around`), since a pane's view knows its own terminal and not the others. Until it is
+/// said (a terminal on its own, a test) there is none, and a failed block has no chip at rest.
+static AGENT_AROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_agent_around(here: bool) {
+    AGENT_AROUND.store(here, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn agent_around() -> bool {
+    AGENT_AROUND.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// What a block's strip is filled with. A tone, and not a colour of its own: the ground a step of the way towards the text
+/// for a block that ended well (further while the pointer is on it), the theme's red for one that did not, its accent for one
+/// that still runs, each carried towards the text as far as it takes to read against the ground. Solid, never see-through.
+pub(crate) fn strip_tone(theme: &Theme, status: Status, lit: bool) -> Hsla {
+    let ground = theme.raised;
+    let toward = |from: Hsla, least: f32, floor: f32| {
+        let mut step = least;
+        let mut tone = mix(from, theme.text, step);
+        while contrast(tone, ground) < floor && step < 1.0 {
+            step = (step + 0.05).min(1.0);
+            tone = mix(from, theme.text, step);
+        }
+        tone
+    };
+    match status {
+        Status::Done => {
+            let (least, floor) = if lit { STRIP_LIT } else { STRIP_REST };
+            toward(ground, least, floor)
+        }
+        Status::Failed => toward(over(theme.danger, ground), 0.0, STRIP_SEEN),
+        Status::Running => toward(over(theme.accent, ground), 0.0, STRIP_SEEN),
+    }
+}
+
+/// A block of the last frame, as far as what its buttons need of it.
+#[derive(Clone, Copy)]
+struct BlockAt {
+    /// Its number among the blocks in view, which the names of its controls end with.
+    at: usize,
+    /// The row it began on in the grid, which the terminal knows it by.
+    line: Line,
+    /// What it is known by from one frame to the next (`block_key`).
+    key: i64,
+    lens: Option<crate::blocks::OutputLens>,
+}
+
+/// The list that Copy or More of a block opened.
+struct BlockMenu {
+    /// The block it belongs to, for it to go when the block does.
+    key: i64,
+    /// Where it was asked for, in the window.
+    at: (f32, f32),
+    popup: Entity<PopupMenu>,
+    _let_go: Subscription,
+}
+
 impl TerminalView {
     /// Which of the blocks that begin in view are there, as ticks, and how far the view is scrolled back: a scan of the
     /// rows in view, and not of what is above them.
@@ -1623,86 +1711,64 @@ impl TerminalView {
         (cmdblocks::ticks(&term, Line(-offset), Line(rows - 1 - offset)), offset)
     }
 
-    /// The pointer came to another row, or left the pane: the chips of the block on it show, or those of the one it left
-    /// go. A row with no tick is nothing to draw again for.
-    fn hover_blocks(&mut self, inside: bool, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if !self.terminal.read(cx).command_blocks {
+    /// The pointer came to another block, or left them: the controls of the block it is on show, and those of the one it left
+    /// go. A block is its rows, from the prompt to the last row of what it printed, and the strip beside them; the list that
+    /// one of its buttons opened keeps the block lit until it is closed.
+    fn hover_blocks(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.terminal.read(cx).command_blocks || self.block_menu.is_some() {
             return;
         }
         let cell_h = f32::from(self.geometry.cell.height);
-        let row = (inside && cell_h >= 1.0)
-            .then(|| (f32::from(position.y - self.geometry.bounds.origin.y) / cell_h).floor() as i32);
-        if row == self.hover_row {
-            return;
-        }
-        let before = std::mem::replace(&mut self.hover_row, row);
-        let has_ticks = |row: Option<i32>| row.is_some_and(|row| self.tick_rows.contains(&row));
-        if has_ticks(before) || has_ticks(row) {
+        let bounds = self.geometry.bounds;
+        let with_strip = Bounds {
+            origin: point(bounds.origin.x - px(STRIP_ROOM), bounds.origin.y),
+            size: size(bounds.size.width + px(STRIP_ROOM), bounds.size.height),
+        };
+        let row = (with_strip.contains(&position) && cell_h >= 1.0)
+            .then(|| (f32::from(position.y - bounds.origin.y) / cell_h).floor() as i32);
+        let block = row.and_then(|row| self.block_spans.iter().find(|(first, last)| (*first..=*last).contains(&row)).map(|(first, _)| *first));
+        if block != self.hover_block {
+            self.hover_block = block;
             cx.notify();
         }
     }
 
-    /// The strip along the left edge, in the padding of the pane, with a tick at the row each block began on (neutral
-    /// when it ended well, red when it did not, an accent that breathes for a while when it still runs), and the chips
-    /// of the block the pointer is on. It is laid over the pane, and moves nothing in it: the text grid is where it was.
+    /// The strip along the left edge, in the padding of the pane, with a tick at the row each block began on (a tone of the
+    /// ground when it ended well, the theme's red when it did not, its accent, breathing for a while, when it still runs),
+    /// and what stands on the block the pointer is on. It is laid over the pane, and moves nothing in it: the text grid is
+    /// where it was.
     fn blocks_view(&mut self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        probe::forget_named("block-gutter-");
-        probe::forget_named("block-chip-");
-        probe::forget_named("block-fix");
-        probe::forget_named("block-rerun");
-        probe::forget_named("block-lens-");
-        probe::forget_named("block-transient-");
+        for name in [
+            "block-gutter-", "block-chip-", "block-fix", "block-rerun", "block-copy", "block-more", "block-lens-", "block-transient-",
+        ] {
+            probe::forget_named(name);
+        }
         let cell_h = f32::from(self.geometry.cell.height);
-        self.tick_rows.clear();
+        self.block_spans.clear();
+        self.block_keys.clear();
         let transient_enabled = self.terminal.read(cx).transient_prompts;
         if !self.terminal.read(cx).command_blocks || cell_h < 1.0 {
             return Vec::new();
         }
         let (ticks, offset) = self.visible_ticks(cx);
-        self.tick_rows = ticks.iter().map(|tick| tick.line.0 + offset).collect();
+        self.block_spans = ticks
+            .iter()
+            .map(|tick| {
+                let (first, last) = tick.rows();
+                (first.0 + offset, last.0 + offset)
+            })
+            .collect();
+        self.block_keys = ticks.iter().map(Self::block_key).collect();
         let theme = self.theme;
         let taken = self.mode(cx).intersects(TermMode::MOUSE_MODE) || self.selecting;
+        let agent = agent_around();
         let mut laid = Vec::new();
         for (at, tick) in ticks.iter().enumerate() {
-            let top = (tick.line.0 + offset) as f32 * cell_h;
-            let color = match tick.status {
-                Status::Failed => theme.danger,
-                Status::Running => theme.accent,
-                Status::Done => theme.text_faint,
-            };
-            let line = tick.line;
-            let mark = div().w(px(4.0)).h(px((cell_h - 4.0).max(2.0))).rounded(px(2.0)).bg(color);
-            let age = tick.started.map(|started| std::time::Duration::from_millis(crate::marks::now().saturating_sub(started)));
-            let mark = match (tick.status, age) {
-                (Status::Running, Some(age)) if age < BREATHES => crate::widgets::eased(
-                    crate::widgets::moves(),
-                    mark,
-                    ("block-running", tick.started.unwrap_or_default() as usize),
-                    BREATHES,
-                    |mark, done| mark.opacity(1.0 - 0.6 * (1.0 - (done * 20.0 * std::f32::consts::TAU).cos()) / 2.0),
-                ),
-                _ => mark.into_any_element(),
-            };
-            let hit = div()
-                .id(("block-gutter", at))
-                .absolute()
-                .left(px(-12.0))
-                .top(px(top))
-                .w(px(12.0))
-                .h(px(cell_h))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.gutter_click(line, event.click_count, cx);
-                    }),
-                )
-                .child(mark);
-            laid.push(probe::named(hit, move || format!("block-gutter-{at}")).into_any_element());
+            let first_row = tick.line.0 + offset;
+            let top = first_row as f32 * cell_h;
+            let block = BlockAt { at, line: tick.line, key: Self::block_key(tick), lens: tick.lens };
+            let hovered = self.hover_block == Some(first_row) || self.block_menu.as_ref().is_some_and(|menu| menu.key == block.key);
+            laid.push(self.strip(block, tick, top, cell_h, hovered, cx));
             if transient_enabled
                 && tick.line < tick.command_line
                 && let Some(transient) = self.terminal.read(cx).transient_prompt_for_tick(tick)
@@ -1720,8 +1786,8 @@ impl TerminalView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .rounded(px(4.0))
-                    .bg(theme.overlay)
+                    .rounded(px(design::R_SMALL))
+                    .bg(design::hover(&theme, Tone::Raised))
                     .font_family(self.font_family.clone())
                     .text_size(self.font_size)
                     .child(
@@ -1739,13 +1805,13 @@ impl TerminalView {
                     });
                 laid.push(probe::named(bar, move || format!("block-transient-{at}")).into_any_element());
             }
-            let hovered = self.hover_row == Some(tick.line.0 + offset);
-            let block_key = Self::block_key(tick);
-            let lens_active = self.active_lenses.contains_key(&block_key);
-            if !taken && (hovered || tick.status == Status::Failed || tick.lens.is_some() || lens_active) {
-                laid.push(self.chips(at, tick, top, cell_h, hovered, cx));
+            if !taken {
+                let controls = tick.controls(hovered, agent);
+                if !controls.chips.is_empty() {
+                    laid.push(self.block_controls(block, first_row, top, cell_h, &controls, cx));
+                }
             }
-            if let Some((_, formatted)) = self.active_lenses.get(&block_key)
+            if let Some((_, formatted)) = self.active_lenses.get(&block.key)
                 && let Some((first_out, last_out)) = tick.output_range
             {
                 let out_top = (first_out.0 + offset).max(0) as f32 * cell_h;
@@ -1761,10 +1827,8 @@ impl TerminalView {
                         .top(px(out_top))
                         .min_h(px(out_h))
                         .p(px(8.0))
-                        .rounded(px(6.0))
-                        .bg(theme.overlay)
-                        .border_1()
-                        .border_color(theme.overlay_border)
+                        .rounded(px(design::R_SMALL))
+                        .tone(&theme, Tone::Sunken)
                         .font_family(mono)
                         .text_size(self.font_size)
                         .text_color(theme.text)
@@ -1780,99 +1844,237 @@ impl TerminalView {
         tick.started.map(|s| s as i64).unwrap_or(tick.line.0 as i64 - 1_000_000)
     }
 
-    /// What the block that begins here says of itself (what it ended with, when it was not well, and how long it took,
-    /// when that was long), and the actions that can be done with it, at the right edge of its first row.
-    fn chips(&self, at: usize, tick: &Tick, top: f32, cell_h: f32, hovered: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The block's strip in the gutter: the mark, and the place it is clicked (its output is selected) and rested on (what it
+    /// says of how the block ended, in a few words: it is where the exit code and the time went when they stopped being chips).
+    fn strip(&self, block: BlockAt, tick: &Tick, top: f32, cell_h: f32, hovered: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let line = tick.line;
-        let block_key = Self::block_key(tick);
-        let lens_active = self.active_lenses.contains_key(&block_key);
-        let plain = |text: String, color| {
-            div()
-                .h(px(cell_h - 4.0))
-                .px(px(6.0))
-                .flex()
-                .items_center()
-                .rounded(px(6.0))
-                .bg(theme.overlay)
-                .border_1()
-                .border_color(theme.overlay_border)
-                .text_size(px(11.0))
-                .text_color(color)
-                .child(SharedString::from(text))
+        let color = strip_tone(&theme, tick.status, hovered);
+        let mark = div().w(px(STRIP)).h(px((cell_h - 4.0).max(2.0))).rounded(px(STRIP / 2.0)).bg(color);
+        let age = tick.started.map(|started| Duration::from_millis(crate::marks::now().saturating_sub(started)));
+        let mark = match (tick.status, age) {
+            // The breath is the tone going a part of the way to the ground and back; a run that is asked for less motion is still.
+            (Status::Running, Some(age)) if age < BREATHES => widgets::eased(
+                widgets::moves(),
+                mark,
+                ("block-running", tick.started.unwrap_or_default() as usize),
+                BREATHES,
+                move |mark, done| mark.bg(mix(color, theme.raised, BREATH * (1.0 - (done * BREATHS_IN_ALL * std::f32::consts::TAU).cos()) / 2.0)),
+            ),
+            _ => mark.into_any_element(),
         };
-        let actions = tick.actions(hovered);
-        let laid = cmdblocks::layout_chips(&actions);
-        let _total_w = tick.actions_width(hovered);
-        let mut fix_chip = None;
-        let mut action_chips = Vec::new();
-        for item in laid {
-            let action = item.action;
-            let _chip_x = item.x;
-            let _chip_w = item.width;
-            let color = if action == Action::AskAgent { theme.danger } else { theme.text_dim };
-            let btn = plain(action.label().to_string(), color)
-                .id(("block-chip", at * 8 + action as usize))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.block_chip(line, action, cx);
-                    }),
-                );
-            match action {
-                Action::AskAgent => {
-                    let named_idx = probe::named(btn, move || format!("block-fix-{at}"));
-                    fix_chip = Some(probe::named(named_idx, || Action::AskAgent.probe_id().to_string()).into_any_element());
-                }
-                Action::Rerun => {
-                    let named_idx = probe::named(btn, move || format!("block-rerun-{at}"));
-                    action_chips.push(probe::named(named_idx, || Action::Rerun.probe_id().to_string()).into_any_element());
-                }
-                _ => {
-                    let name = action.probe_id();
-                    action_chips.push(probe::named(btn, move || name.to_string()).into_any_element());
-                }
-            }
-        }
-        let lens_chip = tick.lens.map(|lens| {
-            let label = lens.label(lens_active);
-            let prefix = lens.probe_prefix();
-            let lens_btn = plain(
-                label.to_string(),
-                if lens_active { theme.accent } else { theme.text_dim },
-            )
-            .id(("block-lens", at))
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.toggle_block_lens(block_key, line, lens, cx);
-                }),
-            );
-            probe::named(lens_btn, move || format!("{prefix}{at}"))
-        });
-        let row = div()
+        let line = block.line;
+        let words = cmdblocks::strip_words(tick.status, tick.exit, tick.duration);
+        let hit = div()
+            .id(("block-gutter", block.at))
             .absolute()
-            .right(px(8.0))
-            .top(px(top + 2.0))
+            .left(px(-STRIP_ROOM))
+            .top(px(top))
+            .w(px(STRIP_ROOM))
+            .h(px(cell_h))
             .flex()
             .items_center()
-            .gap(px(cmdblocks::CHIP_GAP))
-            .when(matches!(tick.exit, Some(code) if code != 0), |row| {
-                row.child(plain(format!("exit {}", tick.exit.unwrap_or_default()), theme.danger))
-            })
-            .when_some(fix_chip, |row, chip| row.child(chip))
-            .when_some(lens_chip, |row, chip| row.child(chip))
-            .when_some(tick.duration.filter(|time| hovered && time.as_millis() > 1_000), |row, time| {
-                row.child(plain(cmdblocks::lasted(time), theme.text_dim))
-            })
-            .children(action_chips);
-        row.into_any_element()
+            .justify_center()
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.gutter_click(line, event.click_count, cx);
+                }),
+            )
+            .tooltip(widgets::tip_of(words, None, theme))
+            .child(mark);
+        probe::named(hit, move || format!("block-gutter-{}", block.at)).into_any_element()
+    }
+
+    /// What stands on a block, at the right edge of its first row (`cmdblocks::controls_for` says which): ghost buttons in a
+    /// capsule while the pointer is on the block, and, for a block that failed, the one chip that says what to do next.
+    fn block_controls(
+        &self,
+        block: BlockAt,
+        first_row: i32,
+        top: f32,
+        cell_h: f32,
+        controls: &cmdblocks::Controls,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let mut buttons = Vec::new();
+        let mut chip = None;
+        for action in controls.chips.iter().copied() {
+            match action {
+                Action::AskAgent => chip = Some(self.fix_chip(block, cx)),
+                Action::Rerun => buttons.push(self.block_button(block, action, crate::assets::RELOAD, None, cx)),
+                Action::Copy => buttons.push(self.block_button(block, action, COPY_ICON, Some(controls.copy.clone()), cx)),
+                Action::More => buttons.push(self.block_button(block, action, crate::assets::MORE, Some(controls.more.clone()), cx)),
+                _ => {}
+            }
+        }
+        // The capsule is a step lit, which keeps what is under the buttons (the end of a long command) from showing through.
+        let capsule = (!buttons.is_empty()).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .p(px(CAPSULE_PAD))
+                .rounded(px(design::R_CONTROL))
+                .bg(design::hover(&theme, Tone::Raised))
+                .children(buttons)
+        });
+        div()
+            .absolute()
+            .right(px(8.0))
+            .top(px(top + (cell_h - CAPSULE) / 2.0))
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
+            // The pointer on the controls is on the block, whichever row it is over: they are taller than the row.
+            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                cx.stop_propagation();
+                if this.hover_block != Some(first_row) && this.block_menu.is_none() {
+                    this.hover_block = Some(first_row);
+                    cx.notify();
+                }
+            }))
+            .children(capsule)
+            .children(chip)
+            .into_any_element()
+    }
+
+    /// "Fix with agent", the one chip a block that failed keeps while nothing points at it: a quiet button, and the only
+    /// thing on the block that has words.
+    fn fix_chip(&self, block: BlockAt, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let fills = design::quiet(&theme);
+        let at = block.at;
+        let chip = div()
+            .id(("block-fix", at))
+            .h(px(CHIP))
+            .px(px(design::SM))
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded(px(design::R_CONTROL))
+            .bg(fills.fill)
+            .hover(move |style| style.bg(fills.hover))
+            .active(move |style| style.bg(fills.pressed))
+            .cursor_pointer()
+            .text_size(px(12.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(fills.ink)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.block_do(Action::AskAgent, block, window, cx);
+                }),
+            )
+            .child(Action::AskAgent.label());
+        let named = probe::named(chip, move || format!("block-fix-{at}"));
+        probe::named(named, || Action::AskAgent.probe_id().to_string()).into_any_element()
+    }
+
+    /// A ghost button of the capsule: a picture, and what it says when it is rested on. It does what it is for, or, when it has
+    /// `rows`, opens the list of them below it.
+    fn block_button(
+        &self,
+        block: BlockAt,
+        action: Action,
+        icon: &'static str,
+        rows: Option<Vec<Action>>,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let name = action.probe_id();
+        let button = controls::icon_button((name, block.at), icon, self.theme)
+            .on(Tone::Raised)
+            .lifted()
+            .size(px(CAPSULE - 2.0 * CAPSULE_PAD))
+            .tip(action.label(), None)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    match &rows {
+                        Some(rows) => this.open_block_menu(rows.clone(), block, event.position, window, cx),
+                        None => this.block_do(action, block, window, cx),
+                    }
+                }),
+            );
+        let at = block.at;
+        let named = probe::named(button, move || format!("{name}-{at}"));
+        probe::named(named, move || name.to_string()).into_any_element()
+    }
+
+    /// Opens a list of what a block can do below the button that was pressed: the block stays lit, and the pointer does not
+    /// leave it, until the list is closed.
+    fn open_block_menu(&mut self, rows: Vec<Action>, block: BlockAt, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if rows.is_empty() {
+            return;
+        }
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let lens_on = self.active_lenses.contains_key(&block.key);
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(MENU_WIDTH));
+            for action in rows {
+                let (label, name) = match (action, block.lens) {
+                    (Action::Lens, Some(lens)) => (lens.label(lens_on), format!("{}{}", lens.probe_prefix(), block.at)),
+                    _ => (action.label(), action.probe_id().to_string()),
+                };
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let name = name.clone();
+                        probe::named(controls::menu_line(label, controls::MenuLook::default(), true, theme), move || name)
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.block_do(action, block, window, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_block_menu(window, cx));
+        window.focus(&popup.focus_handle(cx), cx);
+        self.block_menu = Some(BlockMenu { key: block.key, at: (f32::from(at.x) - 12.0, f32::from(at.y) + 14.0), popup, _let_go: let_go });
+        cx.notify();
+    }
+
+    /// Closes the list of a block, and the keyboard goes back to the program.
+    fn close_block_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.block_menu.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The list that is open, over the pane, when its block is still in view.
+    fn block_menu_layer(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let menu = self.block_menu.as_ref()?;
+        let view = cx.entity();
+        let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
+            view.update(cx, |view, cx| view.close_block_menu(window, cx));
+        });
+        Some(controls::popup_layer("block-menu", &menu.popup, menu.at, away))
+    }
+
+    /// What a button of a block, or a row of one of its lists, does. The list is closed first, and the keyboard is the
+    /// program's: a block's buttons never keep it.
+    fn block_do(&mut self, action: Action, block: BlockAt, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_block_menu(window, cx);
+        if !self.focus.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
+        match action {
+            Action::AskAgent => self.fix_block_in_chat(block.line, cx),
+            Action::Rerun => self.rerun_block(block.line, cx),
+            Action::Lens => {
+                if let Some(lens) = block.lens {
+                    self.toggle_block_lens(block.key, block.line, lens, cx);
+                }
+            }
+            Action::CopyCommand | Action::CopyOutput | Action::SelectOutput => self.block_take(block.line, action, cx),
+            // The two that open a list are not done: the list is.
+            Action::Copy | Action::More => {}
+        }
     }
 
     fn fix_block_in_chat(&mut self, line: Line, cx: &mut Context<Self>) {
@@ -1944,19 +2146,13 @@ impl TerminalView {
         }
     }
 
-    fn block_chip(&mut self, line: Line, action: Action, cx: &mut Context<Self>) {
+    /// Copies what a block says (its command, its output) or selects its output, as a row of the lists of a block asks.
+    fn block_take(&mut self, line: Line, action: Action, cx: &mut Context<Self>) {
         let (part, copy) = match action {
-            Action::AskAgent => {
-                self.fix_block_in_chat(line, cx);
-                return;
-            }
-            Action::Rerun => {
-                self.rerun_block(line, cx);
-                return;
-            }
             Action::CopyCommand => (Part::Command, true),
             Action::CopyOutput => (Part::Output, true),
             Action::SelectOutput => (Part::Output, false),
+            _ => return,
         };
         // What is selected shows what was copied; what is copied is the text, which has no newline at its end.
         let (selected, text) = {
@@ -2037,7 +2233,7 @@ impl TerminalView {
                 .w(px(w))
                 .h(px(h))
                 .overflow_hidden()
-                .rounded(px(4.0))
+                .rounded(px(design::R_SMALL))
                 .when_some(render_img, |d, ri| {
                     d.child(gpui_kit::img(gpui_kit::ImageSource::Render(ri)).w(px(w)).h(px(h)))
                 });
@@ -2064,10 +2260,15 @@ impl TerminalView {
 }
 
 impl Render for TerminalView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let images = self.images_view(cx);
         let blocks = self.blocks_view(cx);
+        // The list of a block goes with the block (it scrolled out of view, or the screen was cleared).
+        if self.block_menu.as_ref().is_some_and(|menu| !self.block_keys.contains(&menu.key)) {
+            self.block_menu = None;
+            window.focus(&self.focus, cx);
+        }
         let tsp_cards = self.tsp_cards_view(cx);
         div()
             .size_full()
@@ -2105,6 +2306,8 @@ impl Render for TerminalView {
             .when_some(self.offer_view(cx), |this, list| this.child(list))
             // What the program asks, when it described its dialog and not printed it.
             .when_some(self.ask_view(cx), |this, card| this.child(card))
+            // What a block's Copy or More opened.
+            .when_some(self.block_menu_layer(cx), |this, layer| this.child(layer))
             // Where a link leads is shown before it is followed, as a browser
             // does: what the text says and where it goes can differ.
             .when_some(self.hover_link.as_ref(), |this, link| {
@@ -2116,17 +2319,8 @@ impl Render for TerminalView {
                         .max_w(gpui_kit::relative(0.8))
                         .px(px(9.0))
                         .py(px(4.0))
-                        .rounded(px(8.0))
-                        .bg(theme.overlay)
-                        .border_1()
-                        .border_color(theme.overlay_border)
-                        .shadow(vec![BoxShadow {
-                            color: gpui_kit::black().opacity(0.12),
-                            offset: point(px(0.0), px(2.0)),
-                            blur_radius: px(8.0),
-                            spread_radius: px(0.0),
-                            inset: false,
-                        }])
+                        .rounded(px(design::R_CONTROL))
+                        .tone(&theme, Tone::Floating)
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()
@@ -2363,5 +2557,40 @@ mod tests {
             let looked = looked_back_for(300, from_top as f32 * 17.0, 17.0);
             assert_eq!(rows_from_top(300, looked), from_top);
         }
+    }
+
+    /// The strip of a block on every scheme there is: solid, a tone and not a colour of its own, and seen against the terminal's
+    /// ground (the web's ratio of two colours: 3 to 1 is what a mark that is not text must have; the strip of a block that
+    /// ended well is the quiet one, 2 to 1 at rest and 3 to 1 while it is pointed at).
+    #[test]
+    fn the_strip_of_a_block_is_seen_on_every_scheme() {
+        use super::{Status, strip_tone};
+        use crate::theme::{Theme, contrast, schemes, to_hsla};
+        let mut worst = (f32::MAX, "");
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            // The ground of the strip is the terminal's own.
+            let ground = to_hsla(scheme.term.bg);
+            assert_eq!(theme.raised, ground, "{}: a pane is the terminal's background", scheme.name);
+            for (status, lit, floor) in [
+                (Status::Done, false, 2.0),
+                (Status::Done, true, 3.0),
+                (Status::Failed, false, 3.0),
+                (Status::Running, false, 3.0),
+            ] {
+                let tone = strip_tone(&theme, status, lit);
+                assert_eq!(tone.a, 1.0, "{} {status:?}: the strip is not see-through", scheme.name);
+                let seen = contrast(tone, ground);
+                // A scheme whose text does not read 2 to 1 against its ground (or 3 to 1) cannot be made to by a tone of it.
+                let reachable = contrast(theme.text, ground).min(floor);
+                assert!(seen + 0.05 >= reachable, "{} {status:?} lit {lit}: {seen:.2} to 1 against its ground, wanted {reachable:.2}", scheme.name);
+                if seen < worst.0 {
+                    worst = (seen, scheme.name);
+                }
+            }
+            // A block that ended well and one that is pointed at do not look alike, or the pointer would show nothing.
+            assert_ne!(strip_tone(&theme, Status::Done, false), strip_tone(&theme, Status::Done, true), "{}", scheme.name);
+        }
+        assert!(worst.0 >= 2.0, "the quietest strip, on {}, is {:.2} to 1", worst.1, worst.0);
     }
 }
