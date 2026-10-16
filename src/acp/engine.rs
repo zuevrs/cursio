@@ -143,6 +143,13 @@ impl Telling {
     }
 
     fn keep_one(&mut self, event: &chat::Event) {
+        // An ask told again (it has more or fewer behind it) is the same ask: what a window that comes late is told is the latest of it.
+        if let chat::Event::Ask { id, .. } = event
+            && let Some(kept) = self.kept.iter_mut().rev().find(|kept| matches!(kept, chat::Event::Ask { id: was, .. } if was == id))
+        {
+            *kept = event.clone();
+            return;
+        }
         match (self.kept.back_mut(), event) {
             (Some(chat::Event::Said { text: kept, .. }), chat::Event::Said { text, fresh: false }) if merges(kept, text) => {
                 kept.push_str(text);
