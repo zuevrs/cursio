@@ -43,6 +43,28 @@ impl Engine {
             self.line(out, Block::Tool, &shown);
             return;
         }
+        // `pi-acp` sends `handleExtensionUiRequest` (`select`) as a `session/request_permission` whose `toolCallId`
+        // starts with `pi-ui-` and whose options are `choice-0`, `choice-1`, ... (`allow_once`) plus `cancel` (`reject_once`).
+        if ask.call.starts_with("pi-ui-")
+            && ask.offers.iter().filter(|offer| offer.way == Way::AllowOnce).count() > 1
+        {
+            let question = cut(&ask.title, self.room().saturating_sub(4));
+            let names: Vec<String> = ask.offers.iter().map(|offer| offer.name.clone()).collect();
+            let shape = chat::Shape { head: Some("Extension UI".to_string()), ..chat::Shape::default() };
+            let chat_id = self.next_ask();
+            self.asks.push_back(Pending {
+                id,
+                ask,
+                choice: Choice::new(question, names.clone()),
+                what: What::Permission,
+                chat_id,
+                window: Some((names, shape)),
+            });
+            if self.asks.len() == 1 {
+                self.draw_ask(out);
+            }
+            return;
+        }
         let question = format!("Allow \u{201c}{}\u{201d}?", cut(&ask.title, self.room().saturating_sub(10)));
         let names = ask.offers.iter().map(|offer| offer.name.clone()).collect();
         let chat_id = self.next_ask();
@@ -72,12 +94,39 @@ impl Engine {
             return;
         }
         let call = text(params, "toolCallId").unwrap_or_default();
-        let ask = standing_in(call, &first.prompt);
-        let choice = Choice::new(first.prompt.clone(), first.options.iter().map(|(_, words)| words.clone()).collect());
-        let chat_id = self.next_ask();
-        self.asks.push_back(Pending { id, ask, choice, what: What::Questions { queries, at: 0, answers: Vec::new() }, chat_id, window: None });
+        let pending = self.question_pending(id, call, queries, 0, Vec::new());
+        self.asks.push_back(pending);
         if self.asks.len() == 1 {
             self.draw_ask(out);
+        }
+    }
+
+    fn question_pending(
+        &mut self,
+        id: Value,
+        call: &str,
+        queries: Vec<Query>,
+        at: usize,
+        answers: Vec<Value>,
+    ) -> Pending {
+        let query = &queries[at];
+        let ask = standing_in(call, &query.prompt);
+        let offers: Vec<String> = query.options.iter().map(|(_, words)| words.clone()).collect();
+        let choice = Choice::new(query.prompt.clone(), offers.clone());
+        let shape = chat::Shape {
+            head: query.title.clone(),
+            multi: query.multi,
+            step: (queries.len() > 1).then_some((at, queries.len())),
+            ..chat::Shape::default()
+        };
+        let chat_id = self.next_ask();
+        Pending {
+            id,
+            ask,
+            choice,
+            what: What::Questions { queries, at, answers },
+            chat_id,
+            window: Some((offers, shape)),
         }
     }
 
@@ -245,6 +294,11 @@ impl Engine {
         if !steps.is_empty() {
             self.show(Draw::Plan(steps), out);
         }
+        if self.chat.on
+            && let Some(phases) = dialect::phases_of(params)
+        {
+            self.tell_todos(phases, out);
+        }
         if !self.opts.interactive {
             let nobody = json!({"outcome": {"outcome": "rejected", "reason": "nobody is there to accept it"}});
             out.push(Out::Agent(reply(&id, nobody)));
@@ -264,6 +318,38 @@ impl Engine {
 
     /// `cursor/update_todos`: what it means to do, as it is now.
     pub(super) fn todos(&mut self, params: &Value, out: &mut Vec<Out>) {
+        if self.chat.on
+            && let Some(phases) = dialect::phases_of(params)
+        {
+            let phases = if params.get("merge").and_then(Value::as_bool) == Some(true) {
+                let current: &[plan::Phase] = match &self.chat.todos {
+                    Some(chat::Event::Todos { phases }) => phases,
+                    _ => &[],
+                };
+                merge_todo_phases(current, phases)
+            } else {
+                phases
+            };
+            let steps: Vec<Step> = phases
+                .iter()
+                .flat_map(|p| &p.tasks)
+                .take(MOST_STEPS)
+                .map(|t| Step {
+                    what: cut(&t.content, MOST_STEP),
+                    status: match t.status {
+                        plan::TodoStatus::Completed => StepStatus::Done,
+                        plan::TodoStatus::Abandoned => StepStatus::Done,
+                        plan::TodoStatus::InProgress => StepStatus::Doing,
+                        plan::TodoStatus::Pending | plan::TodoStatus::Blocked => StepStatus::Pending,
+                    },
+                })
+                .collect();
+            if !steps.is_empty() {
+                self.show(Draw::Plan(steps), out);
+            }
+            self.tell_todos(phases, out);
+            return;
+        }
         let steps = steps_of(params);
         if !steps.is_empty() {
             self.show(Draw::Plan(steps), out);
@@ -452,13 +538,11 @@ impl Engine {
                         self.look.green("\u{2713}"),
                         self.look.dim(&format!("{}: {}", cut(&query.prompt, self.room() / 2), words))
                     );
-                    if let Some(next) = queries.get(at + 1) {
+                    if at + 1 < queries.len() {
                         // The next is asked, and the agent waits for all of them.
-                        let choice = Choice::new(next.prompt.clone(), next.options.iter().map(|(_, words)| words.clone()).collect());
-                        let ask = standing_in(&ask.call, &next.prompt);
                         self.line(out, Block::Tool, &shown);
-                        let chat_id = self.next_ask();
-                        self.asks.push_front(Pending { id, ask, choice, what: What::Questions { queries, at: at + 1, answers }, chat_id, window: None });
+                        let next_pending = self.question_pending(id, &ask.call, queries, at + 1, answers);
+                        self.asks.push_front(next_pending);
                         self.draw_ask(out);
                         return;
                     }
@@ -486,6 +570,71 @@ impl Engine {
         let _ = choice;
         out.push(Out::Agent(reply(&id, answer)));
         self.line(out, Block::Tool, &shown);
+        self.on_to_the_next_ask(out);
+    }
+
+    /// Multi-select or freeform answer to a `cursor/ask_question` question from the chat window.
+    pub(super) fn settle_questions_pick(
+        &mut self,
+        pending: Pending,
+        chosen: &[usize],
+        free_text: Option<&str>,
+        out: &mut Vec<Out>,
+    ) {
+        let erase = pending.choice.erase();
+        self.put(out, &erase);
+        self.page.fresh = true;
+        let Pending { id, ask, choice: _, what, chat_id, window: _ } = pending;
+        let What::Questions { queries, at, mut answers } = what else {
+            return;
+        };
+        let query = &queries[at];
+        let mut seen = Vec::new();
+        let mut selected_ids = Vec::new();
+        let mut labels = Vec::new();
+        for &row in chosen {
+            if row < query.options.len() && !seen.contains(&row) {
+                seen.push(row);
+                let (opt_id, words) = &query.options[row];
+                selected_ids.push(opt_id.clone());
+                labels.push(words.clone());
+            }
+        }
+        let trimmed_free = free_text.map(str::trim).filter(|t| !t.is_empty());
+        if let Some(ft) = trimmed_free {
+            labels.push(ft.to_string());
+        }
+        if !selected_ids.is_empty() || trimmed_free.is_some() {
+            let joined = labels.join(", ");
+            self.window(out, chat::Event::Answered { id: chat_id, label: Some(joined.clone()), ok: true });
+            let mut entry = json!({"questionId": query.id, "selectedOptionIds": selected_ids});
+            if let Some(ft) = trimmed_free {
+                entry["freeformText"] = json!(ft);
+            }
+            answers.push(entry);
+            let shown = format!(
+                "  {} {}",
+                self.look.green("\u{2713}"),
+                self.look.dim(&format!("{}: {}", cut(&query.prompt, self.room() / 2), joined))
+            );
+            if at + 1 < queries.len() {
+                self.line(out, Block::Tool, &shown);
+                let next_pending = self.question_pending(id, &ask.call, queries, at + 1, answers);
+                self.asks.push_front(next_pending);
+                self.draw_ask(out);
+                return;
+            }
+            out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "answered", "answers": answers}}))));
+            self.line(out, Block::Tool, &shown);
+        } else {
+            self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
+            out.push(Out::Agent(reply(
+                &id,
+                json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}),
+            )));
+            let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
+            self.line(out, Block::Tool, &shown);
+        }
         self.on_to_the_next_ask(out);
     }
 
@@ -670,4 +819,34 @@ impl Engine {
             }
         }
     }
+}
+
+/// Merges `cursor/update_todos` with `merge: true` into existing phases by matching task content.
+fn merge_todo_phases(current: &[plan::Phase], incoming: Vec<plan::Phase>) -> Vec<plan::Phase> {
+    if current.is_empty() {
+        return incoming;
+    }
+    let mut base: Vec<plan::Phase> = current.to_vec();
+    for phase in incoming {
+        let target_idx = base
+            .iter()
+            .position(|p| p.name == phase.name)
+            .unwrap_or(0);
+        if base.is_empty() {
+            base.push(phase);
+            continue;
+        }
+        let target = &mut base[target_idx];
+        for task in phase.tasks {
+            if let Some(existing) = target.tasks.iter_mut().find(|t| t.content == task.content) {
+                existing.status = task.status;
+                if !task.notes.is_empty() {
+                    existing.notes = task.notes;
+                }
+            } else {
+                target.tasks.push(task);
+            }
+        }
+    }
+    base
 }

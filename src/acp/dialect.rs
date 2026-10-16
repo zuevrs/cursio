@@ -143,11 +143,34 @@ fn output_of(raw: &Value) -> Option<String> {
     if let (Some(pre), Some(post)) = (raw.get("preTokens").and_then(Value::as_u64), raw.get("postTokens").and_then(Value::as_u64)) {
         return Some(format!("Compacted {pre} \u{2192} {post} tokens"));
     }
+    if let (Some(diags), Some(files)) = (raw.get("totalDiagnostics").and_then(Value::as_u64), raw.get("totalFiles").and_then(Value::as_u64)) {
+        return Some(format!("{diags} diagnostics in {files} files"));
+    }
+    if let Some(matches) = raw.get("totalMatches").and_then(Value::as_u64) {
+        let trunc = if raw.get("truncated") == Some(&Value::Bool(true)) { " (truncated)" } else { "" };
+        return Some(match raw.get("totalFiles").and_then(Value::as_u64) {
+            Some(files) => format!("{matches} matches in {files} files{trunc}"),
+            None => format!("{matches} matches{trunc}"),
+        });
+    }
+    if let Some(files) = raw.get("totalFiles").and_then(Value::as_u64) {
+        let trunc = if raw.get("truncated") == Some(&Value::Bool(true)) { " (truncated)" } else { "" };
+        return Some(format!("{files} files{trunc}"));
+    }
+    if let Some(refs) = raw.get("referenceCount").and_then(Value::as_u64) {
+        return Some(format!("{refs} references"));
+    }
+    if let Some(results) = raw.get("resultCount").and_then(Value::as_u64) {
+        return Some(format!("{results} results"));
+    }
     some(text(raw, "output_for_prompt"))
         .or_else(|| some(text(raw, "output")))
+        .or_else(|| some(text(raw, "content")))
         .or_else(|| some(text(raw, "review")))
         .or_else(|| some(text(raw, "rationale")))
+        .or_else(|| some(text(raw, "error")))
         .or_else(|| some(raw.get("metadata").and_then(|metadata| text(metadata, "output"))))
+        .or_else(|| some(raw.get("metadata").and_then(|metadata| text(metadata, "error"))))
         .map(str::to_string)
 }
 
@@ -242,7 +265,9 @@ pub(super) fn shown_of(content: &[Value], raw_output: Option<&Value>, input: Opt
     }
     if !has_words(&shown.content)
         && !has_diff(&shown.content)
-        && let Some(printed) = raw.and_then(output_of)
+        && let Some(printed) = raw
+            .and_then(output_of)
+            .or_else(|| raw_output.and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
     {
         shown.content.push(text_block(&printed));
     }
@@ -797,6 +822,20 @@ fn diffs_in_value(value: &Value, default_path: Option<&str>) -> Vec<Value> {
             return out;
         }
     }
+    if let Some(files) = value.get("files").and_then(Value::as_array) {
+        let mut out = Vec::new();
+        for file_entry in files {
+            let entry_path = raw_path_in(file_entry).or(path);
+            if let Some((old, new)) = before_after_in(file_entry) {
+                out.push(diff_block(entry_path, old, new));
+            } else if let Some(patch) = some(text(file_entry, "diff")).or_else(|| some(text(file_entry, "patch"))) {
+                out.extend(parse_patch_diffs(patch, entry_path));
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+    }
     for key in ["diff", "patch"] {
         if let Some(patch) = some(text(value, key)) {
             let parsed = parse_patch_diffs(patch, path);
@@ -1171,6 +1210,46 @@ pub(super) fn subagents_of(update: &Value) -> Option<Vec<plan::Subagent>> {
                 return Some(vec![item]);
             }
         }
+    }
+    // OpenCode `task` tool calls carry a single subagent in `rawInput` (`subagent_type`, `description`, `prompt`)
+    // and `rawOutput.metadata.sessionId`.
+    if let Some(session_id) = raw
+        .and_then(|r| r.get("metadata"))
+        .and_then(|m| some(text(m, "sessionId")))
+    {
+        let input = update.get("rawInput");
+        let agent = input
+            .and_then(|inp| some(text(inp, "subagent_type")).or_else(|| some(text(inp, "subagentType"))))
+            .unwrap_or("subagent")
+            .to_string();
+        let description = input
+            .and_then(|inp| some(text(inp, "description")))
+            .or_else(|| some(text(update, "title")))
+            .unwrap_or(agent.as_str())
+            .to_string();
+        let task = input
+            .and_then(|inp| some(text(inp, "prompt")))
+            .unwrap_or(description.as_str())
+            .to_string();
+        let status = match text(update, "status") {
+            Some("completed") => plan::AgentStatus::Completed,
+            Some("in_progress" | "pending") => plan::AgentStatus::Running,
+            _ => plan::AgentStatus::Completed,
+        };
+        return Some(vec![plan::Subagent {
+            id: session_id.to_string(),
+            index: 0,
+            agent,
+            source: "opencode".to_string(),
+            description,
+            status,
+            task,
+            assignment: String::new(),
+            session_file: Some(session_id.to_string()),
+            parent_call: some(text(update, "toolCallId")).map(str::to_string),
+            detached: false,
+            glance: None,
+        }]);
     }
     None
 }

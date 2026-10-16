@@ -335,18 +335,20 @@ impl From<Picked> for Given {
 /// answers that it gives to choose from (their ids, and their words).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Query {
-    id: String,
-    prompt: String,
-    options: Vec<(String, String)>,
+    pub(super) id: String,
+    pub(super) prompt: String,
+    pub(super) options: Vec<(String, String)>,
+    pub(super) multi: bool,
+    pub(super) title: Option<String>,
 }
 
 /// The questions that a `cursor/ask_question` asks. One that has nothing to
-/// choose from is no question; the answers to one that may have more than one
-/// are one here, which is what the list can do.
+/// choose from is no question.
 pub(super) fn queries_of(params: &Value) -> Vec<Query> {
     let Some(list) = params.get("questions").and_then(Value::as_array) else {
         return Vec::new();
     };
+    let title = text(params, "title").map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
     list.iter()
         .filter_map(|question| {
             let options: Vec<(String, String)> = question
@@ -358,10 +360,13 @@ pub(super) fn queries_of(params: &Value) -> Vec<Query> {
                     Some((id.to_string(), text(option, "label").unwrap_or(id).to_string()))
                 })
                 .collect();
+            let multi = question.get("allowMultiple").and_then(Value::as_bool).unwrap_or(false);
             (!options.is_empty()).then(|| Query {
                 id: text(question, "id").unwrap_or_default().to_string(),
                 prompt: text(question, "prompt").unwrap_or("?").to_string(),
                 options,
+                multi,
+                title: title.clone(),
             })
         })
         .collect()
@@ -1025,6 +1030,11 @@ impl Engine {
                         return;
                     };
                     self.settle_form(pending, Given::Several { rows: chosen, words: text }, out);
+                } else if self.asks.front().is_some_and(|pending| pending.chat_id == ask && matches!(pending.what, What::Questions { .. })) {
+                    let Some(pending) = self.asks.pop_front() else {
+                        return;
+                    };
+                    self.settle_questions_pick(pending, &chosen, text.as_deref(), out);
                 }
             }
             chat::Input::Reply { ask, text } => {
@@ -1033,6 +1043,11 @@ impl Engine {
                         return;
                     };
                     self.settle_form(pending, Given::Words(text), out);
+                } else if self.asks.front().is_some_and(|pending| pending.chat_id == ask && matches!(pending.what, What::Questions { .. })) {
+                    let Some(pending) = self.asks.pop_front() else {
+                        return;
+                    };
+                    self.settle_questions_pick(pending, &[], Some(&text), out);
                 }
             }
             chat::Input::Set { id, value } => self.change(&id, &value, out),
