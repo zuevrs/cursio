@@ -1191,6 +1191,14 @@ mod tests {
     }
 
     #[test]
+    fn the_new_task_button_has_a_picture_that_is_not_a_branch_a_plus_or_a_pencil() {
+        for other in [assets::GIT_BRANCH, assets::PLUS, assets::PENCIL, assets::KANBAN] {
+            assert_ne!(NEW_TASK_ICON, other, "a new task has its own picture, not {other}");
+        }
+        assert!(NEW_TASK_ICON.starts_with("cursio/"), "{NEW_TASK_ICON} is drawn here");
+    }
+
+    #[test]
     fn the_board_button_says_what_waits_for_the_person_or_else_what_the_board_is() {
         assert_eq!(board_hint(Alerts::default()), "Every tab as a card, by what its agent is doing");
         assert_eq!(board_hint(Alerts { asking: 2, review: 0 }), "2 tabs ask for you");
