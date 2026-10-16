@@ -4,10 +4,11 @@
 //!
 //! What a miniature window is made of is plain numbers (`Block`: a part, and where it is as a fraction of the window), so that a
 //! test can read it; the divs are drawn from those numbers, in the colours of the theme that the window is shown in. The same
-//! parts and the same colours as the real window have, so that a picture cannot say what the window does not look like.
+//! tones as the real window has (the Ground it stands on, the pane that is a card on it, the tab that is raised), solid, so that a
+//! picture cannot say what the window does not look like.
 
 use super::*;
-use crate::theme::{Appearance, to_hsla};
+use crate::theme::{Appearance, mix, to_hsla};
 use gpui_kit::relative;
 
 /// How big a card's picture is, in design points: a window is a little wider than it is tall. It is low, so that the page has
@@ -79,15 +80,18 @@ pub(super) fn window(layout: config::TabsLayout) -> Vec<Block> {
     }
 }
 
-/// What a part is filled with, in the colours of a theme: the ones the real parts have.
+/// What a part is filled with, in the colours of a theme: the tones the real parts have. The window and what holds the tabs are
+/// the Ground, the tab in front is raised on it and a tab behind it is lit a little, the pane is the terminal's own colour, and
+/// what is written on it is that colour taken towards the text's. Nothing in it is see-through.
 fn fill(part: Part, theme: &Theme) -> Hsla {
+    let solid = |color: Hsla| Hsla { a: 1.0, ..color };
+    let pane = to_hsla(theme.term.bg);
     match part {
-        Part::Window => theme.overlay,
-        Part::Bar => theme.sidebar,
-        Part::TabFront => theme.pill_active,
-        Part::TabBack => theme.chip,
-        Part::Pane => to_hsla(theme.term.bg),
-        Part::Line => to_hsla(theme.term.fg).opacity(0.45),
+        Part::Window | Part::Bar => solid(design::fill(theme, Tone::Ground)),
+        Part::TabFront => solid(design::fill(theme, Tone::Raised)),
+        Part::TabBack => design::selected(theme, Tone::Ground),
+        Part::Pane => pane,
+        Part::Line => mix(pane, to_hsla(theme.term.fg), 0.45),
         Part::Prompt => theme.accent,
     }
 }
@@ -145,39 +149,14 @@ fn mode_theme(appearance: Appearance) -> Theme {
 }
 
 impl SettingsView {
-    /// One card: a picture over the word for it, with the accent round the picture when it is the one that is chosen. A click
-    /// makes the choice. `id` and the word make its name to the scripts, as the choices of a bar of segments have theirs
-    /// (`theme-dark`, `tabs-layout-vertical`).
+    /// One choice: a picture over the word for it, raised in its track when it is the one that is chosen. A click makes the choice.
+    /// `id` and the word make its name to the scripts, as the choices of a bar of segments have theirs (`theme-dark`,
+    /// `tabs-layout-vertical`).
     fn preset(&self, id: &'static str, label: &'static str, chosen: bool, picture: Div, pick: Pick, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
         let name = format!("{id}-{}", probe::slug(label, String::new));
         named(
-            div()
-                .id(SharedString::from(name.clone()))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(controls::XS + 2.0))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
-                .child(
-                    div()
-                        .p(px(2.0))
-                        .rounded(px(controls::RADIUS_CARD))
-                        .border_2()
-                        .border_color(if chosen { theme.accent } else { theme.card_border })
-                        .when(!chosen, |frame| frame.hover(|style| style.border_color(theme.text_faint)))
-                        .child(div().overflow_hidden().rounded(px(controls::RADIUS_CARD - 4.0)).child(picture)),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .line_height(px(16.0))
-                        .font_weight(if chosen { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
-                        .text_color(if chosen { theme.text } else { theme.text_dim })
-                        .child(label),
-                ),
+            controls::picture_choice(SharedString::from(name.clone()), label, chosen, picture, &self.theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx))),
             move || name.clone(),
         )
         .into_any_element()
@@ -188,7 +167,7 @@ impl SettingsView {
         let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
         let blocks = window(config::TabsLayout::Horizontal);
         let chosen = self.chosen;
-        div().flex_none().flex().items_start().gap(px(controls::MD)).children([
+        controls::picture_track(&self.theme).children([
             self.preset("theme", "Dark", chosen == ThemeChoice::Dark, mock(&blocks, &dark), Pick::Theme(ThemeChoice::Dark), cx),
             self.preset("theme", "Light", chosen == ThemeChoice::Light, mock(&blocks, &light), Pick::Theme(ThemeChoice::Light), cx),
             self.preset("theme", "Auto", chosen == ThemeChoice::Auto, mock_halves(&blocks, &dark, &light), Pick::Theme(ThemeChoice::Auto), cx),
@@ -201,14 +180,15 @@ impl SettingsView {
         let card = |this: &Self, label: &'static str, layout: config::TabsLayout, cx: &mut Context<Self>| {
             this.preset("tabs-layout", label, chosen == layout, mock(&window(layout), &this.theme), Pick::Tabs(layout), cx)
         };
-        div().flex_none().flex().items_start().gap(px(controls::MD)).children([
+        controls::picture_track(&self.theme).children([
             card(self, "Horizontal", config::TabsLayout::Horizontal, cx),
             card(self, "Vertical", config::TabsLayout::Vertical, cx),
         ])
     }
 
-    /// The colours of the scheme that is in use, as a row of dots: the pane's, its text, the accent, and three of the colours
-    /// a program draws in. They sit beside the button that opens the list of schemes.
+    /// The colours of the scheme that is in use, as a row of dots in a well: the pane's, its text, the accent, and three of the
+    /// colours a program draws in. The well is what shows a dot that is the colour of the page. They sit beside the button that
+    /// opens the list of schemes.
     pub(super) fn scheme_swatches(&self) -> Div {
         let theme = self.theme;
         let colours = [
@@ -220,9 +200,16 @@ impl SettingsView {
             to_hsla(theme.term.ansi[4]),
         ];
         named(
-            div().flex_none().flex().items_center().gap(px(controls::XS)).children(colours.map(|colour| {
-                div().size(px(14.0)).flex_none().rounded_full().bg(colour).border_1().border_color(theme.card_border)
-            })),
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(controls::XS))
+                .px(px(controls::SM))
+                .h(px(controls::CONTROL))
+                .rounded_full()
+                .tone(&theme, Tone::Sunken)
+                .children(colours.map(|colour| div().size(px(controls::ICON)).flex_none().rounded_full().bg(colour))),
             || "settings-scheme".to_string(),
         )
     }

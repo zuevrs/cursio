@@ -22,6 +22,7 @@ use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::widgets::{self, MenuDismiss};
 use crate::workspace::glyph;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
@@ -407,27 +408,21 @@ impl RenderOnce for IconButton {
     }
 }
 
+/// A line of one point, as tall as an icon, between groups of a row: one of the three strokes there are (`design::line`).
+pub fn separator(theme: &Theme) -> Div {
+    div().w(px(1.0)).h(px(LG)).flex_none().bg(design::line(theme, Tone::Raised))
+}
+
 // ---- the settings card -------------------------------------------------------------------------------------------------
 
-/// The room at the sides of a row of a settings card, and between one card of a page and the next. It is 14 points, which the
-/// scale does not have: a row is the one place where words sit this close to a hairline, and 12 is tight beside the control
-/// at its right while 16 makes the card wider than what is in it.
-pub const CARD_PAD: f32 = 14.0;
-pub const CARD_GAP: f32 = 14.0;
-
-/// A group of settings that belong together: one raised surface with no line round it, whose rows are kept apart by
-/// `settings_divider`s and are clipped to its corners. A point of room stands where its line was, so that the page is as
-/// long as it was and every row keeps its place (a script clicks the middle of a control).
-pub fn settings_card(theme: &Theme) -> Div {
-    div().w_full().flex_none().flex().flex_col().overflow_hidden().rounded(px(RADIUS_CARD)).p(px(1.0)).tone(theme, Tone::Raised)
+/// A group of settings that belong together: a column of rows on the page, with no box round it and no line between one row
+/// and the next. The rows are `MD` in from the edge of the group, so that a row that is lit (pointed at, or found by a search)
+/// has room round its words, and the words of a heading stand where the words of a row do.
+pub fn settings_group() -> Div {
+    div().w_full().flex_none().flex().flex_col()
 }
 
-/// The line between one row of a settings card and the next.
-pub fn settings_divider(theme: &Theme) -> Div {
-    design::divider(theme, Tone::Raised)
-}
-
-/// What stands over a card: its name, and in a quiet line under it what the group is for (none when `about` is empty).
+/// What stands over a group: its name, and in a quiet line under it what the group is for (none when `about` is empty).
 pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
     let about = about.into();
     div()
@@ -436,7 +431,7 @@ pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<
         .flex()
         .flex_col()
         .gap(px(XS))
-        .px(px(XS))
+        .px(px(MD))
         .child(
             div()
                 .text_size(px(13.0))
@@ -448,18 +443,6 @@ pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<
         .when(!about.is_empty(), |header| {
             header.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about))
         })
-}
-
-/// The quiet word over a group of pages in the settings' list: small, in capitals, and fainter than any page.
-pub fn eyebrow(title: impl AsRef<str>, theme: &Theme) -> Div {
-    div()
-        .flex_none()
-        .px(px(MD))
-        .text_size(px(10.5))
-        .line_height(px(14.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.text_faint)
-        .child(title.as_ref().to_uppercase())
 }
 
 // ---- the chip ----------------------------------------------------------------------------------------------------------
@@ -634,6 +617,52 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
                 .pressed_tone(&theme, Tone::Sunken)
         })
         .child(label.into())
+}
+
+/// The track that holds a row of choices that are pictures (see `picture_choice`): the well of `segmented`, with the corners of
+/// a panel because what is in it is taller than a line. It is as wide as its choices are.
+pub fn picture_track(theme: &Theme) -> Div {
+    div().flex_none().flex().items_start().gap(px(XS)).p(px(XS)).rounded(px(RADIUS_BIG)).tone(theme, Tone::Sunken)
+}
+
+/// One picture to choose by, with its word under it: the one that is chosen is raised in the track, as a segment is. What a
+/// click does is for the caller to add. The picture is cut to the small corners, so that its edge is the colour of what is drawn
+/// in it and never a line.
+pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: bool, picture: impl IntoElement, theme: &Theme) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(SM))
+        .p(px(SM))
+        .rounded(px(RADIUS_CARD))
+        .cursor_pointer()
+        .when(active, |choice| choice.tone(theme, Tone::Raised))
+        .when(!active, |choice| choice.hover_tone(theme, Tone::Sunken).pressed_tone(theme, Tone::Sunken))
+        .child(div().overflow_hidden().rounded(px(RADIUS)).child(picture))
+        .child(
+            div()
+                .text_size(px(12.0))
+                .line_height(px(16.0))
+                .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .text_color(ink(if active { State::Active } else { State::Rest }, theme))
+                .child(label),
+        )
+}
+
+// ---- what cannot be taken back -----------------------------------------------------------------------------------------
+
+/// The button of an act that cannot be taken back (a remove, a delete, a reset): Quiet, with the colour of danger for its words,
+/// and filled with that colour only in its confirm step, the press after the first, where the words say what the next press
+/// does. What the first press does is for the caller to add (it asks; it does not do).
+pub fn destructive_button(id: impl Into<ElementId>, label: &'static str, confirming: bool, theme: Theme) -> Button {
+    if confirming {
+        widgets::button(id, label, widgets::Kind::Secondary, theme).danger()
+    } else {
+        widgets::button(id, label, widgets::Kind::Secondary, theme).text_color(theme.danger)
+    }
 }
 
 // ---- the field ---------------------------------------------------------------------------------------------------------

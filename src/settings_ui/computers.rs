@@ -709,7 +709,7 @@ impl SettingsView {
                 ))
                 .child(named(
                     widgets::chip(("update-machine", ix), "Update there", behind, theme)
-                        .when(asking, |button| button.opacity(0.5))
+                        .disabled(asking)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&update_name, false, cx))),
                     move || format!("update-machine-{ix}"),
                 ))
@@ -725,7 +725,7 @@ impl SettingsView {
             .when_some(self.computers.previous.get(name).cloned().filter(|_| !runs_own_program), |row, build| {
                 row.child(named(
                     widgets::chip(("rollback-machine", ix), SharedString::from(format!("Roll back to {build}")), false, theme)
-                        .when(busy, |button| button.opacity(0.5))
+                        .disabled(busy)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&back_name, true, cx))),
                     move || format!("rollback-machine-{ix}"),
                 ))
@@ -823,7 +823,7 @@ impl SettingsView {
                             })
                             .child(named(
                                 widgets::chip(("forward-open", local as usize), "Open", false, theme)
-                                    .when(!on, |button| button.opacity(0.5))
+                                    .disabled(!on)
                                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&open_name))),
                                 move || format!("forward-open-{local}"),
                             ))
@@ -842,16 +842,13 @@ impl SettingsView {
             .collect();
         let add_name = name.to_string();
         div()
-            .ml(px(18.0))
+            .ml(px(controls::LG))
             .mt(px(controls::HAIR))
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(6.0))
-            .p(px(10.0))
-            .rounded(px(controls::RADIUS))
-            .bg(theme.chip)
-            .child(div().text_size(px(12.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(format!(
+            .gap(px(controls::SM))
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
                 "Ports of {name} on this Mac. They are made while {name} is open, and let go with it."
             ))))
             .children(rows)
@@ -865,7 +862,7 @@ impl SettingsView {
                     .child(self.text_box("forward-remote", &self.computers.port_there, false, window, cx).w(px(150.0)))
                     .child(self.text_box("forward-label", &self.computers.port_label, false, window, cx).flex_1())
                     .child(named(
-                        widgets::button(("add-forward", ix), "Forward", Kind::Primary, theme)
+                        widgets::button(("add-forward", ix), "Forward", Kind::Secondary, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.add_forward(&add_name, window, cx))),
                         move || format!("add-forward-{ix}"),
                     )),
@@ -891,16 +888,13 @@ impl SettingsView {
         let (send_name, fetch_name) = (name.to_string(), name.to_string());
         let idle = !matches!(moving, Some(Moving::Preparing { .. } | Moving::Underway { .. } | Moving::Confirming { .. }));
         div()
-            .ml(px(18.0))
+            .ml(px(controls::LG))
             .mt(px(controls::HAIR))
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(6.0))
-            .p(px(10.0))
-            .rounded(px(controls::RADIUS))
-            .bg(theme.chip)
-            .child(div().text_size(px(12.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(format!(
+            .gap(px(controls::SM))
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
                 "Send a file to {name}, or fetch one from it. Nothing is written over without asking, and no folder is made."
             ))))
             .child(self.text_box("files-here", &self.computers.path_here, false, window, cx))
@@ -929,14 +923,14 @@ impl SettingsView {
                     .items_center()
                     .gap(px(controls::SM))
                     .child(named(
-                        widgets::button(("send-file", ix), "Send \u{2192}", Kind::Primary, theme)
-                            .when(!idle || here.is_empty(), |button| button.opacity(0.5))
+                        widgets::button(("send-file", ix), "Send \u{2192}", Kind::Secondary, theme)
+                            .disabled(!idle || here.is_empty())
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.start_moving(&send_name, transfer::Direction::Send, cx))),
                         move || format!("send-file-{ix}"),
                     ))
                     .child(named(
                         widgets::button(("fetch-file", ix), "\u{2190} Fetch", Kind::Secondary, theme)
-                            .when(!idle, |button| button.opacity(0.5))
+                            .disabled(!idle)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.start_moving(&fetch_name, transfer::Direction::Fetch, cx))),
                         move || format!("fetch-file-{ix}"),
                     ))
@@ -993,7 +987,7 @@ impl SettingsView {
                             .h(px(controls::XS))
                             .w_full()
                             .rounded(px(controls::HAIR))
-                            .bg(theme.card)
+                            .tone(&theme, Tone::Sunken)
                             .child(div().h_full().rounded(px(controls::HAIR)).bg(theme.accent).w(gpui_kit::relative(fraction))),
                     )
                     .child(div().flex().child(cancel("Cancel", cx)))
@@ -1085,20 +1079,9 @@ impl SettingsView {
         }
     }
 
-    /// How a computer stands, as a word on a pill of its colour.
+    /// How a computer stands, as a word in its colour: the dot before the name says it first, and this says it in words.
     fn status_badge(word: &'static str, color: Hsla) -> Div {
-        div()
-            .flex_none()
-            .h(px(20.0))
-            .px(px(controls::SM))
-            .flex()
-            .items_center()
-            .rounded_full()
-            .bg(color.opacity(0.14))
-            .text_size(px(11.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .text_color(color)
-            .child(word)
+        div().flex_none().text_size(px(12.0)).text_color(color).child(word)
     }
 
     /// The other computers, which Cursio reaches over ssh: the ones that are added.
@@ -1134,7 +1117,7 @@ impl SettingsView {
                 let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
                 div()
                     .flex_none()
-                    .px(px(controls::CARD_PAD))
+                    .px(px(controls::MD))
                     .py(px(controls::MD))
                     .flex()
                     .flex_col()
@@ -1147,7 +1130,7 @@ impl SettingsView {
                             .min_h(px(32.0))
                             .child(match dot {
                                 Some(color) => widgets::dot(color, 8.0),
-                                None => div().size(px(8.0)).flex_none().rounded_full().border_1().border_color(theme.text_faint),
+                                None => widgets::dot(theme.text_faint, 8.0),
                             })
                             .child(
                                 div()
@@ -1179,7 +1162,7 @@ impl SettingsView {
                             .child(Self::status_badge(word, color))
                             .when(reached, |row| {
                                 row.child(named(
-                                    widgets::button(("open-machine", ix), "Open", Kind::Primary, theme).on_click(
+                                    widgets::button(("open-machine", ix), "Open", Kind::Secondary, theme).on_click(
                                         cx.listener(move |_, _: &ClickEvent, _, cx| {
                                             cx.emit(SettingsEvent::OpenMachine(open_name.clone()))
                                         }),
@@ -1189,7 +1172,7 @@ impl SettingsView {
                             })
                             .when(missing, |row| {
                                 row.child(named(
-                                    widgets::button(("install-machine", ix), "Install there", Kind::Primary, theme)
+                                    widgets::button(("install-machine", ix), "Install there", Kind::Secondary, theme)
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                             this.install_machine(&install_name, cx)
                                         })),
@@ -1203,7 +1186,7 @@ impl SettingsView {
                                     Kind::Secondary,
                                     theme,
                                 )
-                                .when(asking, |button| button.opacity(0.5))
+                                .disabled(asking)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
                                 move || format!("try-machine-{ix}"),
                             ))
@@ -1274,8 +1257,7 @@ impl SettingsView {
                         return named(
                             controls::chip(SharedString::from(format!("ssh-used-{alias}")), SharedString::from(alias.clone()), theme)
                                 .icon(assets::CHECK)
-                                .selected(true)
-                                .opacity(0.7),
+                                .selected(true),
                             move || format!("ssh-used-{alias}"),
                         )
                         .into_any_element();
@@ -1285,7 +1267,6 @@ impl SettingsView {
                     let label = alias.clone();
                     named(
                         widgets::chip(SharedString::from(format!("ssh-host-{alias}")), SharedString::from(alias.clone()), chosen, theme)
-                            .when(found == crate::machines::Found::KnownHosts, |chip| chip.opacity(0.7))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.suggest_machine(&pointed, window, cx))),
                         move || format!("ssh-host-{label}"),
                     )
@@ -1314,8 +1295,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Add a computer",
-                "Cursio goes there over ssh, with your own keys, and asks for nothing. The terminals it \
-                 has there open as tabs next to the ones here.",
+                "Over ssh, with your own keys. Its terminals open as tabs next to these.",
             ))
             .when(!suggestions.is_empty(), |column| {
                 column.child(suggestion_row("From your ssh config", theme.text_dim, suggestions))
@@ -1327,8 +1307,8 @@ impl SettingsView {
                 column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
             })
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(host).child(named(
-                widgets::button("add-machine", "Connect", Kind::Primary, theme)
-                    .when(!ready, |button| button.opacity(0.5))
+                widgets::button("add-machine", "Connect", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                    .disabled(!ready)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
                 || "add-machine".to_string(),
             )))
@@ -1344,15 +1324,12 @@ impl SettingsView {
         let said = self.there_said.get(name);
         let busy = self.there_busy.as_ref().filter(|(machine, _)| machine == name).map(|(_, agent)| *agent);
         let mut block = div()
-            .ml(px(18.0))
-            .mt(px(2.0))
+            .ml(px(controls::LG))
+            .mt(px(controls::HAIR))
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(2.0))
-            .p(px(10.0))
-            .rounded(px(controls::RADIUS))
-            .bg(theme.chip)
+            .gap(px(controls::XS))
             .child(
                 div()
                     .text_size(px(12.0))
@@ -1433,8 +1410,8 @@ impl SettingsView {
             let slug = word.clone();
             Some(
                 named(
-                    widgets::button(("there-setup", ix), "Set up", Kind::Primary, theme)
-                        .when(busy.is_some(), |button| button.opacity(0.5))
+                    widgets::button(("there-setup", ix), "Set up", Kind::Secondary, theme)
+                        .disabled(busy.is_some())
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_there(&set_name, agent, false, cx))),
                     move || format!("there-setup-{slug}"),
                 )
@@ -1445,7 +1422,7 @@ impl SettingsView {
             Some(
                 named(
                     widgets::button(("there-takeout", ix), "Take out", Kind::Quiet, theme)
-                        .when(busy.is_some(), |button| button.opacity(0.5))
+                        .disabled(busy.is_some())
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_there(&take_name, agent, true, cx))),
                     move || format!("there-takeout-{slug}"),
                 )
@@ -1551,7 +1528,7 @@ impl SettingsView {
             .iter()
             .zip(words)
             .enumerate()
-            .flat_map(|(ix, (mark, word))| {
+            .map(|(ix, (mark, word))| {
                 let badge = div()
                     .size(px(20.0))
                     .flex_none()
@@ -1566,9 +1543,10 @@ impl SettingsView {
                         Mark::Missing => badge.bg(theme.waiting).child(glyph(assets::ALERT, controls::ICON_SMALL, theme.on_fill)),
                         Mark::Failed => badge.bg(theme.danger).child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.on_fill)),
                         Mark::Now => {
-                            badge.border_2().border_color(theme.accent).text_color(theme.accent).child((ix + 1).to_string())
+                            let now = design::primary(&theme);
+                            badge.bg(now.fill).text_color(now.ink).child((ix + 1).to_string())
                         }
-                        Mark::Todo => badge.bg(theme.chip).text_color(theme.text_faint).child((ix + 1).to_string()),
+                        Mark::Todo => badge.tone(&theme, Tone::Sunken).text_color(theme.text_faint).child((ix + 1).to_string()),
                     });
                 let step = div()
                     .flex_none()
@@ -1590,21 +1568,17 @@ impl SettingsView {
                             .child(word),
                     )
                     .into_any_element();
-                let line = (ix < 2)
-                    .then(|| div().w(px(18.0)).h(px(1.0)).flex_none().bg(theme.card_border).into_any_element());
-                [Some(step), line].into_iter().flatten()
+                step
             })
             .collect();
         Some(
             div()
                 .flex_none()
-                .p(px(12.0))
+                .px(px(controls::MD))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
-                .rounded(px(controls::RADIUS))
-                .bg(theme.chip)
-                .child(div().flex().flex_wrap().items_center().gap(px(10.0)).children(steps))
+                .gap(px(controls::SM))
+                .child(div().flex().flex_wrap().items_center().gap(px(controls::LG)).children(steps))
                 .when_some(note, |column, (text, color)| {
                     column.child(
                         div()

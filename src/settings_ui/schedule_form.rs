@@ -565,7 +565,7 @@ impl SettingsView {
                     .gap(px(12.0))
                     .child(named(
                         widgets::button("schedule-new", "New schedule", if form.open { Kind::Secondary } else { Kind::Primary }, theme)
-                            .when(form.open && form.editing.is_none(), |button| button.opacity(0.5))
+                            .disabled(form.open && form.editing.is_none())
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_new(window, cx))),
                         || "schedule-new".to_string(),
                     ))
@@ -576,7 +576,7 @@ impl SettingsView {
                             .text_size(px(12.0))
                             .line_height(px(17.0))
                             .text_color(theme.text_dim)
-                            .child("What starts a rig, an agent or a command by itself, and when. It is written to the config file."),
+                            .child("Starts a rig, an agent or a command by itself, at a time you say."),
                     ),
             )
             .when(form.open, |column| column.child(self.schedule_form(window, cx)))
@@ -720,12 +720,7 @@ impl SettingsView {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .gap(px(10.0))
-                .p(px(14.0))
-                .rounded(px(controls::RADIUS_CARD))
-                .border_1()
-                .border_color(theme.accent)
-                .bg(theme.card)
+                .gap(px(controls::SM))
                 .child(self.caption(title))
                 .child(div().flex().items_center().gap(px(8.0)).child(name).child(when))
                 .child(times)
@@ -743,8 +738,7 @@ impl SettingsView {
                         .items_center()
                         .gap(px(8.0))
                         .child(named(
-                            widgets::button("schedule-form-save", "Save schedule", Kind::Primary, theme)
-                                .when(problem.is_some(), |button| button.opacity(0.5))
+                            widgets::button("schedule-form-save", "Save schedule", if problem.is_none() { Kind::Primary } else { Kind::Secondary }, theme)
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_submit(window, cx))),
                             || "schedule-form-save".to_string(),
                         ))
@@ -780,7 +774,7 @@ impl SettingsView {
             move || edit_id,
         );
         let delete = named(
-            widgets::button(("schedule-delete", ix), if sure { "Sure? Deletes it" } else { "Delete" }, Kind::Quiet, theme)
+            controls::destructive_button(("schedule-delete", ix), if sure { "Sure? Deletes it" } else { "Delete" }, sure, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.schedule_delete(&delete_name, cx))),
             move || delete_id,
         );

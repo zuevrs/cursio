@@ -560,7 +560,7 @@ impl SettingsView {
         let id = format!("library-remove-{}-{name}", kind.word());
         let own = name.to_string();
         named(
-            widgets::button(SharedString::from(id.clone()), label, Kind::Quiet, self.theme)
+            controls::destructive_button(SharedString::from(id.clone()), label, sure, self.theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.library_remove(kind, &own, cx))),
             move || id,
         )
@@ -588,7 +588,7 @@ impl SettingsView {
     }
 
     fn library_empty(&self, words: &'static str) -> Div {
-        div().flex_none().px(px(2.0)).text_size(px(12.5)).text_color(self.theme.text_faint).child(words)
+        div().flex_none().px(px(controls::MD)).text_size(px(12.5)).text_color(self.theme.text_faint).child(words)
     }
 
     fn library_prompts(&self, cx: &mut Context<Self>) -> Div {
@@ -611,8 +611,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Text that you use again. Insert Prompt in the palette types one into the chat or the terminal you are in, \
-                 and asks for what a {{variable}} stands for first. It is not sent: you press Return.",
+                "Text you use again. Insert Prompt, in the palette, types one in and asks for each {{variable}}; you press Return.",
             ))
             .child(if rows.is_empty() { self.library_empty("No prompts yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
     }
@@ -637,12 +636,13 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "A folder with a SKILL.md. Giving one to an agent makes a link in the agent's skills folder to the library's copy; \
-                 a skill of the same name that the agent has of its own is never touched. Press a chip to see what it would do.",
+                "A folder with a SKILL.md. Giving one to an agent links it into that agent's skills folder; the agent's own skills are \
+                 never touched. A chip shows what it would do.",
             ))
             .child(
                 div()
                     .flex_none()
+                    .px(px(controls::MD))
                     .text_size(px(12.0))
                     .line_height(px(17.0))
                     .text_color(self.theme.text_faint)
@@ -668,12 +668,17 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Programs and addresses that agents use as tools. Giving one to an agent adds an entry to the agent's own list, in the \
-                 shape that agent reads, and takes away only that entry. The first change to a file keeps a copy of it beside it. \
-                 Tokens are never shown here.",
+                "Programs and addresses that agents use as tools. Giving one to an agent adds an entry to its own list, and taking it \
+                 back removes only that entry. Tokens are never shown.",
             ))
             .when(!absent.is_empty(), |column| {
-                column.child(div().text_size(px(12.0)).text_color(self.theme.text_faint).child(SharedString::from(format!("Not found on this Mac: {}", absent.join(", ")))))
+                column.child(
+                    div()
+                        .px(px(controls::MD))
+                        .text_size(px(12.0))
+                        .text_color(self.theme.text_faint)
+                        .child(SharedString::from(format!("Not found on this Mac: {}", absent.join(", ")))),
+                )
             })
             .child(if rows.is_empty() { self.library_empty("No servers yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
     }
@@ -687,13 +692,11 @@ impl SettingsView {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(10.0))
-            .p(px(14.0))
+            .gap(px(controls::SM))
+            .p(px(controls::MD))
             .rounded(px(controls::RADIUS_CARD))
-            .border_1()
-            .border_color(theme.accent)
-            .bg(theme.card)
-            .child(self.caption(caption))
+            .tone(&theme, Tone::Sunken)
+            .child(div().text_size(px(13.0)).line_height(px(18.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(caption.to_string())))
             .when(!title.is_empty(), |card| {
                 card.child(
                     div()
@@ -714,7 +717,7 @@ impl SettingsView {
             .child(
                 div()
                     .flex()
-                    .gap(px(8.0))
+                    .gap(px(controls::SM))
                     .when(apply == Some(true), |row| {
                         row.child(named(
                             widgets::button("library-apply", "Apply", Kind::Primary, theme)
@@ -745,6 +748,13 @@ impl SettingsView {
                 .into_any_element()
             })
             .collect();
+        let ready = form_args(
+            self.library.form,
+            self.library.name.read(cx).text().trim(),
+            self.library.first.read(cx).text().trim(),
+            self.library.second.read(cx).text().trim(),
+        )
+        .is_ok();
         let name = self.text_box("library-name", &self.library.name, false, window, cx).flex_none().w(px(FORM_NAME));
         let first = self.text_box("library-first", &self.library.first, false, window, cx).flex_1();
         let second = self.text_box("library-second", &self.library.second, false, window, cx).flex_1();
@@ -754,13 +764,13 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "What is added is kept in Cursio's own folder: no agent's files are touched until you give it to one. \
-                 A token in the last line of a server is kept in a file only you can read, and never shown again.",
+                "Kept in Cursio's own folder: no agent's files change until you give it to one. A server's token is kept in a file only \
+                 you can read.",
             ))
             .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(first))
             .child(div().flex().items_center().gap(px(8.0)).child(second).child(named(
-                widgets::button("library-add", "Add", Kind::Primary, theme)
+                widgets::button("library-add", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.library_add(window, cx))),
                 || "library-add".to_string(),
             )))
@@ -773,8 +783,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Reads the prompts, skills and servers that your agents keep already and shows what it would take into the library \
-                 before it does. Nothing in an agent's folder is changed.",
+                "Shows what your agents keep already, before it takes anything into the library. Nothing in an agent's folder changes.",
             ))
             .child(div().flex().child(named(
                 widgets::button("library-import", "Look at what agents have", Kind::Secondary, self.theme).on_click(cx.listener(

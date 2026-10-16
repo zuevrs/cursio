@@ -531,9 +531,8 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Chat agents",
-                "The agents Cursio can chat with, which speak the Agent Client Protocol: it draws the conversation, and the agent tells it what \
-                 it asks and what it does. Check runs an agent once, to ask it to say hello and what it needs (it is sent nothing to do); \
-                 nothing is run until you press it, and nothing is installed by Cursio.",
+                "Agents that speak the Agent Client Protocol: Cursio draws the chat. Check runs one once, to hear what it needs; it is sent \
+                 nothing to do. Nothing runs until you press it, and Cursio installs nothing.",
             ))
             .child(if empty {
                 self.list_card(vec![div().child(
@@ -608,13 +607,13 @@ impl SettingsView {
         let found = state != State::NotFound;
         if found {
             if state == State::NeedsSignIn && chat {
-                actions.push(self.catalogue_button("catalogue-signin", &id, "Sign in", Kind::Primary, cx, |this, id, _, cx| this.catalogue_sign_in(id, cx)));
+                actions.push(self.catalogue_button("catalogue-signin", &id, "Sign in", Kind::Secondary, cx, |this, id, _, cx| this.catalogue_sign_in(id, cx)));
             }
             actions.push(self.catalogue_button(
                 "catalogue-start",
                 &id,
                 if chat { "Start chat" } else { "Open in a tab" },
-                if state == State::Ready { Kind::Primary } else { Kind::Secondary },
+                Kind::Secondary,
                 cx,
                 |this, id, _, cx| this.catalogue_start(id, cx),
             ));
@@ -644,18 +643,7 @@ impl SettingsView {
                     )
                     .child(
                         named(
-                            div()
-                                .flex_none()
-                                .h(px(20.0))
-                                .px(px(8.0))
-                                .flex()
-                                .items_center()
-                                .rounded(px(10.0))
-                                .bg(theme.chip)
-                                .text_size(px(11.5))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(tone)
-                                .child(word),
+                            div().flex_none().text_size(px(12.0)).text_color(tone).child(word),
                             {
                                 let id = id.clone();
                                 move || format!("catalogue-state-{id}")
@@ -694,13 +682,14 @@ impl SettingsView {
                         .id(SharedString::from(probe_name.clone()))
                         .flex_none()
                         .h(px(20.0))
-                        .px(px(8.0))
+                        .px(px(controls::SM))
                         .flex()
                         .items_center()
-                        .rounded(px(10.0))
-                        .bg(theme.chip)
+                        .rounded_full()
+                        .tone(&theme, Tone::Sunken)
                         .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
+                        .hover_tone(&theme, Tone::Sunken)
+                        .pressed_tone(&theme, Tone::Sunken)
                         .text_size(px(11.5))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(chip_tone)
@@ -771,14 +760,20 @@ impl SettingsView {
         }
         if entry.own {
             let sure = self.catalogue.sure.as_deref() == Some(id.as_str());
-            buttons.push(self.catalogue_button(
-                "catalogue-remove",
-                &id,
-                if sure { "Sure? It leaves your config" } else { "Remove" },
-                Kind::Quiet,
-                cx,
-                |this, id, _, cx| this.catalogue_remove(id, cx),
-            ));
+            let (name, own) = (format!("catalogue-remove-{id}"), id.clone());
+            buttons.push(
+                named(
+                    controls::destructive_button(
+                        SharedString::from(name.clone()),
+                        if sure { "Sure? It leaves your config" } else { "Remove" },
+                        sure,
+                        theme,
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_remove(&own, cx))),
+                    move || name,
+                )
+                .into_any_element(),
+            );
         }
         div()
             .flex_none()
@@ -818,6 +813,10 @@ impl SettingsView {
                     .child(
                         div()
                             .min_w_0()
+                            .px(px(controls::MD))
+                            .py(px(controls::SM))
+                            .rounded(px(controls::RADIUS_CARD))
+                            .tone(&theme, Tone::Sunken)
                             .font_family(mono.clone())
                             .text_size(px(12.0))
                             .line_height(px(17.0))
@@ -847,13 +846,8 @@ impl SettingsView {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(8.0))
-            .mt(px(6.0))
-            .p(px(12.0))
-            .rounded(px(controls::RADIUS_CARD))
-            .border_1()
-            .border_color(theme.accent)
-            .bg(theme.card)
+            .gap(px(controls::SM))
+            .mt(px(controls::SM))
             .child(
                 div()
                     .flex()
@@ -890,24 +884,23 @@ impl SettingsView {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(controls::SM))
             .child(self.block_title(
                 "Add an agent of your own",
-                "Any agent that speaks ACP: the program that runs it, and its words. It is run as given, never by a shell, so a line with a \
-                 pipe or a $ in it is refused. Name only the variables it reads (a key is kept where you set it, never here). \
-                 A name that a known agent has takes its place.",
+                "Any agent that speaks ACP: the program that runs it, and its words. It runs as given, never by a shell, so a pipe or a $ is \
+                 refused. Name only the variables it reads; a key stays where you set it. A known agent's name is replaced.",
             ))
             .child(div().flex().child(named(
                 widgets::button("catalogue-add", "Add an agent\u{2026}", Kind::Secondary, theme)
-                    .when(page.adding, |button| button.opacity(0.5))
+                    .disabled(page.adding)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_open_form(window, cx))),
                 || "catalogue-add".to_string(),
             )))
             .when(page.adding, |form| {
                 form.child(div().flex().items_center().gap(px(8.0)).child(name).child(line))
                     .child(div().flex().items_center().gap(px(8.0)).child(env).child(named(
-                        widgets::button("catalogue-add-save", "Add", Kind::Primary, theme)
-                            .when(!ready, |button| button.opacity(0.5))
+                        widgets::button("catalogue-add-save", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                            .disabled(!ready)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_submit(window, cx))),
                         || "catalogue-add-save".to_string(),
                     )))

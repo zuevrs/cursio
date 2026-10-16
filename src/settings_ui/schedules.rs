@@ -251,12 +251,10 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .px(px(controls::CARD_PAD))
+                    .px(px(controls::MD))
                     .py(px(controls::MD))
                     .rounded(px(controls::RADIUS_CARD))
-                    .border_1()
-                    .border_color(theme.card_border)
-                    .bg(theme.card)
+                    .tone(&theme, design::Tone::Sunken)
                     .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(card.label))
                     .child(
                         div()
@@ -306,12 +304,10 @@ impl SettingsView {
                 .gap(px(controls::XS))
                 .p(px(controls::MD))
                 .rounded(px(controls::RADIUS_CARD))
-                .border_1()
-                .border_color(theme.card_border)
-                .bg(theme.card)
+                .tone(&theme, design::Tone::Sunken)
                 .cursor_pointer()
-                .hover(move |style| style.bg(controls::hover_fill(&theme)))
-                .active(move |style| style.bg(controls::pressed_fill(&theme)))
+                .hover_tone(&theme, design::Tone::Sunken)
+                .pressed_tone(&theme, design::Tone::Sunken)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.schedule_from_template(ix, window, cx)))
                 .child(
                     div()
@@ -340,7 +336,7 @@ impl SettingsView {
                     .text_size(px(13.0))
                     .line_height(px(19.0))
                     .text_color(self.theme.text)
-                    .child("A schedule starts a rig, an agent or a command by itself, at a time or when something happens, and the inbox tells you how it went."),
+                    .child("The inbox tells you how each run went."),
             )
             // In a row of its own, so that it is the size of its words and not the width of the page.
             .child(div().flex().child(self.open_file_button(cx)))
@@ -354,7 +350,7 @@ impl SettingsView {
             .items_center()
             .gap(px(12.0))
             .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(
-                "A schedule is a [[schedule]] in the config file. The form writes the keys it knows; a time zone, a rig and how long a run may take are said in the file, and stay as they are when a schedule is changed here.",
+                "A schedule is a [[schedule]] in the config file. The form writes the keys it knows; a time zone, a rig and a run's time limit stay as the file has them.",
             ))
             .child(self.open_file_button(cx))
     }
@@ -384,7 +380,7 @@ impl SettingsView {
             let (run_name, history_name, switch_name) = (name.clone(), name.clone(), name.clone());
             let (edit, delete) = self.schedule_row_buttons(ix, &name, cx);
             let dot = match standing {
-                Standing::Off => div().size(px(8.0)).flex_none().rounded_full().border_1().border_color(theme.text_faint),
+                Standing::Off => widgets::dot(theme.text_faint, 8.0),
                 Standing::Fine => widgets::dot(theme.ok, 8.0),
                 Standing::Asks => widgets::dot(theme.waiting, 8.0),
                 Standing::Failed => widgets::dot(theme.danger, 8.0),
@@ -400,11 +396,11 @@ impl SettingsView {
             rows.push(
                 div()
                     .flex_none()
-                    .px(px(14.0))
-                    .py(px(10.0))
+                    .px(px(controls::MD))
+                    .py(px(controls::MD))
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
+                    .gap(px(controls::SM))
                     .child(
                         div()
                             .flex()
@@ -436,7 +432,7 @@ impl SettingsView {
                             )
                             .child(named(
                                 widgets::button(("schedule-run", ix), "Run now", Kind::Secondary, theme)
-                                    .when(asking, |button| button.opacity(0.5))
+                                    .disabled(asking)
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.run_schedule_now(&run_name, cx))),
                                 move || format!("schedule-run-{n}"),
                             ))
@@ -444,7 +440,7 @@ impl SettingsView {
                                 widgets::button(
                                     ("schedule-history", ix),
                                     if open { "Hide history" } else { "Show history" },
-                                    if open { Kind::Primary } else { Kind::Secondary },
+                                    Kind::Quiet,
                                     theme,
                                 )
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&history_name, cx))),

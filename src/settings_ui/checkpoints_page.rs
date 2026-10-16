@@ -18,27 +18,27 @@ impl SettingsView {
                 div()
                     .flex_none()
                     .h(px(22.0))
-                    .px(px(9.0))
+                    .px(px(controls::SM))
                     .flex()
                     .items_center()
                     .rounded_full()
-                    .bg(theme.chip)
+                    .tone(&theme, Tone::Sunken)
                     .text_size(px(11.5))
                     .text_color(theme.text)
                     .child(SharedString::from(text)),
                 move || name.to_string(),
             )
         };
-        let shown = div().flex().items_center().gap(px(6.0)).child(value("checkpoints-max-files", files)).child(value("checkpoints-max-size", size));
+        let shown = div().flex().items_center().gap(px(controls::SM)).child(value("checkpoints-max-files", files)).child(value("checkpoints-max-size", size));
         let said = SharedString::from(format!(
-            "A project with more files, or more megabytes, than these gets no checkpoints, and a file over {one} is left out. They are set \
-             in the config file, as checkpoints_max_files and checkpoints_max_mib"
+            "Over these, a project gets no checkpoints; a file over {one} is left out. Set in the config file: checkpoints_max_files and \
+             checkpoints_max_mib"
         ));
         vec![
             Item::Heading("Checkpoints"),
             self.row(
                 "Keep a checkpoint at each turn",
-                "Lets Undo take a turn back. It costs a read of the project at the start and the end of each turn, and some space in the project's .git. On for chats unless you turn it off",
+                "Lets Undo take a turn back. It reads the whole project at the start and end of each turn, and writes only objects and refs into the project's .git. On for chats unless you turn it off",
                 "checkpoint checkpoints undo turn snapshot git back restore revert chat",
                 on,
             ),
