@@ -67,7 +67,7 @@ impl ChatView {
     }
 
     /// A pill of the bar was chosen: the mode is this from now on, and its changes are read where it has some.
-    pub(super) fn set_handoff_mode(&mut self, mode: HandoffMode, cx: &mut Context<Self>) {
+    pub(crate) fn set_handoff_mode(&mut self, mode: HandoffMode, cx: &mut Context<Self>) {
         self.handoff.mode = mode;
         if mode.carries_diff() {
             self.read_handoff_changes(cx);
@@ -75,11 +75,19 @@ impl ChatView {
         cx.notify();
     }
 
+    /// What a window does when it is about to show the choice, in the bar or in its door of a hand-off: the changes of the folder are read
+    /// if the mode that is chosen carries them, so they are there when the choice is made.
+    pub(crate) fn prepare_handoff(&mut self, cx: &mut Context<Self>) {
+        if self.handoff.mode.carries_diff() {
+            self.read_handoff_changes(cx);
+        }
+    }
+
     /// The chip was clicked: the bar opens, or shuts.
     pub(super) fn toggle_handoff_bar(&mut self, cx: &mut Context<Self>) {
         self.handoff.open = !self.handoff.open;
-        if self.handoff.open && self.handoff.mode.carries_diff() {
-            self.read_handoff_changes(cx);
+        if self.handoff.open {
+            self.prepare_handoff(cx);
         }
         cx.notify();
     }
@@ -303,6 +311,59 @@ mod tests {
         let long: String = (0..30_000).map(|n| format!("line {n}\n")).collect();
         std::fs::write(dir.join("a.txt"), long).unwrap();
         assert_eq!(read_changes(&dir).unwrap().chars().count(), MOST_KEPT);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// What a window does before it shows the choice, in GPUI's test context over a chat that has a clone to look at.
+#[cfg(all(test, feature = "offscreen"))]
+mod in_a_window {
+    use super::super::window_tests::chat_window;
+    use super::*;
+    use crate::chat::{Event, How};
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn getting_ready_for_the_door_reads_the_changes_for_the_level_that_carries_them_and_reads_nothing_for_the_others(cx: &mut TestAppContext) {
+        let said = vec![
+            Event::User { text: "change the readme".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Changed it.".into(), fresh: true },
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        ];
+        let (_guard, _handle, terminal, view) = chat_window(cx, true, said);
+        let dir = std::env::temp_dir().join(format!("cursio-handoff-ready-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let ran = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .expect("git runs");
+            assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+        };
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("README.md"), "hello").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "first"]);
+        std::fs::write(dir.join("README.md"), "hello again").unwrap();
+        terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+        // The whole of it has no changes to read: getting ready reads none, and the level is then set where nothing reads (the field itself).
+        cx.update(|cx| view.update(cx, |view, cx| view.prepare_handoff(cx)));
+        cx.run_until_parked();
+        view.update(cx, |view, _| view.handoff.mode = HandoffMode::SummaryAndDiff);
+        cx.update(|cx| assert_eq!(view.read(cx).handoff_choice(cx).1.diff, None, "nothing was read for the whole of it"));
+        // The level that carries them has them read when the door is to be shown, and read again the next time it is.
+        cx.update(|cx| view.update(cx, |view, cx| view.prepare_handoff(cx)));
+        cx.run_until_parked();
+        let diff = cx.update(|cx| view.read(cx).handoff_choice(cx).1.diff).expect("the changes were read");
+        assert!(diff.contains("+hello again"), "{diff}");
+        std::fs::write(dir.join("README.md"), "hello once more").unwrap();
+        cx.update(|cx| view.update(cx, |view, cx| view.prepare_handoff(cx)));
+        cx.run_until_parked();
+        let diff = cx.update(|cx| view.read(cx).handoff_choice(cx).1.diff).expect("they were read again");
+        assert!(diff.contains("+hello once more") && !diff.contains("+hello again"), "{diff}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
