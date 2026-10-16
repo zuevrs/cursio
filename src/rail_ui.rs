@@ -763,6 +763,11 @@ impl CardView {
         self.field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
+    /// Whether there are words in the reply field that would be lost if the card closed.
+    pub fn has_reply(&self, cx: &App) -> bool {
+        !self.field.read(cx).text().trim().is_empty()
+    }
+
     /// Whether the reply is what the keyboard is in.
     fn typing(&self, window: &Window, cx: &App) -> bool {
         self.field.read(cx).focus.is_focused(window)
@@ -2149,6 +2154,9 @@ pub struct Host {
     pub state: Entity<RailState>,
     pill: Option<Panel>,
     card: Option<Panel>,
+    /// The target frames of the pill and card while a card is open, read by `card_watch`.
+    frames: Rc<Cell<Option<(Frame, Frame)>>>,
+    card_watch: Option<Task<()>>,
     pub show: Show,
     pub side: Side,
     /// Where along the edge it is: `rail::MIDDLE` unless the user moved it.
@@ -2189,6 +2197,28 @@ pub fn notch_shapes(side: Side, n: usize) -> Vec<Shape> {
 /// The shape of the card's glass, in a window of this size.
 pub fn card_shapes(size: (f64, f64)) -> Vec<Shape> {
     vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: RADIUS }]
+}
+
+fn in_rect(rect: Frame, (x, y): (f64, f64)) -> bool {
+    x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
+}
+
+/// Whether `at` lies inside the pill's or the card's frame.
+pub fn in_rail_panels(at: (f64, f64), pill: Frame, card: Frame) -> bool {
+    in_rect(pill, at) || in_rect(card, at)
+}
+
+/// Whether a mouse press at `at` should close the open card.
+/// A press on the card or the pill, a drag that began inside either panel, or a press while a typed
+/// reply or a held answer is in the card never closes it.
+pub fn should_close_card_on_press(
+    at: (f64, f64),
+    pill: Frame,
+    card: Frame,
+    typing_or_held: bool,
+    began_inside: bool,
+) -> bool {
+    !typing_or_held && !began_inside && !in_rail_panels(at, pill, card)
 }
 
 /// Where the rail's pieces are for the given agents and card, `at` along the
@@ -2235,6 +2265,8 @@ impl Host {
             state,
             pill: None,
             card: None,
+            frames: Rc::new(Cell::new(None)),
+            card_watch: None,
             show,
             side,
             at: rail::MIDDLE,
@@ -2426,6 +2458,7 @@ impl Host {
         }
         let (area, ceiling) = panel::area(self.scripted);
         let (pill, card_look) = looks(area, self.side, self.at, &agents, card.as_ref(), tucked);
+        self.frames.set(card_look.as_ref().map(|look| (pill.frame, look.frame)));
         self.place_pill(pill, ceiling, cx);
         match card_look {
             Some(look) => self.place_card(look, ceiling, cx),
@@ -2537,6 +2570,7 @@ impl Host {
         });
         let (area, _) = panel::area(self.scripted);
         let (pill, card_look) = looks(area, side, self.at, &agents, card.as_ref(), self.tucked);
+        self.frames.set(card_look.as_ref().map(|look| (pill.frame, look.frame)));
         Self::put(&mut self.pill, pill);
         if let Some(look) = card_look {
             Self::put(&mut self.card, look);
@@ -2572,11 +2606,64 @@ impl Host {
                 return;
             };
             Self::glide(panel, look, cx);
+            self.watch_card(cx);
             return;
         }
         if let Some(panel) = &mut self.card {
             Self::glide(panel, look, cx);
         }
+        self.watch_card(cx);
+    }
+
+    /// Watches for a mouse press outside the pill and the card while a card is
+    /// open: a press elsewhere on the screen puts the card away unless a reply
+    /// is typed in its field or an answer is being held.
+    fn watch_card(&mut self, cx: &mut Context<Shell>) {
+        if self.card_watch.is_some() {
+            return;
+        }
+        let Some(view) = self.card_view() else {
+            return;
+        };
+        let scripted = self.scripted;
+        let state = self.state.clone();
+        let frames = self.frames.clone();
+        let mut was_down = panel::button_down(scripted);
+        let mut began_inside = was_down;
+        self.card_watch = Some(cx.spawn(async move |_, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                let Some((pill, card)) = frames.get() else {
+                    break;
+                };
+                let down = panel::button_down(scripted);
+                if !down {
+                    was_down = false;
+                    began_inside = false;
+                    continue;
+                }
+                let Some(at) = panel::pointer(scripted) else {
+                    continue;
+                };
+                if !was_down {
+                    was_down = true;
+                    began_inside = in_rail_panels(at, pill, card);
+                }
+                let close = cx.update(|cx| {
+                    let held = state.read(cx).card.as_ref().is_some_and(|c| c.pending.is_some());
+                    let typed = view.read(cx).has_reply(cx);
+                    if should_close_card_on_press(at, pill, card, typed || held, began_inside) {
+                        emit(&state, RailEvent::Close, cx);
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if close {
+                    break;
+                }
+            }
+        }));
     }
 
     /// Brings a panel to where it is to be, with the window moved by the
@@ -2672,6 +2759,8 @@ impl Host {
 
     pub fn close_card(&mut self, animated: bool, cx: &mut Context<Shell>) {
         forget_card_probes();
+        self.frames.set(None);
+        self.card_watch = None;
         let toward = Some(self.side);
         Self::take(self.card.take(), cx, animated, toward);
     }
@@ -3563,5 +3652,26 @@ mod tests {
         cx.update_window(card_handle, |_, window, cx| click(window, cx, "rail-kids-toggle")).unwrap();
         assert!(!rail::is_expanded(&(None, 1)));
         rail::clear_slot_controls();
+    }
+
+    #[test]
+    fn outside_press_closes_card_unless_on_pill_or_card_or_typing_or_held_or_began_inside() {
+        let agents = [agent(1, Look::Working), agent(2, Look::Waiting)];
+        let asked = Card { agent: agents[0].clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
+        let (pill, card) = looks(screen(), Side::Right, rail::MIDDLE, &agents, Some(&asked), false);
+        let pill = pill.frame;
+        let card = card.expect("card look").frame;
+
+        let outside = (200.0, 450.0);
+        let on_card = (card.x + card.w / 2.0, card.y + card.h / 2.0);
+        let on_pill = (pill.x + pill.w / 2.0, pill.y + pill.h / 2.0);
+        let on_pill_gap = (pill.x + pill.w / 2.0, pill.y + PAD + PILL_PAD + DOT + 2.0);
+
+        assert!(should_close_card_on_press(outside, pill, card, false, false), "press outside both panels closes the card");
+        assert!(!should_close_card_on_press(on_card, pill, card, false, false), "press on the card does not close it");
+        assert!(!should_close_card_on_press(on_pill, pill, card, false, false), "press on a pill circle does not close it");
+        assert!(!should_close_card_on_press(on_pill_gap, pill, card, false, false), "press on the pill gap does not close it");
+        assert!(!should_close_card_on_press(outside, pill, card, true, false), "press outside while a reply is typed or an answer is held does not close it");
+        assert!(!should_close_card_on_press(outside, pill, card, false, true), "a drag that began inside and moved outside does not close it");
     }
 }
