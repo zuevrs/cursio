@@ -23,7 +23,7 @@ impl Shell {
             let Some(machine) = agent.key.0.clone() else {
                 continue;
             };
-            let words = agent.message.clone().unwrap_or_else(|| "Waiting for you".to_string());
+            let words = agent.message.clone().unwrap_or_else(|| Look::Waiting.word().to_string());
             let route = Route::Remote { machine, pane: agent.key.1 };
             let mut item = waiting::Item::new(agent.key.clone(), waiting::Source::Remote, waiting::Kind::of_words(&words), words, route);
             item.agent = agent.name.clone();

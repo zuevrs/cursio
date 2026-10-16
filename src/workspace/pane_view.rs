@@ -82,6 +82,16 @@ pub(super) enum Dot {
     Done,
 }
 
+/// How an agent stands, from the word the header keeps for it (`working`, `waiting`, `done`, `failed`).
+fn state_of_word(word: &str) -> AgentState {
+    match word {
+        "working" => AgentState::Working,
+        "waiting" => AgentState::Waiting,
+        "failed" => AgentState::Error,
+        _ => AgentState::Done,
+    }
+}
+
 /// What the one chip of a pane's header says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StateChip {
@@ -93,8 +103,9 @@ pub(super) struct StateChip {
 
 /// The one chip of a pane's header: the dot says how the pane stands (what the agent says of itself, or that the pane ended), and the
 /// words say where it is, the branch. A pane that waits for the person or failed says that in words instead, so that nothing
-/// that needs a look is left to a colour alone. `running` keeps the chip when the pane has no more to say: it holds a second dot.
-pub(super) fn state_chip(said: Option<&str>, broken: bool, branch: Option<&str>, running: bool) -> Option<StateChip> {
+/// that needs a look is left to a colour alone: `chip` is the words every place has for it (`activity::View::chip`). `running`
+/// keeps the chip when the pane has no more to say: it holds a second dot.
+pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool, branch: Option<&str>, running: bool) -> Option<StateChip> {
     let dot = if broken {
         Some(Dot::Failed)
     } else {
@@ -107,13 +118,14 @@ pub(super) fn state_chip(said: Option<&str>, broken: bool, branch: Option<&str>,
         }
     };
     let text = match (dot, said) {
-        (Some(Dot::Needs | Dot::Failed), Some(word)) if !broken => Some(word.to_string()),
+        (Some(Dot::Needs | Dot::Failed), Some(_)) if !broken => Some(chip.to_string()),
         _ => branch.map(str::to_string),
     };
     (dot.is_some() || text.is_some() || running).then_some(StateChip { dot, text })
 }
 
-/// What the chip folds away, in a line for its tooltip: how the pane stands, the branch, the subagents at work, what runs.
+/// What the chip folds away, in a line for its tooltip: how the pane stands and what the agent does (`activity::View::line`), the
+/// branch, the subagents at work, what runs.
 pub(super) fn state_words(said: Option<&str>, branch: Option<&str>, helpers: usize, running: Option<&str>) -> String {
     let helpers = (helpers > 0).then(|| format!("{helpers} subagent{}", if helpers == 1 { "" } else { "s" }));
     [said.map(str::to_string), branch.map(str::to_string), helpers, running.map(str::to_string)]
@@ -246,6 +258,7 @@ impl Workspace {
             },
         }
         .filter(|_| exited.is_none() && !lost);
+        let chip = self.pane_says(id, said.map(state_of_word), cx, |view| view.chip());
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
         let helpers = if exited.is_none() && !lost {
             status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count())
@@ -260,7 +273,7 @@ impl Workspace {
         let services = self.pane_has_services(id, shows_chat, dead, cx);
         // The dot is for what is heavy; the menu lists what runs however light it is.
         let dotted = running.as_ref().is_some_and(|running| running.loud);
-        let state = state_chip(said, dead, branch.as_deref(), dotted);
+        let state = state_chip(said, &chip, dead, branch.as_deref(), dotted);
         let fit = header_fit(
             width,
             HeaderChips {
@@ -600,7 +613,8 @@ impl Workspace {
             probe::forget_exact(&format!("pane-services-{id}"));
             probe::forget_exact(&format!("pane-proc-{id}"));
         }
-        let state = state_chip(active_said.map(|(word, _)| word), dead, branch.as_deref(), dotted.is_some());
+        let (chip, line) = self.pane_says(id, active_said.map(|(word, _)| state_of_word(word)), cx, |view| (view.chip(), view.line()));
+        let state = state_chip(active_said.map(|(word, _)| word), &chip, dead, branch.as_deref(), dotted.is_some());
         let fit = header_fit(
             rect.w,
             HeaderChips {
@@ -616,7 +630,7 @@ impl Workspace {
         );
         let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| {
             let words = state_words(
-                active_said.map(|(word, _)| word),
+                active_said.map(|_| line.as_str()),
                 branch.as_deref(),
                 active_helpers,
                 dotted.map(|running| running.label.as_str()),
@@ -1145,25 +1159,25 @@ mod tests {
     #[test]
     fn the_state_chip_is_one_dot_and_one_set_of_words_and_a_pane_at_rest_has_none() {
         // Nothing to say: no chip at all.
-        assert_eq!(state_chip(None, false, None, false), None);
+        assert_eq!(state_chip(None, "", false, None, false), None);
         // A shell in a repo: the branch, and no dot.
-        assert_eq!(state_chip(None, false, Some("main"), false), Some(StateChip { dot: None, text: Some("main".into()) }));
+        assert_eq!(state_chip(None, "", false, Some("main"), false), Some(StateChip { dot: None, text: Some("main".into()) }));
         // An agent at work: the dot says it and the words say where; the word "working" is for the tooltip.
         assert_eq!(
-            state_chip(Some("working"), false, Some("main"), false),
+            state_chip(Some("working"), "Reading lib.rs", false, Some("main"), false),
             Some(StateChip { dot: Some(Dot::Working), text: Some("main".into()) })
         );
-        assert_eq!(state_chip(Some("done"), false, Some("main"), false).unwrap().dot, Some(Dot::Done));
+        assert_eq!(state_chip(Some("done"), "Done", false, Some("main"), false).unwrap().dot, Some(Dot::Done));
         // What needs the person is said in words, whatever the branch is.
         assert_eq!(
-            state_chip(Some("waiting"), false, Some("main"), false),
-            Some(StateChip { dot: Some(Dot::Needs), text: Some("waiting".into()) })
+            state_chip(Some("waiting"), "Needs you", false, Some("main"), false),
+            Some(StateChip { dot: Some(Dot::Needs), text: Some("Needs you".into()) })
         );
-        assert_eq!(state_chip(Some("failed"), false, None, false).unwrap().text.as_deref(), Some("failed"));
+        assert_eq!(state_chip(Some("failed"), "Failed", false, None, false).unwrap().text.as_deref(), Some("Failed"));
         // A pane that ended is a red dot, and the line after the chip says how.
-        assert_eq!(state_chip(None, true, None, false), Some(StateChip { dot: Some(Dot::Failed), text: None }));
+        assert_eq!(state_chip(None, "", true, None, false), Some(StateChip { dot: Some(Dot::Failed), text: None }));
         // Something that runs keeps the chip alive with its second dot.
-        assert_eq!(state_chip(None, false, None, true), Some(StateChip { dot: None, text: None }));
+        assert_eq!(state_chip(None, "", false, None, true), Some(StateChip { dot: None, text: None }));
     }
 
     #[test]

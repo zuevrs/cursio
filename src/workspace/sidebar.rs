@@ -407,7 +407,8 @@ impl Workspace {
                 let (title, folder) = self.tab_label(ix, cx);
                 let second = match agent {
                     Some(agent) => {
-                        model::second_line(look, agent.message.as_deref(), agent.activity.as_deref(), agent.task.as_deref())
+                        let line = agent.say_with(look, agent.message.as_deref(), |view| view.line());
+                        model::second_line(look, &line, agent.task.as_deref())
                     }
                     None => folder.clone().unwrap_or_else(|| title.clone()),
                 };

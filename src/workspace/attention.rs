@@ -155,9 +155,9 @@ impl Workspace {
             (Kind::Message, Some(text)) => text,
             (Kind::Bell, _) => with_folder("Needs your attention".to_string()),
             (Kind::Waiting, Some(text)) => with_folder(text),
-            (Kind::Waiting, None) => with_folder("Waiting for you".to_string()),
+            (Kind::Waiting, None) => with_folder(crate::activity::say(AgentState::Waiting, None)),
             (Kind::Failed, Some(text)) => with_folder(text),
-            (Kind::Failed, None) => with_folder("Stopped with an error".to_string()),
+            (Kind::Failed, None) => with_folder(crate::activity::say(AgentState::Error, None)),
             (Kind::Finished, Some(text)) => with_folder(text),
             (_, text) => text.unwrap_or_default(),
         };
@@ -218,16 +218,19 @@ impl Workspace {
             cx.notify();
             return;
         };
+        // What the notification says is what every place says of the agent (`activity`): what it asks, how its turn ended, what failed.
         match status.state {
             AgentState::Waiting => {
-                self.attend(id, Kind::Waiting, None, status.message, window, cx);
+                let text = self.pane_says(id, Some(AgentState::Waiting), cx, |view| view.sentence());
+                self.attend(id, Kind::Waiting, None, Some(text), window, cx);
             }
             AgentState::Done => {
-                let text = status.message.unwrap_or_else(|| "Done".to_string());
+                let text = self.pane_says(id, Some(AgentState::Done), cx, |view| view.card().text());
                 self.attend(id, Kind::Finished, None, Some(text), window, cx);
             }
             AgentState::Error => {
-                self.attend(id, Kind::Failed, None, status.message, window, cx);
+                let text = self.pane_says(id, Some(AgentState::Error), cx, |view| view.sentence());
+                self.attend(id, Kind::Failed, None, Some(text), window, cx);
             }
             AgentState::Working => {
                 // Answered, or on to the next thing: nothing is wanted now.

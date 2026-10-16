@@ -281,9 +281,9 @@ pub(super) fn delta_of(known: Option<usize>, counted: Option<&Counted>) -> Delta
 pub(super) struct Words<'a> {
     /// What a button just found out (there is no pull request): it is said for a few seconds, in place of the rest.
     pub(super) note: Option<&'a str>,
-    /// What the agent that waits asks, or what failed.
+    /// What the agent that waits asks, or what failed, as `activity` says it: `Needs you: <the question>`.
     pub(super) asked: Option<&'a str>,
-    /// What the agent at work did last.
+    /// What the agent at work is doing, as `activity` says it: `Reading src/lib.rs`.
     pub(super) doing: Option<&'a str>,
     /// The first sentence of what an agent of the tab said last.
     pub(super) last: Option<&'a str>,
@@ -305,9 +305,9 @@ pub(super) fn said_line(column: Column, words: &Words) -> String {
     let (asked, doing, last, trouble) = (plain(words.asked), plain(words.doing), plain(words.last), plain(words.trouble));
     match column {
         Column::NeedsInput => asked.or(last).unwrap_or_else(|| {
-            if words.look == Some(rail::Look::Error) { "Stopped with an error" } else { "Waiting for you" }.to_string()
+            words.look.filter(|look| *look == rail::Look::Error).unwrap_or(rail::Look::Waiting).word().to_string()
         }),
-        Column::Working => doing.or(last).unwrap_or_else(|| "Working".to_string()),
+        Column::Working => doing.or(last).unwrap_or_else(|| rail::Look::Working.word().to_string()),
         Column::ReviewReady | Column::IdleDone => trouble.or(last).unwrap_or_else(|| match (column, words.files) {
             (Column::IdleDone, _) => "Nothing waits for you".to_string(),
             (_, 0) => "Ready to look over".to_string(),
@@ -655,7 +655,9 @@ impl Workspace {
             _ => None,
         };
         let told = if queued == rail::Look::Waiting && agent.look != rail::Look::Waiting { asked } else { agent.message.as_deref() };
-        told.map(str::trim).filter(|text| !text.is_empty()).map(str::to_string)
+        // In the words every place says it with (`activity`): `Needs you: <the question>`, `Failed: <what failed>`; none when it
+        // has said no more than that it waits.
+        agent.say_with(queued, told, |view| view.telling())
     }
 
     /// What a card is, worked out from what the window knows of the tab and what the Board has read.
@@ -678,12 +680,12 @@ impl Workspace {
             .pane
             .filter(|_| stand.look == Some(rail::Look::Working))
             .and_then(|pane| self.card_agent(pane, agents))
-            .and_then(|agent| agent.activity.as_deref().or(agent.message.as_deref()));
+            .and_then(|agent| agent.say(|view| view.telling()));
         let last = found.last.as_ref().map(|last| last.text.as_str());
         let note = self.tabs.get(ix).and_then(|tab| overview.board.note(tab.id, Instant::now()));
         Glance::of(
             column,
-            &Inputs { branch: found.branch.as_ref(), cached: &cached, asked: asked.as_deref(), doing, last, look: stand.look, note },
+            &Inputs { branch: found.branch.as_ref(), cached: &cached, asked: asked.as_deref(), doing: doing.as_deref(), last, look: stand.look, note },
         )
     }
 
@@ -1132,14 +1134,14 @@ mod tests {
     fn a_card_says_what_its_agent_asks_before_anything_else_and_what_is_done_about_a_pull_request_in_trouble() {
         let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 0, trouble: None };
         // A question is what a card that asks says; without one, the agent's last words; without those, that it waits.
-        let asking = Words { asked: Some("Allow Bash(git push)?"), last: Some("Done."), look: Some(rail::Look::Waiting), ..words };
-        assert_eq!(said_line(Column::NeedsInput, &asking), "Allow Bash(git push)?");
+        let asking = Words { asked: Some("Needs you: Allow Bash(git push)?"), last: Some("Done."), look: Some(rail::Look::Waiting), ..words };
+        assert_eq!(said_line(Column::NeedsInput, &asking), "Needs you: Allow Bash(git push)?");
         let no_question = Words { asked: None, ..asking };
         assert_eq!(said_line(Column::NeedsInput, &no_question), "Done.");
         let nothing = Words { last: None, ..no_question };
-        assert_eq!(said_line(Column::NeedsInput, &nothing), "Waiting for you");
+        assert_eq!(said_line(Column::NeedsInput, &nothing), "Needs you");
         let failed = Words { look: Some(rail::Look::Error), ..nothing };
-        assert_eq!(said_line(Column::NeedsInput, &failed), "Stopped with an error");
+        assert_eq!(said_line(Column::NeedsInput, &failed), "Failed");
         // Work in hand: what the agent did last, else what it said, else that it works.
         let doing = Words { doing: Some("Editing src/lib.rs"), last: Some("Starting."), ..words };
         assert_eq!(said_line(Column::Working, &doing), "Editing src/lib.rs");
@@ -1172,7 +1174,7 @@ mod tests {
         assert!(said.starts_with("Run this? git push"), "{said:?}");
         // Only blanks said: as good as nothing, and the next thing there is to say is said.
         let blank = Words { asked: Some("   "), last: Some(""), ..words };
-        assert_eq!(said_line(Column::NeedsInput, &blank), "Waiting for you");
+        assert_eq!(said_line(Column::NeedsInput, &blank), "Needs you");
         assert_eq!(said_line(Column::ReviewReady, &Words { trouble: Some(" \n "), last: Some("Done."), ..words }), "Done.");
     }
 

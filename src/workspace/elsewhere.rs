@@ -80,10 +80,7 @@ impl Workspace {
             Some(machine) => format!("{machine} \u{b7} {}", row.agent),
             None => row.agent.clone(),
         };
-        let what = row.message.clone().unwrap_or_else(|| match kind {
-            Kind::Failed => "Stopped with an error".to_string(),
-            _ => "Waiting for you".to_string(),
-        });
+        let what = crate::activity::say(row.state, row.message.as_deref());
         Note {
             machine: self.machine.clone(),
             pane: self.elsewhere_id(&row.key),

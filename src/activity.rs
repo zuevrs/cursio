@@ -205,6 +205,7 @@ pub struct Tally {
 
 impl Tally {
     /// The counts of a list of tool kinds, as the fold line of a run of tools has them.
+    #[cfg(test)]
     pub fn of_kinds(kinds: &[&str]) -> Tally {
         let mut tally = Tally::default();
         for kind in kinds {
@@ -307,6 +308,7 @@ impl Tally {
 }
 
 /// What a run of tools did, from the kinds of the tools: the words of the chat's fold line (`Explored 4 files, ran 1 command`).
+#[cfg(test)]
 pub fn fold_words(kinds: &[&str]) -> String {
     Tally::of_kinds(kinds).words()
 }
@@ -383,6 +385,17 @@ pub struct Doing {
     /// is going on, and a question, are true until the next word and have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lapse: Option<u32>,
+}
+
+impl Doing {
+    /// The act it is at, or was last at, in words: `Reading src/lib.rs`, for the list of a tab's last steps. Thinking is no step, and
+    /// what it asks is said by the card of what asks.
+    pub fn act_words(&self) -> Option<String> {
+        match self.now.as_ref()? {
+            now @ Now::At { .. } => Some(now_words(now, Size::Card)),
+            _ => None,
+        }
+    }
 }
 
 /// What a hook said about a tool call or a question, in the typed form that the server's tracker takes (`Request::Status.act`).
@@ -741,13 +754,6 @@ impl Card {
         }
     }
 
-    /// Both lines, in one: `Needs you · Allow Bash(git push)?`.
-    pub fn joined(&self) -> String {
-        match &self.more {
-            Some(more) => format!("{} \u{b7} {more}", self.head),
-            None => self.head.clone(),
-        }
-    }
 }
 
 impl View<'_> {
@@ -841,6 +847,51 @@ impl View<'_> {
             None => Card { head, more: None },
         }
     }
+
+    /// For a place that has room for a sentence and not for two lines: what is going on or asked as `line` says it, but not cut to
+    /// a line: `Needs you: Which branch should the fix go on?`, `Reading src/parser/lexer.rs`, and after a turn `Done · explored 2
+    /// files, 1 search · +18 -3 in 2 files`.
+    pub fn sentence(&self) -> String {
+        let card = self.card();
+        match (self.state, card.more) {
+            (Some(AgentState::Waiting | AgentState::Error), Some(more)) => format!("{}: {more}", card.head),
+            _ => card.head,
+        }
+    }
+
+    /// `sentence`, when it says more than how the agent stands in a word: a place that has something better to say of an agent that
+    /// says no more than that (what it was asked, what it said last) says it.
+    pub fn telling(&self) -> Option<String> {
+        let said = self.sentence();
+        (said != state_word(self.state)).then_some(said)
+    }
+
+    /// `line`, when it says more than how the agent stands in a word: for a list that names a row by what the agent does.
+    pub fn telling_line(&self) -> Option<String> {
+        let said = self.line();
+        (said != state_word(self.state)).then_some(said)
+    }
+
+    /// What it does now and what its turn has done, apart from what it said: `Reading src/…/lexer.rs · Explored 2 files, 1 search`, and
+    /// after the turn, or when it stopped to ask, `Explored 2 files, 1 search, ran 1 command · +18 -3 in 2 files`. None when there is
+    /// no more than how it stands.
+    pub fn work(&self) -> Option<String> {
+        let tally = self.doing.map(|doing| doing.tally.words()).filter(|words| !words.is_empty());
+        match self.state {
+            Some(AgentState::Working) => match (self.live().map(|now| now_words(now, Size::Card)), tally) {
+                (Some(now), Some(tally)) => Some(format!("{now} \u{b7} {tally}")),
+                (now, tally) => now.or(tally),
+            },
+            Some(AgentState::Waiting | AgentState::Done | AgentState::Error) => tally,
+            None => None,
+        }
+    }
+}
+
+/// What a place that knows how an agent stands and what it said, and no more, says of it: `Needs you: <what it asked>`, `Failed: <what
+/// failed>`, `Done`. A notification of an agent outside Cursio, or of a far computer that was not heard on a pane, is made of it.
+pub fn say(state: AgentState, message: Option<&str>) -> String {
+    View { state: Some(state), doing: None, message, quiet: Duration::ZERO }.sentence()
 }
 
 // ---- the one order -------------------------------------------------------------------------------------------------------

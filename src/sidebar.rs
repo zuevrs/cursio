@@ -109,16 +109,19 @@ pub fn ago(secs: u64) -> String {
     }
 }
 
-/// What an agent says under its title: what it asks, or what failed, when that is how it is; what it does while it
-/// works (else what it was asked to do); what it ended with when it is done; and else how it is, in a word.
-pub fn second_line(look: Look, message: Option<&str>, activity: Option<&str>, task: Option<&str>) -> String {
-    let said = match look {
-        Look::Waiting | Look::Error => message,
-        Look::Working => activity.filter(|line| !one_line(line).is_empty()).or(task),
-        Look::Done => activity,
-        Look::Idle => None,
-    };
-    said.map(one_line).filter(|line| !line.is_empty()).unwrap_or_else(|| look.word().to_string())
+/// What an agent says under its title: the words every place has for it (`activity::View::line`: what it does while it works, what it
+/// asks, what failed, how it ended). When those say no more than how it stands in a word, a working agent says what it was asked to do
+/// (the title of a tab that has no name of its own is that), and else it is the word.
+pub fn second_line(look: Look, line: &str, task: Option<&str>) -> String {
+    let word = look.word();
+    let line = one_line(line);
+    if !line.is_empty() && line != word {
+        return line;
+    }
+    match look {
+        Look::Working => task.map(one_line).filter(|task| !task.is_empty()).unwrap_or_else(|| word.to_string()),
+        _ => word.to_string(),
+    }
 }
 
 /// The first line of what was said, with the blanks in it made single.
@@ -295,22 +298,22 @@ mod tests {
     }
 
     #[test]
-    fn what_an_agent_says_under_its_title_is_what_it_does_or_how_it_is() {
-        // At work it says what it does; with no step yet, what it was asked; with neither, the word.
-        let working = |activity, task| second_line(Look::Working, Some("ignored"), activity, task);
-        assert_eq!(working(Some("Reading src/main.rs"), Some("Fix the build")), "Reading src/main.rs");
-        assert_eq!(working(None, Some("Fix the\n build")), "Fix the");
-        assert_eq!(working(Some("  "), Some("Fix the build")), "Fix the build");
-        assert_eq!(working(None, None), "Working");
-        // It asks, or failed: what it said of that.
-        assert_eq!(second_line(Look::Waiting, Some("Run `ls`?\nyes / no"), Some("steps"), None), "Run `ls`?");
-        assert_eq!(second_line(Look::Error, Some("  build   failed "), None, None), "build failed");
-        assert_eq!(second_line(Look::Waiting, None, None, None), "Needs you");
-        assert_eq!(second_line(Look::Error, Some("  \n "), None, None), "Failed");
-        // Done says how it ended when it said; idle is a word.
-        assert_eq!(second_line(Look::Done, Some("ignored"), Some("All done, 3 files\nand more"), None), "All done, 3 files");
-        assert_eq!(second_line(Look::Done, Some("All done"), None, Some("task")), "Done");
-        assert_eq!(second_line(Look::Idle, None, None, None), "Idle");
+    fn what_an_agent_says_under_its_title_is_the_words_of_the_model_or_what_it_was_asked_or_how_it_is() {
+        // At work it says what it does; with no more than "Working", what it was asked; with neither, the word.
+        let working = |line, task| second_line(Look::Working, line, task);
+        assert_eq!(working("Reading src/main.rs", Some("Fix the build")), "Reading src/main.rs");
+        assert_eq!(working("Working", Some("Fix the\n build")), "Fix the");
+        assert_eq!(working("  ", Some("Fix the build")), "Fix the build");
+        assert_eq!(working("Working", None), "Working");
+        // It asks, or failed: the model says it with the question, and a line of it is cut as the model cut it.
+        assert_eq!(second_line(Look::Waiting, "Needs you: Run `ls`?\nyes / no", None), "Needs you: Run `ls`?");
+        assert_eq!(second_line(Look::Error, "Failed:   build   failed ", None), "Failed: build failed");
+        assert_eq!(second_line(Look::Waiting, "Needs you", Some("task")), "Needs you");
+        assert_eq!(second_line(Look::Error, "  \n ", None), "Failed");
+        // Done says how it ended; idle is a word; neither says what it was asked.
+        assert_eq!(second_line(Look::Done, "Done \u{b7} +18 -3 in 2 files", None), "Done \u{b7} +18 -3 in 2 files");
+        assert_eq!(second_line(Look::Done, "Done", Some("task")), "Done");
+        assert_eq!(second_line(Look::Idle, "Idle", None), "Idle");
     }
 
     #[test]

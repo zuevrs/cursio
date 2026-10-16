@@ -1806,7 +1806,13 @@ impl Workspace {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(agent.monogram()),
         };
-        let doing = agent.message.clone().or_else(|| agent.task.clone()).or_else(|| agent.activity.clone()).or_else(|| agent.place.clone());
+        // What it does or asks, in the words every place says it with (`activity`); an agent that says no more than how it stands is
+        // called by what it said, what it was asked, and where it is.
+        let doing = agent
+            .say(|view| view.telling_line())
+            .or_else(|| agent.message.clone())
+            .or_else(|| agent.task.clone())
+            .or_else(|| agent.place.clone());
         let mut state = agent.look.word().to_string();
         if matches!(agent.look, rail::Look::Working | rail::Look::Waiting) && agent.for_secs >= 5 {
             state = format!("{state} {}", short(agent.for_secs));

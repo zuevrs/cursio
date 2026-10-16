@@ -34,14 +34,20 @@ impl Look {
         }
     }
 
-    pub fn word(self) -> &'static str {
+    /// How the agent says it is, as the model (`activity`) takes it: none is an agent that runs and has said nothing.
+    pub fn state(self) -> Option<AgentState> {
         match self {
-            Look::Working => "Working",
-            Look::Waiting => "Needs you",
-            Look::Done => "Done",
-            Look::Error => "Failed",
-            Look::Idle => "Idle",
+            Look::Working => Some(AgentState::Working),
+            Look::Waiting => Some(AgentState::Waiting),
+            Look::Done => Some(AgentState::Done),
+            Look::Error => Some(AgentState::Error),
+            Look::Idle => None,
         }
+    }
+
+    /// The word for how it stands, which every place says it with (`activity::state_word`).
+    pub fn word(self) -> &'static str {
+        crate::activity::state_word(self.state())
     }
 
     /// Lower is more pressing: what asks, then what failed, then what
@@ -322,6 +328,32 @@ impl Agent {
         set_last_reply(&self.key, Some(text.into()));
         self
     }
+
+    /// What the agent does and how it stands, in the model's words (`activity::View`): the one place the rail, the Board, the
+    /// tabs, the Sessions panel and the notifications get their words for it. `look` and `message` are what the caller takes
+    /// the agent to be and to have said (a tab's dot has the queue of asks say the last word on whether it asks).
+    pub fn say_with<R>(&self, look: Look, message: Option<&str>, say: impl FnOnce(&crate::activity::View) -> R) -> R {
+        let held = doing_of(&self.key);
+        let view = crate::activity::View {
+            state: look.state(),
+            doing: held.as_ref().map(|(doing, _)| doing),
+            message,
+            quiet: std::time::Duration::from_secs(held.as_ref().map_or(0, |(_, quiet)| *quiet)),
+        };
+        say(&view)
+    }
+
+    /// The same, with the agent's own look and what it said.
+    pub fn say<R>(&self, say: impl FnOnce(&crate::activity::View) -> R) -> R {
+        self.say_with(self.look, self.message.as_deref(), say)
+    }
+
+    /// Builder helper to attach what the agent does to this slot.
+    #[cfg(test)]
+    pub fn with_doing(self, doing: crate::activity::Doing, quiet: u64) -> Self {
+        set_doing(&self.key, Some((doing, quiet)));
+        self
+    }
 }
 
 #[derive(Default)]
@@ -330,6 +362,8 @@ struct SlotControls {
     muted: std::collections::HashSet<Key>,
     cost_usd: std::collections::HashMap<Key, f64>,
     last_reply: std::collections::HashMap<Key, String>,
+    /// What each agent does, as the window last found out, and how many seconds it was since the agent said a word.
+    doing: std::collections::HashMap<Key, (crate::activity::Doing, u64)>,
     /// How the slots are put in order: the person's to choose, in the head of a card.
     sort: SortMode,
     /// The pane that began each pane, where one did: the window says so whenever it looks at its panes.
@@ -443,6 +477,28 @@ pub fn set_last_reply(key: &Key, text: Option<String>) {
     });
 }
 
+/// What the agent at `key` does, as the window last found out (see `Agent::say`), and how long it was since it said a word.
+pub fn doing_of(key: &Key) -> Option<(crate::activity::Doing, u64)> {
+    SLOTS.with(|slots| slots.borrow().doing.get(key).cloned())
+}
+
+/// Sets what the agent at `key` does; none forgets it.
+pub fn set_doing(key: &Key, doing: Option<(crate::activity::Doing, u64)>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        match doing {
+            Some(doing) => {
+                if slots.doing.get(key) != Some(&doing) {
+                    slots.doing.insert(key.clone(), doing);
+                }
+            }
+            None => {
+                slots.doing.remove(key);
+            }
+        }
+    });
+}
+
 /// Extracts up to 2 clean, non-empty lines from the end of an agent's latest reply or output tail.
 pub fn last_reply_snippet(text: &str) -> Vec<String> {
     let mut tail: Vec<String> = text
@@ -480,6 +536,7 @@ pub fn reset_slot(key: &Key) {
         slots.muted.remove(key);
         slots.cost_usd.remove(key);
         slots.last_reply.remove(key);
+        slots.doing.remove(key);
         slots.parents.remove(key);
         slots.open.remove(key);
     });
@@ -494,6 +551,7 @@ pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::Hash
         slots.muted.retain(keep);
         slots.cost_usd.retain(|key, _| keep(key));
         slots.last_reply.retain(|key, _| keep(key));
+        slots.doing.retain(|key, _| keep(key));
         // A pane that began another and is closed leaves the other without a parent: it is a slot of its own again.
         slots.parents.retain(|child, parent| keep(child) && keep(parent));
         slots.open.retain(keep);
@@ -1662,8 +1720,15 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if let Some(said) = said.clone() {
         blocks.push(Block::Said(said));
     }
-    if let Some(activity) = agent.activity.as_deref().map(str::trim).filter(|activity| !activity.is_empty()) {
-        blocks.push(Block::Activity(activity.to_string()));
+    // What it does and what the turn has done, in the words every place has for it (`activity`). The trail of steps that its hooks
+    // told is for an agent that the model knows nothing of: a server that does not say what an agent does.
+    let activity = if doing_of(&agent.key).is_some() {
+        agent.say(|view| view.work())
+    } else {
+        agent.activity.as_deref().map(str::trim).filter(|activity| !activity.is_empty()).map(str::to_string)
+    };
+    if let Some(activity) = activity {
+        blocks.push(Block::Activity(activity));
     }
     if !agent.subagents.is_empty() {
         blocks.push(Block::Helpers);
@@ -3844,6 +3909,75 @@ The folder is /tmp \u{b7} not a banner
         assert_ne!(live.face_key(), outside.face_key());
         assert_ne!(live.face_key(), gone.face_key());
         assert_ne!(outside.face_key(), gone.face_key());
+        clear_slot_controls();
+    }
+
+    /// One turn of a tool-heavy agent: it read two files, searched, changed two files (+18 -3) and ran the tests.
+    fn a_turn_of_work() -> Vec<crate::chat::Item> {
+        use crate::chat::{Detail, Item, Tool, ToolState};
+        let tool = |id: &str, title: &str, kind: &str| Tool {
+            id: id.into(),
+            title: title.into(),
+            kind: kind.into(),
+            state: ToolState::Done,
+            details: Vec::new(),
+            whole: Vec::new(),
+            parent: None,
+            agent: None,
+            args: None,
+        };
+        let edit = |id: &str, path: &str, added: usize, removed: usize| {
+            let mut edit = tool(id, &format!("Edit {path}"), "edit");
+            edit.details.push(Detail::File(path.into()));
+            edit.details.extend((0..added).map(|n| Detail::Added(format!("new {n}"))));
+            edit.details.extend((0..removed).map(|n| Detail::Removed(format!("old {n}"))));
+            Item::Tool(edit)
+        };
+        vec![
+            Item::User { text: "fix the lexer".into(), queued: false, files: Vec::new() },
+            Item::Tool(tool("1", "Read src/lexer.rs", "read")),
+            Item::Tool(tool("2", "Read src/token.rs", "read")),
+            Item::Tool(tool("3", "grep TODO", "search")),
+            edit("4", "src/lexer.rs", 15, 2),
+            edit("5", "src/token.rs", 3, 1),
+            Item::Tool(tool("6", "cargo test", "execute")),
+            Item::Said("Fixed.".into()),
+        ]
+    }
+
+    #[test]
+    fn one_turn_is_said_in_the_same_words_by_the_card_the_line_of_a_tab_and_the_list_of_sessions() {
+        clear_slot_controls();
+        let doing = crate::activity::of_items(&a_turn_of_work(), false);
+        let done = Agent { message: Some("Fixed.".into()), ..agent(7, Look::Done) }.with_doing(doing, 0);
+        let words = "explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files";
+        // The line of a list (the Sessions panel names its row so, the vertical tab says it under its title) and the chip of a header.
+        let line = |agent: &Agent| agent.say(|view| view.line());
+        assert_eq!(line(&done), "Done \u{b7} +18 -3 in 2 files");
+        assert_eq!(done.say(|view| view.chip()), "Done");
+        assert_eq!(crate::sidebar::second_line(Look::Done, &line(&done), None), line(&done));
+        // The sentence the disc of a tab and a notification say, and the card the rail opens.
+        assert_eq!(done.say(|view| view.sentence()), format!("Done \u{b7} {words}"));
+        assert_eq!(done.say(|view| view.card().text()), format!("Done \u{b7} {words}\nFixed."));
+        let card = Card { agent: done.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
+        let activity: Vec<Block> = blocks_of(&card, false).into_iter().filter(|block| matches!(block, Block::Activity(_))).collect();
+        assert_eq!(activity, vec![Block::Activity("Explored 2 files, 1 search, ran 1 command \u{b7} +18 -3 in 2 files".into())]);
+
+        // The same agent at work says what it does, in all of them, and the rest of the turn in the card.
+        let mut doing = crate::activity::of_items(&a_turn_of_work()[..6], true);
+        doing.now = Some(crate::activity::Now::At {
+            act: crate::activity::Act { verb: crate::activity::Verb::Run, what: "cargo test".into() },
+            same: 1,
+        });
+        let working = Agent { message: Some("Refactoring the parser".into()), ..agent(8, Look::Working) }.with_doing(doing, 3);
+        assert_eq!(line(&working), "Running cargo test");
+        assert_eq!(working.say(|view| view.chip()), "Running cargo");
+        let card = Card { agent: working, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
+        let activity = blocks_of(&card, false).into_iter().find_map(|block| match block {
+            Block::Activity(text) => Some(text),
+            _ => None,
+        });
+        assert_eq!(activity.as_deref(), Some("Running cargo test \u{b7} Explored 2 files, 1 search \u{b7} +18 -3 in 2 files"));
         clear_slot_controls();
     }
 }

@@ -232,6 +232,11 @@ pub struct Terminal {
     chat_hearing: chat::Hearing,
     /// Since when it has been so.
     status_since: Option<Instant>,
+    /// When the agent last said anything that changed what is shown of it (a step that began or ended counts), for the words
+    /// that are only true for a while (`activity::LAPSE`).
+    status_heard: Option<Instant>,
+    /// How many times the agent said something that changed what is shown of it: a number that is another when it did.
+    status_told: u64,
     /// The last word the user has moved on from, by answering in the pane.
     settled: u64,
     /// The session the agent in the pane says it is in (see `PaneStatus`). It is kept when the user moves on from
@@ -316,6 +321,7 @@ impl Terminal {
         this.ports = info.ports.clone();
         this.agent_session = info.status.as_ref().and_then(|status| status.session.clone());
         this.status_since = info.status.is_some().then(Instant::now);
+        this.status_heard = this.status_since;
         this.running_since = (!is_shell(&info.process)).then(Instant::now);
         this.cwd = info.cwd.clone().map(PathBuf::from);
         session.request(&Request::Attach {
@@ -409,6 +415,8 @@ impl Terminal {
             chat: None,
             chat_hearing: chat::Hearing::default(),
             status_since: None,
+            status_heard: None,
+            status_told: 0,
             settled: 0,
             agent_session: None,
             resumed_from: None,
@@ -709,6 +717,8 @@ impl Terminal {
             let bare = |status: &Option<PaneStatus>| {
                 status.clone().map(|status| PaneStatus { subagents: Vec::new(), doing: None, ..status })
             };
+            self.status_heard = status.is_some().then(Instant::now);
+            self.status_told += 1;
             if self.status.is_some() && bare(&self.status) == bare(&status) {
                 self.status = status;
                 cx.emit(TerminalEvent::Subagents);
@@ -768,6 +778,18 @@ impl Terminal {
     /// How long the agent has been as it said it is.
     pub fn status_age(&self) -> Option<Duration> {
         self.status_since.map(|since| since.elapsed())
+    }
+
+    /// A number that is another each time the agent said something that changed what is shown of it, a step that began or ended
+    /// included.
+    pub fn status_told(&self) -> u64 {
+        self.status_told
+    }
+
+    /// How long it has been since the agent said anything that changed what is shown of it: what it does now is only known
+    /// for a while after that (`activity::View`).
+    pub fn status_quiet(&self) -> Duration {
+        self.status_heard.map_or(Duration::ZERO, |heard| heard.elapsed())
     }
 
     /// How long the program in front has run, when it is not the shell.

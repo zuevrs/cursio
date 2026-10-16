@@ -89,6 +89,17 @@ impl Workspace {
                     .or_else(|| status.and_then(|s| s.activity.clone().or_else(|| s.message.clone())))
                     .or_else(|| terminal.tsp().current_activity().map(str::to_string));
                 rail::set_last_reply(&key, last_reply);
+                // What it does, in typed words: a conversation is read from its last turn, an agent in a terminal says it by its hooks
+                // and the server made `doing` of what they said (an older server says none).
+                let doing = match terminal.chat() {
+                    Some(chat) => Some(chat.doing()),
+                    None => status.and_then(|status| status.doing.clone()),
+                };
+                #[cfg(feature = "offscreen")]
+                let quiet = if crate::widgets::deterministic_clock() { 0 } else { terminal.status_quiet().as_secs() };
+                #[cfg(not(feature = "offscreen"))]
+                let quiet = terminal.status_quiet().as_secs();
+                rail::set_doing(&key, doing.map(|doing| (doing, quiet)));
                 agents.push(rail::Agent {
                     key,
                     name,
@@ -220,6 +231,27 @@ impl Workspace {
         }
     }
 
+    /// What the agent in a pane does and how it stands, in the words every place says it with (`activity::View`), for a place that
+    /// has the pane and not the rail's agent: the header of a pane, a notification. `state` is how that place takes it to stand.
+    pub(super) fn pane_says<R>(
+        &self,
+        id: PaneId,
+        state: Option<AgentState>,
+        cx: &gpui_kit::App,
+        say: impl FnOnce(&crate::activity::View) -> R,
+    ) -> R {
+        let terminal = self.panes.get(&id).map(|pane| pane.terminal.read(cx));
+        let status = terminal.and_then(|terminal| terminal.status.as_ref());
+        let chat = terminal.and_then(|terminal| terminal.chat()).map(|chat| chat.doing());
+        let view = crate::activity::View {
+            state,
+            doing: chat.as_ref().or(status.and_then(|status| status.doing.as_ref())),
+            message: status.and_then(|status| status.message.as_deref()),
+            quiet: terminal.map_or(std::time::Duration::ZERO, |terminal| terminal.status_quiet()),
+        };
+        say(&view)
+    }
+
     /// What a tab tells of its panes: a disc for each, the program's logo or
     /// letters for an agent, the prompt for a shell that is none.
     pub(super) fn badges(&self, leaves: &[PaneId], agents: &[rail::Agent]) -> Vec<Badge> {
@@ -251,16 +283,9 @@ impl Workspace {
                             },
                             unseen: pane.attention,
                             said: {
-                                let mut said = format!("{} \u{b7} {}", agent.title(), queued.word());
                                 // What it asks, or what failed, is what the tab has to say; an ask that only the queue knows is said in its own words.
                                 let told = if queued == rail::Look::Waiting && agent.look != rail::Look::Waiting { asked } else { agent.message.as_deref() };
-                                if matches!(queued, rail::Look::Waiting | rail::Look::Error)
-                                    && let Some(message) = told.map(str::trim).filter(|message| !message.is_empty())
-                                {
-                                    let cut: String = message.chars().take(90).collect();
-                                    said.push_str(&format!(": {cut}{}", if message.chars().count() > 90 { "\u{2026}" } else { "" }));
-                                }
-                                said
+                                format!("{} \u{b7} {}", agent.title(), agent.say_with(queued, told, |view| view.sentence()))
                             },
                         })
                     }
@@ -630,7 +655,7 @@ impl Workspace {
                 items.push(dressed(item, &agent));
             }
             if agent.look == rail::Look::Waiting {
-                let words = agent.message.clone().unwrap_or_else(|| "Waiting for you".to_string());
+                let words = agent.message.clone().unwrap_or_else(|| rail::Look::Waiting.word().to_string());
                 let item = Item::new(key.clone(), Source::Status, Kind::of_words(&words), words, Route::Keys { pane: key.clone() });
                 items.push(dressed(item, &agent));
             }
