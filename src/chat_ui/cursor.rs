@@ -306,7 +306,7 @@ impl ChatView {
                 .rounded_full()
                 .cursor_pointer()
                 .hover(move |style| style.bg(pointed))
-                .tooltip(widgets::tip("Revert to here", Some("Take the conversation and its files back to before this message"), None, theme))
+                .tooltip(widgets::tip(Action::Revert.label(), Action::Revert.about(), None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| {
                     back.update(cx, |this, cx| this.begin_revert(at, window, cx)).ok();
                 })
