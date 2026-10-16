@@ -27,6 +27,8 @@ const CARD_MAX: f32 = 280.0;
 const CARD_GAP: f32 = 12.0;
 /// The room between the panel's edge and the cards.
 const PANEL_PAD: f32 = 24.0;
+/// Where the grid's first row begins: under the pill that chooses how the tabs are told (it stands 4 pt from the top and is 30 high), not under it.
+const GRID_TOP: f32 = PANEL_PAD + 20.0;
 /// The room under the last row, for the line of keys.
 const FOOT_ROOM: f32 = PANEL_PAD + 14.0;
 /// How much of the panes behind the panel hides: all but a shade.
@@ -438,17 +440,17 @@ impl Overview {
         let cols = self.cols.max(1);
         let card_h = self.card_w * PICTURE_RATIO + TITLE_HEIGHT;
         let row_h = card_h + CARD_GAP;
-        let top = PANEL_PAD + (self.cursor / cols) as f32 * row_h;
+        let top = GRID_TOP + (self.cursor / cols) as f32 * row_h;
         let bottom = top + card_h;
         let seen = -f32::from(self.scroll.offset().y);
-        let seen = if top - PANEL_PAD < seen {
-            top - PANEL_PAD
+        let seen = if top - GRID_TOP < seen {
+            top - GRID_TOP
         } else if bottom + FOOT_ROOM > seen + self.room {
             bottom + FOOT_ROOM - self.room
         } else {
             seen
         };
-        let most = (PANEL_PAD + cards.div_ceil(cols) as f32 * row_h - CARD_GAP + FOOT_ROOM - self.room).max(0.0);
+        let most = (GRID_TOP + cards.div_ceil(cols) as f32 * row_h - CARD_GAP + FOOT_ROOM - self.room).max(0.0);
         self.scroll.set_offset(point(px(0.0), px(-seen.clamp(0.0, most))));
     }
 }
@@ -814,8 +816,8 @@ impl Workspace {
         let rows = count.div_ceil(cols);
         let bar_h = self.bar_height();
         let room = (viewport.1 - bar_h).max(0.0);
-        // The rows start under the panel's padding.
-        let top = -f32::from(overview.scroll.offset().y) - PANEL_PAD;
+        // The rows start under the pill of the modes.
+        let top = -f32::from(overview.scroll.offset().y) - GRID_TOP;
         let (first, last) = visible_rows(top, room, row_h, rows);
         let began = Instant::now();
         let on = widgets::moves();
@@ -867,7 +869,7 @@ impl Workspace {
                     .child(div().h(px(first as f32 * row_h)).flex_none())
                     .children(lines)
                     .child(div().h(px((rows - last) as f32 * row_h)).flex_none());
-                div().w_full().flex().justify_center().pt(px(PANEL_PAD)).pb(px(FOOT_ROOM)).child(grid).into_any_element()
+                div().w_full().flex().justify_center().pt(px(GRID_TOP)).pb(px(FOOT_ROOM)).child(grid).into_any_element()
             }
             ViewMode::Board | ViewMode::List => self.render_inbox(viewport, overview, &agents, cx),
         };
