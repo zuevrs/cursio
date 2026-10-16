@@ -113,6 +113,8 @@
 //!                     `history`), for at most that many milliseconds, looking every 50: a step that needs something to
 //!                     have happened waits for it and not for a guess. When the time is out it says what it saw, on
 //!                     stderr, and goes on (the check that follows then fails with the file it reads)
+//! bench ...           offscreen frame-time and resident-memory measurement (`start`, `draw`, `wait_ready`,
+//!                     `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
 //! ```
 
 use crate::config::SummonStyle;
@@ -177,7 +179,9 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
             // is locked) is not asked for frames, and without one nothing is
             // laid out: no pane learns its size, no key finds its target.
             // So every step starts from a frame that is drawn on demand.
-            draw_now(&window, cx);
+            if command != "bench" {
+                draw_now(&window, cx);
+            }
             match command {
                 "wait" => {
                     let ms = rest.trim().parse().unwrap_or(100);
@@ -1266,6 +1270,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         mouse_drag(&window, cx, (at[0], at[1]), (at[2], at[3]), false).await;
                     }
                 }
+                #[cfg(feature = "offscreen")]
+                "bench" => {
+                    run_bench(rest, &window, &shell, cx).await;
+                }
                 other => eprintln!("cursio: unknown script step {other:?}"),
             }
         }
@@ -1341,9 +1349,333 @@ impl Spread {
 /// Lays out and paints the window now, whether or not anyone is looking.
 fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
     let _ = window.update(cx, |_, window, cx| {
+        #[cfg(feature = "offscreen")]
+        let began = std::time::Instant::now();
         let needed = window.draw(cx);
         needed.clear(cx);
+        #[cfg(feature = "offscreen")]
+        record_bench_frame(began.elapsed());
     });
+}
+
+#[cfg(feature = "offscreen")]
+struct BenchState {
+    active: bool,
+    began: std::time::Instant,
+    rss_before: u64,
+    frames_ms: Vec<f64>,
+}
+
+#[cfg(feature = "offscreen")]
+static BENCH: std::sync::Mutex<Option<BenchState>> = std::sync::Mutex::new(None);
+
+#[cfg(feature = "offscreen")]
+fn current_rss_bytes() -> u64 {
+    crate::project::proc_stat_of(std::process::id(), 0)
+        .map(|stat| stat.rss_bytes)
+        .unwrap_or(0)
+}
+
+#[cfg(feature = "offscreen")]
+fn record_bench_frame(elapsed: Duration) {
+    if let Ok(mut guard) = BENCH.lock()
+        && let Some(state) = guard.as_mut()
+        && state.active
+    {
+        state.frames_ms.push(elapsed.as_secs_f64() * 1000.0);
+    }
+}
+
+#[cfg(feature = "offscreen")]
+fn percentile_ms(sorted: &[f64], q: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let ix = ((sorted.len() as f64 - 1.0) * q).round() as usize;
+    sorted[ix.min(sorted.len() - 1)]
+}
+
+#[cfg(feature = "offscreen")]
+async fn run_bench(
+    rest: &str,
+    window: &AnyWindowHandle,
+    shell: &WeakEntity<Shell>,
+    cx: &mut gpui_kit::AsyncApp,
+) {
+    let (sub, args) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+    let args = args.trim();
+    match sub {
+        "start" => {
+            if let Ok(mut guard) = BENCH.lock() {
+                *guard = Some(BenchState {
+                    active: true,
+                    began: std::time::Instant::now(),
+                    rss_before: current_rss_bytes(),
+                    frames_ms: Vec::with_capacity(256),
+                });
+            }
+        }
+        "draw" => {
+            let count: usize = args.parse().unwrap_or(1).max(1);
+            for _ in 0..count {
+                draw_now(window, cx);
+            }
+        }
+        "wait_ready" => {
+            let mut parts = args.split_whitespace();
+            let limit_ms: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(60_000);
+            let states_file = parts.next().map(str::to_string);
+            let began = std::time::Instant::now();
+            let mut last_state = String::new();
+            let mut states_log = String::new();
+            loop {
+                draw_now(window, cx);
+                let status = shell
+                    .read_with(cx, |shell, cx| {
+                        shell.workspace().and_then(|ws| ws.read(cx).chat_bench_state(cx))
+                    })
+                    .ok()
+                    .flatten();
+                if let Some((ready, working, items, state)) = status {
+                    if state != last_state {
+                        states_log.push_str(&format!("items={items}\t{state}\n"));
+                        last_state = state;
+                    }
+                    if ready && !working && items > 0 {
+                        break;
+                    }
+                }
+                if began.elapsed() >= Duration::from_millis(limit_ms) {
+                    eprintln!("cursio: bench wait_ready timed out after {limit_ms}ms");
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+            }
+            if let Some(path) = states_file {
+                let _ = std::fs::write(path, states_log);
+            }
+        }
+        "scroll" => {
+            let at = numbers(args);
+            if at.len() >= 4 {
+                let position = point(px(at[0]), px(at[1]));
+                let lines = at[2];
+                let steps = (at[3] as usize).max(1);
+                let wait_ms = at.get(4).map(|v| *v as u64).unwrap_or(0);
+                for _ in 0..steps {
+                    if wait_ms > 0 {
+                        cx.background_executor().timer(Duration::from_millis(wait_ms)).await;
+                    }
+                    // If scrolling up on the old fixed window where `chat-earlier` is drawn at the top, click it so scrolling continues.
+                    if lines > 0.0
+                        && let Some((ex, ey)) = crate::probe::centre("chat-earlier")
+                        && ey >= 60.0
+                        && ey <= 260.0
+                    {
+                        let p = point(px(ex), px(ey));
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::MouseDown(MouseDownEvent {
+                                    button: MouseButton::Left,
+                                    position: p,
+                                    modifiers: Modifiers::none(),
+                                    click_count: 1,
+                                    first_mouse: false,
+                                }),
+                                cx,
+                            );
+                            window.dispatch_event(
+                                PlatformInput::MouseUp(MouseUpEvent {
+                                    button: MouseButton::Left,
+                                    position: p,
+                                    modifiers: Modifiers::none(),
+                                    click_count: 1,
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                    let _ = window.update(cx, |_, window, cx| {
+                        window.dispatch_event(
+                            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                position,
+                                delta: ScrollDelta::Lines(Point { x: 0.0, y: lines }),
+                                modifiers: Modifiers::none(),
+                                touch_phase: TouchPhase::Moved,
+                            }),
+                            cx,
+                        );
+                    });
+                    draw_now(window, cx);
+                }
+            }
+        }
+        "scroll_while_working" => {
+            let at = numbers(args);
+            if at.len() >= 3 {
+                let position = point(px(at[0]), px(at[1]));
+                let delta = at[2];
+                let limit_ms = at.get(3).map(|v| *v as u64).unwrap_or(30_000);
+                let began = std::time::Instant::now();
+                // Wait up to 2s for the turn to begin streaming.
+                while began.elapsed() < Duration::from_millis(2_000) {
+                    draw_now(window, cx);
+                    let working = shell
+                        .read_with(cx, |shell, cx| {
+                            shell.workspace().and_then(|ws| ws.read(cx).chat_bench_state(cx))
+                        })
+                        .ok()
+                        .flatten()
+                        .is_some_and(|(_, working, _, _)| working);
+                    if working {
+                        break;
+                    }
+                    cx.background_executor().timer(Duration::from_millis(10)).await;
+                }
+                let mut step = 0usize;
+                loop {
+                    let dir = if (step / 12) % 2 == 0 { delta } else { -delta };
+                    let _ = window.update(cx, |_, window, cx| {
+                        window.dispatch_event(
+                            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                position,
+                                delta: ScrollDelta::Lines(Point { x: 0.0, y: dir }),
+                                modifiers: Modifiers::none(),
+                                touch_phase: TouchPhase::Moved,
+                            }),
+                            cx,
+                        );
+                    });
+                    draw_now(window, cx);
+                    step += 1;
+                    let working = shell
+                        .read_with(cx, |shell, cx| {
+                            shell.workspace().and_then(|ws| ws.read(cx).chat_bench_state(cx))
+                        })
+                        .ok()
+                        .flatten()
+                        .is_some_and(|(ready, working, _, _)| !ready || working);
+                    if !working && step >= 24 {
+                        break;
+                    }
+                    if began.elapsed() >= Duration::from_millis(limit_ms) {
+                        eprintln!("cursio: bench scroll_while_working timed out after {limit_ms}ms");
+                        break;
+                    }
+                    cx.background_executor().timer(Duration::from_millis(16)).await;
+                }
+                draw_now(window, cx);
+            }
+        }
+        "hover" => {
+            let at = numbers(args);
+            if at.len() >= 5 {
+                let (x0, y0, dx, dy) = (at[0], at[1], at[2], at[3]);
+                let steps = (at[4] as usize).max(1);
+                for i in 0..steps {
+                    let position = point(px(x0 + dx * i as f32), px(y0 + dy * i as f32));
+                    let _ = window.update(cx, |_, window, cx| {
+                        window.dispatch_event(
+                            PlatformInput::MouseMove(MouseMoveEvent {
+                                position,
+                                pressed_button: None,
+                                modifiers: Modifiers::none(),
+                            }),
+                            cx,
+                        );
+                    });
+                    draw_now(window, cx);
+                }
+            }
+        }
+        "resize" => {
+            let at = numbers(args);
+            if at.len() >= 5 {
+                let (w1, h1, w2, h2) = (at[0], at[1], at[2], at[3]);
+                let steps = (at[4] as usize).max(1);
+                for i in 1..=steps {
+                    let t = i as f32 / steps as f32;
+                    let w = w1 + (w2 - w1) * t;
+                    let h = h1 + (h2 - h1) * t;
+                    let _ = window.update(cx, |_, window, _| {
+                        window.resize(gpui_kit::size(px(w), px(h)));
+                    });
+                    draw_now(window, cx);
+                }
+            }
+        }
+        "fold" => {
+            let steps: usize = args.parse().unwrap_or(10).max(1);
+            draw_now(window, cx);
+            let target = crate::probe::lowest_with_prefix("chat-fold-", 80.0, 680.0).map(|(name, _)| name);
+            if let Some(name) = target {
+                for _ in 0..steps {
+                    if let Some((x, y)) = crate::probe::centre(&name) {
+                        let p = point(px(x), px(y));
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::MouseDown(MouseDownEvent {
+                                    button: MouseButton::Left,
+                                    position: p,
+                                    modifiers: Modifiers::none(),
+                                    click_count: 1,
+                                    first_mouse: false,
+                                }),
+                                cx,
+                            );
+                            window.dispatch_event(
+                                PlatformInput::MouseUp(MouseUpEvent {
+                                    button: MouseButton::Left,
+                                    position: p,
+                                    modifiers: Modifiers::none(),
+                                    click_count: 1,
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                    draw_now(window, cx);
+                }
+            } else {
+                eprintln!("cursio: bench fold found no visible chat-fold-* control");
+            }
+        }
+        "report" => {
+            let (label, file) = args.split_once(' ').unwrap_or((args, "/tmp/cursio-bench.txt"));
+            let file = file.trim();
+            let items = shell
+                .read_with(cx, |shell, cx| {
+                    shell.workspace().and_then(|ws| ws.read(cx).chat_bench_state(cx))
+                })
+                .ok()
+                .flatten()
+                .map(|(_, _, items, _)| items)
+                .unwrap_or(0);
+            if let Ok(mut guard) = BENCH.lock()
+                && let Some(mut state) = guard.take()
+            {
+                state.active = false;
+                let wall_ms = state.began.elapsed().as_secs_f64() * 1000.0;
+                let rss_after = current_rss_bytes();
+                state.frames_ms.sort_by(|a, b| a.total_cmp(b));
+                let frames = state.frames_ms.len();
+                let p50 = percentile_ms(&state.frames_ms, 0.50);
+                let p95 = percentile_ms(&state.frames_ms, 0.95);
+                let p99 = percentile_ms(&state.frames_ms, 0.99);
+                let max = state.frames_ms.last().copied().unwrap_or(0.0);
+                let rss_mb = rss_after as f64 / (1024.0 * 1024.0);
+                let rss_delta_mb = (rss_after as f64 - state.rss_before as f64) / (1024.0 * 1024.0);
+                let line = format!(
+                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\n"
+                );
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+                    use std::io::Write;
+                    let _ = f.write_all(line.as_bytes());
+                }
+            }
+        }
+        other => eprintln!("cursio: unknown bench command {other:?}"),
+    }
 }
 
 /// Presses at one place, moves to another in a few steps with the button
