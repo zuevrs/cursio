@@ -10692,5 +10692,63 @@ Final paragraph";
         let cached = ensure_said(&cache, 3, match &log.items[3] { Item::Said(s) => s, _ => unreachable!() });
         assert_eq!(first_matching_part(&cached.blocks, find.query()), 14);
     }
+
+    #[test]
+    fn the_summary_that_goes_on_from_the_cut_of_a_turn_says_what_a_whole_pass_says() {
+        let mut read = tool("t1", "Read a.rs", "read", ToolState::Done);
+        if let Item::Tool(call) = &mut read {
+            call.details.push(Detail::File("src/a.rs".into()));
+        }
+        let mut log = chat::ChatLog::default();
+        log.items.push(user("first"));
+        log.items.push(read);
+        log.items.push(Item::Said("Open http://localhost:3000/app to see it.".into()));
+        log.items.push(footer());
+        log.items.push(user("second"));
+        log.told = 5;
+        let tree = chat_tools::Tree::of(&log.items);
+        let mut previous = RenderSummary::compute(&log, &tree);
+        assert_eq!(previous.last_footer, Some(3));
+
+        // The turn that goes on says more each time: the first step has no prefix kept yet, the ones after it use the one that was kept.
+        let said = [
+            "Looking",
+            "Looking at the loader now, it reads the title.\n\nThen it falls back to the first ask.",
+            "Now it runs on http://localhost:4000 instead, and says so.",
+        ];
+        for (at, words) in said.iter().enumerate() {
+            log.items.truncate(5);
+            log.items.push(Item::Said((*words).into()));
+            log.told = 6 + at as u64;
+            let tree = chat_tools::Tree::of(&log.items);
+            let from_cut = RenderSummary::compute_from(&log, &tree, 4, &previous);
+            let whole = RenderSummary::compute(&log, &tree);
+            assert_eq!(from_cut.told, whole.told, "step {at}");
+            assert_eq!(from_cut.len, whole.len, "step {at}");
+            assert_eq!(from_cut.last_footer, whole.last_footer, "step {at}");
+            assert_eq!(from_cut.last_plan, whole.last_plan, "step {at}");
+            assert_eq!(from_cut.running_subagents, whole.running_subagents, "step {at}");
+            assert_eq!(from_cut.localhost_url, whole.localhost_url, "step {at}");
+            assert_eq!(from_cut.derived_suggestions, whole.derived_suggestions, "step {at}");
+            assert_eq!(from_cut.context_breakdown, whole.context_breakdown, "step {at}");
+            assert_eq!(from_cut.queued_rows, whole.queued_rows, "step {at}");
+            assert_eq!(from_cut.open_ask.as_ref().map(|(ix, _)| *ix), whole.open_ask.as_ref().map(|(ix, _)| *ix), "step {at}");
+            if at > 0 {
+                assert_eq!(from_cut.prefix_cut, 4, "step {at}: the prefix of the turn is the one that was kept");
+            }
+            previous = from_cut;
+        }
+        assert_eq!(previous.localhost_url.as_ref().map(|(_, label)| label.as_str()), Some("127.0.0.1:4000"), "the newest page named wins");
+
+        // A turn that has a call in it is not a simple one: the summary is made whole again, with the call in it.
+        log.items.push(tool("t2", "Run the tests", "execute", ToolState::Failed));
+        log.told += 1;
+        let tree = chat_tools::Tree::of(&log.items);
+        let after_call = RenderSummary::compute_from(&log, &tree, 4, &previous);
+        let whole = RenderSummary::compute(&log, &tree);
+        assert_eq!(after_call.derived_suggestions, whole.derived_suggestions);
+        assert_eq!(after_call.context_breakdown, whole.context_breakdown);
+        assert_eq!(after_call.prefix_cut, 0, "a whole pass keeps no prefix");
+    }
 }
 
