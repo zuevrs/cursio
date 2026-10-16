@@ -3132,6 +3132,21 @@ fn the_menu_of_the_chip_of_the_model_has_the_models_then_how_much_it_thinks_and_
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn an_agent_with_nothing_to_choose_has_its_name_in_the_chip_of_the_model_as_a_label_that_opens_nothing(cx: &mut TestAppContext) {
+    // An agent that says nothing of its models or of how much it thinks: the chip has its name, and a press on it opens no menu, since
+    // the agents are not in it any more (the door of the head's name is the way to another one).
+    let items: Vec<chat::Setting> = Vec::new();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let boxes = menu_boxes(cx, handle, &terminal, &view, "Claude", &items, 0);
+    let (picker, name) = (boxes.get("chat-model-picker").expect("the chip is there"), boxes.get("chat-model-name").expect("with the agent's name"));
+    assert!(name.0 >= picker.0 && name.0 + name.2 <= picker.0 + picker.2 + 0.5, "the name is inside the chip: {name:?} {picker:?}");
+    assert!(picker.0 + picker.2 - (name.0 + name.2) <= S2 + 1.0, "no caret after the name, only the room of the chip: {name:?} {picker:?}");
+    assert!(!boxes.contains_key("chat-model-level"), "and nothing after it: the agent says nothing of thinking: {boxes:?}");
+    assert!(names_with(&boxes, "chat-setting-model-").is_empty() && names_with(&boxes, "chat-setting-agent-").is_empty(), "the press opened no row: {boxes:?}");
+    assert!(!boxes.contains_key("chat-model-thinking") && !boxes.contains_key("chat-model-search"), "and no part of a menu: {boxes:?}");
+}
+
 // ---- what docks to the card: the roster, the working line, the plan, the queued lines and the list of offers ----------------------
 
 type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
