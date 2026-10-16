@@ -808,6 +808,13 @@ impl Workspace {
             probe::forget_exact(&format!("pane-chat-{id}"));
             probe::forget_exact(&format!("pane-screen-{id}"));
         }
+        // The chip that offers to track a program: all of it, only its picture (which tracks), or nothing.
+        if suggestion.is_none() || fit.suggestion == ChipFit::Hidden {
+            probe::forget_exact(&format!("pane-track-{id}"));
+        }
+        if suggestion.is_none() || matches!(fit.suggestion, ChipFit::Hidden | ChipFit::Icon) {
+            probe::forget_exact(&format!("pane-not-agent-{id}"));
+        }
         let buttons_full = fit.buttons == Buttons::Full;
         if !buttons_full {
             // Buttons that are not drawn are not where they were: a script that looks for them by their names finds nothing. Their
@@ -1071,7 +1078,7 @@ impl Workspace {
             .when_some(suggestion.filter(|_| fit.suggestion != ChipFit::Hidden), |this, program| {
                 let track = program.clone();
                 if fit.suggestion == ChipFit::Icon {
-                    this.child(
+                    this.child(probe::named(
                         div()
                             .id(("pane-looks", id))
                             .flex_none()
@@ -1088,7 +1095,8 @@ impl Workspace {
                                 this.teach(&track, id, cx);
                             }))
                             .child(glyph(assets::BOT, controls::ICON_SMALL, theme.text_dim)),
-                    )
+                        move || format!("pane-track-{id}"),
+                    ))
                 } else {
                     let note = if fit.suggestion == ChipFit::Ellipsis { "Agent\u{2026}" } else { "Looks like an agent" };
                     this.child(
@@ -1108,29 +1116,36 @@ impl Workspace {
                             .text_color(theme.text_dim)
                             .when(fit.suggestion == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip("Looks like an agent", None, None, theme)))
                             .child(note)
-                            .child(
-                                widgets::pill(
-                                    ("pane-track", id),
-                                    15.0,
-                                    primary_colours(&theme),
-                                )
-                                    .px(px(7.0))
-                                    .text_size(px(11.0))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .child("Track")
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        this.teach(&track, id, cx);
-                                    })),
-                            )
-                            .child(
-                                round_button(("pane-not-agent", id), assets::CLOSE, theme, 17.0).on_click(
-                                    cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        this.not_an_agent(&program, cx);
-                                    }),
+                            // Both are known by a name to a script (`ctl pane-track-1`): where the chip stands depends on the width of the head.
+                            .child(probe::named(
+                                div().flex_none().child(
+                                    widgets::pill(
+                                        ("pane-track", id),
+                                        15.0,
+                                        primary_colours(&theme),
+                                    )
+                                        .px(px(7.0))
+                                        .text_size(px(11.0))
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .child("Track")
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            this.teach(&track, id, cx);
+                                        })),
                                 ),
-                            ),
+                                move || format!("pane-track-{id}"),
+                            ))
+                            .child(probe::named(
+                                div().flex_none().child(
+                                    round_button(("pane-not-agent", id), assets::CLOSE, theme, 17.0).on_click(
+                                        cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            this.not_an_agent(&program, cx);
+                                        }),
+                                    ),
+                                ),
+                                move || format!("pane-not-agent-{id}"),
+                            )),
                     )
                 }
             })
