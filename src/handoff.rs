@@ -140,9 +140,29 @@ impl HandoffMode {
         }
     }
 
+    /// The word that names the mode in the door of a hand-off, in its three-part switch: shorter than `label`, which the brief keeps.
+    pub fn word(self) -> &'static str {
+        match self {
+            HandoffMode::Full => "Everything",
+            HandoffMode::SummaryAndDiff => "Summary",
+            HandoffMode::PlanOnly => "Plan",
+        }
+    }
+
     /// Whether the changes of the folder are read for it.
     pub fn carries_diff(self) -> bool {
         self == HandoffMode::SummaryAndDiff
+    }
+}
+
+/// What the door of a hand-off says under its switch for the level that is chosen: what the level carries, and, for the one that carries the
+/// changes of the folder where the chat is on another computer (`local` is false), that they are not read there, which is what the brief
+/// will say of them (`changes_block`): git here would be asked about the wrong folder.
+pub fn door_note(mode: HandoffMode, local: bool) -> String {
+    if mode.carries_diff() && !local {
+        format!("{}; its git changes are not read on another computer, so the brief says to run git diff", mode.note())
+    } else {
+        mode.note().to_string()
     }
 }
 
@@ -1412,6 +1432,35 @@ mod tests {
         assert_eq!(HandoffMode::ALL.map(HandoffMode::label), ["Full Context", "Summary + Git Diff", "Plan & To-dos Only"]);
         assert!(HandoffMode::ALL.iter().all(|mode| !mode.note().is_empty()));
         assert_eq!(HandoffMode::ALL.map(HandoffMode::carries_diff), [false, true, false]);
+    }
+
+    #[test]
+    fn the_door_names_the_levels_in_one_word_and_the_brief_keeps_its_long_names() {
+        assert_eq!(HandoffMode::ALL.map(HandoffMode::word), ["Everything", "Summary", "Plan"]);
+        for mode in HandoffMode::ALL {
+            assert!(mode.word().len() < mode.label().len(), "{:?}: the switch has room for a word, not for a name", mode);
+        }
+        // What goes into the brief and into the tips is still said in the long words.
+        assert_eq!(HandoffMode::ALL.map(HandoffMode::label), ["Full Context", "Summary + Git Diff", "Plan & To-dos Only"]);
+    }
+
+    #[test]
+    fn the_door_says_what_the_level_carries_and_that_the_changes_of_another_computer_are_not_read() {
+        let far = door_note(HandoffMode::SummaryAndDiff, false);
+        assert!(far.starts_with(HandoffMode::SummaryAndDiff.note()), "{far}");
+        assert!(far.contains("not read on another computer") && far.contains("git diff"), "{far}");
+        // Where git is asked about the folder of the chat, nothing is said that is not so.
+        assert_eq!(door_note(HandoffMode::SummaryAndDiff, true), HandoffMode::SummaryAndDiff.note());
+        assert!(!door_note(HandoffMode::SummaryAndDiff, true).contains("not read"));
+        // The other two never carry the changes, so where the chat is makes no difference to what they say.
+        for mode in [HandoffMode::Full, HandoffMode::PlanOnly] {
+            assert_eq!(door_note(mode, false), mode.note());
+            assert_eq!(door_note(mode, true), mode.note());
+        }
+        // The clause says what the brief says: it is the same fact, from the same place.
+        let brief = Brief { origin: Origin::default(), goal: "g".into(), asked: vec!["g".into()], asks: 1, touched: Vec::new(), plan: Vec::new(), last: "l".into(), last_len: 1 };
+        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras::default(), DEFAULT_LIMIT);
+        assert!(text.contains("could not be read here") && text.contains("git diff"), "{text}");
     }
 
     #[test]
