@@ -148,7 +148,9 @@ pub const PEEK: f32 = 6.0;
 /// that the row shows whole tabs and not a piece of one at its edge: as many
 /// as fit, each of the same width, which is at least `MIN_WIDTH`. A row that
 /// is moved a tab at a time (by going to a tab) then stands at a place
-/// between two. `None` while they all fit, or when the room is not known yet.
+/// between two. The width is a whole number of points: the layout rounds each cell to one, and seven cells of
+/// 96.57 became seven of 97, which is three points more than the row, so the last tab was cut at its edge.
+/// `None` while they all fit, or when the room is not known yet.
 pub fn cell_width(room: f32, count: usize) -> Option<f32> {
     if count < 2 || room < MIN_WIDTH {
         return None;
@@ -158,7 +160,7 @@ pub fn cell_width(room: f32, count: usize) -> Option<f32> {
         return None;
     }
     let shown = ((room + GAP) / (MIN_WIDTH + GAP)).floor().max(1.0);
-    Some((room + GAP) / shown - GAP)
+    Some(((room + GAP) / shown - GAP).floor())
 }
 
 /// Which tabs in the strip are shown when `width` (in real points, at `scale`) cannot hold them all: the unpinned
@@ -634,10 +636,14 @@ mod tests {
                     continue;
                 };
                 assert!(width >= MIN_WIDTH - 0.001, "{width} in {room}");
-                // A whole number of them fill the row, to the pixel.
+                // The layout rounds a cell to a whole point: the width is one already, so that nothing is rounded up.
+                assert_eq!(width, width.floor(), "{width} in {room}");
+                // A whole number of them fill the row, and never more than the row: not one point more, or the last is cut.
                 let shown = ((room + GAP) / (width + GAP)).round();
                 assert!(shown >= 1.0);
-                assert!((shown * width + (shown - 1.0) * GAP - room).abs() < 0.01, "{shown} of {width} in {room}");
+                let filled = shown * width + (shown - 1.0) * GAP;
+                assert!(filled <= room + 0.001, "{shown} of {width} are {filled} wide in {room}");
+                assert!(room - filled < shown, "{shown} of {width} leave {} of {room} empty", room - filled);
                 // And there are more than that, or it would not have come to this.
                 assert!(count as f32 > shown, "{count} tabs, {shown} shown in {room}");
             }
