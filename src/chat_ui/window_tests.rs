@@ -19,7 +19,7 @@ fn a_file(name: &str) -> PathBuf {
 
 static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-struct WindowGuard {
+pub(super) struct WindowGuard {
     _mutex: std::sync::MutexGuard<'static, ()>,
     _file: Option<std::fs::File>,
 }
