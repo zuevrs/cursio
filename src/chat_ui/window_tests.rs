@@ -1315,7 +1315,7 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
         let after_cancel = crate::probe::all();
         assert!(!after_cancel.contains("chat-subagent-cancel-sub-1:"), "cancelled subagent should no longer show cancel button:\n{after_cancel}");
         let log_desc = terminal.read(cx).chat().unwrap().describe();
-        assert!(log_desc.iter().any(|l| l.contains("Cancelled subagent explore#sub-1")), "expected cancellation note in {log_desc:?}");
+        assert!(log_desc.iter().any(|l| l.contains("Stopped subagent explore#sub-1")), "expected cancellation note in {log_desc:?}");
 
         // Clicking `chat-todos-toggle` collapses the phase tasks, and clicking again re-expands them.
         let (tx, ty) = crate::probe::centre("chat-todos-toggle").expect("chat-todos-toggle position");
