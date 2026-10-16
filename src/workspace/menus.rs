@@ -84,7 +84,7 @@ impl Workspace {
                         probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), move || format!("pane-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {
-                        this.update(cx, |this, cx| this.carry_do(what, id, window, cx)).ok();
+                        this.update(cx, |this, cx| this.carry_do(what, id, at, window, cx)).ok();
                     }),
                 );
             }
@@ -94,7 +94,7 @@ impl Workspace {
         let focus = popup.focus_handle(cx);
         window.focus(&focus, cx);
         self.pane_menu_focus = Some(focus);
-        self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask, own_only, popup, _let_go: let_go });
+        self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask, own_only, door: None, popup, _let_go: let_go });
         self.files_menu = None;
         self.mark_menu = None;
         cx.notify();

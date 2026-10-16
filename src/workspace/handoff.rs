@@ -17,6 +17,8 @@ pub(super) enum Carry {
     Fork,
     /// Another agent is given a brief of it, and goes on from that.
     HandOff(Product),
+    /// The door of a hand-off opens (`handoff_door`): which agent, and how much of the conversation goes along, are chosen there.
+    Door,
 }
 
 /// An agent that a session can be handed to, and how it is started.
@@ -52,22 +54,7 @@ impl Workspace {
     /// The agents that a session can be handed to: the ones that are installed and can start, but for the one it is with, each in
     /// the form that suits it (a chat where the agent has one, else its own screen).
     pub(super) fn hand_off_targets(&self, from: Option<Product>) -> Vec<Target> {
-        let mut out: Vec<Target> = Vec::new();
-        for agent in agents::available(&self.candidates, &self.found) {
-            let Some(product) = Product::named(agents::plain(&agent.name)) else { continue };
-            if Some(product) == from || out.iter().any(|target| target.product == product) {
-                continue;
-            }
-            let forms = [Some(agent.command.as_str()), agent.twin.as_deref()];
-            let command = |wanted: Form| forms.iter().flatten().find(|command| agents::form_of(command) == wanted).map(|command| command.to_string());
-            let (command, chat) = match (command(Form::Chat), command(Form::Terminal)) {
-                (Some(chat), _) => (chat, true),
-                (None, Some(screen)) => (screen, false),
-                (None, None) => continue,
-            };
-            out.push(Target { product, label: agents::plain(&agent.name).to_string(), command, chat });
-        }
-        out
+        targets_in(&agents::available(&self.candidates, &self.found), from)
     }
 
     /// What the agent in a pane is, and where: none for a pane with no agent in it.
@@ -89,47 +76,30 @@ impl Workspace {
         handoff::fork_route(source.product, chat, session)
     }
 
-    /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way, and a hand-off to each of
-    /// the other agents that can be started. Nothing for a pane that has no agent in it.
+    /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way, and one line for the door of a
+    /// hand-off where there is another agent to give it to (which agent is chosen in the door). Nothing for a pane that has no agent in it.
     pub(super) fn carry_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, Carry)> {
         let Some(source) = self.source_of_pane(id, cx) else { return Vec::new() };
-        let mut lines = Vec::new();
-        if self.pane_fork_route(id, &source, cx).is_some() {
-            lines.push(("Fork this session".to_string(), "fork".to_string(), Carry::Fork));
-        }
-        lines.extend(self.hand_off_lines(source.product));
-        lines
+        let fork = self.pane_fork_route(id, &source, cx).is_some().then_some("Fork this session");
+        carry_rows(fork, !self.hand_off_targets(Some(source.product)).is_empty())
     }
 
-    /// The same for the row of a session that is over: its agent's own ways to fork, which need no conversation to ask, and a hand-off
-    /// where the file that holds it is on this computer to be read.
+    /// The same for the row of a session that is over: its agent's own ways to fork, which need no conversation to ask, and the door of a
+    /// hand-off where the file that holds it is on this computer to be read.
     pub(super) fn row_carry_lines(&self, product: Product, id: &str, readable: bool) -> Vec<(String, String, Carry)> {
-        let mut lines = Vec::new();
-        if handoff::fork_route(product, None, id).is_some() {
-            lines.push(("Fork".to_string(), "fork".to_string(), Carry::Fork));
-        }
-        if readable && self.machine.is_none() {
-            lines.extend(self.hand_off_lines(product));
-        }
-        lines
+        let fork = handoff::fork_route(product, None, id).is_some().then_some("Fork");
+        let door = readable && self.machine.is_none() && !self.hand_off_targets(Some(product)).is_empty();
+        carry_rows(fork, door)
     }
 
-    fn hand_off_lines(&self, from: Product) -> Vec<(String, String, Carry)> {
-        self.hand_off_targets(Some(from))
-            .into_iter()
-            .map(|target| {
-                let key = format!("handoff-{}", probe::slug(&target.label, || "agent".into()));
-                (format!("Hand off to {}", target.label), key, Carry::HandOff(target.product))
-            })
-            .collect()
-    }
-
-    /// Does what a line of a menu of a pane that carries its session on says, and closes the menu.
-    pub(super) fn carry_do(&mut self, what: Carry, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+    /// Does what a line of a menu of a pane that carries its session on says, and closes the menu. `at` is where the menu was: the door of
+    /// a hand-off opens there.
+    pub(super) fn carry_do(&mut self, what: Carry, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.close_pane_menu(window, cx);
         match what {
             Carry::Fork => self.fork_pane(id, window, cx),
             Carry::HandOff(to) => self.hand_off_pane(id, to, window, cx),
+            Carry::Door => self.open_hand_off_door(id, at, window, cx),
         }
     }
 
@@ -545,18 +515,55 @@ impl Workspace {
         }
     }
 
-    /// The menu of a pane with only the lines that carry its session on, in the middle of the window: what the palette's "Hand Off
-    /// This Session" opens.
+    /// The door of a hand-off for the pane in front, in the middle of the window: what the palette's "Hand Off This Session" opens. Where
+    /// there is no other agent to hand the session to, a fork may be all there is to offer: the lines of the pane's menu that carry its
+    /// session on are then what opens.
     pub(super) fn open_carry_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
-        if self.carry_lines(id, cx).is_empty() {
-            self.say(id, "No agent session here to fork or hand off".to_string(), true, cx);
-            return;
-        }
         let size = crate::scale::viewport(window);
-        let at = gpui_kit::point(gpui_kit::px(f32::from(size.width) / 2.0 - 130.0), gpui_kit::px(f32::from(size.height) * 0.28));
-        self.open_pane_menu_of(id, at, true, window, cx);
+        let at = gpui_kit::point(gpui_kit::px(f32::from(size.width) / 2.0 - 132.0), gpui_kit::px(f32::from(size.height) * 0.28));
+        if self.has_door(id, cx) {
+            self.open_hand_off_door(id, at, window, cx);
+        } else if self.carry_lines(id, cx).is_empty() {
+            self.say(id, "No agent session here to fork or hand off".to_string(), true, cx);
+        } else {
+            self.open_pane_menu_of(id, at, true, window, cx);
+        }
     }
+}
+
+/// The agents of a list that a session can be handed to: the ones that can start and that a session is read from, but for the one it is
+/// with, each in the form that suits it (a chat where the agent has one, else its own screen).
+fn targets_in(list: &[Agent], from: Option<Product>) -> Vec<Target> {
+    let mut out: Vec<Target> = Vec::new();
+    for agent in list {
+        let Some(product) = Product::named(agents::plain(&agent.name)) else { continue };
+        if Some(product) == from || out.iter().any(|target| target.product == product) {
+            continue;
+        }
+        let forms = [Some(agent.command.as_str()), agent.twin.as_deref()];
+        let command = |wanted: Form| forms.iter().flatten().find(|command| agents::form_of(command) == wanted).map(|command| command.to_string());
+        let (command, chat) = match (command(Form::Chat), command(Form::Terminal)) {
+            (Some(chat), _) => (chat, true),
+            (None, Some(screen)) => (screen, false),
+            (None, None) => continue,
+        };
+        out.push(Target { product, label: agents::plain(&agent.name).to_string(), command, chat });
+    }
+    out
+}
+
+/// What a menu says of carrying a session on: a fork where the agent has a way (named as that menu names it), and one line, however many
+/// agents there are, that opens the door of a hand-off where there is one to give the session to.
+fn carry_rows(fork: Option<&str>, door: bool) -> Vec<(String, String, Carry)> {
+    let mut lines = Vec::new();
+    if let Some(label) = fork {
+        lines.push((label.to_string(), "fork".to_string(), Carry::Fork));
+    }
+    if door {
+        lines.push(("Hand off to\u{2026}".to_string(), "handoff".to_string(), Carry::Door));
+    }
+    lines
 }
 
 /// What a step of waiting to send the first prompt of a hand-off decides.
@@ -640,6 +647,50 @@ mod tests {
         log.apply(chat::Event::Over);
         assert!(!chat_is_working(&log), "an ended process is no longer working");
         assert_eq!(working_notice(Product::Claude), "Claude Code is at work: wait for the turn to end, or stop it first");
+    }
+
+    /// An agent of the config that is listed (so it counts whether or not its program is found here).
+    fn listed(name: &str, command: &str) -> Agent {
+        Agent { name: name.to_string(), command: command.to_string(), listed: true, twin: None }
+    }
+
+    #[test]
+    fn the_door_has_each_agent_that_can_be_started_but_the_one_the_session_is_with() {
+        let all = [
+            listed("omp", "\"$CURSIO_BIN\" acp --name \"omp\" -- omp acp"),
+            listed("Codex", "fakecodex"),
+            listed("Claude Code", "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- fakeclaude"),
+            // A program that no session is read from and no brief is made for is not an agent to hand a session to.
+            listed("Something Else", "something"),
+            // The same agent twice is one row.
+            listed("Codex (terminal)", "fakecodex --again"),
+        ];
+        let names = |from: Option<Product>| targets_in(&all, from).into_iter().map(|target| target.label).collect::<Vec<_>>();
+        assert_eq!(names(Some(Product::Omp)), ["Codex", "Claude Code"]);
+        assert_eq!(names(Some(Product::Claude)), ["omp", "Codex"]);
+        assert_eq!(names(Some(Product::Codex)), ["omp", "Claude Code"]);
+        assert_eq!(names(None), ["omp", "Codex", "Claude Code"]);
+        // Each is started in the form that suits it: a chat where it has one, else its own screen.
+        let from_omp = targets_in(&all, Some(Product::Omp));
+        assert_eq!((from_omp[0].chat, from_omp[0].command.as_str()), (false, "fakecodex"));
+        assert!(from_omp[1].chat && from_omp[1].command.contains("fakeclaude"), "{:?}", from_omp[1]);
+        // An agent that has both forms is given as its chat.
+        let both = Agent { twin: Some("\"$CURSIO_BIN\" acp --name \"Codex\" -- fakecodex-acp".to_string()), ..listed("Codex", "fakecodex") };
+        assert!(targets_in(&[both], None)[0].chat);
+        // None to hand to: the door has no row, and the menus no line for it.
+        assert!(targets_in(&all[..1], Some(Product::Omp)).is_empty());
+    }
+
+    #[test]
+    fn a_menu_that_carries_a_session_on_has_one_line_for_a_hand_off_however_many_agents_there_are() {
+        let line = |label: &str, key: &str, what: Carry| (label.to_string(), key.to_string(), what);
+        assert_eq!(
+            carry_rows(Some("Fork this session"), true),
+            [line("Fork this session", "fork", Carry::Fork), line("Hand off to\u{2026}", "handoff", Carry::Door)]
+        );
+        assert_eq!(carry_rows(None, true), [line("Hand off to\u{2026}", "handoff", Carry::Door)]);
+        assert_eq!(carry_rows(Some("Fork"), false), [line("Fork", "fork", Carry::Fork)]);
+        assert!(carry_rows(None, false).is_empty(), "nothing to carry on: no lines, so no separator and no empty menu");
     }
 }
 

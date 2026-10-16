@@ -1,0 +1,343 @@
+//! The one door of a hand-off: a popover that says what it does. It names the agents the session can go to, and, for a conversation, how
+//! much of it goes along (`HandoffMode`), with a line under the switch of what that carries. The name of an agent in the head of its
+//! pane opens it, and so do the line "Hand off to…" of the pane's menu, the palette's "Hand Off This Session" and the row of a session in
+//! the list.
+//!
+//! It is the library's menu (`PopupMenu`) in the slot of the pane's menu (`pane_menu`): the agents are rows of the menu, so the keys move
+//! over them, a click on one is the choice and puts the door away; the captions, the switch and the note are rows that are not to be
+//! chosen (the menu does not take them for itself), which is what keeps a click on the switch from putting the door away.
+
+use super::handoff::{Carry, Target};
+use super::*;
+use crate::design;
+use crate::handoff::{HandoffMode, door_note};
+use crate::sessions::{self, Product};
+use gpui_kit::{AnyElement, Div, relative};
+
+/// How wide the door is.
+const WIDTH: f32 = 264.0;
+
+/// What a door is the door of.
+#[derive(Clone)]
+pub(super) enum Door {
+    /// The agent in a pane. A conversation has the level of what goes along on the switch; the screen of an agent carries all of it.
+    Pane(PaneId),
+    /// A session that is over, from its row in the list: it is read from its file, and all of it goes along.
+    Row(Box<sessions::Past>),
+}
+
+/// What the door is made of.
+pub(super) struct Spec {
+    /// The agents it can be handed to, one row each.
+    pub targets: Vec<Target>,
+    /// The conversation whose level is on the switch; none where there is none (the switch is not shown, and all of it goes along).
+    pub chat: Option<Entity<ChatView>>,
+    /// Whether the folder of the session is on this computer (what is read of it for a brief is read here).
+    pub local: bool,
+    pub theme: Theme,
+}
+
+/// The level that a chat carries when it is handed off: what its switch says, and all of it where it has none.
+fn level_of(chat: Option<&Entity<ChatView>>, cx: &gpui_kit::App) -> HandoffMode {
+    chat.map_or(HandoffMode::Full, |chat| chat.read(cx).handoff_choice(cx).0)
+}
+
+/// A quiet heading of a part of the door: a few words in the faintest ink.
+fn heading(words: &'static str, theme: Theme) -> Div {
+    div().w_full().h(px(24.0)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(words)
+}
+
+/// An agent the session can go to: its tile and its name, a row of the menu tall.
+fn target_row(ix: usize, label: &str, theme: Theme) -> AnyElement {
+    let face = match mark::auto_logo(label) {
+        Some(path) => widgets::Face::Logo(path),
+        None => widgets::Face::Initials(rail::monogram(label)),
+    };
+    let name = probe::slug(label, || "agent".to_string());
+    probe::named(
+        div()
+            .w_full()
+            .h(px(controls::MENU_ROW))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .text_size(px(12.5))
+            .text_color(theme.text)
+            .child(mark::tile(20.0, mark::auto_rgb(label), face, None, theme, ("handoff-door-mark", ix)))
+            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(label.to_string()))),
+        move || format!("handoff-door-to-{name}"),
+    )
+    .into_any_element()
+}
+
+/// The three levels as one switch: the one that is chosen is a raised pill in the track. A click on one is `choose`.
+fn level_row(mode: HandoffMode, choose: impl Fn(HandoffMode, &mut Window, &mut gpui_kit::App) + Clone + 'static, theme: Theme) -> Div {
+    let mut track = controls::segmented(theme).w_full();
+    for (ix, level) in HandoffMode::ALL.into_iter().enumerate() {
+        let choose = choose.clone();
+        let segment = controls::segment(("handoff-door-mode", ix), level.word(), level == mode, theme)
+            .flex_1()
+            .justify_center()
+            .on_click(move |_, window, cx| choose(level, window, cx));
+        track = track.child(probe::named(segment, move || format!("handoff-door-mode-{}", level.key())));
+    }
+    track
+}
+
+/// What the chosen level carries, in a few quiet lines under the switch.
+fn note_row(words: String, theme: Theme) -> Div {
+    div().w_full().min_w_0().pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(SharedString::from(words))
+}
+
+/// The door as a menu of the library. `pick` is what is done when an agent is chosen, and `changed` when the switch was used (the window
+/// is drawn again, so that the switch and the note say the level that was chosen).
+pub(super) fn door_menu(
+    spec: Spec,
+    pick: impl Fn(Product, &mut Window, &mut gpui_kit::App) + Clone + 'static,
+    changed: impl Fn(&mut gpui_kit::App) + Clone + 'static,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+) -> Entity<PopupMenu> {
+    let Spec { targets, chat, local, theme } = spec;
+    PopupMenu::build(window, cx, move |mut menu, _, _| {
+        // Fixed, so that a note that is long wraps and does not widen the door.
+        menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH));
+        // `handoff-door` is the head of the door: the scripts know the door by it.
+        menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(heading("Hand off to", theme), || "handoff-door".to_string())).disabled(true));
+        for (ix, target) in targets.into_iter().enumerate() {
+            let (product, label, pick) = (target.product, target.label, pick.clone());
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| target_row(ix, &label, theme)).on_click(move |_, window, cx| pick(product, window, cx)),
+            );
+        }
+        menu = menu.separator();
+        menu = menu.item(PopupMenuItem::element(move |_, _| heading("What goes along", theme)).disabled(true));
+        // A conversation says how much of it goes along; a screen has no say in it.
+        if let Some(chat) = chat.clone() {
+            let choose = {
+                let chat = chat.clone();
+                move |level: HandoffMode, _: &mut Window, cx: &mut gpui_kit::App| {
+                    chat.update(cx, |chat, cx| chat.set_handoff_mode(level, cx));
+                    changed(cx);
+                }
+            };
+            menu = menu.item(
+                PopupMenuItem::element(move |_, cx| level_row(level_of(Some(&chat), cx), choose.clone(), theme)).disabled(true),
+            );
+        }
+        let chat = chat.clone();
+        menu.item(PopupMenuItem::element(move |_, cx| note_row(door_note(level_of(chat.as_ref(), cx), local), theme)).disabled(true))
+    })
+}
+
+impl Workspace {
+    /// Whether the agent in a pane has a door: it is an agent that a session is read from, and there is another one that can be started.
+    pub(super) fn has_door(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.switch_of(id, cx).is_some_and(|switch| !self.hand_off_targets(Some(switch.product)).is_empty())
+    }
+
+    /// Opens the door of the agent in a pane, with its top left at `at`. The keyboard goes to it, to be given back when it is closed.
+    pub(super) fn open_hand_off_door(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_door(id, cx) {
+            let words = if self.switch_of(id, cx).is_some() { "There is no other agent here to hand this session to" } else { "No agent session here to hand off" };
+            self.say(id, words.to_string(), true, cx);
+            return;
+        }
+        self.note_focus(id, cx);
+        self.open_door(Door::Pane(id), at, window, cx);
+    }
+
+    /// The same for a session that is over, from its row in the list.
+    pub(super) fn open_hand_off_door_of_session(&mut self, past: sessions::Past, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hand_off_targets(Some(past.product)).is_empty() {
+            cx.emit(WorkspaceEvent::Tell("There is no other agent here to hand this session to".to_string()));
+            return;
+        }
+        self.open_door(Door::Row(Box::new(past)), at, window, cx);
+    }
+
+    fn open_door(&mut self, door: Door, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        // The pane the menu is kept for: the one the door is of, and for a session of the list the one that has the keyboard.
+        let (pane, from, chat) = match &door {
+            Door::Pane(id) => (Some(*id), self.switch_of(*id, cx).map(|switch| switch.product), self.panes.get(id).and_then(|pane| pane.chat.clone())),
+            Door::Row(past) => (self.tabs.get(self.active).map(|tab| tab.focused), Some(past.product), None),
+        };
+        let Some(pane) = pane else { return };
+        let targets = self.hand_off_targets(from);
+        if targets.is_empty() {
+            return;
+        }
+        // The changes a level carries are read before the door is shown, so that they are there when it is chosen.
+        if let Some(chat) = &chat {
+            chat.update(cx, |chat, cx| chat.prepare_handoff(cx));
+        }
+        let this = cx.entity().downgrade();
+        let pick = {
+            let (this, door) = (this.clone(), door.clone());
+            move |to: Product, window: &mut Window, cx: &mut gpui_kit::App| {
+                this.update(cx, |this, cx| this.door_pick(&door, to, at, window, cx)).ok();
+            }
+        };
+        let changed = move |cx: &mut gpui_kit::App| {
+            this.update(cx, |_, cx| cx.notify()).ok();
+        };
+        let spec = Spec { targets, chat, local: self.machine.is_none(), theme: self.theme };
+        let popup = door_menu(spec, pick, changed, window, cx);
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_pane_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        window.focus(&focus, cx);
+        self.pane_menu_focus = Some(focus);
+        self.pane_menu = Some(PaneMenu {
+            pane,
+            at: (f32::from(at.x), f32::from(at.y)),
+            selected: false,
+            ask: Who::Nobody,
+            own_only: false,
+            door: Some(door),
+            popup,
+            _let_go: let_go,
+        });
+        self.files_menu = None;
+        self.mark_menu = None;
+        cx.notify();
+    }
+
+    /// An agent was chosen in the door: the door is put away and the session goes to it.
+    fn door_pick(&mut self, door: &Door, to: Product, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        match door {
+            Door::Pane(id) => self.carry_do(Carry::HandOff(to), *id, at, window, cx),
+            Door::Row(past) => {
+                self.close_pane_menu(window, cx);
+                self.hand_off_row(past, to, window, cx);
+            }
+        }
+    }
+
+    /// What `describe` says of the door while it is open: whose it is, the agents it has and, for a conversation, the level on its switch.
+    pub(super) fn door_describe(&self, door: &Door, cx: &gpui_kit::App) -> String {
+        let (whose, from, chat) = match door {
+            Door::Pane(id) => (format!("pane {id}"), self.switch_of(*id, cx).map(|switch| switch.product), self.panes.get(id).and_then(|pane| pane.chat.clone())),
+            Door::Row(past) => (format!("session {}", past.id), Some(past.product), None),
+        };
+        let names: Vec<String> = self.hand_off_targets(from).into_iter().map(|target| target.label).collect();
+        let level = match &chat {
+            Some(chat) => format!("goes along: {}", level_of(Some(chat), cx).word()),
+            None => "goes along: Everything (no switch)".to_string(),
+        };
+        format!("hand-off door: open ({whose}): {}; {level}\n", names.join(", "))
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod tests {
+    use super::*;
+    use super::super::popover_kit::{click, drawn, theme, window};
+    use gpui_kit::TestAppContext;
+    use std::cell::RefCell;
+
+    /// The door as a view of its own in a window of GPUI's test platform, where the pane's menu would have it. It counts how many times the
+    /// menu said it was let go of (what puts the door away in the window).
+    struct Hung {
+        popup: Entity<PopupMenu>,
+        chat: Option<Entity<ChatView>>,
+        let_go: Rc<Cell<usize>>,
+        _told: Subscription,
+    }
+
+    impl Hung {
+        fn new(popup: Entity<PopupMenu>, chat: Option<Entity<ChatView>>, cx: &mut Context<Self>) -> Self {
+            let let_go = Rc::new(Cell::new(0));
+            let told = cx.subscribe(&popup, {
+                let let_go = let_go.clone();
+                move |_, _, _: &DismissEvent, _| let_go.set(let_go.get() + 1)
+            });
+            Hung { popup, chat, let_go, _told: told }
+        }
+    }
+
+    impl Render for Hung {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            popover_kit::layer("pane-menu", &self.popup, (40.0, 60.0), Rc::new(|_, _| {}))
+        }
+    }
+
+    fn target(label: &str, product: Product) -> Target {
+        Target { product, label: label.to_string(), command: "stand-in".to_string(), chat: false }
+    }
+
+    /// A conversation that has begun, over a pane of a server inside the test, as `chat_ui`'s tests make one.
+    fn a_chat(window: &mut Window, cx: &mut Context<Hung>) -> Entity<ChatView> {
+        let session = Session::connect(false).expect("a server inside the test");
+        let info = PaneInfo {
+            id: 3,
+            pid: 1,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: "cursio".into(),
+            cwd: None,
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+        };
+        let theme = theme();
+        let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+        let said = [
+            crate::chat::Event::Reset,
+            crate::chat::Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) },
+            crate::chat::Event::User { text: "split the parser".into(), queued: false, files: Vec::new() },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&said, cx));
+        cx.new(|cx| ChatView::new(terminal, theme, "Menlo".into(), true, window, cx))
+    }
+
+    #[gpui_kit::test]
+    fn the_door_has_a_row_for_each_agent_it_was_given_and_the_one_that_is_clicked_is_picked(cx: &mut TestAppContext) {
+        let picked: Rc<RefCell<Vec<Product>>> = Rc::default();
+        let (_guard, handle, view) = window(cx, |window, cx| {
+            let targets = vec![target("Codex", Product::Codex), target("Claude Code", Product::Claude)];
+            let rows = picked.clone();
+            let popup = door_menu(Spec { targets, chat: None, local: true, theme: theme() }, move |to, _, _| rows.borrow_mut().push(to), |_| {}, window, cx);
+            Hung::new(popup, None, cx)
+        });
+        // The head, one row for each agent (and none for the one the session is with: it was not given), and no switch where there is no
+        // conversation to say how much of it goes along.
+        assert_eq!(drawn(cx, handle, "handoff-door"), ["handoff-door", "handoff-door-to-claude-code", "handoff-door-to-codex"]);
+        click(cx, handle, "handoff-door", "handoff-door-to-codex");
+        assert_eq!(*picked.borrow(), [Product::Codex], "the click on a row is the choice of that agent, once");
+        assert_eq!(cx.update(|cx| view.read(cx).let_go.get()), 1, "and it ends the door");
+    }
+
+    #[gpui_kit::test]
+    fn a_click_on_the_switch_of_a_conversation_sets_what_it_carries_and_leaves_the_door_where_it_is(cx: &mut TestAppContext) {
+        let picked: Rc<RefCell<Vec<Product>>> = Rc::default();
+        let (_guard, handle, view) = window(cx, |window, cx| {
+            let chat = a_chat(window, cx);
+            let targets = vec![target("Codex", Product::Codex)];
+            let rows = picked.clone();
+            let spec = Spec { targets, chat: Some(chat.clone()), local: true, theme: theme() };
+            let popup = door_menu(spec, move |to, _, _| rows.borrow_mut().push(to), |_| {}, window, cx);
+            Hung::new(popup, Some(chat), cx)
+        });
+        let chat = cx.update(|cx| view.read(cx).chat.clone()).expect("the conversation");
+        let level = |cx: &mut TestAppContext| cx.update(|cx| chat.read(cx).handoff_choice(cx).0);
+        assert_eq!(level(cx), HandoffMode::Full, "what nobody chose carries all of it, as it always did");
+        assert_eq!(
+            drawn(cx, handle, "handoff-door"),
+            ["handoff-door", "handoff-door-mode-full", "handoff-door-mode-plan", "handoff-door-mode-summary", "handoff-door-to-codex"]
+        );
+        let let_go = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).let_go.get());
+        click(cx, handle, "handoff-door", "handoff-door-mode-plan");
+        assert_eq!(level(cx), HandoffMode::PlanOnly, "the switch set the level of the conversation");
+        // The door is still there: a click on the switch is not a choice of an agent and does not put the door away.
+        assert_eq!(drawn(cx, handle, "handoff-door").len(), 5);
+        assert_eq!((let_go(cx), picked.borrow().len()), (0, 0), "no agent was chosen by it, and the menu was not let go of");
+        click(cx, handle, "handoff-door", "handoff-door-mode-full");
+        assert_eq!(level(cx), HandoffMode::Full, "and the switch goes back");
+        assert_eq!(let_go(cx), 0);
+        click(cx, handle, "handoff-door", "handoff-door-to-codex");
+        assert_eq!((picked.borrow().clone(), let_go(cx)), (vec![Product::Codex], 1), "a row is the choice, and it ends the door");
+    }
+}
