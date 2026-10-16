@@ -59,6 +59,7 @@ mod ask_card;
 mod ask_dock;
 mod context;
 mod cursor;
+mod edit_box;
 mod field;
 mod find;
 mod govern;
