@@ -205,7 +205,7 @@ fn lit_with(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, fills: 
         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
     });
     if still {
-        return el;
+        return el.hover(|style| style);
     }
     let (hovered, pressed) = fills;
     if !widgets::moves() {
@@ -217,14 +217,16 @@ fn lit_with(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, fills: 
         (hover.on, hover.serial, hover.fading())
     };
     let wash = div().absolute().top_0().left_0().size_full().rounded(px(radius)).bg(hovered);
-    let el = el.active(move |style| style.bg(pressed)).on_hover(move |now, _, cx| {
+    let el = el.hover(|style| style).active(move |style| style.bg(pressed)).on_hover(move |now, _, cx| {
         hover.update(cx, |hover, cx| {
             if hover.set(*now) {
                 cx.notify();
             }
         });
     });
-    if fading {
+    if cx.has_active_drag() {
+        el
+    } else if fading {
         let id = ElementId::NamedInteger(SharedString::from(format!("{key}-lit")), serial);
         el.child(wash.with_animation(id, Animation::new(FADE_HOVER), move |wash, done| wash.bg(design::fade(hovered, fade_opacity(on, done)))))
     } else if on {

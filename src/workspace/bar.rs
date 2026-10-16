@@ -324,7 +324,9 @@ impl Workspace {
                     this.drop_tab_on(carried.id, ix, cx);
                 }))
                 // A pane carried here goes into this tab, beside the one that has the keyboard there.
-                .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                .drag_over::<DraggedPane>(move |style, _, _, _| {
+                    style.bg(design::selected(&theme, Tone::Ground)).border_1().border_color(theme.accent)
+                })
                 .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
                     cx.stop_propagation();
                     this.drop_pane_on_tab(carried.id, ix, window, cx);
@@ -617,8 +619,10 @@ impl Workspace {
                     let spare = self.spare.clone();
                     probe::named(
                         div()
+                            .id("strip-free")
                             .flex_1()
                             .h_full()
+                            .hover(|style| style)
                             .on_mouse_down(MouseButton::Left, drag_window)
                             // A pane carried to the free space of the strip has a tab of its own, as on the plus.
                             .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
