@@ -8680,6 +8680,11 @@ fn press_and_release(event: &ClickEvent) -> ((f32, f32), (f32, f32)) {
     }
 }
 
+/// What the kit's text area pads its words by, across and down (`Size::Medium`): the box that edits his message lets the area out over its own
+/// padding by this, so that the words are where they were in the message.
+const EDIT_PAD_X: f32 = 10.0;
+const EDIT_PAD_Y: f32 = 8.0;
+
 /// His message while it is edited where it stands (`ChatView::open_edit`): in the place and the width of the box that it was, on the box's
 /// own tone with no frame of its own, its words a text area that grows to ten rows and scrolls after them, the files that go along as
 /// chips above the words (each with the `x` that takes it off), and at the bottom right, inside the box, Cancel (Esc) and Send (Return;
@@ -8784,7 +8789,9 @@ fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>
             cx.stop_propagation();
         })
         .when(!files.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips)))
-        .child(div().w_full().min_w_0().child(Textarea::new(&field).appearance(false).bordered(false).text_size(px(PROSE))))
+        // The text area keeps a padding of its own around its words (`Size::Medium`: 10 across and 8 down); it is let out over the box's padding
+        // by as much, so that the words stand where they stood in the card and do not move when the box opens.
+        .child(div().min_w_0().mx(px(-EDIT_PAD_X)).my(px(-EDIT_PAD_Y)).child(Textarea::new(&field).appearance(false).bordered(false).text_size(px(PROSE))))
         .child(div().w_full().flex().items_center().justify_end().gap(px(S1)).child(cancel).child(send));
     div()
         .w_full()
