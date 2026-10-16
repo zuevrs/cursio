@@ -24,6 +24,8 @@ impl Workspace {
             terminal.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned())
         };
         State {
+            version: 0,
+            restoring: 0,
             server_id: self.session.server_id(),
             active: self.active,
             tabs: self

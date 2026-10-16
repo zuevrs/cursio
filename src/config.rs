@@ -27,6 +27,11 @@ pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("CURSIO_HOME") {
         return PathBuf::from(dir);
     }
+    #[cfg(test)]
+    {
+        std::env::temp_dir().join(format!("cursio-test-home-{}", std::process::id()))
+    }
+    #[cfg(not(test))]
     if cfg!(target_os = "macos") {
         home().join("Library/Application Support/Cursio")
     } else {
@@ -2115,9 +2120,28 @@ impl WindowState {
     }
 }
 
+/// The layout file format version that this build writes and understands.
+pub const STATE_VERSION: u32 = 1;
+/// The largest layout file `State::load_from` will read: anything past this is moved aside as unreadable.
+pub const STATE_MOST_BYTES: u64 = 4 << 20;
+
+fn is_current_state_version(version: &u32) -> bool {
+    *version == 0 || *version == STATE_VERSION
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct State {
+    /// Format version of this layout file (`0` or `STATE_VERSION` is current; a higher number was written by a newer build).
+    #[serde(default, skip_serializing_if = "is_current_state_version")]
+    pub version: u32,
+    /// How many times in a row a window began restoring this layout without finishing a save (`> 0` on load means the last restore crashed).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub restoring: u32,
     /// Which run of the session server the pane numbers belong to. After a
     /// restart of the machine the numbers mean nothing, and the layout is
     /// rebuilt with new shells in the same folders.
@@ -2215,8 +2239,39 @@ impl State {
     }
 
     fn load_from(path: &std::path::Path) -> State {
-        let mut state: State =
-            std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        let meta = match std::fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return State::default(),
+            Err(_) => {
+                keep_what_cannot_be_read(path);
+                return State::default();
+            }
+        };
+        if meta.len() > STATE_MOST_BYTES {
+            move_aside_bad(path);
+            return State::default();
+        }
+        let Ok(bytes) = std::fs::read(path) else {
+            keep_what_cannot_be_read(path);
+            return State::default();
+        };
+        let Some(state) = String::from_utf8(bytes)
+            .ok()
+            .and_then(|text| serde_json::from_str::<State>(&text).ok())
+            .filter(|state| state.version <= STATE_VERSION)
+        else {
+            move_aside_bad(path);
+            return State::default();
+        };
+        if state.restoring > 0 {
+            move_aside_bad(path);
+            return State::default();
+        }
+        let mut marked = state.clone();
+        marked.restoring = 1;
+        let _ = write_state_file(path, &marked, &mut |file, bytes| std::io::Write::write_all(file, bytes));
+        let mut state = State { version: 0, restoring: 0, ..state };
+        // What a saved project list holds is brought to the project's own root (copies of a project are not projects).
         state.migrate_projects(crate::procinfo::home().as_deref());
         state
     }
@@ -2264,21 +2319,62 @@ impl State {
     }
 
     fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        use std::io::Write as _;
+        self.save_to_with(path, &mut |file, bytes| std::io::Write::write_all(file, bytes))
+    }
+
+    fn save_to_with(
+        &self,
+        path: &std::path::Path,
+        write_bytes: &mut dyn FnMut(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         keep_what_cannot_be_read(path);
-        // Made with the mode of the file it replaces and on the disk before it does: see `install::staging_file`.
-        let temporary = path.with_extension("json.tmp");
-        let written = crate::install::staging_file(&temporary, path).and_then(|mut file| {
-            file.write_all(text.as_bytes())?;
-            file.sync_all()
-        });
-        written.and_then(|()| std::fs::rename(&temporary, path)).inspect_err(|_| {
-            let _ = std::fs::remove_file(&temporary);
-        })
+        let clean = State { version: 0, restoring: 0, ..self.clone() };
+        write_state_file(path, &clean, write_bytes)
+    }
+}
+
+fn write_state_file(
+    path: &std::path::Path,
+    state: &State,
+    write_bytes: &mut dyn FnMut(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
+    let text = serde_json::to_string_pretty(state).map_err(std::io::Error::other)?;
+    let mode = std::fs::metadata(path)
+        .ok()
+        .map(|meta| meta.permissions().mode() & 0o777)
+        .unwrap_or(0o600);
+    let stem = path.file_name().and_then(|name| name.to_str()).unwrap_or("state.json");
+    let temporary = parent.join(format!("{stem}.{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let _ = std::fs::remove_file(&temporary);
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&temporary)?;
+        write_bytes(&mut file, text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
+fn move_aside_bad(path: &std::path::Path) {
+    let bad = path.with_extension("json.bad");
+    match std::fs::rename(path, &bad).or_else(|_| std::fs::copy(path, &bad).map(|_| ())) {
+        Ok(()) => eprintln!("cursio: {} could not be read; it is kept as {}", path.display(), bad.display()),
+        Err(error) => eprintln!("cursio: {} could not be read, and could not be kept ({error})", path.display()),
     }
 }
 
@@ -2286,8 +2382,16 @@ impl State {
 /// away by the save that comes next, with the person's tabs in it: it is kept once as `NAME.json.bad` (a copy that is there is
 /// replaced, so there is never a pile) and that is said on standard error.
 fn keep_what_cannot_be_read(path: &std::path::Path) {
-    let unreadable = match std::fs::read(path) {
-        Ok(bytes) => String::from_utf8(bytes).ok().and_then(|text| serde_json::from_str::<State>(&text).ok()).is_none(),
+    let unreadable = match std::fs::metadata(path) {
+        Ok(meta) if meta.len() > STATE_MOST_BYTES => true,
+        Ok(_) => match std::fs::read(path) {
+            Ok(bytes) => String::from_utf8(bytes)
+                .ok()
+                .and_then(|text| serde_json::from_str::<State>(&text).ok())
+                .filter(|state| state.version <= STATE_VERSION)
+                .is_none(),
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        },
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
     };
     if !unreadable {
@@ -2326,8 +2430,9 @@ mod tests {
         assert_eq!(std::fs::read(&bad).unwrap(), [0xff, 0xfe, b'{', 0x80]);
         // A cut file takes the place of the kept one: one copy and not a pile.
         std::fs::write(&path, "{ \"sessions\": tr").unwrap();
-        State::default().save_to(&path).unwrap();
+        assert_eq!(State::load_from(&path), State::default());
         assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{ \"sessions\": tr");
+        State::default().save_to(&path).unwrap();
         let mut names: Vec<String> =
             std::fs::read_dir(&dir).unwrap().filter_map(|entry| entry.ok()?.file_name().into_string().ok()).collect();
         names.sort();
@@ -2335,8 +2440,71 @@ mod tests {
         // No file, no copy.
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_file(&bad).unwrap();
+        assert_eq!(State::load_from(&path), State::default());
         State::default().save_to(&path).unwrap();
         assert!(!bad.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn state_load_and_save_harden_against_future_versions_huge_files_concurrent_writes_full_disk_and_restore_loops() {
+        let dir = state_folder("hardened");
+        let (path, bad) = (dir.join("state.json"), dir.join("state.json.bad"));
+
+        // 1. Missing folder: load returns default, save creates the folder.
+        let nested = dir.join("missing/sub/state.json");
+        assert_eq!(State::load_from(&nested), State::default());
+        State { server_id: 11, ..State::default() }.save_to(&nested).unwrap();
+        assert_eq!(State::load_from(&nested).server_id, 11);
+
+        // 2. Future version: moved aside to .bad and starts clean.
+        std::fs::write(&path, r#"{"version":99,"server_id":42}"#).unwrap();
+        assert_eq!(State::load_from(&path), State::default());
+        assert!(bad.exists() && !path.exists());
+        assert!(std::fs::read_to_string(&bad).unwrap().contains(r#""version":99"#));
+
+        // 3. Huge file (> STATE_MOST_BYTES): moved aside without reading into memory, starts clean.
+        let huge_file = std::fs::File::create(&path).unwrap();
+        huge_file.set_len(STATE_MOST_BYTES + 1024).unwrap();
+        assert_eq!(State::load_from(&path), State::default());
+        assert_eq!(std::fs::metadata(&bad).unwrap().len(), STATE_MOST_BYTES + 1024);
+
+        // 4. Two windows writing at once do not share a staging file or corrupt the result.
+        std::thread::scope(|scope| {
+            for id in 1..=8_u64 {
+                let path = &path;
+                scope.spawn(move || {
+                    for _ in 0..10 {
+                        State { server_id: id, ..State::default() }.save_to(path).unwrap();
+                    }
+                });
+            }
+        });
+        let loaded = State::load_from(&path);
+        assert!((1..=8).contains(&loaded.server_id));
+
+        // 5. Full disk (`StorageFull` during temp write) leaves the old state.json intact and cleans up the temp file.
+        State { server_id: 77, ..State::default() }.save_to(&path).unwrap();
+        let err = State { server_id: 88, ..State::default() }
+            .save_to_with(&path, &mut |_, _| Err(std::io::Error::from(std::io::ErrorKind::StorageFull)))
+            .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::StorageFull);
+        assert_eq!(State::load_from(&path).server_id, 77, "old state.json must remain intact on full disk");
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary staging file must be cleaned up on failure: {leftovers:?}");
+
+        // 6. Restore loop: first load marks `restoring: 1` on disk; if the app crashes before saving and loads a second
+        // time in a row, it moves the state file aside to `.bad` and starts clean.
+        State { server_id: 55, ..State::default() }.save_to(&path).unwrap();
+        assert_eq!(State::load_from(&path).server_id, 55, "first load restores normally");
+        // Simulate a crash during restore before `save_to` runs: the second load sees `restoring: 1`.
+        assert_eq!(State::load_from(&path), State::default(), "second load after crash must break the restore loop");
+        assert!(!path.exists() && bad.exists(), "looping state file must be moved aside to .bad");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2946,6 +3114,8 @@ mod tests {
     #[test]
     fn the_layout_survives_a_round_trip() {
         let state = State {
+            version: 0,
+            restoring: 0,
             server_id: 7,
             active: 1,
             tabs: vec![TabState {

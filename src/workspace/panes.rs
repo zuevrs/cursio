@@ -222,8 +222,12 @@ impl Workspace {
                     pane.mark = mark;
                 }
             }
-            let focused = if same_server { tab.focused } else { 0 };
-            let focused = if root.contains(focused) {
+        let focused = if same_server {
+            tab.focused
+        } else {
+            mapped.iter().find(|(old, _)| *old == tab.focused).map(|(_, now)| *now).unwrap_or(0)
+        };
+        let focused = if root.contains(focused) {
                 focused
             } else {
                 root.leaves()[0]
