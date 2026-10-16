@@ -24,6 +24,7 @@ mod asked;
 mod browser;
 mod chat;
 mod chat_options;
+mod chat_restart;
 mod checkpoint;
 mod cmdblocks;
 mod codex_bridge;
