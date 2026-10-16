@@ -1442,12 +1442,10 @@ impl ChatView {
 
     // ---- what is done with a message (see `chat_msgs`) ----
 
-    /// The message at `ix` goes to the clipboard, as the words it shows or as the Markdown it is written in, and its button says so for
-    /// a moment.
-    fn copy_message(&mut self, ix: usize, markdown: bool, cx: &mut Context<Self>) {
+    /// The message at `ix` goes to the clipboard as the words it shows, and its button says so for a moment.
+    fn copy_message(&mut self, ix: usize, cx: &mut Context<Self>) {
         let item = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix));
-        let text = item.and_then(|item| if markdown { chat_msgs::markdown(item).map(str::to_string) } else { chat_msgs::plain(item) });
-        let Some(text) = text else { return };
+        let Some(text) = item.and_then(chat_msgs::copy_text) else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.copied = Some((ix, Instant::now()));
         cx.notify();
@@ -5894,10 +5892,10 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
             let on = view.clone();
             let button = round_button(("msg-action", ix * 8 + n), icon, theme, STRIP)
                 .tab_stop(true)
-                .tooltip(widgets::tip(label, Some(about), None, theme))
+                .tooltip(widgets::tip(label, about, None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| {
                     on.update(cx, |this, cx| match action {
-                        Action::Copy => this.copy_message(ix, false, cx),
+                        Action::Copy => this.copy_message(ix, cx),
                         Action::Quote => this.quote_message(ix, window, cx),
                         Action::Edit => this.edit_message(ix, window, cx),
                         Action::Again => this.repeat_message(ix, cx),
@@ -5912,24 +5910,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
             let button = if action == Action::Copy && !by_user { named(button, move || format!("chat-copy-{ix}")) } else { button };
             let lit = action == Action::Copy && copied;
             let one = div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button);
-            if action != Action::Copy {
-                return one.into_any_element();
-            }
-            // The copy has a menu beside it, for what is not the words as they are seen but the Markdown they are written in.
-            let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
-            let caret = Button::new(("msg-copy-more", ix))
-                .custom(look)
-                .compact()
-                .with_size(Size::XSmall)
-                .h(px(STRIP))
-                .w(px(S3 + 2.0))
-                .px(px(0.0))
-                .rounded(px(STRIP / 2.0))
-                .tab_stop(true)
-                .child(glyph(assets::CHEVRON_DOWN, 10.0, theme.text_faint))
-                .dropdown_menu_with_anchor(Anchor::BottomLeft, copy_menu(ix, view));
-            let caret = named(div().flex_none().child(caret), move || format!("msg-copy-more-{ix}"));
-            div().flex_none().flex().items_center().child(one).child(caret).into_any_element()
+            one.into_any_element()
         })
         .collect();
     // The time is quiet words, and no button: what the user said has it before its buttons (at the right, under the bubble, with no
@@ -6194,22 +6175,6 @@ fn queue_menu(
 }
 
 /// What the menu beside the copy of a message offers: the words, or the Markdown.
-fn copy_menu(ix: usize, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let view = view.clone();
-    move |mut menu, _, _| {
-        for (markdown, label, name) in [(false, "Copy as plain text", "msg-copy-text"), (true, "Copy as Markdown", "msg-copy-markdown")] {
-            let view = view.clone();
-            menu = menu.item(
-                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).child(label), move || format!("{name}-{ix}")))
-                    .on_click(move |_, _, cx| {
-                        view.update(cx, |this, cx| this.copy_message(ix, markdown, cx)).ok();
-                    }),
-            );
-        }
-        menu
-    }
-}
-
 /// Centres `inner` in the conversation column (`max_w(px(COLUMN))`), so that the rows of the list and the composer below them share one width.
 fn in_column(inner: Div) -> Div {
     div().w_full().flex().justify_center().child(inner.w_full().max_w(px(COLUMN)).min_w_0())

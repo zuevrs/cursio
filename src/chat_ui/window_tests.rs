@@ -2480,4 +2480,27 @@ fn header_bar_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: 
     let _ = std::fs::remove_file(&pins_file);
 }
 
+#[gpui_kit::test]
+fn message_strip_has_one_copy_button_and_no_copy_more_caret(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "What is in app.rs?".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "## Summary\n\nTake **care** of `app.rs`.".into(), fresh: true },
+        Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("msg-copy-0:"), "missing msg-copy-0 on user message in:\n{all}");
+        assert!(!all.contains("msg-copy-more-0:"), "unexpected msg-copy-more-0 on user message in:\n{all}");
+        assert!(all.contains("msg-copy-1:"), "missing msg-copy-1 on answer in:\n{all}");
+        assert!(all.contains("chat-copy-1:"), "missing chat-copy-1 on answer in:\n{all}");
+        assert!(!all.contains("msg-copy-more-1:"), "unexpected msg-copy-more-1 on answer in:\n{all}");
+    })
+    .unwrap();
+}
+
 
