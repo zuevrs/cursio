@@ -6,7 +6,6 @@
 //! in the pane header already and never in the strip.
 
 /// How the link to the session stands, read from the terminal (`lost`, `reconnecting`) and the chat log (`over`, `working`).
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LinkState {
     Up,
@@ -16,7 +15,6 @@ pub(super) enum LinkState {
     Ended,
 }
 
-#[allow(dead_code)]
 impl LinkState {
     pub(super) fn from_flags(lost: bool, reconnecting: bool, over: bool, working: bool) -> Self {
         if lost {
@@ -34,7 +32,6 @@ impl LinkState {
 }
 
 /// The facts that decide which chips sit in the strip under the message field.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StripFacts {
     pub(super) local: bool,
@@ -46,7 +43,6 @@ pub(super) struct StripFacts {
 }
 
 /// One chip in the strip under the message field, in left-to-right order.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum StripItem {
     Computer { name: String, link: LinkState },
@@ -55,7 +51,6 @@ pub(super) enum StripItem {
     Checkpoints,
 }
 
-#[allow(dead_code)]
 pub(super) fn computer_item_words(machine: Option<&str>, link: LinkState) -> String {
     let base = super::cursor::computer_words(false, machine);
     match link {
@@ -66,7 +61,6 @@ pub(super) fn computer_item_words(machine: Option<&str>, link: LinkState) -> Str
 }
 
 /// The pure rule for the strip under the message field: empty on this Mac when nothing optional is active.
-#[allow(dead_code)]
 pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     let mut items = Vec::new();
     if !facts.local {
