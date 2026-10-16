@@ -204,7 +204,7 @@ impl Workspace {
         let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
         let agent = stand.pane.or(Some(tab.focused)).and_then(|pane| self.card_agent(pane, agents));
         let failed = stand.look == Some(rail::Look::Error);
-        let foot = steps::foot_words(column, failed, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string());
+        let foot = steps::foot_words(column, failed, stand.asks, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string());
         let now = Instant::now();
         let mut said: Vec<(String, String)> = self
             .tab_steps(ix)

@@ -81,13 +81,15 @@ pub(in crate::workspace) fn span_words(secs: u64) -> String {
 }
 
 /// What a card of a column says of how long its agent has been so, beside the glyph: what the column does not say already.
-/// None when nothing is known of how long (a shell in a tab has no agent to ask).
-pub(in crate::workspace) fn foot_words(column: super::Column, failed: bool, secs: Option<u64>) -> Option<String> {
+/// None when nothing is known of how long (a shell in a tab has no agent to ask). The first column is also where an agent that ended
+/// while nobody looked stands, and that one is not waiting for anything: it says it finished.
+pub(in crate::workspace) fn foot_words(column: super::Column, failed: bool, asks: bool, secs: Option<u64>) -> Option<String> {
     use super::Column;
     let secs = secs?;
     Some(match (column, failed) {
         (Column::NeedsInput, true) => format!("stopped {} ago", span_words(secs)),
-        (Column::NeedsInput, false) => format!("waiting for {}", span_words(secs)),
+        (Column::NeedsInput, false) if asks => format!("waiting for {}", span_words(secs)),
+        (Column::NeedsInput, false) => format!("finished {} ago", span_words(secs)),
         (Column::Working, _) => format!("running {}", span_words(secs)),
         (Column::ReviewReady | Column::IdleDone, _) => format!("finished {} ago", span_words(secs)),
     })
@@ -155,10 +157,15 @@ mod tests {
 
     #[test]
     fn the_foot_says_what_the_column_does_not() {
-        assert_eq!(foot_words(Column::NeedsInput, false, Some(240)).as_deref(), Some("waiting for 4 m"));
-        assert_eq!(foot_words(Column::NeedsInput, true, Some(240)).as_deref(), Some("stopped 4 m ago"));
-        assert_eq!(foot_words(Column::Working, false, Some(20)).as_deref(), Some("running 20 s"));
-        assert_eq!(foot_words(Column::ReviewReady, false, Some(7200)).as_deref(), Some("finished 2 h ago"));
-        assert_eq!(foot_words(Column::IdleDone, false, None), None);
+        assert_eq!(foot_words(Column::NeedsInput, false, true, Some(240)).as_deref(), Some("waiting for 4 m"));
+        assert_eq!(foot_words(Column::NeedsInput, true, false, Some(240)).as_deref(), Some("stopped 4 m ago"));
+        assert_eq!(
+            foot_words(Column::NeedsInput, false, false, Some(2)).as_deref(),
+            Some("finished 2 s ago"),
+            "an agent that ended while nobody looked stands in the first column, and it is not waiting for anything"
+        );
+        assert_eq!(foot_words(Column::Working, false, false, Some(20)).as_deref(), Some("running 20 s"));
+        assert_eq!(foot_words(Column::ReviewReady, false, false, Some(7200)).as_deref(), Some("finished 2 h ago"));
+        assert_eq!(foot_words(Column::IdleDone, false, false, None), None);
     }
 }
