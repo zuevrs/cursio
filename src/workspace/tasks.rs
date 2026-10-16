@@ -152,6 +152,48 @@ fn names_shown(names: &[String]) -> String {
     }
 }
 
+/// What the button of the card says while the copy is being made.
+const MAKING: &str = "Making the copy";
+
+/// What the card's one button says: what it starts, and after a failure that it tries again. A task started with nothing asked
+/// is a normal start (the sentence under the row says so), so there is no word for an empty one.
+fn start_words(failed: bool) -> &'static str {
+    if failed { controls::RETRY } else { "Start task" }
+}
+
+/// The sentence under the row of the card: what Start will do, as parts, so that the card can draw the names in it in the text's
+/// own tone and the rest dim (`true` is a name). `project` is where the agent opens: the project a copy is made of, or the folder
+/// itself when there is no copy. An `agent` with no name is no agent found: a shell opens. A copy that is being made (`busy`) says
+/// where the agent will be; whether anything was `asked` matters only for a copy that has not begun.
+fn story(copy: bool, project: &str, base: &str, agent: &str, asked: bool, busy: bool) -> Vec<(String, bool)> {
+    let plain = |words: &str| (words.to_string(), false);
+    let name = |words: &str| (words.to_string(), true);
+    let who = (!agent.is_empty()).then(|| name(agent));
+    match (copy, busy, who) {
+        (true, true, Some(who)) => vec![who, plain(" opens in a new tab as soon as the copy of "), name(project), plain(" is ready")],
+        (true, true, None) => vec![plain("A shell opens in a new tab as soon as the copy of "), name(project), plain(" is ready")],
+        (true, false, Some(who)) => {
+            let tail = if asked { " in it" } else { ", with nothing asked yet" };
+            vec![plain("Makes a copy of "), name(project), plain(" from "), name(base), plain(" and opens "), who, plain(tail)]
+        }
+        (true, false, None) => {
+            vec![plain("Makes a copy of "), name(project), plain(" from "), name(base), plain(" and opens a shell in it")]
+        }
+        (false, _, Some(who)) => vec![plain("Opens "), who, plain(" in "), name(project), plain(NO_COPY)],
+        (false, _, None) => vec![plain("Opens a shell in "), name(project), plain(NO_COPY)],
+    }
+}
+
+/// What a start in the folder itself says after where: that nothing is copied, and so where what the agent does ends up.
+const NO_COPY: &str = " itself, with no copy: what it changes lands in your folder";
+
+/// What the card calls the project: its main folder once git has said where that is, else the repository it was asked about, else
+/// the folder it was opened in.
+fn project_name(main: Option<&Path>, repos: &[PathBuf], repo: Option<usize>, folder: &Path) -> String {
+    let chosen = repo.and_then(|ix| repos.get(ix)).map(PathBuf::as_path);
+    crate::projects::name_of(main.or(chosen).unwrap_or(folder))
+}
+
 impl Workspace {
     // ---- what is asked ------------------------------------------------------
 
@@ -1029,5 +1071,121 @@ mod tests {
         assert_eq!(names_shown(&names(6)), "f0, f1, f2, f3, f4, f5");
         assert_eq!(names_shown(&names(7)), "f0, f1, f2, f3, f4, f5 and 1 more");
         assert_eq!(names_shown(&names(128)), "f0, f1, f2, f3, f4, f5 and 122 more");
+    }
+
+    /// A sentence of the card as the one line a person reads.
+    fn said(parts: &[(String, bool)]) -> String {
+        parts.iter().map(|(words, _)| words.as_str()).collect()
+    }
+
+    /// The sentence in each of the states it can be in (a copy or the folder, asked or not, busy or not), for the tests that
+    /// look at all of them.
+    fn every_story(project: &str, base: &str, agent: &str) -> Vec<Vec<(String, bool)>> {
+        let mut all = Vec::new();
+        for copy in [true, false] {
+            for asked in [true, false] {
+                for busy in [true, false] {
+                    all.push(story(copy, project, base, agent, asked, busy));
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn the_sentence_says_what_start_will_do_in_each_state() {
+        let say = |copy: bool, agent: &str, asked: bool, busy: bool| said(&story(copy, "alpha", "main", agent, asked, busy));
+        assert_eq!(say(true, "Codex", true, false), "Makes a copy of alpha from main and opens Codex in it");
+        assert_eq!(
+            say(true, "Claude Code", false, false),
+            "Makes a copy of alpha from main and opens Claude Code, with nothing asked yet"
+        );
+        let folder = "Opens Codex in alpha itself, with no copy: what it changes lands in your folder";
+        assert_eq!(say(false, "Codex", true, false), folder);
+        assert_eq!(say(false, "Codex", false, false), folder, "no copy says the same with or without words");
+        let busy = "Codex opens in a new tab as soon as the copy of alpha is ready";
+        assert_eq!(say(true, "Codex", true, true), busy);
+        assert_eq!(say(true, "Codex", false, true), busy, "once it is made, what was asked does not matter");
+    }
+
+    #[test]
+    fn with_no_agent_found_the_sentence_says_a_shell_opens() {
+        let say = |copy: bool, asked: bool, busy: bool| said(&story(copy, "alpha", "main", "", asked, busy));
+        assert_eq!(say(true, true, false), "Makes a copy of alpha from main and opens a shell in it");
+        assert_eq!(say(true, false, false), "Makes a copy of alpha from main and opens a shell in it", "a shell is asked nothing");
+        assert_eq!(say(false, false, false), "Opens a shell in alpha itself, with no copy: what it changes lands in your folder");
+        assert_eq!(say(true, true, true), "A shell opens in a new tab as soon as the copy of alpha is ready");
+    }
+
+    #[test]
+    fn the_names_in_the_sentence_are_the_project_the_branch_and_the_agent_as_they_were_given() {
+        let parts = story(true, "alpha", "main", "Codex", true, false);
+        let names: Vec<&str> = parts.iter().filter(|(_, name)| *name).map(|(words, _)| words.as_str()).collect();
+        assert_eq!(names, ["alpha", "main", "Codex"]);
+        let folder = story(false, "alpha", "main", "Codex", true, false);
+        let names: Vec<&str> = folder.iter().filter(|(_, name)| *name).map(|(words, _)| words.as_str()).collect();
+        assert_eq!(names, ["Codex", "alpha"], "no copy has no branch in it");
+        // A quote, letters that are not Latin and a blank are kept as they were, and each stays one name.
+        let (project, base, agent) = ("it's \"mine\" проект", "feature/日本語", "Cursor Agent");
+        for parts in every_story(project, base, agent) {
+            let line = said(&parts);
+            for (words, name) in &parts {
+                assert!(!words.is_empty(), "no empty part: {line}");
+                if *name {
+                    assert!([project, base, agent].contains(&words.as_str()), "{words:?} in {line}");
+                } else {
+                    assert!(![project, base, agent].iter().any(|given| words.contains(given)), "{words:?} in {line}");
+                }
+            }
+        }
+        let line = said(&story(true, project, base, agent, true, false));
+        assert_eq!(line, format!("Makes a copy of {project} from {base} and opens {agent} in it"));
+    }
+
+    #[test]
+    fn no_sentence_ends_in_a_full_stop_or_says_a_word_the_window_does_not() {
+        let banned = ["worktree", "worktrees", "hook", "hooks", "acp", "cow", "pty", "stand-in", "stand-ins"];
+        for agent in ["Claude Code", ""] {
+            for parts in every_story("alpha", "main", agent) {
+                let line = said(&parts);
+                assert!(!line.ends_with('.'), "a line of its own has no full stop: {line}");
+                assert!(!line.contains(". "), "one sentence, not two: {line}");
+                assert_eq!(line.chars().next().map(char::is_uppercase), Some(true), "sentence case: {line}");
+                let lower = line.to_lowercase();
+                for piece in lower.split(|ch: char| !(ch.is_alphanumeric() || ch == '-')) {
+                    assert!(!banned.contains(&piece), "{piece:?} is not said to a person: {line}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn at_the_longest_plausible_names_the_sentence_is_two_lines_at_most() {
+        // 90 characters a line is what 528 points (the card, less its padding) hold at 12.5 points.
+        let (project, base, agent) = ("cursio-desktop-client-ui", "feature/retry-backoff-v2", "GitHub Copilot");
+        assert_eq!((project.chars().count(), base.chars().count()), (24, 24));
+        for parts in every_story(project, base, agent) {
+            let line = said(&parts);
+            assert!(line.chars().count() <= 2 * 90, "{} characters: {line}", line.chars().count());
+        }
+    }
+
+    #[test]
+    fn the_button_says_start_task_and_after_a_failure_that_it_tries_again() {
+        assert_eq!(start_words(false), "Start task");
+        assert_eq!(start_words(true), controls::RETRY);
+        assert_eq!(controls::RETRY, "Try again");
+    }
+
+    #[test]
+    fn the_project_is_called_by_its_main_folder_then_its_repository_then_the_folder_it_was_opened_in() {
+        let repos = vec![PathBuf::from("/home/me/alpha"), PathBuf::from("/srv/git/beta.git")];
+        let (main, folder) = (Path::new("/home/me/proj"), Path::new("/home/me/proj/src"));
+        assert_eq!(project_name(Some(main), &repos, Some(0), folder), "proj", "git says where the project is");
+        assert_eq!(project_name(None, &repos, Some(1), folder), "beta", "a bare repository is called by its name, not its suffix");
+        assert_eq!(project_name(None, &repos, Some(0), folder), "alpha");
+        assert_eq!(project_name(None, &repos, None, folder), "src", "no repository: the folder it was opened in");
+        assert_eq!(project_name(None, &repos, Some(9), folder), "src", "a choice that is gone is not a name");
+        assert_eq!(project_name(None, &[], None, Path::new("/")), "/");
     }
 }
