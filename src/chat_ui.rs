@@ -425,8 +425,6 @@ pub enum ChatEvent {
     Review,
     /// A message's `Fork from here` button (`msg-fork-{ix}`): branch a new chat pane seeded up to turn `ix`.
     ForkFrom(usize),
-    /// Switch the session to another agent product in-place from the composer chip.
-    SwitchAgent(crate::sessions::Product),
     /// The strip under the field asked for the checkpoints of the project the session works in (the window lists them).
     Checkpoints,
     /// Open a localhost / preview URL in the built-in Browser dock.
@@ -2959,11 +2957,6 @@ impl ChatView {
         self.tell(&chat::Input::Set { id, value }, cx);
     }
 
-    /// Switches the chat session to another agent product in-place (using `handoff` in-place when messages exist).
-    pub(crate) fn switch_agent(&mut self, product: crate::sessions::Product, cx: &mut Context<Self>) {
-        cx.emit(ChatEvent::SwitchAgent(product));
-    }
-
     // ---- what can be changed
 
     /// The chips of the settings, as `(chips, picks)`; the row draws `picks` first, after the way to attach (see `render`). `picks` are
@@ -4749,18 +4742,17 @@ fn setting_menu(
 }
 
 /// The menu of the chip of the model, which is the menu of how much it thinks as well: the models, then, set apart, the levels (and the
-/// agent's note where there is none to choose), then the agents that the conversation can be handed to. A part that the agent has
-/// nothing for is not there. A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting.
+/// agent's note where there is none to choose). A part that the agent has nothing for is not there. A value is named
+/// `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
 fn model_menu(
     control: &chat_options::ModelControl,
     settings: &[chat::Setting],
-    who: &str,
+    _who: &str,
     theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = control.clone();
     let title = settings.iter().find(|setting| setting.id == control.id).map_or_else(|| "Model".to_string(), |setting| setting.name.clone());
-    let current_product = crate::sessions::Product::named(who);
     let view = view.clone();
     move |mut menu, _, _| {
         menu = menu.min_w(px(260.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
@@ -4783,10 +4775,7 @@ fn model_menu(
                 menu = menu.item(note_item(note, theme));
             }
         }
-        if levels_id.is_some() || !control.rows.is_empty() {
-            menu = menu.item(PopupMenuItem::separator());
-        }
-        switch_agent_items(menu, current_product, theme, &view)
+        menu
     }
 }
 
@@ -4833,61 +4822,6 @@ fn note_item(note: &str, theme: Theme) -> PopupMenuItem {
         named(words, || "chat-model-levels-note".to_string())
     })
     .disabled(true)
-}
-
-/// What ends the menu of the model: the agents that the conversation can be handed to (`Claude`, `Codex`, `Omp`, `Cursor`, `OpenCode`),
-/// so that the user can switch agent mid-session in place.
-fn switch_agent_items(mut menu: PopupMenu, current_product: Option<crate::sessions::Product>, theme: Theme, view: &WeakEntity<ChatView>) -> PopupMenu {
-    menu = menu.item(PopupMenuItem::label("Switch agent"));
-    for product in [
-        crate::sessions::Product::Claude,
-        crate::sessions::Product::Codex,
-        crate::sessions::Product::Omp,
-        crate::sessions::Product::Cursor,
-        crate::sessions::Product::OpenCode,
-    ] {
-        let view = view.clone();
-        let is_current = current_product == Some(product);
-        let label = product.name().to_string();
-        let slug = crate::probe::slug(product.key(), || "agent".to_string());
-        let key = format!("chat-setting-agent-{slug}");
-        menu = menu.item(
-            PopupMenuItem::element(move |_, _| {
-                // The agent's own mark leads its name, as the chip of the model has it, so that the agents are told apart at a glance.
-                named(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(S2))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap(px(S2))
-                                .child(widgets::disc(16.0, crate::mark::auto_rgb(&label), agent_face(&label), None, theme))
-                                .child(div().min_w_0().text_size(px(12.5)).truncate().child(SharedString::from(label.clone()))),
-                        )
-                        .when(!is_current, |this| {
-                            this.child(div().flex_none().text_size(px(11.0)).opacity(0.55).child("Hand off"))
-                        }),
-                    {
-                        let key = key.clone();
-                        move || key.clone()
-                    },
-                )
-            })
-            .checked(is_current)
-            .on_click(move |_, _, cx| {
-                if !is_current {
-                    view.update(cx, |this, cx| this.switch_agent(product, cx)).ok();
-                }
-            }),
-        );
-    }
-    menu
 }
 
 // ---- how the rows are set among each other --------------------------------------------------

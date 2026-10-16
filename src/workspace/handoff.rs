@@ -202,6 +202,7 @@ impl Workspace {
 
     /// Switches the agent product in `id` in-place (mid-session agent switch from the composer chip), preserving the pane and handing
     /// off the conversation in-place when turns already exist.
+    #[allow(dead_code)]
     pub(super) fn switch_agent_in_pane(&mut self, id: PaneId, to: Product, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.source_of_pane(id, cx) else { return };
         if source.product == to {

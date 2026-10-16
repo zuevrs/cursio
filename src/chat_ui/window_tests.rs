@@ -2567,6 +2567,45 @@ fn the_mode_a_chat_holds_is_what_handoff_choice_says_and_no_handoff_pill_or_bar_
 }
 
 #[gpui_kit::test]
+fn the_model_menu_lists_its_models_and_has_no_rows_to_switch_agent(cx: &mut TestAppContext) {
+    let model = chat::Setting {
+        id: "model".into(),
+        name: "Model".into(),
+        category: "model".into(),
+        current: "sonnet".into(),
+        choices: vec![
+            chat::Choose { value: "sonnet".into(), name: "Claude Sonnet".into(), note: String::new(), group: String::new() },
+            chat::Choose { value: "opus".into(), name: "Claude Opus".into(), note: String::new(), group: String::new() },
+        ],
+    };
+    let (_guard, handle, _terminal, _view) = chat_window(
+        cx,
+        true,
+        vec![
+            Event::Settings { items: vec![model] },
+            Event::User { text: "split the parser".into(), queued: false, files: Vec::new() },
+        ],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.click(("setting", 0usize), cx);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(boxes.contains_key("chat-setting-model-sonnet") && boxes.contains_key("chat-setting-model-opus"), "the models are in the menu: {boxes:?}");
+        assert!(
+            !boxes.keys().any(|name| name.starts_with("chat-setting-agent-")),
+            "the model menu has no rows to switch agent: {:?}",
+            boxes.keys().collect::<Vec<_>>()
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn summary_and_git_diff_reads_the_changes_of_the_folder_away_from_the_keys_and_again_when_a_turn_has_ended(cx: &mut TestAppContext) {
     use crate::handoff::HandoffMode;
     let said = vec![
@@ -3065,7 +3104,7 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_its_name_and_never_ho
 }
 
 #[gpui_kit::test]
-fn the_menu_of_the_chip_of_the_model_has_the_models_then_how_much_it_thinks_then_the_agents(cx: &mut TestAppContext) {
+fn the_menu_of_the_chip_of_the_model_has_the_models_then_how_much_it_thinks_and_no_agents(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
     // The menu of every other chip is the menu of its setting; the model's is the one that has the level in it.
     let items = fixtures::learned(&fixtures::claude_code());
@@ -3081,11 +3120,13 @@ fn the_menu_of_the_chip_of_the_model_has_the_models_then_how_much_it_thinks_then
         window.render_frame(cx);
         let boxes = boxes_drawn();
         let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
-        // Every model, the one in use checked; every level, named by the id of its setting; and the agents last.
+        // Every model, the one in use checked; every level, named by the id of its setting; and nothing after them (going on with another
+        // agent is the door of the head's name).
         let (first_model, last_model) = (top("chat-setting-model-default"), top("chat-setting-model-haiku"));
         let (first_level, last_level) = (top("chat-setting-effort-default"), top("chat-setting-effort-max"));
         assert!(first_model < last_model && last_model < first_level, "the models, then the levels: {first_model} {last_model} {first_level}");
-        assert!(first_level < last_level && last_level < top("chat-setting-agent-claude"), "the levels, then the agents: {last_level}");
+        assert!(first_level < last_level, "the levels are in their order: {first_level} {last_level}");
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-agent-")), "the model's menu has no rows to switch agent: {boxes:?}");
         assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose says nothing of them: {boxes:?}");
     })
     .unwrap();
@@ -3346,7 +3387,7 @@ fn the_menu_of_a_model_that_does_not_think_says_so_after_its_two_levels(cx: &mut
         let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
         let (off, auto, note) = (top("chat-setting-thinking-off"), top("chat-setting-thinking-auto"), top("chat-model-levels-note"));
         assert!(top("chat-setting-model-anthropic-claude-sonnet-4-5") < off && off < auto && auto < note, "the levels, then the note: {off} {auto} {note}");
-        assert!(note < top("chat-setting-agent-omp"), "the note is above the agents");
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-agent-")), "and no agents under the note: {boxes:?}");
     })
     .unwrap();
 }
