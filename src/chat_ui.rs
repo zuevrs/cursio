@@ -68,6 +68,7 @@ mod mermaid;
 mod model_search;
 mod motion;
 mod rich;
+mod selection;
 mod strip;
 mod turn;
 mod undo;
