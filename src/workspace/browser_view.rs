@@ -3001,7 +3001,7 @@ mod tests {
             cx: &mut TestAppContext,
             conn: Conn,
             at: At,
-        ) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<Workspace>) {
+        ) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
             kit::window(cx, |_, cx| {
                 let config = Config::default();
                 let scheme = crate::theme::schemes::default_for(Appearance::Dark);
