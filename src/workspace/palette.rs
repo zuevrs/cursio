@@ -430,6 +430,9 @@ impl Workspace {
                     // Only where there is an agent's session to carry on.
                     Command::HandOff => front.is_some_and(|tab| self.switch_of(tab.focused, cx).is_some()),
                     Command::DesignGallery => crate::design::gallery::available(),
+                    Command::CopySessionId => front
+                        .and_then(|tab| self.panes.get(&tab.focused))
+                        .is_some_and(|pane| super::pane_view::chat_session_id(pane.shows_chat(), pane.terminal.read(cx).chat()).is_some()),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),
