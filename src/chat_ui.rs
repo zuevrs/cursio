@@ -4196,6 +4196,7 @@ impl Render for ChatView {
         forget_named("turn-changes-");
         forget_named("turn-keep-all-");
         forget_named("turn-revert-");
+        forget_named("revert-");
         forget_named("turn-open-changes-");
         forget_named("chat-file-");
         forget_named("chat-context-");

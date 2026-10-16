@@ -3236,8 +3236,10 @@ fn a_press_on_his_message_opens_the_box_that_edits_it_in_its_own_place_and_what_
     .unwrap();
 }
 
+/// The words of his message are plain text of the card, which the kit does not select (a drag over an answer does), so a drag over them leaves
+/// no selection here; when they can be selected, a drag that leaves one is no press either (`edit_box::is_a_click` asks for it).
 #[gpui_kit::test]
-fn a_drag_over_his_words_selects_them_and_does_not_open_the_box(cx: &mut TestAppContext) {
+fn a_drag_over_his_words_opens_no_box_and_a_press_after_it_still_does(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -3245,7 +3247,7 @@ fn a_drag_over_his_words_selects_them_and_does_not_open_the_box(cx: &mut TestApp
         let card = frames_of(window, cx)["msg-box-3"];
         let y = card.1 + card.3 / 2.0;
         window.drag(gpui_kit::point(px(card.0 + 18.0), px(y)), gpui_kit::point(px(card.0 + 120.0), px(y)), cx);
-        assert_eq!(the_edit_of(&view, cx), None, "a drag is a selection and not a press");
+        assert_eq!(the_edit_of(&view, cx), None, "a drag is not a press: it opens no box");
         click_named(window, cx, "msg-box-3");
         assert_eq!(the_edit_of(&view, cx).map(|edit| edit.0), Some(3), "and a press, after it, still opens the box");
     })
@@ -4485,4 +4487,32 @@ fn a_menu_that_is_shut_leaves_no_box_of_its_rows_to_be_found_by_a_script(cx: &mu
         assert!(names_with(&shut, "chat-setting-").iter().all(|name| name.matches('-').count() < 3), "{agent}: no row of the shut menu is left: {shut:?}");
         assert!(parts(&shut).is_empty(), "{agent}: the shut menu leaves the parts of its rows: {:?}", parts(&shut));
     }
+}
+
+#[gpui_kit::test]
+fn the_pill_under_the_box_is_not_known_where_it_was_once_it_is_let_go_of(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(true));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-4");
+        // A file that the person changed after the turn: going on would overwrite it, and the pill asks before.
+        view.update(cx, |view, cx| {
+            view.revert_confirm = Some((4, 0, vec!["a.txt".to_string()]));
+            cx.notify();
+        });
+        let asked = frames_of(window, cx);
+        assert!(asked.contains_key("revert-confirm-4") && asked.contains_key("revert-cancel-4"), "the pill is drawn: {:?}", asked.keys().collect::<Vec<_>>());
+        assert!(!asked.contains_key("msg-edit-note-4"), "the quiet line gives way to the pill");
+        click_named(window, cx, "revert-cancel-4");
+        assert!(view.read(cx).revert_confirm.is_none(), "Cancel on the pill lets it be");
+        assert!(the_edit_of(&view, cx).is_some(), "and leaves the box with its words");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 12, "and the list whole");
+        // A script reads what was last drawn: what is gone must not be listed, or it is clicked where it was.
+        let after = boxes_drawn();
+        assert!(!after.contains_key("revert-confirm-4") && !after.contains_key("revert-cancel-4"), "the pill that is gone is still known: {:?}", after.keys().collect::<Vec<_>>());
+        assert!(after.contains_key("msg-edit-note-4"), "the quiet line is back where the pill was");
+    })
+    .unwrap();
 }
