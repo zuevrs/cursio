@@ -19,7 +19,8 @@ use crate::theme::{
     Appearance, Chrome, HOVER_STEP, PRESSED_STEP, SELECTED_STEP, Theme, contrast, luminance, mix, schemes,
 };
 use gpui_kit::{
-    BoxShadow, Div, Hsla, InteractiveElement, StatefulInteractiveElement, Styled, black, div, hsla, point, white,
+    BoxShadow, Div, Hsla, InteractiveElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
+    point, white,
 };
 
 pub mod gallery;
@@ -156,11 +157,12 @@ pub trait Surface: Styled + Sized {
         self.bg(selected(theme, tone))
     }
 
-    /// The pill that marks the one picked among its neighbours on the bar or in the sidebar. On paper it is the raised tone,
-    /// white and lifted by its shadow. On a dark scheme the raised tone is the pane's own and a neighbour under the pointer is
-    /// already lighter than it, so the pill is taken one picked step further and stays the strongest thing in its row.
+    /// The pill that marks the one picked among its neighbours on the bar or in the sidebar, painted as `picked_look` says: a fill
+    /// lit from above and the shadow that lifts it off the bar, thin on the glass. On a dark scheme a neighbour under the pointer is
+    /// already lighter than the pane's own tone, so the pill goes one picked step further and stays the strongest thing in its row.
     fn picked_pill(self, theme: &Theme) -> Self {
-        if theme.appearance == Appearance::Dark { self.selected_tone(theme, Tone::Raised) } else { self.tone(theme, Tone::Raised) }
+        let look = picked_look(theme);
+        self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0))).shadow(vec![look.shadow])
     }
 }
 
@@ -267,8 +269,8 @@ pub struct PickedLook {
 pub fn picked_look(theme: &Theme) -> PickedLook {
     let paper = fill(theme, Tone::Raised);
     match (theme.glass, theme.appearance == Appearance::Dark) {
-        (true, true) => PickedLook { top: theme.text.opacity(0.24), bottom: theme.text.opacity(0.13), shadow: cast(2.0, 7.0, 0.30) },
-        (true, false) => PickedLook { top: paper.opacity(0.85), bottom: paper.opacity(0.62), shadow: cast(2.0, 7.0, 0.18) },
+        (true, true) => PickedLook { top: theme.text.opacity(0.18), bottom: theme.text.opacity(0.10), shadow: cast(2.0, 7.0, 0.30) },
+        (true, false) => PickedLook { top: paper.opacity(0.80), bottom: paper.opacity(0.55), shadow: cast(2.0, 7.0, 0.18) },
         (false, true) => {
             let picked = selected(theme, Tone::Raised);
             PickedLook { top: mix(picked, theme.text, 0.055), bottom: mix(picked, theme.text, 0.015), shadow: cast(2.0, 7.0, 0.50) }
@@ -477,6 +479,87 @@ mod tests {
                 let line = line(&theme, tone);
                 let got = contrast(line, Hsla { a: 1.0, ..fill(&theme, tone) });
                 assert!((1.02..=1.25).contains(&got), "{name}: a divider on {tone:?} is {got:.3}");
+            }
+        }
+    }
+
+    /// The pill of the picked tab, on every scheme and on each of its two looks (a solid window and the glass): painted as
+    /// `picked_look` says, lit from above and with a shadow, see-through on the glass only, and its title readable on it over the
+    /// worst desktop there could be behind (white or black, as `Theme::glassy` holds its words).
+    #[test]
+    fn the_picked_tab_is_lifted_on_every_look() {
+        use gpui_kit::Fill;
+        for scheme in schemes::all() {
+            for theme in [Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy()] {
+                let dark = theme.appearance == Appearance::Dark;
+                let name = format!("{} {}", scheme.name, if theme.glass { "on the glass" } else { "solid" });
+                let look = picked_look(&theme);
+
+                // What the window paints is this look and nothing else: a fill that goes from the top to the foot, and a shadow.
+                let mut pill = div().picked_pill(&theme);
+                let painted = pill.style().clone();
+                let lit = linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0));
+                assert_eq!(painted.background, Some(Fill::from(lit)), "{name}: the pill is lit from above");
+                assert_eq!(painted.box_shadow, Some(vec![look.shadow.clone()]), "{name}: the pill is lifted by its shadow");
+
+                // See-through on the glass and nowhere else (the ground of a glass window is the other fill that is).
+                for edge in [look.top, look.bottom] {
+                    assert_eq!(edge.a < 1.0, theme.glass, "{name}: the pill's alpha is {}", edge.a);
+                }
+
+                // Every look has a shadow: black, soft, falling down, and not so dark that it is a line.
+                let points = |length: gpui_kit::Pixels| f32::from(length) / f32::from(px(1.0));
+                let (down, blur) = (points(look.shadow.offset.y), points(look.shadow.blur_radius));
+                assert!(!look.shadow.inset && look.shadow.color.l == 0.0, "{name}: a shadow of black, outside");
+                assert!((0.12..=0.55).contains(&look.shadow.color.a), "{name}: a shadow of alpha {}", look.shadow.color.a);
+                assert!(down > 0.0 && (4.0..=12.0).contains(&blur), "{name}: a shadow {down} down and {blur} soft");
+
+                // Where it is read: on a solid window over the bar, which is the ground; on the glass over the bar over a desktop, and
+                // the desktops tried are the worst for the words (white, black). The shadow is painted under the whole pill (it is not
+                // cut out of it), so the pill is also read over a bar that is as much darker as the shadow is.
+                let desktops: Vec<(&str, Hsla)> = if theme.glass { vec![("white", white()), ("black", black())] } else { vec![("", white())] };
+                for (behind, desktop) in desktops {
+                    let bar = if theme.glass { over(theme.bar, desktop) } else { fill(&theme, Tone::Ground) };
+                    let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
+                    for under in [bar, shaded] {
+                        let (top, foot) = (over(look.top, under), over(look.bottom, under));
+                        // Lit from above: the top is not the darker (a hair of paper over a lighter bar is let go), and no stripe.
+                        assert!(light(top) >= light(foot) - 0.01, "{name} over {behind}: lit from above, the top is not the darker");
+                        assert!(contrast(top, foot) <= 1.6, "{name} over {behind}: a lit top, not a stripe: {:.2}", contrast(top, foot));
+                        for (edge, colour) in [("top", top), ("foot", foot)] {
+                            let got = reads(theme.text, colour);
+                            assert!(got >= TEXT_IN_A_STATE, "{name} over {behind}: the title at the {edge} of the pill is {got:.2}");
+                        }
+                    }
+                    // The words that stand in the middle of the pill (the quiet ones of a sidebar's row) stand on what is painted there:
+                    // the fill half way down, over the bar as the shadow has darkened it. The floors are those of a picked thing.
+                    let middle = over(mix(look.top, look.bottom, 0.5), shaded);
+                    for (words, colour, least) in
+                        [("title", theme.text, TEXT_IN_A_STATE), ("dim words", theme.text_dim, DIM), ("faint words", theme.text_faint, FAINT_IN_A_STATE)]
+                    {
+                        let got = reads(colour, middle);
+                        assert!(got >= least, "{name} over {behind}: the {words} in the middle of the pill are {got:.2} (least {least})");
+                    }
+                    // Told from the bar it stands on. A dark pill is never weaker against it than the picked tone was, at its top or
+                    // at its foot; a thin one on a dark glass is found over either desktop; paper is as far from the grey as it
+                    // ever was, and its shadow does the rest.
+                    let against = |colour: Hsla| contrast(over(colour, bar), bar);
+                    match (dark, theme.glass) {
+                        (true, false) => {
+                            let old = contrast(selected(&theme, Tone::Raised), bar);
+                            assert!(against(look.top) >= old && against(look.bottom) >= old, "{name}: {:.3} and {:.3} from the bar, was {old:.3}", against(look.top), against(look.bottom));
+                        }
+                        (true, true) => assert!(against(look.top) >= 1.4 && against(look.bottom) >= 1.2, "{name} over {behind}: {:.3} and {:.3} from the bar", against(look.top), against(look.bottom)),
+                        (false, false) => assert!(against(look.top) >= 1.1, "{name}: the paper is {:.3} from the grey", against(look.top)),
+                        (false, true) => {}
+                    }
+                }
+
+                // On paper the pill is still the pane's own tone, a hair deeper at its foot.
+                if !dark && !theme.glass {
+                    assert_eq!(look.top, fill(&theme, Tone::Raised), "{name}: the pane's paper");
+                    assert!(contrast(look.bottom, look.top) <= 1.09, "{name}: a hair deeper, not a grey");
+                }
             }
         }
     }
