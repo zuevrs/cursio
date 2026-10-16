@@ -3391,3 +3391,286 @@ fn the_menu_of_a_model_that_does_not_think_says_so_after_its_two_levels(cx: &mut
     })
     .unwrap();
 }
+
+// ---- the menus of the model, of how much it thinks, and of the mode -----------------------------------------------------------------
+// (what the menus are built from is `chat_options::footer`'s, tested in `chat_options.rs`; these read what the window draws of it: how
+// high a row is, what stands before and after what, and what a key does in the open menu. Each menu is opened by a click on its chip.)
+
+/// How high a row of one line is in a menu: what the kit gives every row of it (`min_h` of 26) and what the line of a name at 12.5
+/// fits in. A row that is taller than this has a second line.
+const LINE_ROW: f32 = 26.0;
+/// How high one line of small print in a menu is (a note under the name of a mode, the note under the levels).
+const NOTE_LINE: f32 = 15.0;
+
+/// What each of the seven agents says of its settings (omp twice: with a model that reasons and with one that does not), as the window
+/// is told it: what to call the case, who the agent is, and the settings, as `learn_settings` made them of its real payload.
+fn the_seven() -> Vec<(&'static str, &'static str, Vec<chat::Setting>)> {
+    use crate::chat_options::fixtures;
+    vec![
+        ("omp, a model that does not reason", "omp", fixtures::learned(&fixtures::omp_non_reasoning())),
+        ("omp, a model that reasons", "omp", fixtures::learned(&fixtures::omp_reasoning())),
+        ("Claude Code", "Claude", fixtures::learned(&fixtures::claude_code())),
+        ("Codex", "Codex", fixtures::learned(&fixtures::codex())),
+        ("Cursor Agent", "Cursor", fixtures::learned(&fixtures::cursor_select())),
+        ("OpenCode", "OpenCode", fixtures::learned(&fixtures::opencode())),
+        ("Pi", "Pi", fixtures::learned(&fixtures::pi())),
+        ("dsh", "dsh", fixtures::learned(&fixtures::dsh())),
+    ]
+}
+
+/// A model setting as a stand-in agent says it: a list of `(group, value, name, note)` and the value in use. No agent runs.
+fn models_of(list: &[(&str, &str, &str, &str)], current: &str) -> chat::Setting {
+    chat::Setting {
+        id: "model".into(),
+        name: "Model".into(),
+        category: "model".into(),
+        current: current.into(),
+        choices: list
+            .iter()
+            .map(|(group, value, name, note)| chat::Choose { value: (*value).into(), name: (*name).into(), note: (*note).into(), group: (*group).into() })
+            .collect(),
+    }
+}
+
+/// Which of the settings a chip is for: what the chip is known by to the window (`("setting", at)`).
+fn chip_of(items: &[chat::Setting], id: &str) -> usize {
+    items.iter().position(|setting| setting.id == id).unwrap_or_else(|| panic!("no setting {id} among {items:?}"))
+}
+
+/// Tells the chat which agent it has and what that agent says of its settings, opens the menu of the chip `at` (the menu that is open
+/// is closed first), and reads what the open menu draws.
+fn open_menu(window: &mut Window, cx: &mut App, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, items: &[chat::Setting], at: usize) -> Boxes {
+    close_menu(window, cx);
+    terminal.update(cx, |terminal, cx| {
+        let hello = Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+        terminal.hears(&[hello, Event::Settings { items: items.to_vec() }], cx);
+    });
+    view.update(cx, |_, cx| cx.notify());
+    window.render_frame(cx);
+    window.click(("setting", at), cx);
+    window.render_frame(cx);
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// What the menu of the chip `at` draws, for a test that opens one menu after another. The menu that is open is closed in an update of
+/// its own: a menu is gone after the update that pressed Escape, and a chip that is clicked while the old menu is still there is a click
+/// outside it, which closes the one that was to open.
+fn menu_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, items: &[chat::Setting], at: usize) -> Boxes {
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        open_menu(window, cx, terminal, view, who, items, at)
+    })
+    .unwrap()
+}
+
+/// Closes the menu that is open with Escape, as a hand does. Nothing is pressed when no menu is open: a row of a menu is known as
+/// `chat-setting-{id}-{value}`, and the chip that opens it as `chat-setting-{id}`, with one dash fewer.
+fn close_menu(window: &mut Window, cx: &mut App) {
+    let open = names_with(&drawn_again(window, cx), "chat-setting-").iter().any(|name| name.matches('-').count() >= 3);
+    if open {
+        window.press("escape", cx);
+        window.render_frame(cx);
+    }
+}
+
+/// What the window draws now, once what was drawn before is forgotten.
+fn drawn_again(window: &mut Window, cx: &mut App) -> Boxes {
+    window.render_frame(cx);
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// The names of the boxes that begin with `prefix`, in the order of the screen from the top.
+fn names_with(boxes: &Boxes, prefix: &str) -> Vec<String> {
+    let mut names: Vec<(&String, f32)> = boxes.iter().filter(|(name, _)| name.starts_with(prefix)).map(|(name, at)| (name, at.1)).collect();
+    names.sort_by(|a, b| a.1.total_cmp(&b.1));
+    names.into_iter().map(|(name, _)| name.clone()).collect()
+}
+
+/// Where the pointer is put, as a hand puts it: over the middle of what is drawn under `name`.
+fn point_at(window: &mut Window, cx: &mut App, name: &str) {
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    let position = gpui_kit::point(px(x), px(y));
+    window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
+    window.render_frame(cx);
+}
+
+#[gpui_kit::test]
+fn every_model_in_the_menu_is_one_line_with_a_brain_after_the_name_of_each_that_thinks(cx: &mut TestAppContext) {
+    // The values of the models that think, by agent: the one in use where the agent has levels to choose among, and any whose name says
+    // that it reasons (`chat_options::model_thinks`). What is said of a model in more words is its tooltip, and is never a second line.
+    let thinking: [&[&str]; 8] = [
+        &[],
+        &["llm-router/glm-5.3-flashx"],
+        &["default"],
+        &["gpt-5.4", "o3"],
+        &["claude-4.5-sonnet"],
+        &["anthropic/claude-sonnet-4-5"],
+        &["anthropic/claude-sonnet-4-5"],
+        &["deepseek/deepseek-chat", "deepseek/deepseek-reasoner"],
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    for ((agent, who, items), thinking) in the_seven().into_iter().zip(thinking) {
+        let control = crate::chat_options::footer(who, &items).model.expect("every agent has the chip of the model");
+        let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &control.id));
+        assert!(!control.rows.is_empty(), "{agent}: it has models to choose among");
+        for row in &control.rows {
+            let slug = crate::probe::slug(&row.value, || "value".to_string());
+            let name = format!("chat-setting-{}-{slug}", control.id);
+            let there = *boxes.get(&name).unwrap_or_else(|| panic!("{agent}: no row {name} in the open menu: {boxes:?}"));
+            assert!((there.3 - LINE_ROW).abs() <= 0.5, "{agent}: {name} is one line, {LINE_ROW} high, and is {} high", there.3);
+            assert_eq!(row.thinks, thinking.contains(&row.value.as_str()), "{agent}: {}: the model of it says whether it thinks", row.value);
+            let brain = boxes.get(&format!("chat-{}-brain-{slug}", control.id)).copied();
+            assert_eq!(brain.is_some(), row.thinks, "{agent}: a brain is after the name of {} when it thinks, and only then: {boxes:?}", row.value);
+            if let Some(brain) = brain {
+                let title = *boxes.get(&format!("chat-{}-title-{slug}", control.id)).unwrap_or_else(|| panic!("{agent}: the name of {} is known: {boxes:?}", row.value));
+                assert!((brain.2 - 13.0).abs() <= 0.5 && (brain.3 - 13.0).abs() <= 0.5, "{agent}: the brain is 13 points: {brain:?}");
+                let gap = brain.0 - (title.0 + title.2);
+                assert!((0.0..=12.0).contains(&gap), "{agent}: the brain is after the name, close to it, {gap} from its end: {brain:?} {title:?}");
+                assert!(((brain.1 + brain.3 / 2.0) - (title.1 + title.3 / 2.0)).abs() <= 1.5, "{agent}: the brain is in the middle of the line: {brain:?} {title:?}");
+                assert!(brain.0 + brain.2 <= there.0 + there.2 + 0.5, "{agent}: the brain is inside the row: {brain:?} {there:?}");
+            }
+        }
+        // The rows of one group are one under the other with no gap, a line each.
+        let tops: Vec<f32> = control.rows.iter().map(|row| boxes[&format!("chat-setting-{}-{}", control.id, crate::probe::slug(&row.value, || "value".to_string()))].1).collect();
+        assert!(tops.windows(2).all(|pair| pair[1] > pair[0]), "{agent}: the models are in the order the agent lists them: {tops:?}");
+    }
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_group_of_models_is_told_once_by_a_quiet_label_before_its_first_row_and_a_menu_without_groups_has_no_label(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    for (agent, who, items) in the_seven() {
+        let id = crate::chat_options::footer(who, &items).model.expect("a model").id;
+        let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &id));
+        let labels = names_with(&boxes, "chat-model-group-");
+        if who != "dsh" {
+            assert!(labels.is_empty(), "{agent}: its models are not in groups, so no label is told: {labels:?}");
+            continue;
+        }
+        // dsh groups its models in DeepSeek (V3, R1) and Anthropic (Sonnet): each label stands once, above the first row of its group.
+        assert_eq!(labels, ["chat-model-group-deepseek", "chat-model-group-anthropic"], "{agent}: a label for each group, in the order of the agent");
+        let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("{agent}: no {name} in {boxes:?}")).1;
+        let (v3, r1, sonnet) = ("chat-setting-model-deepseek-deepseek-chat", "chat-setting-model-deepseek-deepseek-reasoner", "chat-setting-model-anthropic-claude-sonnet-4-5");
+        let order = || format!("{:?}", [("deepseek", top("chat-model-group-deepseek")), ("v3", top(v3)), ("r1", top(r1)), ("anthropic", top("chat-model-group-anthropic")), ("sonnet", top(sonnet))]);
+        assert!(top("chat-model-group-deepseek") < top(v3) && top(v3) < top(r1), "{agent}: the label is above the first row of its group: {}", order());
+        assert!(top(r1) < top("chat-model-group-anthropic") && top("chat-model-group-anthropic") < top(sonnet), "{agent}: and the next label is between the groups: {}", order());
+        // A label is a line of its own, no taller than a row, and its words begin where the names of the rows do.
+        let (label, title) = (boxes["chat-model-group-deepseek"], boxes["chat-model-title-deepseek-deepseek-chat"]);
+        assert!(label.3 <= LINE_ROW + 0.5, "{agent}: a label is a line: {label:?}");
+        assert!((label.0 - title.0).abs() <= 0.5, "{agent}: a label begins where the names do: {label:?} {title:?}");
+    }
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn what_a_model_is_for_is_the_tooltip_of_its_row_and_a_row_that_has_no_such_words_has_no_tooltip(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    // Claude Code says what each of its models is for; Cursor Agent says nothing of its own.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let cases = [("Claude", fixtures::learned(&fixtures::claude_code()), "chat-setting-model-opus", true), ("Cursor", fixtures::learned(&fixtures::cursor_select()), "chat-setting-model-gpt-5-2", false)];
+    for (who, items, row, tip) in cases {
+        let at = chip_of(&items, "model");
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(760.0)));
+            window.bounds_changed(cx);
+            let boxes = open_menu(window, cx, &terminal, &view, who, &items, at);
+            assert!((boxes[row].3 - LINE_ROW).abs() <= 0.5, "{who}: the row is one line whatever is said of it: {:?}", boxes[row]);
+            assert!(!boxes.contains_key("tooltip"), "{who}: nothing is said before the pointer is on a row");
+            point_at(window, cx, row);
+        })
+        .unwrap();
+        // The tooltip of the window comes after the pointer has rested on a row.
+        cx.executor().advance_clock(std::time::Duration::from_millis(1500));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            let boxes = drawn_again(window, cx);
+            assert_eq!(boxes.contains_key("tooltip"), tip, "{who}: {row} has a tooltip where the agent says what the model is for, and none where it does not: {boxes:?}");
+            if tip {
+                let (tooltip, there) = (boxes["tooltip"], boxes[row]);
+                assert!(tooltip.0 >= there.0 + there.2 - 1.0 || tooltip.0 + tooltip.2 <= there.0 + 1.0 || tooltip.1 + tooltip.3 <= there.1 + 1.0 || tooltip.1 >= there.1 + there.3 - 1.0, "{who}: the tooltip is not over its row: {tooltip:?} {there:?}");
+                assert!((boxes[row].3 - LINE_ROW).abs() <= 0.5, "{who}: and the row did not grow a line for it: {:?}", boxes[row]);
+            }
+            close_menu(window, cx);
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn how_much_it_thinks_is_a_part_of_the_menu_of_the_model_with_one_line_levels_and_the_note_of_omp_under_them(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    // Claude Code: five levels, none of them needing a note.
+    let items = fixtures::learned(&fixtures::claude_code());
+    let boxes = menu_boxes(cx, handle, &terminal, &view, "Claude", &items, chip_of(&items, "model"));
+    let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in {boxes:?}")).1;
+    assert!(top("chat-setting-model-haiku") < top("chat-model-thinking") && top("chat-model-thinking") < top("chat-setting-effort-default"), "the models, a label, the levels");
+    let levels = names_with(&boxes, "chat-setting-effort-");
+    assert_eq!(levels, ["default", "low", "medium", "high", "max"].map(|level| format!("chat-setting-effort-{level}")), "every level, in the agent's order");
+    for level in &levels {
+        assert!((boxes[level].3 - LINE_ROW).abs() <= 0.5, "{level} is one line: {:?}", boxes[level]);
+    }
+    assert!(top("chat-setting-effort-max") < top("chat-setting-agent-claude"), "the agents are last");
+    assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose among says nothing of them");
+    assert!(boxes["chat-model-thinking"].3 <= LINE_ROW + 0.5, "the label is a line: {:?}", boxes["chat-model-thinking"]);
+    // omp with a model that does not reason: an Off and an Auto, and under them the note, small, on at most two lines.
+    let items = fixtures::learned(&fixtures::omp_non_reasoning());
+    let boxes = menu_boxes(cx, handle, &terminal, &view, "omp", &items, chip_of(&items, "model"));
+    let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in {boxes:?}")).1;
+    assert!(top("chat-model-thinking") < top("chat-setting-thinking-off") && top("chat-setting-thinking-off") < top("chat-setting-thinking-auto"), "the label, then the levels");
+    assert!(top("chat-setting-thinking-auto") < top("chat-model-levels-note") && top("chat-model-levels-note") < top("chat-setting-agent-omp"), "the note is under the levels and above the agents");
+    let note = boxes["chat-model-levels-note"];
+    assert!(note.3 <= 2.0 * NOTE_LINE + 0.5 && note.3 >= NOTE_LINE - 0.5, "the note is one or two lines of small print, none cut: {note:?}");
+    // An agent with no setting for how much it thinks has no such part: no label, no level, no note.
+    let items = vec![models_of(&[("", "a", "Alpha", ""), ("", "b", "Beta", "")], "a")];
+    let boxes = menu_boxes(cx, handle, &terminal, &view, "omp", &items, 0);
+    assert!(boxes.contains_key("chat-setting-model-a") && boxes.contains_key("chat-setting-agent-omp"), "its models and the agents are there: {boxes:?}");
+    assert!(!boxes.contains_key("chat-model-thinking") && !boxes.contains_key("chat-model-levels-note"), "and no part for how much it thinks: {boxes:?}");
+    assert!(names_with(&boxes, "chat-setting-effort-").is_empty() && names_with(&boxes, "chat-setting-thinking-").is_empty(), "no level: {boxes:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn the_label_and_the_note_among_the_levels_cannot_be_chosen_and_a_level_can(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    // The link is down, so that a choice that was made shows as a note of the window that it did not go; a click on the label of the
+    // levels or on the note under them is no choice and leaves the menu as it was.
+    let items = fixtures::learned(&fixtures::omp_non_reasoning());
+    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
+    // Each step is an update of the window: a menu is closed after the update that chose in it.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        open_menu(window, cx, &terminal, &view, "omp", &items, chip_of(&items, "model"));
+        click_on(window, cx, "chat-model-thinking");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(boxes.contains_key("chat-setting-thinking-off"), "the menu is still open after a click on the label of the levels: {boxes:?}");
+        assert!(notes(&terminal, cx).is_empty(), "and nothing was asked of the agent: {:?}", notes(&terminal, cx));
+        click_on(window, cx, "chat-model-levels-note");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(boxes.contains_key("chat-setting-thinking-off"), "the menu is still open after a click on the note: {boxes:?}");
+        assert!(notes(&terminal, cx).is_empty(), "and nothing was asked of the agent: {:?}", notes(&terminal, cx));
+        click_on(window, cx, "chat-setting-thinking-auto");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "a level is a choice: the agent is asked");
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("chat-setting-thinking-off"), "and the menu is closed by it: {boxes:?}");
+    })
+    .unwrap();
+}
+

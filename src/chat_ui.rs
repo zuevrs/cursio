@@ -64,6 +64,7 @@ mod find;
 mod govern;
 mod handoff_bar;
 mod mermaid;
+mod model_search;
 mod motion;
 mod rich;
 mod strip;
@@ -109,7 +110,24 @@ const COMPUTER_MAX: f32 = 140.0;
 /// of a model or a mode would take the room of the others.
 const CHIP_WORDS: usize = 22;
 /// How many characters of the note under a value the menu of a setting shows: it is one line in a menu that is 320 points wide at most.
+/// (The menu of the model does not cut a note: it wraps it or has it as a tooltip.)
 const MENU_NOTE_WORDS: usize = 42;
+/// How high a row of one line is in a menu: what the kit gives every row. A row of a menu that Cursio draws is at least this high, so that
+/// a line is a line whatever is said of it, and a script or a test reads the height of a row as the number of lines it has.
+const MENU_ROW: f32 = 26.0;
+/// How big the name of a value is in a menu (a model, a level).
+const MENU_WORDS: f32 = 12.5;
+/// How high a line of the small print of a menu is: given, so that how tall a note is says how many lines it has.
+const MENU_SMALL_LINE: f32 = 15.0;
+/// How wide the menu of the model is: it holds the longest of the names of models that agents have, and no more.
+const MODEL_MENU_MIN: f32 = 260.0;
+const MODEL_MENU_MAX: f32 = 340.0;
+/// What the padding of a row and the place of its check take of the width of a menu: a line of words is told how wide it may be (a
+/// menu is as wide as its widest row, and a row that is told nothing is as wide as its words are long).
+const MENU_ROW_AROUND: f32 = 44.0;
+/// The brain that follows the name of a model that thinks (one of the pictures a mark can have, as the shield is), and how big it is.
+const BRAIN: &str = "cursio/mark-brain.svg";
+const BRAIN_SIZE: f32 = 13.0;
 /// The height of the bar of the find (Command-F) that is set over the conversation.
 const FIND_BAR: f32 = 34.0;
 /// The shield that says how freely the agent acts (one of the pictures a mark can have).
@@ -2989,7 +3007,7 @@ impl ChatView {
                 let level = div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {level}")));
                 parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
             }
-            let menu = model_menu(control, &settings, &who, theme, &view);
+            let menu = model_menu(control, &who, theme, &view);
             let chip = self.setting_chip(cx, at_of(&control.id), id, parts, bare, theme.pill_hover, menu);
             // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
             // calls its settings.
@@ -4741,42 +4759,48 @@ fn setting_menu(
     }
 }
 
-/// The menu of the chip of the model, which is the menu of how much it thinks as well: the models, then, set apart, the levels (and the
-/// agent's note where there is none to choose). A part that the agent has nothing for is not there. A value is named
-/// `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
+/// The menu of the chip of the model, which is the menu of how much it thinks as well. It has no title: the chip says what it is. A
+/// model is ONE line (its name, and a brain after the name where the agent says that it thinks), in groups where the agent has them,
+/// each told by a quiet label; what the agent says of a model is the tooltip of its row and never a line under it. Then, set apart,
+/// the levels of how much it thinks (and the agent's note where it has none to choose). A part that the agent has nothing for is not there.
+/// A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
 fn model_menu(
     control: &chat_options::ModelControl,
-    settings: &[chat::Setting],
     _who: &str,
     theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = control.clone();
-    let title = settings.iter().find(|setting| setting.id == control.id).map_or_else(|| "Model".to_string(), |setting| setting.name.clone());
     let view = view.clone();
-    move |mut menu, _, _| {
-        menu = menu.min_w(px(260.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
-        if !control.rows.is_empty() {
-            menu = menu.item(PopupMenuItem::label(SharedString::from(title.clone())));
-            for row in &control.rows {
-                menu = menu.item(value_item(&view, &control.id, &row.value, &row.title, row.tip.as_deref().unwrap_or_default(), row.current, None));
-            }
-        }
-        let levels_id = control.levels_id.as_deref().filter(|_| !control.levels.is_empty());
-        if let Some(id) = levels_id {
-            if !control.rows.is_empty() {
-                menu = menu.item(PopupMenuItem::separator());
-            }
-            menu = menu.item(PopupMenuItem::label("Thinking"));
-            for level in &control.levels {
-                menu = menu.item(value_item(&view, id, &level.value, &level.label, level.tip.as_deref().unwrap_or_default(), level.current, None));
-            }
-            if let Some(note) = &control.levels_note {
-                menu = menu.item(note_item(note, theme));
-            }
-        }
-        menu
+    move |menu, _, _| {
+        let menu = menu.min_w(px(MODEL_MENU_MIN)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        model_items(menu, &control, "", theme, &view)
     }
+}
+
+/// What the menu of the model lists for what is typed in its field (`model_search::plan` says what that is), as the rows of the menu.
+fn model_items(
+    mut menu: PopupMenu,
+    control: &chat_options::ModelControl,
+    query: &str,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> PopupMenu {
+    use model_search::Line;
+    let lines = model_search::plan(control, query);
+    let levels_id = control.levels_id.as_deref().unwrap_or("effort");
+    for line in &lines {
+        menu = menu.item(match line {
+            Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), theme),
+            Line::Model(row) => choice_item(view, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, theme),
+            Line::Rule => PopupMenuItem::separator(),
+            Line::Thinking => quiet_label("Thinking", "chat-model-thinking".to_string(), theme),
+            Line::Level(level) => choice_item(view, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, theme),
+            Line::Note(note) => note_item(note, theme),
+            Line::Nothing => quiet_label("No model has these words", "chat-model-nothing".to_string(), theme),
+        });
+    }
+    menu
 }
 
 /// A value in the menu of a setting: its words, and in small print under them what the agent says it means (one line, cut short where it
@@ -4811,14 +4835,86 @@ fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, n
     })
 }
 
+/// A value in the menu of the model or of how much it thinks, on ONE line: its name at 12.5, a brain after it where the model thinks
+/// (the agent's own say, `ModelRow::thinks`), a check where it is the one in use, and what the agent says it means as the tooltip of the
+/// row, never a second line. The row is as high as every row of a menu is, whatever is said of it. Named `chat-setting-{id}-{value}`, and
+/// its parts `chat-{id}-title-{value}` and `chat-{id}-brain-{value}`, for a script to choose it by. A click asks the agent to change
+/// the setting `id` to it.
+#[allow(clippy::too_many_arguments)]
+fn choice_item(
+    view: &WeakEntity<ChatView>,
+    id: &str,
+    value: &str,
+    title: &str,
+    tip: Option<&str>,
+    current: bool,
+    thinks: bool,
+    theme: Theme,
+) -> PopupMenuItem {
+    let slug = crate::probe::slug(value, || "value".to_string());
+    let key = format!("chat-setting-{id}-{slug}");
+    // The parts are named for the setting they are in as well as for the value: a level of `default` is not the model `default`.
+    let setting = id.to_string();
+    let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
+    let (title, tip) = (SharedString::from(title.to_string()), tip.map(str::to_string));
+    PopupMenuItem::element(move |_, _| {
+        let words = named(div().min_w_0().text_size(px(MENU_WORDS)).truncate().child(title.clone()), {
+            let (slug, setting) = (slug.clone(), setting.clone());
+            move || format!("chat-{setting}-title-{slug}")
+        });
+        let brain = named(div().flex_none().size(px(BRAIN_SIZE)).child(glyph(BRAIN, BRAIN_SIZE, theme.text_faint)), {
+            let (slug, setting) = (slug.clone(), setting.clone());
+            move || format!("chat-{setting}-brain-{slug}")
+        });
+        let row = div()
+            .id(SharedString::from(key.clone()))
+            .w_full()
+            .min_h(px(MENU_ROW))
+            .flex()
+            .items_center()
+            .gap(px(S2 - 2.0))
+            .child(words)
+            .when(thinks, |this| this.child(brain))
+            .when_some(tip.clone(), |this, tip| this.tooltip(widgets::tip_of(tip, None, theme)));
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .checked(current)
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+    })
+}
+
+/// A label among the rows of a menu (the name of a group of models, the label of the levels): small, in the faint colour, on the line of a
+/// row, and no row: it is not lit when it is pointed at, the arrows go over it and a click on it does nothing. Named `key`.
+fn quiet_label(words: &str, key: String, theme: Theme) -> PopupMenuItem {
+    let words = SharedString::from(words.to_string());
+    PopupMenuItem::element(move |_, _| {
+        named(div().w_full().text_size(px(META)).text_color(theme.text_faint).child(words.clone()), {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .disabled(true)
+}
+
 /// A line of small print among the values of a menu that is not one of them and cannot be chosen: what the agent does not say, in
-/// Cursio's words. It is as long as it is, on as many lines: the menu is at most 320 pt wide and its rows keep 44 pt of that for their
+/// Cursio's words. It is as long as it is, on as many lines: the menu is at most 340 pt wide and its rows keep 44 pt of that for their
 /// padding and the place of a check, so the words are told how wide they may be, or a line that is a little too long for the menu is
 /// not wrapped but cut off at its edge.
 fn note_item(note: &str, theme: Theme) -> PopupMenuItem {
     let note = note.to_string();
     PopupMenuItem::element(move |_, _| {
-        let words = div().w_full().min_w_0().max_w(px(270.0)).text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(note.clone()));
+        let words = div()
+            .w_full()
+            .min_w_0()
+            .max_w(px(MODEL_MENU_MAX - MENU_ROW_AROUND))
+            .text_size(px(META))
+            .line_height(px(MENU_SMALL_LINE))
+            .text_color(theme.text_faint)
+            .child(SharedString::from(note.clone()));
         named(words, || "chat-model-levels-note".to_string())
     })
     .disabled(true)
@@ -5764,7 +5860,7 @@ fn turn_error_line(
                         .text_size(px(META))
                         .dropdown_caret(true)
                         .tab_stop(false)
-                        .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, &settings, who, theme, view));
+                        .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, who, theme, view));
                     action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
                 }
             }
