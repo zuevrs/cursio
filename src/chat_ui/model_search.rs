@@ -1,9 +1,21 @@
-//! What the menu of the model lists for a query.
+//! What the menu of the model lists for a query, and the field that a long list has at its head.
 //!
 //! `plan` is the whole of the list (the models, then the part for how much the model thinks) as plain data, so that what a query leaves
 //! of it is tested without a window; `model_menu` in `chat_ui.rs` turns each line of it into a row.
+//!
+//! The search is a field that is a ROW of the same menu that lists the models (`with_field`), not a `Popover` that holds the library's
+//! `Command`. One menu draws the models with three and with thirty and the field is all that differs: the rows, the check, the hover and
+//! the frame are the menu of the mode's and of every other setting's, "Switch agent" at the end of it stays the plain items it is, and
+//! Escape closes it as it closes every menu, where a `Command` has rows, a check at the other end and a frame of its own, and clears its
+//! query before it closes. The price is that the field scrolls with the rows (a menu has no head that stays) and that a menu cannot be told
+//! which row to light: `highlight` says how that is done without.
 
 use super::*;
+use std::rc::Rc;
+
+/// How high the well of the field is, and how round its corners.
+const FIELD: f32 = 28.0;
+const FIELD_ROUND: f32 = 7.0;
 
 /// One line of the menu of the model, in the order it is drawn.
 #[derive(Debug, PartialEq, Eq)]
@@ -71,6 +83,79 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
         }
     }
     out
+}
+
+/// A menu that begins with a field to search in. `fill` puts the rest of the menu in for what is typed so far (nothing, when it opens);
+/// it is the same for every query, so that the menu has one shape and the field is all that is added. When the words change the menu is
+/// made again, with the field the same one, and the first row that is left is the one that is lit: Enter takes it.
+pub(super) fn with_field(
+    menu: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+    theme: Theme,
+    fill: impl Fn(PopupMenu, &str) -> PopupMenu + 'static,
+) -> PopupMenu {
+    let field = cx.new(|cx| Field::new("Search models", theme, 12.5, window, cx));
+    let focus = field.read(cx).focus.clone();
+    let build = {
+        let field = field.clone();
+        Rc::new(move |menu: PopupMenu, query: &str| fill(menu.item(field_item(&field, theme)), query))
+    };
+    {
+        let build = build.clone();
+        cx.subscribe_in(&field, window, move |menu: &mut PopupMenu, field, _: &FieldEvent, window, cx| {
+            let query = field.read(cx).text().to_string();
+            menu.rebuild(window, cx, |menu, _, _| build(menu, &query));
+            highlight(searching(&query), window, cx);
+        })
+        .detach();
+    }
+    // The menu takes the keyboard for itself as it opens, after it is made: the field has it after that, so that what is typed is what
+    // is searched for, and the first press of the arrow down begins at the first row.
+    window.defer(cx, move |window, cx| {
+        focus.focus(window, cx);
+        press_down(1, window, cx);
+    });
+    build(menu, "")
+}
+
+/// Lights the first row that is left, as the arrows would. The menu cannot be told which row to light, and it starts at its first item
+/// when the arrow down is pressed with none lit, which here is the row of the field, that cannot be chosen: the second press goes to the
+/// first row. With nothing typed no row is lit for the user: the field's row is where the arrows begin.
+fn highlight(has_words: bool, window: &mut Window, cx: &mut Context<PopupMenu>) {
+    let presses = if has_words { 2 } else { 1 };
+    window.defer(cx, move |window, cx| press_down(presses, window, cx));
+}
+
+fn press_down(times: usize, window: &mut Window, cx: &mut App) {
+    for _ in 0..times {
+        window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+    }
+}
+
+/// The row of the field: a well that the words go into, with the magnifier before them. It cannot be chosen and is not lit when it is
+/// pointed at; it is `chat-model-search` to a script.
+fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
+    let field = field.clone();
+    PopupMenuItem::element(move |_, _| {
+        let well = div()
+            .w_full()
+            .h(px(FIELD))
+            .mb(px(S1))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .gap(px(S2 - 2.0))
+            .rounded(px(FIELD_ROUND))
+            .bg(theme.sunken)
+            .child(glyph(assets::SEARCH, 13.0, theme.text_faint))
+            .child(div().flex_1().min_w_0().child(field.clone()));
+        named(well, || "chat-model-search".to_string())
+    })
+    .disabled(true)
+    // An icon that shows nothing: a menu keeps the place before its words that a check takes only while some row is checked, and the
+    // row that is checked may be searched away. With this one the rows stay where they are as the words are typed.
+    .icon(gpui_kit::component::Icon::empty())
 }
 
 #[cfg(test)]

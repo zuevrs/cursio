@@ -3432,6 +3432,53 @@ fn models_of(list: &[(&str, &str, &str, &str)], current: &str) -> chat::Setting 
     }
 }
 
+/// How much it thinks, as the stand-in says it.
+fn levels_of(current: &str) -> chat::Setting {
+    let choices = ["low", "medium", "high"]
+        .iter()
+        .map(|level| chat::Choose { value: (*level).into(), name: level.to_uppercase()[..1].to_string() + &level[1..], note: String::new(), group: String::new() })
+        .collect();
+    chat::Setting { id: "effort".into(), name: "Effort".into(), category: "thought_level".into(), current: current.into(), choices }
+}
+
+/// The thirty models of a gateway, in groups, as the stand-in of the scripts lists them (`FAKE_MODELS=30`): a few say what they are for.
+fn thirty_models() -> chat::Setting {
+    let list = [
+        ("Anthropic", "anthropic/claude-opus-4-5", "Claude Opus 4.5", "The most capable, for work that has many parts"),
+        ("Anthropic", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5", "Everyday coding"),
+        ("Anthropic", "anthropic/claude-haiku-4-5", "Claude Haiku 4.5", "Quick and light"),
+        ("Anthropic", "anthropic/claude-sonnet-4", "Claude Sonnet 4", ""),
+        ("Anthropic", "anthropic/claude-opus-4-1", "Claude Opus 4.1", ""),
+        ("Anthropic", "anthropic/claude-3-7-sonnet-thinking", "Claude 3.7 Sonnet (thinking)", "Shows how it reasons before it answers"),
+        ("OpenAI", "openai/gpt-5.2", "GPT-5.2", ""),
+        ("OpenAI", "openai/gpt-5.2-mini", "GPT-5.2 mini", "Quick and light"),
+        ("OpenAI", "openai/gpt-5.1-codex", "GPT-5.1 Codex", "Tuned for long coding sessions"),
+        ("OpenAI", "openai/gpt-5", "GPT-5", ""),
+        ("OpenAI", "openai/o3", "o3", "Reasons for a long time on hard problems"),
+        ("OpenAI", "openai/o4-mini", "o4-mini", ""),
+        ("OpenAI", "openai/gpt-4.1", "GPT-4.1", ""),
+        ("Google", "google/gemini-3-pro", "Gemini 3 Pro", ""),
+        ("Google", "google/gemini-3-flash", "Gemini 3 Flash", "Quick and light"),
+        ("Google", "google/gemini-2.5-pro", "Gemini 2.5 Pro", ""),
+        ("Google", "google/gemini-2.5-flash", "Gemini 2.5 Flash", ""),
+        ("DeepSeek", "deepseek/deepseek-v4", "DeepSeek V4", ""),
+        ("DeepSeek", "deepseek/deepseek-v4-flash", "DeepSeek V4 Flash", "Quick and light"),
+        ("DeepSeek", "deepseek/deepseek-reasoner", "DeepSeek R1", "Reasons before it answers"),
+        ("DeepSeek", "deepseek/deepseek-chat", "DeepSeek V3", ""),
+        ("Qwen", "qwen/qwen3-coder", "Qwen3 Coder", ""),
+        ("Qwen", "qwen/qwen3-max", "Qwen3 Max", ""),
+        ("Qwen", "qwen/qwq-32b", "QwQ 32B", ""),
+        ("Mistral", "mistral/devstral-medium", "Devstral Medium", ""),
+        ("Mistral", "mistral/codestral", "Codestral", ""),
+        ("Others", "xai/grok-4", "Grok 4", ""),
+        ("Others", "xai/grok-code-fast", "Grok Code Fast", "Quick and light"),
+        ("Others", "moonshot/kimi-k2", "Kimi K2", ""),
+        ("Others", "zai/glm-4.6", "GLM-4.6", ""),
+    ];
+    assert_eq!(list.len(), 30);
+    models_of(&list, "anthropic/claude-sonnet-4-5")
+}
+
 /// Which of the settings a chip is for: what the chip is known by to the window (`("setting", at)`).
 fn chip_of(items: &[chat::Setting], id: &str) -> usize {
     items.iter().position(|setting| setting.id == id).unwrap_or_else(|| panic!("no setting {id} among {items:?}"))
@@ -3498,6 +3545,21 @@ fn point_at(window: &mut Window, cx: &mut App, name: &str) {
     let position = gpui_kit::point(px(x), px(y));
     window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
     window.render_frame(cx);
+}
+
+/// The place in the open menu of the row that is lit, which a key lit (a menu has its rows in the order they were given: the field of the
+/// search is the first of them when there is one, then the labels and the rows).
+fn lit_row(window: &Window) -> Option<usize> {
+    let lit: Vec<usize> = gpui_kit::base::test_support::snapshots(window)
+        .iter()
+        .filter(|row| row.role() == Some(gpui_kit::Role::MenuItem) && row.selected() == Some(true))
+        .filter_map(|row| match row.path().last() {
+            Some(gpui_kit::ElementId::Integer(at)) => Some(*at as usize),
+            _ => None,
+        })
+        .collect();
+    assert!(lit.len() <= 1, "one row is lit at a time: {lit:?}");
+    lit.first().copied()
 }
 
 #[gpui_kit::test]
@@ -3670,6 +3732,126 @@ fn the_label_and_the_note_among_the_levels_cannot_be_chosen_and_a_level_can(cx: 
         assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "a level is a choice: the agent is asked");
         let boxes = drawn_again(window, cx);
         assert!(!boxes.contains_key("chat-setting-thinking-off"), "and the menu is closed by it: {boxes:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the_menu_looks_the_same(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    // Each step is a window update of its own: what the menu does when it opens and when a word is typed (the keyboard goes to the
+    // field, the menu is made again for the words) is done after the update it was begun in.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let three = fixtures::learned(&fixtures::omp_non_reasoning());
+    let items = vec![thirty_models(), levels_of("medium")];
+    // Three: omp's own list. No field.
+    let few = menu_boxes(cx, handle, &terminal, &view, "omp", &three, chip_of(&three, "model"));
+    assert!(!few.contains_key("chat-model-search"), "three models are no list to search: {few:?}");
+    // Thirty: the same menu with a field at its head.
+    let many = menu_boxes(cx, handle, &terminal, &view, "omp", &items, chip_of(&items, "model"));
+    let field = *many.get("chat-model-search").unwrap_or_else(|| panic!("thirty models have a field to search in: {many:?}"));
+    let first = "chat-model-group-anthropic";
+    assert!(field.1 + field.3 <= many[first].1 + 1.0, "the field is at the head, above the first label: {field:?} {:?}", many[first]);
+    // The same rows: as high, and in the same place from the left; the same labels; the same part for how much it thinks.
+    let (a, b) = (few["chat-setting-model-llm-router-deepseek"], many["chat-setting-model-anthropic-claude-opus-4-5"]);
+    assert!((a.3 - b.3).abs() <= 0.5 && (a.0 - b.0).abs() <= 0.5, "a row of three and a row of thirty look the same: {a:?} {b:?}");
+    assert!(many["chat-model-thinking"].3 <= LINE_ROW + 0.5 && (many["chat-model-thinking"].3 - few["chat-model-thinking"].3).abs() <= 0.5, "and so does the label of the part for thinking");
+    assert!((many["chat-setting-effort-low"].3 - LINE_ROW).abs() <= 0.5, "and the levels: {:?}", many["chat-setting-effort-low"]);
+    assert!((field.3 - 28.0).abs() <= 0.5 && field.0 >= b.0 - 1.0, "the field is a line like the rest, in the column of the rows: {field:?} {b:?}");
+    // The keyboard is in the field when the menu has opened: what is typed is what is searched for.
+    cx.update_window(handle, |_, window, cx| window.input("gemini", cx)).unwrap();
+    let narrowed = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    let rows = names_with(&narrowed, "chat-setting-model-");
+    let gemini = ["gemini-3-pro", "gemini-3-flash", "gemini-2-5-pro", "gemini-2-5-flash"].map(|model| format!("chat-setting-model-google-{model}"));
+    assert_eq!(rows, gemini, "typing narrows the list to what has the word, in the order of the agent");
+    assert_eq!(names_with(&narrowed, "chat-model-group-"), ["chat-model-group-google"], "a group that has no row left has no label, and one that has keeps it");
+    assert!(narrowed.contains_key("chat-model-search"), "the field stays: {narrowed:?}");
+    // A menu that is narrowed has the rows that match and nothing else: Enter takes a model, and nothing that is not one can be lit.
+    assert!(
+        !narrowed.contains_key("chat-model-thinking") && names_with(&narrowed, "chat-setting-effort-").is_empty() && names_with(&narrowed, "chat-setting-agent-").is_empty(),
+        "no levels and no agents while words are typed: {narrowed:?}"
+    );
+    // What is left is as high and as wide as a row is, and no row has moved from its column, though the row that was checked is gone
+    // from the list (the menu keeps the place of the check, and is as wide as it was).
+    assert!(
+        rows.iter().all(|row| (narrowed[row].3 - LINE_ROW).abs() <= 0.5 && (narrowed[row].0 - b.0).abs() <= 0.5 && (narrowed[row].2 - b.2).abs() <= 0.5),
+        "the rows that are left are the rows they were: {:?} against a row of the whole list {b:?}",
+        rows.iter().map(|row| narrowed[row]).collect::<Vec<_>>()
+    );
+    // A word that nothing has says so, and has no row to choose.
+    cx.update_window(handle, |_, window, cx| window.input(" zzz", cx)).unwrap();
+    let nothing = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    assert!(names_with(&nothing, "chat-setting-model-").is_empty() && nothing.contains_key("chat-model-nothing"), "a query that nothing has: {nothing:?}");
+    assert!(names_with(&nothing, "chat-setting-").iter().all(|name| name.matches('-').count() < 3), "and nothing to choose: {nothing:?}");
+    // The words taken back, the whole menu is back: thirty models, the levels, and the agents.
+    cx.update_window(handle, |_, window, cx| {
+        for _ in 0.."gemini zzz".len() {
+            window.press("backspace", cx);
+        }
+    })
+    .unwrap();
+    let back = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    assert_eq!(names_with(&back, "chat-setting-model-").len(), 30, "every model is back: {back:?}");
+    assert!(back.contains_key("chat-model-thinking") && back.contains_key("chat-setting-agent-omp"), "and so is the rest of the menu: {back:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn in_the_search_the_arrows_move_over_the_rows_and_not_the_labels_enter_chooses_the_lit_row_and_escape_closes_the_menu(cx: &mut TestAppContext) {
+    // The link is down, so that a choice shows as the note of the window that it did not go: it says that something was chosen, and
+    // the row that was lit says what.
+    let items = vec![thirty_models(), levels_of("medium")];
+    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![]);
+    let at = chip_of(&items, "model");
+    // The menu in the order it was given (0 is the field): [0 field] [1 label Google] [2 Gemini 3 Pro] ...; each step is an update of the
+    // window, since what a menu does for a key or a word is done after the update it was begun in.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        open_menu(window, cx, &terminal, &view, "omp", &items, at);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(matches!(lit_row(window), None | Some(0)), "no row is lit before a word is typed or a key pressed: the first is not chosen for the user ({:?})", lit_row(window));
+        window.input("flash", cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        // Flash is in three models of two groups: [1 Google] [2 Gemini 3 Flash] [3 Gemini 2.5 Flash] [4 DeepSeek] [5 DeepSeek V4 Flash].
+        let boxes = drawn_again(window, cx);
+        assert_eq!(names_with(&boxes, "chat-model-group-"), ["chat-model-group-google", "chat-model-group-deepseek"]);
+        assert_eq!(names_with(&boxes, "chat-setting-model-").len(), 3, "three models have the word: {boxes:?}");
+        assert_eq!(lit_row(window), Some(2), "the first row that is left is lit, as Enter is to take it");
+        window.press("down", cx);
+        assert_eq!(lit_row(window), Some(3), "down goes to the next row");
+        window.press("down", cx);
+        assert_eq!(lit_row(window), Some(5), "and over the label of the group, which is no row");
+        window.press("up", cx);
+        assert_eq!(lit_row(window), Some(3), "up goes back");
+        assert!(notes(&terminal, cx).is_empty(), "nothing is chosen by moving");
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "Enter chooses the row that is lit");
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("chat-model-search"), "and closes the menu: {boxes:?}");
+        // Escape closes it with nothing chosen.
+        open_menu(window, cx, &terminal, &view, "omp", &items, at);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| window.input("grok", cx)).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert_eq!(names_with(&boxes, "chat-setting-model-"), ["chat-setting-model-xai-grok-4", "chat-setting-model-xai-grok-code-fast"]);
+        window.press("escape", cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("chat-model-search") && names_with(&boxes, "chat-setting-model-").is_empty(), "Escape closes the menu: {boxes:?}");
+        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "and chooses nothing");
     })
     .unwrap();
 }
