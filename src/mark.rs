@@ -202,7 +202,7 @@ fn known(name: &str) -> Option<usize> {
 
 /// How an agent stands, as the one mark its tile carries. What has nothing to say has no mark (an agent that is idle, or that
 /// finished and was seen): a mark that is always there tells nothing. The order is the order of what a person should look at
-/// first: what asks, what failed, what finished while they were away, what carries on.
+/// first: what asks, what failed, what finished while they were away, what carries on; it is `activity::Stand`'s, which a test holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
     /// It asks the user for something (or a shell rang for them): what can be acted on now, in the colour of waiting.
@@ -219,13 +219,15 @@ pub enum Status {
 impl Status {
     /// The mark of a pane that looks as `look` says, when its finish (or its bell) has not been seen yet if `unseen`.
     pub fn of(look: crate::rail::Look, unseen: bool) -> Option<Status> {
-        use crate::rail::Look;
-        match look {
-            Look::Waiting => Some(Status::Needs),
-            Look::Error => Some(Status::Failed),
-            Look::Done if unseen => Some(Status::Unseen),
-            Look::Working => Some(Status::Working),
-            Look::Done | Look::Idle => None,
+        use crate::activity::Stand;
+        // An agent that has said nothing has no mark, whether or not its pane rang.
+        let state = look.state()?;
+        match Stand::of(Some(state), unseen) {
+            Stand::NeedsYou => Some(Status::Needs),
+            Stand::Failed => Some(Status::Failed),
+            Stand::Unread => Some(Status::Unseen),
+            Stand::Running => Some(Status::Working),
+            Stand::Draft | Stand::Done => None,
         }
     }
 
@@ -305,6 +307,27 @@ mod tests {
         assert_eq!(Status::of(Look::Done, false), None);
         assert_eq!(Status::of(Look::Idle, true), None);
         assert_eq!(Status::of(Look::Idle, false), None);
+    }
+
+    #[test]
+    fn the_marks_are_in_the_order_of_the_one_order_of_agents() {
+        use crate::activity::Stand;
+        use crate::rail::Look;
+        // Whatever the look and whether it was seen, the mark that is more pressing is the one whose stand is (`activity::Stand`).
+        let all = [Look::Working, Look::Waiting, Look::Done, Look::Error, Look::Idle];
+        for (a, b) in all.iter().flat_map(|a| all.iter().map(move |b| (*a, *b))) {
+            for (seen_a, seen_b) in [(true, true), (true, false), (false, true), (false, false)] {
+                let (mark_a, mark_b) = (Status::of(a, seen_a), Status::of(b, seen_b));
+                let (stand_a, stand_b) = (Stand::of(a.state(), seen_a), Stand::of(b.state(), seen_b));
+                if let (Some(mark_a), Some(mark_b)) = (mark_a, mark_b) {
+                    assert_eq!(mark_a.cmp(&mark_b), stand_a.cmp(&stand_b), "{a:?}/{seen_a} against {b:?}/{seen_b}");
+                }
+            }
+        }
+        // And the order the lists of the rail go by is the same function.
+        for look in all {
+            assert_eq!(look.urgency(), crate::activity::rank(look.state(), look == Look::Done), "{look:?}");
+        }
     }
 
     #[test]

@@ -1552,9 +1552,11 @@ impl Workspace {
         Some(rows)
     }
 
-    /// The agents that are at work in the project: the panes that are in it.
+    /// The agents that are at work in the project: the panes that are in it, what asks first and what failed next, as every list of
+    /// agents has them (`activity::rank`), and of two alike in the order of the tabs.
     fn card_running(&self, root: &Path, cx: &gpui_kit::App) -> Vec<rail::Agent> {
-        self.agents(cx)
+        let mut found: Vec<rail::Agent> = self
+            .agents(cx)
             .into_iter()
             .filter(|agent| {
                 self.panes.get(&agent.key.1).is_some_and(|pane| {
@@ -1562,7 +1564,9 @@ impl Workspace {
                         || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::belongs_to(root, cwd))
                 })
             })
-            .collect()
+            .collect();
+        found.sort_by_key(|agent| agent.look.urgency());
+        found
     }
 
     /// The sessions panel's body: the head (the filter, the scope), the list under it, and the foot of what was used. `rect` is
