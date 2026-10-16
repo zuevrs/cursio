@@ -113,8 +113,8 @@
 //!                     `history`), for at most that many milliseconds, looking every 50: a step that needs something to
 //!                     have happened waits for it and not for a guess. When the time is out it says what it saw, on
 //!                     stderr, and goes on (the check that follows then fails with the file it reads)
-//! bench ...           offscreen frame-time and resident-memory measurement (`start`, `draw`, `wait_ready`,
-//!                     `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
+//! bench start ...     the long chat's frame-time and resident-memory measurement, a word after `bench` instead of a count
+//!                     (`start`, `draw`, `wait_ready`, `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
 //! ```
 
 use crate::config::SummonStyle;
@@ -191,7 +191,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     settle(&window, cx).await;
                 }
                 "frame" => settle(&window, cx).await,
-                "bench" => {
+                // `bench COUNT FILE` times COUNT frames; a word after it (`start`, `scroll` ...) is the long chat's bench (`run_bench`, below).
+                "bench" if rest.split_whitespace().next().map_or(true, |first| first.parse::<usize>().is_ok()) => {
                     let mut parts = rest.split_whitespace();
                     let count: usize = parts.next().and_then(|count| count.parse().ok()).unwrap_or(60).clamp(1, 10_000);
                     let path = parts.next().unwrap_or("/tmp/cursio-bench.txt").to_string();
