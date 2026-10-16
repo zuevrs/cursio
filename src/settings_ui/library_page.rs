@@ -86,8 +86,7 @@ impl Snapshot {
             .collect();
         let skills = library.skills();
         problems.extend(skills.problems);
-        let skills = skills
-            .items
+        let skills = library_skills::scan(library)
             .into_iter()
             .map(|skill| SkillRow { chips: library_skills::chips(library, folders, &skill.name), name: skill.name, about: skill.description })
             .collect();

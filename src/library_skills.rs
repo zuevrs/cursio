@@ -109,6 +109,26 @@ pub fn state_in(library: &Library, dir: &Path, name: &str) -> State {
     }
 }
 
+/// Lists all skills offered by the library, including built-in skills (`cursio`) alongside user-added skills.
+#[allow(dead_code)]
+pub fn scan(library: &Library) -> Vec<crate::library::Skill> {
+    let mut items = library.skills().items;
+    for builtin in crate::library::builtin_skills() {
+        if !items.iter().any(|s| s.name == builtin.name) {
+            items.push(builtin);
+        }
+    }
+    items.sort_by(|a, b| a.name.cmp(&b.name));
+    items
+}
+
+/// Installs the named skills from `library` into `agent`'s skills folder under `folders`.
+#[allow(dead_code)]
+pub fn install(library: &Library, agent: Agent, folders: &Folders, names: &[String]) -> Vec<Line> {
+    let plan = skills_plan(library, agent, folders, names, false);
+    apply(&plan)
+}
+
 /// How a skill stands with each agent that is here and reads skills.
 pub fn chips(library: &Library, folders: &Folders, name: &str) -> Vec<(Agent, State)> {
     Agent::ALL
@@ -172,9 +192,11 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
     for step in &plan.steps {
         match step {
             Step::Link { skill, link, target } => {
-                let made = link
-                    .parent()
-                    .map_or(Ok(()), std::fs::create_dir_all)
+                let made = plan
+                    .library
+                    .ensure_builtin_skill(skill)
+                    .map_err(std::io::Error::other)
+                    .and_then(|()| link.parent().map_or(Ok(()), std::fs::create_dir_all))
                     .and_then(|_| std::os::unix::fs::symlink(target, link));
                 out.push(match made {
                     Ok(()) => Line::said(format!("{title}: linked {} -> {}", shown(link), shown(target))),
