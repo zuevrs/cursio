@@ -2074,6 +2074,9 @@ impl Shell {
                     }
                     let at = crate::panel::pointer(false);
                     let inside = at.is_some_and(|at| this.rail.pointer_on(at));
+                    // Which circle it rests on is told to the bubble beside it, from the same look.
+                    let slot = at.and_then(|at| this.rail.slot_under(at, cx));
+                    this.rail.pointer_over(slot, cx);
                     let on = this.rail_pointer.seen(inside);
                     if on != this.rail.hovered() {
                         this.rail.set_hovered(on);
@@ -2433,12 +2436,6 @@ impl Shell {
         );
         let dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".to_string());
         let chips = rail::host_chips(&state.agents);
-        // What stands under the circles that are shown, as the pill works it out: a pane that another one began has no circle.
-        let heads = rail::heads(&state.agents);
-        let (shown, _) = rail::seats(heads.len());
-        let usage: Vec<Option<u32>> =
-            heads.iter().take(shown).map(|agent| rail::usage_of(crate::limits::said_for(&agent.name).as_ref())).collect();
-        let sublabels = rail::sublabels(&heads[..shown], &usage);
         for (ix, agent) in state.agents.iter().enumerate() {
             out.push_str(&format!(
                 "{}: {} | {} | {} | machine {} | task {} | activity {} | said {}{}{}\n",
@@ -2459,8 +2456,10 @@ impl Shell {
             if let Some(chip) = &chips[ix] {
                 out.push_str(&format!("   chip: {chip}\n"));
             }
-            if let Some(Some(sub)) = heads.iter().position(|head| head.key == agent.key).and_then(|at| sublabels.get(at)) {
-                out.push_str(&format!("   sublabel: {}\n", sub.words()));
+            // The bubble that is up says what this circle is, a line each.
+            if let Some(tip) = self.rail.tip_said().filter(|tip| tip.key == agent.key) {
+                let words: Vec<&str> = tip.lines.iter().map(|line| line.words.as_str()).collect();
+                out.push_str(&format!("   tip: {}\n", words.join(" | ")));
             }
             let head = rail::head_of(&state.agents, &agent.key);
             if head != agent.key {
@@ -2567,7 +2566,7 @@ impl Shell {
         } else {
             out.push_str("card: none\n");
         }
-        for (name, frame) in [("pill", self.rail.pill_frame()), ("card", self.rail.card_frame())] {
+        for (name, frame) in [("pill", self.rail.pill_frame()), ("card", self.rail.card_frame()), ("tip", self.rail.tip_frame())] {
             if let Some(frame) = frame {
                 out.push_str(&format!("{name} frame: {:.0} {:.0} {:.0} {:.0}\n", frame.x, frame.y, frame.w, frame.h));
             }
@@ -2584,6 +2583,17 @@ impl Shell {
     /// The rail's windows, for tests to look at and press.
     pub fn rail_windows(&self) -> (Option<gpui_kit::AnyWindowHandle>, Option<gpui_kit::AnyWindowHandle>) {
         (self.rail.pill_handle(), self.rail.card_handle())
+    }
+
+    /// The window of the bubble beside a circle, when there is one, for tests to look at.
+    #[cfg(feature = "offscreen")]
+    pub fn rail_tip_window(&self) -> Option<gpui_kit::AnyWindowHandle> {
+        self.rail.tip_handle()
+    }
+
+    /// The pointer has rested on a circle of the rail, or been off the circles, for as long as it takes (see `rail::Rest`).
+    pub fn rail_rested(&mut self, cx: &mut Context<Self>) {
+        self.rail.rested(cx);
     }
 
     /// The numbers the system knows the rail's windows by.
@@ -2817,6 +2827,11 @@ impl Shell {
                 // A test says where the pointer is: the looks at it go on from there.
                 self.rail_pointer.set(*on);
                 self.rail.set_hovered(*on);
+            }
+            // The bubble beside a circle is kept by the rail's host, which has no need of the rest of this.
+            RailEvent::Over(slot, on) => {
+                self.rail.circle_hovered(*slot, *on, cx);
+                return;
             }
             RailEvent::Peek(key) => {
                 // When a card is already open and no answer is being held, moving along the circles shows each in turn.

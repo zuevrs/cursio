@@ -962,6 +962,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let target = match (which.as_str(), panels) {
                             ("pill", Ok((Some(pill), _))) => Some(pill),
                             ("card", Ok((_, Some(card)))) => Some(card),
+                            // The bubble that comes when the pointer rests on a circle.
+                            ("tip", _) => shell.read_with(cx, |shell, _| shell.rail_tip_window()).ok().flatten(),
                             _ => None,
                         };
                         match target {

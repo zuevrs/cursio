@@ -248,26 +248,6 @@ impl Agent {
         crate::mark::auto_logo(&self.name)
     }
 
-    /// What its circle is told by, as one word: the picture that was chosen for it, else its program's logo, else its
-    /// letters, and the colour they are drawn in. Two circles with the same word look alike.
-    pub fn face_key(&self) -> String {
-        if self.gone.is_some() {
-            return format!("gone {}", self.monogram());
-        }
-        if self.outside.is_some() {
-            return match self.logo() {
-                Some(path) => format!("outside logo {path}"),
-                None => format!("outside letters {}", self.monogram()),
-            };
-        }
-        let tint = self.tint().rgb;
-        match (self.mark.glyph_path(), self.logo()) {
-            (Some(path), _) => format!("glyph {path} {tint:06x}"),
-            (None, Some(path)) => format!("logo {path} {tint:06x}"),
-            (None, None) => format!("letters {} {tint:06x}", self.monogram()),
-        }
-    }
-
     /// Whether this agent slot is pinned to the top of the rail.
     pub fn is_pinned(&self) -> bool {
         is_pinned(&self.key)
@@ -673,80 +653,172 @@ pub fn host_chips(agents: &[Agent]) -> Vec<Option<String>> {
         .collect()
 }
 
-/// How many letters of a place fit under a circle.
-pub const SUBLABEL_LETTERS: usize = 8;
-
-/// A place cut down to what fits under a circle: the last folder of a path (`/Users/me/api` is `api`), and an ellipsis
-/// where more than `SUBLABEL_LETTERS` letters were cut off. Nothing for a place that has no name.
-pub fn short_place(place: &str) -> Option<String> {
-    let name = place.trim().trim_end_matches('/').rsplit('/').next()?.trim();
-    if name.is_empty() {
-        return None;
-    }
-    Some(if name.chars().count() <= SUBLABEL_LETTERS {
-        name.to_string()
-    } else {
-        name.chars().take(SUBLABEL_LETTERS - 1).chain(['\u{2026}']).collect()
-    })
+/// How full a limit is, as the colour of its figure says: from three in four it warns (and earlier, when it is being used
+/// faster than its time passes), and from nine in ten it is in danger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Ok,
+    Warn,
+    Danger,
 }
 
-/// What stands under a circle of the rail: something that tells it from its neighbours, or something of how it stands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Sublabel {
-    /// How much of its limit is used, in percent.
-    Usage(u32),
-    /// Where it works, short enough to fit.
-    Place(String),
-    /// How long it has been at work or waiting, in seconds.
-    Elapsed(u64),
-}
-
-impl Sublabel {
-    /// The words: `39%`, `api`, `4m`.
-    pub fn words(&self) -> String {
-        match self {
-            Sublabel::Usage(percent) => format!("{percent}%"),
-            Sublabel::Place(place) => place.clone(),
-            Sublabel::Elapsed(secs) => brief(*secs),
+impl Level {
+    pub fn of(part: &crate::limits::Part) -> Level {
+        if part.percent >= 90 {
+            Level::Danger
+        } else if part.percent >= 75 || part.pace == crate::limits::Pace::Over {
+            Level::Warn
+        } else {
+            Level::Ok
         }
     }
 }
 
-/// What stands under the circle of `agent`, given how much of its limit is used (when it told), whether it is one of
-/// several (`crowded`) and whether another circle looks just like it (`twin`).
-///
-/// How much is used goes first: it is what a circle of its own kind has to say. Two circles of one program share one
-/// limit though, and the same figure under both tells nothing between them, so there the place goes first (when it has
-/// one). Where nothing else is known, how long it has been at work or waiting, once that is a while.
-pub fn sublabel(agent: &Agent, usage: Option<u32>, crowded: bool, twin: bool) -> Option<Sublabel> {
-    if let Some(percent) = usage.filter(|_| !twin) {
-        return Some(Sublabel::Usage(percent));
-    }
-    if crowded && let Some(place) = agent.place.as_deref().and_then(short_place) {
-        return Some(Sublabel::Place(place));
-    }
-    if let Some(percent) = usage {
-        return Some(Sublabel::Usage(percent));
-    }
-    (matches!(agent.look, Look::Working | Look::Waiting) && agent.for_secs >= 60).then_some(Sublabel::Elapsed(agent.for_secs))
+/// What a line of the bubble is written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TipTone {
+    /// What the circle is.
+    Plain,
+    /// Where it is.
+    Quiet,
+    /// How the agent stands, in the colour its circle has for that.
+    State(Look),
+    /// How full its limit is, in the colour of the limit's bar.
+    Limit(Level),
 }
 
-/// How much of its limit an agent has used, in percent, from what it told (the 5 hours' window, else the week's).
-pub fn usage_of(said: Option<&crate::limits::Said>) -> Option<u32> {
-    said.and_then(|said| said.five.as_ref().or(said.week.as_ref())).map(|part| part.percent)
+/// A line of the bubble.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TipLine {
+    pub words: String,
+    pub tone: TipTone,
 }
 
-/// What stands under each of the circles of `agents`, in order: `usage` is how much of its limit each has used.
-pub fn sublabels(agents: &[Agent], usage: &[Option<u32>]) -> Vec<Option<Sublabel>> {
-    let faces: Vec<String> = agents.iter().map(Agent::face_key).collect();
-    agents
-        .iter()
-        .enumerate()
-        .map(|(at, agent)| {
-            let twin = faces.iter().enumerate().any(|(other, face)| other != at && *face == faces[at]);
-            sublabel(agent, usage.get(at).copied().flatten(), agents.len() > 1, twin)
-        })
-        .collect()
+/// What the bubble says, and whose circle it is beside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tip {
+    pub key: Key,
+    pub lines: Vec<TipLine>,
+}
+
+/// The limit that is told of an agent first, with its name: the 5 hours' window, else the week's.
+fn told_first(said: &crate::limits::Said) -> Option<(&'static str, &crate::limits::Part)> {
+    said.five.as_ref().map(|part| ("5 h", part)).or_else(|| said.week.as_ref().map(|part| ("Week", part)))
+}
+
+/// What the bubble beside a circle says of it, a line each: what it is (what it was asked to do, else its seat and what it
+/// is), where it is (`Home folder` for the home folder), how it stands and for how long once that is a minute, and how much
+/// of its limit is used when it has told. A circle has no caption of its own: this is what resting the pointer on it is for.
+pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLine> {
+    let line = |words: String, tone| TipLine { words, tone };
+    let who = match crate::tabs::non_empty(agent.task.as_deref()) {
+        Some(task) => task.split_whitespace().collect::<Vec<_>>().join(" "),
+        None => match crate::tabs::non_empty(agent.seat.as_deref()) {
+            Some(seat) => format!("{seat} \u{b7} {}", agent.name),
+            None => agent.title().to_string(),
+        },
+    };
+    let mut lines = vec![line(who, TipTone::Plain)];
+    if let Some(place) = crate::tabs::non_empty(agent.place.as_deref()) {
+        lines.push(line(if place == "~" { "Home folder" } else { place }.to_string(), TipTone::Quiet));
+    }
+    let stands = match agent.for_secs {
+        0..=59 => agent.word().to_string(),
+        secs => format!("{} {}", agent.word(), brief(secs)),
+    };
+    lines.push(line(stands, TipTone::State(agent.look)));
+    if let Some((which, part)) = said.and_then(told_first) {
+        lines.push(line(format!("{which} limit {}%", part.percent), TipTone::Limit(Level::of(part))));
+    }
+    lines
+}
+
+/// How long the pointer rests on a circle before its bubble comes, in milliseconds: a hand that crosses the circles on its
+/// way somewhere shows nothing.
+pub const REST: u64 = 400;
+/// How long the pointer may be on no circle before the bubble goes: the glass between two circles, and a hand that slips,
+/// are not leaving.
+pub const LEAVE: u64 = 180;
+
+/// Where the pointer is among the circles, from one look to the next, and the circle whose bubble is up. The caller keeps the
+/// clock (milliseconds from any start) and tells it with every look, so nothing here waits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rest {
+    /// The circle the pointer is on, and since when.
+    on: Option<(usize, u64)>,
+    /// The circle whose bubble is up.
+    shown: Option<usize>,
+    /// Since when the pointer has been on no circle, while a bubble is up.
+    off: Option<u64>,
+}
+
+impl Rest {
+    /// The pointer is on the circle `slot` (counted from the top), or on none, at `now`; and the circle whose bubble is up
+    /// from now. A bubble that is up goes along to the next circle at once, so that moving from one to the next shows one
+    /// bubble and no gap; one that is not up comes when the pointer has rested on the circle for `REST`; and one that is up
+    /// goes when the pointer has been on no circle for `LEAVE`.
+    pub fn over(&mut self, slot: Option<usize>, now: u64) -> Option<usize> {
+        match slot {
+            Some(slot) => {
+                self.off = None;
+                if self.on.map(|(at, _)| at) != Some(slot) {
+                    self.on = Some((slot, now));
+                }
+                let since = self.on.map_or(now, |(_, since)| since);
+                if self.shown.is_some() || now.saturating_sub(since) >= REST {
+                    self.shown = Some(slot);
+                }
+            }
+            None => {
+                self.on = None;
+                if self.shown.is_some() {
+                    let since = *self.off.get_or_insert(now);
+                    if now.saturating_sub(since) >= LEAVE {
+                        self.shown = None;
+                        self.off = None;
+                    }
+                }
+            }
+        }
+        self.shown
+    }
+
+    /// A circle's own hover said the pointer came onto it (`on`) or went off it. A circle that is left says nothing of the
+    /// circle the pointer went on to, and the toolkit may tell the new one first: only the circle the pointer is on is left.
+    pub fn hover(&mut self, slot: usize, on: bool, now: u64) -> Option<usize> {
+        if on {
+            self.over(Some(slot), now)
+        } else if self.on.map(|(at, _)| at) == Some(slot) {
+            self.over(None, now)
+        } else {
+            self.shown
+        }
+    }
+
+    /// Time has passed with the pointer where it was.
+    pub fn tick(&mut self, now: u64) -> Option<usize> {
+        self.over(self.on.map(|(at, _)| at), now)
+    }
+
+    /// The circle whose bubble is up.
+    pub fn shown(&self) -> Option<usize> {
+        self.shown
+    }
+
+    /// How long until `tick` changes anything, when nothing is said before: what is left of a rest on a circle that has no
+    /// bubble yet, or of the pointer's being on none while one is up. Nothing when nothing is under way.
+    pub fn wait(&self, now: u64) -> Option<u64> {
+        match (self.on, self.shown, self.off) {
+            (Some((_, since)), None, _) => Some((since + REST).saturating_sub(now)),
+            (None, Some(_), Some(off)) => Some((off + LEAVE).saturating_sub(now)),
+            _ => None,
+        }
+    }
+
+    /// A click, or a card that opens: the bubble is gone at once, and the pointer has to rest again.
+    pub fn forget(&mut self) {
+        *self = Rest::default();
+    }
 }
 
 /// A short while, as a small label says it: `12s`, `3m`, `1h 05m`.
@@ -1480,18 +1552,9 @@ pub const PAD: f64 = 10.0;
 pub const PILL_WIDTH: f64 = 48.0;
 /// A circle for an agent.
 pub const DOT: f64 = 36.0;
-/// What stands under a circle, and tells it from its neighbours: a gap from the ring, and a line of words (`39%`,
-/// `api`, `4m`) as tall as `SUBLABEL`.
-pub const SUBLABEL_GAP: f64 = 3.0;
-pub const SUBLABEL: f64 = 12.0;
-/// The room under a circle that its words take.
-pub const LABEL_ROOM: f64 = SUBLABEL_GAP + SUBLABEL;
-/// The clear glass between one slot's words and the circle of the next.
-pub const SLOT_GAP: f64 = 6.0;
-/// From the bottom of one circle to the top of the next: the words under the first, and the glass after them. Words
-/// that stood on the ring (at `bottom: -5`) lay over the arc and over the next circle; here they have a place of their
-/// own.
-pub const DOT_GAP: f64 = LABEL_ROOM + SLOT_GAP;
+/// From the bottom of one circle to the top of the next: clear glass, with nothing under a circle (what it is, is told
+/// by the bubble that comes when the pointer rests on it).
+pub const DOT_GAP: f64 = 6.0;
 /// Round the circles, inside the pill.
 pub const PILL_PAD: f64 = 8.0;
 /// The part of the pill under the agents (none: the pill is only its circles).
@@ -1516,8 +1579,7 @@ pub fn pill_height(agents: usize) -> f64 {
     let slots = shown + usize::from(more > 0);
     let mut height = PILL_PAD * 2.0 + TOOLS;
     if slots > 0 {
-        // Every slot has its words under it, the last one as well.
-        height += slots as f64 * DOT + (slots - 1) as f64 * DOT_GAP + LABEL_ROOM;
+        height += slots as f64 * DOT + (slots - 1) as f64 * DOT_GAP;
     }
     height
 }
@@ -2096,6 +2158,63 @@ pub fn dot_level(rail: Frame, at: usize) -> f64 {
     // the circles above.
     let from_top = PAD + PILL_PAD + at as f64 * (DOT + DOT_GAP) + DOT / 2.0;
     rail.y + rail.h - from_top
+}
+
+/// The circle the pointer, at `at` (in the system's coordinates), is on, counting from the top: given the rail's window and
+/// how many slots the pill has. None on the glass between two circles, off the pill, and on the chip that says how many more
+/// there are, which has no bubble.
+pub fn slot_at(rail: Frame, slots: usize, at: (f64, f64)) -> Option<usize> {
+    if at.0 < rail.x + PAD || at.0 > rail.x + rail.w - PAD {
+        return None;
+    }
+    let (shown, _) = seats(slots);
+    (0..shown).find(|&slot| (at.1 - dot_level(rail, slot)).abs() <= DOT / 2.0)
+}
+
+/// What the bubble is made of, in points. The window cannot ask its content how big it is, so, as the card's is, the bubble
+/// is counted.
+pub const TIP_INSET_X: f64 = 12.0;
+pub const TIP_INSET_Y: f64 = 9.0;
+/// The first line (what the circle is) and each of the others.
+pub const TIP_TITLE_LINE: f64 = 18.0;
+pub const TIP_LINE: f64 = 16.0;
+pub const TIP_TITLE_SIZE: f64 = 13.0;
+pub const TIP_TEXT_SIZE: f64 = 12.0;
+/// The least and the most wide the bubble is, without its margins; longer words are cut short with an ellipsis.
+pub const TIP_LEAST: f64 = 96.0;
+pub const TIP_MOST: f64 = 288.0;
+
+/// How wide `words` are when set at `size`, about: counted by the kind of letter, since the window is made before anything is
+/// drawn in it. A little over is better than a little under, which cuts the last letters off.
+fn words_width(words: &str, size: f64) -> f64 {
+    let ems: f64 = words
+        .chars()
+        .map(|ch| match ch {
+            'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' | ' ' | '\u{b7}' => 0.29,
+            't' | 'f' | 'r' | '(' | ')' | '-' | '/' | '[' | ']' => 0.37,
+            'm' | 'w' | '%' | '@' => 0.86,
+            'M' | 'W' => 0.92,
+            'A'..='Z' => 0.7,
+            '0'..='9' => 0.6,
+            ch if ch.is_ascii() => 0.58,
+            ch if u32::from(ch) >= 0x2e80 => 1.05,
+            _ => 0.64,
+        })
+        .sum();
+    ems * size
+}
+
+/// The bubble's window, margins and all: as wide as its longest line (between `TIP_LEAST` and `TIP_MOST`), and as tall as
+/// its lines.
+pub fn tip_size(lines: &[TipLine]) -> (f64, f64) {
+    let longest = lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| words_width(&line.words, if at == 0 { TIP_TITLE_SIZE } else { TIP_TEXT_SIZE }))
+        .fold(0.0, f64::max);
+    let wide = (longest + 6.0 + 2.0 * TIP_INSET_X).clamp(TIP_LEAST, TIP_MOST);
+    let tall = 2.0 * TIP_INSET_Y + TIP_TITLE_LINE + TIP_LINE * lines.len().saturating_sub(1) as f64;
+    (wide + 2.0 * PAD, tall + 2.0 * PAD)
 }
 
 #[cfg(test)]
@@ -2879,36 +2998,34 @@ The folder is /tmp \u{b7} not a banner
 
     #[test]
     fn the_pill_is_as_tall_as_its_circles_and_its_tools_say() {
-        // The padding alone; one circle; five; and more than there are seats for. Every circle has the room for its words
-        // under it, the last one too.
+        // The padding alone; one circle; five; and more than there are seats for. A circle has nothing under it: the pill is
+        // its circles, a gap apart.
         assert_eq!(pill_height(0), 16.0);
         assert_eq!(pill_height(0), PILL_PAD * 2.0 + TOOLS);
-        assert_eq!(pill_height(1), 67.0);
-        assert_eq!(pill_height(1), PILL_PAD * 2.0 + DOT + LABEL_ROOM);
-        assert_eq!(pill_height(5), 295.0);
-        assert_eq!(pill_height(SEATS), 409.0);
+        assert_eq!(pill_height(1), 52.0);
+        assert_eq!(pill_height(1), PILL_PAD * 2.0 + DOT);
+        assert_eq!(pill_height(5), 220.0);
+        assert_eq!(pill_height(SEATS), 304.0);
         // A chip that says how many more takes the place of the last circle and a gap.
-        assert_eq!(pill_height(SEATS + 1), 409.0);
-        assert_eq!(pill_height(100), 409.0);
+        assert_eq!(pill_height(SEATS + 1), 304.0);
+        assert_eq!(pill_height(100), 304.0);
+        // Four circles, as the rail's scripts have them: 198 with the margins.
+        assert_eq!(rail_size(4), (PILL_WIDTH + 2.0 * PAD, 198.0));
     }
 
     #[test]
-    fn the_words_under_a_circle_have_a_room_that_overlaps_neither_the_ring_nor_the_next_slot() {
-        // Under the ring by a gap, then the words, then clear glass before the next ring.
-        assert_eq!(LABEL_ROOM, SUBLABEL_GAP + SUBLABEL);
-        assert_eq!(DOT_GAP, LABEL_ROOM + SLOT_GAP);
-        const { assert!(SUBLABEL_GAP >= 3.0 && SLOT_GAP > 0.0) };
+    fn circles_are_a_gap_apart_and_nothing_stands_between_them() {
+        assert_eq!(DOT_GAP, 6.0);
         let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(3).1 };
         for at in 0..2 {
             // The system's coordinates go up: a thing under another has the smaller y.
             let ring_bottom = dot_level(rail, at) - DOT / 2.0;
-            let words_bottom = ring_bottom - SUBLABEL_GAP - SUBLABEL;
             let next_ring_top = dot_level(rail, at + 1) + DOT / 2.0;
-            assert_eq!(words_bottom - next_ring_top, SLOT_GAP, "{at}");
+            assert_eq!(ring_bottom - next_ring_top, DOT_GAP, "{at}");
         }
-        // Under the last circle the words have their room too, and then the padding of the pill.
+        // Under the last circle there is the padding of the pill, and nothing before it.
         let last_bottom = dot_level(rail, 2) - DOT / 2.0;
-        assert_eq!(last_bottom - LABEL_ROOM - (rail.y + PAD), PILL_PAD);
+        assert_eq!(last_bottom - (rail.y + PAD), PILL_PAD);
     }
 
     #[test]
@@ -2927,10 +3044,10 @@ The folder is /tmp \u{b7} not a banner
                 let highest = dot_level(rail, 0) + DOT / 2.0;
                 let lowest = dot_level(rail, shown - 1) - DOT / 2.0;
                 assert_eq!(top - highest, PILL_PAD, "{agents}");
-                // What is under the last circle: its words, and the padding (and the "+N" chip when there are more than SEATS).
+                // What is under the last circle: the padding (and the "+N" chip when there are more than SEATS).
                 assert_eq!(
                     lowest - bottom,
-                    TOOLS + PILL_PAD + LABEL_ROOM + if agents > SEATS { DOT + DOT_GAP } else { 0.0 },
+                    TOOLS + PILL_PAD + if agents > SEATS { DOT + DOT_GAP } else { 0.0 },
                     "{agents}"
                 );
             }
@@ -2943,9 +3060,8 @@ The folder is /tmp \u{b7} not a banner
             let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(agents).1 };
             rail.y + rail.h - dot_level(rail, at)
         };
-        // The margin, the padding of the pill and half a circle; then a circle and a gap (the room for its words) for each
-        // one on.
-        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (36.0, 93.0, 150.0));
+        // The margin, the padding of the pill and half a circle; then a circle and a gap for each one on.
+        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (36.0, 78.0, 120.0));
         assert_eq!(from_top(1, 0), from_top(SEATS, 0));
     }
 
@@ -3090,99 +3206,220 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(Tool::Stop.name(), "stop");
     }
 
-    #[test]
-    fn a_place_is_cut_down_to_what_fits_under_a_circle() {
-        assert_eq!(short_place("/Users/me/api"), Some("api".to_string()));
-        assert_eq!(short_place("/Users/me/api/"), Some("api".to_string()));
-        assert_eq!(short_place("tmp"), Some("tmp".to_string()));
-        // As many letters as fit are kept whole.
-        assert_eq!(short_place("exactly8"), Some("exactly8".to_string()));
-        assert_eq!(short_place("nine-char"), Some("nine-ch\u{2026}".to_string()));
-        // Letters count, and not bytes.
-        assert_eq!(short_place("/home/\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}-api-long"), Some("\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}-\u{2026}".to_string()));
-        // A place with no name has nothing to say.
-        assert_eq!(short_place("/"), None);
-        assert_eq!(short_place("  "), None);
-        assert_eq!(short_place(""), None);
+    /// What the bubble says, as plain words in order, for a test to compare.
+    fn said(lines: &[TipLine]) -> Vec<&str> {
+        lines.iter().map(|line| line.words.as_str()).collect()
+    }
+
+    fn told(five: Option<u32>, week: Option<u32>, pace: crate::limits::Pace) -> crate::limits::Said {
+        let part = |percent: u32| crate::limits::Part {
+            percent,
+            fill: percent as f32 / 100.0,
+            pace,
+            resets_in: "2h".to_string(),
+            at: "18:00".to_string(),
+        };
+        crate::limits::Said { five: five.map(part), week: week.map(part), resets: None, old: None }
     }
 
     #[test]
-    fn two_circles_of_one_program_look_alike_unless_one_was_given_a_picture() {
-        let named = |name: &str| Agent { name: name.into(), ..agent(1, Look::Idle) };
-        // The same program has the same logo, another program has another.
-        assert_eq!(named("Claude Code").face_key(), named("Claude Code").face_key());
-        assert_ne!(named("Claude Code").face_key(), named("Codex").face_key());
-        // A program without a logo has its letters, and the same letters look alike.
-        assert!(named("my-tool").face_key().starts_with("letters "));
-        assert_eq!(named("my-tool").face_key(), named("my-tool").face_key());
-        // What was chosen for a pane is what it is told by.
-        let chosen = Agent { mark: crate::mark::Mark::default().with_glyph(Some(0)), ..named("Claude Code") };
-        assert!(chosen.face_key().starts_with("glyph "));
-        assert_ne!(chosen.face_key(), named("Claude Code").face_key());
+    fn the_bubble_says_what_the_agent_was_asked_where_it_is_and_how_it_stands() {
+        let working = Agent {
+            task: Some("Fix the build".to_string()),
+            place: Some("api".to_string()),
+            for_secs: 125,
+            ..agent(1, Look::Working)
+        };
+        let lines = tip_lines(&working, None);
+        assert_eq!(said(&lines), ["Fix the build", "api", "Working 2m"]);
+        assert_eq!(
+            lines.iter().map(|line| line.tone).collect::<Vec<_>>(),
+            [TipTone::Plain, TipTone::Quiet, TipTone::State(Look::Working)]
+        );
+        // A task that runs over several lines is one line.
+        let long = Agent { task: Some("  Fix the build\n\n  and run the tests  ".to_string()), ..working.clone() };
+        assert_eq!(tip_lines(&long, None)[0].words, "Fix the build and run the tests");
     }
 
     #[test]
-    fn what_stands_under_a_circle_is_what_tells_it_from_the_others() {
-        let at = |look: Look, place: Option<&str>, secs: u64| Agent {
-            place: place.map(str::to_string),
-            for_secs: secs,
-            ..agent(1, look)
-        };
-        // Alone with nothing told, there is nothing to say until it has been at work for a while.
-        assert_eq!(sublabel(&at(Look::Working, Some("tmp"), 5), None, false, false), None);
-        let long = at(Look::Working, Some("tmp"), 125);
-        assert_eq!(sublabel(&long, None, false, false), Some(Sublabel::Elapsed(125)));
-        assert_eq!(Sublabel::Elapsed(125).words(), "2m");
-        // How long is for what works or waits: an idle agent that has been idle for an hour says nothing of it.
-        assert_eq!(sublabel(&at(Look::Idle, Some("tmp"), 3600), None, false, false), None);
-        let waits = at(Look::Waiting, None, 90);
-        assert_eq!(sublabel(&waits, None, false, false), Some(Sublabel::Elapsed(90)));
-        // How much of its limit is used goes first, in any company that is not its own kind.
-        assert_eq!(sublabel(&long, Some(39), true, false), Some(Sublabel::Usage(39)));
-        assert_eq!(Sublabel::Usage(39).words(), "39%");
-        // With nothing told of that, a place tells it from the rest, and where it has none the time does.
-        assert_eq!(sublabel(&long, None, true, false), Some(Sublabel::Place("tmp".to_string())));
-        assert_eq!(Sublabel::Place("tmp".to_string()).words(), "tmp");
-        assert_eq!(sublabel(&waits, None, true, false), Some(Sublabel::Elapsed(90)));
-        // Two circles of one program share one limit: the same figure under both tells nothing between them, so the place
-        // goes first. Where there is none either, the figure is all there is.
-        assert_eq!(sublabel(&long, Some(39), true, true), Some(Sublabel::Place("tmp".to_string())));
-        assert_eq!(sublabel(&waits, Some(39), true, true), Some(Sublabel::Usage(39)));
+    fn with_no_task_the_bubble_names_the_seat_and_what_the_agent_is() {
+        let plain = Agent { place: None, ..agent(1, Look::Idle) };
+        // Nothing asked, nowhere told: its name and how it stands, and no time before it has been so for a minute.
+        assert_eq!(said(&tip_lines(&plain, None)), ["Claude Code", "Idle"]);
+        let seated = Agent { seat: Some("builder".to_string()), place: Some("review".to_string()), ..agent(2, Look::Idle) };
+        assert_eq!(said(&tip_lines(&seated, None)), ["builder \u{b7} Claude Code", "review", "Idle"]);
+        // A task of only blanks is none.
+        let blank = Agent { task: Some("  \n ".to_string()), ..plain };
+        assert_eq!(tip_lines(&blank, None)[0].words, "Claude Code");
     }
 
     #[test]
-    fn circles_of_one_program_are_told_apart_by_their_places() {
-        let at = |pane: u32, name: &str, place: &str| Agent {
-            name: name.into(),
-            place: Some(place.into()),
-            ..agent(pane, Look::Idle)
-        };
-        let words = |subs: Vec<Option<Sublabel>>| -> Vec<Option<String>> {
-            subs.into_iter().map(|sub| sub.map(|sub| sub.words())).collect()
-        };
-        let agents = vec![at(1, "Claude Code", "/Users/me/api"), at(2, "Claude Code", "/Users/me/tmp"), at(3, "Codex", "/Users/me/web")];
-        // They share one limit, 39%: under both of Claude the same figure tells nothing, so their places do. Codex has a
-        // face of its own, and a figure of its own.
-        assert_eq!(
-            words(sublabels(&agents, &[Some(39), Some(39), Some(7)])),
-            [Some("api".to_string()), Some("tmp".to_string()), Some("7%".to_string())]
-        );
-        // Several of one kind with no logo and nothing told: the place is all that tells them apart.
-        let plain = vec![at(1, "cursio", "/a/api"), at(2, "cursio", "/a/web"), at(3, "cursio", "/a/tmp")];
-        assert_eq!(
-            words(sublabels(&plain, &[None, None, None])),
-            [Some("api".to_string()), Some("web".to_string()), Some("tmp".to_string())]
-        );
-        // One alone is told by nothing it does not say itself.
-        assert_eq!(words(sublabels(&agents[..1], &[None])), [None]);
-        assert_eq!(words(sublabels(&agents[..1], &[Some(39)])), [Some("39%".to_string())]);
-        // A picture chosen for one of the two makes them no twins: each is told by its own figure.
-        let mut chosen = agents.clone();
-        chosen[1].mark = crate::mark::Mark::default().with_glyph(Some(0));
-        assert_eq!(
-            words(sublabels(&chosen[..2], &[Some(39), Some(39)])),
-            [Some("39%".to_string()), Some("39%".to_string())]
-        );
+    fn the_home_folder_is_said_in_words_and_a_place_that_is_none_has_no_line() {
+        let home = Agent { place: Some("~".to_string()), ..agent(1, Look::Idle) };
+        assert_eq!(said(&tip_lines(&home, None)), ["Claude Code", "Home folder", "Idle"]);
+        // Only a place that is the home folder itself: a folder with a name that has a `~` in it is a folder.
+        let under = Agent { place: Some("host \u{b7} ~/api".to_string()), ..agent(1, Look::Idle) };
+        assert_eq!(tip_lines(&under, None)[1].words, "host \u{b7} ~/api");
+        let nowhere = Agent { place: Some("  ".to_string()), ..agent(1, Look::Idle) };
+        assert_eq!(said(&tip_lines(&nowhere, None)), ["Claude Code", "Idle"]);
+    }
+
+    #[test]
+    fn how_it_stands_has_the_word_of_every_place_and_the_time_once_it_is_a_minute() {
+        let at = |look: Look, secs: u64| Agent { for_secs: secs, ..agent(1, look) };
+        let stands = |agent: &Agent| tip_lines(agent, None).last().map(|line| (line.words.clone(), line.tone)).unwrap();
+        assert_eq!(stands(&at(Look::Working, 59)), ("Working".to_string(), TipTone::State(Look::Working)));
+        assert_eq!(stands(&at(Look::Working, 60)).0, "Working 1m");
+        assert_eq!(stands(&at(Look::Waiting, 90)), ("Needs you 1m".to_string(), TipTone::State(Look::Waiting)));
+        assert_eq!(stands(&at(Look::Done, 4000)).0, "Done 1h 06m");
+        assert_eq!(stands(&at(Look::Error, 3)).0, "Failed");
+        // The word is the one the card and the lists say: the model's (`activity::state_word`).
+        assert_eq!(stands(&at(Look::Waiting, 0)).0, Look::Waiting.word());
+        // An entry for a computer that cannot be reached says so, whatever look it has.
+        let mut away = at(Look::Idle, 0);
+        away.gone = Some(Gone { last_seen_secs: Some(240), agents: 2, waiting: 0, why: None, stuck: false });
+        assert_eq!(stands(&away).0, "Unreachable");
+    }
+
+    #[test]
+    fn the_bubble_tells_how_much_of_the_limit_is_used_in_the_colour_of_the_limit() {
+        let agent = Agent { place: None, ..agent(1, Look::Working) };
+        let lines = tip_lines(&agent, Some(&told(Some(39), Some(70), crate::limits::Pace::On)));
+        assert_eq!(said(&lines), ["Claude Code", "Working", "5 h limit 39%"]);
+        assert_eq!(lines[2].tone, TipTone::Limit(Level::Ok));
+        // The week's when the 5 hours' is not told.
+        let week = tip_lines(&agent, Some(&told(None, Some(80), crate::limits::Pace::On)));
+        assert_eq!(week.last().map(|line| (line.words.as_str(), line.tone)), Some(("Week limit 80%", TipTone::Limit(Level::Warn))));
+        // Nothing told, nothing said.
+        assert_eq!(said(&tip_lines(&agent, Some(&told(None, None, crate::limits::Pace::On)))), ["Claude Code", "Working"]);
+        assert_eq!(said(&tip_lines(&agent, None)), ["Claude Code", "Working"]);
+    }
+
+    #[test]
+    fn a_limit_warns_from_three_in_four_or_when_it_goes_too_fast_and_is_in_danger_from_nine_in_ten() {
+        use crate::limits::Pace;
+        let level = |percent: u32, pace: Pace| Level::of(told(Some(percent), None, pace).five.as_ref().unwrap());
+        assert_eq!(level(0, Pace::Under), Level::Ok);
+        assert_eq!(level(74, Pace::On), Level::Ok);
+        assert_eq!(level(75, Pace::On), Level::Warn);
+        assert_eq!(level(10, Pace::Over), Level::Warn);
+        assert_eq!(level(89, Pace::Under), Level::Warn);
+        assert_eq!(level(90, Pace::Under), Level::Danger);
+        assert_eq!(level(100, Pace::Over), Level::Danger);
+    }
+
+    #[test]
+    fn the_pointer_has_to_rest_on_a_circle_before_its_bubble_comes() {
+        let mut rest = Rest::default();
+        assert_eq!(rest.over(Some(1), 1000), None);
+        assert_eq!(rest.wait(1000), Some(REST));
+        assert_eq!(rest.over(Some(1), 1000 + REST - 1), None);
+        assert_eq!(rest.wait(1000 + REST - 1), Some(1));
+        assert_eq!(rest.over(Some(1), 1000 + REST), Some(1));
+        // Once it is up nothing is pending.
+        assert_eq!(rest.wait(1000 + REST), None);
+        // A hand that crosses the circles shows nothing: each has to be rested on.
+        let mut across = Rest::default();
+        for (ms, slot) in [(0, 0), (100, 1), (200, 2), (300, 3), (500, 3)] {
+            assert_eq!(across.over(Some(slot), ms), None, "{ms}");
+        }
+    }
+
+    #[test]
+    fn the_bubble_goes_when_the_pointer_has_been_on_no_circle_for_a_moment() {
+        let mut rest = Rest::default();
+        rest.over(Some(0), 0);
+        assert_eq!(rest.over(Some(0), REST), Some(0));
+        // It leaves: the bubble stays through the moment of a slip and goes after it.
+        assert_eq!(rest.over(None, 1000), Some(0));
+        assert_eq!(rest.wait(1000), Some(LEAVE));
+        assert_eq!(rest.over(None, 1000 + LEAVE - 1), Some(0));
+        assert_eq!(rest.over(None, 1000 + LEAVE), None);
+        assert_eq!(rest.wait(1000 + LEAVE), None);
+        // The pointer comes back before that: it never went.
+        let mut slip = Rest::default();
+        slip.over(Some(0), 0);
+        slip.over(Some(0), REST);
+        slip.over(None, 600);
+        assert_eq!(slip.over(Some(0), 600 + LEAVE - 1), Some(0));
+        assert_eq!(slip.over(None, 700 + LEAVE), Some(0), "the moment begins again each time the pointer leaves");
+    }
+
+    #[test]
+    fn moving_from_one_circle_to_the_next_shows_one_bubble_and_no_gap() {
+        let mut rest = Rest::default();
+        rest.over(Some(0), 0);
+        assert_eq!(rest.over(Some(0), REST), Some(0));
+        // Across the glass between two circles, then onto the next: the bubble is the next circle's at once, and was never gone.
+        assert_eq!(rest.over(None, 700), Some(0));
+        assert_eq!(rest.over(Some(1), 740), Some(1));
+        assert_eq!(rest.wait(740), None);
+        assert_eq!(rest.over(Some(1), 5000), Some(1));
+        // The toolkit's own hovers say it in either order: the circle that is left says nothing of the one that is on.
+        let mut hovers = Rest::default();
+        hovers.hover(0, true, 0);
+        assert_eq!(hovers.tick(REST), Some(0));
+        assert_eq!(hovers.hover(1, true, 1000), Some(1));
+        assert_eq!(hovers.hover(0, false, 1001), Some(1), "leaving a circle the pointer is no longer on changes nothing");
+        assert_eq!(hovers.over(Some(1), 1001 + LEAVE * 4), Some(1));
+        assert_eq!(hovers.hover(1, false, 2000), Some(1));
+        assert_eq!(hovers.tick(2000 + LEAVE), None);
+    }
+
+    #[test]
+    fn a_click_puts_the_bubble_away_and_the_pointer_rests_again() {
+        let mut rest = Rest::default();
+        rest.over(Some(2), 0);
+        assert_eq!(rest.over(Some(2), REST), Some(2));
+        rest.forget();
+        assert_eq!(rest.shown(), None);
+        assert_eq!(rest.wait(REST), None);
+        assert_eq!(rest.over(Some(2), REST + 10), None);
+        assert_eq!(rest.over(Some(2), REST + 10 + REST), Some(2));
+    }
+
+    #[test]
+    fn the_pointer_is_on_a_circle_where_the_circle_is() {
+        let rail = rail_frame(Frame { x: 0.0, y: 0.0, w: 1440.0, h: 876.0 }, rail_size(4), Side::Right, MIDDLE);
+        let x = rail.x + PAD + PILL_WIDTH / 2.0;
+        for slot in 0..4 {
+            let level = dot_level(rail, slot);
+            assert_eq!(slot_at(rail, 4, (x, level)), Some(slot));
+            assert_eq!(slot_at(rail, 4, (x, level + DOT / 2.0 - 0.5)), Some(slot));
+            assert_eq!(slot_at(rail, 4, (x, level - DOT / 2.0 + 0.5)), Some(slot));
+        }
+        // On the glass between two circles, above the first and under the last, nothing is under the pointer.
+        assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 0) - DOT / 2.0 - DOT_GAP / 2.0)), None);
+        assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 0) + DOT / 2.0 + 1.0)), None);
+        assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 3) - DOT / 2.0 - 1.0)), None);
+        // Off the pill, in its margin or beside it.
+        assert_eq!(slot_at(rail, 4, (rail.x + PAD - 1.0, dot_level(rail, 1))), None);
+        assert_eq!(slot_at(rail, 4, (rail.x + rail.w - PAD + 1.0, dot_level(rail, 1))), None);
+        // The chip of a pill that has more than there are seats for has no bubble.
+        let crowded = rail_frame(Frame { x: 0.0, y: 0.0, w: 1440.0, h: 876.0 }, rail_size(9), Side::Right, MIDDLE);
+        assert_eq!(slot_at(crowded, 9, (x, dot_level(crowded, SEATS - 2))), Some(SEATS - 2));
+        assert_eq!(slot_at(crowded, 9, (x, dot_level(crowded, SEATS - 1))), None);
+    }
+
+    #[test]
+    fn the_bubble_is_as_wide_as_its_longest_line_and_as_tall_as_its_lines() {
+        let line = |words: &str| TipLine { words: words.to_string(), tone: TipTone::Plain };
+        let short = tip_size(&[line("Idle")]);
+        let three = tip_size(&[line("Idle"), line("api"), line("Working 2m")]);
+        let four = tip_size(&[line("Idle"), line("api"), line("Working 2m"), line("5 h limit 39%")]);
+        // The margins of every panel are in it, and the room inside them.
+        assert_eq!(short.1, 2.0 * PAD + 2.0 * TIP_INSET_Y + TIP_TITLE_LINE);
+        assert_eq!(three.1 - short.1, 2.0 * TIP_LINE);
+        assert_eq!(four.1 - three.1, TIP_LINE);
+        // Short words do not make it narrower than the least; long ones do not make it wider than the most.
+        assert_eq!(short.0, TIP_LEAST + 2.0 * PAD);
+        let long = tip_size(&[line(&"Refactor the parser to use a precedence climbing loop. ".repeat(4))]);
+        assert_eq!(long.0, TIP_MOST + 2.0 * PAD);
+        // In between it follows the words.
+        let some = tip_size(&[line("Refactor the parser to use a loop")]);
+        assert!(some.0 > short.0 && some.0 < long.0, "{some:?}");
+        // Wider letters take more room than narrow ones.
+        assert!(words_width("MMMMMMMM", 12.0) > words_width("iiiiiiii", 12.0) * 2.0);
     }
 
     #[test]
@@ -3905,19 +4142,6 @@ The folder is /tmp \u{b7} not a banner
         card.menu = None;
         assert_eq!(blocks_of(&card, false), vec![Block::Screen(vec!["$ cargo check".into()])]);
 
-        // Live, outside, and gone agents have distinct `face_key` values because their avatars render differently.
-        let live = agent(2, Look::Idle);
-        let outside = Agent {
-            outside: Some(Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None }),
-            ..agent(3, Look::Idle)
-        };
-        let gone = Agent {
-            gone: Some(Gone { last_seen_secs: None, agents: 0, waiting: 0, why: None, stuck: false }),
-            ..agent(4, Look::Error)
-        };
-        assert_ne!(live.face_key(), outside.face_key());
-        assert_ne!(live.face_key(), gone.face_key());
-        assert_ne!(outside.face_key(), gone.face_key());
         clear_slot_controls();
     }
 

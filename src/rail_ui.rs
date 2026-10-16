@@ -12,9 +12,9 @@ use crate::field::{Field, FieldEvent};
 use crate::menu::Kind as MenuKind;
 use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::{
-    self, ACTIVITY, Agent, Block, CAPTION, CAPTION_GAP, CARD_WIDTH, Card, DOT, Dismissal, FOOTER, HAIRLINE,
-    HEADER, HELPER, INSET, Key, LABEL, LABEL_ROOM, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY,
-    SECTION, SLOT_GAP, SUBLABEL, SUBLABEL_GAP, Show, Side, Silence, TAIL_LINE, TAIL_PAD, Tally, Tool,
+    self, ACTIVITY, Agent, Block, CAPTION, CAPTION_GAP, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, HAIRLINE,
+    HEADER, HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION, Show,
+    Side, Silence, TAIL_LINE, TAIL_PAD, Tally, Tool,
 };
 use crate::shell::Shell;
 use crate::summon::Frame;
@@ -92,6 +92,9 @@ pub enum RailEvent {
     /// The pointer moved onto a circle while a card is already open: switch the
     /// open card to this agent without requiring another click.
     Peek(Key),
+    /// The pointer came onto the circle at this place (counted from the top), or went off it: when it rests on a circle a
+    /// bubble says what the circle is. It is heard where the shell does not look for the pointer itself (a test).
+    Over(usize, bool),
 }
 
 /// What the rail's windows show.
@@ -339,18 +342,21 @@ fn cast(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
 
 /// The colour of a limit's bar and arc, from how full it is and whether it is going faster than its time.
 fn limit_tone(part: &crate::limits::Part, theme: &Theme) -> Hsla {
-    if part.percent >= 90 {
-        theme.danger
-    } else if part.percent >= 75 || part.pace == crate::limits::Pace::Over {
-        theme.warn
-    } else {
-        theme.ok
+    level_tone(rail::Level::of(part), theme)
+}
+
+/// The colour of a limit that is this full.
+fn level_tone(level: rail::Level, theme: &Theme) -> Hsla {
+    match level {
+        rail::Level::Danger => theme.danger,
+        rail::Level::Warn => theme.warn,
+        rail::Level::Ok => theme.ok,
     }
 }
 
 /// The item of an agent in the pill: a 36 square with the agent's tile at its middle and how the agent stands as one mark at the tile's
-/// corner. Where the pointer is on its slot (`group`, the words under it too) the square takes a tone, and a stronger one when it is the
-/// one whose card is open: a soft shape under the tile, and no line anywhere. `kids` is how the panes that stand under it are (see
+/// corner. Where the pointer is on its slot (`group`) the square takes a tone, and a stronger one when it is the one whose card is
+/// open: a soft shape under the tile, and no line anywhere. `kids` is how the panes that stand under it are (see
 /// `rail::arrange`): a dot on its lower left for each.
 fn item(
     agent: &Agent,
@@ -396,8 +402,7 @@ fn item(
                 .child(SharedString::from(chip.to_string())),
         );
     }
-    // The helpers it has at work (its subagents): how many, as a number on the corner of its tile. What is said of the agent
-    // stands under the item, in the slot (`slot`).
+    // The helpers it has at work (its subagents): how many, as a number on the corner of its tile.
     let helpers = agent.helpers_at_work();
     if helpers > 0 {
         item = item.child(
@@ -456,55 +461,24 @@ fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> 
         .collect()
 }
 
-/// The words under a circle: what tells it from its neighbours, in one line.
-fn caption(words: SharedString, color: Hsla) -> gpui_kit::Div {
-    div()
-        .mt(px(SUBLABEL_GAP as f32))
-        .h(px(SUBLABEL as f32))
-        .max_w(px(PILL_WIDTH as f32 - 6.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .truncate()
-        .text_size(px(9.0))
-        .line_height(px(SUBLABEL as f32))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(color)
-        .child(words)
-}
-
-/// A slot of the pill: the item of an agent, and under it (in a room of its own, so that nothing lies over the ring
-/// or the next slot) the words that tell it from the others. The whole slot is what the pointer picks, so the words
-/// open the card as the circle does.
-#[allow(clippy::too_many_arguments)]
+/// A slot of the pill: the item of an agent, which is all of it: what the circle is, is told by the bubble that comes when the
+/// pointer rests on it (`TipView`), and not by words under it. The whole slot is what the pointer picks.
 fn slot(
     ix: usize,
     agent: &Agent,
     chip: Option<&str>,
-    said: Option<&crate::limits::Said>,
-    sub: Option<&rail::Sublabel>,
     kids: &[Look],
     selected: bool,
     theme: Theme,
     clock: Duration,
 ) -> Stateful<gpui_kit::Div> {
     let group = SharedString::from(format!("rail-slot-{ix}"));
-    let primary = said.and_then(|said| said.five.as_ref().or(said.week.as_ref()));
-    let words = sub.map(|sub| {
-        // A figure of a limit is in the colour of how full it is; the rest is quiet.
-        let color = match (sub, primary) {
-            (rail::Sublabel::Usage(_), Some(part)) => limit_tone(part, &theme),
-            _ => theme.text_dim,
-        };
-        crate::probe::named(caption(SharedString::from(sub.words()), color), move || format!("rail-sub-{}", ix + 1))
-    });
     crate::probe::named(
         div()
             .id(("agent", ix))
             .group(group.clone())
             .w_full()
-            .h(px(DOT as f32 + LABEL_ROOM as f32))
+            .h(px(DOT as f32))
             .flex_none()
             .flex()
             .flex_col()
@@ -513,8 +487,7 @@ fn slot(
             .when(selected, |this| {
                 this.tooltip(widgets::tip("Click again to close", None, None, theme))
             })
-            .child(item(agent, chip, kids, selected, &group, theme, clock))
-            .children(words),
+            .child(item(agent, chip, kids, selected, &group, theme, clock)),
         move || format!("rail-slot-{}", ix + 1),
     )
 }
@@ -571,9 +544,14 @@ fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_ki
 }
 
 fn forget_pill_probes() {
-    for prefix in ["rail-slot-", "rail-sub-", "rail-more"] {
+    for prefix in ["rail-slot-", "rail-more"] {
         crate::probe::forget_named(prefix);
     }
+}
+
+fn forget_tip_probes() {
+    // `rail-tip` and the lines of it, `rail-tip-1` ...
+    crate::probe::forget_named("rail-tip");
 }
 
 fn forget_card_probes() {
@@ -640,10 +618,6 @@ impl Render for Pill {
         }
 
         let chips = rail::host_chips(&agents);
-        // What each circle has told of its limits, and from it what stands under the circle.
-        let told: Vec<Option<crate::limits::Said>> = agents.iter().take(shown).map(|agent| crate::limits::said_for(&agent.name)).collect();
-        let usage: Vec<Option<u32>> = told.iter().map(|said| rail::usage_of(said.as_ref())).collect();
-        let subs = rail::sublabels(&agents[..shown], &usage);
         let circles = agents.iter().take(shown).enumerate().map(|(ix, agent)| {
             let key = agent.key.clone();
             let selected = open.as_ref() == Some(&key);
@@ -651,8 +625,9 @@ impl Render for Pill {
             let hover_pill = pill.clone();
             let hover_key = key.clone();
             let kids: Vec<Look> = rail::kid_rows(&key).iter().map(|kid| kid.look).collect();
-            slot(ix, agent, chips[ix].as_deref(), told[ix].as_ref(), subs[ix].as_ref(), &kids, selected, theme, clock)
+            slot(ix, agent, chips[ix].as_deref(), &kids, selected, theme, clock)
                 .on_hover(move |&hovered, _, cx| {
+                    emit(&hover_pill, RailEvent::Over(ix, hovered), cx);
                     if hovered {
                         emit(&hover_pill, RailEvent::Peek(hover_key.clone()), cx);
                     }
@@ -662,29 +637,22 @@ impl Render for Pill {
                 })
         });
 
-        // The chip that says how many more there are is a slot like the others, with a word under it.
-        let rest = div()
-            .w_full()
-            .h(px(DOT as f32 + LABEL_ROOM as f32))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(
-                div()
-                    .size(px(DOT as f32))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(design::R_CONTROL))
-                    .bg(design::hover(&theme, Tone::Floating))
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.text_dim)
-                    .child(SharedString::from(format!("+{more}"))),
-            )
-            .child(caption(SharedString::from("more"), theme.text_faint));
+        // The chip that says how many more there are is a slot like the others, and says the number and no word.
+        let rest = div().w_full().h(px(DOT as f32)).flex_none().flex().flex_col().items_center().child(crate::probe::named(
+            div()
+                .size(px(DOT as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(design::R_CONTROL))
+                .bg(design::hover(&theme, Tone::Floating))
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text_dim)
+                .child(SharedString::from(format!("+{more}"))),
+            || "rail-more".into(),
+        ));
 
         let capsule = div()
             .relative()
@@ -701,13 +669,12 @@ impl Render for Pill {
             .when(shown > 0, |this| {
                 this.child(
                     div()
-                        // The width of what the capsule holds: a slot is as wide as that, so that the words under a
-                        // circle may be wider than the circle.
+                        // The width of what the capsule holds: a slot is as wide as that.
                         .w(px(PILL_WIDTH as f32 - 2.0))
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(px(SLOT_GAP as f32))
+                        .gap(px(DOT_GAP as f32))
                         .children(circles)
                         .when(more > 0, |this| this.child(rest)),
                 )
@@ -2139,6 +2106,86 @@ impl Render for CardView {
     }
 }
 
+// ---- the bubble ----------------------------------------------------------
+
+/// The bubble beside a circle that the pointer has rested on: what the circle is, in a few lines, on the card's own surface and
+/// with its pointer tab, so that it reads as a small card. It is a window of its own, which the circles' windows do not give
+/// way to, and it lies beside the pill and not over a circle: a click on a circle is the pill's.
+pub struct TipView {
+    state: Entity<RailState>,
+    /// What it says: the shell tells it when the pointer rests on another circle, and it keeps what it said while it goes away.
+    tip: rail::Tip,
+}
+
+impl TipView {
+    pub fn new(state: Entity<RailState>, tip: rail::Tip) -> Self {
+        TipView { state, tip }
+    }
+
+    /// The pointer went on to another circle: the bubble stays and says that circle's lines.
+    pub fn say(&mut self, tip: rail::Tip, cx: &mut Context<Self>) {
+        if self.tip != tip {
+            self.tip = tip;
+            cx.notify();
+        }
+    }
+}
+
+impl Render for TipView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        forget_tip_probes();
+        let state = self.state.read(cx);
+        let (theme, side) = (state.theme, state.side);
+        let lines = self.tip.lines.iter().enumerate().map(|(at, line)| {
+            let color = match line.tone {
+                rail::TipTone::Plain => theme.text,
+                rail::TipTone::Quiet => theme.text_dim,
+                rail::TipTone::State(look) => tone(look, &theme),
+                rail::TipTone::Limit(level) => level_tone(level, &theme),
+            };
+            let (size, height, weight) = if at == 0 {
+                (rail::TIP_TITLE_SIZE, rail::TIP_TITLE_LINE, FontWeight::SEMIBOLD)
+            } else {
+                (rail::TIP_TEXT_SIZE, rail::TIP_LINE, FontWeight::NORMAL)
+            };
+            crate::probe::named(
+                div()
+                    .w_full()
+                    .h(px(height as f32))
+                    .flex_none()
+                    .truncate()
+                    .text_size(px(size as f32))
+                    .line_height(px(height as f32))
+                    .font_weight(weight)
+                    .text_color(color)
+                    .child(SharedString::from(line.words.clone())),
+                move || format!("rail-tip-{}", at + 1),
+            )
+        });
+        div()
+            .relative()
+            .size_full()
+            .p(px(PAD as f32))
+            .child(card_beak(side, theme))
+            .child(crate::probe::named(
+                div()
+                    .relative()
+                    .size_full()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .px(px(rail::TIP_INSET_X as f32))
+                    .py(px(rail::TIP_INSET_Y as f32))
+                    .rounded(px(design::R_CONTROL))
+                    .bg(design::fill(&theme, Tone::Floating))
+                    .shadow(cast(&theme))
+                    .text_color(theme.text)
+                    .children(lines),
+                || "rail-tip".into(),
+            ))
+    }
+}
+
 // ---- keeping the windows -------------------------------------------------
 
 thread_local! {
@@ -2179,6 +2226,13 @@ pub struct Host {
     pub state: Entity<RailState>,
     pill: Option<Panel>,
     card: Option<Panel>,
+    /// The bubble beside the circle the pointer rests on, and what it says.
+    tip: Option<Panel>,
+    said: Option<rail::Tip>,
+    /// Where the pointer is among the circles, by the clock of `began`, and the call that comes when a rest or a leaving is over.
+    rest: rail::Rest,
+    began: Instant,
+    rest_wake: Option<Task<()>>,
     /// The target frames of the pill and card while a card is open, read by `card_watch`.
     frames: Rc<Cell<Option<(Frame, Frame)>>>,
     card_watch: Option<Task<()>>,
@@ -2222,6 +2276,11 @@ pub fn notch_shapes(side: Side, n: usize) -> Vec<Shape> {
 /// The shape of the card's glass, in a window of this size.
 pub fn card_shapes(size: (f64, f64)) -> Vec<Shape> {
     vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: RADIUS }]
+}
+
+/// The shape of the bubble's glass, in a window of this size: as round as a control is, for it is a small thing.
+pub fn tip_shapes(size: (f64, f64)) -> Vec<Shape> {
+    vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: f64::from(design::R_CONTROL) }]
 }
 
 fn in_rect(rect: Frame, (x, y): (f64, f64)) -> bool {
@@ -2276,6 +2335,14 @@ pub fn looks(
     (pill, card)
 }
 
+/// Where the bubble of the circle at `slot` is, of a window as big as `size`: on the inner side of the rail and level with the
+/// circle, where its card would be, and kept inside `area`.
+pub fn tip_look(area: Frame, side: Side, at: f64, agents: &[Agent], slot: usize, size: (f64, f64)) -> PanelLook {
+    let (pill, _) = looks(area, side, at, agents, None, false);
+    let frame = rail::card_frame(area, pill.frame, size, side, rail::dot_level(pill.frame, slot));
+    PanelLook { frame, shapes: tip_shapes(size) }
+}
+
 impl Host {
     pub fn new(
         theme: Theme,
@@ -2290,6 +2357,11 @@ impl Host {
             state,
             pill: None,
             card: None,
+            tip: None,
+            said: None,
+            rest: rail::Rest::default(),
+            began: Instant::now(),
+            rest_wake: None,
             frames: Rc::new(Cell::new(None)),
             card_watch: None,
             show,
@@ -2352,6 +2424,12 @@ impl Host {
         rail::on_the_rail(panel.target.frame, self.tucked, self.side, at)
     }
 
+    /// The circle of the pill (counted from the top) that the pointer, at `at`, is on, as the pill is where it is going.
+    pub fn slot_under(&self, at: (f64, f64), cx: &App) -> Option<usize> {
+        let panel = self.pill.as_ref().filter(|_| !self.tucked)?;
+        rail::slot_at(panel.target.frame, rail::slot_count(&self.state.read(cx).agents), at)
+    }
+
     /// Whether the pointer, at `at`, is near enough the rail to be on its way to it.
     pub fn pointer_near(&self, at: (f64, f64)) -> bool {
         let Some(panel) = &self.pill else {
@@ -2384,7 +2462,7 @@ impl Host {
             return;
         }
         self.dark = dark;
-        for panel in [&self.pill, &self.card].into_iter().flatten() {
+        for panel in [&self.pill, &self.card, &self.tip].into_iter().flatten() {
             if let Some(native) = &panel.native {
                 native.tint(self.dark);
             }
@@ -2398,7 +2476,7 @@ impl Host {
         crate::macos::set_rail_everywhere(on);
         #[cfg(not(target_os = "macos"))]
         let _ = on;
-        for panel in [&self.pill, &self.card].into_iter().flatten() {
+        for panel in [&self.pill, &self.card, &self.tip].into_iter().flatten() {
             if let Some(native) = &panel.native {
                 native.apply_plan();
             }
@@ -2489,6 +2567,74 @@ impl Host {
             Some(look) => self.place_card(look, ceiling, cx),
             None => self.close_card(true, cx),
         }
+        // The bubble follows its circle when the circles move or change, and goes when a card opens.
+        self.tell(self.rest.shown(), cx);
+    }
+
+    /// The pointer is on the circle at `slot` (counted from the top) or on none, as the shell found it by looking for the pointer:
+    /// what the bubble does follows.
+    pub fn pointer_over(&mut self, slot: Option<usize>, cx: &mut Context<Shell>) {
+        let shown = self.rest.over(slot, self.clock());
+        self.tell(shown, cx);
+    }
+
+    /// A circle's own hover says that the pointer came onto it, or went off it. It is heard only where the shell does not look for
+    /// the pointer (a test): where it does, the looks say it, and a window that is not in front is not told in a way that can be
+    /// relied on.
+    pub fn circle_hovered(&mut self, slot: usize, on: bool, cx: &mut Context<Shell>) {
+        if self.watches_the_pointer() {
+            return;
+        }
+        let shown = self.rest.hover(slot, on, self.clock());
+        self.tell(shown, cx);
+    }
+
+    /// Milliseconds on the clock that the rest of the pointer is kept by.
+    fn clock(&self) -> u64 {
+        u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Makes the bubble that of the circle `shown`, or puts it away.
+    fn tell(&mut self, shown: Option<usize>, cx: &mut Context<Shell>) {
+        // The card says all of it, and would lie under the bubble; the notch has no circles to rest on.
+        let blocked = self.pill.is_none() || self.tucked || self.state.read(cx).card.is_some();
+        let tip = shown.filter(|_| !blocked).and_then(|slot| {
+            let agents = self.state.read(cx).agents.clone();
+            let heads = rail::heads(&agents);
+            let head = heads.get(slot).filter(|_| slot < rail::seats(heads.len()).0)?;
+            let lines = rail::tip_lines(head, crate::limits::said_for(&head.name).as_ref());
+            Some((slot, rail::Tip { key: head.key.clone(), lines }, agents))
+        });
+        // Where the pointer cannot rest (a card is open, the circle is gone), it has to start again.
+        if shown.is_some() && tip.is_none() {
+            self.rest.forget();
+        }
+        match tip {
+            Some((slot, tip, agents)) => {
+                let (area, ceiling) = panel::area(self.scripted);
+                let look = tip_look(area, self.side, self.at, &agents, slot, rail::tip_size(&tip.lines));
+                self.place_tip(look, tip, ceiling, cx);
+            }
+            None => self.close_tip(true, cx),
+        }
+        self.wake_when_rested(cx);
+    }
+
+    /// Calls `tell` again when a rest on a circle, or a leaving, is over, if nothing is said before: the pointer that does not
+    /// move says nothing.
+    fn wake_when_rested(&mut self, cx: &mut Context<Shell>) {
+        self.rest_wake = self.rest.wait(self.clock()).map(|ms| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(ms + 1)).await;
+                let _ = this.update(cx, |shell, cx| shell.rail_rested(cx));
+            })
+        });
+    }
+
+    /// A rest on a circle, or a leaving, may be over: the pointer has not moved since.
+    pub fn rested(&mut self, cx: &mut Context<Shell>) {
+        let shown = self.rest.tick(self.clock());
+        self.tell(shown, cx);
     }
 
     /// Opens a window that does not take the keyboard: the card is for
@@ -2640,6 +2786,37 @@ impl Host {
         self.watch_card(cx);
     }
 
+    /// Puts the bubble where it is to be, saying `tip`. The pointer going on from one circle to the next moves the bubble that is up
+    /// along and changes what it says: it is not closed for another to be opened, so that there is no gap between the two.
+    fn place_tip(&mut self, look: PanelLook, tip: rail::Tip, ceiling: f64, cx: &mut Context<Shell>) {
+        if Self::outgrown(&self.tip, &look) {
+            self.close_tip(false, cx);
+        }
+        if self.tip.is_none() {
+            // It comes out of the rail, as the card does.
+            let start = self.look_at_edge(&look, self.side);
+            let said = tip.clone();
+            self.tip = self.open(&start, ceiling, cx, move |state, _, cx| cx.new(|_| TipView::new(state, said)));
+        } else if let Some(view) = self.tip_view() {
+            view.update(cx, |view, cx| view.say(tip.clone(), cx));
+        }
+        self.said = Some(tip);
+        if let Some(panel) = &mut self.tip {
+            Self::glide(panel, look, cx);
+        }
+    }
+
+    /// Puts the bubble away, if there is one.
+    fn close_tip(&mut self, animated: bool, cx: &mut Context<Shell>) {
+        self.said = None;
+        if self.tip.is_none() {
+            return;
+        }
+        forget_tip_probes();
+        let toward = Some(self.side);
+        Self::take(self.tip.take(), cx, animated, toward);
+    }
+
     /// Watches for a mouse press outside the pill and the card while a card is
     /// open: a press elsewhere on the screen puts the card away unless a reply
     /// is typed in its field or an answer is being held.
@@ -2778,6 +2955,10 @@ impl Host {
     /// Puts the pill away.
     pub fn close(&mut self, animated: bool, cx: &mut Context<Shell>) {
         forget_pill_probes();
+        // No bubble outlives the pill it is beside.
+        self.rest.forget();
+        self.rest_wake = None;
+        self.close_tip(animated, cx);
         let toward = Some(self.side);
         Self::take(self.pill.take(), cx, animated, toward);
     }
@@ -2797,6 +2978,20 @@ impl Host {
 
     pub fn card_handle(&self) -> Option<AnyWindowHandle> {
         self.card.as_ref().map(|panel| panel.handle)
+    }
+
+    #[cfg(feature = "offscreen")]
+    pub fn tip_handle(&self) -> Option<AnyWindowHandle> {
+        self.tip.as_ref().map(|panel| panel.handle)
+    }
+
+    /// What the bubble that is up says, and whose circle it is beside.
+    pub fn tip_said(&self) -> Option<&rail::Tip> {
+        self.said.as_ref()
+    }
+
+    fn tip_view(&self) -> Option<Entity<TipView>> {
+        self.tip.as_ref()?.view.clone().downcast::<TipView>().ok()
     }
 
     /// The card's view, for a test to type into.
@@ -2822,6 +3017,10 @@ impl Host {
 
     pub fn card_frame(&self) -> Option<Frame> {
         self.card.as_ref().map(|panel| panel.at.borrow().frame)
+    }
+
+    pub fn tip_frame(&self) -> Option<Frame> {
+        self.tip.as_ref().map(|panel| panel.at.borrow().frame)
     }
 }
 
@@ -3281,12 +3480,12 @@ mod tests {
 
     #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
-    fn the_words_under_a_circle_stand_between_its_ring_and_the_next_slot(cx: &mut gpui_kit::TestAppContext) {
+    fn a_circle_has_nothing_under_it_and_the_next_one_is_a_gap_away(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
         let _turn = one_at_a_time();
         rail::clear_slot_controls();
-        // Three of one program, in three places: nothing but their places tells them apart.
-        let at = |pane: u32, place: &str| Agent { place: Some(place.into()), ..agent(pane, Look::Idle) };
+        // Three of one program, at work in three places: what tells them apart is in the bubble, and not under the circles.
+        let at = |pane: u32, place: &str| Agent { place: Some(place.into()), for_secs: 600, ..agent(pane, Look::Working) };
         let agents = vec![at(1, "/Users/me/api"), at(2, "/Users/me/web"), at(3, "/Users/me/tmp")];
         let state = cx.new(|_| RailState {
             theme: Theme::new(crate::theme::Appearance::Dark),
@@ -3317,30 +3516,243 @@ mod tests {
         };
         let seen = in_pill(3, cx);
         for ix in 0..3usize {
-            let (slot, words) = (seen.of(&format!("rail-slot-{}", ix + 1)), seen.of(&format!("rail-sub-{}", ix + 1)));
-            // The slots are one pitch apart, the first of them under the padding of the pill.
+            let slot = seen.of(&format!("rail-slot-{}", ix + 1));
+            // The slots are one pitch apart, the first of them under the padding of the pill, and each is its circle and no more.
             assert!(is(slot[1], PAD + PILL_PAD + ix as f64 * (DOT + rail::DOT_GAP)), "{ix}: {slot:?}");
-            assert!(is(slot[3], DOT + LABEL_ROOM), "{ix}: {slot:?}");
-            // The words begin a gap under the ring (the slot begins with it), and are as tall as the room they have.
-            assert!(is(words[1], f64::from(slot[1]) + DOT + SUBLABEL_GAP) && is(words[3], SUBLABEL), "{ix}: {words:?} under {slot:?}");
-            // They are in the capsule, and clear of the ring of the next slot.
-            assert!(words[0] >= PAD as f32 && right(words) <= (PAD + PILL_WIDTH) as f32, "{ix}: {words:?}");
+            assert!(is(slot[3], DOT), "{ix}: {slot:?}");
             if ix < 2 {
                 let next = seen.of(&format!("rail-slot-{}", ix + 2));
-                assert!(is(next[1] - bottom(words), SLOT_GAP), "{ix}: {words:?} then {next:?}");
+                assert!(is(next[1] - bottom(slot), rail::DOT_GAP), "{ix}: {slot:?} then {next:?}");
             } else {
                 // Under the last, the padding of the pill is what is left.
                 assert!(is(bottom(slot) + PILL_PAD as f32 - PAD as f32, rail::pill_height(3)), "{ix}: {slot:?}");
             }
         }
-        // One that is alone has nothing to tell it from, and nothing is put under it.
+        // The pill draws its three circles and nothing else that has a name: no words stand under them.
+        assert_eq!(seen.0.keys().collect::<Vec<_>>(), ["rail-slot-1", "rail-slot-2", "rail-slot-3"]);
+        // One that is alone is the same, a circle and the padding.
         state.update(cx, |state, cx| {
             state.agents = vec![agents[0].clone()];
             cx.notify();
         });
         let seen = in_pill(1, cx);
-        assert!(seen.has("rail-slot-1") && !seen.has("rail-sub-1"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+        assert!(is(seen.of("rail-slot-1")[3], DOT), "{:?}", seen.0.keys().collect::<Vec<_>>());
+        // With more than there are seats for, the chip that says how many more is the last slot: a circle's size, with no word under it.
+        state.update(cx, |state, cx| {
+            state.agents = (1..=9).map(|pane| at(pane, "/Users/me/api")).collect();
+            cx.notify();
+        });
+        let seen = in_pill(9, cx);
+        let (shown, more) = rail::seats(9);
+        let chip = seen.of("rail-more");
+        assert!(is(chip[3], DOT) && is(chip[2], DOT), "{chip:?}");
+        assert!(is(chip[1], PAD + PILL_PAD + shown as f64 * (DOT + rail::DOT_GAP)), "{chip:?}");
+        assert!(is(bottom(chip) + PILL_PAD as f32 - PAD as f32, rail::pill_height(9)), "{chip:?} for {more} more");
         rail::clear_slot_controls();
+    }
+
+    /// The pointer moved to `at` (the window's points) and a frame was drawn for it, as a hand makes it.
+    #[cfg(feature = "offscreen")]
+    fn move_to(window: &mut Window, cx: &mut App, at: (f32, f32)) {
+        use gpui_kit::test::TestWindowExt as _;
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                position: gpui_kit::point(px(at.0), px(at.1)),
+                pressed_button: None,
+                modifiers: Default::default(),
+            }),
+            cx,
+        );
+        window.render_frame(cx);
+    }
+
+    /// What was said of where the pointer is among the circles, in order: the place of the circle and whether it came onto it.
+    #[cfg(feature = "offscreen")]
+    fn overs(events: &Rc<RefCell<Vec<RailEvent>>>) -> Vec<(usize, bool)> {
+        events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                RailEvent::Over(slot, on) => Some((*slot, *on)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_circle_says_when_the_pointer_comes_onto_it_and_goes_off_it_and_a_click_on_it_still_picks_it(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        rail::clear_slot_controls();
+        let agents = vec![agent(1, Look::Working), agent(2, Look::Idle), agent(3, Look::Done)];
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: agents.clone(),
+            card: None,
+            side: Side::Right,
+            tucked: false,
+        });
+        let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
+        let handle = cx.update(|cx| {
+            gpui_kit::init(cx);
+            let events = events.clone();
+            cx.subscribe(&state, move |_, event: &RailEvent, _| events.borrow_mut().push(event.clone())).detach();
+            let (handle, _view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| Pill::new(state.clone(), cx))
+            })
+            .expect("a window");
+            handle
+        });
+        let seen = cx
+            .update_window(handle, |_, window, cx| {
+                let (w, h) = rail::rail_size(3);
+                window.resize(gpui_kit::size(px(w as f32), px(h as f32)));
+                window.bounds_changed(cx);
+                crate::probe::forget_named("rail-");
+                window.render_frame(cx);
+                drawn(window, cx, &["rail-slot-1", "rail-slot-2", "rail-slot-3"])
+            })
+            .unwrap();
+        let middle = |name: &str| {
+            let at = seen.of(name);
+            (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0)
+        };
+        // What is emitted reaches whoever listens when the update is over, so each step is an update of its own.
+        let point = |cx: &mut gpui_kit::TestAppContext, at: (f32, f32)| {
+            cx.update_window(handle, |_, window, cx| move_to(window, cx, at)).unwrap();
+        };
+        // Onto a circle: it is said once, and a move within it says nothing more.
+        point(cx, middle("rail-slot-1"));
+        assert_eq!(overs(&events), [(0, true)]);
+        point(cx, (middle("rail-slot-1").0, middle("rail-slot-1").1 + 3.0));
+        assert_eq!(overs(&events), [(0, true)]);
+        // Off the circles, onto the margin of the window: it is said that it went off.
+        point(cx, (2.0, 2.0));
+        assert_eq!(overs(&events), [(0, true), (0, false)]);
+        // From one circle to the next: the first is left, the second is come onto, and nothing else is said.
+        events.borrow_mut().clear();
+        point(cx, middle("rail-slot-1"));
+        point(cx, middle("rail-slot-2"));
+        let said = overs(&events);
+        assert!(said.len() == 3 && said.contains(&(0, false)) && said.contains(&(1, true)), "{said:?}");
+        // A click on a circle is the circle's: it picks it, whether or not what it says is up.
+        events.borrow_mut().clear();
+        cx.update_window(handle, |_, window, cx| click(window, cx, "rail-slot-3")).unwrap();
+        assert!(
+            events.borrow().iter().any(|event| matches!(event, RailEvent::Pick(key) if *key == (None, 3))),
+            "{:?}",
+            events.borrow()
+        );
+        rail::clear_slot_controls();
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_bubble_draws_its_lines_in_the_window_that_was_counted_for_them(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        let line = |words: &str, tone| rail::TipLine { words: words.to_string(), tone };
+        let four = rail::Tip {
+            key: (None, 1),
+            lines: vec![
+                line("Fix the build", rail::TipTone::Plain),
+                line("api", rail::TipTone::Quiet),
+                line("Working 2m", rail::TipTone::State(Look::Working)),
+                line("5 h limit 39%", rail::TipTone::Limit(rail::Level::Ok)),
+            ],
+        };
+        let three = rail::Tip { key: (None, 2), lines: four.lines[..3].to_vec() };
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: Vec::new(),
+            card: None,
+            side: Side::Right,
+            tucked: false,
+        });
+        let (handle, view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| TipView::new(state.clone(), four.clone()))
+            })
+            .expect("a window")
+        });
+        let (w, h) = rail::tip_size(&four.lines);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(w as f32), px(h as f32)));
+            window.bounds_changed(cx);
+            crate::probe::forget_named("rail-");
+            window.render_frame(cx);
+            let seen = drawn(window, cx, &["rail-tip", "rail-tip-4"]);
+            // The glass is the window but for the margins of a panel.
+            let glass = seen.of("rail-tip");
+            assert!(is(glass[0], PAD) && is(glass[1], PAD), "{glass:?}");
+            assert!(is(glass[2], w - 2.0 * PAD) && is(glass[3], h - 2.0 * PAD), "{glass:?} in {w} x {h}");
+            // The lines are in it, one under the other, each as tall as it was counted: the first is the title.
+            let lines: Vec<[f32; 4]> = (1..=4).map(|n| seen.of(&format!("rail-tip-{n}"))).collect();
+            assert!(is(lines[0][1], PAD + rail::TIP_INSET_Y) && is(lines[0][3], rail::TIP_TITLE_LINE), "{:?}", lines[0]);
+            for (at, one) in lines.iter().enumerate() {
+                assert!(is(one[0], PAD + rail::TIP_INSET_X) && is(one[2], w - 2.0 * (PAD + rail::TIP_INSET_X)), "{at}: {one:?}");
+                if at > 0 {
+                    assert!(is(one[3], rail::TIP_LINE), "{at}: {one:?}");
+                    assert!(is(one[1], f64::from(bottom(lines[at - 1]))), "{at}: {one:?} under {:?}", lines[at - 1]);
+                }
+            }
+            assert!(is(bottom(lines[3]) + rail::TIP_INSET_Y as f32, f64::from(bottom(glass))), "{:?} in {glass:?}", lines[3]);
+        })
+        .unwrap();
+        // The pointer goes on to another circle: the bubble stays and says that circle's lines, which are fewer.
+        view.update(cx, |view, cx| view.say(three.clone(), cx));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let seen = drawn(window, cx, &["rail-tip-3"]);
+            assert!(seen.has("rail-tip-3") && !seen.has("rail-tip-4"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+        })
+        .unwrap();
+        crate::probe::forget_named("rail-");
+    }
+
+    #[test]
+    fn the_bubble_stands_beside_its_circle_on_the_inner_side_a_gap_from_the_pill() {
+        let agents: Vec<Agent> = (1..=4).map(|pane| agent(pane, Look::Working)).collect();
+        let line = |words: &str| rail::TipLine { words: words.to_string(), tone: rail::TipTone::Plain };
+        let size = rail::tip_size(&[line("Fix the build"), line("api"), line("Working 2m")]);
+        for side in [Side::Left, Side::Right] {
+            let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
+            for slot in 0..4 {
+                let look = tip_look(screen(), side, rail::MIDDLE, &agents, slot, size);
+                let (frame, glass) = (look.frame, look.shapes[0]);
+                assert_eq!((frame.w, frame.h), size, "{side:?} {slot}");
+                // Level with its circle, as the card of that circle would be.
+                assert!((frame.y + frame.h / 2.0 - rail::dot_level(pill.frame, slot)).abs() < 0.01, "{side:?} {slot}");
+                // On the side that faces the screen, a gap from the capsule.
+                match side {
+                    Side::Left => assert_eq!(frame.x + glass.x, pill.frame.x + pill.frame.w - PAD + rail::APART, "{slot}"),
+                    Side::Right => assert_eq!(frame.x + glass.x + glass.w, pill.frame.x + PAD - rail::APART, "{slot}"),
+                }
+                // The glass is the window but for the margins, and as round as a control.
+                assert_eq!((glass.x, glass.y), (PAD, PAD));
+                assert_eq!((glass.w, glass.h), (size.0 - 2.0 * PAD, size.1 - 2.0 * PAD));
+                assert_eq!(glass.radius, f64::from(design::R_CONTROL));
+            }
+        }
+    }
+
+    #[test]
+    fn the_bubble_of_a_circle_at_the_end_of_the_screen_is_kept_inside_it() {
+        let agents: Vec<Agent> = (1..=4).map(|pane| agent(pane, Look::Working)).collect();
+        let size = (200.0, 90.0);
+        // The rail pushed to the top and to the bottom of the edge: the circles are by the ends of the screen, and the bubble
+        // is kept from going out of it.
+        for at in [0.0, 1.0] {
+            for slot in 0..4 {
+                let frame = tip_look(screen(), Side::Right, at, &agents, slot, size).frame;
+                assert!(frame.y >= screen().y + rail::EDGE - PAD - 0.5, "{at} {slot}: {frame:?}");
+                assert!(frame.y + frame.h <= screen().y + screen().h - rail::EDGE + PAD + 0.5, "{at} {slot}: {frame:?}");
+            }
+        }
     }
 
     #[cfg(feature = "offscreen")]
