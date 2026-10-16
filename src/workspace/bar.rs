@@ -129,7 +129,7 @@ impl Workspace {
                 .selected(self.files.sessions.open)
                 .tooltip(widgets::tip(
                     "Sessions",
-                    Some("The agents of the project, running and earlier, at the left of the panes"),
+                    None,
                     None,
                     self.theme,
                 ))
@@ -232,7 +232,7 @@ impl Workspace {
                                         .left(px(PEEK * n as f32))
                                         .flex()
                                         .cursor_pointer()
-                                        .tooltip(widgets::tip_of(said, Some("Click to go to it, right click to mark it"), theme))
+                                        .tooltip(widgets::tip_of(said, Some("Right click marks it"), theme))
                                         // A click on a tile is a click on that pane: it comes to the front.
                                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                             cx.stop_propagation();
@@ -580,7 +580,7 @@ impl Workspace {
                     controls::chip("tabs-all", count.to_string(), theme)
                         .on(Tone::Ground)
                         .chevron()
-                        .tooltip(widgets::tip("All tabs", Some("Go to a tab by its name"), None, theme))
+                        .tooltip(widgets::tip("All tabs", None, None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx))),
                     || "tabs-all".to_string(),
                 ))
@@ -589,7 +589,7 @@ impl Workspace {
                 this.child(probe::named(
                     controls::icon_button("new-tab", assets::PLUS, theme)
                         .on(Tone::Ground)
-                        .tooltip(widgets::tip("New tab", Some("Right click: the tabs closed lately"), Some("\u{2318}T".to_string()), theme))
+                        .tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             let cwd = this.current_directory(cx);
                             this.open_tab(cwd, None, window, cx);
@@ -920,7 +920,7 @@ impl Workspace {
                 })
                 .tooltip(widgets::tip(
                     "Projects",
-                    Some("Go to another project, or open one in a new tab"),
+                    Some("Go to another project"),
                     Some("\u{2318}O".to_string()),
                     theme,
                 ))

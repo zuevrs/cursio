@@ -3895,7 +3895,7 @@ impl Render for ChatView {
         let clip = (self.local && usable).then(|| {
             named(
                 round_button("chat-attach", assets::PLUS, theme, 26.0)
-                    .tooltip(widgets::tip("Attach files", Some("Or drop them on the field"), None, theme))
+                    .tooltip(widgets::tip("Attach files", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))),
                 || "chat-attach".to_string(),
             )
@@ -3905,7 +3905,7 @@ impl Render for ChatView {
         let voice = usable.then(|| {
             named(
                 round_button("chat-voice", assets::MIC, theme, 26.0)
-                    .tooltip(widgets::tip("Dictate", Some("Speak, and the words are typed into the field"), None, theme))
+                    .tooltip(widgets::tip("Dictate", None, None, theme))
                     .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate)),
                 || "chat-voice".to_string(),
             )
@@ -3969,7 +3969,7 @@ impl Render for ChatView {
                 .child(glyph(icon, icon_size, colours.text));
             let button = if stopping {
                 button
-                    .tooltip(widgets::tip("Stop", Some("Ask the agent to stop what it is doing"), Some("Esc".to_string()), theme))
+                    .tooltip(widgets::tip("Stop", None, Some("Esc".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
             } else {
                 button
@@ -4307,7 +4307,7 @@ fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), theme: Theme)
                 .gap(px(S1))
                 .text_size(px(META))
                 .text_color(dim)
-                .child("Write below. Enter sends, Shift and Enter begin a new line.")
+                .child("Write below.")
                 .children(reach),
         )
         .into_any_element()

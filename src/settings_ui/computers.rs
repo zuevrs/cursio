@@ -849,7 +849,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
-                "Ports of {name} on this Mac. They are made while {name} is open, and let go with it."
+                "Ports of {name} on this Mac, open while {name} is"
             ))))
             .children(rows)
             .child(
@@ -895,7 +895,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
-                "Send a file to {name}, or fetch one from it. Nothing is written over without asking, and no folder is made."
+                "Send a file to {name} or fetch one. Nothing is written over without asking."
             ))))
             .child(self.text_box("files-here", &self.computers.path_here, false, window, cx))
             .child(self.text_box("files-there", &self.computers.path_there, false, window, cx))
@@ -1192,7 +1192,7 @@ impl SettingsView {
                             ))
                             .child(named(
                                 controls::icon_button(("forget-machine", ix), assets::CLOSE, theme)
-                                    .tooltip(widgets::tip("Remove this computer", Some("Takes it off the list; nothing on that computer is touched"), None, theme))
+                                    .tooltip(widgets::tip("Remove this computer", Some("Nothing on that computer is touched"), None, theme))
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx))),
                                 move || format!("forget-machine-{ix}"),
                             )),
@@ -1295,7 +1295,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Add a computer",
-                "Over ssh, with your own keys. Its terminals open as tabs next to these.",
+                "Over ssh, with your own keys",
             ))
             .when(!suggestions.is_empty(), |column| {
                 column.child(suggestion_row("From your ssh config", theme.text_dim, suggestions))
@@ -1335,8 +1335,7 @@ impl SettingsView {
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
                     .child(SharedString::from(format!(
-                        "So that the agents on {name} tell Cursio when they work, wait or are done. Set up writes into \
-                         the agent\u{2019}s own settings there, and only when you press it: the file as it was is kept beside it."
+                        "Lets Cursio see when the agents on {name} work, wait or are done. Set up writes to their settings only when you press it; the old file is kept beside it."
                     ))),
             );
         match self.there.get(name) {
@@ -1502,8 +1501,7 @@ impl SettingsView {
                 ["Reached over ssh", "Cursio is not there yet", "Open it as a tab"],
                 Some((
                     format!(
-                        "Cursio can copy itself to {}, to ~/.local/bin/cursio, if that computer is of the same \
-                         kind as this one. Press Install there above.",
+                        "Install there copies Cursio to {} (~/.local/bin/cursio) if it is the same kind of computer.",
                         machine.name.trim()
                     ),
                     false,

@@ -907,7 +907,7 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .py(px(S1 + 2.0))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
-        .tooltip(widgets::tip("Plan", Some("Show or hide the steps"), Some("\u{2325}\u{2318}P".to_string()), theme))
+        .tooltip(widgets::tip("Plan", None, Some("\u{2325}\u{2318}P".to_string()), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
         })
@@ -1232,7 +1232,7 @@ pub(super) fn subagents_roster(
         .py(px(S1 + 2.0))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
-        .tooltip(widgets::tip("Subagents", Some("Show or hide running and completed subagents"), None, theme))
+        .tooltip(widgets::tip("Subagents", None, None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_subagents(cx)).ok();
         })

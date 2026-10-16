@@ -611,7 +611,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Text you use again. Insert Prompt, in the palette, types one in and asks for each {{variable}}; you press Return.",
+                "Text you use again; Insert Prompt in the palette types it in.",
             ))
             .child(if rows.is_empty() { self.library_empty("No prompts yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
     }
@@ -628,7 +628,7 @@ impl SettingsView {
             .collect();
         let not_for: Vec<String> = Who::ALL
             .into_iter()
-            .filter_map(|agent| agent.no_skills_because().map(|why| format!("{} ({why})", agent.title())))
+            .filter_map(|agent| agent.no_skills_because().map(|_| agent.title().to_string()))
             .collect();
         div()
             .flex_none()
@@ -636,8 +636,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "A folder with a SKILL.md. Giving one to an agent links it into that agent's skills folder; the agent's own skills are \
-                 never touched. A chip shows what it would do.",
+                "A folder with a SKILL.md, linked into an agent’s skills folder; the agent’s own skills are never touched.",
             ))
             .child(
                 div()
@@ -646,7 +645,7 @@ impl SettingsView {
                     .text_size(px(12.0))
                     .line_height(px(17.0))
                     .text_color(self.theme.text_dim)
-                    .child(SharedString::from(format!("Not for {}.", not_for.join("; ")))),
+                    .child(SharedString::from(format!("Not for {}: their skills folders are not settled.", not_for.join(" or ")))),
             )
             .child(if rows.is_empty() { self.library_empty("No skills yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
     }
@@ -668,8 +667,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Programs and addresses that agents use as tools. Giving one to an agent adds an entry to its own list, and taking it \
-                 back removes only that entry. Tokens are never shown.",
+                "Programs and addresses agents use as tools. Giving one adds an entry to the agent’s list; taking it back removes only that entry.",
             ))
             .when(!absent.is_empty(), |column| {
                 column.child(
@@ -764,8 +762,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Kept in Cursio's own folder: no agent's files change until you give it to one. A server's token is kept in a file only \
-                 you can read.",
+                "Kept in Cursio’s folder: no agent’s files change until you give it to one.",
             ))
             .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(first))
@@ -783,7 +780,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Shows what your agents keep already, before it takes anything into the library. Nothing in an agent's folder changes.",
+                "Shows what your agents keep already; nothing in their folders changes.",
             ))
             .child(div().flex().child(named(
                 widgets::button("library-import", "Look at what agents have", Kind::Secondary, self.theme).on_click(cx.listener(

@@ -151,7 +151,7 @@ impl ChatView {
                 .text_color(ink)
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip_with("What a hand-off carries".to_string(), format!("{}. Click to change it.", mode.note()), theme))
+                .tooltip(widgets::tip_with("What a hand-off carries".to_string(), mode.note().to_string(), theme))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     view.update(cx, |this, cx| this.toggle_handoff_bar(cx)).ok();
                 })

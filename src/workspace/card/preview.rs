@@ -484,7 +484,7 @@ impl Workspace {
                 .cursor_pointer()
                 .tooltip(widgets::tip(
                     "Rendered or raw",
-                    Some("Sets the Markdown as a page, or shows the text it is written in, with the numbers of its lines"),
+                    Some("A page, or the text with line numbers"),
                     None,
                     theme,
                 ))

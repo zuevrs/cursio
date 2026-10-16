@@ -98,10 +98,10 @@ const BANNED_PHRASES: &[(&str, &str)] = &[
 ];
 
 /// What a literal is the argument of, when that is a name, a key, a path, a command or a log line and so never read by a person.
-/// A name is what `callee` returns: `named`, `probe::named`, `format!`.
+/// A name is what `callee` returns: `KeyBinding::new`, `println!`. (The names of controls, `probe::named(element, || "bar-board")`,
+/// are left out by what they look like, `is_not_prose`: `named` wraps a whole element, whose words are read.)
 const NOT_READ: &[&str] = &[
-    "named", "probe::named", "probe::slug", "probe::forget_named", "forget_named", "slug", "id", "ElementId::from", "ElementId::new",
-    "KeyBinding::new", "key_context", "expect", "arg", "args", "env", "contains", "starts_with", "ends_with", "strip_prefix",
+    "id", "ElementId::from", "ElementId::new", "KeyBinding::new", "key_context", "expect", "arg", "args", "env", "contains", "starts_with", "ends_with", "strip_prefix",
     "strip_suffix", "split", "split_once", "rsplit_once", "find", "rfind", "replace", "eq_ignore_ascii_case", "get", "insert",
     "remove", "entry", "extension", "file_name", "var", "Command::new", "Path::new", "PathBuf::from", "join", "matches!", "include_str!",
     "env!", "cfg!", "println!", "eprintln!", "print!", "eprint!", "panic!", "assert!", "assert_eq!", "assert_ne!", "debug_assert!",

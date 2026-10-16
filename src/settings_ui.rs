@@ -370,9 +370,9 @@ fn read_tools() -> Vec<ToolEntry> {
 /// What an agent that is given the tools can do with them, in a sentence.
 fn tools_about(set: config::ToolsSet) -> &'static str {
     match set {
-        config::ToolsSet::Panes => "Run agents in panes, and use Cursio\u{2019}s own browser, with none of yours in it",
-        config::ToolsSet::Look => "The same, but only to look: nothing is typed or clicked",
-        config::ToolsSet::Screen => "Both, plus the screen, mouse and keyboard; macOS asks you the first time",
+        config::ToolsSet::Panes => "Run agents in panes and use Cursio’s own browser",
+        config::ToolsSet::Look => "The same, but only to look",
+        config::ToolsSet::Screen => "Both, plus the screen, mouse and keyboard; macOS asks first",
     }
 }
 
@@ -2289,7 +2289,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Programs that are agents",
-                "Cursio follows the coding agents it knows by name; a program added here is followed too, in the rail and in notifications.",
+                "Cursio follows the agents it knows by name, and any program added here.",
             ))
             .when(!listed.is_empty(), |column| column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips)))
             .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
@@ -2366,8 +2366,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "How they start",
-                "On: Enter in the palette starts a chat, Alt-Enter the agent's own screen. Off: the other way round. Only agents found \
-                 here are listed.",
+                "On: Enter in the palette starts a chat, Alt-Enter the terminal. Off: the other way round.",
             ))
             .when(none, |column| {
                 column.child(self.list_card(vec![div().child(
@@ -2433,7 +2432,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Programs for the palette",
-                "What the palette (\u{2318}P) starts in a new tab, besides the agents Cursio knows: typed as you would type it in a terminal.",
+                "What the palette (⌘P) starts in a new tab, typed as in a terminal.",
             ))
             .when(!listed.is_empty(), |column| column.child(self.list_card(listed)))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
@@ -2722,7 +2721,7 @@ impl SettingsView {
             (_, true) => None,
             (None, false) => Some("Looking\u{2026}".to_string()),
             (Some(found), false) if found.is_empty() => {
-                Some("No project found: a project is a folder with a git repository in it.".to_string())
+                Some("No project found: a project is a folder with a git repository".to_string())
             }
             (Some(found), false) => {
                 let names: Vec<String> = found.iter().take(8).map(|project| projects::name_of(project)).collect();
@@ -2743,8 +2742,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Folders to look in",
-                "Cursio lists the projects you have worked in. Folders named here are searched for git repositories too (\u{2318}O), \
-                 before you have worked in them.",
+                "Projects you have worked in are listed; folders named here are searched too (\u{2318}O).",
             ))
             .child(self.list_card(if rows.is_empty() {
                 vec![div().child(
@@ -2785,14 +2783,14 @@ impl SettingsView {
     fn region_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![self.row_told(
             "Point at the screen",
-            self.shortcut_detail(Shortcut::Region, "Draw a frame on the screen; its picture goes on the line for the agent"),
+            self.shortcut_detail(Shortcut::Region, "Draw a frame; the picture goes to the agent"),
             "hotkey global region screenshot picture capture frame",
             self.shortcut(Shortcut::Region, cx),
         )];
         if self.config.region.enabled {
             items.push(self.row(
                 "Talk after the frame",
-                "Dictation starts once the frame is drawn, to say what to look at",
+                "Starts dictation once the frame is drawn",
                 "voice microphone region screenshot",
                 self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx),
             ));
@@ -2820,7 +2818,7 @@ impl SettingsView {
         items.extend(self.region_items(cx));
         items.push(self.row(
             "Try it now",
-            "As the key does: the picture goes to the pane you were in",
+            "Does what the key does",
             "point screen frame picture region screenshot show agent button",
             named(
                 widgets::button("region-now", "Point at the screen", Kind::Secondary, theme)
@@ -2839,7 +2837,7 @@ impl SettingsView {
                     Some(problem) => (SharedString::from(problem.clone()), self.theme.danger),
                     None => (
                         SharedString::from(
-                            "Shows the 5-hour and weekly limits; wraps your status line, and off restores it",
+                            "Shows the 5-hour and weekly limits; off restores your status line",
                         ),
                         self.theme.text_dim,
                     ),
@@ -2851,8 +2849,7 @@ impl SettingsView {
         items.extend(vec![
             Item::Heading("Give agents tools"),
             Item::About(
-                "Lets an agent run other agents in Cursio\u{2019}s panes and use its browser; if you allow it, it can also \
-                 see the screen and use the mouse and keyboard.",
+                "Lets an agent run other agents in panes and use the browser; the screen, mouse and keyboard only if you allow it.",
             ),
             self.row_told(
                 "What they can do",
@@ -2862,7 +2859,7 @@ impl SettingsView {
             ),
             self.row(
                 "In Cursio's chats",
-                "New chats get them too, as chosen above; a running chat keeps what it began with",
+                "New chats get them too; a running chat keeps what it began with",
                 "mcp tools chat chats acp give agents panes browser screen",
                 self.switch_for(
                     "chat-tools",
@@ -2886,8 +2883,7 @@ impl SettingsView {
                 body: self
                     .block_title(
                         "How an agent knows",
-                        "An agent finds the tools when it starts: restart one that is running. Cursio\u{2019}s are named cursio; to check, \
-                         ask \u{201c}What can you do with the cursio tools?\u{201d}",
+                        "An agent finds the tools when it starts: restart one that is running.",
                     )
                     .into_any_element(),
             },
@@ -2905,7 +2901,7 @@ impl SettingsView {
             ),
             self.row_told(
                 "Answer agents",
-                self.shortcut_detail(Shortcut::Agents, "Opens the card of the agent that waits most"),
+                self.shortcut_detail(Shortcut::Agents, "Opens the agent that waits most"),
                 "hotkey global rail inbox card waiting",
                 self.shortcut(Shortcut::Agents, cx),
             ),
@@ -2919,7 +2915,7 @@ impl SettingsView {
         ));
         items.push(self.row_told(
             "Next agent that waits",
-            self.shortcut_detail(Shortcut::NextWaiting, "Goes to the agent that has waited longest; again, to the next"),
+            self.shortcut_detail(Shortcut::NextWaiting, "Goes to the agent that waited longest; again, the next"),
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             self.shortcut(Shortcut::NextWaiting, cx),
         ));
@@ -2932,7 +2928,7 @@ impl SettingsView {
         let dictation = self.switch("dictation", voice.enabled, Pick::Dictation, cx);
         let mut items = vec![self.row(
             "Dictation",
-            "Hold the key, say it, and let go: the words are typed in the pane you are in",
+            "Hold the key, speak, let go: the words are typed in the pane",
             "voice talk microphone speech",
             dictation,
         )];
@@ -2966,7 +2962,7 @@ impl SettingsView {
             items.extend([
                 self.row(
                     "The key works as",
-                    "Hold while you talk, or press once to start and again to stop",
+                    "Hold while you talk, or press to start and stop",
                     "hold toggle push to talk",
                     voice_mode,
                 ),
@@ -2978,7 +2974,7 @@ impl SettingsView {
                 ),
                 self.row(
                     "Recognize on this Mac",
-                    "Your voice stays here, when the language is installed for it",
+                    "Your voice stays here if the language is installed",
                     "offline privacy on device",
                     voice_device,
                 ),
@@ -2999,10 +2995,10 @@ impl SettingsView {
         // The number on the Dock icon is of the asks that wait, and it is its own switch: it does not depend on the banners.
         let dock = self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx);
         let mut items = vec![
-            self.row("Notifications", "Tell you when an agent waits for you, or a command ends", "alerts banner", notifications),
+            self.row("Notifications", "", "alerts banner", notifications),
             self.row(
                 "Dock badge",
-                "How many agents wait, while Cursio is behind",
+                "Agents waiting, while Cursio is behind",
                 "badge dock icon count number red asks waiting not in front",
                 dock,
             ),
@@ -3025,17 +3021,17 @@ impl SettingsView {
                 cx,
             );
             items.extend([
-                self.row("Bell", "A program rings the bell while you are somewhere else", "beep sound", told_bell),
+                self.row("Bell", "A program’s bell, while you are elsewhere", "beep sound", told_bell),
                 self.row(
                     "Messages from programs",
-                    "Agents and tools that ask for your attention themselves",
+                    "Programs that ask for your attention",
                     "osc escape sequence",
                     told_programs,
                 ),
-                self.row("A command that ends", "Tells when one that ran this long is done", "finished long running", told_finished),
+                self.row("A command that ends", "Tells you if it ran this long", "finished long running", told_finished),
                 self.row(
                     "An agent that goes quiet",
-                    "Tells when it is done, or waits for you, after this long",
+                    "Done or waiting, after this long",
                     "idle waiting silent",
                     told_quiet,
                 ),
@@ -3083,7 +3079,7 @@ impl SettingsView {
             Item::Heading("The rail"),
             self.row(
                 "Rail",
-                "A mark for each agent at the screen edge; Smart shows it while Cursio is behind",
+                "A mark per agent at the screen edge; Smart: only while Cursio is behind",
                 "edge pill strip notch smart auto always never off point at it to open it in front too",
                 show,
             ),
@@ -3096,7 +3092,7 @@ impl SettingsView {
             ),
             self.row(
                 "Take an answer back for",
-                "An answer picked on the card waits, and Esc takes it back",
+                "Esc takes a picked answer back",
                 "undo esc",
                 undo_stepper,
             ),
@@ -3109,7 +3105,7 @@ impl SettingsView {
             Item::Heading("Setting up"),
             self.row(
                 "Set up your agents",
-                "What tells Cursio how Claude Code, Codex, pi and OpenCode are doing",
+                "Tells Cursio what your agents are doing",
                 "welcome hooks claude codex pi opencode",
                 welcome,
             ),

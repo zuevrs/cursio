@@ -294,7 +294,7 @@ impl Workspace {
                         .justify_center()
                         .tooltip(widgets::tip(
                             "Put their names on the line of the agent",
-                            Some("Click files with \u{2318} held to pick more, or with Shift for a run of them"),
+                            Some("Hold ⌘ to pick more, Shift for a run"),
                             None,
                             theme,
                         ))

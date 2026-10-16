@@ -493,7 +493,7 @@ impl ChatView {
                 .hover(|style| style.bg(theme.pill_hover))
                 .tooltip(widgets::tip_with(
                     "Always allowed in this session".to_string(),
-                    format!("{words}.{answered} Click to be asked again."),
+                    format!("{words}.{answered} Press to be asked again."),
                     theme,
                 ))
                 .on_click(move |_: &ClickEvent, _, cx| {
