@@ -600,6 +600,44 @@ pub(super) fn tools_words(level: crate::config::ChatTools) -> Option<String> {
     Some(format!("{}{}", groups.join(", "), if options.read_only { " (read only)" } else { "" }))
 }
 
+/// The popover of the Tools chip: the MCP servers the chat has used so far, with `cursio mcp` first when the chat was started with tools.
+fn tools_menu(
+    servers: Vec<String>,
+    theme: Theme,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(220.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
+        menu = menu.item(PopupMenuItem::label("MCP servers"));
+        let servers = servers.clone();
+        menu.item(PopupMenuItem::element(move |_, _| {
+            let mut list = div().w_full().flex().flex_col();
+            for server in &servers {
+                let slug = crate::probe::slug(server, || "server".to_string());
+                let row = named(
+                    div()
+                        .w_full()
+                        .h(px(28.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(S2))
+                        .child(glyph(assets::WRENCH, 11.0, dim(theme)))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_size(px(12.5))
+                                .text_color(theme.text)
+                                .truncate()
+                                .child(SharedString::from(server.clone())),
+                        ),
+                    move || format!("chat-footer-tools-{slug}"),
+                );
+                list = list.child(row);
+            }
+            named(list, || "chat-footer-tools-list".to_string())
+        }))
+    }
+}
+
 /// The lines that the menu of the ring has: what the agent says of its context. Agents that speak ACP say how many tokens are used,
 /// how many the window holds and what it cost; how much of it is the cache's, and when a quota begins again, they do not say, and
 /// nothing is made up in their place.
@@ -902,8 +940,14 @@ impl ChatView {
         } else {
             None
         };
-        if self.cached_mcp_servers.1.is_empty() || items_len < self.cached_mcp_servers.0 {
-            self.cached_mcp_servers = (0, vec!["cursio mcp".to_string()]);
+        let has_cursio = self
+            .tools
+            .as_deref()
+            .is_some_and(|level| !level.trim().is_empty() && !level.trim().eq_ignore_ascii_case("none"));
+        let seeded_cursio = self.cached_mcp_servers.1.first().is_some_and(|s| s == "cursio mcp");
+        if items_len < self.cached_mcp_servers.0 || has_cursio != seeded_cursio {
+            let seed = if has_cursio { vec!["cursio mcp".to_string()] } else { Vec::new() };
+            self.cached_mcp_servers = (0, seed);
         }
         if items_len > self.cached_mcp_servers.0 {
             let scanned = self.cached_mcp_servers.0;
@@ -1071,26 +1115,36 @@ impl ChatView {
             .child(div().max_w(px(COMPUTER_MAX)).truncate().child(SharedString::from(computer.clone())))
             .dropdown_menu_with_anchor(
                 Anchor::BottomLeft,
-                env_menu(cwd, branch.unwrap_or_else(|| "main".to_string()), mcp_servers, status, session, computer, theme),
+                env_menu(cwd, branch.unwrap_or_else(|| "main".to_string()), mcp_servers.clone(), status, session, computer, theme),
             );
         let env_chip = named(div().flex_none().child(env_button), || "chat-footer-env".to_string());
+        let tools_servers = mcp_servers;
         let tools_chip = self.tools.clone().map(|words| {
+            let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(theme.pill_active);
+            let button = Button::new("chat-footer-tools-pill")
+                .custom(look)
+                .compact()
+                .with_size(Size::XSmall)
+                .h(px(CHIP))
+                .px(px(S2))
+                .rounded(px(CHIP / 2.0))
+                .text_size(px(META))
+                .tab_stop(false)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S1))
+                        .child(glyph(assets::WRENCH, 11.0, dim))
+                        .child("Tools"),
+                )
+                .dropdown_menu_with_anchor(Anchor::BottomLeft, tools_menu(tools_servers, theme));
             named(
                 div()
-                    .id("chat-footer-tools-pill")
+                    .id("chat-footer-tools")
                     .flex_none()
-                    .h(px(CHIP))
-                    .px(px(S2))
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .rounded(px(CHIP / 2.0))
-                    .bg(theme.chip)
-                    .text_size(px(META))
-                    .text_color(dim)
                     .tooltip(widgets::tip_with("Cursio tools".to_string(), words, theme))
-                    .child(glyph(assets::WRENCH, 11.0, dim))
-                    .child("Tools"),
+                    .child(button),
                 || "chat-footer-tools".to_string(),
             )
         });

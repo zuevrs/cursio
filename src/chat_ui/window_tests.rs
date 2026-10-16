@@ -1531,7 +1531,7 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
             window.render_frame(cx);
             assert_eq!(view.read(cx).cached_branch.as_ref().map(|(cwd, _)| cwd.as_str()), Some("/w"));
             assert_eq!(view.read(cx).cached_mcp_servers.0, 1);
-            assert_eq!(view.read(cx).cached_mcp_servers.1, vec!["cursio mcp".to_string(), "github".to_string()]);
+            assert_eq!(view.read(cx).cached_mcp_servers.1, vec!["github".to_string()]);
 
             // Appending another MCP tool scans only the newly appended slice.
             terminal.update(cx, |term, cx| {
@@ -1551,8 +1551,24 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
             assert_eq!(view.read(cx).cached_mcp_servers.0, 2);
             assert_eq!(
                 view.read(cx).cached_mcp_servers.1,
+                vec!["github".to_string(), "exa".to_string()]
+            );
+
+            // When the chat was started with tools, `cursio mcp` sits first and the Tools chip opens the popover of servers.
+            view.update(cx, |view, cx| {
+                view.tools = Some("panes and tabs (read only)".into());
+                cx.notify();
+            });
+            let boxes = drawn_boxes(window, cx);
+            assert!(boxes.contains_key("chat-footer-tools"));
+            assert_eq!(
+                view.read(cx).cached_mcp_servers.1,
                 vec!["cursio mcp".to_string(), "github".to_string(), "exa".to_string()]
             );
+            click_on(window, cx, "chat-footer-tools");
+            let boxes = drawn_boxes(window, cx);
+            let list = boxes["chat-footer-tools-list"];
+            assert!(list.3 >= 3.0 * 28.0 - 1.0, "three servers at 28 pt each: {list:?}");
         })
         .unwrap();
 }
