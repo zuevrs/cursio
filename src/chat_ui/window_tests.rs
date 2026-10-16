@@ -4547,3 +4547,46 @@ fn the_ring_round_the_box_is_drawn_while_the_keyboard_is_in_its_words_and_not_af
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn revert_to_here_and_edit_send_emit_restart_from_when_local_and_not_when_remote(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
+    let restarts: std::rc::Rc<std::cell::RefCell<Vec<(usize, Option<(String, Vec<String>)>)>>> = Default::default();
+    let recorded = restarts.clone();
+    cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::RestartFrom { keep, say } = event {
+                recorded.borrow_mut().push((*keep, say.clone()));
+            }
+        })
+        .detach();
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        // Local revert emits RestartFrom { keep: 6, say: None }.
+        view.update(cx, |view, cx| view.revert_to_here(6, false, window, cx));
+        // Local edit_send emits RestartFrom { keep: 3, say: Some(("second revised", vec!["/tmp/a.rs"])) }.
+        view.update(cx, |view, cx| view.edit_send(3, "second revised".into(), vec!["/tmp/a.rs".into()], window, cx));
+    })
+    .unwrap();
+    assert_eq!(
+        restarts.borrow().as_slice(),
+        &[(6, None), (3, Some(("second revised".into(), vec!["/tmp/a.rs".into()])))]
+    );
+    // Remote (`!local`) neither revert_to_here nor edit_send emits RestartFrom.
+    restarts.borrow_mut().clear();
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&three_turns(false), cx));
+        view.update(cx, |view, cx| {
+            view.local = false;
+            view.sync(cx);
+            view.revert_to_here(6, false, window, cx);
+            view.edit_send(3, "remote edit".into(), Vec::new(), window, cx);
+        });
+    })
+    .unwrap();
+    assert!(restarts.borrow().is_empty(), "remote chat does not emit RestartFrom: {:?}", restarts.borrow());
+}
+
