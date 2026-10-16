@@ -678,10 +678,7 @@ fn now_words(now: &Now, size: Size) -> String {
         (Now::At { act, same }, Size::Chip) => cut_middle(&going_words(act, *same, None, true), CHIP),
         (Now::At { act, same }, Size::Line) => going_words(act, *same, Some(LINE), false),
         (Now::At { act, same }, Size::Card) => going_words(act, *same, Some(CARD_HEAD), false),
-        (Now::Asks(question), Size::Chip) => {
-            let _ = question;
-            "Needs you".to_string()
-        }
+        (Now::Asks(_), Size::Chip) => "Needs you".to_string(),
         (Now::Asks(question), Size::Line) => asked("Needs you", question, LINE),
         (Now::Asks(question), Size::Card) => asked("Needs you", question, CARD_HEAD),
         (Now::Approval(_), Size::Chip) => "Needs approval".to_string(),

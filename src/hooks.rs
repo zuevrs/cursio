@@ -510,12 +510,8 @@ pub fn warp(report: &Value) -> Verdict {
         }
         // The turn is over: what it was asked was said when it began.
         "stop" => say(AgentState::Done, text(report, "response"), None, None),
-        "stop_failure" => say(
-            AgentState::Error,
-            Some(text(report, "response").or_else(|| text(report, "error_type")).unwrap_or("Stopped by an error")),
-            None,
-            None,
-        ),
+        // With no word of why, the word for how it stands (`Failed`) says all there is: a message that only repeats it is left out.
+        "stop_failure" => say(AgentState::Error, text(report, "response").or_else(|| text(report, "error_type")), None, None),
         // A session beginning says nothing of how the agent is, and
         // `idle_prompt` is a reminder after a stop.
         _ => Verdict::Nothing,
@@ -863,7 +859,7 @@ pub fn cursor(report: &Value) -> Verdict {
             })
         }
         "stop" => match text(report, "status") {
-            Some("error") => Verdict::state(AgentState::Error, Some("Stopped by an error".to_string())),
+            Some("error") => Verdict::state(AgentState::Error, None),
             Some("aborted") => Verdict::state(AgentState::Done, Some("Interrupted".to_string())),
             _ => Verdict::state(AgentState::Done, None),
         },
@@ -1009,14 +1005,15 @@ pub fn dsh(report: &Value) -> Verdict {
         }
         Some("waiting") => Verdict::state(
             AgentState::Waiting,
-            Some(said("message").unwrap_or_else(|| match (text(report, "kind"), text(report, "tool_name")) {
-                (Some("question"), _) => "Has a question".to_string(),
-                (_, Some(tool)) => format!("Wants to use {tool}"),
-                _ => "Needs your permission".to_string(),
-            })),
+            said("message").or_else(|| match (text(report, "kind"), text(report, "tool_name")) {
+                (Some("question"), _) => Some("Has a question".to_string()),
+                (_, Some(tool)) => Some(format!("Wants to use {tool}")),
+                // Nothing is known of what it waits for: `Needs you` says it.
+                _ => None,
+            }),
         ),
         Some("done") => Verdict::state(AgentState::Done, said("message")),
-        Some("error") => Verdict::state(AgentState::Error, Some(said("message").unwrap_or_else(|| "Stopped by an error".to_string()))),
+        Some("error") => Verdict::state(AgentState::Error, said("message")),
         _ => Verdict::Nothing,
     }
 }
@@ -2357,7 +2354,7 @@ mod tests {
             told(AgentState::Error, Some("rate limited"), None, None)
         );
         assert_eq!(said("stop_failure", json!({"error_type": "aborted"})), told(AgentState::Error, Some("aborted"), None, None));
-        assert_eq!(said("stop_failure", json!({})), told(AgentState::Error, Some("Stopped by an error"), None, None));
+        assert_eq!(said("stop_failure", json!({})), told(AgentState::Error, None, None, None), "nothing said of why: `Failed` says it");
         // A session beginning, a reminder, and what is not known are not news.
         for event in ["session_start", "idle_prompt", "something_new"] {
             assert_eq!(said(event, json!({})), Verdict::Nothing, "{event}");
@@ -2491,7 +2488,7 @@ mod tests {
         );
         assert_eq!(
             said(json!({"hook_event_name": "stop", "status": "error"})),
-            state(AgentState::Error, Some("Stopped by an error"))
+            state(AgentState::Error, None)
         );
         assert_eq!(said(json!({"hook_event_name": "sessionStart", "session_id": "s"})), Verdict::Clear);
         assert_eq!(said(json!({"hook_event_name": "sessionEnd", "reason": "completed"})), Verdict::Clear);
@@ -2733,7 +2730,7 @@ mod tests {
             said(json!({"event": "waiting", "kind": "approval", "tool_name": "bash"})),
             state(AgentState::Waiting, Some("Wants to use bash"))
         );
-        assert_eq!(said(json!({"event": "waiting", "kind": "approval"})), state(AgentState::Waiting, Some("Needs your permission")));
+        assert_eq!(said(json!({"event": "waiting", "kind": "approval"})), state(AgentState::Waiting, None));
         assert_eq!(
             said(json!({"event": "waiting", "kind": "question", "message": "Which branch?"})),
             state(AgentState::Waiting, Some("Which branch?"))
@@ -2743,7 +2740,7 @@ mod tests {
         assert_eq!(said(json!({"event": "done", "message": "Fixed it."})), state(AgentState::Done, Some("Fixed it.")));
         assert_eq!(said(json!({"event": "done"})), state(AgentState::Done, None));
         assert_eq!(said(json!({"event": "error", "message": "rate limited"})), state(AgentState::Error, Some("rate limited")));
-        assert_eq!(said(json!({"event": "error"})), state(AgentState::Error, Some("Stopped by an error")));
+        assert_eq!(said(json!({"event": "error"})), state(AgentState::Error, None));
     }
 
     #[test]
