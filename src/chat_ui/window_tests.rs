@@ -2050,6 +2050,8 @@ fn a_selection_has_a_bar_over_the_pointer_whose_two_ways_quote_and_copy_it(cx: &
         click(window, cx, "chat-selection-quote");
         assert!(view.read(cx).draft(cx).contains("> forty-two"), "the quote is in the field: {:?}", view.read(cx).draft(cx));
         assert!(view.read(cx).picked.is_none(), "the menu is let go of once it was used");
+        // A script is told what was drawn last (`controls`): a bar that is gone is not listed where it was, with nothing forgetting it for the script.
+        assert!(!crate::probe::all().contains("chat-selection-"), "the controls list no bar once it is gone:\n{}", crate::probe::all());
         crate::probe::forget();
         window.render_frame(cx);
         assert!(!boxes_drawn().contains_key("chat-selection-menu"), "the menu is gone");
@@ -3392,6 +3394,42 @@ fn a_drag_that_is_let_go_over_a_tool_row_brings_no_bar(cx: &mut TestAppContext) 
         window.render_frame(cx);
         assert!(view.read(cx).picked.is_none(), "let go over a tool's row, the drag brings no bar");
         assert!(!frames_of(window, cx).contains_key("chat-selection-menu"));
+    })
+    .unwrap();
+}
+
+/// The kit's selection says what it holds once it has been painted: a drag whose events come one after the other with no frame between
+/// them (a script's `drag`, or a flick of the hand within a frame) has no words at the release, and the frames after it have them. The
+/// bar waits for them, and then it is there with the words that were selected.
+#[gpui_kit::test]
+fn a_drag_with_no_frame_between_its_press_and_its_release_has_its_bar_from_the_frames_after_it(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "say it".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "The answer is forty-two, said plainly.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(700.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        let (_, line) = crate::probe::centre("chat-said-1").expect("the answer is drawn");
+        let at = |x: f32| gpui_kit::point(px(x), px(line));
+        let left = gpui_kit::MouseButton::Left;
+        let none = gpui_kit::Modifiers::none();
+        window.dispatch_event(gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: left, position: at(46.0), modifiers: none, click_count: 1, first_mouse: false }), cx);
+        for x in [70.0, 100.0, 130.0, 160.0] {
+            window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position: at(x), pressed_button: Some(left), modifiers: none }), cx);
+        }
+        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: left, position: at(160.0), modifiers: none, click_count: 1 }), cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = frames_of(window, cx);
+        assert!(boxes.contains_key("chat-selection-menu"), "the frames after the release bring the bar: {:?}", boxes.keys().collect::<Vec<_>>());
+        let text = view.read(cx).picked.as_ref().map(|picked| picked.text.clone()).unwrap_or_default();
+        assert!(!text.is_empty() && "The answer is forty-two, said plainly.".contains(text.as_str()), "the bar holds words that were selected: {text:?}");
+        assert!(text.len() < "The answer is forty-two, said plainly.".len(), "and not the whole answer: {text:?}");
     })
     .unwrap();
 }

@@ -350,8 +350,11 @@ const STICKY_LINE: f32 = 19.0;
 // ---- the bar over a selection of the conversation ------------------------------------------------------------------------------
 
 /// What was selected, in what the agent said or in what the user said, and where the pointer was when it was let go: the bar comes up
-/// there. `seen` is whether the window has been seen to hold the selection: a bar whose selection was seen and is gone is gone with it,
-/// except while a press is on the bar itself (`pressed`: that press cleared the selection, and the click that it begins is not lost).
+/// there. `text` is read from the selection in every frame that holds it, and is empty until one has: what the kit's selection says it
+/// holds is what it has painted, so a drag with no frame between its last move and its release (a script's, or a quick flick) has no words
+/// yet at the release and has them in the next frame. `seen` is whether the window has been seen to hold the selection: a bar whose
+/// selection was seen and is gone is gone with it, except while a press is on the bar itself (`pressed`: that press cleared the selection,
+/// and the click that it begins is not lost).
 /// `row` is the item that it was let go in and where the top of its row was then: the list moving the row means that the words are
 /// somewhere else, and the bar, which is a point of the window, says nothing of them any more.
 pub(super) struct Picked {
@@ -398,18 +401,19 @@ impl ChatView {
                     .and_then(|ix| this.terminal.read(cx).chat().and_then(|log| log.items.get(ix).filter(|item| selection::bar_for(item)).map(selection::bar_actions)))
                     .unwrap_or_default();
                 // What the window selects is an answer's; his words are selected by themselves (`selection::HisWords`), and the one that is
-                // newer has the bar: a window's selection that is there has been made after the press that let go of his.
-                let words = if actions.is_empty() {
-                    None
+                // newer has the bar: a window's selection that is there has been made after the press that let go of his. Its words are
+                // read by the frames (`Picked`): the kit has not painted the end of the drag yet.
+                let selected = if actions.is_empty() {
+                    false
                 } else if gpui_kit::base::TextSelection::has_selection(window, cx) {
                     this.his_pick = None;
-                    selection::words(&gpui_kit::base::TextSelection::selected_text(window, cx))
+                    true
                 } else {
-                    this.his_words().and_then(|words| selection::words(&words))
+                    this.his_selects()
                 };
-                this.picked = words.map(|text| {
+                this.picked = selected.then(|| {
                     let top = row.and_then(|ix| this.spans.borrow().top_of(ix).map(|top| (ix, top)));
-                    Picked { actions, row: top, ..Picked::new(text, at) }
+                    Picked { actions, row: top, ..Picked::new("", at) }
                 });
                 cx.notify();
             })
@@ -425,9 +429,10 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Escape, while the bar is up, takes it away and is nothing else (it is not the stop of the agent). Whether it was up.
+    /// Escape, while the bar is up, takes it away and is nothing else (it is not the stop of the agent). Whether it was up: a selection
+    /// that has no words yet has no bar, and Escape is then the field's.
     pub(super) fn close_selection_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.picked.is_none() {
+        if !self.picked.as_ref().is_some_and(|picked| !picked.text.is_empty()) {
             return false;
         }
         self.let_go_of_selection(window, cx);
@@ -438,10 +443,18 @@ impl ChatView {
     /// the tone and the shadow of what floats, with no line round it. It goes when nothing is selected any more, when the list moves under
     /// it (the words are not where it was put), when a button was used and on Escape (`close_selection_bar`).
     pub(super) fn selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let held = gpui_kit::base::TextSelection::has_selection(window, cx) || self.his_selects();
+        let in_window = gpui_kit::base::TextSelection::has_selection(window, cx);
+        let held = in_window || self.his_selects();
+        // What is selected now, asked only while there is a bar to give words to.
+        let live = (held && self.picked.is_some())
+            .then(|| if in_window { gpui_kit::base::TextSelection::selected_text(window, cx) } else { self.his_words().unwrap_or_default() })
+            .and_then(|live| selection::words(&live));
         if let Some(picked) = self.picked.as_mut() {
             if held {
                 picked.seen = true;
+                if let Some(words) = live {
+                    picked.text = words;
+                }
             } else if picked.seen && !picked.pressed {
                 self.picked = None;
             }
@@ -463,7 +476,11 @@ impl ChatView {
         if moved {
             self.picked = None;
         }
-        let Picked { text, at, actions, .. } = self.picked.as_ref()?;
+        let Some(Picked { text, at, actions, .. }) = self.picked.as_ref().filter(|picked| !picked.text.is_empty()) else {
+            // A script that is told the controls is told what was drawn last, and a bar that is gone is not where it was.
+            crate::probe::forget_named("chat-selection-");
+            return None;
+        };
         let (text, at, actions) = (text.clone(), *at, actions.clone());
         let theme = self.theme;
         let view = cx.entity().downgrade();
