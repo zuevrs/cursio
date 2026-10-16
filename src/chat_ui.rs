@@ -2067,7 +2067,7 @@ impl ChatView {
     /// active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status.
     fn header_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let cursor::Surroundings { cwd: cwd_str, branch, mcp_servers, status: status_label, dot: dot_color, session } = self.surroundings(cx)?;
+        let cursor::Surroundings { cwd: cwd_str, branch, mcp_servers, status: status_label, dot: dot_color, session, .. } = self.surroundings(cx)?;
         let branch = branch.unwrap_or_else(|| "main".to_string());
         let computer = cursor::computer_words(self.local, self.machine.as_deref());
 

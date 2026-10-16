@@ -573,8 +573,9 @@ pub(super) struct Surroundings {
     pub cwd: String,
     /// What git says the folder is on. None for a folder with no branch and for a session on another computer (git is asked here only).
     pub branch: Option<String>,
-    /// The servers of tools that the session has used, `cursio mcp` first.
+    /// The servers of tools that the session has used, `cursio mcp` first when the chat was started with tools.
     pub mcp_servers: Vec<String>,
+    pub link: super::strip::LinkState,
     pub status: String,
     pub dot: gpui_kit::Hsla,
     pub session: Option<String>,
@@ -897,7 +898,7 @@ impl ChatView {
     /// from the tools that the log has gained since the last time.
     pub(super) fn surroundings(&mut self, cx: &mut Context<Self>) -> Option<Surroundings> {
         let theme = self.theme;
-        let (cwd, items_len, status, dot, session) = {
+        let (cwd, items_len, link, status, dot, session) = {
             let term = self.terminal.read(cx);
             let log = term.chat()?;
             let cwd = if !log.cwd.is_empty() {
@@ -905,6 +906,7 @@ impl ChatView {
             } else {
                 term.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
             };
+            let link_state = super::strip::LinkState::from_flags(term.lost, term.reconnecting, log.over, log.working.is_some());
             let link = link_words(self.local, self.machine.as_deref());
             let status = if term.lost {
                 "Disconnected".to_string()
@@ -926,7 +928,7 @@ impl ChatView {
             } else {
                 theme.ok
             };
-            (cwd, log.items.len(), status, dot, log.session.clone())
+            (cwd, log.items.len(), link_state, status, dot, log.session.clone())
         };
         let branch = if self.local && !cwd.is_empty() {
             match &self.cached_branch {
@@ -963,7 +965,7 @@ impl ChatView {
             }
             self.cached_mcp_servers.0 = items_len;
         }
-        Some(Surroundings { cwd, branch, mcp_servers: self.cached_mcp_servers.1.clone(), status, dot, session })
+        Some(Surroundings { cwd, branch, mcp_servers: self.cached_mcp_servers.1.clone(), link, status, dot, session })
     }
 
     /// The two pills over the top left of the field when the conversation has changed files that nothing has been asked to commit:
@@ -1069,114 +1071,131 @@ impl ChatView {
         Some(row.into_any_element())
     }
 
-    /// The strip under the field, with no card and no rule: where the session is (its branch, the computer it is on) and what it is given
-    /// (the Cursio tools) at the left, and how full its context is at the right. It says it all quietly; what has a menu is a control.
+    /// The strip under the field, with no card and no rule: where the session is when it is on another computer and what it is given
+    /// (the Cursio tools, allowed tools, checkpoints) at the left, and how full its context is at the right. Empty on this Mac when
+    /// nothing optional is active.
     pub(super) fn footer_bar(&mut self, can_compact: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let Surroundings { cwd, branch, mcp_servers, status, session, .. } = self.surroundings(cx)?;
+        let Surroundings { branch, mcp_servers, link, .. } = self.surroundings(cx)?;
         let dim = dim(theme);
-        let bare = theme.pill_hover.opacity(0.0);
         let view = cx.entity().downgrade();
-        let computer = computer_words(self.local, self.machine.as_deref());
         // A folder on a branch is a repository this Mac can read, which is where the checkpoints of its turns are kept.
-        let on_branch = branch.is_some();
-        let branch_chip = branch.clone().map(|name| {
-            named(
-                div()
-                    .id("chat-footer-branch-chip")
-                    .flex_none()
-                    .max_w(px(180.0))
-                    .h(px(CHIP))
-                    .px(px(S2))
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .text_size(px(META))
-                    .text_color(dim)
-                    .tooltip(widgets::tip_with("Branch".to_string(), name.clone(), theme))
-                    .child(glyph(assets::GIT_BRANCH, 12.0, dim))
-                    .child(div().min_w_0().truncate().child(SharedString::from(name))),
-                || "chat-footer-branch".to_string(),
-            )
-        });
-        let look = ButtonCustomVariant::new(cx).color(bare).foreground(dim).hover(theme.pill_hover).active(theme.pill_active);
-        let env_button = Button::new("chat-footer-env-pill")
-            .custom(look)
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(CHIP))
-            .px(px(S2))
-            .rounded(px(CHIP / 2.0))
-            .text_size(px(META))
-            .dropdown_caret(true)
-            .tab_stop(false)
-            .child(glyph(if self.local { assets::LAPTOP } else { assets::SERVER }, 12.0, dim))
-            // The name of a computer can be long: it is cut where the chip would be too wide for the strip.
-            .child(div().max_w(px(COMPUTER_MAX)).truncate().child(SharedString::from(computer.clone())))
-            .dropdown_menu_with_anchor(
-                Anchor::BottomLeft,
-                env_menu(cwd, branch.unwrap_or_else(|| "main".to_string()), mcp_servers.clone(), status, session, computer, theme),
-            );
-        let env_chip = named(div().flex_none().child(env_button), || "chat-footer-env".to_string());
-        let tools_servers = mcp_servers;
-        let tools_chip = self.tools.clone().map(|words| {
-            let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(theme.pill_active);
-            let button = Button::new("chat-footer-tools-pill")
-                .custom(look)
-                .compact()
-                .with_size(Size::XSmall)
-                .h(px(CHIP))
-                .px(px(S2))
-                .rounded(px(CHIP / 2.0))
-                .text_size(px(META))
-                .tab_stop(false)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S1))
-                        .child(glyph(assets::WRENCH, 11.0, dim))
-                        .child("Tools"),
-                )
-                .dropdown_menu_with_anchor(Anchor::BottomLeft, tools_menu(tools_servers, theme));
-            named(
-                div()
-                    .id("chat-footer-tools")
-                    .flex_none()
-                    .tooltip(widgets::tip_with("Cursio tools".to_string(), words, theme))
-                    .child(button),
-                || "chat-footer-tools".to_string(),
-            )
-        });
-        // What the user gave leave to for the rest of the session is said here, with the way to take it back (see `govern`).
-        let allow_chip = self.allow_chip(cx);
-        // And how much of the conversation a hand-off or a fork carries, with the way to the bar over the field that changes it.
+        let facts = super::strip::StripFacts {
+            local: self.local,
+            machine: self.machine.clone(),
+            link,
+            tools: self.tools.clone(),
+            allowed: self.session_allowed_tools.len(),
+            on_branch: branch.is_some(),
+        };
+        let items = super::strip::strip_items(&facts);
+        if self.local {
+            forget_named("chat-footer-env");
+        }
+        if self.tools.is_none() {
+            forget_named("chat-footer-tools");
+        }
+        if branch.is_none() {
+            forget_named("chat-footer-checkpoints");
+        }
+        let mut chips: Vec<AnyElement> = Vec::with_capacity(items.len() + 1);
+        for item in items {
+            match item {
+                super::strip::StripItem::Computer { name, link } => {
+                    let (ink, dot_color) = match link {
+                        super::strip::LinkState::Reconnecting => (legible(theme.warn, theme), theme.warn),
+                        super::strip::LinkState::Lost | super::strip::LinkState::Ended => (dim, theme.text_faint),
+                        super::strip::LinkState::Up | super::strip::LinkState::Working => (dim, theme.ok),
+                    };
+                    let chip = named(
+                        div()
+                            .id("chat-footer-env-pill")
+                            .flex_none()
+                            .max_w(px(COMPUTER_MAX))
+                            .overflow_hidden()
+                            .h(px(CHIP))
+                            .px(px(S2))
+                            .flex()
+                            .items_center()
+                            .gap(px(S1))
+                            .rounded(px(CHIP / 2.0))
+                            .bg(theme.chip)
+                            .text_size(px(META))
+                            .text_color(ink)
+                            .child(glyph(assets::SERVER, 11.0, ink))
+                            .child(div().min_w_0().truncate().child(SharedString::from(name)))
+                            .child(div().w(px(6.0)).h(px(6.0)).rounded(px(3.0)).bg(dot_color).flex_none()),
+                        || "chat-footer-env".to_string(),
+                    );
+                    chips.push(chip.into_any_element());
+                }
+                super::strip::StripItem::Tools => {
+                    if let Some(words) = self.tools.clone() {
+                        let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(theme.pill_active);
+                        let button = Button::new("chat-footer-tools-pill")
+                            .custom(look)
+                            .compact()
+                            .with_size(Size::XSmall)
+                            .h(px(CHIP))
+                            .px(px(S2))
+                            .rounded(px(CHIP / 2.0))
+                            .text_size(px(META))
+                            .tab_stop(false)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(S1))
+                                    .child(glyph(assets::WRENCH, 11.0, dim))
+                                    .child("Tools"),
+                            )
+                            .dropdown_menu_with_anchor(Anchor::BottomLeft, tools_menu(mcp_servers.clone(), theme));
+                        let chip = named(
+                            div()
+                                .id("chat-footer-tools")
+                                .flex_none()
+                                .tooltip(widgets::tip_with("Cursio tools".to_string(), words, theme))
+                                .child(button),
+                            || "chat-footer-tools".to_string(),
+                        );
+                        chips.push(chip.into_any_element());
+                    }
+                }
+                super::strip::StripItem::Allowing(_) => {
+                    if let Some(chip) = self.allow_chip(cx) {
+                        chips.push(chip);
+                    }
+                }
+                super::strip::StripItem::Checkpoints => {
+                    let opens = view.clone();
+                    let chip = named(
+                        div()
+                            .id("chat-footer-checkpoints-pill")
+                            .flex_none()
+                            .h(px(CHIP))
+                            .px(px(S2))
+                            .flex()
+                            .items_center()
+                            .gap(px(S1))
+                            .rounded(px(CHIP / 2.0))
+                            .text_size(px(META))
+                            .text_color(dim)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .tooltip(widgets::tip_with("Checkpoints".to_string(), "Put back the files of an earlier turn".to_string(), theme))
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                opens.update(cx, |_, cx| cx.emit(ChatEvent::Checkpoints)).ok();
+                            })
+                            .child(glyph(assets::HISTORY, 12.0, dim))
+                            .child("Checkpoints"),
+                        || "chat-footer-checkpoints".to_string(),
+                    );
+                    chips.push(chip.into_any_element());
+                }
+            }
+        }
+        // Kept until `handoff_pill_out` removes the two `handoff_chip` lines and `composer_footer_row` moves `usage_ring` into the card.
         let handoff_chip = self.handoff_chip(cx);
-        let checkpoints_chip = on_branch.then(|| {
-            let opens = view.clone();
-            named(
-                div()
-                    .id("chat-footer-checkpoints-pill")
-                    .flex_none()
-                    .h(px(CHIP))
-                    .px(px(S2))
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .rounded(px(CHIP / 2.0))
-                    .text_size(px(META))
-                    .text_color(dim)
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .tooltip(widgets::tip_with("Checkpoints".to_string(), "Put back the files of an earlier turn".to_string(), theme))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        opens.update(cx, |_, cx| cx.emit(ChatEvent::Checkpoints)).ok();
-                    })
-                    .child(glyph(assets::HISTORY, 12.0, dim))
-                    .child("Checkpoints"),
-                || "chat-footer-checkpoints".to_string(),
-            )
-        });
         let (usage, breakdown) = {
             let term = self.terminal.read(cx);
             let log = term.chat();
@@ -1193,6 +1212,10 @@ impl ChatView {
             (u, b)
         };
         let ring = usage_ring(usage.as_ref(), breakdown, theme, &view, can_compact, cx);
+        if chips.is_empty() && handoff_chip.is_none() && ring.is_none() {
+            forget_named("chat-footer-bar");
+            return None;
+        }
         Some(
             named(
                 div()
@@ -1211,11 +1234,7 @@ impl ChatView {
                             .flex()
                             .items_center()
                             .gap(px(S1))
-                            .children(branch_chip)
-                            .child(env_chip)
-                            .children(tools_chip)
-                            .children(checkpoints_chip)
-                            .children(allow_chip)
+                            .children(chips)
                             .children(handoff_chip),
                     )
                     .children(ring),
