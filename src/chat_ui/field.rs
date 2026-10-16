@@ -5,7 +5,7 @@
 //! the row of controls (75 points with the 19-point line), and it grows by a line for each row that is written, to ten. It has no frame
 //! at rest: its fill is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
 
-use super::{CHIP, S1};
+use super::S1;
 
 /// How many rows of text the field has when nothing is written, and the most that it grows to; past that the text scrolls inside.
 pub(super) const REST_ROWS: usize = 1;
@@ -26,13 +26,12 @@ pub(super) const SIDE_CONTROLS: f32 = 8.0;
 /// `SIDE`, so that the text still stands where `SIDE` says.
 pub(super) const KIT_SIDE: f32 = 4.0;
 
-/// How high `control_rows` rows of controls are. One row is as tall as the Send button; the chips that do not fit wrap into rows of their
-/// own, `CHIP` high with `S1` between them (two rows are the same 56 as two of the Send button).
+/// How high `control_rows` rows of controls are. A row is as tall as the Send button, which every control of it is, and `S1` lies between
+/// rows. The bar is one row (what does not fit is behind its overflow: see `slots`) but in a pane too narrow for the model, the overflow
+/// and the send together, where the model has a row of its own: that is two.
 fn controls(control_rows: usize) -> f32 {
-    match control_rows {
-        0 | 1 => CONTROLS,
-        n => n as f32 * CHIP + (n - 1) as f32 * S1,
-    }
+    let rows = control_rows.max(1) as f32;
+    rows * CONTROLS + (rows - 1.0) * S1
 }
 
 /// How high the card is with `rows` of text and `control_rows` rows of controls, when a row of text is `line` high; what is attached
@@ -68,10 +67,10 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_of_controls_that_wraps_adds_a_row_of_chips_and_never_takes_one_away() {
-        assert_eq!(height(1, 2, 19.5), 75.5 + CONTROLS, "the second row is a chip and the gap, as much as a Send button");
-        assert_eq!(height(1, 3, 19.5), 75.5 + 58.0, "three rows: three chips and two gaps");
-        assert_eq!(height(1, 5, 19.5), 75.5 + 118.0, "five rows: five chips and four gaps");
+    fn a_bar_with_a_second_row_adds_a_row_and_the_room_between_and_never_takes_one_away() {
+        assert_eq!(height(1, 2, 19.5), 75.5 + CONTROLS + S1, "the second row is a Send button's height and the gap");
+        assert_eq!(height(1, 3, 19.5), 75.5 + 64.0, "three rows: three Send buttons and two gaps");
+        assert_eq!(height(1, 5, 19.5), 75.5 + 128.0, "five rows: five Send buttons and four gaps");
         assert_eq!(height(1, 0, 19.5), 75.5, "a bar has one row at least, whatever was counted");
     }
 

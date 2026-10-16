@@ -105,7 +105,8 @@ const META: f32 = 11.0;
 /// shape of what is small (a chip, a status, a count).
 const CARD: f32 = 10.0;
 const PILL: f32 = 24.0;
-/// The height of a chip in the row under the field.
+/// The height of a chip in the strip under the field, and of what is small beside it. The controls of the bar in the card are
+/// `slots::HEIGHT`, the Send button's.
 const CHIP: f32 = 26.0;
 /// The widest the name of the computer is in the chip of the strip under the field: a longer name is cut, and the menu has all of it.
 const COMPUTER_MAX: f32 = 140.0;
@@ -661,6 +662,8 @@ pub struct ChatView {
     /// What was in the composer right before `revert_to_here` replaced it, so the new view's composer keeps `cmd-z` undo history.
     prior_draft: Option<String>,
     pub(super) render_summary: RenderSummary,
+    /// What the bar under the field left behind its overflow when it was last drawn (see `slots`): the menu of the overflow lists that.
+    behind: slots::Behind,
     _subscriptions: Vec<Subscription>,
     /// Where the reader last watched the end of this conversation, or last spoke: news at or after this item gets the `"New"` line.
     read_mark: Option<usize>,
@@ -1003,6 +1006,7 @@ impl ChatView {
             pending_restart_say: None,
             prior_draft: None,
             render_summary,
+            behind: Default::default(),
             _subscriptions: subscriptions,
             read_mark,
         };
@@ -3352,11 +3356,12 @@ impl ChatView {
 
     // ---- what can be changed
 
-    /// The chips of the settings, as `(chips, picks)`; the row draws `picks` first, after the way to attach (see `render`). `picks` are
-    /// the model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 · High`) and one menu for both, and how freely
-    /// the agent acts, which is there only when the agent has modes; `chips` are any other setting, one chip each. What there is to show
-    /// and in what words is `chat_options::footer`'s to say: this draws it. A chip opens the menu of its setting.
-    fn settings_row(&self, cx: &mut Context<Self>) -> Option<(Vec<AnyElement>, Vec<AnyElement>)> {
+    /// The chips of the settings, as the controls of the bar under the field (see `slots`), in the order that the bar draws them: the
+    /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 · High`) and one menu for both, how freely the
+    /// agent acts, which is there only when the agent has modes, and then any other setting, one chip each. What there is to show and in
+    /// what words is `chat_options::footer`'s to say: this draws it. A chip opens the menu of its setting, and where the bar has no
+    /// room for the chip, the overflow lists that same menu (the model is never left out, so it has no listing).
+    fn settings_row(&self, cx: &mut Context<Self>) -> Option<Vec<slots::Entry>> {
         let log = self.terminal.read(cx).chat()?;
         if !log.ready || log.over {
             return None;
@@ -3368,7 +3373,7 @@ impl ChatView {
         let bare = theme.pill_hover.opacity(0.0);
         // What a chip is known by to the window is the place of its setting among the others, told by the id that the agent gave it.
         let at_of = |id: &str| settings.iter().position(|setting| setting.id == id).unwrap_or(settings.len());
-        let mut picks = Vec::new();
+        let mut entries = Vec::new();
         if let Some(control) = &footer.model {
             // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
             let id = if control.id.is_empty() { "model" } else { control.id.as_str() };
@@ -3392,7 +3397,7 @@ impl ChatView {
             };
             // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
             // calls its settings.
-            picks.push(named(chip, || "chat-model-picker".to_string()).into_any_element());
+            entries.push(slots::Entry::new(slots::Slot::Model, named(chip, || "chat-model-picker".to_string()).into_any_element()));
         }
         if let Some(control) = &footer.mode
             && let Some(setting) = settings.iter().find(|setting| setting.id == control.id)
@@ -3402,26 +3407,31 @@ impl ChatView {
             let (ink, fill, hover) = mode_chip_look(mode_tone_of(&setting.current, setting.current_name()), theme);
             let parts = vec![glyph(SHIELD, 13.0, ink).into_any_element(), chip_words(control.chip.clone()).text_color(ink).into_any_element()];
             let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, mode_menu(control, theme, &view));
+            // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.
+            let rows = mode_menu(control, theme, &view);
+            let listed = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+                rows(menu.item(quiet_label("Mode", "chat-more-mode".to_string(), theme)), window, cx)
+            };
             // And the mode is the option of the mode.
-            picks.push(named(chip, || "chat-opt-mode".to_string()).into_any_element());
+            entries.push(slots::Entry::new(slots::Slot::Mode, named(chip, || "chat-opt-mode".to_string()).into_any_element()).listed(listed));
         }
-        let mut chips = Vec::new();
-        for setting in &footer.others {
+        for (place, setting) in footer.others.iter().enumerate() {
             let parts = vec![chip_words(chip_label(setting)).into_any_element()];
             let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, bare, theme.pill_hover, setting_menu(setting, &view));
-            chips.push(chip.into_any_element());
+            entries.push(slots::Entry::new(slots::Slot::Other(place), chip.into_any_element()).listed(setting_menu(setting, &view)));
         }
-        if chips.is_empty() && picks.is_empty() {
+        if entries.is_empty() {
             return None;
         }
-        Some((chips, picks))
+        Some(entries)
     }
 
     /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens `menu` and is
     /// known as `chat-setting-{id}`. It has a caret always: that is what says it is a menu. No tip on it: it would be drawn over the menu,
     /// which has the name of the setting at its head. The chip is as wide as what it shows, whatever the pane: it is never made narrower
-    /// to fit (a lint of the layout reads a chip that is narrower than its words as squeezed), and the row it is in wraps instead. Only a
-    /// chip that is wider than the whole row is cut, with an ellipsis (`chip_words`), so that it cannot push the send out of the card.
+    /// to fit (a lint of the layout reads a chip that is narrower than its words as squeezed), and the bar it is in leaves it behind its
+    /// overflow instead (`slots`). Only the chip of the model that is wider than the whole row is cut, with an ellipsis (`chip_words`), so
+    /// that it cannot push the send out of the card.
     #[allow(clippy::too_many_arguments)]
     fn setting_chip(
         &self,
@@ -3439,9 +3449,9 @@ impl ChatView {
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
-            .h(px(CHIP))
+            .h(px(slots::HEIGHT))
             .px(px(S2))
-            .rounded(px(CHIP / 2.0))
+            .rounded(px(slots::HEIGHT / 2.0))
             .text_size(px(META))
             .dropdown_caret(true)
             .tab_stop(false)
@@ -3461,9 +3471,9 @@ impl ChatView {
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
-            .h(px(CHIP))
+            .h(px(slots::HEIGHT))
             .px(px(S2))
-            .rounded(px(CHIP / 2.0))
+            .rounded(px(slots::HEIGHT / 2.0))
             .text_size(px(META))
             .tab_stop(false)
             .children(parts);
@@ -4426,7 +4436,7 @@ impl Render for ChatView {
         let stopping = busy && !sending;
         let clip = (self.local && usable).then(|| {
             named(
-                round_button("chat-attach", assets::PLUS, theme, 26.0)
+                round_button("chat-attach", assets::PLUS, theme, slots::HEIGHT)
                     .tooltip(widgets::tip("Attach files", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))),
                 || "chat-attach".to_string(),
@@ -4436,13 +4446,12 @@ impl Render for ChatView {
         // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
         let voice = usable.then(|| {
             named(
-                round_button("chat-voice", assets::MIC, theme, 26.0)
+                round_button("chat-voice", assets::MIC, theme, slots::HEIGHT)
                     .tooltip(widgets::tip("Dictate", None, None, theme))
                     .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate)),
                 || "chat-voice".to_string(),
             )
         });
-        let (chips, picks) = self.settings_row(cx).unwrap_or_default();
         let files = self.files_row(cx);
         let action = {
             let lit = sending || stopping;
@@ -4520,35 +4529,12 @@ impl Render for ChatView {
             named(div().flex_none().size(px(target)).flex().items_center().justify_center().child(faded), move || id.to_string())
         };
         // What goes along the bottom control bar of the composer, with no rule above it (the field is one card): the `+` attachment
-        // button, the model and the setting chips (mode, effort) on the left, and the voice and the Send/Stop button on the right. The
-        // context ring is not in the card: it ends the quiet strip under it (`footer_bar`). Nothing in the bar is made smaller to fit:
-        // the voice and the send keep their size at the bottom right, and the left is what is left of the line, in which each chip is as
-        // wide as its words (see `setting_chip`) and the ones that do not fit go on a second row, so that no label is cut short in a
-        // narrow pane.
-        let left = div()
-            .flex_1()
-            .min_w_0()
-            .min_h(px(SEND))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(S1))
-            .children(clip)
-            .children(picks)
-            .children(chips);
-        let right = div().flex_none().h(px(SEND)).flex().items_center().gap(px(S1)).children(voice).child(action.ml(px(S1)));
-        // The two groups stand on the same line, the bottom one when the chips take more than one: the send is where the eye ends.
-        // Nothing above them (the text has its own room under it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
-        let bottom = div()
-            .w_full()
-            .min_w_0()
-            .px(px(field::SIDE_CONTROLS))
-            .pb(px(field::BOTTOM))
-            .flex()
-            .items_end()
-            .gap(px(S1))
-            .child(left)
-            .child(right);
+        // button, the model and the setting chips (mode, effort) on the left, and the ring of the context, the voice and the Send/Stop
+        // button on the right, one row of 28 point controls (`slots`). Nothing in it is made smaller to fit, and nothing wraps: what the
+        // room is too short for is listed behind the overflow, the send and the model last, so that no label is cut short in a narrow pane.
+        // Nothing above the bar (the text has its own room under it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
+        let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), usable && !working, cx);
+        let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).pb(px(field::BOTTOM)).child(bar);
         // The text stands `field::SIDE` from the edge of the card: what the kit leaves at the side of its smallest textarea is part of that.
         let input = div()
             .min_w_0()
@@ -4621,7 +4607,7 @@ impl Render for ChatView {
         let calm = asking.is_none();
         let subagents = self.subagents_roster(cx).filter(|_| calm);
         let status = self.edge(cx);
-        let footer = self.footer_bar(usable && !working, cx);
+        let footer = self.footer_bar(cx);
         let above = self.pills_above(working, cx).filter(|_| calm);
         let goal = self.goal_line(cx).filter(|_| calm);
         let strip = self.plan_strip(cx).filter(|_| calm);
