@@ -19,6 +19,22 @@ pub(super) fn more_words(more: usize) -> String {
     format!("{more} more {}", if more == 1 { "file" } else { "files" })
 }
 
+/// Which of the files of a turn the card lists, and how many it leaves out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Rows {
+    /// How many files have a row, in the order they were changed.
+    pub shown: usize,
+    /// How many files have none, when there are some.
+    pub more: Option<usize>,
+}
+
+/// The rows of the card of `files` files: all of them up to `cap`, and the rest counted. `expanded` is whether the person asked for more.
+pub(super) fn card_rows(files: usize, expanded: bool, cap: usize) -> Rows {
+    let _ = expanded;
+    let shown = files.min(cap);
+    Rows { shown, more: (files > shown).then(|| files - shown) }
+}
+
 /// The one quiet line under the title of the row of a child agent: which agent it is, how it ended when it did not end well (the verb of
 /// the row says that it is at work or done, and the line does not say it again), how many calls it made and how many of them are at work,
 /// and the words that the call carried. What is not there is not said.
@@ -325,6 +341,14 @@ mod tests {
         assert_eq!(changed_words(3), "3 Files Changed");
         assert_eq!(more_words(1), "1 more file");
         assert_eq!(more_words(4), "4 more files");
+    }
+
+    #[test]
+    fn the_card_lists_the_files_up_to_the_cap_and_counts_the_rest() {
+        assert_eq!(card_rows(0, false, 8), Rows { shown: 0, more: None });
+        assert_eq!(card_rows(3, false, 8), Rows { shown: 3, more: None });
+        assert_eq!(card_rows(8, true, 8), Rows { shown: 8, more: None });
+        assert_eq!(card_rows(9, true, 8), Rows { shown: 8, more: Some(1) });
     }
 
     #[test]
