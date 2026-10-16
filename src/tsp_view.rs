@@ -25,8 +25,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, Focusable as _, FontStyle, FontWeight,
     HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, StyledText, Subscription, WeakEntity, Window, div,
-    relative,
+    ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, StyledText, Subscription, WeakEntity, Window,
+    div, relative,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -46,6 +46,9 @@ const LIST_ROWS: usize = 10;
 const MOST_WORDS: usize = 64 * 1024;
 const MOST_MARKDOWN: usize = 256 * 1024;
 const MOST_LINE: usize = 2000;
+/// The most rows of one list that are built: a list that is longer shows this many around the one that is picked, and says how many
+/// are not shown (every row is built again whenever the document changes, and a program may stream into a document sixty times a second).
+const MOST_ROWS: usize = 400;
 /// The height of a row of a list.
 const ROW: f32 = 32.0;
 /// The line of a field: the same in the engine and in the text that stands in its place, so that taking the keyboard moves nothing.
@@ -55,6 +58,14 @@ const SMALL: f32 = 12.0;
 const CODE: f32 = 12.0;
 
 type Fields = Rc<RefCell<HashMap<String, Editing>>>;
+type Lists = Rc<RefCell<HashMap<String, ListScroll>>>;
+
+/// What a list that scrolls inside itself remembers: where it is scrolled, and which row the program had picked when it last looked.
+#[derive(Default)]
+struct ListScroll {
+    handle: ScrollHandle,
+    picked: Option<String>,
+}
 
 /// The text field of an `editor` or an `input` node: the library's engine, and what is known of the program's own text.
 struct Editing {
@@ -80,6 +91,7 @@ pub struct TspView {
     /// The surface the list is of: another one starts the list again.
     which: String,
     fields: Fields,
+    lists: Lists,
     /// The count of the document (`Doc::rev`) that the list and the fields were last made from: nothing is read again while it
     /// is the same.
     synced: Option<u64>,
@@ -225,16 +237,35 @@ fn base_colour(node: &tsp::SurfaceNode, theme: &Theme, fallback: Hsla) -> Hsla {
     text_of(node, "tone").and_then(|word| tone_colour(word, theme)).unwrap_or(fallback)
 }
 
+/// What a click on this node is said to do (`actions.click`), for a kind that has no way of telling its clicks of its own: a row, a tab and a
+/// field do, and the rest of what says what a click does hears one as a `pointer` event, where the program takes those.
+fn click_of(node: &tsp::SurfaceNode) -> Option<&str> {
+    let own = matches!(shape(&node.kind), Shape::Item | Shape::Tabs | Shape::Seg | Shape::Field | Shape::Overlay);
+    let act = node.props.get("actions")?.get("click")?.as_str()?;
+    (!own && !act.is_empty()).then_some(act)
+}
+
+/// Whether the row with this id is the one a list says it has picked: its `selected` is the id, or the end of the id after a `/` or a `.`.
+fn is_picked(id: &str, selected: Option<&str>) -> bool {
+    selected.is_some_and(|key| id == key || id.ends_with(&format!("/{key}")) || id.ends_with(&format!(".{key}")))
+}
+
+/// The rows of a list of `len` that are built, as a start and an end: all of them, or `MOST_ROWS` of them around the one that is picked.
+fn window_of(len: usize, picked: Option<usize>) -> (usize, usize) {
+    if len <= MOST_ROWS {
+        return (0, len);
+    }
+    let start = picked.unwrap_or(0).saturating_sub(MOST_ROWS / 2).min(len - MOST_ROWS);
+    (start, start + MOST_ROWS)
+}
+
 /// Where a click on `item` of `list` goes in the program's own screen: the cursor is moved to it with the arrow keys, and
 /// Enter picks it. Which row the cursor is on is the list's `selected`, named by the end of an id as the text painter does.
 pub fn item_keys(surface: &tsp::Surface, list: &str, item: &str) -> Vec<Press> {
     let Some(node) = surface.nodes.get(list) else { return vec![Press::Enter] };
     let rows: Vec<&String> = node.children.iter().filter(|id| surface.nodes.get(*id).is_some_and(|row| !row.hidden())).collect();
     let selected = text_of(node, "selected");
-    let here = rows
-        .iter()
-        .position(|id| selected.is_some_and(|key| id.as_str() == key || id.ends_with(&format!("/{key}")) || id.ends_with(&format!(".{key}"))))
-        .unwrap_or(0);
+    let here = rows.iter().position(|id| is_picked(id, selected)).unwrap_or(0);
     let to = rows.iter().position(|id| id.as_str() == item).unwrap_or(here);
     let mut keys: Vec<Press> = std::iter::repeat_n(if to >= here { Press::Down } else { Press::Up }, to.abs_diff(here)).collect();
     keys.push(Press::Enter);
@@ -598,6 +629,7 @@ struct Ctx<'a> {
     surface: &'a tsp::Surface,
     view: &'a WeakEntity<TspView>,
     fields: &'a Fields,
+    lists: &'a Lists,
     window: &'a Window,
     cx: &'a App,
 }
@@ -645,7 +677,23 @@ impl Ctx<'_> {
             // A kind that this does not know is what it says, and what is in it: never a hole.
             Shape::Unknown => self.unknown(id, node, on),
         };
-        Some(el)
+        Some(if click_of(node).is_some() { self.pointing(id, el) } else { el })
+    }
+
+    /// An element that a click on it is told for: a `pointer` event for the node, with what the node says it does.
+    fn pointing(&self, id: &str, el: AnyElement) -> AnyElement {
+        let (view, node, name) = (self.view.clone(), id.to_string(), format!("tsp-act-{id}"));
+        let button = div()
+            .id(SharedString::from(name.clone()))
+            .flex_none()
+            .cursor_pointer()
+            .on_click(move |event: &ClickEvent, _window, cx| {
+                let (view, node) = (view.clone(), node.clone());
+                let at = event.position();
+                view.update(cx, |this, cx| this.node_clicked(&node, (f32::from(at.x), f32::from(at.y)), cx)).ok();
+            })
+            .child(el);
+        probe::named(button, move || name).into_any_element()
     }
 
     fn children(&self, node: &tsp::SurfaceNode, on: Tone) -> Vec<AnyElement> {
@@ -962,31 +1010,45 @@ impl Ctx<'_> {
             .into_any_element()
     }
 
-    /// A list: rows of 32 that the pointer lights and the program's cursor picks out. A long one scrolls inside itself.
+    /// A list: rows of 32 that the pointer lights and the program's cursor picks out. A long one scrolls inside itself, and follows the
+    /// cursor of the program; one that is too long to build shows the rows around the one that is picked.
     fn list(&self, id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
+        let theme = self.theme;
         let selected = text_of(node, "selected");
-        let rows: Vec<&String> = node.children.iter().filter(|child| self.surface.nodes.get(*child).is_some_and(|row| !row.hidden())).collect();
-        let long = rows.len() > LIST_ROWS;
-        let here = rows.iter().position(|row| selected.is_some_and(|key| row.as_str() == key || row.ends_with(&format!("/{key}")) || row.ends_with(&format!(".{key}"))));
-        let body = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .children(rows.iter().enumerate().filter_map(|(at, row)| {
-                let node = self.surface.nodes.get(*row)?;
-                Some(if node.kind == "item" { self.item(row, id, node, here == Some(at), on) } else { self.node(row, on)? })
-            }));
-        if long {
-            div()
-                .id(SharedString::from(format!("tsp-list-{id}")))
-                .w_full()
-                .max_h(px(ROW * LIST_ROWS as f32))
-                .overflow_y_scroll()
-                .child(body)
-                .into_any_element()
-        } else {
-            body.into_any_element()
+        let all: Vec<&String> = node.children.iter().filter(|child| self.surface.nodes.get(*child).is_some_and(|row| !row.hidden())).collect();
+        let picked = all.iter().position(|row| is_picked(row, selected));
+        let (start, end) = window_of(all.len(), picked);
+        let rows = &all[start..end];
+        let here = picked.filter(|at| (start..end).contains(at)).map(|at| at - start);
+        let (above, below) = (start, all.len() - end);
+        let mut shown: Vec<AnyElement> = Vec::new();
+        if above > 0 {
+            shown.push(more_rows(above, "above", &theme));
         }
+        shown.extend(rows.iter().enumerate().filter_map(|(at, row)| {
+            let node = self.surface.nodes.get(*row)?;
+            Some(if node.kind == "item" { self.item(row, id, node, here == Some(at), on) } else { self.node(row, on)? })
+        }));
+        if below > 0 {
+            shown.push(more_rows(below, "below", &theme));
+        }
+        let body = div().w_full().flex().flex_col().children(shown);
+        if rows.len() <= LIST_ROWS {
+            return body.into_any_element();
+        }
+        // The row that the program picked is scrolled into view when it changes and not otherwise: a hand that scrolled is not fought.
+        let handle = {
+            let mut lists = self.lists.borrow_mut();
+            let state = lists.entry(id.to_string()).or_default();
+            if state.picked.as_deref() != selected {
+                state.picked = selected.map(str::to_string);
+                if let Some(at) = here {
+                    state.handle.scroll_to_item(at + usize::from(above > 0));
+                }
+            }
+            state.handle.clone()
+        };
+        body.id(SharedString::from(format!("tsp-list-{id}"))).max_h(px(ROW * LIST_ROWS as f32)).overflow_y_scroll().track_scroll(&handle).into_any_element()
     }
 
     /// A row of a list: a tick, the words, and what is beside them; a click on it picks it.
@@ -1253,6 +1315,19 @@ fn cut(text: &str, most: usize) -> (String, usize) {
     (out, lines.count())
 }
 
+/// The line at an end of a list that is not shown whole.
+fn more_rows(left: usize, side: &str, theme: &Theme) -> AnyElement {
+    div()
+        .h(px(ROW * 0.75))
+        .px(px(MD))
+        .flex()
+        .items_center()
+        .text_size(px(11.0))
+        .text_color(theme.text_faint)
+        .child(SharedString::from(format!("{} more {side}", crate::diff::thousands(left))))
+        .into_any_element()
+}
+
 fn more(left: usize, theme: &Theme) -> AnyElement {
     div().pt(px(XS)).text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(format!("{} more lines", crate::diff::thousands(left)))).into_any_element()
 }
@@ -1273,6 +1348,7 @@ impl TspView {
             ids: Rc::new(Vec::new()),
             which: String::new(),
             fields: Rc::new(RefCell::new(HashMap::new())),
+            lists: Rc::new(RefCell::new(HashMap::new())),
             synced: None,
             _watch: watch,
         }
@@ -1405,6 +1481,12 @@ impl TspView {
         }
         let keys = self.terminal.read(cx).tsp_doc.live().map(|surface| item_keys(surface, list, item)).unwrap_or_default();
         self.press(keys, cx);
+    }
+
+    /// A node that says what a click on it does was clicked: a program that takes pointer events is told. A program that hears only keys
+    /// has no way to be told this (the protocol says nothing of a click on what is not a row or a tab), and nothing is sent.
+    pub fn node_clicked(&mut self, node: &str, at: (f32, f32), cx: &mut Context<Self>) {
+        self.pointer(node, at, cx);
     }
 
     /// A tab was clicked.
@@ -1708,6 +1790,7 @@ impl Render for TspView {
         let Some(which) = which else {
             probe::forget_named("tsp-");
             self.fields.borrow_mut().clear();
+            self.lists.borrow_mut().clear();
             self.which.clear();
             self.synced = None;
             return div().into_any_element();
@@ -1724,6 +1807,7 @@ impl Render for TspView {
                         (id, rev)
                     })
                     .collect();
+                self.lists.borrow_mut().retain(|id, _| surface.nodes.contains_key(id));
                 (rows, editors(surface))
             };
             self.sync_list(&which, now, cx);
@@ -1736,7 +1820,7 @@ impl Render for TspView {
         let (dock, layer, toast) = {
             let terminal = self.terminal.read(cx);
             let Some(surface) = terminal.tsp_doc.live() else { return div().into_any_element() };
-            let ctx = Ctx { theme, mono: &self.mono, surface, view: &view, fields: &self.fields, window, cx };
+            let ctx = Ctx { theme, mono: &self.mono, surface, view: &view, fields: &self.fields, lists: &self.lists, window, cx };
             let dock: Vec<AnyElement> = region(surface, "dock").into_iter().filter_map(|id| ctx.node(id, Tone::Ground)).collect();
             let layer: Vec<AnyElement> = region(surface, "layer")
                 .into_iter()
@@ -1751,13 +1835,13 @@ impl Render for TspView {
             (dock, layer, toast)
         };
 
-        let (terminal, mono, ids, fields) = (self.terminal.clone(), self.mono.clone(), self.ids.clone(), self.fields.clone());
+        let (terminal, mono, ids, fields, lists) = (self.terminal.clone(), self.mono.clone(), self.ids.clone(), self.fields.clone(), self.lists.clone());
         let list_view = view.clone();
         let rows = MessageScroller::new("tsp-list", self.list.clone(), move |at, window, cx| {
             let Some(id) = ids.get(at) else { return div().into_any_element() };
             let terminal = terminal.read(cx);
             let Some(surface) = terminal.tsp_doc.live() else { return div().into_any_element() };
-            let ctx = Ctx { theme, mono: &mono, surface, view: &list_view, fields: &fields, window, cx };
+            let ctx = Ctx { theme, mono: &mono, surface, view: &list_view, fields: &fields, lists: &lists, window, cx };
             match ctx.node(id, Tone::Ground) {
                 Some(row) => div().w_full().pb(px(SM)).child(row).into_any_element(),
                 None => div().into_any_element(),
@@ -1868,6 +1952,42 @@ mod tests {
         assert_eq!(well_tone(Tone::Raised), Tone::Sunken);
         assert_eq!(well_tone(Tone::Ground), Tone::Sunken);
         assert_eq!(well_tone(Tone::Sunken), Tone::Raised, "a well in a well is raised out of it, or it could not be told");
+    }
+
+    #[test]
+    fn a_list_that_is_too_long_shows_the_rows_around_the_one_that_is_picked() {
+        assert_eq!(window_of(0, None), (0, 0));
+        assert_eq!(window_of(MOST_ROWS, Some(3)), (0, MOST_ROWS), "a list that fits is shown whole");
+        let len = MOST_ROWS * 10;
+        assert_eq!(window_of(len, None), (0, MOST_ROWS));
+        assert_eq!(window_of(len, Some(10)), (0, MOST_ROWS), "near the top it starts at the top");
+        assert_eq!(window_of(len, Some(len / 2)), (len / 2 - MOST_ROWS / 2, len / 2 + MOST_ROWS / 2));
+        assert_eq!(window_of(len, Some(len - 1)), (len - MOST_ROWS, len), "near the end it ends at the end");
+        let (start, end) = window_of(len, Some(1234));
+        assert!((start..end).contains(&1234) && end - start == MOST_ROWS);
+        assert!(is_picked("l/b", Some("b")) && is_picked("l.b", Some("b")) && is_picked("b", Some("b")));
+        assert!(!is_picked("l/ab", Some("b")) && !is_picked("l/b", None));
+    }
+
+    #[test]
+    fn a_node_that_says_what_a_click_does_is_clicked_unless_its_kind_has_a_click_of_its_own() {
+        let node = |kind: &str, props: Value| tsp::SurfaceNode {
+            kind: kind.into(),
+            props: props.as_object().cloned().unwrap_or_default(),
+            children: Vec::new(),
+            parent: None,
+            rev: 0,
+        };
+        let says = json!({ "actions": { "click": "go" } });
+        assert_eq!(click_of(&node("badge", says.clone())), Some("go"));
+        assert_eq!(click_of(&node("hologram", says.clone())), Some("go"), "a kind nobody knows is clicked too");
+        for own in ["item", "tabs", "seg", "editor", "input", "overlay"] {
+            assert_eq!(click_of(&node(own, says.clone())), None, "`{own}` tells its clicks itself");
+        }
+        assert_eq!(click_of(&node("badge", json!({ "actions": { "click": "" } }))), None);
+        assert_eq!(click_of(&node("badge", json!({ "actions": { "hover": "x" } }))), None);
+        assert_eq!(click_of(&node("badge", json!({ "actions": "click" }))), None);
+        assert_eq!(click_of(&node("badge", json!({}))), None);
     }
 
     #[test]
@@ -2082,7 +2202,8 @@ mod tests {
             fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 let surface = self.doc.live().expect("a surface");
                 let (view, fields, mono) = (WeakEntity::<TspView>::new_invalid(), Rc::new(RefCell::new(HashMap::new())), SharedString::from("Menlo"));
-                let ctx = Ctx { theme: theme(), mono: &mono, surface, view: &view, fields: &fields, window, cx };
+                let (lists, mono) = (Rc::new(RefCell::new(HashMap::new())), mono);
+                let ctx = Ctx { theme: theme(), mono: &mono, surface, view: &view, fields: &fields, lists: &lists, window, cx };
                 let all: Vec<AnyElement> = transcript(surface).iter().filter_map(|id| ctx.node(id, Tone::Ground)).collect();
                 self.rows.set(all.len());
                 div().w(px(900.0)).flex().flex_col().children(all)
@@ -2176,9 +2297,11 @@ mod tests {
             ops.push(add("main", json!({ "id": "h4", "k": "ansi", "p": { "text": lines } })));
             ops.push(add("main", json!({ "id": "h5", "k": "diff", "p": { "text": lines } })));
             ops.push(add("main", json!({ "id": "h6", "k": "editor", "p": { "text": huge } })));
+            let rows: Vec<Value> = (0..5000).map(|at| json!({ "id": format!("h7/{at}"), "k": "item", "p": { "label": format!("row {at}") } })).collect();
+            ops.push(add("main", json!({ "id": "h7", "k": "list", "p": { "selected": "4000" }, "c": rows })));
             let doc = doc_of(ops);
             let began = std::time::Instant::now();
-            assert_eq!(drawn(cx, doc), 6);
+            assert_eq!(drawn(cx, doc), 7);
             assert!(began.elapsed() < std::time::Duration::from_secs(20), "drawing the longest texts took {:?}", began.elapsed());
         }
     }

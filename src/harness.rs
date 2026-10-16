@@ -50,7 +50,9 @@
 //! shotr 40 80 900 600 /tmp/r.png   a screen region (points)
 //! frame               lay out and paint now (every step starts with one)
 //! bench 120 /tmp/b.txt   lay out and paint 120 frames, a sixtieth of a second apart, and write how long each took (mean, median,
-//!                     95th percentile and worst, in milliseconds): what a window costs while a program streams into it
+//!                     95th percentile and worst, in milliseconds, by the clock on the wall and by the CPU time of the thread, which a
+//!                     busy machine does not stretch; `busy_ms` is all the CPU time that thread used for a frame, with what it was
+//!                     told in between): what a window costs while a program streams into it
 //! render /tmp/s.png [backdrop]   draw a frame to a file, over a colour such
 //!                     as d7dae0, without showing the window (needs the
 //!                     `offscreen` feature)
@@ -189,17 +191,21 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let mut parts = rest.split_whitespace();
                     let count: usize = parts.next().and_then(|count| count.parse().ok()).unwrap_or(60).clamp(1, 10_000);
                     let path = parts.next().unwrap_or("/tmp/cursio-bench.txt").to_string();
-                    let mut took = Vec::with_capacity(count);
+                    let (mut took, mut cpu) = (Vec::with_capacity(count), Vec::with_capacity(count));
+                    let busy_from = thread_cpu_ms();
                     for _ in 0..count {
-                        let began = std::time::Instant::now();
+                        let (began, cpu_began) = (std::time::Instant::now(), thread_cpu_ms());
                         draw_now(&window, cx);
                         took.push(began.elapsed().as_secs_f64() * 1000.0);
+                        cpu.push(thread_cpu_ms() - cpu_began);
                         cx.background_executor().timer(Duration::from_millis(16)).await;
                     }
-                    took.sort_by(f64::total_cmp);
-                    let mean = took.iter().sum::<f64>() / took.len() as f64;
-                    let at = |share: f64| took[((took.len() as f64 * share) as usize).min(took.len() - 1)];
-                    let report = format!("frames {count}\nmean_ms {mean:.2}\np50_ms {:.2}\np95_ms {:.2}\nmax_ms {:.2}\n", at(0.5), at(0.95), at(1.0));
+                    let busy = (thread_cpu_ms() - busy_from) / count as f64;
+                    let (wall, cpu) = (Spread::of(took), Spread::of(cpu));
+                    let report = format!(
+                        "frames {count}\nmean_ms {:.2}\np50_ms {:.2}\np95_ms {:.2}\nmax_ms {:.2}\ncpu_mean_ms {:.2}\ncpu_p95_ms {:.2}\ncpu_max_ms {:.2}\nbusy_ms {busy:.2}\n",
+                        wall.mean, wall.at(0.5), wall.at(0.95), wall.at(1.0), cpu.mean, cpu.at(0.95), cpu.at(1.0)
+                    );
                     let _ = std::fs::write(&path, report);
                 }
                 #[cfg(feature = "offscreen")]
@@ -1301,6 +1307,34 @@ async fn settle(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
 async fn settle_for_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
     if !crate::widgets::moves() {
         settle(window, cx).await;
+    }
+}
+
+/// The CPU time that this thread has used so far, in milliseconds: what a frame costs when the machine is busy with other work, which
+/// the clock on the wall counts as well.
+fn thread_cpu_ms() -> f64 {
+    let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `at` is a timespec that the call fills in, and nothing else is read or written.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut at) };
+    at.tv_sec as f64 * 1000.0 + at.tv_nsec as f64 / 1_000_000.0
+}
+
+/// A run of readings, sorted, with their mean.
+struct Spread {
+    sorted: Vec<f64>,
+    mean: f64,
+}
+
+impl Spread {
+    fn of(mut readings: Vec<f64>) -> Self {
+        readings.sort_by(f64::total_cmp);
+        let mean = readings.iter().sum::<f64>() / readings.len().max(1) as f64;
+        Spread { sorted: readings, mean }
+    }
+
+    /// The reading that `share` of the run is at or under (0.5 the median, 1.0 the worst).
+    fn at(&self, share: f64) -> f64 {
+        self.sorted[((self.sorted.len() as f64 * share) as usize).min(self.sorted.len() - 1)]
     }
 }
 
