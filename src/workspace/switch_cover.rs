@@ -22,6 +22,9 @@ pub(super) const GIVES_UP_AFTER: Duration = Duration::from_secs(6);
 /// How long the card takes to come in, and to go out again. A fade, and no longer: the pane under it is already there.
 pub(super) const COMES_IN: Duration = widgets::Motion::FAST;
 pub(super) const GOES_OUT: Duration = widgets::Dur::NORMAL;
+/// How long after the card began to go out the pane is made to keep its name and tile when it does not say it is the agent: a program that
+/// no hook knows is never more than a program in a window, and then the pane is as it is.
+const WEAR_FOR: Duration = Duration::from_millis(2000);
 /// How often a pane that is switched is looked at: a conversation tells the window at once, a screen that took over does not.
 const WATCH: Duration = Duration::from_millis(33);
 /// How long the note stays that says a form did not come up.
@@ -41,6 +44,10 @@ pub(super) struct Switching {
     pub(super) tint: widgets::Tint,
     /// When the card began to go out. The window sets it at the first look that finds the other form drawn.
     pub(super) left: Option<Instant>,
+    /// Whether the pane still wears the name and the tile it had. They are let go when the pane itself says it is the agent (its tile is
+    /// no longer the shell's prompt), a moment after the card has begun to go out: the screen draws first and the window learns what it is
+    /// a little later, and the head must not say the folder in between.
+    pub(super) wearing: bool,
     /// What opens the form it came from: the way out when the other one does not come up.
     pub(super) back: Option<WayBack>,
 }
@@ -55,7 +62,7 @@ pub(super) struct WayBack {
 
 impl Switching {
     pub(super) fn new(to: Form, agent: &str, name: String, face: widgets::Face, tint: widgets::Tint, since: Instant) -> Switching {
-        Switching { to, since, agent: agent.to_string(), name, face, tint, left: None, back: None }
+        Switching { to, since, agent: agent.to_string(), name, face, tint, left: None, wearing: true, back: None }
     }
 
     /// What the card says while the other form is on its way.
@@ -154,6 +161,12 @@ fn card_has_come_in(since: Instant, now: Instant, moves: bool) -> bool {
     !moves || now.saturating_duration_since(since) >= COMES_IN
 }
 
+/// Whether the pane lets go of the name and the tile it kept: it says by itself that it is the agent, or it has not in `WEAR_FOR` since the
+/// card began to go out, and then it is what it is.
+fn wear_ends(says_agent: bool, since_card_went: Duration) -> bool {
+    says_agent || since_card_went >= WEAR_FOR
+}
+
 /// How the live body of a pane (its screen or its conversation) is drawn while the pane is switched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Live {
@@ -185,10 +198,10 @@ pub(super) struct Layer {
 }
 
 impl Pane {
-    /// What the pane still wears of itself, if it is switched and the card has not begun to go out: from then on the pane is the new
-    /// form and what it says of itself is true again (its tile has its dot, its head the name of the program).
+    /// What the pane still wears of itself, if it is switched and has not been let go of it: until the pane says by itself that it is the
+    /// agent, what it says of itself is a shell's (the folder for a name, the prompt for a tile).
     pub(super) fn held(&self) -> Option<&Switching> {
-        self.switching.as_ref().filter(|held| held.left.is_none())
+        self.switching.as_ref().filter(|held| held.wearing)
     }
 }
 
@@ -247,11 +260,25 @@ impl Workspace {
         (drawn && card_has_come_in(held.since, Instant::now(), widgets::moves()), terminal.exited.is_some())
     }
 
+    /// Whether the pane says by itself what it is: a program that is no shell is in front (or the conversation is up) and its tile is no
+    /// longer the shell's prompt. The screen draws first and the window learns what is on it a little later.
+    fn says_agent(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        let Some(pane) = self.panes.get(&id) else {
+            return false;
+        };
+        let program = pane.terminal.read(cx).process.as_deref().is_some_and(|name| !is_shell(name));
+        let tile = self.badges_as(&[id], &self.agents(cx), false).into_iter().next();
+        let prompt = tile.as_ref().is_some_and(|badge| matches!(&badge.face, widgets::Face::Glyph(path) if *path == assets::PROMPT));
+        (program || pane.chat.is_some()) && tile.is_some() && !prompt
+    }
+
     /// One look at a pane that is switched, and whether it still is: the card goes out once the other form has drawn (or the wait is
-    /// given up, which the pane says in a quiet note), and the pane lets go of what it wore when the card is gone.
+    /// given up, which the pane says in a quiet note), and the pane lets go of the name and the tile it kept when it says by itself what
+    /// it is, and of the switch when both have been done.
     fn watch_switch(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
         let now = Instant::now();
         let (drawn, failed) = self.switch_seen(id, cx);
+        let agent = self.says_agent(id, cx);
         let Some(pane) = self.panes.get_mut(&id) else {
             return false;
         };
@@ -262,31 +289,32 @@ impl Workspace {
         match verdict {
             Cover::Card { .. } | Cover::Failed { .. } => true,
             Cover::GaveUp { note } => {
+                // The pane is as it is: what it says of itself is all there is.
                 held.left = Some(now);
+                held.wearing = false;
                 self.say_for(id, note, false, NOTE_LASTS, cx);
                 cx.notify();
                 true
             }
-            Cover::None => match held.left {
-                // Where nothing moves the card is gone with the look that finds the form drawn; where it does, the look that finds it drawn
-                // starts the going out, which takes `GOES_OUT`.
-                None if !widgets::moves() => {
+            Cover::None => {
+                let mut changed = held.left.is_none();
+                let at = *held.left.get_or_insert(now);
+                if held.wearing && wear_ends(agent, now.saturating_duration_since(at)) {
+                    held.wearing = false;
+                    changed = true;
+                }
+                // The card is gone once it has gone out (where nothing moves it is gone with the look that found the form drawn), and the
+                // switch with it, but not before the pane has let go of the name and the tile: they are what it is shown by.
+                if !held.wearing && (now.saturating_duration_since(at) >= GOES_OUT + WATCH || !widgets::moves()) {
                     pane.switching = None;
                     cx.notify();
-                    false
+                    return false;
                 }
-                None => {
-                    held.left = Some(now);
+                if changed {
                     cx.notify();
-                    true
                 }
-                Some(at) if now.saturating_duration_since(at) >= GOES_OUT + WATCH || !widgets::moves() => {
-                    pane.switching = None;
-                    cx.notify();
-                    false
-                }
-                Some(_) => true,
-            },
+                true
+            }
         }
     }
 
@@ -467,6 +495,21 @@ mod tests {
         assert!(!card_has_come_in(since, since + ms(119), true));
         assert!(card_has_come_in(since, since + COMES_IN, true), "in whole at 120 ms: it may go out");
         assert!(card_has_come_in(since, since + ms(50), false), "nothing moves: nothing to wait for");
+    }
+
+    #[test]
+    fn the_name_and_the_tile_are_kept_until_the_pane_says_it_is_the_agent_or_has_had_its_time() {
+        let ms = Duration::from_millis;
+        // The screen has drawn and the card goes out, but the window has not yet learned what is on it: the pane is still a shell's.
+        assert!(!wear_ends(false, ms(0)));
+        assert!(!wear_ends(false, WEAR_FOR - ms(1)));
+        assert!(wear_ends(true, ms(0)), "it says it is the agent: the head may say so too");
+        assert!(wear_ends(false, WEAR_FOR), "no hook ever says it: the pane is as it is");
+        // What is kept is what the pane had, until it is let go of, and not after.
+        let mut switching = held(Form::Terminal, Instant::now());
+        assert!(switching.wearing);
+        switching.wearing = false;
+        assert!(!switching.wearing);
     }
 
     #[test]

@@ -260,13 +260,18 @@ impl Workspace {
     /// What a tab tells of its panes: a disc for each, the program's logo or
     /// letters for an agent, the prompt for a shell that is none.
     pub(super) fn badges(&self, leaves: &[PaneId], agents: &[rail::Agent]) -> Vec<Badge> {
+        self.badges_as(leaves, agents, true)
+    }
+
+    /// The same, and with `held` false what a pane that is switched says of itself, not the tile it keeps (`switch_cover`).
+    pub(super) fn badges_as(&self, leaves: &[PaneId], agents: &[rail::Agent], held: bool) -> Vec<Badge> {
         leaves
             .iter()
             .filter_map(|id| {
                 let pane = self.panes.get(id)?;
                 // A pane that is switched between the conversation and the agent's own screen wears the tile it had until the other form
                 // has drawn: for that while it is a shell, which is nothing that was asked for (`switch_cover`).
-                if let Some(held) = pane.held() {
+                if let Some(held) = pane.held().filter(|_| held) {
                     return Some(held.badge(*id));
                 }
                 match agents.iter().find(|agent| agent.key == (self.machine.clone(), *id)) {
