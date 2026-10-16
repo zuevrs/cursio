@@ -1391,7 +1391,7 @@ impl TspView {
         ).collect();
         self.ids = Rc::new(after.iter().map(|(id, _)| id.clone()).collect());
         self.list.update(cx, |list, cx| {
-            if gone.len() > 0 || came.len() > 0 {
+            if !gone.is_empty() || !came.is_empty() {
                 list.splice(gone, came.len(), cx);
             }
             for at in changed {
@@ -2154,7 +2154,7 @@ mod tests {
         assert_eq!(clip_lines(&huge, MOST_MARKDOWN).len(), MOST_MARKDOWN, "no line end near: cut where it is");
         // Between two characters, never inside one.
         let wide = "\u{e9}".repeat(MOST_WORDS);
-        assert!(clip(&wide, MOST_WORDS - 1).len() <= MOST_WORDS - 1);
+        assert!(clip(&wide, MOST_WORDS - 1).len() < MOST_WORDS);
         assert!(clip(&wide, MOST_WORDS - 1).chars().all(|ch| ch == '\u{e9}'));
         let (shown, left) = cut(&huge, MOST_LINES);
         assert_eq!((shown.len(), left), (MOST_LINE + '\u{2026}'.len_utf8(), 0), "one line, cut and marked");
