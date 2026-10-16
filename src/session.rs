@@ -89,6 +89,8 @@ pub enum Incoming {
     CommandDone(osc::Finished),
     /// An `OSC 7770` Tern Surface Protocol event arrived at grid row `line`.
     TspEvent { line: i32, event: crate::tsp::Event },
+    /// What became of the document the program describes (`tsp::Native`), for a window that draws it.
+    Surface(crate::tsp::Native),
 }
 
 /// What the window is told that is about no pane it shows.
@@ -530,9 +532,12 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
     let mut reader = BufReader::new(stream);
     // A window wants to hear of the agents outside Cursio, whatever its setting says of showing them: it hides them
     // when it is turned off, and shows them at once when it is turned on.
+    // And a window that draws the document of a program that speaks the Tern Surface Protocol wants it as a document, and not
+    // only as the text that is written for it (`tsp_native`).
     write_half.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
         outside: true,
+        native: cfg!(feature = "gui") && crate::config::Config::load().0.tsp_native,
     }))?;
     let (server_id, panes, chat_tokens, parent_panes) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
@@ -1203,6 +1208,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Ask { pane, ask }) => {
                 if let Some(sink) = sink(pane) {
                     sink.proxy.send(Incoming::Ask(ask));
+                }
+            }
+            Outgoing::Reply(Reply::Surface { pane, news }) => {
+                if let Some(sink) = sink(pane) {
+                    sink.proxy.send(Incoming::Surface(news));
                 }
             }
             Outgoing::Reply(Reply::Exited { pane, code }) => {

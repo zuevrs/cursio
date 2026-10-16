@@ -200,6 +200,9 @@ pub struct Terminal {
     pub revive: Option<u32>,
     /// The Ask dialog the program has open over that protocol, for the view to draw.
     pub ask: Option<crate::tsp::Ask>,
+    /// The document the program describes over that protocol, as the server told it (`Incoming::Surface`), for the view that
+    /// draws it. Empty when the program has none open, and for a window that did not ask for it (`tsp_native`).
+    pub tsp_doc: crate::tsp::Doc,
     pub palette: TermPalette,
 
     /// Set by the program with an escape sequence.
@@ -390,6 +393,7 @@ impl Terminal {
             tsp_session: crate::tsp::Session::default(),
             revive: None,
             ask: None,
+            tsp_doc: crate::tsp::Doc::default(),
             palette,
             title: None,
             process: None,
@@ -482,9 +486,11 @@ impl Terminal {
                     }
                     cx.emit(TerminalEvent::Title);
                 }
+                Incoming::Surface(news) => self.tsp_doc.apply_native(&news),
                 Incoming::Exited(code) => {
                     self.exited = Some(code);
                     self.ask = None;
+                    self.tsp_doc.clear();
                     self.tsp_session.clear();
                     cx.emit(TerminalEvent::Exited(code));
                 }

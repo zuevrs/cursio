@@ -53,6 +53,9 @@ struct Client {
     alive: Arc<AtomicBool>,
     /// Whether it said it wants to hear of the agents that run outside Cursio.
     outside: bool,
+    /// Whether it draws the document of a program that speaks the Tern Surface Protocol and wants to be told it
+    /// (`Reply::Surface`): the other windows have the same panes as plain text.
+    native: bool,
 }
 
 impl Client {
@@ -270,6 +273,18 @@ impl PaneInner {
     fn broadcast_reply(&mut self, reply: &Reply) {
         if !self.subscribers.is_empty() {
             self.broadcast(Arc::new(wire::control(reply)));
+        }
+    }
+
+    /// Tells the windows that draw the document what became of it, in order; the others are not told, for what they would
+    /// make of it is the text that is printed for them.
+    fn broadcast_native(&mut self, pane: u32, news: Vec<crate::tsp::Native>) {
+        if news.is_empty() || !self.subscribers.iter().any(|client| client.native) {
+            return;
+        }
+        for news in news {
+            let frame = Arc::new(wire::control(&Reply::Surface { pane, news }));
+            self.subscribers.retain(|client| !client.native || client.send(frame.clone()));
         }
     }
 
@@ -544,6 +559,11 @@ impl Server {
         if client.send(Arc::new(frame)) {
             inner.subscribers.retain(|other| other.id != client.id);
             inner.subscribers.push(client.clone());
+            // A window that draws the document starts from all of it, also when it was there before and came back: what it
+            // held may be older than what it missed, and that the program closed its surface is only said by an empty one.
+            if let Some(tsp) = inner.tsp.as_ref().filter(|_| client.native) {
+                client.reply(&Reply::Surface { pane: id, news: tsp.snapshot() });
+            }
             if let Some(code) = inner.exited {
                 client.reply(&Reply::Exited { pane: id, code });
             } else {
@@ -1626,8 +1646,8 @@ impl Server {
 
         // The first word must be a greeting from a build that speaks this
         // language.
-        let outside = match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
-            Ok(Incoming::Request(Request::Hello { version, outside })) if version == wire::VERSION => outside,
+        let (outside, native) = match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
+            Ok(Incoming::Request(Request::Hello { version, outside, native })) if version == wire::VERSION => (outside, native),
             Ok(Incoming::Request(Request::Hello { version, .. })) => {
                 let mut stream = stream;
                 let _ = stream.write_all(&wire::control(&Reply::Error {
@@ -1651,6 +1671,7 @@ impl Server {
             stream,
             alive: alive.clone(),
             outside,
+            native,
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()
@@ -1894,6 +1915,7 @@ fn hear_surface(pane: &Pane, inner: &mut PaneInner, bytes: &[u8]) -> Vec<u8> {
     shown.extend(tsp.paint());
     let ask = tsp.ask();
     inner.set_ask(pane.id, ask);
+    inner.broadcast_native(pane.id, fed.native);
     shown
 }
 
@@ -2163,6 +2185,7 @@ fn watch_panes(server: Arc<Server>) {
                     tsp.reset();
                 }
                 inner.set_ask(pane.id, None);
+                inner.broadcast_native(pane.id, vec![crate::tsp::Native::Snapshot { structured: false, surfaces: Vec::new() }]);
             }
             let forgotten = at_the_prompt && inner.status.is_some();
             let ports_changed = found.as_ref().is_some_and(|ports| *ports != inner.ports);
@@ -2406,6 +2429,7 @@ pub fn ask(request: Request) -> std::io::Result<Option<Reply>> {
     stream.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
         outside: false,
+        native: false,
     }))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     // The welcome.
@@ -2449,7 +2473,7 @@ pub fn probe() -> Probe {
     let timeout = Some(Duration::from_secs(3));
     let _ = stream.set_read_timeout(timeout);
     let _ = stream.set_write_timeout(timeout);
-    if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false })) {
+    if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false })) {
         return Probe::Troubled(error.to_string());
     }
     let Ok(read_half) = stream.try_clone() else {
@@ -2535,6 +2559,7 @@ impl Line {
         line.stream.write_all(&wire::control(&Request::Hello {
             version: wire::VERSION,
             outside: false,
+            native: false,
         }))?;
         // The welcome, or the refusal of a server of another build.
         loop {
@@ -2570,6 +2595,7 @@ pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
     stream.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
         outside: false,
+        native: false,
     }))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     // The welcome, or the refusal of a server of another build.
@@ -2598,7 +2624,7 @@ pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration
     let left = || within.saturating_sub(started.elapsed()).max(Duration::from_millis(1));
     let mut stream = UnixStream::connect(socket)?;
     stream.set_write_timeout(Some(left()))?;
-    let mut both = wire::control(&Request::Hello { version: wire::VERSION, outside: false });
+    let mut both = wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false });
     both.extend(wire::control(request));
     stream.write_all(&both)?;
     let mut reader = BufReader::new(stream);
@@ -2709,10 +2735,19 @@ mod tests {
             Window::connect(path, true)
         }
 
+        /// A window that draws the document of a program that speaks the Tern Surface Protocol.
+        fn drawing(path: &Path) -> Window {
+            Window::connect_as(path, false, true)
+        }
+
         fn connect(path: &Path, outside: bool) -> Window {
+            Window::connect_as(path, outside, false)
+        }
+
+        fn connect_as(path: &Path, outside: bool, native: bool) -> Window {
             let mut stream = UnixStream::connect(path).unwrap();
             stream
-                .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside }))
+                .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside, native }))
                 .unwrap();
             let reader_stream = stream.try_clone().unwrap();
             let (tx, heard) = mpsc::channel();
@@ -3624,7 +3659,7 @@ sleep 6
     fn ask_at(path: &Path, request: Request) -> Option<Reply> {
         let mut stream = UnixStream::connect(path).ok()?;
         stream
-            .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false }))
+            .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false }))
             .ok()?;
         let mut reader = BufReader::new(stream.try_clone().ok()?);
         let _ = wire::read_raw(&mut reader).ok()?;
@@ -3974,6 +4009,63 @@ sleep 6
         late.send(&Request::List);
         let listed = late.wait_for(within, |reply| match reply { Reply::Panes(panes) => Some(format!("{panes:?}")), _ => None }).expect("the list");
         assert!(!listed.contains(first.reveal()) && !listed.contains(third.reveal()), "the list of panes holds no key");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_window_that_draws_the_document_is_told_it_and_a_window_that_does_not_is_told_nothing_of_it() {
+        use crate::tsp::{Native, Tsp};
+        let dir = folder("tsp-native");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec = match spawn(1, None) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (pane, _) = seated_without_pty(&server, &spec);
+        let apc = |verb: char, body: &str| format!("\x1b_tsp;{verb};{body}\x1b\\").into_bytes();
+        {
+            let mut inner = lock(&pane.inner);
+            let size = inner.size;
+            inner.tsp = Some(Box::new(Tsp::new(size, true)));
+            // The program draws before any window looks.
+            hear_surface(&pane, &mut inner, &apc('o', r#"{"id":"s:1","mode":"screen"}"#));
+            let first = r#"{"sf":"s:1","s":1,"ops":[["add","main","s:1",null,{"id":"main","k":"col","c":[{"id":"t","k":"text","p":{"text":"hello"}}]}]]}"#;
+            hear_surface(&pane, &mut inner, &apc('f', first));
+        }
+        let within = Duration::from_secs(5);
+        let attach = Request::Attach { pane: 1, cols: 0, rows: 0, cell_w: 0, cell_h: 0 };
+        let mut drawing = Window::drawing(&path);
+        let mut plain = Window::open(&path);
+        drawing.send(&attach);
+        plain.send(&attach);
+        // One that draws starts from the document as it is, before anything else about the pane.
+        let told = drawing.wait_for(within, |reply| match reply { Reply::Surface { pane: 1, news } => Some(news.clone()), _ => None });
+        let Some(Native::Snapshot { surfaces, structured: false }) = told else { panic!("no snapshot: {told:?}") };
+        assert_eq!((surfaces.len(), surfaces[0].id.as_str(), surfaces[0].mode.as_str()), (1, "s:1", "screen"));
+        assert_eq!(surfaces[0].ops.len(), 2, "the column, and the text in it, one `add` each");
+        // One that does not is told what it always was.
+        let mut stray = false;
+        let info = plain.wait_for(within, |reply| {
+            stray |= matches!(reply, Reply::Surface { .. });
+            matches!(reply, Reply::Info { pane: 1, .. }).then_some(())
+        });
+        assert!(info.is_some() && !stray, "a window that did not ask is told no document");
+        // What the program says next goes to the first, change by change, and not to the second.
+        {
+            let mut inner = lock(&pane.inner);
+            hear_surface(&pane, &mut inner, &apc('f', r#"{"sf":"s:1","s":2,"ops":[["text","t","append"," world"]]}"#));
+            hear_surface(&pane, &mut inner, &apc('x', r#"{"id":"s:1"}"#));
+        }
+        let frame = drawing.wait_for(within, |reply| match reply { Reply::Surface { news: Native::Frame { sf, ops }, .. } => Some((sf.clone(), ops.clone())), _ => None });
+        assert_eq!(frame, Some(("s:1".to_string(), vec![serde_json::json!(["text", "t", "append", " world"])])));
+        let closed = drawing.wait_for(within, |reply| match reply { Reply::Surface { news: Native::Close { id }, .. } => Some(id.clone()), _ => None });
+        assert_eq!(closed.as_deref(), Some("s:1"));
+        assert!(plain.wait_for(Duration::from_millis(300), |reply| matches!(reply, Reply::Surface { .. }).then_some(())).is_none());
+        // A window that comes back after its connection broke is told all of it again, and the program's closing is in it.
+        let mut again = Window::drawing(&path);
+        again.send(&attach);
+        let news = again.wait_for(within, |reply| match reply { Reply::Surface { pane: 1, news } => Some(news.clone()), _ => None });
+        assert_eq!(news, Some(Native::Snapshot { structured: false, surfaces: Vec::new() }));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
