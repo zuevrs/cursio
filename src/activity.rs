@@ -352,6 +352,17 @@ fn one_line(text: &str, most: usize) -> String {
     cut_chars(&line, most)
 }
 
+/// What a person reads of what an agent said it ended with. The engine tells a turn that was stopped `Cancelled`: that is the protocol's
+/// word and stays what a script reads (`ps --json`), while the feed of the chat says `Stopped`. A person is told the one word wherever
+/// the words are read, so that a stop is not two things.
+pub fn said_words(said: &str) -> std::borrow::Cow<'_, str> {
+    if said.trim().eq_ignore_ascii_case("cancelled") || said.trim().eq_ignore_ascii_case("canceled") {
+        std::borrow::Cow::Borrowed("Stopped")
+    } else {
+        std::borrow::Cow::Borrowed(said)
+    }
+}
+
 // ---- what is done now, and what a turn came to --------------------------------------------------------------------------
 
 /// What an agent does now.
@@ -767,7 +778,15 @@ impl View<'_> {
     }
 
     fn said(&self, most: usize) -> Option<String> {
-        self.message.map(|said| one_line(said, most)).filter(|said| !said.is_empty())
+        self.message.map(|said| one_line(&said_words(said), most)).filter(|said| !said.is_empty())
+    }
+
+    /// What an agent that is done says of how its turn ended, when it was stopped: `Stopped`, or `Stopped: out of tokens`.
+    fn stopped(&self) -> Option<String> {
+        if !matches!(self.state, Some(AgentState::Done)) {
+            return None;
+        }
+        self.said(LINE).filter(|said| said.starts_with("Stopped"))
     }
 
     fn size(&self, size: Size) -> String {
@@ -863,10 +882,14 @@ impl View<'_> {
         (said != state_word(self.state)).then_some(said)
     }
 
-    /// `line`, when it says more than how the agent stands in a word: for a list that names a row by what the agent does.
+    /// `line`, when it says more than how the agent stands in a word: for a list that names a row by what the agent does. An agent that
+    /// is done and was stopped says so: that is more than that it is done.
     pub fn telling_line(&self) -> Option<String> {
         let said = self.line();
-        (said != state_word(self.state)).then_some(said)
+        if said != state_word(self.state) {
+            return Some(said);
+        }
+        self.stopped()
     }
 
     /// What it does now and what its turn has done, apart from what it said: `Reading src/…/lexer.rs · Explored 2 files, 1 search`, and
@@ -1003,6 +1026,43 @@ mod tests {
         assert_eq!(fold_line(None, &Tally::of_kinds(&["execute", "read"])), "Explored 1 file, ran 1 command");
         assert_eq!(fold_line(None, &thoughts), "Thought 2 times");
         assert_eq!(fold_line(Some("Worked for 3s".into()), &Tally::default()), "Worked for 3s");
+    }
+
+    // ---- a stop is one word for a person
+
+    #[test]
+    fn a_stop_is_one_word_wherever_a_person_reads_it_and_what_failed_keeps_its_words() {
+        // The engine's word and the feed's word are read as one; what else was said of how a turn ended is as it was said.
+        assert_eq!(said_words("Cancelled"), "Stopped");
+        assert_eq!(said_words(" cancelled\n"), "Stopped");
+        assert_eq!(said_words("Canceled"), "Stopped");
+        for kept in ["Stopped to send your message", "Stopped: out of tokens", "It refused", "Done", "", "Cancelled by the build"] {
+            assert_eq!(said_words(kept), kept);
+        }
+        // Each place says it with the same word: the card (the rail, the Board, a notification), the row of a list, the sentence.
+        let stopped = View { state: Some(AgentState::Done), doing: None, message: Some("Cancelled"), quiet: Duration::ZERO };
+        assert_eq!(stopped.chip(), "Done", "how the agent stands is a word of its own");
+        assert_eq!(stopped.line(), "Done");
+        assert_eq!(stopped.card().text(), "Done\nStopped");
+        assert_eq!(stopped.sentence(), "Done");
+        assert_eq!(stopped.telling_line().as_deref(), Some("Stopped"), "a row that is named by what the agent did is not named by the protocol");
+        assert_eq!(say(AgentState::Done, Some("Cancelled")), "Done");
+        // An agent that is done and was not stopped says no more than that it is done.
+        let fine = View { message: Some("Fixed."), ..stopped };
+        assert_eq!(fine.telling_line(), None);
+        assert_eq!(fine.card().text(), "Done\nFixed.");
+        // A stop for a message that went first, and one of the engine's other reasons, say their own words.
+        let hurried = View { message: Some("Stopped to send your message"), ..stopped };
+        assert_eq!(hurried.card().text(), "Done\nStopped to send your message");
+        assert_eq!(hurried.telling_line().as_deref(), Some("Stopped to send your message"));
+        let out = View { message: Some("Stopped: out of tokens"), ..stopped };
+        assert_eq!(out.telling_line().as_deref(), Some("Stopped: out of tokens"));
+        // Only an agent that is done was stopped: one that failed says what failed, whatever the words.
+        let failed = View { state: Some(AgentState::Error), message: Some("Cancelled by the proxy"), ..stopped };
+        assert_eq!(failed.telling_line().as_deref(), Some("Failed: Cancelled by the proxy"));
+        assert_eq!(failed.card().text(), "Failed: Cancelled by the proxy");
+        let working = View { state: working(), ..stopped };
+        assert_eq!(working.telling_line().as_deref(), Some("Stopped"), "an agent that says no more than its words is as it said");
     }
 
     // ---- a table of what hooks say, and the words of it

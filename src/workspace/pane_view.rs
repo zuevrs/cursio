@@ -82,13 +82,39 @@ pub(super) enum Dot {
     Done,
 }
 
-/// How an agent stands, from the word the header keeps for it (`working`, `waiting`, `done`, `failed`).
+/// How an agent stands, from the word the header keeps for it (`working`, `waiting`, `done`, `failed`, and `stopped`, which is how a chat
+/// whose last turn was stopped stands: the agent is done, and the header says it was stopped: see `ended_says`).
 fn state_of_word(word: &str) -> AgentState {
     match word {
         "working" => AgentState::Working,
         "waiting" => AgentState::Waiting,
         "failed" => AgentState::Error,
         _ => AgentState::Done,
+    }
+}
+
+/// How the turn that the last row of a chat ends ended, when it did not end well and nothing has been said since (a message that waits
+/// has not begun a turn, and while the agent works there is no end to speak of).
+fn ended_badly(log: &crate::chat::ChatLog) -> Option<crate::chat::How> {
+    if log.working.is_some() {
+        return None;
+    }
+    match log.items.iter().rev().find(|item| !matches!(item, crate::chat::Item::User { queued: true, .. }))? {
+        crate::chat::Item::Footer { how, .. } if *how != crate::chat::How::Fine => Some(*how),
+        _ => None,
+    }
+}
+
+/// How the header of a chat takes the word of its agent when the last turn of the chat did not end well. The feed under the header says
+/// how, in its own words (the error of the turn, the line that says `Stopped`), so the header keeps the chip and no line: the line would
+/// say the same words twice. An agent that is done and was stopped is `stopped`, a word of the header's own (the agent says only that it is
+/// done). A failure that the feed has no turn for keeps its line, which is all that tells it. Returns the word, and whether the line is kept.
+fn ended_says(said: Option<&str>, ended: Option<crate::chat::How>) -> (Option<&str>, bool) {
+    use crate::chat::How;
+    match (said, ended) {
+        (Some("done"), Some(How::Stopped)) => (Some("stopped"), false),
+        (Some("failed"), Some(How::Failed)) => (Some("failed"), false),
+        (said, _) => (said, true),
     }
 }
 
@@ -103,8 +129,8 @@ pub(super) struct StateChip {
 
 /// The one chip of a pane's header: the dot says how the pane stands (what the agent says of itself, or that the pane ended), and the
 /// words say where it is, the branch. A pane that waits for the person or failed says that in words instead, so that nothing
-/// that needs a look is left to a colour alone: `chip` is the words every place has for it (`activity::View::chip`). `running`
-/// keeps the chip when the pane has no more to say: it holds a second dot.
+/// that needs a look is left to a colour alone: `chip` is the words every place has for it (`activity::View::chip`); so does a chat
+/// whose last turn was stopped (`stopped`). `running` keeps the chip when the pane has no more to say: it holds a second dot.
 pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool, branch: Option<&str>, running: bool) -> Option<StateChip> {
     let dot = if broken {
         Some(Dot::Failed)
@@ -113,12 +139,14 @@ pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool, branch: O
             Some("working") => Some(Dot::Working),
             Some("waiting") => Some(Dot::Needs),
             Some("failed") => Some(Dot::Failed),
-            Some("done") => Some(Dot::Done),
+            Some("done" | "stopped") => Some(Dot::Done),
             _ => None,
         }
     };
     let text = match (dot, said) {
         (Some(Dot::Needs | Dot::Failed), Some(_)) if !broken => Some(chip.to_string()),
+        // A chat whose last turn was stopped says it in a word, as one that failed does: the feed has the rest.
+        (Some(Dot::Done), Some("stopped")) if !broken => Some("Stopped".to_string()),
         _ => branch.map(str::to_string),
     };
     (dot.is_some() || text.is_some() || running).then_some(StateChip { dot, text })
@@ -258,6 +286,8 @@ impl Workspace {
             },
         }
         .filter(|_| exited.is_none() && !lost);
+        let ended = if shows_chat { pane.terminal.read(cx).chat().and_then(ended_badly) } else { None };
+        let said = ended_says(said, ended).0;
         let chip = self.pane_says(id, said.map(state_of_word), cx, |view| view.chip());
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
         let helpers = if exited.is_none() && !lost {
@@ -534,7 +564,19 @@ impl Workspace {
             },
         };
         let said = said.filter(|_| !asking);
-        let said_message = status.as_ref().and_then(|status| status.message.clone()).filter(|_| !asking);
+        // A chat whose last turn did not end well says so in its chip and has no line: the feed under the header has the words.
+        let ended = if shows_chat { pane.terminal.read(cx).chat().and_then(ended_badly) } else { None };
+        let (word, keeps_line) = ended_says(said.map(|(word, _)| word), ended);
+        let said = match word {
+            Some("stopped") => Some(("stopped", theme.text_dim)),
+            _ => said,
+        };
+        // What the agent said it ended with, in the words a person reads it with (a stop is `Stopped`).
+        let said_message = status
+            .as_ref()
+            .and_then(|status| status.message.as_deref())
+            .map(|message| crate::activity::said_words(message).into_owned())
+            .filter(|_| !asking && keeps_line);
         // The branch of the project it is in.
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
         // The helpers it has at work (its subagents).
@@ -628,9 +670,17 @@ impl Workspace {
                 zoomable: zoom.is_some(),
             },
         );
+        // The chip of a chat that ended badly has no more to say of it than its word: the feed has the rest.
+        let told = if keeps_line {
+            line.clone()
+        } else if word == Some("stopped") {
+            "Stopped".to_string()
+        } else {
+            chip.clone()
+        };
         let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| {
             let words = state_words(
-                active_said.map(|_| line.as_str()),
+                active_said.map(|_| told.as_str()),
                 branch.as_deref(),
                 active_helpers,
                 dotted.map(|running| running.label.as_str()),
@@ -1178,6 +1228,54 @@ mod tests {
         assert_eq!(state_chip(None, "", true, None, false), Some(StateChip { dot: Some(Dot::Failed), text: None }));
         // Something that runs keeps the chip alive with its second dot.
         assert_eq!(state_chip(None, "", false, None, true), Some(StateChip { dot: None, text: None }));
+    }
+
+    fn told_log(events: Vec<crate::chat::Event>) -> crate::chat::ChatLog {
+        let mut log = crate::chat::ChatLog::default();
+        for event in events {
+            log.apply(event);
+        }
+        log
+    }
+
+    #[test]
+    fn a_chat_that_ended_badly_has_its_word_in_the_chip_and_no_line_and_a_stop_is_stopped() {
+        use crate::chat::{Event, How};
+        let user = |text: &str, queued: bool| Event::User { text: text.into(), queued, files: Vec::new() };
+        let done = |how| Event::Done { how, words: "cancelled".into(), secs: 1 };
+        let said = Event::Said { text: "Looking.".into(), fresh: true };
+        // The turn that the last row ends, when it did not end well: a stop and a failure, and not a turn that went well or that goes on.
+        let stopped = told_log(vec![user("go", false), Event::Started, said.clone(), done(How::Stopped)]);
+        assert_eq!(ended_badly(&stopped), Some(How::Stopped));
+        let failed = told_log(vec![user("go", false), Event::Started, done(How::Failed)]);
+        assert_eq!(ended_badly(&failed), Some(How::Failed));
+        let fine = told_log(vec![user("go", false), Event::Started, said.clone(), done(How::Fine)]);
+        assert_eq!(ended_badly(&fine), None);
+        let going = told_log(vec![user("go", false), Event::Started, said.clone()]);
+        assert_eq!(ended_badly(&going), None);
+        assert_eq!(ended_badly(&crate::chat::ChatLog::default()), None, "nothing was said");
+        // What waits for its turn has begun none; a message that was said since is another turn, which is not over.
+        let waiting = told_log(vec![user("go", false), Event::Started, done(How::Stopped), user("later", true)]);
+        assert_eq!(ended_badly(&waiting), Some(How::Stopped));
+        let again = told_log(vec![user("go", false), Event::Started, done(How::Stopped), user("again", false), Event::Started]);
+        assert_eq!(ended_badly(&again), None);
+        // The word and the line of the header, for each way the agent stands and the turn ended.
+        assert_eq!(ended_says(Some("done"), Some(How::Stopped)), (Some("stopped"), false), "the agent is done, and it was stopped");
+        assert_eq!(ended_says(Some("failed"), Some(How::Failed)), (Some("failed"), false));
+        assert_eq!(ended_says(Some("failed"), None), (Some("failed"), true), "a failure that the feed has no turn for keeps the line that tells it");
+        assert_eq!(ended_says(Some("done"), None), (Some("done"), true));
+        assert_eq!(ended_says(Some("done"), Some(How::Fine)), (Some("done"), true));
+        assert_eq!(ended_says(Some("working"), Some(How::Stopped)), (Some("working"), true));
+        assert_eq!(ended_says(Some("waiting"), Some(How::Failed)), (Some("waiting"), true));
+        assert_eq!(ended_says(None, Some(How::Stopped)), (None, true));
+        // The chip: a dot that is as quiet as a pane that is done, and the one word. The branch is in its tooltip.
+        assert_eq!(state_of_word("stopped"), AgentState::Done);
+        assert_eq!(state_chip(Some("stopped"), "Done", false, Some("main"), false), Some(StateChip { dot: Some(Dot::Done), text: Some("Stopped".into()) }));
+        assert_eq!(state_chip(Some("failed"), "Failed", false, Some("main"), false), Some(StateChip { dot: Some(Dot::Failed), text: Some("Failed".into()) }));
+        assert_eq!(state_chip(Some("done"), "Done", false, Some("main"), false), Some(StateChip { dot: Some(Dot::Done), text: Some("main".into()) }));
+        assert_eq!(state_chip(Some("stopped"), "Done", true, None, false), Some(StateChip { dot: Some(Dot::Failed), text: None }), "a pane that ended says how it ended");
+        // The words of the chip and of the engine's stop are one: a stop is not `Cancelled` anywhere that a person reads.
+        assert_eq!(crate::activity::said_words("Cancelled"), "Stopped");
     }
 
     #[test]
