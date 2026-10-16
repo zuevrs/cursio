@@ -331,121 +331,154 @@ pub enum Status {
     Running,
 }
 
-/// Action chip offered on a command block in the terminal view.
+/// What can be done with a command block in the terminal view. `AskAgent`, `Rerun`, `Copy` and `More` are the controls that
+/// stand on a block (`chips_for`); the others are the rows of the two menus that `Copy` and `More` open (`controls_for`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// "Fix with agent": the one chip a failed block keeps while nothing points at it, because it is the next thing to do.
     AskAgent,
+    /// The command again, at the prompt.
     Rerun,
+    /// Opens the list of what can be copied (`CopyOutput`, `CopyCommand`).
+    Copy,
+    /// Opens the rest (`Controls::more`).
+    More,
     CopyCommand,
     CopyOutput,
     SelectOutput,
+    /// The block's lens (formatted JSON, folded frames), on or off: which one is `Tick::lens`.
+    Lens,
 }
-
-/// Horizontal gap in design points between adjacent command block chips.
-pub const CHIP_GAP: f32 = 4.0;
 
 impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Action::AskAgent => "Fix with agent",
             Action::Rerun => "Rerun",
+            Action::Copy => "Copy",
+            Action::More => "More",
             Action::CopyCommand => "Copy command",
             Action::CopyOutput => "Copy output",
             Action::SelectOutput => "Select output",
+            Action::Lens => "Lens",
         }
     }
 
+    /// The name a script finds the control by (a block's own number is added to those that stand on it).
     pub fn probe_id(self) -> &'static str {
         match self {
             Action::AskAgent => "block-fix-agent",
             Action::Rerun => "block-rerun",
+            Action::Copy => "block-copy",
+            Action::More => "block-more",
             Action::CopyCommand => "block-chip-copy-command",
             Action::CopyOutput => "block-chip-copy-output",
             Action::SelectOutput => "block-chip-select-output",
-        }
-    }
-
-    /// Approximate width in design points of this action chip (`6pt` horizontal padding on each side + 11pt label).
-    pub fn width(self) -> f32 {
-        match self {
-            Action::AskAgent => 98.0,
-            Action::Rerun => 46.0,
-            Action::CopyCommand => 90.0,
-            Action::CopyOutput => 82.0,
-            Action::SelectOutput => 96.0,
+            Action::Lens => "block-lens",
         }
     }
 }
 
-/// Positioned action chip in a command block's chip strip.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ChipLayout {
-    pub action: Action,
-    pub x: f32,
-    pub width: f32,
+/// The most controls a block shows at once, in whatever state it is: a terminal is quiet by how little it asks the eye to read.
+pub const MOST_CONTROLS: usize = 3;
+
+/// The controls that stand on a block, left to right: none while nothing points at it, but for the one next thing to do. A block
+/// that failed keeps "Fix with agent" (`AskAgent`), when there is an agent to take it; a block that is pointed at has `Copy` and
+/// `Rerun` (a block that still runs has nothing to run again), and `More` for the rest. A failed block that has the chip has
+/// `Copy` in `More`, so that it never has more than `MOST_CONTROLS`.
+pub fn chips_for(status: Status, hovered: bool, has_agent: bool) -> Vec<Action> {
+    match (status, hovered) {
+        (Status::Failed, false) if has_agent => vec![Action::AskAgent],
+        (Status::Failed, true) if has_agent => vec![Action::AskAgent, Action::Rerun, Action::More],
+        (Status::Done | Status::Failed, true) => vec![Action::Copy, Action::Rerun, Action::More],
+        (Status::Running, true) => vec![Action::Copy, Action::More],
+        // At rest a block is its gutter and nothing else.
+        (_, false) => Vec::new(),
+    }
 }
 
-/// Returns the ordered list of action chips for a command block given its state and hover state.
-///
-/// - `Action::AskAgent` is shown prominently whenever a completed command block finished with a non-zero
-///   exit status (`status.is_some_and(|code| code != 0)`), even before hover.
-/// - `Action::Rerun` is shown on hover for completed command blocks (`!running`) that have a non-empty command.
-/// - `CopyCommand`, `CopyOutput`, and `SelectOutput` are shown on hover.
-#[cfg(test)]
-pub fn actions_for(
-    running: bool,
-    status: Option<i32>,
-    command: &str,
-    hovered: bool,
-) -> Vec<Action> {
-    actions_for_flags(running, status, !command.trim().is_empty(), hovered)
+/// What a block holds, as far as what can be done with it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Facts {
+    pub status: Status,
+    /// A command was typed at its prompt: there is one to run again and to copy.
+    pub has_command: bool,
+    /// The command printed something: there is output to copy and to select.
+    pub has_output: bool,
+    pub lens: Option<OutputLens>,
 }
 
-pub fn actions_for_flags(
-    running: bool,
-    status: Option<i32>,
-    has_command: bool,
-    hovered: bool,
-) -> Vec<Action> {
-    let failed = !running && status.is_some_and(|code| code != 0);
-    if !hovered {
-        return if failed { vec![Action::AskAgent] } else { Vec::new() };
-    }
-    let mut out = Vec::with_capacity(5);
-    if failed {
-        out.push(Action::AskAgent);
-    }
-    if !running && has_command {
-        out.push(Action::Rerun);
-    }
-    out.push(Action::CopyCommand);
-    out.push(Action::CopyOutput);
-    out.push(Action::SelectOutput);
-    out
+/// The controls of a block: those that stand on it, and the rows of the two menus they open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Controls {
+    pub chips: Vec<Action>,
+    /// Behind `Copy`: what can be copied, the output first.
+    pub copy: Vec<Action>,
+    /// Behind `More`: whatever the block can do that is not on it.
+    pub more: Vec<Action>,
 }
 
-/// Total width in design points of a slice of action chips separated by `CHIP_GAP`.
-pub fn chips_width(actions: &[Action]) -> f32 {
-    if actions.is_empty() {
-        return 0.0;
+/// What can be copied from a block, the output first.
+pub fn copy_rows(has_command: bool, has_output: bool) -> Vec<Action> {
+    let mut rows = Vec::with_capacity(2);
+    if has_output {
+        rows.push(Action::CopyOutput);
     }
-    let sum: f32 = actions.iter().map(|a| a.width()).sum();
-    sum + CHIP_GAP * (actions.len().saturating_sub(1) as f32)
+    if has_command {
+        rows.push(Action::CopyCommand);
+    }
+    rows
 }
 
-/// Computes horizontal chip positions (`x`, `width`) from left to right for a slice of `Action`s.
-pub fn layout_chips(actions: &[Action]) -> Vec<ChipLayout> {
-    let mut x = 0.0;
-    let mut out = Vec::with_capacity(actions.len());
-    for (i, &action) in actions.iter().enumerate() {
-        if i > 0 {
-            x += CHIP_GAP;
-        }
-        let width = action.width();
-        out.push(ChipLayout { action, x, width });
-        x += width;
+/// `chips_for` for a block of which it is known what it holds: a control with nothing behind it is not shown, and what is not
+/// on the block is a row of `More` (so that every thing a block could do was in reach, while a block shows at most three).
+pub fn controls_for(facts: Facts, hovered: bool, has_agent: bool) -> Controls {
+    let Facts { status, has_command, has_output, lens } = facts;
+    let can_rerun = has_command && status != Status::Running;
+    let copy = copy_rows(has_command, has_output);
+    let mut chips = chips_for(status, hovered, has_agent);
+    chips.retain(|action| match action {
+        Action::Rerun => can_rerun,
+        Action::Copy => !copy.is_empty(),
+        _ => true,
+    });
+    let on_block = |action: Action| chips.contains(&action);
+    let mut more = Vec::with_capacity(5);
+    if status == Status::Failed && !on_block(Action::AskAgent) {
+        more.push(Action::AskAgent);
     }
-    out
+    if can_rerun && !on_block(Action::Rerun) {
+        more.push(Action::Rerun);
+    }
+    if !on_block(Action::Copy) {
+        more.extend(&copy);
+    }
+    if has_output {
+        more.push(Action::SelectOutput);
+    }
+    if lens.is_some() {
+        more.push(Action::Lens);
+    }
+    if more.is_empty() {
+        chips.retain(|action| *action != Action::More);
+    }
+    debug_assert!(chips.len() <= MOST_CONTROLS, "a block shows at most {MOST_CONTROLS} controls: {chips:?}");
+    Controls { chips, copy, more }
+}
+
+/// What the gutter's mark says of a block when it is rested on, in a few words: how it ended and, when it is known, how long it
+/// took (`lasted`). It is where the exit code and the time went when they stopped being chips.
+pub fn strip_words(status: Status, exit: Option<i32>, duration: Option<Duration>) -> String {
+    let how = match (status, exit) {
+        (Status::Running, _) => "Running".to_string(),
+        (Status::Failed, Some(code)) => format!("Failed, exit {code}"),
+        (Status::Failed, None) => "Failed".to_string(),
+        (Status::Done, _) => "Done".to_string(),
+    };
+    match duration.filter(|time| time.as_millis() >= 100) {
+        Some(time) if status != Status::Running => format!("{how} \u{b7} {}", lasted(time)),
+        _ => how,
+    }
 }
 
 /// Formats a completed block's command for safe re-execution at the shell prompt (`command` + `\r`).
@@ -499,19 +532,21 @@ pub struct Tick {
 }
 
 impl Tick {
-    /// Action chips visible for this tick (`AskAgent` when failed, plus `Rerun` and copy/select chips when `hovered`).
-    pub fn actions(&self, hovered: bool) -> Vec<Action> {
-        actions_for_flags(
-            self.status == Status::Running,
-            self.exit,
-            self.has_command,
-            hovered,
-        )
+    /// What there is on the block to do something with.
+    pub fn facts(&self) -> Facts {
+        Facts { status: self.status, has_command: self.has_command, has_output: self.output_range.is_some(), lens: self.lens }
     }
 
-    /// Total width in design points of this tick's action chips.
-    pub fn actions_width(&self, hovered: bool) -> f32 {
-        chips_width(&self.actions(hovered))
+    /// The controls on this block while the pointer is on it or is not, and what is behind the two that open lists.
+    pub fn controls(&self, hovered: bool, has_agent: bool) -> Controls {
+        controls_for(self.facts(), hovered, has_agent)
+    }
+
+    /// The first row of the block and the last, as far as the pointer is "on the block": its prompt, what was typed and what it
+    /// printed.
+    pub fn rows(&self) -> (Line, Line) {
+        let last = self.output_range.map_or(self.command_end, |(_, last)| last.max(self.command_end));
+        (self.line, last)
     }
 }
 
@@ -1961,71 +1996,136 @@ mod tests {
     }
 
     #[test]
-    fn action_chips_and_geometry_cover_ask_agent_rerun_and_copy_select() {
+    fn the_names_of_the_controls_of_a_block_are_kept() {
         assert_eq!(Action::AskAgent.label(), "Fix with agent");
         assert_eq!(Action::AskAgent.probe_id(), "block-fix-agent");
         assert_eq!(Action::Rerun.label(), "Rerun");
         assert_eq!(Action::Rerun.probe_id(), "block-rerun");
+        assert_eq!(Action::Copy.probe_id(), "block-copy");
+        assert_eq!(Action::More.probe_id(), "block-more");
         assert_eq!(Action::CopyCommand.label(), "Copy command");
         assert_eq!(Action::CopyOutput.label(), "Copy output");
         assert_eq!(Action::SelectOutput.label(), "Select output");
+        assert_eq!(Action::CopyCommand.probe_id(), "block-chip-copy-command");
+        assert_eq!(Action::CopyOutput.probe_id(), "block-chip-copy-output");
+        assert_eq!(Action::SelectOutput.probe_id(), "block-chip-select-output");
+    }
 
-        // Unhovered completed successful block has no chips; unhovered failed block shows AskAgent prominently.
-        assert!(actions_for(false, Some(0), "cargo test", false).is_empty());
-        assert_eq!(
-            actions_for(false, Some(1), "cargo test", false),
-            vec![Action::AskAgent]
-        );
+    #[test]
+    fn a_block_has_a_control_for_the_next_thing_to_do_and_none_else_until_it_is_pointed_at() {
+        use Action::*;
+        use Status::*;
+        // Every state there is: how it ended, whether the pointer is on it, whether an agent could take it.
+        let table: [(Status, bool, bool, &[Action]); 12] = [
+            // At rest: the gutter, and for a failed block with an agent the one chip.
+            (Done, false, true, &[]),
+            (Done, false, false, &[]),
+            (Running, false, true, &[]),
+            (Running, false, false, &[]),
+            (Failed, false, true, &[AskAgent]),
+            (Failed, false, false, &[]),
+            // Pointed at: Copy, Rerun and the rest behind More; a block that still runs cannot run again.
+            (Done, true, true, &[Copy, Rerun, More]),
+            (Done, true, false, &[Copy, Rerun, More]),
+            (Running, true, true, &[Copy, More]),
+            (Running, true, false, &[Copy, More]),
+            // A failed one keeps its chip, and gives Copy to the list behind More.
+            (Failed, true, true, &[AskAgent, Rerun, More]),
+            (Failed, true, false, &[Copy, Rerun, More]),
+        ];
+        for (status, hovered, has_agent, expected) in table {
+            assert_eq!(chips_for(status, hovered, has_agent), expected, "{status:?} hovered {hovered} agent {has_agent}");
+        }
+    }
 
-        // Hovered completed successful block with command and output shows Rerun + CopyCommand + CopyOutput + SelectOutput.
-        let ok_hovered = actions_for(false, Some(0), "cargo test", true);
-        assert_eq!(
-            ok_hovered,
-            vec![
-                Action::Rerun,
-                Action::CopyCommand,
-                Action::CopyOutput,
-                Action::SelectOutput,
-            ]
-        );
+    #[test]
+    fn no_block_shows_more_than_three_controls_and_at_rest_only_the_chip() {
+        for status in [Status::Done, Status::Failed, Status::Running] {
+            for hovered in [false, true] {
+                for has_agent in [false, true] {
+                    let chips = chips_for(status, hovered, has_agent);
+                    assert!(chips.len() <= MOST_CONTROLS, "{status:?} hovered {hovered}: {chips:?}");
+                    if !hovered {
+                        assert!(chips.iter().all(|chip| *chip == Action::AskAgent), "{status:?} at rest: {chips:?}");
+                        assert_eq!(chips.is_empty(), !(status == Status::Failed && has_agent));
+                    }
+                    // Whatever the block can do is in reach: on it, or in the menu behind More.
+                    let facts = Facts { status, has_command: true, has_output: true, lens: Some(OutputLens::Json) };
+                    let controls = controls_for(facts, hovered, has_agent);
+                    assert!(controls.chips.len() <= MOST_CONTROLS);
+                    if hovered {
+                        let reach = |action: Action| controls.chips.contains(&action) || controls.more.contains(&action);
+                        assert!(reach(Action::SelectOutput) && reach(Action::Lens));
+                        assert!(reach(Action::CopyOutput) || controls.copy.contains(&Action::CopyOutput));
+                        assert_eq!(reach(Action::AskAgent), status == Status::Failed);
+                        assert_eq!(reach(Action::Rerun), status != Status::Running);
+                    }
+                }
+            }
+        }
+    }
 
-        // Hovered failed block shows AskAgent + Rerun + CopyCommand + CopyOutput + SelectOutput.
-        let fail_hovered = actions_for(false, Some(101), "cargo test", true);
-        assert_eq!(
-            fail_hovered,
-            vec![
-                Action::AskAgent,
-                Action::Rerun,
-                Action::CopyCommand,
-                Action::CopyOutput,
-                Action::SelectOutput,
-            ]
-        );
+    #[test]
+    fn a_control_with_nothing_behind_it_is_not_shown() {
+        let facts = |status, has_command, has_output, lens| Facts { status, has_command, has_output, lens };
+        // A block that printed nothing has no output to copy or select; its command can be copied, and run again.
+        let quiet = controls_for(facts(Status::Done, true, false, None), true, true);
+        assert_eq!(quiet.chips, vec![Action::Copy, Action::Rerun]);
+        assert_eq!(quiet.copy, vec![Action::CopyCommand]);
+        assert!(quiet.more.is_empty(), "nothing is behind More: {:?}", quiet.more);
+        // One that has neither has nothing to copy, and nothing to run again.
+        let bare = controls_for(facts(Status::Done, false, false, None), true, true);
+        assert!(bare.chips.is_empty() && bare.copy.is_empty() && bare.more.is_empty(), "{bare:?}");
+        // The list behind Copy has the output first.
+        let full = controls_for(facts(Status::Done, true, true, Some(OutputLens::Stacktrace)), true, false);
+        assert_eq!(full.chips, vec![Action::Copy, Action::Rerun, Action::More]);
+        assert_eq!(full.copy, vec![Action::CopyOutput, Action::CopyCommand]);
+        assert_eq!(full.more, vec![Action::SelectOutput, Action::Lens]);
+        // A failed block that has the chip has Copy and the rest in the list; with no agent the chip is a row of it.
+        let failed = controls_for(facts(Status::Failed, true, true, None), true, true);
+        assert_eq!(failed.chips, vec![Action::AskAgent, Action::Rerun, Action::More]);
+        assert_eq!(failed.more, vec![Action::CopyOutput, Action::CopyCommand, Action::SelectOutput]);
+        let alone = controls_for(facts(Status::Failed, true, true, None), true, false);
+        assert_eq!(alone.chips, vec![Action::Copy, Action::Rerun, Action::More]);
+        assert_eq!(alone.more, vec![Action::AskAgent, Action::SelectOutput]);
+        // A block that runs has nothing to run again, and its chip is not there at rest.
+        let running = controls_for(facts(Status::Running, true, true, None), true, true);
+        assert_eq!(running.chips, vec![Action::Copy, Action::More]);
+        assert_eq!(running.more, vec![Action::SelectOutput]);
+        assert!(controls_for(facts(Status::Running, true, true, None), false, true).chips.is_empty());
+    }
 
-        // Running block does not offer Rerun or AskAgent even when hovered.
-        let running_hovered = actions_for(true, None, "sleep 10", true);
-        assert_eq!(
-            running_hovered,
-            vec![Action::CopyCommand, Action::CopyOutput, Action::SelectOutput]
-        );
+    #[test]
+    fn the_mark_in_the_gutter_says_how_the_block_ended_and_how_long_it_took() {
+        let secs = |millis| Some(Duration::from_millis(millis));
+        assert_eq!(strip_words(Status::Done, Some(0), secs(1_300)), "Done \u{b7} 1.3 s");
+        assert_eq!(strip_words(Status::Done, None, None), "Done");
+        assert_eq!(strip_words(Status::Failed, Some(2), secs(12_000)), "Failed, exit 2 \u{b7} 12 s");
+        assert_eq!(strip_words(Status::Failed, None, secs(40)), "Failed");
+        // A command that is quick is not timed, and one that runs has not taken a time yet.
+        assert_eq!(strip_words(Status::Done, Some(0), secs(40)), "Done");
+        assert_eq!(strip_words(Status::Running, None, secs(5_000)), "Running");
+    }
 
-        // Empty command string omits Rerun.
-        let empty_cmd = actions_for(false, Some(0), "   ", true);
-        assert_eq!(empty_cmd, vec![Action::CopyCommand, Action::CopyOutput, Action::SelectOutput]);
-
-        // Chip layout and width math.
-        let laid = layout_chips(&fail_hovered);
-        assert_eq!(laid.len(), 5);
-        assert_eq!(laid[0].x, 0.0);
-        assert_eq!(laid[1].x, Action::AskAgent.width() + CHIP_GAP);
-        let expected_total = Action::AskAgent.width()
-            + Action::Rerun.width()
-            + Action::CopyCommand.width()
-            + Action::CopyOutput.width()
-            + Action::SelectOutput.width()
-            + 4.0 * CHIP_GAP;
-        assert_eq!(chips_width(&fail_hovered), expected_total);
-        assert_eq!(laid.last().map(|c| c.x + c.width), Some(expected_total));
+    #[test]
+    fn a_block_is_pointed_at_from_its_prompt_to_the_last_row_of_its_output() {
+        let tick = |line, command_end, output: Option<(i32, i32)>| Tick {
+            line: Line(line),
+            command_line: Line(line),
+            command_column: 9,
+            command_end: Line(command_end),
+            has_command: true,
+            status: Status::Done,
+            exit: Some(0),
+            started: None,
+            duration: None,
+            output_range: output.map(|(first, last)| (Line(first), Line(last))),
+            lens: None,
+        };
+        assert_eq!(tick(4, 4, None).rows(), (Line(4), Line(4)));
+        assert_eq!(tick(4, 5, None).rows(), (Line(4), Line(5)));
+        assert_eq!(tick(4, 4, Some((5, 9))).rows(), (Line(4), Line(9)));
+        assert!(tick(4, 4, Some((5, 9))).facts().has_output && !tick(4, 4, None).facts().has_output);
     }
 
     #[test]
