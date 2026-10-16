@@ -453,8 +453,8 @@ impl ChatView {
     /// "Accept into Plan": the files are part of what was meant, and the banner is a quiet line. The row of the footer at `ix` is measured again.
     pub(super) fn accept_drift(&mut self, ix: usize, files: Vec<String>, cx: &mut Context<Self>) {
         self.govern.accepted.extend(files);
-        if let Some(row) = chat_msgs::row_of(ix, self.from) {
-            self.list.update(cx, |list, cx| list.remeasure_items(row..row + 1, cx));
+        if let Some(rows) = self.list_rows_of(ix) {
+            self.list.update(cx, |list, cx| list.remeasure_items(rows, cx));
         }
         cx.notify();
     }

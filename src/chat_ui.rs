@@ -469,6 +469,10 @@ pub struct ChatView {
     list: Entity<MessageScrollerState>,
     /// What each row was like when it was last measured: a row that is
     /// different is measured again.
+    /// The rows of the list from `from` on: which item and block each is of, and what tells it from what it was.
+    rows: Vec<RowEntry>,
+    /// Cached blocks of `Item::Said(text)` by item index, so cutting into blocks and allocating `SharedString`s runs only for changed blocks.
+    said_blocks: RefCell<HashMap<usize, CachedSaid>>,
     sigs: Vec<u64>,
     /// How many of the last rows were messages that wait their turn, when it was last looked at: only those can be taken back.
     waiting: usize,
@@ -630,6 +634,9 @@ pub(super) struct RenderSummary {
     pub context_breakdown: (u64, u64, u64),
     pub queued_rows: Vec<(usize, String, Vec<String>)>,
     pub open_ask: Option<(usize, chat::Ask)>,
+    prefix_cut: usize,
+    prefix_chars: (u64, u64),
+    prefix_localhost_url: Option<(String, String)>,
 }
 
 impl RenderSummary {
@@ -661,6 +668,48 @@ impl RenderSummary {
             context_breakdown,
             queued_rows,
             open_ask,
+            prefix_cut: 0,
+            prefix_chars: (0, 0),
+            prefix_localhost_url: None,
+        }
+    }
+
+    fn compute_from(log: &chat::ChatLog, tree: &chat_tools::Tree, turn_cut: usize, prev: &Self) -> Self {
+        if turn_cut == 0 || prev.len < turn_cut || log.items.len() < turn_cut {
+            return Self::compute(log, tree);
+        }
+        let tail = &log.items[turn_cut..];
+        let simple_tail = tail.iter().all(|item| matches!(item, Item::User { queued: false, .. } | Item::Said(_) | Item::Thought(_)));
+        if !simple_tail || !prev.queued_rows.is_empty() || prev.open_ask.is_some() || prev.running_subagents > 0 {
+            return Self::compute(log, tree);
+        }
+        let (prefix_chars, prefix_localhost_url, last_footer, last_plan) = if prev.prefix_cut == turn_cut {
+            (prev.prefix_chars, prev.prefix_localhost_url.clone(), prev.last_footer, prev.last_plan)
+        } else {
+            let prefix = &log.items[..turn_cut];
+            (
+                cursor::context_chars(prefix),
+                cursor::session_localhost_url(prefix),
+                prefix.iter().rposition(|item| matches!(item, Item::Footer { .. })),
+                prefix.iter().rposition(|item| matches!(item, Item::Plan(_))),
+            )
+        };
+        let localhost_url = cursor::session_localhost_url(tail).or_else(|| prefix_localhost_url.clone());
+        let context_breakdown = cursor::context_breakdown_with_prefix(tail, prefix_chars);
+        Self {
+            told: log.told,
+            len: log.items.len(),
+            last_footer,
+            last_plan,
+            running_subagents: 0,
+            localhost_url,
+            derived_suggestions: prev.derived_suggestions.clone(),
+            context_breakdown,
+            queued_rows: Vec::new(),
+            open_ask: None,
+            prefix_cut: turn_cut,
+            prefix_chars,
+            prefix_localhost_url,
         }
     }
 }
@@ -715,8 +764,6 @@ impl ChatView {
         let count = terminal.read(cx).chat().map_or(0, |log| log.items.len());
         // A long conversation is built from its last rows on: the way to the rest is the first row (see `chat_msgs::first_from`).
         let from = terminal.read(cx).chat().map_or(0, |log| chat_msgs::first_from(&log.items));
-        let rows = count.saturating_sub(from) + usize::from(from > 0);
-        let list = cx.new(|cx| MessageScrollerState::new(rows, cx));
         // A conversation that is there before the window shows it is one that was taken up again: its first turn has the head of the agent.
         let heads = if count > 0 { vec![0] } else { Vec::new() };
         let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
@@ -724,6 +771,14 @@ impl ChatView {
         let slots = terminal.read(cx).chat().map(|log| slots_with_tree(&log.items, &heads, &tree)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
         let render_summary = terminal.read(cx).chat().map(|log| RenderSummary::compute(log, &tree)).unwrap_or_default();
+        let said_blocks = RefCell::new(HashMap::new());
+        let rows = terminal
+            .read(cx)
+            .chat()
+            .map(|log| build_rows_range(log, &slots, &sigs, from, from..log.items.len(), render_summary.last_footer, &said_blocks))
+            .unwrap_or_default();
+        let list_count = rows.len() + usize::from(from > 0);
+        let list = cx.new(|cx| MessageScrollerState::new(list_count, cx));
         let mut took = HashMap::new();
         if let Some(log) = terminal.read(cx).chat().filter(|log| log.working.is_some()) {
             note_times(&mut took, &log.items);
@@ -797,6 +852,8 @@ impl ChatView {
             composer,
             focus,
             list,
+            rows,
+            said_blocks,
             sigs,
             waiting,
             slots,
@@ -1076,8 +1133,21 @@ impl ChatView {
         };
         self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
         let slots = slots_from(&log.items, &self.heads, &self.tree, turn_cut, &self.slots);
-        self.render_summary = RenderSummary::compute(log, &self.tree);
-        let sigs = signatures_from_with_tree(log, &slots, from, &self.tree);
+        let prev_last_plan = self.render_summary.last_plan;
+        let prev_last_footer = self.render_summary.last_footer;
+        self.render_summary = RenderSummary::compute_from(log, &self.tree, turn_cut, &self.render_summary);
+        let now_last_plan = self.render_summary.last_plan;
+        let now_last_footer = self.render_summary.last_footer;
+        let can_incremental_from_cut = grew_cleanly
+            && turn_cut > from
+            && self.sigs.len() > turn_cut - from
+            && prev_last_plan == now_last_plan
+            && prev_last_footer == now_last_footer;
+        let sigs = if can_incremental_from_cut {
+            signatures_from_cut(log, &slots, from, &self.tree, turn_cut, &self.sigs, now_last_plan)
+        } else {
+            signatures_from_with_tree(log, &slots, from, &self.tree)
+        };
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
         // The rows are those of the items from `from` on, so that the ones that came are the items from here.
@@ -1102,6 +1172,7 @@ impl ChatView {
         // would be kept for good, and the tick of Copied would be on the message that has its place now.
         if log.items.len() < seen {
             self.strips.borrow_mut().retain(|at, _| *at < log.items.len());
+            self.said_blocks.borrow_mut().retain(|at, _| *at < log.items.len());
             if self.copied.is_some_and(|(at, _)| at >= log.items.len()) {
                 self.copied = None;
             }
@@ -1146,10 +1217,6 @@ impl ChatView {
         self.slots = slots;
         // The row that is the way to the earlier ones is the first of the list while rows are left out.
         let lead = usize::from(from > 0);
-        if taken_back {
-            self.list.update(cx, |list, cx| list.splice(lead + kept..lead + before.len(), sigs.len() - kept, cx));
-            return;
-        }
         if let Some((target, rows)) = rebuilt {
             if shrank && !taken_back {
                 // It began again: all of it is to be told as new, and what was opened is shut.
@@ -1157,6 +1224,7 @@ impl ChatView {
                 self.folds.clear();
                 self.stamps.clear();
                 self.strips.borrow_mut().clear();
+                self.said_blocks.borrow_mut().clear();
                 self.copied = None;
                 self.moves.get_mut().clear();
                 self.heads.clear();
@@ -1171,24 +1239,64 @@ impl ChatView {
             self.arrived.clear();
             self.from = target;
             self.sigs = rows;
-            let count = self.sigs.len() + usize::from(target > 0);
+            self.rows = build_rows_range(log, &self.slots, &self.sigs, target, target..log.items.len(), now_last_footer, &self.said_blocks);
+            let count = self.rows.len() + usize::from(target > 0);
             self.list.update(cx, |list, cx| list.reset(count, cx));
             return;
         }
-        let changed: Vec<usize> = (0..before.len()).filter(|&at| before[at] != sigs[at]).collect();
-        if sigs.len() > before.len() {
-            let added = sigs.len() - before.len();
+        let now_rows = if can_incremental_from_cut {
+            let keep_rows = self.rows.partition_point(|entry| entry.ix < turn_cut);
+            let mut out = Vec::with_capacity(keep_rows + (log.items.len() - turn_cut));
+            out.extend_from_slice(&self.rows[..keep_rows]);
+            out.extend(build_rows_range(log, &self.slots, &self.sigs, from, turn_cut..log.items.len(), now_last_footer, &self.said_blocks));
+            out
+        } else {
+            build_rows_range(log, &self.slots, &self.sigs, from, from..log.items.len(), now_last_footer, &self.said_blocks)
+        };
+        let before_rows = std::mem::replace(&mut self.rows, now_rows);
+        if taken_back {
+            let kept_rows = before_rows.iter().zip(&self.rows).take_while(|(a, b)| a.same_layout(**b)).count();
+            self.list.update(cx, |list, cx| list.splice(lead + kept_rows..lead + before_rows.len(), self.rows.len() - kept_rows, cx));
+            return;
+        }
+        if self.rows.len() >= before_rows.len()
+            && before_rows.iter().zip(&self.rows).all(|(a, b)| a.ix == b.ix && a.part == b.part)
+        {
+            let mut changed_ranges: Vec<std::ops::Range<usize>> = Vec::new();
+            for (r, (old, now)) in before_rows.iter().zip(&self.rows).enumerate() {
+                if !old.same_layout(*now) {
+                    let row = lead + r;
+                    if let Some(last) = changed_ranges.last_mut().filter(|range| range.end == row) {
+                        last.end = row + 1;
+                    } else {
+                        changed_ranges.push(row..row + 1);
+                    }
+                }
+            }
+            let added = self.rows.len() - before_rows.len();
+            if added > 0 || !changed_ranges.is_empty() {
+                self.list.update(cx, |list, cx| {
+                    if added > 0 {
+                        list.append(added, cx);
+                    }
+                    for range in changed_ranges {
+                        list.remeasure_items(range, cx);
+                    }
+                    // The reader is a scroll of less than a row from the end, or has said something: the list goes with what came.
+                    if added > 0 && scrolled_up && goes {
+                        list.scroll_to_end(cx);
+                    }
+                });
+            }
+        } else {
+            let kept_rows = before_rows.iter().zip(&self.rows).take_while(|(a, b)| a.same_layout(**b)).count();
+            let old_len = before_rows.len();
+            let new_len = self.rows.len();
             self.list.update(cx, |list, cx| {
-                list.append(added, cx);
-                // The reader is a scroll of less than a row from the end, or has said something: the list goes with what came.
+                list.splice(lead + kept_rows..lead + old_len, new_len - kept_rows, cx);
                 if scrolled_up && goes {
                     list.scroll_to_end(cx);
                 }
-            });
-        }
-        for at in changed {
-            self.list.update(cx, |list, cx| {
-                list.remeasure_items(lead + at..lead + at + 1, cx);
             });
         }
     }
@@ -1628,14 +1736,64 @@ impl ChatView {
         self.reveal(at, cx);
     }
 
+    /// The first list row of the item at `ix`.
+    pub(super) fn list_row_of(&self, ix: usize) -> Option<usize> {
+        if ix < self.from {
+            return None;
+        }
+        let lead = usize::from(self.from > 0);
+        let pos = self.rows.partition_point(|entry| entry.ix < ix);
+        if self.rows.get(pos).is_some_and(|entry| entry.ix == ix) {
+            Some(lead + pos)
+        } else {
+            chat_msgs::row_of(ix, self.from)
+        }
+    }
+
+    /// The range of list rows belonging to the item at `ix`.
+    pub(super) fn list_rows_of(&self, ix: usize) -> Option<std::ops::Range<usize>> {
+        self.list_rows_range(ix, 1)
+    }
+
+    /// The range of list rows belonging to the items `first..first + count`.
+    pub(super) fn list_rows_range(&self, first: usize, count: usize) -> Option<std::ops::Range<usize>> {
+        if first < self.from || count == 0 {
+            return None;
+        }
+        let lead = usize::from(self.from > 0);
+        let start = self.rows.partition_point(|entry| entry.ix < first);
+        let end = self.rows.partition_point(|entry| entry.ix < first + count);
+        if start < end {
+            Some((lead + start)..(lead + end))
+        } else {
+            chat_msgs::row_of(first, self.from).map(|row| row..row + count)
+        }
+    }
+
     /// The list goes to the item at `ix`. Rows that were left out are built first, with a step of what is before it for company.
     fn reveal(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.from {
             self.widen_to(ix.saturating_sub(chat_msgs::STEP), cx);
         }
-        if let Some(row) = chat_msgs::row_of(ix, self.from) {
+        if let Some(row) = self.list_row_of(ix) {
+            let part_offset = if self.find.is_open() && !self.find.query().trim().is_empty() {
+                self.terminal
+                    .read(cx)
+                    .chat()
+                    .and_then(|log| match log.items.get(ix) {
+                        Some(Item::Said(text)) => {
+                            let cached = ensure_said(&self.said_blocks, ix, text);
+                            cached.split.then(|| first_matching_part(&cached.blocks, self.find.query()))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let target = row + part_offset;
             self.list.update(cx, |list, cx| {
-                list.scroll_to_item(row, cx);
+                list.scroll_to_item(target, cx);
             });
         }
         cx.notify();
@@ -1657,14 +1815,19 @@ impl ChatView {
         }
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let sigs = signatures_from_with_tree(log, &self.slots, to, &self.tree);
+        let added_rows = build_rows_range(log, &self.slots, &sigs, to, to..old, self.render_summary.last_footer, &self.said_blocks);
+        let added_count = added_rows.len();
+        let mut rows = added_rows;
+        rows.append(&mut self.rows);
+        self.rows = rows;
         self.sigs = sigs;
         self.from = to;
         self.widened = true;
         self.arrived.clear();
-        let (count, anchor) = (old - to, chat_msgs::row_after(1, old, to));
+        let anchor = chat_msgs::row_after(1, to + added_count, to);
         self.list.update(cx, |list, cx| {
             // The way to the rows goes with the last of them.
-            list.splice(if to == 0 { 0..1 } else { 1..1 }, count, cx);
+            list.splice(if to == 0 { 0..1 } else { 1..1 }, added_count, cx);
             list.scroll_to_item(anchor, cx);
         });
         cx.notify();
@@ -1744,9 +1907,9 @@ impl ChatView {
                 Some(Shown::Inside(first)) => (first, if let Some(Shown::Run(count)) = self.slots.get(first).map(|slot| slot.shown) { count } else { 1 }),
                 _ => (ix, 1),
             };
-            if let Some(row) = chat_msgs::row_of(first, self.from) {
+            if let Some(rows) = self.list_rows_range(first, count) {
                 self.list.update(cx, |list, cx| {
-                    list.remeasure_items(row..row + count, cx);
+                    list.remeasure_items(rows, cx);
                 });
             }
         }
@@ -2990,9 +3153,9 @@ impl ChatView {
             self.flipped.insert(key.to_string());
         }
         self.moves.get_mut().touched(key, Instant::now());
-        if let Some(row) = chat_msgs::row_of(row, self.from) {
+        if let Some(rows) = self.list_rows_of(row) {
             self.list.update(cx, |list, cx| {
-                list.remeasure_items(row..row + 1, cx);
+                list.remeasure_items(rows, cx);
             });
         }
         cx.notify();
@@ -3039,9 +3202,9 @@ impl ChatView {
             }
         }
         self.hunk_states.insert((tool_id, h), chat_tools::HunkState::Accepted);
-        if let Some(row) = chat_msgs::row_of(root, self.from) {
+        if let Some(rows) = self.list_rows_of(root) {
             self.list.update(cx, |list, cx| {
-                list.remeasure_items(row..row + 1, cx);
+                list.remeasure_items(rows, cx);
             });
         }
         cx.notify();
@@ -3074,9 +3237,9 @@ impl ChatView {
             }
         }
         self.hunk_states.insert((tool_id, h), chat_tools::HunkState::Rejected);
-        if let Some(row) = chat_msgs::row_of(root, self.from) {
+        if let Some(rows) = self.list_rows_of(root) {
             self.list.update(cx, |list, cx| {
-                list.remeasure_items(row..row + 1, cx);
+                list.remeasure_items(rows, cx);
             });
         }
         cx.notify();
@@ -3109,17 +3272,17 @@ impl ChatView {
         for (id, h, row_ix) in tool_hunks {
             if self.hunk_state(&id, h) == chat_tools::HunkState::Pending {
                 self.hunk_states.insert((id, h), chat_tools::HunkState::Accepted);
-                if let Some(row) = chat_msgs::row_of(row_ix, self.from) {
+                if let Some(rows) = self.list_rows_of(row_ix) {
                     self.list.update(cx, |list, cx| {
-                        list.remeasure_items(row..row + 1, cx);
+                        list.remeasure_items(rows, cx);
                     });
                 }
             }
         }
         self.kept_turns.insert(footer_ix, chat_tools::HunkState::Accepted);
-        if let Some(row) = chat_msgs::row_of(footer_ix, self.from) {
+        if let Some(rows) = self.list_rows_of(footer_ix) {
             self.list.update(cx, |list, cx| {
-                list.remeasure_items(row..row + 1, cx);
+                list.remeasure_items(rows, cx);
             });
         }
         cx.notify();
@@ -3219,16 +3382,16 @@ impl ChatView {
         }
         for (id, h, row_ix) in all_ids {
             self.hunk_states.insert((id, h), chat_tools::HunkState::Rejected);
-            if let Some(row) = chat_msgs::row_of(row_ix, self.from) {
+            if let Some(rows) = self.list_rows_of(row_ix) {
                 self.list.update(cx, |list, cx| {
-                    list.remeasure_items(row..row + 1, cx);
+                    list.remeasure_items(rows, cx);
                 });
             }
         }
         self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
-        if let Some(row) = chat_msgs::row_of(footer_ix, self.from) {
+        if let Some(rows) = self.list_rows_of(footer_ix) {
             self.list.update(cx, |list, cx| {
-                list.remeasure_items(row..row + 1, cx);
+                list.remeasure_items(rows, cx);
             });
         }
         cx.notify();
@@ -3278,9 +3441,9 @@ impl ChatView {
         let open = self.fold_open(first, shut);
         self.folds.insert(first, !open);
         self.moves.get_mut().touched(&format!("fold-{first}"), Instant::now());
-        if let Some(row) = chat_msgs::row_of(first, self.from) {
+        if let Some(rows) = self.list_rows_range(first, count) {
             self.list.update(cx, |list, cx| {
-                list.remeasure_items(row..row + count, cx);
+                list.remeasure_items(rows, cx);
             });
         }
         cx.notify();
@@ -3857,12 +4020,31 @@ impl Render for ChatView {
                 .hover(mix(theme.accent, gpui_kit::white(), 0.14))
                 .active(mix(theme.accent, gpui_kit::black(), 0.14));
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
-                let Some(ix) = chat_msgs::item_at(at, built) else {
+                if built > 0 && at == 0 {
                     return earlier_row(earlier, theme, &view);
+                }
+                let idx = at - usize::from(built > 0);
+                let entry = view
+                    .read_with(cx, |this, _| this.rows.get(idx).copied())
+                    .ok()
+                    .flatten()
+                    .or_else(|| chat_msgs::item_at(at, built).map(|ix| RowEntry { ix, part: 0, parts_len: 1, sig: 0 }));
+                let Some(entry) = entry else {
+                    return div().into_any_element();
                 };
-                let item = terminal.read(cx).chat().and_then(|log| log.items.get(ix)).cloned();
+                if entry.parts_len > 1 {
+                    let is_end = entry.part + 1 == entry.parts_len;
+                    return cursor::recorded_part(
+                        said_part_row(entry.ix, entry.part, entry.parts_len, theme, &mono, &view, window, cx),
+                        entry.ix,
+                        is_end,
+                        &seen,
+                        &view,
+                    );
+                }
+                let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
-                    Some(item) => cursor::recorded(row(&item, ix, theme, &mono, &view, window, cx), ix, &seen, &view),
+                    Some(item) => cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view),
                     None => div().into_any_element(),
                 }
             })
@@ -5434,6 +5616,42 @@ fn signatures_from(log: &chat::ChatLog, slots: &[Slot], from: usize) -> Vec<u64>
     signatures_from_with_tree(log, slots, from, &tree)
 }
 
+fn signature_at(
+    log: &chat::ChatLog,
+    slots: &[Slot],
+    tree: &chat_tools::Tree,
+    at: usize,
+    item: &Item,
+    again: Option<usize>,
+    last_plan: Option<usize>,
+) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    signature(item).hash(&mut hasher);
+    slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
+    // The card of what a turn changed is part of the row that ends the turn.
+    if matches!(item, Item::Footer { .. }) {
+        turn_counts(&log.items, at).hash(&mut hasher);
+        cursor::finished_children(&log.items, at).hash(&mut hasher);
+    }
+    (again == Some(at)).hash(&mut hasher);
+    // The last plan is open while it is at work, and the ones before are shut: it is set otherwise when another comes.
+    if matches!(item, Item::Plan(_)) {
+        (last_plan == Some(at)).hash(&mut hasher);
+    }
+    // A thought is open while it is the active thought at the end of a working turn, and auto-collapses once completed.
+    if matches!(item, Item::Thought(_)) {
+        (log.working.is_some() && at + 1 == log.items.len()).hash(&mut hasher);
+    }
+    // A call that started a child is as tall as what it holds, and as the turn it is of: its row is measured again when they change.
+    if let Item::Tool(tool) = item {
+        if chat_tools::starts_child(tool) {
+            tree.signature(&log.items, at).hash(&mut hasher);
+        }
+        (tree.state(&log.items, at) as u8).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 fn signatures_from_with_tree(log: &chat::ChatLog, slots: &[Slot], from: usize, tree: &chat_tools::Tree) -> Vec<u64> {
     let again = log.retry().map(|retry| retry.row);
     let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
@@ -5441,34 +5659,31 @@ fn signatures_from_with_tree(log: &chat::ChatLog, slots: &[Slot], from: usize, t
         .iter()
         .enumerate()
         .skip(from)
-        .map(|(at, item)| {
-            let mut hasher = DefaultHasher::new();
-            signature(item).hash(&mut hasher);
-            slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
-            // The card of what a turn changed is part of the row that ends the turn.
-            if matches!(item, Item::Footer { .. }) {
-                turn_counts(&log.items, at).hash(&mut hasher);
-                cursor::finished_children(&log.items, at).hash(&mut hasher);
-            }
-            (again == Some(at)).hash(&mut hasher);
-            // The last plan is open while it is at work, and the ones before are shut: it is set otherwise when another comes.
-            if matches!(item, Item::Plan(_)) {
-                (last_plan == Some(at)).hash(&mut hasher);
-            }
-            // A thought is open while it is the active thought at the end of a working turn, and auto-collapses once completed.
-            if matches!(item, Item::Thought(_)) {
-                (log.working.is_some() && at + 1 == log.items.len()).hash(&mut hasher);
-            }
-            // A call that started a child is as tall as what it holds, and as the turn it is of: its row is measured again when they change.
-            if let Item::Tool(tool) = item {
-                if chat_tools::starts_child(tool) {
-                    tree.signature(&log.items, at).hash(&mut hasher);
-                }
-                (tree.state(&log.items, at) as u8).hash(&mut hasher);
-            }
-            hasher.finish()
-        })
+        .map(|(at, item)| signature_at(log, slots, tree, at, item, again, last_plan))
         .collect()
+}
+
+fn signatures_from_cut(
+    log: &chat::ChatLog,
+    slots: &[Slot],
+    from: usize,
+    tree: &chat_tools::Tree,
+    turn_cut: usize,
+    prev_sigs: &[u64],
+    last_plan: Option<usize>,
+) -> Vec<u64> {
+    let keep = turn_cut.saturating_sub(from);
+    if keep == 0 || prev_sigs.len() <= keep {
+        return signatures_from_with_tree(log, slots, from, tree);
+    }
+    let again = log.retry().map(|retry| retry.row);
+    let mut out = Vec::with_capacity(log.items.len().saturating_sub(from));
+    out.extend_from_slice(&prev_sigs[..keep]);
+    for (offset, item) in log.items[turn_cut..].iter().enumerate() {
+        let at = turn_cut + offset;
+        out.push(signature_at(log, slots, tree, at, item, again, last_plan));
+    }
+    out
 }
 
 /// How high a line of the queue of messages is.
@@ -5705,7 +5920,8 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
     let (actions, pinned, copied, last, focus, confirm_conflicts, stamp, asking) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
-            let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
+            let actual = log.items.get(ix).unwrap_or(item);
+            let mut actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
             // A pin is kept for the session, which is known once the agent has said which it is.
             if this.pinned_for.is_none() {
                 actions.retain(|action| *action != Action::Pin);
@@ -6740,7 +6956,7 @@ fn clock_words(at: SystemTime, offset: i64) -> String {
 /// well enough for what is looked at most: a heading that is more than bold, a list that stands in from the text with its markers
 /// quiet, a quotation with its bar, a block of code with a head and a line that does not wrap. So the text is cut into these parts,
 /// the library sets the paragraphs of each and the rest is set here.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 enum Block {
     /// Paragraphs, and whatever else the library sets.
     Prose(String),
@@ -6756,11 +6972,227 @@ enum Block {
 
 /// One item of a list: how far in it stands (0 for the first level), what stands before it (a dot, or `3.` as it was written) and
 /// what it says, which may go on over lines.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 struct Bullet {
     depth: usize,
     marker: String,
     text: String,
+}
+
+#[derive(Clone, Debug)]
+struct SharedBullet {
+    depth: usize,
+    marker: SharedString,
+    text: SharedString,
+}
+
+#[derive(Clone, Debug)]
+enum SharedBlock {
+    Prose(SharedString),
+    Heading(u8, SharedString),
+    Code { lang: String, code: String },
+    Quote(SharedString),
+    List(Arc<[SharedBullet]>),
+}
+
+impl SharedBlock {
+    fn from_block(block: Block) -> Self {
+        match block {
+            Block::Prose(words) => Self::Prose(SharedString::from(words)),
+            Block::Heading(level, words) => Self::Heading(level, SharedString::from(words)),
+            Block::Code { lang, code } => Self::Code { lang, code },
+            Block::Quote(words) => Self::Quote(SharedString::from(words)),
+            Block::List(bullets) => Self::List(
+                bullets
+                    .into_iter()
+                    .map(|b| SharedBullet {
+                        depth: b.depth,
+                        marker: SharedString::from(b.marker),
+                        text: SharedString::from(b.text),
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+        }
+    }
+
+    fn matches_block(&self, block: &Block) -> bool {
+        match (self, block) {
+            (Self::Prose(a), Block::Prose(b)) => a.as_ref() == b.as_str(),
+            (Self::Heading(la, a), Block::Heading(lb, b)) => la == lb && a.as_ref() == b.as_str(),
+            (Self::Code { lang: la, code: ca }, Block::Code { lang: lb, code: cb }) => la == lb && ca == cb,
+            (Self::Quote(a), Block::Quote(b)) => a.as_ref() == b.as_str(),
+            (Self::List(a), Block::List(b)) => {
+                a.len() == b.len()
+                    && a.iter().zip(b).all(|(sa, sb)| {
+                        sa.depth == sb.depth
+                            && sa.marker.as_ref() == sb.marker.as_str()
+                            && sa.text.as_ref() == sb.text.as_str()
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    fn contains_query(&self, needle_lower: &str) -> bool {
+        if needle_lower.is_empty() {
+            return false;
+        }
+        match self {
+            Self::Prose(words) | Self::Heading(_, words) | Self::Quote(words) => {
+                chat_msgs::plain_of(words.as_ref()).to_lowercase().contains(needle_lower)
+            }
+            Self::Code { code, .. } => code.to_lowercase().contains(needle_lower),
+            Self::List(items) => items
+                .iter()
+                .any(|b| chat_msgs::plain_of(b.text.as_ref()).to_lowercase().contains(needle_lower)),
+        }
+    }
+}
+
+fn first_matching_part(blocks: &[SharedBlock], query: &str) -> usize {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return 0;
+    }
+    blocks.iter().position(|b| b.contains_query(&needle)).unwrap_or(0)
+}
+
+/// How many blocks or bytes an answer may have before each block is given a row of its own in the list: a short answer fits in one
+/// screen and draws in under a millisecond as a single row (keeping its hover group, find ring and cross-block mouse selection whole),
+/// while a longer answer is virtualized block by block so only the blocks in sight are laid out and painted.
+const SPLIT_BLOCKS: usize = 12;
+const SPLIT_BYTES: usize = 1_200;
+
+fn should_split_said(text: &str, cut: &[Block]) -> bool {
+    cut.len() > 1 && (cut.len() > SPLIT_BLOCKS || text.len() > SPLIT_BYTES)
+}
+
+#[derive(Clone, Debug)]
+struct CachedSaid {
+    len: usize,
+    hash: u64,
+    split: bool,
+    ends_open: bool,
+    blocks: Arc<[SharedBlock]>,
+    block_sigs: Arc<[u64]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RowEntry {
+    ix: usize,
+    part: usize,
+    parts_len: usize,
+    sig: u64,
+}
+
+impl RowEntry {
+    fn same_layout(self, other: Self) -> bool {
+        self.ix == other.ix
+            && self.part == other.part
+            && (self.part + 1 == self.parts_len) == (other.part + 1 == other.parts_len)
+            && self.sig == other.sig
+    }
+}
+
+fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn ensure_said(cache: &RefCell<HashMap<usize, CachedSaid>>, ix: usize, text: &str) -> CachedSaid {
+    let len = text.len();
+    let hash = hash_of(&text);
+    if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
+        return found.clone();
+    }
+    let cut = row_blocks(text);
+    let split = should_split_said(text, &cut);
+    let raw = if split { cut } else { blocks(text) };
+    let ends_open = visual::ends_open(text);
+    let prev = cache.borrow().get(&ix).cloned();
+    let mut shared = Vec::with_capacity(raw.len());
+    let mut sigs = Vec::with_capacity(raw.len());
+    for (at, block) in raw.into_iter().enumerate() {
+        let sig = hash_of(&block);
+        if let Some((prev_block, prev_sig)) = prev
+            .as_ref()
+            .and_then(|p| p.blocks.get(at).zip(p.block_sigs.get(at).copied()))
+            .filter(|(prev_block, prev_sig)| *prev_sig == sig && prev_block.matches_block(&block))
+        {
+            shared.push(prev_block.clone());
+            sigs.push(prev_sig);
+        } else {
+            shared.push(SharedBlock::from_block(block));
+            sigs.push(sig);
+        }
+    }
+    let entry = CachedSaid {
+        len,
+        hash,
+        split,
+        ends_open,
+        blocks: shared.into(),
+        block_sigs: sigs.into(),
+    };
+    cache.borrow_mut().insert(ix, entry.clone());
+    entry
+}
+
+fn build_rows_range(
+    log: &chat::ChatLog,
+    slots: &[Slot],
+    sigs: &[u64],
+    from: usize,
+    range: std::ops::Range<usize>,
+    last_footer: Option<usize>,
+    said_blocks: &RefCell<HashMap<usize, CachedSaid>>,
+) -> Vec<RowEntry> {
+    let mut out = Vec::with_capacity(range.len());
+    let start = range.start.max(from).min(log.items.len());
+    let end = range.end.min(log.items.len());
+    for ix in start..end {
+        let item = &log.items[ix];
+        let slot = slots.get(ix).copied().unwrap_or(Slot::ALONE);
+        let item_sig = sigs.get(ix - from).copied().unwrap_or(0);
+        if let Item::Said(text) = item
+            && matches!(slot.shown, Shown::Plain)
+        {
+            let cached = ensure_said(said_blocks, ix, text);
+            if cached.split {
+                let parts_len = cached.blocks.len();
+                let writing = log.working.is_some() && ix + 1 == log.items.len();
+                let closes_last = turn_end(&log.items, ix).is_some_and(|foot| last_footer == Some(foot));
+                for (part, &block_sig) in cached.block_sigs.iter().enumerate() {
+                    let is_first = part == 0;
+                    let is_last = part + 1 == parts_len;
+                    let mut hasher = DefaultHasher::new();
+                    block_sig.hash(&mut hasher);
+                    if is_first {
+                        (slot.head, slot.gap.to_bits(), slot.shown).hash(&mut hasher);
+                    }
+                    if is_last {
+                        (writing && cached.ends_open, closes_last, log.working.is_some()).hash(&mut hasher);
+                    }
+                    out.push(RowEntry {
+                        ix,
+                        part,
+                        parts_len,
+                        sig: hasher.finish(),
+                    });
+                }
+                continue;
+            }
+        }
+        out.push(RowEntry {
+            ix,
+            part: 0,
+            parts_len: 1,
+            sig: item_sig,
+        });
+    }
+    out
 }
 
 /// The fence that a line opens, and the language it names: three or more backticks or tildes, with spaces before them.
@@ -6998,6 +7430,34 @@ fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
+/// Cuts what the agent said into blocks for the rows of a long answer: each paragraph or table is its own `Block::Prose`, while a
+/// fenced code block (even with blank lines inside), a nested list, a quotation and a heading each stay one block.
+fn row_blocks(text: &str) -> Vec<Block> {
+    let mut out = Vec::new();
+    for block in blocks(text) {
+        match block {
+            Block::Prose(words) => {
+                let mut para: Vec<&str> = Vec::new();
+                for line in words.lines() {
+                    if line.trim().is_empty() {
+                        if !para.is_empty() {
+                            out.push(Block::Prose(para.join("\n")));
+                            para.clear();
+                        }
+                    } else {
+                        para.push(line);
+                    }
+                }
+                if !para.is_empty() {
+                    out.push(Block::Prose(para.join("\n")));
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// How the library sets the paragraphs that are left to it: a gap of ten points between them, a hierarchy of headings where there are
 /// some in what is left to it (the ones that stand alone are cut out and set here), the code that stands in a line as a chip a little
 /// smaller than the words round it. The library's own typography changed in 0.7.3; what is not chosen here is put back as it was
@@ -7047,12 +7507,59 @@ fn item_id(list: usize, at: usize) -> usize {
     list | (at & 0xF_FFFF)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn shared_block_view(
+    block: &SharedBlock,
+    ix: usize,
+    at: usize,
+    open_block: bool,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+    cx: &App,
+) -> AnyElement {
+    let id = part_id(ix, at);
+    match block {
+        SharedBlock::Prose(words) => prose_view_shared(("said", id), words.clone(), theme),
+        SharedBlock::Heading(level, words) => div()
+            .w_full()
+            .when(at > 0, |this| this.mt(px(S2)))
+            .text_size(px(heading_size(*level)))
+            .font_weight(FontWeight::SEMIBOLD)
+            .line_height(relative(1.3))
+            .child(prose_view_shared(("said-head", id), words.clone(), theme))
+            .into_any_element(),
+        SharedBlock::Quote(words) => div()
+            .w_full()
+            .pl(px(S3))
+            .border_l_2()
+            .border_color(mix(pane(theme), theme.text, 0.3))
+            .text_color(dim(theme))
+            .child(prose_view_shared(("said-quote", id), words.clone(), theme))
+            .into_any_element(),
+        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme),
+        SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
+            Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
+            None => code_view(lang, code, id, theme, mono, view, cx),
+        },
+    }
+}
+
 /// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
 /// (see `footer_row`); a block of code has a way to copy itself, and a block of a diagram, a picture or a table is a card with the
 /// drawing of it (see `visual`). `writing` is the agent still saying it: a block that is not closed yet is shown as its source.
 fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let parts = blocks(text);
-    let open_at = (writing && visual::ends_open(text)).then(|| parts.len().saturating_sub(1));
+    let cached = view
+        .read_with(cx, |this, _| ensure_said(&this.said_blocks, ix, text))
+        .ok();
+    let (parts, ends_open): (Arc<[SharedBlock]>, bool) = match cached {
+        Some(c) => (c.blocks, c.ends_open),
+        None => (
+            blocks(text).into_iter().map(SharedBlock::from_block).collect::<Vec<_>>().into(),
+            visual::ends_open(text),
+        ),
+    };
+    let open_at = (writing && ends_open).then(|| parts.len().saturating_sub(1));
     let body = div()
         .w_full()
         .flex()
@@ -7061,40 +7568,86 @@ fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono: &SharedStr
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
-        .children(parts.into_iter().enumerate().map(|(at, block)| {
-            let id = part_id(ix, at);
-            match block {
-                Block::Prose(words) => prose_view(("said", id), words, theme).into_any_element(),
-                Block::Heading(level, words) => div()
-                    .w_full()
-                    .when(at > 0, |this| this.mt(px(S2)))
-                    .text_size(px(heading_size(level)))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .line_height(relative(1.3))
-                    .child(prose_view(("said-head", id), words, theme))
-                    .into_any_element(),
-                Block::Quote(words) => div()
-                    .w_full()
-                    .pl(px(S3))
-                    .border_l_2()
-                    .border_color(mix(pane(theme), theme.text, 0.3))
-                    .text_color(dim(theme))
-                    .child(prose_view(("said-quote", id), words, theme))
-                    .into_any_element(),
-                Block::List(bullets) => list_view(bullets, id, theme),
-                Block::Code { lang, code } => match visual::Visual::of_fence(&lang) {
-                    Some(kind) => visual::card(kind, &lang, &code, id, open_at == Some(at), theme, mono, view, cx),
-                    None => code_view(&lang, &code, id, theme, mono, view, cx),
-                },
-            }
+        .children((0..parts.len()).map(|at| {
+            shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx)
         }));
     named(body, move || format!("chat-said-{ix}")).into_any_element()
 }
 
+/// One block of a long answer of the agent (`parts_len > 1`), as its own row of the virtual list: the first block carries the room and
+/// head of the item, each block after it stands 10 points below the one before (matching `said_row`), and the last block carries the
+/// action strip under the message.
+#[allow(clippy::too_many_arguments)]
+fn said_part_row(
+    ix: usize,
+    part: usize,
+    parts_len: usize,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+    _window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let Some((slot, block, open_block, arrival, hit, who)) = view
+        .read_with(cx, |this, cx| {
+            let log = this.terminal.read(cx).chat()?;
+            let Item::Said(text) = log.items.get(ix)? else { return None };
+            let cached = ensure_said(&this.said_blocks, ix, text);
+            let block = cached.blocks.get(part)?.clone();
+            let writing = log.working.is_some() && ix + 1 == log.items.len();
+            let open_block = writing && cached.ends_open && part + 1 == parts_len;
+            let slot = this.slots.get(ix).copied().unwrap_or(Slot::ALONE);
+            let arrival = (part == 0).then(|| this.arrival(ix)).flatten();
+            let hit = this
+                .find
+                .hit(ix)
+                .filter(|_| first_matching_part(&cached.blocks, this.find.query()) == part);
+            let who = (part == 0 && slot.head).then(|| log.who.clone());
+            Some((slot, block, open_block, arrival, hit, who))
+        })
+        .ok()
+        .flatten()
+    else {
+        return div().into_any_element();
+    };
+    let one = div()
+        .w_full()
+        .text_size(px(PROSE))
+        .text_color(theme.text)
+        .line_height(relative(PROSE_LINE))
+        .child(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx));
+    let body = if part == 0 {
+        named(one, move || format!("chat-said-{ix}")).into_any_element()
+    } else {
+        one.into_any_element()
+    };
+    let head = who.map(|who| head_row(&who, theme));
+    let group: SharedString = format!("msg-{ix}").into();
+    let strip = (part + 1 == parts_len)
+        .then(|| message_strip(ix, &Item::Said(String::new()), theme, view, group.clone(), cx))
+        .flatten();
+    let top_gap = if part == 0 { slot.gap } else { 10.0 };
+    let lit = hit.map(|hit| find_light(hit, top_gap, ix, theme));
+    let outer = in_column(
+        div()
+            .relative()
+            .pt(px(top_gap))
+            .group(group)
+            .flex()
+            .flex_col()
+            .gap(px(S2))
+            .children(head)
+            .child(body)
+            .children(strip)
+            .children(lit),
+    );
+    fade_in(outer, arrival)
+}
+
 /// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.
-fn prose_view(id: (&'static str, usize), words: String, theme: Theme) -> AnyElement {
+fn prose_view_shared(id: (&'static str, usize), words: SharedString, theme: Theme) -> AnyElement {
     let ix = id.1;
-    in_pieces(id, &words, |id, words| {
+    let build = move |id: gpui_kit::ElementId, words: SharedString| {
         TextView::markdown(id, words)
             .style(prose_style(theme))
             .on_link_click(|url, _, _, cx| {
@@ -7108,7 +7661,11 @@ fn prose_view(id: (&'static str, usize), words: String, theme: Theme) -> AnyElem
                 code.hash(&mut hasher);
                 Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
             })
-    })
+    };
+    if words.len() <= MOST_PIECE {
+        return build(id.into(), words).into_any_element();
+    }
+    in_pieces(id, words.as_ref(), |id, words| build(id, SharedString::from(words)))
 }
 
 /// Words for the library, one text view for each of the pieces that `pieces` cuts them into: the piece after the one above it, with
@@ -7133,20 +7690,20 @@ pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gp
 }
 
 /// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
-fn list_view(bullets: Vec<Bullet>, id: usize, theme: Theme) -> AnyElement {
+fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme) -> AnyElement {
     div()
         .w_full()
         .flex()
         .flex_col()
         .gap(px(S1))
-        .children(bullets.into_iter().enumerate().map(|(at, bullet)| {
+        .children(bullets.iter().enumerate().map(|(at, bullet)| {
             div()
                 .w_full()
                 .flex()
                 .gap(px(S1))
                 .pl(px(S2 + bullet.depth as f32 * S4))
-                .child(div().min_w(px(S4)).flex_none().text_color(theme.text_faint).child(SharedString::from(bullet.marker)))
-                .child(div().flex_1().min_w_0().child(prose_view(("said-item", item_id(id, at)), bullet.text, theme)))
+                .child(div().min_w(px(S4)).flex_none().text_color(theme.text_faint).child(bullet.marker.clone()))
+                .child(div().flex_1().min_w_0().child(prose_view_shared(("said-item", item_id(id, at)), bullet.text.clone(), theme)))
         }))
         .into_any_element()
 }
@@ -9947,6 +10504,193 @@ mod tests {
         let tail_examined = log.items.len() - turn_cut;
         assert_eq!(tail_examined, 4);
         assert!(tail_examined < 50);
+    }
+
+    #[test]
+    fn row_blocks_splits_paragraphs_and_keeps_code_lists_tables_quotes_and_headings_whole() {
+        let text = "\
+# Section One
+
+First paragraph line one.
+First paragraph line two.
+
+Second paragraph after a blank line.
+
+```rust
+fn main() {
+    let x = 1;
+
+    let y = 2;
+}
+```
+
+- first item
+  - nested item a
+    - nested item b
+
+- second item after blank line
+
+> quoted line one
+> quoted line two
+
+| Col A | Col B |
+| --- | --- |
+| 1 | 2 |
+| 3 | 4 |
+
+Final paragraph";
+        let got = row_blocks(text);
+        assert_eq!(
+            got,
+            vec![
+                Block::Heading(1, "Section One".into()),
+                Block::Prose("First paragraph line one.\nFirst paragraph line two.".into()),
+                Block::Prose("Second paragraph after a blank line.".into()),
+                Block::Code {
+                    lang: "rust".into(),
+                    code: "fn main() {\n    let x = 1;\n\n    let y = 2;\n}".into(),
+                },
+                Block::List(vec![
+                    Bullet { depth: 0, marker: "\u{2022}".into(), text: "first item".into() },
+                    Bullet { depth: 1, marker: "\u{25e6}".into(), text: "nested item a".into() },
+                    Bullet { depth: 2, marker: "\u{25e6}".into(), text: "nested item b".into() },
+                    Bullet { depth: 0, marker: "\u{2022}".into(), text: "second item after blank line".into() },
+                ]),
+                Block::Quote("quoted line one\nquoted line two".into()),
+                Block::Prose("| Col A | Col B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |".into()),
+                Block::Prose("Final paragraph".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn streaming_said_reuses_shared_string_pointers_for_earlier_blocks_and_splits_past_threshold() {
+        let cache = RefCell::new(HashMap::new());
+        let mut text = String::new();
+        for i in 0..15 {
+            text.push_str(&format!("Paragraph {i} has several words of Markdown prose that stay unchanged once finished.\n\n"));
+        }
+        text.push_str("Growing tail paragraph word1");
+        let first = ensure_said(&cache, 1, &text);
+        assert!(first.split, "16 blocks should be split into per-block list rows");
+        assert_eq!(first.blocks.len(), 16);
+
+        text.push_str(" word2 word3");
+        let second = ensure_said(&cache, 1, &text);
+        assert_eq!(second.blocks.len(), 16);
+        for at in 0..15 {
+            let (SharedBlock::Prose(a), SharedBlock::Prose(b)) = (&first.blocks[at], &second.blocks[at]) else {
+                panic!("expected prose block at {at}");
+            };
+            assert_eq!(
+                a.as_ptr(),
+                b.as_ptr(),
+                "unchanged block {at} must keep the exact SharedString pointer so TextView skips Markdown re-parse"
+            );
+            assert_eq!(first.block_sigs[at], second.block_sigs[at]);
+        }
+        assert_ne!(first.block_sigs[15], second.block_sigs[15], "growing tail block updates its signature");
+    }
+
+    #[test]
+    fn build_rows_range_splits_long_said_and_grows_only_its_last_row_until_turn_ends() {
+        let mut log = chat::ChatLog::default();
+        log.apply(chat::Event::Started);
+        log.items.push(user("explain the loader"));
+        log.items.push(Item::Said("Short answer.".into()));
+        let mut long = String::new();
+        for i in 0..14 {
+            long.push_str(&format!("## Section {i}\n\nParagraph {i} with enough words to cross the split threshold.\n\n"));
+        }
+        long.push_str("Tail paragraph word1");
+        log.items.push(Item::Said(long.clone()));
+
+        let cache = RefCell::new(HashMap::new());
+        let tree = chat_tools::Tree::of(&log.items);
+        let slots = slots_with_tree(&log.items, &[], &tree);
+        let sigs = signatures_from_with_tree(&log, &slots, 0, &tree);
+        let rows_a = build_rows_range(&log, &slots, &sigs, 0, 0..log.items.len(), None, &cache);
+
+        // Item 0 (User) = 1 row, Item 1 (short Said) = 1 row, Item 2 (long Said, 29 blocks) = 29 rows.
+        assert_eq!(rows_a[0].ix, 0);
+        assert_eq!(rows_a[0].parts_len, 1);
+        assert_eq!(rows_a[1].ix, 1);
+        assert_eq!(rows_a[1].parts_len, 1);
+        let said_rows_a: Vec<_> = rows_a.iter().copied().filter(|r| r.ix == 2).collect();
+        assert_eq!(said_rows_a.len(), 29);
+
+        // Stream grows the last block: only the last row's layout signature changes.
+        long.push_str(" word2 word3");
+        log.items[2] = Item::Said(long.clone());
+        let sigs_b = signatures_from_with_tree(&log, &slots, 0, &tree);
+        let rows_b = build_rows_range(&log, &slots, &sigs_b, 0, 0..log.items.len(), None, &cache);
+        assert_eq!(rows_b.len(), rows_a.len());
+        for i in 0..rows_a.len() - 1 {
+            assert!(rows_a[i].same_layout(rows_b[i]), "row {i} must not remeasure when only the last block grows");
+        }
+        assert!(!rows_a.last().unwrap().same_layout(*rows_b.last().unwrap()), "last row must remeasure when its block grows");
+
+        // Turn ends (`working = None`): only the final row of the split message changes its signature.
+        log.working = None;
+        let sigs_c = signatures_from_with_tree(&log, &slots, 0, &tree);
+        let rows_c = build_rows_range(&log, &slots, &sigs_c, 0, 0..log.items.len(), None, &cache);
+        assert_eq!(rows_c.len(), rows_b.len());
+        for i in 0..rows_b.len() - 1 {
+            assert!(rows_b[i].same_layout(rows_c[i]), "earlier block row {i} must stay untouched when the message ends");
+        }
+        assert!(!rows_b.last().unwrap().same_layout(*rows_c.last().unwrap()), "final block row updates when the message ends");
+    }
+
+    #[test]
+    fn fold_and_find_work_across_split_said_rows() {
+        let done_tool = |id: &str, title: &str, kind: &str| {
+            Item::Tool(Tool {
+                id: id.into(),
+                title: title.into(),
+                kind: kind.into(),
+                state: ToolState::Done,
+                details: Vec::new(),
+                whole: Vec::new(),
+                parent: None,
+                agent: None,
+                args: None,
+            })
+        };
+        let mut log = chat::ChatLog::default();
+        log.items.push(user("run checks"));
+        log.items.push(done_tool("r1", "Read a.rs", "read"));
+        log.items.push(done_tool("r2", "Read b.rs", "read"));
+        let mut long = String::new();
+        for i in 0..14 {
+            long.push_str(&format!("Paragraph {i} talks about alpha and beta in detail.\n\n"));
+        }
+        long.push_str("Final paragraph mentions the needle_token_xyz at the end.");
+        log.items.push(Item::Said(long));
+
+        let cache = RefCell::new(HashMap::new());
+        let tree = chat_tools::Tree::of(&log.items);
+        let mut slots = slots_with_tree(&log.items, &[], &tree);
+        assert_eq!(slots[1].shown, Shown::Run(2));
+        assert_eq!(slots[2].shown, Shown::Inside(1));
+
+        // When the tool run fold is shut vs opened (`Slot::shut`), the split `Item::Said` at ix = 3 keeps its 15 block rows.
+        let sigs_shut = signatures_from_with_tree(&log, &slots, 0, &tree);
+        let rows_shut = build_rows_range(&log, &slots, &sigs_shut, 0, 0..log.items.len(), None, &cache);
+        slots[1].shut = false;
+        let sigs_open = signatures_from_with_tree(&log, &slots, 0, &tree);
+        let rows_open = build_rows_range(&log, &slots, &sigs_open, 0, 0..log.items.len(), None, &cache);
+        assert_eq!(rows_shut.len(), rows_open.len());
+        for r in rows_shut.iter().zip(&rows_open).filter(|(a, _)| a.ix == 3) {
+            assert!(r.0.same_layout(*r.1), "toggling a tool fold must not invalidate split Said block rows");
+        }
+
+        // Find-in-chat locates the exact block part containing the query inside a split `Item::Said`.
+        let mut find = find::Find::default();
+        find.open(&log.items);
+        find.ask(&log.items, "needle_token_xyz");
+        assert_eq!(find.item(), Some(3));
+        let cached = ensure_said(&cache, 3, match &log.items[3] { Item::Said(s) => s, _ => unreachable!() });
+        assert_eq!(first_matching_part(&cached.blocks, find.query()), 14);
     }
 }
 
