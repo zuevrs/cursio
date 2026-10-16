@@ -184,6 +184,20 @@ fn story(copy: bool, project: &str, base: &str, agent: &str, asked: bool, busy: 
     }
 }
 
+/// The parts of a sentence as one string, and where in it the names are: byte ranges, which is what a text is given to draw some of
+/// its words in another tone.
+fn spans(parts: &[(String, bool)]) -> (String, Vec<std::ops::Range<usize>>) {
+    let mut words = String::new();
+    let mut names = Vec::new();
+    for (part, name) in parts {
+        if *name {
+            names.push(words.len()..words.len() + part.len());
+        }
+        words.push_str(part);
+    }
+    (words, names)
+}
+
 /// What a start in the folder itself says after where: that nothing is copied, and so where what the agent does ends up.
 const NO_COPY: &str = " itself, with no copy: what it changes lands in your folder";
 
@@ -873,7 +887,7 @@ impl Workspace {
                     form.problem.as_ref().map(|problem| format!(", problem: {problem}")).unwrap_or_default(),
                     self.task_card_project(form),
                     self.task_card_button(form),
-                    story_parts.iter().map(|(words, _)| words.as_str()).collect::<String>(),
+                    spans(&story_parts).0,
                     said(self.new_task_lines(form, &prompt, &typed)),
                 )
             }
@@ -1145,6 +1159,20 @@ mod tests {
         }
         let line = said(&story(true, project, base, agent, true, false));
         assert_eq!(line, format!("Makes a copy of {project} from {base} and opens {agent} in it"));
+    }
+
+    #[test]
+    fn the_names_are_found_in_the_sentence_by_bytes_not_by_letters() {
+        let (project, base, agent) = ("проект «ё»", "feature/日本語", "Cursor Agent");
+        for parts in every_story(project, base, agent) {
+            let (line, names) = spans(&parts);
+            assert_eq!(line, said(&parts));
+            let found: Vec<&str> = names.iter().map(|range| &line[range.clone()]).collect();
+            let given: Vec<&str> = parts.iter().filter(|(_, name)| *name).map(|(words, _)| words.as_str()).collect();
+            assert_eq!(found, given, "{line}");
+            assert!(names.windows(2).all(|pair| pair[0].end <= pair[1].start), "in order, and apart: {names:?}");
+        }
+        assert_eq!(spans(&[]), (String::new(), Vec::new()));
     }
 
     #[test]
