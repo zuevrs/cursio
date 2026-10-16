@@ -485,7 +485,6 @@ enum InspectState {
     NeedsPage,
 }
 
-#[allow(dead_code)]
 fn inspect_state(conn: &Conn, at: &At, pending: Option<&str>, on: bool) -> InspectState {
     if !page_ready_for_inspect(conn, at, pending) {
         InspectState::NeedsPage
@@ -493,6 +492,22 @@ fn inspect_state(conn: &Conn, at: &At, pending: Option<&str>, on: bool) -> Inspe
         InspectState::On
     } else {
         InspectState::Ready
+    }
+}
+
+/// The icon colour and tooltip lines (`(title, hint)`) for an address-bar mode button in `state`.
+fn inspect_button_look(
+    state: InspectState,
+    default_help: (&'static str, &'static str),
+    theme: &Theme,
+) -> (Hsla, (&'static str, &'static str)) {
+    match state {
+        InspectState::On => (theme.text, default_help),
+        InspectState::Ready => (theme.text_dim, default_help),
+        InspectState::NeedsPage => (
+            theme.text_faint,
+            ("Open a page first", "Then Inspect picks an element for the agent"),
+        ),
     }
 }
 
@@ -2100,7 +2115,12 @@ impl Workspace {
             .child(self.browser_mode_button(
                 "browser-inspect",
                 assets::SCAN,
-                self.browser.inspect_mode,
+                inspect_state(
+                    &self.browser.conn,
+                    &self.browser.at,
+                    self.browser.pending.as_deref(),
+                    self.browser.inspect_mode,
+                ),
                 (
                     "Inspect element for agent",
                     "Click an element to send it to the agent",
@@ -2111,7 +2131,7 @@ impl Workspace {
             .child(self.browser_mode_button(
                 "browser-area-shot",
                 assets::MAXIMIZE,
-                self.browser.pick.is_on(),
+                if self.browser.pick.is_on() { InspectState::On } else { InspectState::Ready },
                 (
                     "Send part of the page to the agent",
                     "Drag over the page to send that part to the agent",
@@ -2122,24 +2142,52 @@ impl Workspace {
     }
 
     /// An icon button of the address bar that switches a way of picking something on the page (Inspect, Area): lit in the tone of a
-    /// choice that is made while it is on, and nothing else changes. A script clicks it by `slug`.
+    /// choice that is made while it is on, and dim when it waits for a page. A script clicks it by `slug`.
     fn browser_mode_button(
         &self,
         slug: &'static str,
         icon: &'static str,
-        on: bool,
+        state: InspectState,
         help: (&'static str, &'static str),
         click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = self.theme;
-        probe::named(
-            controls::icon_button(slug, icon, theme)
-                .selected(on)
-                .tooltip(widgets::tip(help.0, Some(help.1), None, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| click(this, window, cx))),
-            move || slug.to_string(),
-        )
+        let (colour, help) = inspect_button_look(state, help, &theme);
+        let tip = widgets::tip(help.0, Some(help.1), None, theme);
+        let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| click(this, window, cx));
+        match state {
+            InspectState::Ready | InspectState::On => probe::named(
+                controls::icon_button(slug, icon, theme)
+                    .selected(state == InspectState::On)
+                    .tooltip(tip)
+                    .on_click(on_click),
+                move || slug.to_string(),
+            )
+            .into_any_element(),
+            InspectState::NeedsPage => {
+                let anchor = widgets::Anchor::default();
+                let mut el = div()
+                    .id(slug)
+                    .size(px(controls::ICON_BUTTON))
+                    .flex_none()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(controls::RADIUS))
+                    .cursor_pointer()
+                    .hover_tone(&theme, Tone::Raised)
+                    .pressed_tone(&theme, Tone::Raised)
+                    .on_click(on_click);
+                anchor.hang(el.interactivity(), tip);
+                probe::named(
+                    el.child(glyph(icon, controls::ICON, colour)).child(anchor.mark()),
+                    move || slug.to_string(),
+                )
+                .into_any_element()
+            }
+        }
     }
 
     /// The tabs of the browser as small chips: one is shown, a click on another shows it, its cross closes it, and the plus opens a
