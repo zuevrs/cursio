@@ -448,7 +448,7 @@ impl Workspace {
         }
     }
 
-    /// "Work in a copy" is turned on or off.
+    /// A copy or this folder is chosen.
     fn task_set_copy(&mut self, on: bool, cx: &mut Context<Self>) {
         if let Some(Dialog::New(form)) = &mut self.task
             && form.making.is_none()
@@ -853,7 +853,7 @@ impl Workspace {
 
     // ---- for a script ---------------------------------------------------------
 
-    /// What the form says, for a script: what is typed and chosen, the lines under it, and what is being done.
+    /// What the form says, for a script: what is typed and chosen, the words of the card, the lines under it, and what is being done.
     pub(super) fn task_report(&self, cx: &gpui_kit::App) -> String {
         let said = |lines: Vec<(String, Line)>| lines.into_iter().map(|(words, _)| format!("    {words}\n")).collect::<String>();
         match &self.task {
@@ -861,14 +861,19 @@ impl Workspace {
             Some(Dialog::New(form)) => {
                 let prompt = form.prompt.read(cx).value().to_string();
                 let typed = form.name.read(cx).text().to_string();
+                // The card's own words, read from what the card draws: its title, its button, and the sentence under its row.
+                let (story_parts, _) = self.task_card_story(form, &prompt);
                 format!(
-                    "task form: prompt {prompt:?}, name {:?}, agent {}, from {}, {}{}{}\n{}",
+                    "task form: prompt {prompt:?}, name {:?}, agent {}, from {}, {}{}{}\n    title: New task, {}\n    button: {}\n    sentence: {}\n{}",
                     self.task_name_for(form, &prompt, &typed),
                     form.agent.and_then(|ix| form.agents.get(ix)).map_or("none", |agent| agent.name.as_str()),
                     form.bases.get(form.base).map_or("(not known yet)", String::as_str),
                     if form.copy { "in a copy" } else { "in the folder itself" },
                     form.making.as_ref().map(|words| format!(", doing: {words}")).unwrap_or_default(),
                     form.problem.as_ref().map(|problem| format!(", problem: {problem}")).unwrap_or_default(),
+                    self.task_card_project(form),
+                    self.task_card_button(form),
+                    story_parts.iter().map(|(words, _)| words.as_str()).collect::<String>(),
                     said(self.new_task_lines(form, &prompt, &typed)),
                 )
             }

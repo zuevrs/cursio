@@ -1,13 +1,13 @@
-//! What the sheet of a new task and the question of an archive look like: one panel that floats, no stroke. The sheet is the
-//! prompt first (a large well that has the keyboard), one row of what else is chosen (the agent, the project when there is more
-//! than one, whether to work in a copy, Start), and "Details" closed under it, which holds everything git. What is being
-//! made, and what went wrong, is one line in the same panel.
+//! What the card of a new task and the question of an archive look like: one panel that floats, no stroke. The card has a head (its
+//! title, the project it is for, and a cross), the prompt first (a large well that has the keyboard), one row of what else is chosen
+//! (the agent, a copy or this folder, Start task), one sentence of what Start will do, and "Details" closed under it, which holds
+//! everything git. While the copy is made the row keeps its place and Start is the button that says so, with Cancel beside it; what
+//! went wrong is one line over the row.
 
 use super::*;
 use crate::design::{self, Surface, Tone};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::{Div, Stateful};
-use gpui_kit::component::switch::Switch;
 
 /// How high the well of the prompt is at the least: three lines of it.
 const PROMPT_ROOM: f32 = 92.0;
@@ -58,6 +58,64 @@ impl Workspace {
             Line::Bad => theme.danger,
         };
         div().text_size(px(12.5)).text_color(ink).child(SharedString::from(words)).into_any_element()
+    }
+
+    /// The sentence under the row of the card: dim, with the names in it (the project, the branch, the agent) in the text's own tone.
+    /// What is not a plain sentence (a project that cannot be copied) is a line in the colour of what it says.
+    fn task_story(&self, parts: &[(String, bool)], how: Line) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let mut words = String::new();
+        let mut names = Vec::new();
+        let strong = gpui_kit::HighlightStyle { color: Some(theme.text), font_weight: Some(gpui_kit::FontWeight::MEDIUM), ..Default::default() };
+        for (part, name) in parts {
+            if *name {
+                names.push((words.len()..words.len() + part.len(), strong));
+            }
+            words.push_str(part);
+        }
+        match how {
+            Line::Plain if !names.is_empty() => div()
+                .text_size(px(12.5))
+                .text_color(theme.text_dim)
+                .child(gpui_kit::StyledText::new(SharedString::from(words)).with_highlights(names))
+                .into_any_element(),
+            _ => self.task_line(words, how),
+        }
+    }
+
+    /// What the card calls the project it is for: the one the project's own files say, once git has looked.
+    pub(super) fn task_card_project(&self, form: &NewTask) -> String {
+        let main = match &form.project {
+            Some(Ok(project)) => Some(project.main.as_path()),
+            _ => None,
+        };
+        project_name(main, &form.repos, form.repo, &form.folder)
+    }
+
+    /// What the card says under its row, as the parts that `story` makes, and how to read them. A project that is still being looked
+    /// at, or that cannot be copied, says so where what Start would do would be; so does a copy that is being stopped.
+    pub(super) fn task_card_story(&self, form: &NewTask, prompt: &str) -> (Vec<(String, bool)>, Line) {
+        let said = |words: String, how: Line| (vec![(words, false)], how);
+        if form.copy {
+            match &form.project {
+                None => return said("Looking at the project\u{2026}".to_string(), Line::Plain),
+                Some(Err(problem)) => return said(sentence(problem), Line::Bad),
+                Some(Ok(_)) => {}
+            }
+        }
+        if let Some(words) = form.making.as_ref().filter(|_| form.stop.asked()) {
+            return said(words.clone(), Line::Plain);
+        }
+        // Where the agent opens: the project the copy is made of, or the folder the card was opened in, which may be a task's own.
+        let place = if form.copy { self.task_card_project(form) } else { crate::projects::name_of(&form.folder) };
+        let base = form.bases.get(form.base).map_or("HEAD", String::as_str);
+        let agent = form.agent.and_then(|ix| form.agents.get(ix)).map_or("", |agent| agent.name.as_str());
+        (story(form.copy, &place, base, agent, !prompt.trim().is_empty(), form.making.is_some()), Line::Plain)
+    }
+
+    /// What the one button of the card says: Start task, or Try again after a failure, or what is being done while the copy is made.
+    pub(super) fn task_card_button(&self, form: &NewTask) -> &'static str {
+        if form.making.is_some() { MAKING } else { start_words(form.problem.is_some()) }
     }
 
     /// The panel the sheet and the question are in: it floats, and has no stroke. It does not clip, so that what opens under a
@@ -165,79 +223,130 @@ impl Workspace {
             || "task-prompt".to_string(),
         );
 
-        // The row: what is chosen, and Start. Only what there is to choose from is in it.
+        // The head: the title, the project the task is for (a chip that opens the list of them when there is more than one) and a
+        // cross, which does what Escape does.
+        let project = self.task_card_project(form);
+        let project_label = if form.repos.len() > 1 {
+            probe::named(
+                self.task_menu_button(
+                    "task-project",
+                    Some(glyph(assets::FOLDER, controls::ICON, theme.text_faint).into_any_element()),
+                    project.clone(),
+                    form.menu == Some(Menu::Project),
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.task_menu(Menu::Project, cx))),
+                || "task-project".to_string(),
+            )
+            .into_any_element()
+        } else {
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(12.5))
+                .text_color(theme.text_dim)
+                .child(glyph(assets::FOLDER, controls::ICON, theme.text_faint))
+                .child(div().min_w_0().truncate().child(SharedString::from(project.clone())))
+                .into_any_element()
+        };
+        let close = probe::named(
+            controls::icon_button("task-close", assets::CLOSE, theme)
+                .tip("Close", Some("Esc"))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.cancel_task(window, cx))),
+            || "task-close".to_string(),
+        );
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(div().flex_none().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child("New task"))
+            .child(project_label)
+            .child(div().flex_1())
+            .child(close);
+
+        // The row: what is chosen, and Start. Only what there is to choose from is in it. While the copy is made it keeps its place,
+        // with what cannot be changed any more dimmed and taking no clicks.
         let agent = form.agent.and_then(|ix| form.agents.get(ix));
         let agent_button = match agent {
             Some(agent) => probe::named(
                 self.task_menu_button("task-agent", Some(self.task_agent_face(agent)), agent.name.clone(), form.menu == Some(Menu::Agent))
+                    .when(busy, |button| button.text_color(theme.text_faint).cursor_default().hover(|style| style).active(|style| style))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.task_menu(Menu::Agent, cx))),
                 || "task-agent".to_string(),
             )
             .into_any_element(),
             None => div().text_size(px(12.5)).text_color(theme.text_dim).child("No agent found: a shell opens").into_any_element(),
         };
-        let project_button = (form.repos.len() > 1).then(|| {
-            let name = form.repo.and_then(|ix| form.repos.get(ix)).and_then(|root| root.file_name()).and_then(|n| n.to_str()).unwrap_or("project").to_string();
-            probe::named(
-                self.task_menu_button("task-project", None, name, form.menu == Some(Menu::Project))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.task_menu(Menu::Project, cx))),
-                || "task-project".to_string(),
-            )
-        });
         let has_project = matches!(form.project, Some(Ok(_)));
-        let copy_switch = has_project.then(|| {
+        let choice = has_project.then(|| {
+            let segment = |id: &'static str, label: &'static str, copy: bool| {
+                let one = controls::segment(id, label, form.copy == copy, theme);
+                let one = if busy {
+                    one.text_color(theme.text_faint).cursor_default().hover(|style| style).active(|style| style)
+                } else {
+                    one.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_set_copy(copy, cx)))
+                };
+                probe::named(one, move || id.to_string())
+            };
             probe::named(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(Switch::new("task-copy-switch").checked(form.copy).on_click(cx.listener(|this, on: &bool, _, cx| this.task_set_copy(*on, cx))))
-                    .child(div().text_size(px(12.5)).text_color(theme.text_dim).child("Work in a copy")),
+                controls::segmented(theme).child(segment("task-copy-copy", "A copy", true)).child(segment("task-copy-folder", "This folder", false)),
                 || "task-copy".to_string(),
             )
         });
-        let start_words = if form.problem.is_some() {
-            controls::RETRY
-        } else if prompt.trim().is_empty() {
-            "Start empty"
-        } else {
-            "Start"
-        };
-        let mut start = widgets::button("task-create", start_words, widgets::Kind::Primary, theme)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_task(window, cx)));
-        start.interactivity().tooltip(widgets::tip("Start", Some("Make the copy and start the agent on it"), Some("\u{2318}\u{21b5}".to_string()), theme));
-        let row = div()
-            .flex()
-            .items_center()
-            .gap(px(controls::SM))
-            .child(agent_button)
-            .children(project_button)
-            .child(div().flex_1())
-            .children(copy_switch)
-            .child(probe::named(start, || "task-create".to_string()));
-
-        // While it is made, the row is one line and Cancel; after a failure the line says why, over the row that tries again.
-        let progress = form.making.as_ref().map(|words| {
+        let primary = design::primary(&theme);
+        let go = if busy {
+            // Not a control: what is being done, where Start was, and Cancel beside it.
             let (label, hint) = match form.step {
                 Step::Git => ("Waits for git, then stops", "The copy git is making is kept, and the setup is not run"),
                 Step::Setup => ("Stops the setup", "The copy is kept; Archive task removes it"),
             };
-            let mut cancel = widgets::button("task-cancel", "Cancel", widgets::Kind::Secondary, theme)
+            let mut cancel = widgets::button("task-cancel", "Cancel", widgets::Kind::Quiet, theme)
                 .when(form.stop.asked(), |button| button.opacity(0.5))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.cancel_task(window, cx)));
             cancel.interactivity().tooltip(widgets::tip(label, Some(hint), None, theme));
-            div()
-                .flex()
-                .items_center()
-                .gap(px(controls::SM))
-                .child(widgets::spinner(14.0, theme.accent, "task-spinner"))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(words.clone())))
-                .child(probe::named(cancel, || "task-cancel".to_string()))
-        });
+            let making = probe::named(
+                div()
+                    .h(px(controls::CONTROL))
+                    .px(px(14.0))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .rounded(px(design::R_CONTROL))
+                    .bg(primary.fill)
+                    .text_size(px(12.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(primary.ink)
+                    .child(widgets::spinner(14.0, primary.ink, "task-spinner"))
+                    .child(MAKING),
+                || "task-making".to_string(),
+            );
+            div().flex().flex_none().items_center().gap(px(controls::SM)).child(making).child(probe::named(cancel, || "task-cancel".to_string())).into_any_element()
+        } else {
+            // The key that does the same is in the button, in the colour of the words a step towards the fill.
+            let key = crate::theme::mix(primary.ink, primary.fill, 0.45);
+            let start = widgets::button("task-create", self.task_card_button(form), widgets::Kind::Primary, theme)
+                .child(div().ml(px(design::XS)).text_size(px(11.5)).text_color(key).child("\u{2318}\u{21b5}"))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_task(window, cx)));
+            probe::named(start, || "task-create".to_string()).into_any_element()
+        };
+        let row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(controls::SM))
+            .child(agent_button)
+            .children(choice)
+            .child(div().flex_1())
+            .child(go);
+        let (story_parts, story_how) = self.task_card_story(form, &prompt);
+        let sentence = self.task_story(&story_parts, story_how);
+
+        // A failure keeps its line, over the row that tries again.
         let failed = form.problem.as_ref().filter(|_| !busy).map(|problem| self.task_line(problem.clone(), Line::Bad));
 
-        // The list that is open, in the flow under the row.
+        // The list that is open: in the flow, under what opened it.
         let list = match form.menu {
             Some(Menu::Agent) => Some(self.task_list(
                 form.agents
@@ -286,6 +395,8 @@ impl Workspace {
             )),
             None => None,
         };
+        // The list of projects opens under the chip that is in the head; the others, under the row.
+        let (head_list, row_list) = if form.menu == Some(Menu::Project) { (list, None) } else { (None, list) };
 
         // Details: closed, a word; open, the one sentence, the name, where it starts from, and what else goes into it.
         let disclosure = probe::named(
@@ -333,11 +444,11 @@ impl Workspace {
         });
 
         self.task_panel()
+            .child(head)
+            .children(head_list)
             .child(well)
-            .children(progress)
-            .children(form.making.is_none().then_some(row))
             .children(failed)
-            .children(list)
+            .child(div().flex().flex_col().gap(px(controls::SM)).child(row).children(row_list).child(sentence))
             .child(disclosure)
             .children(details)
             .into_any_element()
