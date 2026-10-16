@@ -293,12 +293,34 @@ pub fn shared_names(names: &[&str]) -> Vec<bool> {
     names.iter().map(|name| names.iter().filter(|other| *other == name).count() > 1).collect()
 }
 
+/// `text` trimmed when it has at least one visible character in it.
+pub fn non_empty(text: Option<&str>) -> Option<&str> {
+    text.map(str::trim).filter(|text| !text.is_empty())
+}
+
+/// The first of `candidates` that has non-whitespace characters in it, trimmed, or `fallback` when none does.
+pub fn first_non_empty<'a, I>(candidates: I, fallback: &str) -> String
+where
+    I: IntoIterator<Item = Option<&'a str>>,
+{
+    candidates
+        .into_iter()
+        .find_map(non_empty)
+        .unwrap_or_else(|| fallback.trim())
+        .to_string()
+}
+
 /// What a tab says of itself, as its name and, after it, where it is: the name a person gave it, which is all it says, or,
 /// with none (or one that has nothing in it), what runs in it and the folder it is in, as they are.
 pub fn title_of(given: Option<&str>, running: (String, Option<String>)) -> (String, Option<String>) {
-    match given.map(str::trim).filter(|name| !name.is_empty()) {
+    let folder = non_empty(running.1.as_deref()).map(str::to_string);
+    match non_empty(given) {
         Some(name) => (name.to_string(), None),
-        None => running,
+        None => {
+            let title = first_non_empty([Some(running.0.as_str()), folder.as_deref()], "shell");
+            let folder = folder.filter(|folder| *folder != title);
+            (title, folder)
+        }
     }
 }
 
@@ -773,6 +795,11 @@ mod tests {
         let named = clean_name(" my tab ");
         assert_eq!(title_of(named.as_deref(), running()).0, "my tab");
         assert_eq!(title_of(clean_name("").as_deref(), running()), running());
+        // Blank running names fall back to the folder, and then to "shell".
+        assert_eq!(title_of(Some(""), ("  ".to_string(), Some("cursio".to_string()))), ("cursio".to_string(), None));
+        assert_eq!(title_of(Some("  "), (String::new(), Some("  ".to_string()))), ("shell".to_string(), None));
+        assert_eq!(first_non_empty([None, Some(""), Some("  \t "), Some("  pi ")], "Agent"), "pi");
+        assert_eq!(first_non_empty([None, Some(""), Some("   ")], "pi"), "pi");
     }
 
     #[test]

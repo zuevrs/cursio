@@ -771,6 +771,23 @@ pub(super) fn session_badge(
     widgets::brand_tile(calm::TILE, design::R_SMALL, tint, face, ring, theme)
 }
 
+/// What a row of the Running list calls its session: the name the person gave its tab, else what it does or asks
+/// (`activity::View::telling_line`), else what it said, what it was asked, or where it is, and else the agent's own title.
+/// Empty and whitespace-only strings in any slot are skipped so the row is never blank.
+fn running_title(named: Option<&str>, agent: &rail::Agent) -> String {
+    let telling = agent.say(|view| view.telling_line());
+    tabs::first_non_empty(
+        [
+            named,
+            telling.as_deref(),
+            agent.message.as_deref(),
+            agent.task.as_deref(),
+            agent.place.as_deref(),
+        ],
+        agent.title(),
+    )
+}
+
 /// What the tooltip of an earlier session says: the whole of its title (or of the name it was given), and under it what there
 /// is more to tell: what was asked first when it has a name, how it ended, and what it used. What a click does is not said: a row
 /// that is pointed at shows it.
@@ -1406,7 +1423,8 @@ impl Workspace {
 
     /// What a session is called: the name the user gave it, else what was asked first in it.
     fn session_called(&self, past: &sessions::Past) -> String {
-        self.session_given(&sessions::name_key(past.product, &past.id)).unwrap_or_else(|| past.title.clone())
+        let given = self.session_given(&sessions::name_key(past.product, &past.id));
+        tabs::first_non_empty([given.as_deref(), Some(past.title.as_str())], past.product.name())
     }
 
     /// Puts a field where the name is, with the name selected so that typing replaces it. Enter keeps what
@@ -1474,21 +1492,25 @@ impl Workspace {
     fn naming_field(&self, target: &NameFor, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let naming = self.files.card.naming.as_ref().filter(|naming| naming.target == *target)?;
         Some(
-            div()
-                .min_w_0()
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
-                    "enter" => {
-                        cx.stop_propagation();
-                        this.finish_naming(true, true, window, cx);
-                    }
-                    "escape" => {
-                        cx.stop_propagation();
-                        this.finish_naming(false, true, window, cx);
-                    }
-                    _ => {}
-                }))
-                .child(naming.field.clone())
-                .into_any_element(),
+            probe::named(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
+                        "enter" => {
+                            cx.stop_propagation();
+                            this.finish_naming(true, true, window, cx);
+                        }
+                        "escape" => {
+                            cx.stop_propagation();
+                            this.finish_naming(false, true, window, cx);
+                        }
+                        _ => {}
+                    }))
+                    .child(naming.field.clone()),
+                || "session-naming-field".to_string(),
+            )
+            .into_any_element(),
         )
     }
 
@@ -1810,13 +1832,6 @@ impl Workspace {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(agent.monogram()),
         };
-        // What it does or asks, in the words every place says it with (`activity`); an agent that says no more than how it stands is
-        // called by what it said, what it was asked, and where it is.
-        let doing = agent
-            .say(|view| view.telling_line())
-            .or_else(|| agent.message.clone())
-            .or_else(|| agent.task.clone())
-            .or_else(|| agent.place.clone());
         let mut state = agent.look.word().to_string();
         if matches!(agent.look, rail::Look::Working | rail::Look::Waiting) && agent.for_secs >= 5 {
             state = format!("{state} {}", short(agent.for_secs));
@@ -1831,8 +1846,8 @@ impl Workspace {
         // doing, and by the agent's own name when it is doing nothing that it says.
         let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
         let tab_id = tab.map(|tab| tab.id);
-        let named = tab.and_then(|tab| tab.name.clone());
-        let title = named.clone().or(doing).unwrap_or_else(|| agent.title().to_string());
+        let named = tab.and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string));
+        let title = running_title(named.as_deref(), agent);
         let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));
         let naming = field.is_some();
         let group: SharedString = format!("running-row-{ix}").into();
@@ -2548,5 +2563,55 @@ mod tests {
         let title = nothing_changed(false);
         assert_eq!(title, "This folder is not in a git repository");
         assert!(!title.ends_with('.') && !title.contains('!') && !title.contains('\n'));
+    }
+
+    #[test]
+    fn a_running_session_row_skips_empty_and_whitespace_names_in_every_slot_and_falls_back_to_the_agent_title() {
+        let base = || rail::Agent {
+            key: (None, 99),
+            name: "pi".to_string(),
+            seat: None,
+            place: None,
+            look: rail::Look::Idle,
+            message: None,
+            task: None,
+            activity: None,
+            for_secs: 0,
+            guessed: false,
+            silence: None,
+            subagents: Vec::new(),
+            mark: crate::mark::Mark::default(),
+            outside: None,
+            gone: None,
+        };
+        // Named tab wins when non-empty, but Some("") and Some("  ") fall through.
+        assert_eq!(running_title(Some("Custom tab"), &base()), "Custom tab");
+        assert_eq!(running_title(Some(""), &base()), "pi");
+        assert_eq!(running_title(Some("   "), &base()), "pi");
+
+        // Blank message, task, place, and seat are each skipped in order.
+        for blank in ["", "   "] {
+            let mut with_message = base();
+            with_message.message = Some("Asked for review".to_string());
+            assert_eq!(running_title(Some(blank), &with_message), "Asked for review");
+
+            let mut with_task = base();
+            with_task.message = Some(blank.to_string());
+            with_task.task = Some("Fix the parser".to_string());
+            assert_eq!(running_title(Some(blank), &with_task), "Fix the parser");
+
+            let mut with_place = base();
+            with_place.message = Some(blank.to_string());
+            with_place.task = Some(blank.to_string());
+            with_place.place = Some("cursio".to_string());
+            assert_eq!(running_title(Some(blank), &with_place), "cursio");
+
+            let mut all_blank = base();
+            all_blank.seat = Some(blank.to_string());
+            all_blank.message = Some(blank.to_string());
+            all_blank.task = Some(blank.to_string());
+            all_blank.place = Some(blank.to_string());
+            assert_eq!(running_title(Some(blank), &all_blank), "pi");
+        }
     }
 }

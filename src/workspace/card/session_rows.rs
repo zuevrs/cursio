@@ -327,7 +327,9 @@ impl Workspace {
     /// has none there (they are moved to the file the first time it is read).
     pub(super) fn session_given(&self, key: &str) -> Option<String> {
         let card = &self.files.card;
-        card.marks.name(key).map(str::to_string).or_else(|| card.names.get(key).cloned())
+        tabs::non_empty(card.marks.name(key))
+            .or_else(|| tabs::non_empty(card.names.get(key).map(String::as_str)))
+            .map(str::to_string)
     }
 
     /// Whether the list is of all folders. A project on another computer is of that computer's folder only: it has no question
@@ -780,7 +782,7 @@ impl Workspace {
         let target = NameFor::Session(item.key.clone());
         let field = self.naming_field(&target, cx);
         let naming = field.is_some();
-        let title = given.clone().unwrap_or_else(|| item.title.clone());
+        let title = tabs::first_non_empty([given.as_deref(), Some(item.title.as_str())], &item.agent);
         let home = crate::procinfo::home();
         // What was read of the session's file, when it has been: it comes a little after the list, and an agent that keeps no
         // file of its own (Cursor Agent, OpenCode) has none.
@@ -1122,7 +1124,7 @@ impl Workspace {
                 if mark.is_some_and(|mark| mark.pinned) { "pinned " } else { "" },
                 if mark.is_some_and(|mark| mark.hidden) { "hidden " } else { "" },
                 if mark.is_some_and(|mark| mark.name.is_some()) { "named " } else { "" },
-                self.session_given(&item.key).unwrap_or_else(|| item.title.clone()),
+                tabs::first_non_empty([self.session_given(&item.key).as_deref(), Some(item.title.as_str())], &item.agent),
                 item.agent,
                 projects::name_of(&item.cwd),
             ));

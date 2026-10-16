@@ -1390,17 +1390,17 @@ impl Terminal {
     /// What to call this terminal: what the program says its title is, else the agent that talks over ACP in
     /// it, else the program when it is not just a shell, else the folder it is in.
     pub fn heading(&self) -> String {
-        if let Some(title) = self.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            return title.to_string();
-        }
-        // An agent that is talked to over ACP is called by its own name: the program in the pane is Cursio's.
-        if let Some(chat) = self.chat().filter(|chat| !chat.who.is_empty()) {
-            return chat.who.clone();
-        }
-        match self.process.as_deref() {
-            Some(name) if !is_shell(name) => name.to_string(),
-            _ => self.folder().unwrap_or_else(|| "shell".to_string()),
-        }
+        let chat_who = self.chat().map(|chat| chat.who.as_str());
+        let process = self
+            .process
+            .as_deref()
+            .and_then(|name| crate::tabs::non_empty(Some(name)))
+            .filter(|name| !is_shell(name));
+        let folder = self.folder();
+        crate::tabs::first_non_empty(
+            [self.title.as_deref(), chat_who, process, folder.as_deref()],
+            "shell",
+        )
     }
 
     /// The last part of the working directory; `~` for the home directory.
