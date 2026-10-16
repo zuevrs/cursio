@@ -196,7 +196,7 @@ fn what_the_arrow_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn what_the_user_said_has_a_pill_with_its_time_and_its_buttons_keep_their_names_and_their_size(cx: &mut TestAppContext) {
+fn the_buttons_of_what_the_user_said_are_in_the_corner_of_its_box_with_its_time_and_keep_their_names_and_their_size(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -204,6 +204,10 @@ fn what_the_user_said_has_a_pill_with_its_time_and_its_buttons_keep_their_names_
         let said = [
             Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
             Event::Said { text: "Done.".into(), fresh: true },
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+            Event::User { text: "and the tests".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Done too.".into(), fresh: true },
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
         ];
         terminal.update(cx, |terminal, cx| terminal.hears(&said, cx));
         view.update(cx, |view, cx| view.sync(cx));
@@ -211,27 +215,40 @@ fn what_the_user_said_has_a_pill_with_its_time_and_its_buttons_keep_their_names_
         crate::probe::forget();
         window.render_frame(cx);
         let all = crate::probe::all();
-        for name in ["msg-copy-0", "msg-quote-0", "msg-revert-0", "msg-time-0", "chat-send"] {
-            assert!(all.contains(&format!("{name}:")), "missing {name} in:\n{all}");
+        let boxes = boxes_drawn();
+        for ix in [0, 3] {
+            for name in ["msg-box", "msg-copy", "msg-quote", "msg-revert", "msg-time"] {
+                assert!(all.contains(&format!("{name}-{ix}:")), "missing {name}-{ix} in:\n{all}");
+            }
+            for name in ["msg-edit", "msg-again", "msg-fork"] {
+                assert!(!all.contains(&format!("{name}-{ix}:")), "his message has no {name}-{ix}, and the window drew one:\n{all}");
+            }
+            let (card, time, copy, quote, arrow) = (boxes[&format!("msg-box-{ix}")], boxes[&format!("msg-time-{ix}")], boxes[&format!("msg-copy-{ix}")], boxes[&format!("msg-quote-{ix}")], boxes[&format!("msg-revert-{ix}")]);
+            // In the box, at the bottom right: the time, then the buttons, the arrow last, none outside the box.
+            for (name, one) in [("time", time), ("copy", copy), ("quote", quote), ("arrow", arrow)] {
+                assert!(one.0 >= card.0 - 1.0 && one.0 + one.2 <= card.0 + card.2 + 1.0, "{name} is inside the box, across: {one:?} in {card:?}");
+                assert!(one.1 >= card.1 - 1.0 && one.1 + one.3 <= card.1 + card.3 + 1.0, "{name} is inside the box, down: {one:?} in {card:?}");
+            }
+            assert!(time.0 + time.2 <= copy.0 + 1.0 && copy.0 + copy.2 <= quote.0 + 1.0 && quote.0 + quote.2 <= arrow.0 + 1.0, "time, copy, quote, arrow from left to right: {time:?} {copy:?} {quote:?} {arrow:?}");
+            let gap_at_right = card.0 + card.2 - (arrow.0 + arrow.2);
+            assert!((gap_at_right - CORNER_RIGHT).abs() <= 1.5, "the arrow is {CORNER_RIGHT} points from the right edge of the box, got {gap_at_right}");
+            for (name, one) in [("copy", copy), ("quote", quote), ("arrow", arrow)] {
+                assert!((one.2 - STRIP).abs() <= 1.0 && (one.3 - STRIP).abs() <= 1.0, "the {name} button keeps its size, got {one:?}");
+            }
+            // The box is one line of words and its padding: the corner takes no height of its own, and the room kept for it at the end of
+            // the line is no second line.
+            let one_line = 2.0 * S2 + PROSE * PROSE_LINE;
+            assert!((card.3 - one_line).abs() <= 2.0, "the box of a short message is {one_line} high with its corner, got {card:?}");
         }
-        for name in ["msg-edit-0", "msg-again-0", "msg-fork-0"] {
-            assert!(!all.contains(&format!("{name}:")), "his message has no {name}, and the window drew one:\n{all}");
-        }
-        let boxes: std::collections::BTreeMap<String, (f32, f32, f32, f32)> = all
-            .lines()
-            .filter_map(|line| {
-                let (name, rest) = line.split_once(": ")?;
-                let mut nums = rest.split_whitespace().filter_map(|n| n.parse::<f32>().ok());
-                Some((name.to_string(), (nums.next()?, nums.next()?, nums.next()?, nums.next()?)))
-            })
-            .collect();
-        let arrow = boxes["msg-revert-0"];
-        assert!((arrow.2 - STRIP).abs() <= 1.0 && (arrow.3 - STRIP).abs() <= 1.0, "a button of the pill keeps its size, got {arrow:?}");
-        let (time, copy) = (boxes["msg-time-0"], boxes["msg-copy-0"]);
-        assert!(time.0 + time.2 <= copy.0 + 1.0, "the time is on the left of the buttons: {time:?} {copy:?}");
+        // The buttons are shown for good only under the last turn that is over.
+        let weak = view.downgrade();
+        let first = Item::User { text: "fix the build".into(), queued: false, files: Vec::new() };
+        let last = Item::User { text: "and the tests".into(), queued: false, files: Vec::new() };
+        assert!(!strip_facts(0, &first, &weak, cx).expect("facts").for_good, "an older turn shows its corner when it is pointed at");
+        assert!(strip_facts(3, &last, &weak, cx).expect("facts").for_good, "the last turn that is over has it for good");
         let send = boxes["chat-send"];
         assert!((send.2 - SEND).abs() <= 1.0 && (send.3 - SEND).abs() <= 1.0, "the box of Send does not move while the button inside it grows, got {send:?}");
-        // What was said by the agent has its time too, and no pill: its buttons are not in one.
+        // What was said by the agent has no pill: its buttons are a row of their own, and its time is a line.
         assert!(!all.contains("msg-time-1:") || boxes["msg-time-1"].3 <= STRIP + 2.0, "the time of an answer is a line, not a pill");
     })
     .unwrap();
@@ -1117,6 +1134,10 @@ fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill
         let all_confirm = crate::probe::all();
         assert!(all_confirm.contains("revert-confirm-3:"), "missing revert-confirm-3 in:\n{all_confirm}");
         assert!(all_confirm.contains("revert-cancel-3:"), "missing revert-cancel-3 in:\n{all_confirm}");
+        // The question is under the box of his message, and the buttons of it are in the box.
+        let drawn = boxes_drawn();
+        let (card, pill) = (drawn["msg-box-3"], drawn["revert-confirm-3"]);
+        assert!(pill.1 >= card.1 + card.3 - 1.0, "the question is under the box: {pill:?} under {card:?}");
 
         // Restore clean post-turn file content and revert to turn 1 (the first assistant reply, keeping items 0..3).
         std::fs::write(&file_path, "fn main() {\n    v2();\n}\n").unwrap();

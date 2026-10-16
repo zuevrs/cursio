@@ -40,7 +40,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::shimmer::ShimmerText;
 use gpui_kit::component::text::{TextView, TextViewStyle};
-use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::component::{Icon, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
@@ -70,6 +70,7 @@ mod strip;
 mod turn;
 mod undo;
 mod unread;
+mod user_box;
 mod visual;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
@@ -5939,41 +5940,86 @@ fn closes_last_turn(items: &[Item], ix: usize) -> bool {
     turn_end(items, ix).is_some_and(|end| items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(end))
 }
 
-/// The buttons under a message: copy, quote, fork and, for what the user said, the arrow back (`chat_msgs::actions` says which a
-/// message has now). They are in the row all the time, so that nothing moves when they show: they are faded in while the pointer is over
-/// the message (`group` is its column) or the keyboard is among them, and are there for good under the last answer of a turn that is
-/// over. A script knows each as `msg-NAME-N`, N being the place of the message among the items; the copy under what the agent said is
-/// also `chat-copy-N`, the name that the copy at the end of a turn had. The copy is the first of the buttons and the strip starts at the
-/// column, so that the buttons of every message stand at one x; the time that the message was said (for the agent's: that its turn
-/// ended) is quiet at the other end.
-fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
+/// What the buttons of a message need to know of the conversation, read once for the buttons under an answer (`message_strip`) and
+/// for the corner of his box (`message_corner`).
+struct StripFacts {
+    actions: Vec<Action>,
+    copied: bool,
+    /// The buttons are shown whether or not the pointer is on the message: it is the last answer of the last turn that is over, or
+    /// the message that began that turn.
+    for_good: bool,
+    focus: FocusHandle,
+    confirm: Option<Vec<String>>,
+    stamp: Option<String>,
+    asking: Option<Preview>,
+}
+
+/// What the conversation says of the message at `ix` for its buttons; None where there is no conversation to read.
+fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, cx: &App) -> Option<StripFacts> {
     let by_user = matches!(item, Item::User { .. });
-    let (actions, copied, last, focus, confirm_conflicts, stamp, asking) = view
-        .read_with(cx, |this, cx| {
-            let log = this.terminal.read(cx).chat()?;
-            let actual = log.items.get(ix).unwrap_or(item);
-            let actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
-            let copied = this.copied.is_some_and(|(at, since)| at == ix && since.elapsed() < COPIED);
-            let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
-            let confirm = this
-                .revert_confirm
-                .as_ref()
-                .and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
-            // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
-            let end_of_turn = turn_end(&log.items, ix);
-            let stamped = if by_user { Some(ix) } else { end_of_turn };
-            let stamp = stamped.and_then(|at| this.stamps.get(&at)).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
-            let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
-            let last_footer = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
-                this.render_summary.last_footer
-            } else {
-                log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
-            };
-            let closes = end_of_turn.is_some() && end_of_turn == last_footer;
-            Some((actions, copied, closes, focus, confirm, stamp, asking))
-        })
-        .ok()
-        .flatten()?;
+    view.read_with(cx, |this, cx| {
+        let log = this.terminal.read(cx).chat()?;
+        let actual = log.items.get(ix).unwrap_or(item);
+        let actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
+        let copied = this.copied.is_some_and(|(at, since)| at == ix && since.elapsed() < COPIED);
+        let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
+        let confirm = this.revert_confirm.as_ref().and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
+        // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
+        let end_of_turn = turn_end(&log.items, ix);
+        let stamped = if by_user { Some(ix) } else { end_of_turn };
+        let stamp = stamped.and_then(|at| this.stamps.get(&at)).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
+        let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
+        let last_footer = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
+            this.render_summary.last_footer
+        } else {
+            log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
+        };
+        let for_good = if by_user { user_box::begins_last_turn(&log.items, ix) } else { end_of_turn.is_some() && end_of_turn == last_footer };
+        Some(StripFacts { actions, copied, for_good, focus, confirm, stamp, asking })
+    })
+    .ok()
+    .flatten()
+}
+
+/// The picture on the button of an action: Copy shows a tick for a moment after it copied.
+fn action_icon(action: Action, copied: bool) -> &'static str {
+    match action {
+        Action::Copy if copied => assets::CHECK,
+        Action::Copy => "icons/copy.svg",
+        Action::Quote => assets::CHAT,
+        Action::Revert => assets::UNDO,
+        Action::Fork => assets::GIT_BRANCH,
+        Action::SendNow => assets::PLAY,
+    }
+}
+
+/// What the button of an action does when it is pressed, for the message at `ix`.
+fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, window: &mut Window, cx: &mut App) {
+    view.update(cx, |this, cx| match action {
+        Action::Copy => this.copy_message(ix, cx),
+        Action::Quote => this.quote_message(ix, window, cx),
+        Action::Revert => this.begin_revert(ix, window, cx),
+        Action::Fork => this.fork_message(ix, cx),
+        Action::SendNow => this.send_now_message(ix, cx),
+    })
+    .ok();
+}
+
+/// What shows where the pointer is on the message (`group` is its column) or the keyboard is among its buttons. It stays in the layout
+/// and in the tab order, so that nothing moves when it shows and the keyboard can reach it (an element that is not drawn is no stop of the
+/// keyboard): it is faded in, and not drawn late.
+fn when_pointed(element: gpui_kit::Stateful<Div>, group: SharedString) -> gpui_kit::Stateful<Div> {
+    element.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0))
+}
+
+/// The buttons under what the agent said: copy, quote and fork (`chat_msgs::actions` says which a message has now). They are in the
+/// row all the time, so that nothing moves when they show: they are faded in while the pointer is over the message (`group` is its
+/// column) or the keyboard is among them, and are there for good under the last answer of a turn that is over. A script knows each as
+/// `msg-NAME-N`, N being the place of the message among the items; the copy is also `chat-copy-N`, the name that the copy at the end of a
+/// turn had. The copy is the first of the buttons and the strip starts at the column, so that the buttons of every message stand at one x;
+/// the time that its turn ended is quiet at the other end. What the user said has its buttons in the corner of its box instead (`user_row`).
+fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
+    let StripFacts { actions, copied, for_good, focus, confirm, stamp, asking } = strip_facts(ix, item, view, cx)?;
     if actions.is_empty() {
         return None;
     }
@@ -5982,47 +6028,25 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
         .enumerate()
         .map(|(n, action)| {
             let (name, label, about) = (action.name(), action.label(), action.about());
-            let icon = match action {
-                Action::Copy if copied => assets::CHECK,
-                Action::Copy => "icons/copy.svg",
-                Action::Quote => assets::CHAT,
-                Action::Revert => assets::UNDO,
-                Action::Fork => assets::GIT_BRANCH,
-                Action::SendNow => assets::PLAY,
-            };
             let on = view.clone();
-            let button = round_button(("msg-action", ix * 8 + n), icon, theme, STRIP)
+            let button = round_button(("msg-action", ix * 8 + n), action_icon(action, copied), theme, STRIP)
                 .tab_stop(true)
                 .tooltip(widgets::tip(label, about, None, theme))
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    on.update(cx, |this, cx| match action {
-                        Action::Copy => this.copy_message(ix, cx),
-                        Action::Quote => this.quote_message(ix, window, cx),
-                        Action::Revert => this.begin_revert(ix, window, cx),
-                        Action::Fork => this.fork_message(ix, cx),
-                        Action::SendNow => this.send_now_message(ix, cx),
-                    })
-                    .ok();
-                });
+                .on_click(move |_: &ClickEvent, window, cx| do_action(&on, action, ix, window, cx));
             let button = named(button, move || format!("msg-{name}-{ix}"));
             // The copy under an answer is the one copy that there is for it now, and has the name of the one at the end of the turn.
-            let button = if action == Action::Copy && !by_user { named(button, move || format!("chat-copy-{ix}")) } else { button };
+            let button = if action == Action::Copy { named(button, move || format!("chat-copy-{ix}")) } else { button };
             let lit = action == Action::Copy && copied;
-            let one = div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button);
-            one.into_any_element()
+            div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button).into_any_element()
         })
         .collect();
-    // The time is quiet words, and no button: what the user said has it before its buttons (at the right, under the bubble, with no
-    // capsule around them that would be wider than a short message), what the agent said has it at the far end of the strip.
+    // The time is quiet words, and no button: at the far end of the strip.
     let time = stamp.map(|stamp| {
-        let at = div().flex_none().text_size(px(META)).child(SharedString::from(stamp));
-        let at = if by_user { at.mr(px(S1)).text_color(dim(theme)) } else { at.ml_auto().text_color(theme.text_faint) };
+        let at = div().flex_none().ml_auto().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(stamp));
         named(at, move || format!("msg-time-{ix}")).into_any_element()
     });
-    let (before, after) = if by_user { (time, None) } else { (None, time) };
     // While a question is under the message, its buttons stay in sight.
-    let has_confirm = confirm_conflicts.is_some() || asking.is_some();
-    let bar = asking.map(|preview| revert_bar(ix, &preview, theme, view));
+    let questions = revert_questions(ix, confirm, asking, theme, view);
     let line = div()
         .id(("msg-strip", ix))
         .track_focus(&focus)
@@ -6032,83 +6056,152 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
         .flex()
         .items_center()
         .gap(px(2.0))
-        .when(by_user, |this| this.justify_end())
-        .when(!last && !has_confirm, |this| this.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)))
-        .children(before)
+        .when(!for_good && questions.is_none(), |this| when_pointed(this, group))
         .children(buttons)
         .when(copied, |this| this.child(div().px(px(S1)).text_size(px(META)).text_color(theme.text_faint).child("Copied")))
-        .children(after);
-    if let Some(conflicts) = confirm_conflicts {
-        let on_confirm = view.clone();
-        let on_cancel = view.clone();
-        let summary = if conflicts.len() == 1 {
-            format!("Dirty file conflicts: {}", conflicts[0])
-        } else {
-            format!("{} dirty files would be overwritten", conflicts.len())
-        };
-        let pill = div()
-            .mt(px(S1))
-            .px(px(S2))
-            .py(px(S1))
-            .rounded(px(CARD))
-            .bg(theme.warn.opacity(0.12))
-            .border_1()
-            .border_color(theme.warn.opacity(0.32))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(S2))
-            .text_size(px(META))
-            .child(div().min_w_0().truncate().text_color(theme.warn).child(SharedString::from(summary)))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .child(named(
-                        div()
-                            .id(("revert-confirm", ix))
-                            .px(px(S2))
-                            .py(px(2.0))
-                            .rounded(px(4.0))
-                            .bg(theme.warn.opacity(0.22))
-                            .text_color(theme.text)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(theme.warn.opacity(0.34)))
-                            .on_click(move |_: &ClickEvent, window, cx| {
-                                on_confirm.update(cx, |this, cx| this.revert_to_here(ix, true, window, cx)).ok();
-                            })
-                            .child("Overwrite & Revert"),
-                        move || format!("revert-confirm-{ix}"),
-                    ))
-                    .child(named(
-                        div()
-                            .id(("revert-cancel", ix))
-                            .px(px(S2))
-                            .py(px(2.0))
-                            .rounded(px(4.0))
-                            .bg(theme.pill_hover)
-                            .text_color(theme.text_dim)
-                            .cursor_pointer()
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                on_cancel
-                                    .update(cx, |this, cx| {
-                                        this.revert_confirm = None;
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            })
-                            .child("Cancel"),
-                        move || format!("revert-cancel-{ix}"),
-                    )),
-            );
-        return Some(div().w_full().flex().flex_col().child(line).children(bar).child(pill).into_any_element());
+        .children(time);
+    match questions {
+        Some(questions) => Some(div().w_full().flex().flex_col().child(line).child(questions).into_any_element()),
+        None => Some(line.into_any_element()),
     }
-    if bar.is_some() {
-        return Some(div().w_full().flex().flex_col().child(line).children(bar).into_any_element());
-    }
-    Some(line.into_any_element())
+}
+
+/// Where the corner of his box stands: the box's own padding is `S3` at the right and `S2` at the bottom, and a button is round and holds
+/// a picture of half its size, so the picture ends where the words end (the button is 6 points from the box's edge) and the middle of the
+/// button is the middle of the last line of the words.
+const CORNER_RIGHT: f32 = S3 - (STRIP - STRIP / 2.0) / 2.0;
+const CORNER_BOTTOM: f32 = S2 - (STRIP - PROSE * PROSE_LINE) / 2.0;
+
+/// A round button of the corner of his box: what `widgets::round_button` is, but on the lit tone of the box and not of the pane's, so
+/// the tone it takes while it is pointed at is the one more step (`design::pressed`) that the arrow of the sticky card takes. It is a
+/// stop of the keyboard: the corner is shown when the keyboard is among its buttons.
+fn corner_button(id: (&'static str, usize), icon: &'static str, theme: Theme, cx: &App) -> Button {
+    let pointed = design::pressed(&theme, Tone::Raised);
+    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(dim(theme)).hover(pointed).active(pointed);
+    Button::new(id)
+        .icon(Icon::empty().path(icon))
+        // The library draws the picture at three quarters of the size it is given: this makes it half of the button.
+        .with_size(Size::Size(px(STRIP * 2.0 / 3.0)))
+        .rounded(px(STRIP / 2.0))
+        .size(px(STRIP))
+        .p_0()
+        .cursor_pointer()
+        .tab_stop(true)
+        .custom(look)
+}
+
+/// The corner of his box: the time that he said it, quiet, and the buttons of his message (`chat_msgs::actions`), at the right, as wide as
+/// `user_box::CORNER_ROOM` at the most. It is in the layout all the time, so that the box keeps its height with or without it: it is
+/// faded in while the pointer is over the message or the keyboard is among its buttons, and is there for good under the last turn that is
+/// over (`StripFacts::for_good`). No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its
+/// own: it does not open or cut the box under it.
+fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> gpui_kit::Stateful<Div> {
+    let pointed = design::pressed(&theme, Tone::Raised);
+    let buttons = facts.actions.iter().copied().enumerate().map(|(n, action)| {
+        let (name, label, about) = (action.name(), action.label(), action.about());
+        let on = view.clone();
+        let mut button = corner_button(("msg-action", ix * 8 + n), action_icon(action, facts.copied), theme, cx).on_click(move |_: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            do_action(&on, action, ix, window, cx);
+        });
+        button.interactivity().tooltip(widgets::tip(label, about, None, theme));
+        let button = named(button, move || format!("msg-{name}-{ix}"));
+        let lit = action == Action::Copy && facts.copied;
+        div().flex_none().rounded_full().when(lit, |this| this.bg(pointed)).child(button).into_any_element()
+    });
+    let time = facts.stamp.clone().map(|stamp| {
+        let at = div().flex_none().mr(px(S1)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(stamp));
+        named(at, move || format!("msg-time-{ix}")).into_any_element()
+    });
+    let corner = div()
+        .id(("msg-corner", ix))
+        .track_focus(&facts.focus)
+        .h(px(STRIP))
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(2.0))
+        .children(time)
+        .children(buttons);
+    if facts.for_good || has_questions { corner } else { when_pointed(corner, group) }
+}
+
+/// What stands under a message while taking it back is asked about or is in the way: what git says that putting the files back would
+/// change (`revert_bar`) and, where dirty files would be overwritten, the pill that asks whether to go on. None when nothing is asked.
+fn revert_questions(ix: usize, confirm: Option<Vec<String>>, asking: Option<Preview>, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+    let bar = asking.map(|preview| revert_bar(ix, &preview, theme, view));
+    let pill = confirm.map(|conflicts| revert_pill(ix, &conflicts, theme, view));
+    (bar.is_some() || pill.is_some()).then(|| div().w_full().flex().flex_col().children(bar).children(pill).into_any_element())
+}
+
+/// The pill that says which dirty files would be overwritten by taking the conversation back (`revert-confirm-N` goes on and overwrites
+/// them, `revert-cancel-N` lets it be).
+fn revert_pill(ix: usize, conflicts: &[String], theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let on_confirm = view.clone();
+    let on_cancel = view.clone();
+    let summary = if conflicts.len() == 1 {
+        format!("Dirty file conflicts: {}", conflicts[0])
+    } else {
+        format!("{} dirty files would be overwritten", conflicts.len())
+    };
+    div()
+        .mt(px(S1))
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(CARD))
+        .bg(theme.warn.opacity(0.12))
+        .border_1()
+        .border_color(theme.warn.opacity(0.32))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(S2))
+        .text_size(px(META))
+        .child(div().min_w_0().truncate().text_color(theme.warn).child(SharedString::from(summary)))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .child(named(
+                    div()
+                        .id(("revert-confirm", ix))
+                        .px(px(S2))
+                        .py(px(2.0))
+                        .rounded(px(4.0))
+                        .bg(theme.warn.opacity(0.22))
+                        .text_color(theme.text)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(theme.warn.opacity(0.34)))
+                        .on_click(move |_: &ClickEvent, window, cx| {
+                            on_confirm.update(cx, |this, cx| this.revert_to_here(ix, true, window, cx)).ok();
+                        })
+                        .child("Overwrite & Revert"),
+                    move || format!("revert-confirm-{ix}"),
+                ))
+                .child(named(
+                    div()
+                        .id(("revert-cancel", ix))
+                        .px(px(S2))
+                        .py(px(2.0))
+                        .rounded(px(4.0))
+                        .bg(theme.pill_hover)
+                        .text_color(theme.text_dim)
+                        .cursor_pointer()
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            on_cancel
+                                .update(cx, |this, cx| {
+                                    this.revert_confirm = None;
+                                    cx.notify();
+                                })
+                                .ok();
+                        })
+                        .child("Cancel"),
+                    move || format!("revert-cancel-{ix}"),
+                )),
+        )
+        .into_any_element()
 }
 
 /// The question under a message whose revert was asked for (`msg-revert-confirm-N`): what putting the files back would change as git said it
@@ -6378,9 +6471,12 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
         return div().into_any_element();
     }
     let open_run = matches!(slot.shown, Shown::Run(_)) && run_is_open;
+    // What can be done with a message is its buttons, which show while the pointer is over the message (its whole column is the group) or
+    // the keyboard is among them: in the corner of his box, and in a row under the agent's answer.
+    let group: SharedString = format!("msg-{ix}").into();
     let own = |cx: &mut App| -> AnyElement {
         match item {
-            Item::User { text, files, .. } => user_row(text, files, ix, theme),
+            Item::User { text, files, .. } => user_row(text, files, ix, item, theme, view, group.clone(), cx),
             Item::Said(text) => {
                 // What the agent is saying now, as the last thing of a turn that goes on, may end in a block that is not closed: it is shown as written.
                 let writing = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len())).unwrap_or(false);
@@ -6433,11 +6529,8 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     });
     // The rows of a run that was opened are set in a little, under the line of the run.
     let inside = matches!(slot.shown, Shown::Inside(_));
-    // What can be done with a message is a row of buttons under it, which shows while the pointer is over the message (its whole
-    // column is the group) or the keyboard is among the buttons.
-    let group: SharedString = format!("msg-{ix}").into();
     // The words that a fold has taken in have no buttons on the line of the fold.
-    let strip = if matches!(item, Item::User { .. } | Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
+    let strip = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
     let top_gap = if slot.fresh { 0.0 } else { slot.gap };
     // A row that says what Command-F looks for is lit (see `find_light`).
     let lit = view.read_with(cx, |this, _| this.find.hit(ix)).ok().flatten().map(|hit| find_light(hit, top_gap, ix, theme));
@@ -8040,19 +8133,33 @@ fn bytes_shown(bytes: u64) -> String {
 
 /// What the user said, in a quiet card of its own that is no wider than three quarters of the column, at its right edge, with what went
 /// along above it. A message that waits for its turn has no card: it is the line over the field until the agent takes it (see `parked`).
-fn user_row(text: &str, files: &[String], ix: usize, theme: Theme) -> AnyElement {
+/// The buttons of the message are in the corner of the card, at the bottom right, and the words leave them room at the end of their last
+/// line (`user_box`); what is asked about taking the message back is under the card.
+fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> AnyElement {
+    let facts = strip_facts(ix, item, view, cx).filter(|facts| !facts.actions.is_empty());
+    let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), theme, view));
+    let corner = facts.as_ref().map(|facts| message_corner(ix, facts, questions.is_some(), theme, view, group, cx));
+    // Files alone have no card to hold the corner: it is under their cards, at the right.
+    let has_words = !text.trim().is_empty();
+    let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
     // One lit step over the pane, and no frame.
-    let bubble = div()
-        .max_w(relative(BUBBLE))
-        .px(px(S3))
-        .py(px(S2))
-        .rounded(px(design::R_CONTROL))
-        .bg(card_ground(theme))
-        .text_size(px(PROSE))
-        .line_height(relative(PROSE_LINE))
-        .text_color(theme.text)
-        .whitespace_normal()
-        .child(SharedString::from(text.to_string()));
+    let bubble = has_words.then(|| {
+        let words = if in_card.is_some() { user_box::with_corner_room(text) } else { text.to_string() };
+        let card = div()
+            .relative()
+            .max_w(relative(BUBBLE))
+            .px(px(S3))
+            .py(px(S2))
+            .rounded(px(design::R_CONTROL))
+            .bg(card_ground(theme))
+            .text_size(px(PROSE))
+            .line_height(relative(PROSE_LINE))
+            .text_color(theme.text)
+            .whitespace_normal()
+            .child(SharedString::from(words))
+            .children(in_card.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
+        named(card, move || format!("msg-box-{ix}"))
+    });
     // What went along is above the words, at the same edge.
     let cards = files.iter().enumerate().map(|(at, path)| with_preview(file_card(path, None, None, ("user-file", ix * 100 + at), theme), path, ("user-file-chip", ix * 100 + at), theme));
     div()
@@ -8062,7 +8169,9 @@ fn user_row(text: &str, files: &[String], ix: usize, theme: Theme) -> AnyElement
         .items_end()
         .gap(px(S2))
         .when(!files.is_empty(), |this| this.child(div().max_w(relative(BUBBLE)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
-        .when(!text.trim().is_empty(), |this| this.child(bubble))
+        .children(bubble)
+        .children(under)
+        .children(questions.map(|questions| div().w_full().child(questions)))
         .into_any_element()
 }
 
