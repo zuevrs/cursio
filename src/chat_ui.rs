@@ -53,6 +53,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod ask_card;
+mod ask_dock;
 mod context;
 mod cursor;
 mod find;
@@ -512,10 +514,9 @@ pub struct ChatView {
     morph: Morph,
     /// What the field says when nothing is written: whom it speaks to, or what it is wanted for.
     says: String,
-    /// Which of the offers of a question in which any may be chosen are chosen, by the question.
-    picks: HashMap<u64, Vec<usize>>,
-    /// The question that the keyboard was last turned to the field for.
-    turned: Option<u64>,
+    /// The card that asks, over the field: what the user did in it so far, where the keyboard is when it is in it, and its field (see
+    /// `ask_dock`).
+    ask: ask_dock::AskState,
     /// The files that go along with the message that is being written.
     files: Vec<Attached>,
     /// The messages that were sent here, for the arrow up to bring back.
@@ -730,8 +731,10 @@ impl ChatView {
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
         let states = cx.new(|cx| States::new(terminal.clone(), look_of(theme), mono.clone(), local, cx));
         let find_field = cx.new(|cx| Field::new("Find in this chat", theme, 13.0, window, cx));
+        let (ask, ask_typing) = ask_dock::AskState::new(theme, window, cx);
         let told_at_first = terminal.read(cx).chat().map_or(0, |log| log.told);
         let subscriptions = vec![
+            ask_typing,
             cx.subscribe(&states, |_, _, way: &Way, cx| {
                 cx.emit(match way {
                     Way::Terminal => ChatEvent::OpenTerminal,
@@ -764,6 +767,7 @@ impl ChatView {
                 this.pins_read(cx);
                 this.draft_restore(window, cx);
                 this.address(window, cx);
+                this.ask_sync(window, cx);
                 this.auto_allow(cx);
                 this.handoff_refresh(cx);
                 cx.notify();
@@ -814,8 +818,7 @@ impl ChatView {
             ring: (false, 0),
             morph: Morph::default(),
             says: String::new(),
-            picks: HashMap::new(),
-            turned: None,
+            ask,
             files: Vec::new(),
             recall: Recall::default(),
             local,
@@ -886,19 +889,11 @@ impl ChatView {
         view
     }
 
-    /// What the empty field says: whom it is that is written to, or, when a question waits that can be answered
-    /// in words, that it is for that. A question that can only be answered in words has the keyboard.
+    /// What the empty field says: whom it is that is written to. A question that can be answered in words has a field of its own in its
+    /// card (see `ask_dock`): the field here is for what the user says to the agent, whatever is asked.
     fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (free, words_only, has_commands, prefill) = match self.terminal.read(cx).chat() {
-            Some(log) => {
-                let asked = log.asked().filter(|ask| ask.shape.free.is_some());
-                (
-                    asked.and_then(|ask| ask.shape.free.clone()),
-                    asked.filter(|ask| ask.offers.is_empty()).map(|ask| ask.id),
-                    !log.commands.is_empty(),
-                    log.editor_prefill.clone(),
-                )
-            }
+        let (has_commands, prefill) = match self.terminal.read(cx).chat() {
+            Some(log) => (!log.commands.is_empty(), log.editor_prefill.clone()),
             None => Default::default(),
         };
         if let Some((seq, text)) = prefill
@@ -909,16 +904,10 @@ impl ChatView {
             self.composer.update(cx, |input, cx| input.set_value(text, window, cx));
         }
         // What can be asked for while writing is said where it is written, as long as the field is empty.
-        let placeholder = free.unwrap_or_else(|| hint_words(has_commands, self.local));
+        let placeholder = hint_words(has_commands, self.local);
         if placeholder != self.says {
             self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
             self.says = placeholder;
-        }
-        if let Some(ask) = words_only
-            && self.turned != Some(ask)
-        {
-            self.turned = Some(ask);
-            window.focus(&self.focus, cx);
         }
     }
 
@@ -944,6 +933,11 @@ impl ChatView {
     /// Types, as the input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
+            return;
+        }
+        // Where the keyboard is in the field of a card that asks, the words are for it.
+        if self.ask.field.read(cx).focus.is_focused(window) {
+            self.ask.field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
         let text = text.to_string();
@@ -1184,7 +1178,8 @@ impl ChatView {
         }
     }
 
-    /// Sends what is written: to the agent, or, when a question waits that can be answered in words, as the answer.
+    /// Sends what is written to the agent. A question that waits is let go of first (`Skipped`) and the words go on as a steer: the card
+    /// has its own field for an answer in words (see `ask_dock`).
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value().trim().to_string();
         if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
@@ -1194,14 +1189,15 @@ impl ChatView {
         if !self.mentions.reading.is_empty() {
             return;
         }
-        let asked = self.terminal.read(cx).chat().and_then(|log| log.asked().filter(|ask| ask.shape.free.is_some()).cloned());
-        // Files alone can be sent; an answer is words. When the field is empty and queued messages wait while the agent is idle
-        // (for instance, a queue that came back on `session/load` after a crash), Return or Send starts the front queued message.
-        if text.is_empty() && (asked.is_some() || self.files.is_empty()) {
-            let can_start_queued = asked.is_none()
-                && self.terminal.read(cx).chat().is_some_and(|log| {
-                    log.working.is_none() && log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. }))
-                });
+        // Files alone can be sent. When the field is empty and queued messages wait while the agent is idle (for instance, a queue that
+        // came back on `session/load` after a crash), Return or Send starts the front queued message; not while a question waits (the
+        // card has the keyboard then).
+        if text.is_empty() && self.files.is_empty() {
+            let can_start_queued = self.terminal.read(cx).chat().is_some_and(|log| {
+                log.asked().is_none()
+                    && log.working.is_none()
+                    && log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. }))
+            });
             if can_start_queued && self.tell(&chat::Input::QueueMove { from: 0, to: 0 }, cx) {
                 self.list.update(cx, |list, cx| list.scroll_to_end(cx));
                 cx.notify();
@@ -1209,21 +1205,20 @@ impl ChatView {
             return;
         }
         // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
-        // stays where it is, with its files and its picks, and the chat says so (see `tell`).
-        let sent = match asked {
-            Some(ask) if ask.shape.multi => self.submit_pick(ask.id, Some(text), cx),
-            Some(ask) => self.tell(&chat::Input::Reply { ask: ask.id, text }, cx),
-            None => {
-                let files = self.files.iter().map(|file| file.path.clone()).collect();
-                let sent = self.tell(&chat::Input::Say { text: text.clone(), files }, cx);
-                if sent {
-                    self.files.clear();
-                    self.path_offers.clear();
-                    self.spoke = true;
-                    self.recall.push(&text);
-                }
-                sent
+        // stays where it is, with its files, and the chat says so (see `tell`).
+        if !self.ask_gives_way(cx) {
+            return;
+        }
+        let sent = {
+            let files = self.files.iter().map(|file| file.path.clone()).collect();
+            let sent = self.tell(&chat::Input::Say { text: text.clone(), files }, cx);
+            if sent {
+                self.files.clear();
+                self.path_offers.clear();
+                self.spoke = true;
+                self.recall.push(&text);
             }
+            sent
         };
         if !sent {
             return;
@@ -2840,46 +2835,9 @@ impl ChatView {
         )
     }
 
-    fn answer(&mut self, ask: u64, choice: Option<usize>, cx: &mut Context<Self>) {
-        self.tell(&chat::Input::Answer { ask, choice }, cx);
-    }
-
-    /// Which of the offers of a question are chosen, in the order they were.
-    fn picks_of(&self, ask: u64) -> Vec<usize> {
-        self.picks.get(&ask).cloned().unwrap_or_default()
-    }
-
     /// Where an ask was answered from, when it was not here (the rail): its line says so.
     fn answered_from(&self, ask: u64, cx: &App) -> Option<String> {
         self.terminal.read(cx).chat().and_then(|log| log.answered_from_of(ask)).map(str::to_string)
-    }
-
-    /// An offer of a question in which any may be chosen is chosen, or is not any more.
-    fn toggle_pick(&mut self, ask: u64, offer: usize, row: usize, cx: &mut Context<Self>) {
-        let picks = self.picks.entry(ask).or_default();
-        match picks.iter().position(|chosen| *chosen == offer) {
-            Some(at) => {
-                picks.remove(at);
-            }
-            None => picks.push(offer),
-        }
-        if let Some(row) = chat_msgs::row_of(row, self.from) {
-            self.list.update(cx, |list, cx| {
-                list.remeasure_items(row..row + 1, cx);
-            });
-        }
-        cx.notify();
-    }
-
-    /// What is chosen is the answer, and words of the user's own with it where there are some. What was picked is forgotten
-    /// only when it was sent. Whether it was.
-    fn submit_pick(&mut self, ask: u64, text: Option<String>, cx: &mut Context<Self>) -> bool {
-        let chosen = self.picks_of(ask);
-        let sent = self.tell(&chat::Input::Pick { ask, chosen, text }, cx);
-        if sent {
-            self.picks.remove(&ask);
-        }
-        sent
     }
 
     /// Changes a setting of the session: the agent is asked, and what it says is what it is.
@@ -3737,31 +3695,10 @@ impl ChatView {
                     .into_any_element(),
             );
         }
-        if let Some((ask_ix, ask)) = open_ask {
-            let ask_ix = Some(ask_ix);
-            let title = ask.title.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
-            let step = ask.shape.step.filter(|(_, of)| *of > 1).map(|(at, of)| format!("{at}/{of}"));
-            let ground = mix(field_ground(theme), theme.warn, 0.08);
-            let warn = legible_on(theme.warn, ground, theme);
-            return Some(
-                pill.bg(ground)
-                    .border_color(theme.warn.opacity(0.42))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(mix(ground, theme.text, 0.06)))
-                    .when_some(ask_ix, |this, ix| {
-                        this.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.reveal(ix, cx);
-                        }))
-                    })
-                    .child(widgets::dot(theme.warn, 6.0))
-                    .child(div().flex_none().text_color(warn).font_weight(FontWeight::MEDIUM).child("Waiting for you"))
-                    .when_some(step, |this, step| {
-                        this.child(div().flex_none().font_family(self.mono.clone()).text_color(dim(theme)).child(SharedString::from(step)))
-                    })
-                    .child(div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {title}"))))
-                    .child(div().flex_none().child(glyph(assets::CHEVRON_UP, 11.0, warn)))
-                    .into_any_element(),
-            );
+        // What waits for the user is said by the card over the field and by the dot of the tab, and by nothing else (see `ask_dock`).
+        if log.asked().is_some() {
+            forget_named("chat-subagents");
+            return None;
         }
         let Some(working) = log.working.as_ref() else {
             forget_named("chat-subagents");
@@ -3860,7 +3797,8 @@ impl Render for ChatView {
         forget_named("turn-open-changes-");
         forget_named("chat-file-");
         forget_named("chat-context-");
-        forget_named("chat-ask-session-");
+        forget_named("chat-ask-");
+        forget_named("chat-answered-");
         forget_named("chat-drift-");
         forget_named("chat-handoff-");
         forget_named("chat-suggest-");
@@ -4128,13 +4066,17 @@ impl Render for ChatView {
         let todos = self.todos_drawer(cx);
         let sticky = self.sticky_card(cx);
         let selection = self.selection_menu(window, cx);
-        let subagents = self.subagents_roster(cx);
+        // What asks the user something is one card over the field, and nothing else stacks there while it is open: not the pills of the
+        // changes, the hand-off, the goal, the agents that run, nor the plan (what waits in the queue stays, it is the user's own).
+        let asking = self.ask_dock(window, cx);
+        let calm = asking.is_none();
+        let subagents = self.subagents_roster(cx).filter(|_| calm);
         let status = self.edge(cx);
         let footer = self.footer_bar(usable && !working, cx);
-        let above = self.pills_above(working, cx);
-        let handoff = self.handoff_bar(cx);
-        let goal = self.goal_line(cx);
-        let strip = self.plan_strip(cx);
+        let above = self.pills_above(working, cx).filter(|_| calm);
+        let handoff = self.handoff_bar(cx).filter(|_| calm);
+        let goal = self.goal_line(cx).filter(|_| calm);
+        let strip = self.plan_strip(cx).filter(|_| calm);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
         let (status_above, edge) = if has_cap || subagents.is_some() {
@@ -4206,6 +4148,7 @@ impl Render for ChatView {
             div()
                 .flex()
                 .flex_col()
+                .children(asking)
                 .children(above)
                 .children(handoff)
                 .children(goal)
@@ -4245,9 +4188,16 @@ impl Render for ChatView {
                     }
                 }))
                 // Ctrl-C stops the agent, as it does on the screen of the program; the field has no use for it.
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     let keys = &event.keystroke;
                     let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
+                    // Escape, with nothing written, lets go of the question that waits; it is the card's own key when the card has the
+                    // keyboard, and this is the field's (see `ask_dock`).
+                    if keys.key == "escape" && plain && this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some()) {
+                        this.ask_act(ask_card::Act::Skip, window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     // Escape stops it too, when there is nothing written that it would be taken for.
                     let escape = keys.key == "escape"
                         && plain
@@ -4263,25 +4213,16 @@ impl Render for ChatView {
                         this.toggle_strip(cx);
                         cx.stop_propagation();
                     }
-                    // Control-1..9 (or Option-1..9) answers or toggles a choice on the active question without leaving the keyboard.
+                    // Control-1..9 (or Option-1..9) picks a row of the question that waits without leaving the field.
                     if (keys.modifiers.control || keys.modifiers.alt)
                         && !keys.modifiers.platform
                         && !keys.modifiers.shift
                         && let Some(digit) = keys.key.as_bytes().first().copied().filter(|_| keys.key.len() == 1 && (b'1'..=b'9').contains(&keys.key.as_bytes()[0]))
                     {
                         let at = (digit - b'1') as usize;
-                        let asked = this.terminal.read(cx).chat().and_then(|log| {
-                            log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
-                                Item::Ask(ask) if ask.answer.is_none() => Some((ix, ask.id, ask.offers.len(), ask.shape.multi)),
-                                _ => None,
-                            })
-                        });
-                        if let Some((ix, id, _len, multi)) = asked.filter(|(_, _, len, _)| at < *len) {
-                            if multi {
-                                this.toggle_pick(id, at, ix, cx);
-                            } else {
-                                this.answer(id, Some(at), cx);
-                            }
+                        if this.ask_reaches(at, cx) {
+                            this.ask.draft.keys = true;
+                            this.ask_act(ask_card::Act::Row(at), window, cx);
                             cx.stop_propagation();
                         }
                     }
@@ -4834,6 +4775,12 @@ fn paired(items: &[Item], at: usize) -> bool {
         if ask.what == AskKind::Permission && ask.title == tool.title && tool.details.is_empty() && tool.whole.is_empty())
 }
 
+/// Whether the item at `at` is an ask that waits for the user: it has no row, since the card that asks it is docked over the field
+/// (see `ask_card`), and the row it will be is the one line that is left of it once it is answered.
+fn waits(items: &[Item], at: usize) -> bool {
+    matches!(items.get(at), Some(Item::Ask(ask)) if ask.answer.is_none())
+}
+
 /// Whether the item at `at` is of the work of a turn, which is folded into one line: a thought, or a tool (whatever came of it) that no
 /// question stands for. What the agent says, plans or asks is not work: it is read, and stays where it is (but for what it said while
 /// it worked in a turn that is over, which the fold takes in: see `turn::folded_narration`).
@@ -5000,7 +4947,7 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
-        if paired(items, at) || nested[at] {
+        if paired(items, at) || nested[at] || waits(items, at) {
             shown[at] = Shown::Hidden;
         }
         let mut end = at;
@@ -5422,9 +5369,8 @@ fn legible_on(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla, theme: Theme) -> gpui
     (1..=10).map(|step| mix(ink, theme.text, step as f32 / 10.0)).find(|tried| contrast(*tried, ground) >= READABLE).unwrap_or(theme.text)
 }
 
-/// How much of its tone a card that asks something is tinted by, and how much the tag on one of its choices is.
+/// How much of its tone a card that says something is tinted by.
 const CARD_TINT: f32 = 0.07;
-const TAG_TINT: f32 = 0.16;
 
 /// The red of a failure and the green of a change that was made, as words on the pane.
 fn red(theme: Theme) -> gpui_kit::Hsla {
@@ -5447,15 +5393,6 @@ fn field_fill(theme: Theme) -> gpui_kit::Hsla {
 /// What the field is, as one colour: its fill over the pane. What is written in the field and on its pills is read on it.
 fn field_ground(theme: Theme) -> gpui_kit::Hsla {
     over(field_fill(theme), pane(theme))
-}
-
-/// What the card that asks something is, as one colour, and what the tag of a choice in it is.
-fn ask_ground(tone: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
-    over(tone.opacity(CARD_TINT), pane(theme))
-}
-
-fn tag_ground(tone: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
-    over(tone.opacity(TAG_TINT), over(theme.chip, ask_ground(tone, theme)))
 }
 
 // ---- what a row is --------------------------------------------------------------------------
@@ -6349,7 +6286,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             Item::Thought(text) => thought_row(text, ix, theme, view, cx),
             Item::Tool(tool) => tool_row(tool, ix, ix, theme, mono, view, cx),
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
-            Item::Ask(ask) => ask_row(ask, ix, theme, mono, view, cx),
+            Item::Ask(ask) => ask_dock::row(ask, ix, theme, view, cx),
             Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, mono, view, cx),
             Item::Note { text, bad } => div()
                 .w_full()
@@ -7978,11 +7915,6 @@ fn counts_chip((added, removed): (usize, usize), theme: Theme, mono: &SharedStri
         .child(div().text_color(red(theme)).child(SharedString::from(format!("\u{2212}{removed}"))))
 }
 
-/// The lines of what a step printed or changed, as a code view shows them.
-fn details(lines: &[Detail], theme: Theme, mono: &SharedString) -> Div {
-    details_most(lines, MOST_DETAIL, theme, mono)
-}
-
 /// The lines of what a step printed or changed, as a code view shows them. A change is a diff block: the file is its head, the lines it
 /// added are green and the lines it took away red. It is a card like the others.
 fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) -> Div {
@@ -8160,414 +8092,6 @@ fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>
                     .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
             })))
         })
-        .into_any_element()
-}
-
-/// What was asked and answered: a line with what the answer was, which opens to show what it was about. It is set like the line of a
-/// tool, which a permission stands for: the change that was asked to be let is its diff block.
-fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let dim = dim(theme);
-    // Its buttons are gone: a script is not to find them where they were.
-    forget_named(&format!("chat-ask-{}-", ask.id));
-    let (icon, color) = match (answer.ok, &answer.label) {
-        (true, _) => (assets::CHECK, theme.ok),
-        (false, Some(_)) => (assets::CLOSE, theme.danger),
-        (false, None) => (assets::CLOSE, dim),
-    };
-    let said = answer.label.clone().unwrap_or_else(|| "Not answered".to_string());
-    // An ask that was answered on the rail says so where its buttons were.
-    let said = match view.read_with(cx, |this, cx| this.answered_from(ask.id, cx)).ok().flatten() {
-        Some(from) => format!("{said} \u{b7} answered from {from}"),
-        None => said,
-    };
-    // What a change was is what is looked for, as it is with the tools: it stays open.
-    let key = format!("ask-{}", ask.id);
-    let edits = ask.details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
-    let counts = change_counts(&ask.details);
-    let more = !ask.details.is_empty();
-    let open = more && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
-    let (kept, left) = chat::count_lines(&ask.details);
-    let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
-    let can_open = kept + left > cut;
-    let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
-    let toggle = view.clone();
-    let header = div()
-        .id(("answered", ix))
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .px(px(S2))
-        .py(px(S1))
-        .rounded(px(CARD))
-        .text_size(px(ROW))
-        .text_color(dim)
-        .when(more, |this| {
-            this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).on_click({
-                let key = key.clone();
-                move |_: &ClickEvent, _, cx| {
-                    let key = key.clone();
-                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                }
-            })
-        })
-        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(icon, 14.0, color)))
-        .map(|header| {
-            // What is asked to be let is the tool: the answer is the news.
-            if ask.what == AskKind::Permission {
-                header
-                    .child(div().flex_none().text_color(theme.text).child(SharedString::from(said)))
-                    .child(div().min_w_0().truncate().child(SharedString::from(ask.title.clone())))
-            } else {
-                header
-                    .child(div().min_w_0().truncate().text_color(theme.text).child(SharedString::from(ask.title.clone())))
-                    .child(div().flex_none().ml_auto().child(SharedString::from(said)))
-            }
-        })
-        .when(more, |this| {
-            this.child(
-                div()
-                    .flex_none()
-                    .ml_auto()
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
-                    .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint)),
-            )
-        });
-    let header = named(header, move || format!("chat-answered-{ix}"));
-    let words = if all { "Show less".to_string() } else { all_words(kept, left) };
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .child(header)
-        .when(open, |this| {
-            this.child(div().w_full().px(px(S2)).py(px(S1)).child(details_most(&ask.details, if all { usize::MAX } else { cut }, theme, mono)))
-        })
-        .children(all_control(ix, ix, open && can_open, all, words, theme, view))
-        .into_any_element()
-}
-
-/// What the agent asks: what it wants to do, and the buttons to answer with. Once it is answered it is a line.
-///
-/// A question that has more to say of its choices (words that go with them), or many of them, or that may take
-/// more than one, shows them as rows to choose from; a few short ones are buttons. A question that may be answered
-/// in words says that the field below is where.
-fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let (kind, tone) = match ask.what {
-        AskKind::Permission => ("Permission", theme.warn),
-        AskKind::Question => ("Question", theme.accent),
-        AskKind::Plan => ("Plan", theme.accent),
-    };
-    if let Some(answer) = &ask.answer {
-        return answered_row(ask, answer, ix, theme, mono, view, cx);
-    }
-    let id = ask.id;
-    let shape = &ask.shape;
-    let picks = view.read_with(cx, |this, _| this.picks_of(id)).unwrap_or_default();
-    // A permission of a kind that is safe to give for the whole session has one more button: "Always allow" (see `govern`).
-    let always = (ask.what == AskKind::Permission)
-        .then(|| view.read_with(cx, |this, cx| this.allowance(ix, cx)).ok().flatten())
-        .flatten()
-        .map(|(key, _)| govern::always_button(ix, id, &key, theme, view));
-    let as_rows = ask.what == AskKind::Question
-        && (shape.multi
-            || shape.notes.iter().any(|note| !note.is_empty())
-            || ask.offers.len() > 3
-            || ask.offers.iter().any(|offer| offer.chars().count() > 26));
-
-    let options: AnyElement = if as_rows {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(S1))
-            .children(ask.offers.iter().enumerate().map(|(at, offer)| {
-                let note = shape.notes.get(at).filter(|note| !note.is_empty()).cloned();
-                let chosen = picks.contains(&at);
-                let recommended = shape.pick == Some(at);
-                let multi = shape.multi;
-                let answer = view.clone();
-                let mark: AnyElement = if multi {
-                    div()
-                        .mt(px(1.0))
-                        .size(px(16.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(4.0))
-                        .border_1()
-                        .border_color(if chosen { tone } else { theme.text_faint })
-                        .when(chosen, |this| this.bg(tone).child(glyph(assets::CHECK, 11.0, theme.on_fill)))
-                        .into_any_element()
-                } else {
-                    div()
-                        .mt(px(1.0))
-                        .size(px(16.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if recommended { tone } else { theme.text_faint })
-                        .when(recommended, |this| this.child(div().size(px(6.0)).rounded_full().bg(tone)))
-                        .into_any_element()
-                };
-                let option = div()
-                    .id(("ask-option", id as usize * 64 + at))
-                    .w_full()
-                    .flex()
-                    .items_start()
-                    .gap(px(S3))
-                    .px(px(S3))
-                    .py(px(S2))
-                    .rounded(px(CARD))
-                    .border_1()
-                    .border_color(if chosen { tone.opacity(0.7) } else { theme.card_border })
-                    .bg(if chosen { tone.opacity(0.12) } else { theme.chip })
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .child(mark)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(S2))
-                                    .text_size(px(ROW))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme.text)
-                                    .child(div().min_w_0().child(SharedString::from(offer.clone())))
-                                    .when(recommended, |this| {
-                                        this.child(
-                                            div()
-                                                .flex_none()
-                                                .px(px(S2))
-                                                .rounded(px(S1))
-                                                .bg(tone.opacity(TAG_TINT))
-                                                .text_size(px(META))
-                                                .text_color(legible_on(tone, tag_ground(tone, theme), theme))
-                                                .child("Recommended"),
-                                        )
-                                    })
-                                    .when(at < 9, |this| {
-                                        this.child(
-                                            div()
-                                                .flex_none()
-                                                .ml_auto()
-                                                .font_family(mono.clone())
-                                                .text_size(px(META))
-                                                .text_color(theme.text_faint)
-                                                .child(SharedString::from(format!("\u{2303}{}", at + 1))),
-                                        )
-                                    }),
-                            )
-                            .when_some(note, |this, note| {
-                                this.child(
-                                    div()
-                                        .text_size(px(META))
-                                        .line_height(relative(1.45))
-                                        .text_color(dim(theme))
-                                        .child(SharedString::from(note)),
-                                )
-                            }),
-                    )
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        answer
-                            .update(cx, |this, cx| {
-                                if multi {
-                                    this.toggle_pick(id, at, ix, cx);
-                                } else {
-                                    this.answer(id, Some(at), cx);
-                                }
-                            })
-                            .ok();
-                    });
-                named(option, move || format!("chat-ask-{id}-{at}"))
-            }))
-            .into_any_element()
-    } else {
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(px(S2))
-            .children(ask.offers.iter().enumerate().map(|(at, offer)| {
-                let lowered = offer.to_lowercase();
-                let rejects = ["reject", "deny", "no", "don't", "do not", "cancel", "skip"]
-                    .iter()
-                    .any(|word| lowered == *word || lowered.starts_with(&format!("{word} ")));
-                let answer = view.clone();
-                let button = Button::new(("ask", id as usize * 64 + at))
-                    .label(SharedString::from(offer.clone()))
-                    .with_size(Size::Small)
-                    .h(px(28.0))
-                    .px(px(S3))
-                    .text_size(px(ROW))
-                    .font_weight(FontWeight::MEDIUM)
-                    .tab_stop(false)
-                    .map(|button| {
-                        if rejects {
-                            button.ghost()
-                        } else if shape.pick == Some(at) || (shape.pick.is_none() && at == 0 && ask.what != AskKind::Question) {
-                            button.primary()
-                        } else {
-                            button.outline()
-                        }
-                    })
-                    .when(at < 9, |button| button.tooltip(format!("\u{2303}{}", at + 1)))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        answer.update(cx, |this, cx| this.answer(id, Some(at), cx)).ok();
-                    });
-                named(button, move || format!("chat-ask-{id}-{at}"))
-            }))
-            .children(always)
-            .into_any_element()
-    };
-
-    // What it asks: the first paragraph is the question, the others are what is to be known to answer it.
-    let mut paragraphs = ask.title.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
-    let question = paragraphs.next().unwrap_or_default().to_string();
-    let more: Vec<String> = paragraphs.map(str::to_string).collect();
-
-    // What the card has below the choices: sending what is chosen, and letting go.
-    let skip = {
-        let answer = view.clone();
-        named(
-            Button::new(("ask-skip", id as usize))
-                .label("Skip")
-                .with_size(Size::Small)
-                .h(px(28.0))
-                .px(px(S3))
-                .text_size(px(ROW))
-                .outline()
-                .tab_stop(false)
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    answer.update(cx, |this, cx| this.answer(id, None, cx)).ok();
-                }),
-            move || format!("chat-ask-{id}-skip"),
-        )
-    };
-    let send = shape.multi.then(|| {
-        let answer = view.clone();
-        let count = picks.len();
-        named(
-            Button::new(("ask-send", id as usize))
-                .label(SharedString::from(if count == 0 { "Send".to_string() } else { format!("Send {count}") }))
-                .with_size(Size::Small)
-                .h(px(28.0))
-                .px(px(S4))
-                .text_size(px(ROW))
-                .font_weight(FontWeight::MEDIUM)
-                .primary()
-                .tab_stop(false)
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    answer.update(cx, |this, cx| this.submit_pick(id, None, cx)).ok();
-                }),
-            move || format!("chat-ask-{id}-send"),
-        )
-    });
-    let has_choices = !ask.offers.is_empty();
-
-    div()
-        .id(("ask", ix))
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(S2))
-        .px(px(S3))
-        .py(px(S3))
-        .rounded(px(CARD))
-        .bg(tone.opacity(CARD_TINT))
-        .border_1()
-        .border_color(theme.card_border)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(META))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(legible_on(tone, ask_ground(tone, theme), theme))
-                        .child(kind),
-                )
-                .when_some(shape.step, |this, (at, of)| {
-                    this.child(
-                        div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))),
-                    )
-                })
-                .when_some(shape.head.clone(), |this, head| {
-                    this.child(
-                        div()
-                            .ml_auto()
-                            .max_w(px(200.0))
-                            .truncate()
-                            .px(px(S2))
-                            .py(px(1.0))
-                            .rounded(px(S1))
-                            .bg(theme.card_border)
-                            .text_size(px(META))
-                            .text_color(dim(theme))
-                            .child(SharedString::from(head)),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(S1))
-                .child(
-                    div()
-                        .text_size(px(PROSE))
-                        .line_height(relative(1.4))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(SharedString::from(question)),
-                )
-                .children(more.into_iter().map(|part| {
-                    div()
-                        .text_size(px(ROW))
-                        .line_height(relative(1.45))
-                        .text_color(dim(theme))
-                        .child(SharedString::from(part))
-                })),
-        )
-        .when(!ask.details.is_empty(), |this| {
-            this.child(details(&ask.details, theme, mono))
-        })
-        .when(has_choices, |this| this.child(options))
-        .when_some(shape.free.clone().filter(|_| true), |this, words| {
-            this.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .text_size(px(META))
-                    .text_color(dim(theme))
-                    .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_faint))
-                    .child(SharedString::from(if has_choices { format!("Or write your own below \u{b7} {words}") } else { "Write the answer below".to_string() })),
-            )
-        })
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .children(send)
-                .when(ask.what == AskKind::Question, |this| this.child(skip)),
-        )
         .into_any_element()
 }
 

@@ -11,6 +11,19 @@ pub enum Way {
     Other,
 }
 
+impl Way {
+    /// What the protocol calls it, which is what a window is told (`chat::Shape::ways`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Way::AllowOnce => "allow_once",
+            Way::AllowAlways => "allow_always",
+            Way::RejectOnce => "reject_once",
+            Way::RejectAlways => "reject_always",
+            Way::Other => "other",
+        }
+    }
+}
+
 /// One of the answers the agent offers to a permission.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Offer {

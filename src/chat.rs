@@ -143,6 +143,18 @@ pub struct Shape {
     /// Which of how many questions of one set this is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<(usize, usize)>,
+    /// What each offer of a permission does, as the protocol says it (`allow_once`, `allow_always`, `reject_once`, `reject_always`),
+    /// in step with the offers: the card has one `Allow`, one `Reject` and at most one `Always allow`, whatever the agent calls
+    /// them. Empty where the agent does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ways: Vec<String>,
+    /// How many more asks wait behind this one: the card says `N pending` once.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub behind: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 impl Shape {
@@ -778,6 +790,10 @@ pub fn count_lines(details: &[Detail]) -> (usize, usize) {
     })
 }
 
+/// What an answer says when the user let go of the ask on purpose (`Skip`, Escape, a message sent instead): an ask that nobody answered
+/// (the turn ended, it was stopped, the agent went) has no words at all.
+pub const SKIPPED: &str = "Skipped";
+
 /// How a question was answered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Answer {
@@ -1004,11 +1020,12 @@ impl ChatLog {
                     None => self.add(Item::Plan(steps)),
                 }
             }
-            Event::Ask { id, what, title, details, offers, shape } => {
-                if self.ask_mut(id).is_none() {
-                    self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None }));
-                }
-            }
+            Event::Ask { id, what, title, details, offers, shape } => match self.ask_mut(id) {
+                None => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
+                // Told again while it waits, it is the same ask that has more or fewer behind it.
+                Some(ask) if ask.answer.is_none() => ask.shape.behind = shape.behind,
+                Some(_) => {}
+            },
             Event::Answered { id, label, ok } => {
                 if let Some(ask) = self.ask_mut(id) {
                     ask.answer = Some(Answer { label, ok });

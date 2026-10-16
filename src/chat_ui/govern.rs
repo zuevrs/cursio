@@ -508,29 +508,6 @@ impl ChatView {
     }
 }
 
-/// The button under a permission that allows it and every later one of its kind: `chat-ask-session-N`.
-pub(super) fn always_button(ix: usize, id: u64, key: &str, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
-    let view = view.clone();
-    named(
-        Button::new(("ask-session", id as usize))
-            .label("Always allow")
-            .with_size(Size::Small)
-            .h(px(28.0))
-            .px(px(S3))
-            .text_size(px(ROW))
-            .font_weight(FontWeight::MEDIUM)
-            .outline()
-            .tab_stop(false)
-            .tooltip(format!("Allow this and every later {} for this session, without asking", words_of_key(key)))
-            .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| this.allow_always(ix, cx)).ok();
-            }),
-        move || format!("chat-ask-session-{id}"),
-    )
-    .text_color(theme.text)
-    .into_any_element()
-}
-
 /// What the banner says of a turn that went outside its plan, with the two ways on, or the quiet line that is left when the user accepted
 /// what it said. Nothing where there is nothing to say. `chat-drift-banner`, `chat-drift-accept`, `chat-drift-changes`,
 /// `chat-drift-accepted`.

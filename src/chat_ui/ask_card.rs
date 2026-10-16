@@ -1,0 +1,1278 @@
+//! The card that asks the user something, and the one line it leaves.
+//!
+//! One component for every ask: the permission of an agent (`session/request_permission`), the questions it puts one after the other,
+//! the forms it fills in, the plan it wants accepted, and the dialog of a session that speaks the pi protocol. It is data in (`Spec`), a
+//! draft that is the card's own state (`Draft`), and one thing out (`Act`): it knows nothing of the window that holds it, so any view can
+//! draw it from a `Spec` of its own.
+//!
+//! What it does that the old card did not: a pick only SELECTS (the row takes the selected tone and a check; `Continue`, Enter or a second
+//! tap on the picked row sends it), a card that has been answered does not vanish but leaves one quiet line of the conversation, and
+//! nothing about it is said twice (no kind label, no pill, no hint line, one `Always allow` and never two).
+//!
+//! What is decided here is plain functions with tests (what the buttons are, what a key does, what is sent, what the line says); the
+//! drawing is thin.
+
+use super::*;
+use crate::controls::{self, FieldState};
+use crate::design::{self, R_CONTROL, R_PANEL, Surface as _, Tone};
+use gpui_kit::component::Disableable as _;
+use gpui_kit::ElementId;
+use std::rc::Rc;
+
+/// The rows of a card that the keys reach by their own letter: `A` to `Z`, as the questionnaire of Cursor has them. The digits `1` to
+/// `9` reach the same rows.
+const LETTERS: usize = 26;
+
+/// The most lines of a question that are read before `more`.
+const QUESTION_LINES: usize = 3;
+/// How many lines of a command or a change the sunken block shows before `show all`.
+const CODE_LINES: usize = 6;
+
+/// How tall a row of the card is.
+const ROW_HEIGHT: f32 = controls::ROW;
+
+// ---- what the card is told ------------------------------------------------------------------
+
+/// One row to choose from.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Choice {
+    pub label: String,
+    /// What it means, in words under the label (quiet).
+    pub note: Option<String>,
+    /// The agent recommends it.
+    pub best: bool,
+}
+
+/// One button of a permission: what it says and which offer of the agent it sends.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Verb {
+    pub label: String,
+    pub offer: usize,
+}
+
+/// What stands under the question.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Foot {
+    /// Rows to choose from, `Skip` and `Continue`.
+    Pick,
+    /// A permission: `Reject` and `Allow` send at once; `always` is the one quiet `Always allow` (the agent's own, or Cursio's for the
+    /// session: never both), with what it covers for the tip.
+    Permit { allow: Verb, reject: Option<Verb>, always: Option<Always> },
+}
+
+/// The one quiet `Always allow` of a card.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Always {
+    /// What it covers, said for its tip.
+    pub scope: String,
+    /// What it sends: an offer of the agent that says always, or `None` for Cursio's own (the window remembers the kind of call for the
+    /// session and sends the plain allow).
+    pub offer: Option<usize>,
+}
+
+/// Everything the card draws.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Spec {
+    /// The ask's own number: what names its controls and tells its elements from another's.
+    pub id: u64,
+    /// `Subagent` where a child agent asks.
+    pub badge: Option<String>,
+    pub question: String,
+    /// Words that go with the question, quiet.
+    pub notes: Vec<String>,
+    /// A command or a change, in a sunken block.
+    pub code: Vec<Detail>,
+    pub rows: Vec<Choice>,
+    pub multi: bool,
+    /// The answer may be written: the words that say so, for the field's placeholder and the last row.
+    pub other: Option<String>,
+    /// Which of how many questions of a set this is, from 0.
+    pub step: Option<(usize, usize)>,
+    /// How many more wait behind this one.
+    pub behind: usize,
+    pub foot: Foot,
+}
+
+impl Spec {
+    /// The row of `Other…`, when there is one: after the choices.
+    pub fn other_row(&self) -> Option<usize> {
+        self.other.as_ref().map(|_| self.rows.len())
+    }
+
+    /// How many rows the keys can reach.
+    pub fn reach(&self) -> usize {
+        self.rows.len() + usize::from(self.other.is_some())
+    }
+
+    /// Whether the card is a permission, which has buttons and no rows.
+    pub fn permits(&self) -> bool {
+        matches!(self.foot, Foot::Permit { .. })
+    }
+
+    /// How many asks there are in all, this one and what waits.
+    pub fn pending(&self) -> usize {
+        1 + self.behind
+    }
+}
+
+// ---- what the user did, and what was decided ------------------------------------------------
+
+/// What the card says was done: the window turns it into what is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Act {
+    /// A row was pointed at or keyed: it is selected (or toggled, where several may be).
+    Row(usize),
+    /// `Continue`: what is selected is sent.
+    Send,
+    /// `Skip` (and Escape): the ask is let go of.
+    Skip,
+    /// `Allow`.
+    Allow,
+    /// `Reject`.
+    Reject,
+    /// `Always allow`.
+    Always,
+    /// The card is shut to its pill, or opened again.
+    Shut(bool),
+    /// The long question, or the long block, is shown whole (`true`) or cut again.
+    WholeQuestion(bool),
+    WholeCode(bool),
+}
+
+/// What a card sends once it is answered.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Reply {
+    /// This row.
+    One(usize),
+    /// These rows, in the order of the list, and words of the user's own with them.
+    Many(Vec<usize>, Option<String>),
+    /// Words that were written in the place of a row.
+    Words(String),
+}
+
+/// What a card keeps of what the user did in it, until it is answered.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Draft {
+    /// The rows that are picked, in the order they were.
+    pub picks: Vec<usize>,
+    /// The row of `Other…` is picked: what is in the field is the answer, or part of it.
+    pub other: bool,
+    /// Where the keyboard is among the rows.
+    pub cursor: Option<usize>,
+    /// The keyboard moved something in the card: a ring is drawn where it is, and not before.
+    pub keys: bool,
+    /// The question, and the block, are shown whole.
+    pub whole_question: bool,
+    pub whole_code: bool,
+    /// The card is shut to its pill.
+    pub shut: bool,
+    /// The answer went, and the agent has not said it was taken: nothing in the card can be pressed.
+    pub sent: bool,
+    /// Why the answer did not go, when it did not (the card stays as it was and says so once).
+    pub failed: Option<&'static str>,
+}
+
+/// What a press on a row did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Press {
+    /// The row is picked, or not any more.
+    Picked,
+    /// It was the picked one already, and a second tap sends it.
+    Send,
+    /// The row for words of the user's own: the field has the keyboard now.
+    Typing,
+    /// Nothing happened (a row that is not there, or a card that was answered).
+    Nothing,
+}
+
+impl Draft {
+    /// A press (a click, a digit, a letter) on row `at`. A single choice only selects; a second tap on the one that is selected sends it.
+    pub fn press(&mut self, spec: &Spec, at: usize) -> Press {
+        if self.sent || at >= spec.reach() {
+            return Press::Nothing;
+        }
+        self.failed = None;
+        self.cursor = Some(at);
+        if Some(at) == spec.other_row() {
+            if spec.multi {
+                self.other = !self.other;
+            } else {
+                self.picks.clear();
+                self.other = true;
+            }
+            return Press::Typing;
+        }
+        if spec.multi {
+            match self.picks.iter().position(|picked| *picked == at) {
+                Some(place) => {
+                    self.picks.remove(place);
+                }
+                None => self.picks.push(at),
+            }
+            return Press::Picked;
+        }
+        if self.picks == [at] && !self.other {
+            return Press::Send;
+        }
+        self.picks = vec![at];
+        self.other = false;
+        Press::Picked
+    }
+
+    /// The arrow up or down: the keyboard moves a row. Where one is to be chosen, it picks the row it comes to (as the keys of a list of
+    /// radio buttons do), so that an arrow and Enter is an answer; where several may be, it only moves.
+    pub fn step(&mut self, spec: &Spec, down: bool) {
+        let count = spec.reach();
+        if self.sent || count == 0 {
+            return;
+        }
+        self.keys = true;
+        let at = match (self.cursor, down) {
+            (None, true) => 0,
+            (None, false) => count - 1,
+            (Some(at), true) => (at + 1) % count,
+            (Some(at), false) => (at + count - 1) % count,
+        };
+        self.cursor = Some(at);
+        if !spec.multi {
+            if Some(at) == spec.other_row() {
+                self.picks.clear();
+                self.other = true;
+            } else {
+                self.picks = vec![at];
+                self.other = false;
+            }
+        }
+    }
+
+    /// Space: the row the keyboard is on is toggled (where several may be chosen) or picked.
+    pub fn toggle(&mut self, spec: &Spec) -> Press {
+        match self.cursor {
+            Some(at) => {
+                self.keys = true;
+                match self.press(spec, at) {
+                    // Space never sends: Enter does.
+                    Press::Send => Press::Picked,
+                    other => other,
+                }
+            }
+            None => Press::Nothing,
+        }
+    }
+
+    /// Whether `Continue` can send what there is: a row is picked, or words are written for the row that says so.
+    pub fn can_send(&self, spec: &Spec, words: &str) -> bool {
+        if self.sent || spec.permits() {
+            return false;
+        }
+        let words = !words.trim().is_empty();
+        if spec.other.is_some() && spec.rows.is_empty() {
+            // A line to write and nothing else.
+            return words;
+        }
+        !self.picks.is_empty() || (self.other && words)
+    }
+
+    /// What `Continue` sends, from what is picked and what is written. Nothing when there is nothing to send.
+    pub fn reply(&self, spec: &Spec, words: &str) -> Option<Reply> {
+        if !self.can_send(spec, words) {
+            return None;
+        }
+        let words = words.trim();
+        let written = (!words.is_empty() && (self.other || spec.rows.is_empty())).then(|| words.to_string());
+        if spec.multi {
+            let mut chosen = self.picks.clone();
+            chosen.sort_unstable();
+            chosen.dedup();
+            return Some(Reply::Many(chosen, written));
+        }
+        match (written, self.picks.first()) {
+            (Some(words), _) if self.other || self.picks.is_empty() => Some(Reply::Words(words)),
+            (_, Some(at)) => Some(Reply::One(*at)),
+            _ => None,
+        }
+    }
+
+    /// The row that a key names: `1` to `9` and `a` to `z` are rows 0 to 8 and 0 to 25.
+    pub fn row_of_key(key: &str) -> Option<usize> {
+        let mut chars = key.chars();
+        let (first, rest) = (chars.next()?, chars.next());
+        if rest.is_some() {
+            return None;
+        }
+        match first {
+            '1'..='9' => Some(first as usize - '1' as usize),
+            'a'..='z' => Some(first as usize - 'a' as usize).filter(|at| *at < LETTERS),
+            _ => None,
+        }
+    }
+}
+
+/// The badge of row `at`: its letter.
+pub(crate) fn badge_of(at: usize) -> String {
+    char::from(b'A' + (at % LETTERS) as u8).to_string()
+}
+
+// ---- what a permission's buttons are --------------------------------------------------------
+
+/// Which offers of a permission are `Allow`, `Always allow` and `Reject`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Plan {
+    pub allow: Option<usize>,
+    pub always: Option<usize>,
+    pub reject: Option<usize>,
+    /// Some offer is none of the three (an agent's own way of saying yes that is not one of those): the card cannot show it as a
+    /// button, so it is a list of rows instead, where nothing the agent offered is left out.
+    pub strays: bool,
+}
+
+/// What the offers of a permission do. The agent says (`ways`, as the protocol words them) where it can; where it does not, what an offer
+/// is called says it (see `govern::allow_option`, which never takes one that says yes for longer).
+pub(crate) fn plan_of(offers: &[String], ways: &[String]) -> Plan {
+    let mut plan = Plan::default();
+    if ways.len() == offers.len() && !ways.is_empty() {
+        let at = |word: &str| ways.iter().position(|way| way == word);
+        plan.allow = at("allow_once");
+        plan.always = at("allow_always");
+        if plan.allow.is_none() {
+            // An agent that offers only "always" has no other yes: it is the button, and there is no second one.
+            plan.allow = plan.always.take();
+        }
+        plan.reject = at("reject_once").or_else(|| at("reject_always"));
+        let known = [plan.allow, plan.always, plan.reject];
+        plan.strays = (0..offers.len()).any(|ix| !known.contains(&Some(ix)));
+        return plan;
+    }
+    let lowered: Vec<String> = offers.iter().map(|offer| offer.trim().to_lowercase()).collect();
+    let says = |offer: &str, words: &[&str]| words.iter().any(|word| offer == *word || offer.strip_prefix(*word).is_some_and(|rest| rest.starts_with([' ', ',', '.'])));
+    plan.allow = govern::allow_option(offers);
+    plan.reject = lowered.iter().position(|offer| says(offer, &["reject", "deny", "no", "don't", "do not", "cancel", "skip"]));
+    plan.always = lowered.iter().enumerate().position(|(ix, offer)| {
+        Some(ix) != plan.allow
+            && Some(ix) != plan.reject
+            && says(offer, &["allow", "approve", "yes", "accept", "always", "grant"])
+            && ["always", "session", "don't ask", "do not ask", "never ask", "from now on", "remember", "forever"].iter().any(|word| offer.contains(word))
+    });
+    let known = [plan.allow, plan.always, plan.reject];
+    plan.strays = (0..offers.len()).any(|ix| !known.contains(&Some(ix)));
+    plan
+}
+
+// ---- what the words are ---------------------------------------------------------------------
+
+/// The first line of a text that says something.
+fn first_line(text: &str) -> &str {
+    text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()
+}
+
+/// A line cut to `most` characters, with an ellipsis where it was.
+fn cut_to(text: &str, most: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(most.saturating_sub(1)).collect();
+    format!("{}\u{2026}", kept.trim_end())
+}
+
+/// What a permission asks, as a question: `Run cargo test?`, `Edit src/main.rs?`. A command is said as the command, whatever the agent
+/// titled the call.
+pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>) -> String {
+    let title = first_line(title).trim_matches('`').trim_end_matches(['?', '.', ':']).trim();
+    let command = command.map(first_line).filter(|command| !command.is_empty());
+    if title.is_empty() || title == "a tool call" {
+        return match command {
+            Some(command) => format!("Run `{}`?", cut_to(command, 70)),
+            None => "Allow this tool call?".to_string(),
+        };
+    }
+    match (kind, command) {
+        ("execute", Some(command)) if title == command || title.trim_matches('`') == command => format!("Run `{}`?", cut_to(command, 70)),
+        _ => format!("{}?", cut_to(title, 90)),
+    }
+}
+
+/// The question of a card that is not a permission: the first paragraph of what the agent asked, in one line's worth of words.
+pub(crate) fn question_of(title: &str) -> (String, Vec<String>) {
+    let mut paragraphs = title.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
+    let question = paragraphs.next().unwrap_or_default().to_string();
+    (question, paragraphs.map(str::to_string).collect())
+}
+
+/// What the line that is left says of an answer, in its words: `Allowed`, `Always allowed`, `Rejected`, `Skipped`, `Not answered`, or what the
+/// user chose, as it was.
+pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
+    let Some(label) = answer.label.as_deref() else {
+        return "Not answered".to_string();
+    };
+    if label == chat::SKIPPED {
+        return "Skipped".to_string();
+    }
+    if ask.what != AskKind::Permission {
+        return label.to_string();
+    }
+    let at = ask.offers.iter().position(|offer| offer == label);
+    let way = at.and_then(|at| ask.shape.ways.get(at)).map(String::as_str);
+    match way {
+        Some("allow_once") => "Allowed".to_string(),
+        Some("allow_always") => "Always allowed".to_string(),
+        Some("reject_once" | "reject_always") => "Rejected".to_string(),
+        _ if answer.ok && label.to_lowercase().contains("always") => "Always allowed".to_string(),
+        _ if answer.ok => "Allowed".to_string(),
+        _ => "Rejected".to_string(),
+    }
+}
+
+/// The question as the line says it (the same words the card asked in).
+pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {
+    match ask.what {
+        AskKind::Permission => permission_question(kind, &ask.title, govern::command_of(&ask.details)),
+        AskKind::Plan => format!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&ask.title), 70)),
+        AskKind::Question => cut_to(first_line(&question_of(&ask.title).0), 100),
+    }
+}
+
+/// The card's `Spec` from an ask of the conversation. `kind` is what the call that the permission is for is (`execute`, `edit`, `read`);
+/// `always` is the one `Always allow` that the card has, when it has one.
+pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Option<Always>) -> Spec {
+    let shape = &ask.shape;
+    let command = govern::command_of(&ask.details);
+    let mut spec = Spec {
+        id: ask.id,
+        badge,
+        question: String::new(),
+        notes: Vec::new(),
+        code: Vec::new(),
+        rows: Vec::new(),
+        multi: shape.multi,
+        other: shape.free.clone(),
+        step: shape.step.filter(|(_, of)| *of > 1),
+        behind: shape.behind,
+        foot: Foot::Pick,
+    };
+    let rows_of = |spec: &mut Spec| {
+        spec.rows = ask
+            .offers
+            .iter()
+            .enumerate()
+            .map(|(at, offer)| Choice {
+                label: offer.clone(),
+                note: shape.notes.get(at).filter(|note| !note.is_empty()).cloned(),
+                best: shape.pick == Some(at),
+            })
+            .collect();
+    };
+    match ask.what {
+        AskKind::Permission => {
+            spec.question = permission_question(kind, &ask.title, command);
+            spec.code = ask.details.clone();
+            let plan = plan_of(&ask.offers, &shape.ways);
+            match plan.allow {
+                Some(allow) if !plan.strays => {
+                    spec.foot = Foot::Permit {
+                        allow: Verb { label: "Allow".to_string(), offer: allow },
+                        reject: plan.reject.map(|offer| Verb { label: "Reject".to_string(), offer }),
+                        always: always.or_else(|| plan.always.map(|offer| Always { scope: ask.offers[offer].clone(), offer: Some(offer) })),
+                    };
+                    // A permission has no rows, and no words of its own to write.
+                    spec.other = None;
+                }
+                // What the card cannot tell as a button is a list, so that nothing that was offered is lost.
+                _ => rows_of(&mut spec),
+            }
+        }
+        AskKind::Plan => {
+            let (question, notes) = question_of(&ask.title);
+            spec.question = format!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&question), 70));
+            spec.notes = notes;
+            spec.code = ask.details.clone();
+            match (ask.offers.first(), ask.offers.get(1)) {
+                (Some(yes), no) => {
+                    spec.foot = Foot::Permit {
+                        allow: Verb { label: yes.clone(), offer: 0 },
+                        reject: no.map(|no| Verb { label: no.clone(), offer: 1 }),
+                        always: None,
+                    };
+                    spec.other = None;
+                }
+                _ => rows_of(&mut spec),
+            }
+        }
+        AskKind::Question => {
+            let (question, mut notes) = question_of(&ask.title);
+            spec.question = question;
+            if let Some(head) = shape.head.clone().filter(|head| !head.is_empty()) {
+                notes.insert(0, head);
+            }
+            spec.notes = notes;
+            spec.code = ask.details.clone();
+            rows_of(&mut spec);
+        }
+    }
+    spec
+}
+
+// ---- the drawing ----------------------------------------------------------------------------
+
+/// What a card is drawn with besides its `Spec` and its `Draft`.
+pub(crate) struct Look<'a> {
+    pub theme: Theme,
+    pub mono: &'a SharedString,
+    /// The words that stand in the place of the field of `Other…`, while it is not the one that is written in.
+    pub field: Option<AnyElement>,
+    /// The card has the keyboard.
+    pub focused: bool,
+    /// Tells what the card does to whoever holds it.
+    pub on: Rc<dyn Fn(Act, &mut Window, &mut App)>,
+}
+
+/// A button of the foot: what it says, how much it matters, what it is called for a script. `Quiet` is a tone with no line, `Ghost` a word.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Weight {
+    Primary,
+    Quiet,
+    Ghost,
+}
+
+fn foot_button(id: ElementId, name: String, label: String, weight: Weight, tip: Option<String>, off: bool, theme: Theme, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let button = gpui_kit::component::button::Button::new(id)
+        .label(SharedString::from(label))
+        .with_size(Size::Small)
+        .h(px(controls::CONTROL))
+        .px(px(14.0))
+        .text_size(px(12.5))
+        .font_weight(FontWeight::MEDIUM)
+        .rounded(px(R_CONTROL))
+        .disabled(off)
+        .map(|button| match weight {
+            Weight::Primary => button.primary(),
+            Weight::Quiet => button.secondary(),
+            Weight::Ghost => button.secondary().bg(gpui_kit::transparent_black()).text_color(dim(theme)),
+        })
+        .when_some(tip, |button, tip| button.tooltip(tip))
+        .on_click(move |_: &ClickEvent, window, cx| on(window, cx));
+    named(button, move || name.clone()).into_any_element()
+}
+
+/// The lines of the block that a command or a change is shown in: sunken, mono, with no line round it. Added lines and removed ones take a
+/// step of the green and the red over the well, solid.
+fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) -> Div {
+    let well = design::fill(&theme, Tone::Sunken);
+    let dim = dim(theme);
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .py(px(design::SM))
+        .rounded(px(R_CONTROL))
+        .overflow_hidden()
+        .tone(&theme, Tone::Sunken)
+        .font_family(mono.clone())
+        .text_size(px(CODE))
+        .line_height(relative(1.45))
+        .children(lines.iter().take(most).map(|line| {
+            let (mark, text, color, fill) = match line {
+                Detail::Output(text) => (" ", text.clone(), theme.text, None),
+                Detail::File(path) => ("\u{2022}", path.clone(), dim, None),
+                Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.18))),
+                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.18))),
+                Detail::Same(text) => (" ", text.clone(), dim, None),
+                Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), dim, None),
+                Detail::More(count) => ("\u{2026}", format!("{count} more lines"), dim, None),
+                Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), dim, None),
+                Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, well, theme), None),
+            };
+            div()
+                .w_full()
+                .flex()
+                .gap(px(design::SM))
+                .px(px(design::MD))
+                .text_color(color)
+                .when_some(fill, |this, fill| this.bg(fill))
+                .child(div().w(px(design::MD)).flex_none().text_color(dim).child(mark))
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text)))
+        }))
+}
+
+/// How many lines the block has when it is shown whole.
+fn code_lines(lines: &[Detail]) -> usize {
+    lines.iter().filter(|line| !matches!(line, Detail::File(_))).count()
+}
+
+/// One row to choose from: its badge, its words, what it means, and a check when it is picked. It has no fill at rest; pointed at it is
+/// one step lit, picked it is the selected tone. The ring is drawn on the row that the keyboard is on, and only once the keyboard moved.
+fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Look<'_>) -> AnyElement {
+    let theme = look.theme;
+    let picked = draft.picks.contains(&at);
+    let cursor = draft.keys && draft.cursor == Some(at);
+    let on = look.on.clone();
+    let off = draft.sent;
+    let id = spec.id;
+    let row = div()
+        .id(("ask-row", id as usize * 64 + at))
+        .w_full()
+        .min_h(px(ROW_HEIGHT))
+        .flex()
+        .items_start()
+        .gap(px(design::MD))
+        .px(px(design::SM))
+        .py(px(5.0))
+        .rounded(px(R_CONTROL))
+        .text_size(px(ROW))
+        .when(!off, |this| this.cursor_pointer().hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised))
+        .when(picked, |this| this.selected_tone(&theme, Tone::Raised))
+        .when(cursor, |this| this.shadow(design::focus_ring(&theme)))
+        .child(
+            div().h(px(ROW_HEIGHT - 10.0)).flex_none().flex().items_center().child(controls::key_cap_over(
+                badge_of(at),
+                theme.text_faint,
+                design::hover(&theme, Tone::Raised),
+            )),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .min_h(px(ROW_HEIGHT - 10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(design::SM))
+                        .text_color(theme.text)
+                        .child(div().min_w_0().child(SharedString::from(choice.label.clone())))
+                        .when(choice.best, |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(theme)).child("Recommended"))),
+                )
+                .when_some(choice.note.clone(), |this, note| {
+                    this.child(div().text_size(px(META)).line_height(relative(1.4)).text_color(dim(theme)).child(SharedString::from(note)))
+                }),
+        )
+        .child(
+            div()
+                .h(px(ROW_HEIGHT - 10.0))
+                .w(px(16.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(picked, |this| this.child(glyph(assets::CHECK, 13.0, theme.text))),
+        )
+        .on_click(move |_: &ClickEvent, window, cx| on(Act::Row(at), window, cx));
+    named(row, move || format!("chat-ask-{id}-{at}")).into_any_element()
+}
+
+/// The last row, `Other…`: a row like the others until it is the one that is picked, and then a sunken field to write in.
+fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
+    let theme = look.theme;
+    let at = spec.rows.len();
+    let id = spec.id;
+    let on = look.on.clone();
+    let picked = draft.other;
+    let cursor = draft.keys && draft.cursor == Some(at);
+    let writes = spec.rows.is_empty();
+    let field = look.field.take();
+    let badge = (!writes).then(|| {
+        div().h(px(ROW_HEIGHT - 10.0)).flex_none().flex().items_center().child(controls::key_cap_over(badge_of(at), theme.text_faint, design::hover(&theme, Tone::Raised)))
+    });
+    let words = spec.other.clone().unwrap_or_default();
+    let label = if writes { None } else { Some(format!("{}\u{2026}", words.trim_end_matches(['\u{2026}', '.']).trim())) };
+    let row = div()
+        .id(("ask-row", id as usize * 64 + at))
+        .w_full()
+        .min_h(px(ROW_HEIGHT))
+        .flex()
+        .items_start()
+        .gap(px(design::MD))
+        .px(px(design::SM))
+        .py(px(if picked || writes { 1.0 } else { 5.0 }))
+        .rounded(px(R_CONTROL))
+        .text_size(px(ROW))
+        .when(!picked && !writes && !draft.sent, |this| this.cursor_pointer().hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised))
+        .when(picked && !writes, |this| this.selected_tone(&theme, Tone::Raised))
+        .when(cursor && !picked, |this| this.shadow(design::focus_ring(&theme)))
+        .children(badge)
+        .child(match (picked || writes, field) {
+            (true, Some(field)) => {
+                let state = if look.focused && draft.keys { FieldState::Focused } else { FieldState::Rest };
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(controls::field_well(&theme, state).child(div().flex_1().min_w_0().child(field)))
+                    .into_any_element()
+            }
+            _ => div()
+                .flex_1()
+                .min_w_0()
+                .min_h(px(ROW_HEIGHT - 10.0))
+                .flex()
+                .items_center()
+                .text_color(theme.text)
+                .child(SharedString::from(label.unwrap_or_default()))
+                .into_any_element(),
+        })
+        .when(!writes, |this| this.on_click(move |_: &ClickEvent, window, cx| on(Act::Row(at), window, cx)));
+    named(row, move || format!("chat-ask-{id}-other")).into_any_element()
+}
+
+/// The dots of a set of questions, the one that is asked now filled.
+fn dots(at: usize, of: usize, theme: Theme) -> Div {
+    div().flex().items_center().gap(px(design::XS)).children((0..of).map(move |step| {
+        let ink = if step == at { theme.text } else { theme.text_faint };
+        div().size(px(6.0)).flex_none().rounded_full().bg(ink)
+    }))
+}
+
+/// A quiet word that is a button of the head: the chevron that shuts the card to its pill.
+fn shut_button(id: u64, theme: Theme, on: Rc<dyn Fn(Act, &mut Window, &mut App)>) -> AnyElement {
+    let button = div()
+        .id(("ask-shut", id as usize))
+        .size(px(controls::ICON_BUTTON))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(R_CONTROL))
+        .cursor_pointer()
+        .hover_tone(&theme, Tone::Raised)
+        .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_faint))
+        .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(true), window, cx));
+    named(button, move || format!("chat-ask-{id}-shut")).into_any_element()
+}
+
+/// The card, shut to a pill that says how many are asked.
+pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
+    let theme = look.theme;
+    let id = spec.id;
+    let on = look.on.clone();
+    let words = format!("{} ({})", if spec.permits() { "Approvals" } else { "Questions" }, spec.pending());
+    let pill = div()
+        .id(("ask-pill", id as usize))
+        .h(px(controls::CONTROL))
+        .px(px(design::MD))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .rounded(px(R_PANEL))
+        .tone(&theme, Tone::Raised)
+        .hover_tone(&theme, Tone::Raised)
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .text_color(theme.text)
+        .child(SharedString::from(words))
+        .child(glyph(assets::CHEVRON_UP, 12.0, theme.text_faint))
+        .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(false), window, cx));
+    div().w_full().flex().justify_start().child(named(pill, move || format!("chat-ask-{id}-open"))).into_any_element()
+}
+
+/// The card.
+pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) -> AnyElement {
+    let theme = look.theme;
+    let id = spec.id;
+    let on = look.on.clone();
+    let off = draft.sent;
+    // What the question is, cut after a few lines until it is asked for whole.
+    let long = spec.question.lines().count() > QUESTION_LINES || spec.question.chars().count() > QUESTION_LINES * 80;
+    let cut_question = long && !draft.whole_question;
+    let question = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(design::XS))
+        .child(
+            div()
+                .text_size(px(PROSE))
+                .line_height(relative(1.4))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .when(cut_question, |this| this.max_h(px(PROSE * 1.4 * QUESTION_LINES as f32)).overflow_hidden())
+                .child(SharedString::from(spec.question.clone())),
+        )
+        .when(long, |this| {
+            let on = on.clone();
+            let whole = draft.whole_question;
+            this.child(named(
+                div()
+                    .id(("ask-more", id as usize))
+                    .w_full()
+                    .cursor_pointer()
+                    .text_size(px(META))
+                    .text_color(dim(theme))
+                    .child(if whole { "less" } else { "more" })
+                    .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeQuestion(!whole), window, cx)),
+                move || format!("chat-ask-{id}-more"),
+            ))
+        })
+        .children(spec.notes.iter().map(|note| div().text_size(px(META)).line_height(relative(1.45)).text_color(dim(theme)).child(SharedString::from(note.clone()))));
+    let head = div()
+        .w_full()
+        .flex()
+        .items_start()
+        .gap(px(design::SM))
+        .children(spec.badge.clone().map(|badge| {
+            div()
+                .h(px(controls::CAP))
+                .mt(px(2.0))
+                .px(px(design::XS + 2.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .rounded(px(design::R_SMALL))
+                .bg(design::fill(&theme, Tone::Sunken))
+                .text_size(px(11.0))
+                .text_color(dim(theme))
+                .child(SharedString::from(badge))
+        }))
+        .child(question)
+        .child(shut_button(id, theme, on.clone()));
+    // A command or a change, as lines in a sunken block, cut until it is asked for whole.
+    let total = code_lines(&spec.code);
+    let cut_code = total > CODE_LINES && !draft.whole_code;
+    let code = (!spec.code.is_empty()).then(|| {
+        let shown = if cut_code { CODE_LINES + usize::from(matches!(spec.code.first(), Some(Detail::File(_)))) } else { usize::MAX };
+        let on = on.clone();
+        let whole = draft.whole_code;
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(design::XS))
+            .child(code_block(&spec.code, shown, theme, look.mono))
+            .when(total > CODE_LINES, |this| {
+                this.child(named(
+                    div()
+                        .id(("ask-code-more", id as usize))
+                        .w_full()
+                        .cursor_pointer()
+                        .px(px(design::SM))
+                        .text_size(px(META))
+                        .text_color(dim(theme))
+                        .child(SharedString::from(if whole { "show less".to_string() } else { format!("show all {total} lines") }))
+                        .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeCode(!whole), window, cx)),
+                    move || format!("chat-ask-{id}-all"),
+                ))
+            })
+    });
+    // The rows, and the last of them for words of the user's own.
+    let mut rows: Vec<AnyElement> = spec.rows.iter().enumerate().map(|(at, choice)| choice_row(spec, draft, at, choice, &look)).collect();
+    if spec.other.is_some() {
+        rows.push(other_row(spec, draft, &mut look));
+    }
+    let list = (!rows.is_empty()).then(|| div().w_full().flex().flex_col().gap(px(2.0)).children(rows));
+    // The foot: where in a set it is, what is said once if the answer could not go, and the buttons.
+    let note = draft.failed.map(|why| div().text_size(px(META)).text_color(red(theme)).child(why));
+    let steps = spec.step.map(|(at, of)| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))))
+            .child(dots(at, of, theme))
+    });
+    let pending = (spec.behind > 0).then(|| div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
+    let buttons = match &spec.foot {
+        Foot::Pick => {
+            let (skip, send) = (on.clone(), on.clone());
+            let sendable = draft.can_send(spec, words);
+            vec![
+                foot_button(
+                    ("ask-skip", id as usize).into(),
+                    format!("chat-ask-{id}-skip"),
+                    "Skip".to_string(),
+                    Weight::Quiet,
+                    None,
+                    off,
+                    theme,
+                    move |window, cx| skip(Act::Skip, window, cx),
+                ),
+                foot_button(
+                    ("ask-send", id as usize).into(),
+                    format!("chat-ask-{id}-send"),
+                    "Continue".to_string(),
+                    Weight::Primary,
+                    None,
+                    off || !sendable,
+                    theme,
+                    move |window, cx| send(Act::Send, window, cx),
+                ),
+            ]
+        }
+        Foot::Permit { allow, reject, always } => {
+            let mut buttons = Vec::new();
+            if let Some(always) = always {
+                let name = match always.offer {
+                    Some(offer) => format!("chat-ask-{id}-{offer}"),
+                    None => format!("chat-ask-session-{id}"),
+                };
+                let tap = on.clone();
+                buttons.push(foot_button(("ask-always", id as usize).into(), name, "Always allow".to_string(), Weight::Ghost, Some(always.scope.clone()), off, theme, move |window, cx| {
+                    tap(Act::Always, window, cx)
+                }));
+            }
+            if let Some(reject) = reject {
+                let tap = on.clone();
+                buttons.push(foot_button(
+                    ("ask-reject", id as usize).into(),
+                    format!("chat-ask-{id}-{}", reject.offer),
+                    reject.label.clone(),
+                    Weight::Quiet,
+                    None,
+                    off,
+                    theme,
+                    move |window, cx| tap(Act::Reject, window, cx),
+                ));
+            }
+            let tap = on.clone();
+            buttons.push(foot_button(
+                ("ask-allow", id as usize).into(),
+                format!("chat-ask-{id}-{}", allow.offer),
+                allow.label.clone(),
+                Weight::Primary,
+                None,
+                off,
+                theme,
+                move |window, cx| tap(Act::Allow, window, cx),
+            ));
+            buttons
+        }
+    };
+    let foot = div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(design::MD))
+        .child(div().flex_1().min_w_0().flex().items_center().gap(px(design::MD)).children(steps).children(pending).children(note))
+        .child(div().flex_none().flex().items_center().gap(px(design::SM)).children(buttons));
+    let card = div()
+        .id(("ask-card", id as usize))
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(design::MD))
+        .p(px(controls::CARD_PAD))
+        .rounded(px(R_PANEL))
+        .tone(&theme, if look.focused { Tone::Floating } else { Tone::Raised })
+        .child(head)
+        .children(code)
+        .children(list)
+        .child(foot);
+    named(card, move || format!("chat-ask-{id}")).into_any_element()
+}
+
+/// The line that is left of an ask that was answered: the question in the quiet words, the answer in the plain ones. A script finds it by
+/// the number of the ask.
+pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, theme: Theme) -> AnyElement {
+    let id = ask.id;
+    let said = answer_words(ask, answer);
+    let said = match from {
+        Some(from) => format!("{said} \u{b7} from {from}"),
+        None => said,
+    };
+    let question = line_question(ask, kind);
+    named(
+        div()
+            .id(("answered", id as usize))
+            .w_full()
+            .flex()
+            .items_baseline()
+            .gap(px(design::SM))
+            .px(px(design::SM))
+            .py(px(design::XS))
+            .text_size(px(ROW))
+            .child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(question)))
+            .child(div().flex_none().text_color(theme.text).child(SharedString::from(said))),
+        move || format!("chat-answered-{id}"),
+    )
+    .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(rows: &[&str], multi: bool, other: bool) -> Spec {
+        Spec {
+            id: 7,
+            badge: None,
+            question: "Which parser?".to_string(),
+            notes: Vec::new(),
+            code: Vec::new(),
+            rows: rows.iter().map(|label| Choice { label: label.to_string(), note: None, best: false }).collect(),
+            multi,
+            other: other.then(|| "Other (type your own)".to_string()),
+            step: None,
+            behind: 0,
+            foot: Foot::Pick,
+        }
+    }
+
+    fn strings(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn a_press_on_a_single_choice_only_selects_and_the_second_press_sends() {
+        let spec = spec(&["Hand-written", "nom", "pest"], false, true);
+        let mut draft = Draft::default();
+        assert_eq!(draft.press(&spec, 1), Press::Picked);
+        assert_eq!(draft.picks, [1]);
+        assert!(draft.can_send(&spec, ""));
+        // Another row moves the pick; it does not add one.
+        assert_eq!(draft.press(&spec, 0), Press::Picked);
+        assert_eq!(draft.picks, [0]);
+        // The same row again is the second tap.
+        assert_eq!(draft.press(&spec, 0), Press::Send);
+        assert_eq!(draft.reply(&spec, ""), Some(Reply::One(0)));
+        // A row that is not there is nothing.
+        assert_eq!(draft.press(&spec, 9), Press::Nothing);
+    }
+
+    #[test]
+    fn nothing_is_sent_before_something_is_picked() {
+        let spec = spec(&["a", "b"], false, true);
+        let draft = Draft::default();
+        assert!(!draft.can_send(&spec, ""));
+        assert_eq!(draft.reply(&spec, ""), None);
+        // Words written for a row that was not picked are not an answer either.
+        assert!(!draft.can_send(&spec, "something else"));
+    }
+
+    #[test]
+    fn several_choices_toggle_and_go_together_in_the_order_of_the_list() {
+        let spec = spec(&["docs", "tests", "lint"], true, true);
+        let mut draft = Draft::default();
+        draft.press(&spec, 2);
+        draft.press(&spec, 0);
+        draft.press(&spec, 1);
+        assert_eq!(draft.picks, [2, 0, 1]);
+        draft.press(&spec, 1);
+        assert_eq!(draft.picks, [2, 0]);
+        assert_eq!(draft.reply(&spec, ""), Some(Reply::Many(vec![0, 2], None)));
+        // The row for words of their own is one more choice, and the words go with the rest.
+        assert_eq!(draft.press(&spec, 3), Press::Typing);
+        assert!(draft.other);
+        assert_eq!(draft.reply(&spec, "  and docs for X "), Some(Reply::Many(vec![0, 2], Some("and docs for X".to_string()))));
+        // Without words the row says nothing, and what was picked goes alone.
+        assert_eq!(draft.reply(&spec, ""), Some(Reply::Many(vec![0, 2], None)));
+    }
+
+    #[test]
+    fn words_of_their_own_take_the_place_of_the_pick_on_a_single_choice() {
+        let spec = spec(&["a", "b"], false, true);
+        let mut draft = Draft::default();
+        draft.press(&spec, 0);
+        assert_eq!(draft.press(&spec, 2), Press::Typing);
+        assert!(draft.picks.is_empty() && draft.other);
+        assert!(!draft.can_send(&spec, "  "));
+        assert_eq!(draft.reply(&spec, " hand rolled "), Some(Reply::Words("hand rolled".to_string())));
+        // A row picked after the words are not the words.
+        draft.press(&spec, 1);
+        assert!(!draft.other);
+        assert_eq!(draft.reply(&spec, "hand rolled"), Some(Reply::One(1)));
+    }
+
+    #[test]
+    fn a_line_to_write_and_nothing_else_is_sent_when_something_is_written() {
+        let mut spec = spec(&[], false, true);
+        spec.other = Some("Type the answer\u{2026}".to_string());
+        let draft = Draft::default();
+        assert!(!draft.can_send(&spec, ""));
+        assert_eq!(draft.reply(&spec, " 42 "), Some(Reply::Words("42".to_string())));
+    }
+
+    #[test]
+    fn the_arrows_move_and_a_single_choice_follows_them_but_several_only_move() {
+        let single = spec(&["a", "b", "c"], false, false);
+        let mut draft = Draft::default();
+        draft.step(&single, true);
+        assert_eq!((draft.cursor, draft.picks.clone(), draft.keys), (Some(0), vec![0], true));
+        draft.step(&single, true);
+        draft.step(&single, true);
+        assert_eq!(draft.picks, [2]);
+        // It goes round.
+        draft.step(&single, true);
+        assert_eq!(draft.cursor, Some(0));
+        draft.step(&single, false);
+        assert_eq!(draft.cursor, Some(2));
+        let many = spec(&["a", "b", "c"], true, false);
+        let mut draft = Draft::default();
+        draft.step(&many, true);
+        draft.step(&many, true);
+        assert_eq!((draft.cursor, draft.picks.is_empty()), (Some(1), true));
+        // Space toggles the row the keyboard is on, and never sends.
+        assert_eq!(draft.toggle(&many), Press::Picked);
+        assert_eq!(draft.picks, [1]);
+        assert_eq!(draft.toggle(&many), Press::Picked);
+        assert!(draft.picks.is_empty());
+        let mut single_draft = Draft::default();
+        single_draft.step(&single, true);
+        assert_eq!(single_draft.toggle(&single), Press::Picked, "space on a picked single row does not send");
+    }
+
+    #[test]
+    fn a_card_that_was_sent_takes_no_more() {
+        let spec = spec(&["a", "b"], false, true);
+        let mut draft = Draft::default();
+        draft.press(&spec, 0);
+        draft.sent = true;
+        assert_eq!(draft.press(&spec, 1), Press::Nothing);
+        assert!(!draft.can_send(&spec, ""));
+        assert_eq!(draft.picks, [0]);
+    }
+
+    #[test]
+    fn digits_and_letters_name_rows() {
+        assert_eq!(Draft::row_of_key("1"), Some(0));
+        assert_eq!(Draft::row_of_key("9"), Some(8));
+        assert_eq!(Draft::row_of_key("0"), None);
+        assert_eq!(Draft::row_of_key("a"), Some(0));
+        assert_eq!(Draft::row_of_key("c"), Some(2));
+        assert_eq!(Draft::row_of_key("z"), Some(25));
+        assert_eq!(Draft::row_of_key("enter"), None);
+        assert_eq!(Draft::row_of_key("ab"), None);
+        assert_eq!(badge_of(0), "A");
+        assert_eq!(badge_of(25), "Z");
+    }
+
+    #[test]
+    fn a_permission_has_one_allow_one_reject_and_at_most_one_always() {
+        let ways = strings(&["allow_once", "allow_always", "reject_once"]);
+        let offers = strings(&["Allow once", "Allow always", "Reject"]);
+        assert_eq!(plan_of(&offers, &ways), Plan { allow: Some(0), always: Some(1), reject: Some(2), strays: false });
+        // The names do not matter when the agent says what they are.
+        let odd = strings(&["Go ahead", "Go ahead, and never ask", "Stop"]);
+        assert_eq!(plan_of(&odd, &ways), Plan { allow: Some(0), always: Some(1), reject: Some(2), strays: false });
+        // An agent that offers only "always" has one yes.
+        assert_eq!(
+            plan_of(&strings(&["Always", "No"]), &strings(&["allow_always", "reject_once"])),
+            Plan { allow: Some(0), always: None, reject: Some(1), strays: false }
+        );
+        // Something that is none of the three is not lost: the card becomes a list.
+        let strange = strings(&["Allow", "Allow, and edit the command first", "Reject"]);
+        let plan = plan_of(&strange, &strings(&["allow_once", "other", "reject_once"]));
+        assert!(plan.strays);
+    }
+
+    #[test]
+    fn what_the_offers_are_called_says_what_they_do_when_the_agent_does_not() {
+        let plan = plan_of(&strings(&["Yes", "Yes, and don't ask again for commands like this", "No, and tell me what to do differently"]), &[]);
+        assert_eq!(plan, Plan { allow: Some(0), always: Some(1), reject: Some(2), strays: false });
+        let plan = plan_of(&strings(&["Allow once", "Allow always", "Reject"]), &[]);
+        assert_eq!(plan, Plan { allow: Some(0), always: Some(1), reject: Some(2), strays: false });
+        // A list of words that are not yes or no is a list.
+        assert!(plan_of(&strings(&["Red", "Blue"]), &[]).strays);
+        assert_eq!(plan_of(&[], &[]).allow, None);
+    }
+
+    #[test]
+    fn a_permission_asks_in_the_words_of_what_it_would_do() {
+        assert_eq!(permission_question("edit", "Edit src/main.rs", None), "Edit src/main.rs?");
+        assert_eq!(permission_question("execute", "Run cargo test", Some("cargo test")), "Run cargo test?");
+        assert_eq!(permission_question("execute", "`cargo test --release`", Some("cargo test --release")), "Run `cargo test --release`?");
+        assert_eq!(permission_question("execute", "a tool call", Some("ls -la")), "Run `ls -la`?");
+        assert_eq!(permission_question("other", "a tool call", None), "Allow this tool call?");
+        assert_eq!(permission_question("read", "Read Cargo.toml?", None), "Read Cargo.toml?");
+        let long = "x".repeat(300);
+        assert!(permission_question("edit", &format!("Edit {long}"), None).chars().count() < 100);
+    }
+
+    #[test]
+    fn the_line_that_is_left_says_what_was_decided_in_one_word() {
+        let permission = |ways: &[&str], offers: &[&str]| Ask {
+            id: 3,
+            what: AskKind::Permission,
+            title: "Run cargo test".into(),
+            details: vec![Detail::Output("$ cargo test".into())],
+            offers: strings(offers),
+            shape: chat::Shape { ways: strings(ways), ..chat::Shape::default() },
+            answer: None,
+        };
+        let ask = permission(&["allow_once", "allow_always", "reject_once"], &["Allow once", "Allow always", "Reject"]);
+        let said = |label: Option<&str>, ok| answer_words(&ask, &chat::Answer { label: label.map(str::to_string), ok });
+        assert_eq!(said(Some("Allow once"), true), "Allowed");
+        assert_eq!(said(Some("Allow always"), true), "Always allowed");
+        assert_eq!(said(Some("Reject"), false), "Rejected");
+        assert_eq!(said(Some(chat::SKIPPED), false), "Skipped");
+        assert_eq!(said(None, false), "Not answered");
+        // An agent that does not say what its offers do is read by what it answered.
+        let blind = permission(&[], &["Yes", "No"]);
+        assert_eq!(answer_words(&blind, &chat::Answer { label: Some("Yes".into()), ok: true }), "Allowed");
+        assert_eq!(answer_words(&blind, &chat::Answer { label: Some("No".into()), ok: false }), "Rejected");
+        assert_eq!(line_question(&ask, "execute"), "Run cargo test?");
+        // What a person chose of a list is said as it was.
+        let question = Ask {
+            id: 4,
+            what: AskKind::Question,
+            title: "Which parser?\n\nAny of them will do.".into(),
+            details: vec![],
+            offers: strings(&["Hand-written", "nom"]),
+            shape: chat::Shape::default(),
+            answer: None,
+        };
+        assert_eq!(answer_words(&question, &chat::Answer { label: Some("Hand-written".into()), ok: true }), "Hand-written");
+        assert_eq!(line_question(&question, ""), "Which parser?");
+    }
+
+    #[test]
+    fn a_card_is_made_from_an_ask() {
+        let ask = Ask {
+            id: 9,
+            what: AskKind::Permission,
+            title: "Run cargo test".into(),
+            details: vec![Detail::Output("$ cargo test".into())],
+            offers: strings(&["Allow once", "Allow always", "Reject"]),
+            shape: chat::Shape { ways: strings(&["allow_once", "allow_always", "reject_once"]), behind: 2, ..chat::Shape::default() },
+            answer: None,
+        };
+        let spec = spec_of(&ask, "execute", None, None);
+        assert_eq!(spec.question, "Run cargo test?");
+        assert_eq!(spec.pending(), 3);
+        match &spec.foot {
+            Foot::Permit { allow, reject, always } => {
+                assert_eq!((allow.offer, reject.as_ref().map(|reject| reject.offer)), (0, Some(2)));
+                assert_eq!(always.as_ref().map(|always| always.offer), Some(Some(1)));
+            }
+            Foot::Pick => panic!("a permission has buttons"),
+        }
+        // Cursio's own `Always allow` is the one that is shown when it is given: never the agent's as well.
+        let own = Always { scope: "Every later `cargo test` this session".into(), offer: None };
+        let spec = spec_of(&ask, "execute", None, Some(own.clone()));
+        assert!(matches!(&spec.foot, Foot::Permit { always: Some(always), .. } if *always == own));
+        // A question has rows, and a second paragraph is a note.
+        let question = Ask {
+            id: 10,
+            what: AskKind::Question,
+            title: "Which parser?\n\nThe notes are quiet.".into(),
+            details: vec![],
+            offers: strings(&["Hand-written", "nom"]),
+            shape: chat::Shape { notes: strings(&["fast", ""]), pick: Some(0), free: Some("Other (type your own)".into()), step: Some((0, 2)), ..chat::Shape::default() },
+            answer: None,
+        };
+        let spec = spec_of(&question, "", Some("Subagent".into()), None);
+        assert_eq!((spec.rows.len(), spec.reach(), spec.other_row()), (2, 3, Some(2)));
+        assert_eq!(spec.rows[0], Choice { label: "Hand-written".into(), note: Some("fast".into()), best: true });
+        assert_eq!(spec.rows[1].note, None);
+        assert_eq!((spec.notes.as_slice(), spec.step), (&["The notes are quiet.".to_string()][..], Some((0, 2))));
+        assert_eq!(spec.badge.as_deref(), Some("Subagent"));
+        // A set of one is not steps.
+        let alone = Ask { shape: chat::Shape { step: Some((0, 1)), ..question.shape.clone() }, ..question };
+        assert_eq!(spec_of(&alone, "", None, None).step, None);
+    }
+
+    #[test]
+    fn a_permission_with_an_offer_that_is_no_button_is_a_list_so_that_nothing_is_lost() {
+        let ask = Ask {
+            id: 11,
+            what: AskKind::Permission,
+            title: "Run rm".into(),
+            details: vec![],
+            offers: strings(&["Allow", "Allow, but edit the command first", "Reject"]),
+            shape: chat::Shape { ways: strings(&["allow_once", "other", "reject_once"]), ..chat::Shape::default() },
+            answer: None,
+        };
+        let spec = spec_of(&ask, "execute", None, None);
+        assert_eq!((spec.foot.clone(), spec.rows.len()), (Foot::Pick, 3));
+    }
+}

@@ -60,18 +60,14 @@ impl Engine {
                 chat_id,
                 window: Some((names, shape)),
             });
-            if self.asks.len() == 1 {
-                self.draw_ask(out);
-            }
+            self.queued(out);
             return;
         }
         let question = format!("Allow \u{201c}{}\u{201d}?", cut(&ask.title, self.room().saturating_sub(10)));
         let names = ask.offers.iter().map(|offer| offer.name.clone()).collect();
         let chat_id = self.next_ask();
         self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names), what: What::Permission, chat_id, window: None });
-        if self.asks.len() == 1 {
-            self.draw_ask(out);
-        }
+        self.queued(out);
     }
 
     // ---- what Cursor's agent adds to the protocol
@@ -96,9 +92,7 @@ impl Engine {
         let call = text(params, "toolCallId").unwrap_or_default();
         let pending = self.question_pending(id, call, queries, 0, Vec::new());
         self.asks.push_back(pending);
-        if self.asks.len() == 1 {
-            self.draw_ask(out);
-        }
+        self.queued(out);
     }
 
     fn question_pending(
@@ -150,9 +144,7 @@ impl Engine {
         let chat_id = self.next_ask();
         let pending = self.field_pending(id, form, 0, serde_json::Map::new(), Stage::Field, chat_id);
         self.asks.push_back(pending);
-        if self.asks.len() == 1 {
-            self.draw_ask(out);
-        }
+        self.queued(out);
     }
 
     /// A field of a form as it is asked: the list or the line that the user answers, and what a window is told.
@@ -311,9 +303,7 @@ impl Engine {
         );
         let chat_id = self.next_ask();
         self.asks.push_back(Pending { id, ask, choice, what: What::Plan, chat_id, window: None });
-        if self.asks.len() == 1 {
-            self.draw_ask(out);
-        }
+        self.queued(out);
     }
 
     /// `cursor/update_todos`: what it means to do, as it is now.
@@ -396,6 +386,45 @@ impl Engine {
         self.line(out, Block::Tool, &shown);
     }
 
+    /// What a window is told of an ask that waits for the user: what it asks, what it offers, what each offer of a permission does, which
+    /// of how many questions of a set it is, and how many more asks wait behind it.
+    fn ask_event(&self, pending: &Pending) -> chat::Event {
+        let (offers, mut shape) = match &pending.window {
+            Some((offers, shape)) => (offers.clone(), shape.clone()),
+            None => (pending.choice.options.clone(), chat::Shape::default()),
+        };
+        // What each offer of a permission does is what a window makes its buttons of (the step of a set of questions, its head and
+        // whether it takes several answers were told by whoever asked: `question_pending`, `field_pending`).
+        if matches!(pending.what, What::Permission) {
+            shape.ways = pending.ask.offers.iter().map(|offer| offer.way.word().to_string()).collect();
+        }
+        shape.behind = self.asks.len().saturating_sub(1);
+        chat::Event::Ask {
+            id: pending.chat_id,
+            what: match pending.what {
+                What::Permission => AskKind::Permission,
+                What::Questions { .. } | What::Form { .. } | What::SignIn { .. } => AskKind::Question,
+                What::Plan => AskKind::Plan,
+            },
+            title: pending.ask.title.clone(),
+            details: pending.ask.details.clone(),
+            offers,
+            shape,
+        }
+    }
+
+    /// An ask was put in the queue: drawn when it is the only one, and else the one that is drawn is told that one more waits behind it
+    /// (a window says `N pending` once; asks that come at once, from tools that run side by side, are all counted).
+    fn queued(&mut self, out: &mut Vec<Out>) {
+        if self.asks.len() == 1 {
+            return self.draw_ask(out);
+        }
+        if let Some(front) = self.asks.front() {
+            let told = self.ask_event(front);
+            self.window(out, told);
+        }
+    }
+
     /// Shows the permission that is asked first, and says the agent waits.
     pub(super) fn draw_ask(&mut self, out: &mut Vec<Out>) {
         let Some(pending) = self.asks.front() else {
@@ -405,22 +434,7 @@ impl Engine {
         let call = pending.ask.call.clone();
         let details: Vec<String> = glance(&pending.ask.details).iter().map(|detail| self.detail(detail)).collect();
         let lines = pending.choice.lines();
-        let (offers, shape) = match &pending.window {
-            Some((offers, shape)) => (offers.clone(), shape.clone()),
-            None => (pending.choice.options.clone(), chat::Shape::default()),
-        };
-        let asked = chat::Event::Ask {
-            id: pending.chat_id,
-            what: match pending.what {
-                What::Permission => AskKind::Permission,
-                What::Questions { .. } | What::Form { .. } | What::SignIn { .. } => AskKind::Question,
-                What::Plan => AskKind::Plan,
-            },
-            title: title.clone(),
-            details: pending.ask.details.clone(),
-            offers,
-            shape,
-        };
+        let asked = self.ask_event(pending);
         let writes = pending.choice.is_text();
         let room = self.room();
         let writing = pending.choice.redraw(room);
@@ -500,14 +514,14 @@ impl Engine {
                 Some(ask.offers[*at].name.clone()),
                 matches!(ask.offers[*at].way, Way::AllowOnce | Way::AllowAlways),
             ),
-            (What::Permission, Picked::Dismissed) => (ask.rejecting().map(|at| ask.offers[at].name.clone()), false),
+            (What::Permission, Picked::Dismissed) => (Some(ask.rejecting().map_or_else(|| chat::SKIPPED.to_string(), |at| ask.offers[at].name.clone())), false),
             (What::Questions { queries, at, .. }, Picked::Option(chosen)) => {
                 (Some(queries[*at].options[*chosen].1.clone()), true)
             }
-            (What::Questions { .. }, Picked::Dismissed) => (None, false),
+            (What::Questions { .. }, Picked::Dismissed) => (Some(chat::SKIPPED.to_string()), false),
             (What::Plan, Picked::Option(0)) => (Some("Plan accepted".to_string()), true),
             (What::Plan, Picked::Option(_)) => (Some("Plan not accepted".to_string()), false),
-            (What::Plan, Picked::Dismissed) => (None, false),
+            (What::Plan, Picked::Dismissed) => (Some(chat::SKIPPED.to_string()), false),
             (What::Form { .. } | What::SignIn { .. }, _) => (None, false),
             (What::Permission, _) | (What::Questions { .. }, _) | (What::Plan, _) => (None, false),
         };
@@ -790,7 +804,7 @@ impl Engine {
                 self.draw_ask(out);
             }
             Step::GiveUp => {
-                self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
+                self.window(out, chat::Event::Answered { id: chat_id, label: Some(chat::SKIPPED.to_string()), ok: false });
                 out.push(Out::Agent(reply(&id, elicit::cancelled())));
                 let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
                 self.line(out, Block::Tool, &shown);
