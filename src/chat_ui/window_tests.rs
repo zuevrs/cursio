@@ -37,7 +37,7 @@ fn lock_window() -> WindowGuard {
 /// A chat window over the pane of an agent that is ready and has said `said` (the conversation is told from its beginning). The
 /// session is one of this process; when `up` is false it is let go of at once, so that it is down as a far computer's is when its link
 /// drops, and what is said to it goes nowhere.
-fn chat_window(
+pub(super) fn chat_window(
     cx: &mut TestAppContext,
     up: bool,
     said: Vec<Event>,
