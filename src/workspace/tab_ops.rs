@@ -214,7 +214,8 @@ impl Workspace {
             .get(&tab.focused)
             .map(|pane| {
                 let terminal = pane.terminal.read(cx);
-                let name = terminal.heading();
+                // A pane that is switched keeps the name it had until the other form has drawn (`switch_cover`).
+                let name = pane.held().map_or_else(|| terminal.heading(), |held| held.name.clone());
                 let folder = terminal.folder().filter(|folder| *folder != name);
                 (name, folder)
             })

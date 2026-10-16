@@ -45,6 +45,7 @@ mod checkpoints_view;
 mod schedules_view;
 mod popover_kit;
 pub mod prompt_bar;
+mod switch_cover;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -241,6 +242,9 @@ struct Pane {
     /// last looked at.
     project: Option<Found>,
     _subscriptions: Vec<Subscription>,
+    /// What the pane keeps while it is switched between the conversation and the agent's own screen, until the other form has
+    /// drawn: the name and tile its head and tab go on showing, and what the card over its body says (`switch_cover`).
+    switching: Option<switch_cover::Switching>,
 }
 
 impl Pane {

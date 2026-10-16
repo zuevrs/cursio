@@ -725,11 +725,16 @@ impl Workspace {
         let shows_chat = pane.shows_chat();
         // The form it would be switched to, when the agent in the pane has both.
         let switch_to = self.form_to_switch_to(id, cx);
-        let has_form_switch = forms::shows_form_switch(switch_to);
+        // A pane that is being switched keeps its control, which cannot be pressed while the other form opens, and keeps the name its head
+        // said before the press until that form has drawn (`switch_cover`): the shell that stands in for it meanwhile is nobody's business.
+        let switching = pane.held().map(|held| held.to);
+        let has_form_switch = forms::shows_form_switch(switch_to) || switching.is_some();
+        let form_shown_is_chat = switching.map_or(shows_chat, |to| to == Form::Chat);
+        let layer = self.switch_layer(id, cx);
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
-                terminal.heading(),
+                self.head_name(id, cx),
                 terminal.short_dir(),
                 terminal.exited,
                 terminal.lost,
@@ -1264,17 +1269,19 @@ impl Workspace {
                         None => segment,
                     }
                 };
+                // While the other form opens the one that was asked for is the one that is lit.
                 let chat_seg = match fit.form {
-                    ChipFit::Full | ChipFit::Ellipsis => half("pane-view-chat", assets::CHAT, Some("Chat"), None, shows_chat),
-                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-chat", assets::CHAT, None, Some("Chat"), shows_chat),
+                    ChipFit::Full | ChipFit::Ellipsis => half("pane-view-chat", assets::CHAT, Some("Chat"), None, form_shown_is_chat),
+                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-chat", assets::CHAT, None, Some("Chat"), form_shown_is_chat),
                 };
                 let screen_seg = match fit.form {
-                    ChipFit::Full => half("pane-view-screen", assets::PROMPT, Some("Terminal"), None, !shows_chat),
-                    ChipFit::Ellipsis => half("pane-view-screen", assets::PROMPT, Some("Term\u{2026}"), Some("Terminal"), !shows_chat),
-                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-screen", assets::PROMPT, None, Some("Terminal"), !shows_chat),
+                    ChipFit::Full => half("pane-view-screen", assets::PROMPT, Some("Terminal"), None, !form_shown_is_chat),
+                    ChipFit::Ellipsis => half("pane-view-screen", assets::PROMPT, Some("Term\u{2026}"), Some("Terminal"), !form_shown_is_chat),
+                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-screen", assets::PROMPT, None, Some("Terminal"), !form_shown_is_chat),
                 };
                 this.child(
                     controls::segmented(theme)
+                        .when(switching.is_some(), |control| control.opacity(0.5))
                         .child(probe::named(chat_seg.on_click(choose(Form::Chat)), move || format!("pane-chat-{id}")))
                         .child(probe::named(screen_seg.on_click(choose(Form::Terminal)), move || format!("pane-screen-{id}"))),
                 )
@@ -1330,10 +1337,10 @@ impl Workspace {
                     .relative()
                     .px(px(12.0))
                     .pb(px(10.0))
-                    .when(!shows_chat, |this| this.child(pane.view.clone()))
+                    .when(!shows_chat, |this| this.child(layer.live.wrap(id, pane.view.clone())))
                     // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.
                     .when(!shows_chat && pane.tsp.read(cx).shows(cx), |this| this.child(pane.tsp.clone()))
-                    .when_some(pane.chat.clone().filter(|_| shows_chat), |this, chat| this.child(chat))
+                    .when_some(pane.chat.clone().filter(|_| shows_chat), |this, chat| this.child(layer.live.wrap(id, chat)))
                     // Outside the terminal's own view, so that its keys (paste,
                     // select all) are not the find field's.
                     .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
@@ -1341,7 +1348,9 @@ impl Workspace {
                     .when_some(pane.note.as_ref(), |this, note| {
                         this.child(pane_note(note, theme, cx.reduce_motion()))
                     })
-                    .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner)),
+                    .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
+                    // The card of a pane that is being switched, over everything that the body has (`switch_cover`).
+                    .children(layer.card),
             )
             .children(pane.view.read(cx).prompt_bar.clone().filter(|_| !shows_chat))
             // While a pane is carried: where it would go if it were dropped against an edge of this one.

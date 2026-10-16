@@ -175,7 +175,18 @@ impl Workspace {
         let Some(command) = command else {
             return;
         };
+        // What the pane wears now (its name, its tile) is kept for the one that takes its place, and the way back to this form is kept
+        // with it, until the other form has drawn (`switch_cover`).
+        let way_back = match switch.from {
+            Form::Chat => switch.product.chat(session.as_deref()),
+            Form::Terminal => switch.product.terminal(session.as_deref()),
+        }
+        .map(|command| switch_cover::WayBack { command, cwd: switch.cwd.clone(), session: session.clone() });
+        let held = self.hold_for_switch(id, &switch, way_back, cx);
         let new = self.replace_pane(id, format!("{command}\r"), switch.cwd, session, window, cx);
+        if let (Some(new), Some(held)) = (new, held) {
+            self.begin_switching(new, held, cx);
+        }
         // Not found: the chat begins anew, and it says so (the agent in its own screen starts as it does, and is plainly new).
         if back == sessions::Back::New
             && switch.from.other() == Form::Chat
