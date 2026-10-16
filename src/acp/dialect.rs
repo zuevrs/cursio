@@ -3,7 +3,8 @@ use super::*;
 // ---- what a tool's result says of a command ---------------------------------------------------
 //
 // Agents do not agree on where a command's output and its exit code are. Most say the output in `content` and the code nowhere;
-// OpenCode and omp say both in `rawOutput`, each in a shape of its own, and omp puts an echo of the command and notices of its own
+// OpenCode (`opencode acp`), Cursor Agent (`cursor-agent acp`), pi (`pi-acp`) and omp say both or their summaries in `rawOutput`, each
+// in a shape of its own, and omp puts an echo of the command and notices of its own
 // in `content` too, and Claude Code (`@agentclientprotocol/claude-agent-acp`) and Codex (`@agentclientprotocol/codex-acp`) put the
 // output of a command in a markdown fence in `content` or stream it through `_meta.terminal_output` / `_meta.terminal_output_delta`
 // with `_meta.terminal_exit`.
