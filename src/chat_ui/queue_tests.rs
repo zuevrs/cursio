@@ -137,3 +137,126 @@ fn a_scrolled_up_reader_keeps_their_place_and_unread_counts_a_taken_queued_messa
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn new_line_divider_tracks_unread_turn_carrier_and_clears_on_user_send(cx: &mut TestAppContext) {
+    let mut initial = Vec::new();
+    for i in 0..8 {
+        initial.push(Event::User { text: format!("Loaded turn {i}"), queued: false, files: Vec::new() });
+        initial.push(Event::Started);
+        initial.push(Event::Said { text: format!("History paragraph {i}: {}", "word ".repeat(24)), fresh: true });
+        initial.push(Event::Done { how: chat::How::Fine, words: "done".into(), secs: 1 });
+    }
+    let (_guard, handle, terminal, view) = chat_window(cx, true, initial);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(640.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(!all.contains("chat-new-line:"), "initial history load must not show New line:\n{all}");
+
+        // A turn watched at the bottom never leaves a New line behind.
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::User { text: "Watched turn".into(), queued: false, files: Vec::new() },
+                    Event::Started,
+                    Event::ToolBegan {
+                        id: "t-watched".into(),
+                        title: "Read src/main.rs".into(),
+                        kind: "read".into(),
+                        parent: None,
+                        agent: None,
+                        args: None,
+                    },
+                    Event::ToolEnded {
+                        id: "t-watched".into(),
+                        title: "Read src/main.rs".into(),
+                        ok: true,
+                        details: Vec::new(),
+                        stopped: false,
+                    },
+                    Event::Said { text: format!("Watched answer: {}", "word ".repeat(20)), fresh: true },
+                    Event::Done { how: chat::How::Fine, words: "done".into(), secs: 1 },
+                ],
+                cx,
+            );
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(!all.contains("chat-new-line:"), "turn watched at the bottom must not show New line:\n{all}");
+
+        // Scroll slightly up so the reader is away from the end while the next turn arrives, with the new turn still in the viewport.
+        let list = view.read(cx).list.clone();
+        list.update(cx, |list, cx| {
+            list.scroll_to_item(6, cx);
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).list.read(cx).is_scrolled_up());
+
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::Started,
+                    Event::ToolBegan {
+                        id: "t-unread".into(),
+                        title: "Read src/lib.rs".into(),
+                        kind: "read".into(),
+                        parent: None,
+                        agent: None,
+                        args: None,
+                    },
+                    Event::ToolEnded {
+                        id: "t-unread".into(),
+                        title: "Read src/lib.rs".into(),
+                        ok: true,
+                        details: Vec::new(),
+                        stopped: false,
+                    },
+                    Event::Said { text: "Unread answer arrived while scrolled up.".into(), fresh: true },
+                    Event::Done { how: chat::How::Fine, words: "done".into(), secs: 1 },
+                ],
+                cx,
+            );
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).unread, 1, "unread chip counts the new Said item");
+        assert!(view.read(cx).slots.iter().filter(|slot| slot.fresh).count() == 1, "exactly one carrier slot is marked fresh");
+
+        // Scroll to the bottom: the "1 new" chip clears, while the "New" line stays above the unread turn while reading it.
+        list.update(cx, |list, cx| {
+            list.scroll_to_end(cx);
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert_eq!(view.read(cx).unread, 0, "scrolling to bottom clears unread chip");
+        assert!(all.contains("chat-new-line:"), "New line remains visible above the turn that arrived while scrolled up:\n{all}");
+
+        // Sending the user's next message moves `read_mark` to `items.len()` and clears the "New" line.
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::User { text: "Next message".into(), queued: false, files: Vec::new() },
+                    Event::Started,
+                ],
+                cx,
+            );
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(!all.contains("chat-new-line:"), "sending next message clears the New line:\n{all}");
+        assert!(view.read(cx).slots.iter().all(|slot| !slot.fresh), "no slot remains fresh after user send");
+    })
+    .unwrap();
+}
+
