@@ -53,6 +53,11 @@
 //!                     95th percentile and worst, in milliseconds, by the clock on the wall and by the CPU time of the thread, which a
 //!                     busy machine does not stretch; `busy_ms` is all the CPU time that thread used for a frame, with what it was
 //!                     told in between): what a window costs while a program streams into it
+//! strip /tmp/s 0 75 150 300   pictures of the window taken that many milliseconds after the step began: kept in memory
+//!                     and written as /tmp/s-<ms>.png afterwards, so that writing one does not slow the next, and /tmp/s.txt says
+//!                     when each was really taken (a picture of a move; needs the `offscreen` feature; `CURSIO_MOTION=1` for a move)
+//! frametimes 20 /tmp/f.txt   draw a frame every 16 ms for 20 seconds, as a window that is looked at does, and write how long
+//!                     the frames took: `frames=N p50=.. p95=.. max=.. mean=..` in milliseconds (what a stream costs a frame)
 //! render /tmp/s.png [backdrop]   draw a frame to a file, over a colour such
 //!                     as d7dae0, without showing the window (needs the
 //!                     `offscreen` feature)
@@ -213,6 +218,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     );
                     let _ = std::fs::write(&path, report);
                 }
+                "frametimes" => {
+                    let mut parts = rest.split_whitespace();
+                    let seconds = parts.next().and_then(|seconds| seconds.parse::<f64>().ok()).unwrap_or(5.0).clamp(0.1, 120.0);
+                    let path = parts.next().unwrap_or("/tmp/cursio-frametimes.txt").to_string();
+                    let times = frame_times(&window, cx, Duration::from_secs_f64(seconds)).await;
+                    if let Err(error) = std::fs::write(&path, format!("{}\n", frame_summary(&times))) {
+                        eprintln!("cursio: cannot write {path}: {error}");
+                    }
+                }
                 #[cfg(feature = "offscreen")]
                 "render" => {
                     let mut parts = rest.split_whitespace();
@@ -231,6 +245,38 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                         Ok(Err(error)) => eprintln!("cursio: cannot render: {error}"),
                         Err(error) => eprintln!("cursio: cannot render: {error}"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "strip" => {
+                    let mut parts = rest.split_whitespace();
+                    let prefix = parts.next().unwrap_or("/tmp/cursio-strip").to_string();
+                    let moments: Vec<u64> = parts.filter_map(|moment| moment.parse().ok()).collect();
+                    let began = std::time::Instant::now();
+                    let mut taken = Vec::new();
+                    for moment in moments {
+                        if let Some(wait) = Duration::from_millis(moment).checked_sub(began.elapsed()) {
+                            cx.background_executor().timer(wait).await;
+                        }
+                        // The picture is of the last frame drawn, so a frame is drawn for the moment first.
+                        draw_now(&window, cx);
+                        let at = began.elapsed();
+                        match window.update(cx, |_, window, _| window.render_to_image()) {
+                            Ok(Ok(image)) => taken.push((moment, at, image)),
+                            Ok(Err(error)) => eprintln!("cursio: cannot render: {error}"),
+                            Err(error) => eprintln!("cursio: cannot render: {error}"),
+                        }
+                    }
+                    let mut said = String::new();
+                    for (moment, at, mut image) in taken {
+                        over_backdrop(&mut image, 0xd7dae0);
+                        if let Err(error) = image.save(format!("{prefix}-{moment}.png")) {
+                            eprintln!("cursio: cannot write {prefix}-{moment}.png: {error}");
+                        }
+                        said.push_str(&format!("{moment} taken at {} ms\n", at.as_millis()));
+                    }
+                    if let Err(error) = std::fs::write(format!("{prefix}.txt"), said) {
+                        eprintln!("cursio: cannot write {prefix}.txt: {error}");
                     }
                 }
                 "type" => {
@@ -1309,6 +1355,46 @@ async fn settle(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
     draw_now(window, cx);
 }
 
+/// Draws a frame every 16 ms for `span` and says how long each took, in milliseconds: the cost of a frame while something goes on
+/// (a stream of words, a move), which a frame drawn once to look at does not show.
+async fn frame_times(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp, span: Duration) -> Vec<f64> {
+    let (start, mut times) = (std::time::Instant::now(), Vec::new());
+    while start.elapsed() < span {
+        cx.background_executor().timer(Duration::from_millis(16)).await;
+        let began = std::time::Instant::now();
+        draw_now(window, cx);
+        times.push(began.elapsed().as_secs_f64() * 1000.0);
+    }
+    times
+}
+
+/// The time at the given share (0 to 100) of the frames, the nearest one of them: 95 is the time that nineteen frames in twenty beat.
+fn percentile(times: &[f64], share: f64) -> f64 {
+    let mut sorted = times.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    match sorted.len() {
+        0 => 0.0,
+        n => sorted[((share / 100.0) * (n - 1) as f64).round() as usize],
+    }
+}
+
+/// How many frames, and their median, 95th percentile, slowest and mean time in milliseconds, as one line; and the medians of the first
+/// and of the last tenth of them, which tell whether the cost of a frame grows as a stream goes on.
+fn frame_summary(times: &[f64]) -> String {
+    let mean = if times.is_empty() { 0.0 } else { times.iter().sum::<f64>() / times.len() as f64 };
+    let max = times.iter().copied().fold(0.0, f64::max);
+    let tenth = (times.len() / 10).max(1).min(times.len());
+    let (head, tail) = (percentile(&times[..tenth], 50.0), percentile(&times[times.len() - tenth..], 50.0));
+    format!(
+        "frames={} p50={:.2} p95={:.2} max={:.2} mean={:.2} first_tenth_p50={head:.2} last_tenth_p50={tail:.2}",
+        times.len(),
+        percentile(times, 50.0),
+        percentile(times, 95.0),
+        max,
+        mean
+    )
+}
+
 /// What a picture is taken after (`render`, `railshot`): the frames that let the window come to rest. A run that asked for its
 /// motion (`CURSIO_MOTION`) wants the picture of a moment in the middle of a move, which those frames would let finish, so it
 /// gets only the frame that every step starts with.
@@ -2000,6 +2086,19 @@ fn report_of(kind: &str, shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_times_of_frames_are_summed_up_by_the_nearest_frame_at_each_share() {
+        let times: Vec<f64> = (1..=100).map(f64::from).collect();
+        assert_eq!(percentile(&times, 50.0), 51.0, "the median of one to a hundred, the nearest frame");
+        assert_eq!(percentile(&times, 95.0), 95.0);
+        assert_eq!(percentile(&times, 100.0), 100.0);
+        assert_eq!(percentile(&[], 95.0), 0.0, "no frames, no time");
+        assert_eq!(frame_summary(&[2.0, 4.0]), "frames=2 p50=4.00 p95=4.00 max=4.00 mean=3.00 first_tenth_p50=2.00 last_tenth_p50=4.00");
+        assert_eq!(frame_summary(&[]), "frames=0 p50=0.00 p95=0.00 max=0.00 mean=0.00 first_tenth_p50=0.00 last_tenth_p50=0.00");
+        let growing: Vec<f64> = (1..=100).map(f64::from).collect();
+        assert!(frame_summary(&growing).ends_with("first_tenth_p50=6.00 last_tenth_p50=96.00"), "{}", frame_summary(&growing));
+    }
 
     #[test]
     fn a_wait_names_a_report_a_time_and_the_text_with_its_spaces() {

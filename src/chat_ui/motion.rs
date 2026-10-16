@@ -504,6 +504,41 @@ mod tests {
         words.iter().map(|words| words.to_string()).collect()
     }
 
+    /// Whether an element that a helper made is one that animates (`widgets::eased` wraps it) or the plain element that was given.
+    fn animates(mut element: AnyElement) -> bool {
+        element.downcast_mut::<widgets::Eased<AnyElement>>().is_some() || element.downcast_mut::<widgets::Eased<Div>>().is_some()
+    }
+
+    #[test]
+    fn where_motion_is_not_wanted_no_move_is_told_of_and_no_helper_builds_an_animation() {
+        let (mut all, mut queue, start) = (Disclosures::default(), Queue::default(), Instant::now());
+        // What the rows ask is `wanted` = `widgets::moves()`: off, a thought that ends, a fold that is pressed and a drawer that is
+        // toggled are changes that no move comes of, however they come.
+        let moving = all.look("thought-1", true, OPEN, start, false);
+        assert_eq!(moving, None);
+        all.touched("thought-1", at(start, 8));
+        assert_eq!(all.look("thought-1", false, OPEN, at(start, 16), false), None, "it shut, and that is all");
+        assert_eq!(all.look("todos", true, Tempo::DRAWER, at(start, 24), false), None);
+        assert_eq!(all.look("todos", false, Tempo::DRAWER, at(start, 40), false), None);
+        // A line that leaves the queue is not kept to be drawn going.
+        queue.look(&lines(&["a", "b"]), start, false);
+        assert!(queue.look(&lines(&["b"]), at(start, 16), false).is_empty());
+        // So the helpers are given nothing to move, and make the plain element: no `Eased`, no timer.
+        assert!(!animates(reveal(div(), ("a-body", 0), moving, OPEN)));
+        assert!(!animates(reveal(div(), ("a-body", 0), None, Tempo::DRAWER)));
+        assert!(!animates(arrive(div(), None)), "an arrival that was not seen to come (it is noted only where motion is wanted)");
+    }
+
+    #[test]
+    fn where_motion_is_wanted_the_same_helpers_do_animate() {
+        let (mut all, start) = (Disclosures::default(), Instant::now());
+        all.look("thought-1", true, OPEN, start, true);
+        let moving = all.look("thought-1", false, OPEN, at(start, 16), true);
+        assert!(moving.is_some());
+        assert!(animates(reveal(div(), ("a-body", 0), moving, OPEN)));
+        assert!(animates(arrive(div(), Some(3))));
+    }
+
     #[test]
     fn a_line_that_is_sent_is_kept_where_it_stood_for_the_time_of_its_going() {
         let (mut queue, start) = (Queue::default(), Instant::now());
