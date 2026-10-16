@@ -1026,7 +1026,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .flex()
         .flex_col()
         .gap(px(design::MD))
-        .p(px(controls::CARD_PAD))
+        .p(px(design::MD))
         .rounded(px(R_PANEL))
         .bg(ground(theme))
         .child(head)
