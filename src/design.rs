@@ -4,7 +4,8 @@
 //! Four tones, all solid. `Ground` is the window (the one tone that lets the desktop through, and only when the window is
 //! glass), `Raised` a pane or a panel on it, `Sunken` a well in either (an input, a track, a column) and `Floating` what
 //! comes over the rest (a menu, a popover, the palette), which has a shadow and no outline. What sits in a pane has no
-//! fill at rest: `hover`, `selected` and `pressed` give it the tone taken a few per cent towards the text.
+//! fill at rest: `hover`, `selected` and `pressed` give it the tone taken a few per cent towards the text. One fill besides
+//! the ground is see-through: the pill of the picked tab on a dark scheme (`picked_look`), so that it takes the glass.
 //!
 //! The scale. Spacing is 4, 8, 12, 16 and 24 points and nothing in the frame is spaced by another number; corners are
 //! 6 for what is small (a chip, a tile, a key), 10 for what is clicked or typed in (a row, a button, a field, a menu), 14 for a
@@ -158,8 +159,9 @@ pub trait Surface: Styled + Sized {
     }
 
     /// The pill that marks the one picked among its neighbours on the bar or in the sidebar, painted as `picked_look` says: a fill
-    /// lit from above and the shadow that lifts it off the bar, thin on the glass. On a dark scheme a neighbour under the pointer is
-    /// already lighter than the pane's own tone, so the pill goes one picked step further and stays the strongest thing in its row.
+    /// lit from above and the shadow that lifts it off the bar, thin on a dark scheme so that it takes what is behind it. On a dark
+    /// scheme a neighbour under the pointer is already lighter than the pane's own tone, so the pill goes further and stays the
+    /// strongest thing in its row.
     fn picked_pill(self, theme: &Theme) -> Self {
         let look = picked_look(theme);
         self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0))).shadow(vec![look.shadow])
@@ -270,7 +272,9 @@ pub struct PickedLook {
 /// lit is not see-through" (`lit`). Where nothing shows through, over the ground, it is as far from it as the tone that has
 /// always marked a picked thing was at its foot, and lighter above: a thin pill is never the fainter for it. On the glass of the
 /// cards (a bar that is mostly their colour) the desktop can only be lighter, so it is thinner, and its words are held to the
-/// worst desktop there could be (`tests`).
+/// worst desktop there could be (`tests`). There the bar's own fill lies under the pill, and GPUI's blend adds the alphas of what
+/// is drawn in one place (bar, shadow, pill): their sum is over 1, so the system's glass does not show through the pill. A bar
+/// that left a hole under the picked tab would let it.
 ///
 /// On paper it is the pane's own white, a hair deeper at its foot: it cannot be lighter than the pane, so a fainter shadow does
 /// the lifting, and it is thin only on the glass.
