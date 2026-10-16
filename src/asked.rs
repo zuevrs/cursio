@@ -604,7 +604,7 @@ pub fn refresh_far(dir: &Path, machine: &str, far: &Far, root: &Path, asker: &As
 }
 
 /// The most sessions that are taken from what a computer tells of one agent (`cursio acp --list` keeps this many).
-const MOST_ANSWERED: usize = 100;
+const MOST_ANSWERED: usize = 200;
 
 /// What a computer knows of itself, to answer for its agents: its chat list, the programs that are on it, and the Cursio
 /// that does the asking (this one).
