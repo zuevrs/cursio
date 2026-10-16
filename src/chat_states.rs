@@ -1328,7 +1328,7 @@ mod tests {
             name: "Model".into(),
             category: "model".into(),
             current: "s".into(),
-            choices: vec![Choose { value: "s".into(), name: "Sonnet 5.5".into(), note: String::new() }],
+            choices: vec![Choose { value: "s".into(), name: "Sonnet 5.5".into(), note: String::new(), group: String::new() }],
         };
         said.apply(Event::Settings { items: vec![mode, model] });
         assert_eq!(model_of(&said), Some("Sonnet 5.5"));

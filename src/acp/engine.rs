@@ -393,6 +393,7 @@ fn choose_of(value: &Value, id: &str, name: &str) -> Option<chat::Choose> {
         value: own.to_string(),
         name: text(value, name).unwrap_or(own).to_string(),
         note: text(value, "description").unwrap_or_default().to_string(),
+        group: String::new(),
     })
 }
 
@@ -415,8 +416,8 @@ fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
                 };
                 let note = text(option, "description").unwrap_or_default().to_string();
                 let choices = vec![
-                    chat::Choose { value: "true".to_string(), name: "On".to_string(), note: note.clone() },
-                    chat::Choose { value: "false".to_string(), name: "Off".to_string(), note },
+                    chat::Choose { value: "true".to_string(), name: "On".to_string(), note: note.clone(), group: String::new() },
+                    chat::Choose { value: "false".to_string(), name: "Off".to_string(), note, group: String::new() },
                 ];
                 return Some(chat::Setting {
                     id: id.to_string(),
@@ -433,7 +434,12 @@ fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
             let mut take = |list: &Vec<Value>| {
                 for value in list {
                     if let Some(inner) = value.get("options").and_then(Value::as_array) {
-                        choices.extend(inner.iter().filter_map(|value| choose_of(value, "value", "name")));
+                        let group = text(value, "name").or_else(|| text(value, "group")).unwrap_or_default();
+                        choices.extend(inner.iter().filter_map(|value| {
+                            let mut choice = choose_of(value, "value", "name")?;
+                            choice.group = group.to_string();
+                            Some(choice)
+                        }));
                     } else if let Some(choice) = choose_of(value, "value", "name") {
                         choices.push(choice);
                     }
