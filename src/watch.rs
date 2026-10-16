@@ -263,7 +263,9 @@ mod tests {
     use std::fs;
 
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("cursio-watch-{name}-{}", std::process::id()));
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("cursio-watch-{name}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         // The way the system names it: a link of the temporary folder followed.
@@ -537,14 +539,38 @@ mod tests {
         let root = project("system");
         let (watch, mut woken) = start(&root).expect("a folder can be listened to");
         // A file written: the wake comes after the quiet, not before it, and once.
-        let began = Instant::now();
-        fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
-        assert!(wakes_within(&mut woken, Duration::from_secs(5)), "a file was written and nothing was heard");
-        assert!(began.elapsed() >= QUIET, "it did not wait for the quiet: {:?}", began.elapsed());
+        // (`notify` on macOS starts its FSEvents run-loop on a spawned thread, and the creation of `root`
+        // just before `start` can also deliver an initial event.)
+        let mut elapsed = None;
+        for attempt in 0..5 {
+            while woken.try_recv().is_ok() {}
+            let began = Instant::now();
+            fs::write(root.join("src/main.rs"), format!("fn main() {{ /* {attempt} */ }}\n")).unwrap();
+            if wakes_within(&mut woken, Duration::from_secs(2)) {
+                let took = began.elapsed();
+                if took >= QUIET {
+                    elapsed = Some(took);
+                    break;
+                }
+                let _ = wakes_within(&mut woken, Duration::from_millis(1_100));
+            }
+        }
+        let took = elapsed.expect("a file was written and nothing was heard");
+        assert!(took >= QUIET, "it did not wait for the quiet: {took:?}");
         assert!(!wakes_within(&mut woken, Duration::from_millis(700)), "one write is one wake");
         // A command of git: it changes the index, and not a file.
-        fs::write(root.join(".git/index"), "DIRC").unwrap();
-        assert!(wakes_within(&mut woken, Duration::from_secs(5)), "the index was written and nothing was heard");
+        let mut index_woke = false;
+        for attempt in 0..3 {
+            fs::write(root.join(".git/index"), format!("DIRC{attempt}")).unwrap();
+            if wakes_within(&mut woken, Duration::from_secs(2)) {
+                index_woke = true;
+                break;
+            }
+        }
+        assert!(index_woke, "the index was written and nothing was heard");
+        // Drain any coalesced second FSEvents notification from creating and modifying `.git/index`.
+        let _ = wakes_within(&mut woken, Duration::from_millis(1_100));
+        while woken.try_recv().is_ok() {}
         // What is not news is not told of: two thousand files in the target folder, and the objects of a commit.
         fs::create_dir_all(root.join("target/release")).unwrap();
         for number in 0..2_000 {

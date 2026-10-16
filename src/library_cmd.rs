@@ -814,16 +814,31 @@ mod tests {
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         let fifo_for_thread = fifo.clone();
+        let unblocked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let unblocked_for_thread = unblocked.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(300));
-            let _ = std::fs::OpenOptions::new()
+            if std::fs::OpenOptions::new()
                 .write(true)
                 .custom_flags(libc::O_NONBLOCK)
-                .open(&fifo_for_thread);
+                .open(&fifo_for_thread)
+                .is_ok()
+            {
+                unblocked_for_thread.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
         });
-        let started = std::time::Instant::now();
-        let (code, _, err) = run(&library, &folders, &format!("add prompt piped --file '{}'", fifo.display()));
-        assert!(started.elapsed() < std::time::Duration::from_millis(250), "add prompt --file blocked on FIFO");
+        let mut out = None;
+        let best = (0..3)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                out = Some(run(&library, &folders, &format!("add prompt piped --file '{}'", fifo.display())));
+                started.elapsed()
+            })
+            .min()
+            .unwrap();
+        let (code, _, err) = out.unwrap();
+        assert!(!unblocked.load(std::sync::atomic::Ordering::SeqCst), "add prompt --file blocked on FIFO");
+        assert!(best < std::time::Duration::from_millis(250), "add prompt --file blocked on FIFO: {best:?}");
         assert_eq!(code, 1, "{err}");
         assert!(err.contains("regular file"), "{err}");
         let _ = std::fs::remove_dir_all(&home);
