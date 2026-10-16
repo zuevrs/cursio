@@ -932,6 +932,7 @@ mod tests {
     fn the_track_of_marks_is_a_column_at_the_right_edge_beside_the_viewer_which_keeps_the_rest(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::AppContext as _;
         use gpui_kit::test::TestWindowExt as _;
+        let _guard = crate::probe::lock_window();
         let (handle, host) = cx.update(|cx| {
             gpui_kit::init(cx);
             gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| cx.new(|_| Beside { marks: marks_of(&shown(), false) }))
@@ -970,5 +971,7 @@ mod tests {
         crate::probe::forget_named("kit-test-viewer");
         assert_eq!(drawn(cx, "kit-test-viewer"), Some([0.0, 0.0, 300.0, 200.0]));
         assert_eq!(spot_of("diff-kit-markers"), None);
+        crate::probe::forget_named("diff-kit-markers");
+        crate::probe::forget_named("kit-test-viewer");
     }
 }

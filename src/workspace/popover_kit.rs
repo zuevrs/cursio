@@ -66,8 +66,6 @@ mod harness {
     use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Entity, InputEvent as _, Render, TestAppContext, Window, WindowOptions};
     use std::collections::BTreeMap;
 
-    pub(in crate::workspace) static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     pub(in crate::workspace) fn theme() -> Theme {
         Theme::new(Appearance::Dark)
     }
@@ -76,8 +74,8 @@ mod harness {
     pub(in crate::workspace) fn window<V: Render + 'static>(
         cx: &mut TestAppContext,
         make: impl FnOnce(&mut Window, &mut Context<V>) -> V,
-    ) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<V>) {
-        let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    ) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<V>) {
+        let guard = crate::probe::lock_window();
         let (handle, view) = cx.update(|cx| {
             gpui_kit::init(cx);
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| cx.new(|cx| make(window, cx))).expect("a window")
@@ -88,23 +86,30 @@ mod harness {
     /// A frame is drawn twice (what is drawn now is what is left of the names that start with `prefix`), and the controls with such a name
     /// are read: where each is, as its left and top edge, its width and its height.
     pub(in crate::workspace) fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> BTreeMap<String, [f32; 4]> {
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            crate::probe::forget_named(prefix);
-            window.render_frame(cx);
-        })
-        .expect("the window is open");
-        crate::probe::all()
-            .lines()
-            .filter_map(|line| {
-                let (name, rest) = line.split_once(": ")?;
-                if !name.starts_with(prefix) {
-                    return None;
-                }
-                let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
-                Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
-            })
-            .collect()
+        for _ in 0..6 {
+            let map: BTreeMap<String, [f32; 4]> = cx
+                .update_window(handle, |_, window, cx| {
+                    window.render_frame(cx);
+                    crate::probe::forget_named(prefix);
+                    window.render_frame(cx);
+                    crate::probe::all()
+                        .lines()
+                        .filter_map(|line| {
+                            let (name, rest) = line.split_once(": ")?;
+                            if !name.starts_with(prefix) {
+                                return None;
+                            }
+                            let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+                            Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
+                        })
+                        .collect()
+                })
+                .expect("the window is open");
+            if !map.is_empty() {
+                return map;
+            }
+        }
+        BTreeMap::new()
     }
 
     /// The names of the controls that a frame drew, of those that start with `prefix`.
