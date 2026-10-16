@@ -12,6 +12,9 @@ use super::*;
 /// How long a pane takes to grow to the size of the tab, or to go back to its place: Rex's zoom is a quarter of a second,
 /// and a pane on its way holds the eye for as long as this and no longer.
 const ZOOM_TIME: Duration = Duration::from_millis(220);
+const ZOOM_DOT_TOP: f32 = 5.0;
+const ZOOM_DOT_RIGHT: f32 = 12.0;
+const ZOOM_DOT_SIZE: f32 = 5.0;
 
 /// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is: quick at first, then settling.
 fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
@@ -137,7 +140,7 @@ impl Workspace {
     /// The mark of a tab that has a pane zoomed: a small dot at the corner of its chip, or of its row.
     pub(super) fn zoom_dot(&self, ix: usize) -> impl IntoElement {
         probe::named(
-            div().absolute().top(px(3.0)).right(px(4.0)).size(px(5.0)).rounded_full().bg(self.theme.accent),
+            div().absolute().top(px(ZOOM_DOT_TOP)).right(px(ZOOM_DOT_RIGHT)).size(px(ZOOM_DOT_SIZE)).rounded_full().bg(self.theme.accent),
             move || format!("tab-zoom-{ix}"),
         )
     }
@@ -294,5 +297,14 @@ mod tests {
         assert!(memory.from(5, after(start, 40)).is_none(), "a tab that was left does not go on moving");
         memory.look(2, Some(6), &[(6, whole)], after(start, 50));
         assert_eq!(memory.from(6, after(start, 60)), Some((cell, 2)));
+    }
+
+    #[test]
+    fn zoom_dot_sits_inside_the_stadium_pill_shoulder() {
+        let radius = tabs::HEIGHT * 0.5;
+        let dx = (radius - ZOOM_DOT_RIGHT).max(0.0);
+        let dy = (radius - ZOOM_DOT_TOP).max(0.0);
+        let dist = (dx * dx + dy * dy).sqrt();
+        assert!(dist + ZOOM_DOT_SIZE * 0.5 < radius, "zoom dot must sit inside the rounded pill corner: dist={dist} radius={radius}");
     }
 }
