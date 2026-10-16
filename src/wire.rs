@@ -1217,6 +1217,36 @@ mod tests {
         let old = br#"{"id":1,"pid":2,"cols":80,"rows":24,"scrollback":100,"process":"zsh","cwd":null,"title":null,"exited":null}"#;
         let info: PaneInfo = serde_json::from_slice(old).unwrap();
         assert_eq!(info.name, None);
+        assert_eq!(info.parent, None);
+        assert!(info.children.is_empty());
+
+        // PaneInfo with parent and children round-trips, and omits them when empty.
+        let mut with_family = info.clone();
+        with_family.parent = Some(10);
+        with_family.children = vec![11, 12];
+        let encoded = serde_json::to_string(&with_family).unwrap();
+        assert!(encoded.contains("\"parent\":10") && encoded.contains("\"children\":[11,12]"), "{encoded}");
+        let decoded: PaneInfo = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, with_family);
+        let without_family = serde_json::to_string(&info).unwrap();
+        assert!(!without_family.contains("\"parent\"") && !without_family.contains("\"children\""), "{without_family}");
+
+        // Launch round-trips with and without idem (backwards-compatible with older frames).
+        let old_launch = br#"{"cwd":"/tmp","name":"w","input":"claude\r"}"#;
+        let parsed_launch: Launch = serde_json::from_slice(old_launch).unwrap();
+        assert_eq!(parsed_launch.parent_pane, None);
+        assert_eq!(parsed_launch.idem, None);
+        let with_idem = Launch {
+            cwd: Some("/tmp".into()),
+            name: Some("w".into()),
+            input: Some("claude\r".into()),
+            parent_pane: Some(1),
+            idem: Some("step-1".into()),
+        };
+        let encoded_launch = serde_json::to_string(&with_idem).unwrap();
+        assert!(encoded_launch.contains("\"idem\":\"step-1\""), "{encoded_launch}");
+        let decoded_launch: Launch = serde_json::from_str(&encoded_launch).unwrap();
+        assert_eq!(decoded_launch, with_idem);
     }
 
     fn outside_word() -> Request {

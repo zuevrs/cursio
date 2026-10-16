@@ -2552,4 +2552,84 @@ mod tests {
         assert!(text.contains("screen_prompt_match: menu: Allow tool?"));
         assert!(text.contains("active_ask: Allow bash?"));
     }
+
+    #[test]
+    fn whoami_json_reports_pane_family_depth_and_remaining_caps() {
+        let mut root = pane(1, Some("lead"), "claude");
+        root.children = vec![2, 3];
+        root.status = Some(crate::wire::PaneStatus {
+            state: AgentState::Working,
+            agent: Some("claude".into()),
+            message: None,
+            task: Some("orchestrate wave".into()),
+            activity: None,
+            subagents: Vec::new(),
+            session: None,
+            serial: 1,
+            doing: None,
+        });
+        let mut child = pane(2, Some("worker-a"), "codex");
+        child.parent = Some(1);
+        let mut exited_child = pane(3, Some("worker-b"), "codex");
+        exited_child.parent = Some(1);
+        exited_child.exited = Some(0);
+        let panes = vec![root, child, exited_child];
+        let mut config = Config::default();
+        config.orchestration = crate::config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 4 };
+
+        let root_val = whoami_value(&panes, Some(1), &config);
+        assert_eq!(root_val["pane"], 1);
+        assert_eq!(root_val["name"], "lead");
+        assert_eq!(root_val["task"], "orchestrate wave");
+        assert_eq!(root_val["agent"], "claude");
+        assert_eq!(root_val["parent"], Value::Null);
+        assert_eq!(root_val["children"], json!([2, 3]));
+        assert_eq!(root_val["live_children"], json!([2]));
+        assert_eq!(root_val["depth"], 0);
+        assert_eq!(root_val["caps"]["enabled"], true);
+        assert_eq!(root_val["caps"]["max_depth"], 1);
+        assert_eq!(root_val["caps"]["max_children"], 4);
+        assert_eq!(root_val["caps"]["remaining_depth"], 1);
+        assert_eq!(root_val["caps"]["remaining_children"], 3);
+        assert_eq!(root_val["caps"]["can_spawn"], true);
+
+        let child_val = whoami_value(&panes, Some(2), &config);
+        assert_eq!(child_val["pane"], 2);
+        assert_eq!(child_val["parent"], 1);
+        assert_eq!(child_val["depth"], 1);
+        assert_eq!(child_val["caps"]["remaining_depth"], 0);
+        assert_eq!(child_val["caps"]["can_spawn"], false);
+
+        let text = whoami_text(&root_val);
+        assert!(text.contains("pane:     1 (lead)") && text.contains("children: 2, 3"), "{text}");
+    }
+
+    #[test]
+    fn table_indents_children_under_their_parent_and_refusal_exits_with_code_five() {
+        let mut root = pane(1, Some("lead"), "claude");
+        root.children = vec![2];
+        let mut child = pane(2, Some("worker"), "codex");
+        child.parent = Some(1);
+        child.children = vec![3];
+        let mut grandchild = pane(3, Some("helper"), "claude");
+        grandchild.parent = Some(2);
+        let panes = vec![grandchild, root, child];
+
+        let printed = table(&panes, Some(2));
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(lines.len(), 4, "{printed}");
+        assert!(lines[1].starts_with("1 "), "{printed}");
+        assert!(lines[2].starts_with("  *2 "), "{printed}");
+        assert!(lines[3].starts_with("    3 "), "{printed}");
+
+        let as_json = json(&panes);
+        let arr = as_json.as_array().unwrap();
+        let child_json = arr.iter().find(|v| v["pane"] == 2).unwrap();
+        assert_eq!(child_json["parent"], 1);
+        assert_eq!(child_json["children"], json!([3]));
+
+        // Refusal strings start with "refused:" and map to EXIT_REFUSED (5).
+        assert_eq!(EXIT_REFUSED, 5);
+        assert!(NOTES.contains("5 refused"));
+    }
 }
