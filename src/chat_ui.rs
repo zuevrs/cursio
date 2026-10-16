@@ -66,6 +66,7 @@ mod handoff_bar;
 mod mermaid;
 mod motion;
 mod rich;
+mod strip;
 mod turn;
 mod undo;
 mod unread;
