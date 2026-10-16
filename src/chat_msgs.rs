@@ -120,15 +120,6 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
 
 // ---- what a message says ------------------------------------------------------------------------
 
-/// What a message says as it was said: the user's words as typed, the agent's Markdown as it wrote it. Nothing for an item that is no
-/// message, or says nothing.
-pub fn markdown(item: &Item) -> Option<&str> {
-    match item {
-        Item::User { text, .. } | Item::Said(text) if !text.trim().is_empty() => Some(text.as_str()),
-        _ => None,
-    }
-}
-
 /// What a message says as plain words: what a person types is plain already; the agent's Markdown has its marks taken off.
 pub fn plain(item: &Item) -> Option<String> {
     match item {
@@ -555,7 +546,6 @@ mod tests {
         ] {
             assert!(actions(&item, false, Now { can_fork: true, ..IDLE }).is_empty(), "{item:?}");
         }
-        assert_eq!(markdown(&Item::Thought("hm".into())), None);
         assert_eq!(plain(&Item::Note { text: "n".into(), bad: true }), None);
     }
 
@@ -639,10 +629,8 @@ mod tests {
     }
 
     #[test]
-    fn markdown_is_a_messages_words_as_they_were_said_and_plain_text_has_the_marks_off() {
+    fn plain_text_is_what_a_person_typed_and_the_agents_words_with_the_marks_off() {
         let words = "# Title\n\nSome **bold**, *italic* and ~~gone~~ words with `code`, see [the docs](https://x.y/z).\n\n- one\n- two\n";
-        assert_eq!(markdown(&said(words)), Some(words));
-        assert_eq!(markdown(&user("a *star*")), Some("a *star*"));
         assert_eq!(plain(&user("a *star* is as typed")).as_deref(), Some("a *star* is as typed"));
         assert_eq!(
             plain(&said(words)).as_deref(),
