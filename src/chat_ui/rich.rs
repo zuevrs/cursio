@@ -968,11 +968,13 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded_t(px(design::R_CONTROL))
+        .rounded_t(px(design::R_PANEL))
         .bg(card_ground(theme))
         .child(head)
         .child(line)
-        .when(open, |this| this.child(list).child(to_plan));
+        // Shut, it ends in the line of how far it has come; open, in the line that parts it from the card or the queued lines under it, which
+        // are of a tone that a dark scheme does not tell from its own.
+        .when(open, |this| this.child(list).child(to_plan).child(named(dock_divider(theme), || "plan-divider".to_string())));
     named(card, || "plan-strip".to_string()).into_any_element()
 }
 
@@ -1272,8 +1274,6 @@ pub(super) fn subagents_roster(
             .gap(px(S1))
             .px(px(S3))
             .py(px(S2))
-            .border_t_1()
-            .border_color(theme.card_border)
             .children(agents.iter().enumerate().map(|(ix, sub)| {
                 let is_running = !sub.status.is_over();
                 let status_dot: AnyElement = match sub.status {
@@ -1392,6 +1392,8 @@ pub(super) fn subagents_roster(
         named(list, || "chat-subagents-roster".to_string())
     });
 
+    // A card of the card's own tone and radius, as wide as the card, with no stroke: the pane is what tells it apart. The head and the list
+    // are of one tone, so a line of one point stands between them.
     named(div(), || "chat-subagents-card".to_string())
         .w_full()
         .min_w_0()
@@ -1399,11 +1401,10 @@ pub(super) fn subagents_roster(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(ROUND))
+        .rounded(px(design::R_PANEL))
         .bg(field_ground(theme))
-        .border_1()
-        .border_color(theme.card_border)
         .child(head)
+        .children(roster_body.is_some().then(|| dock_divider(theme)))
         .children(roster_body)
         .into_any_element()
 }

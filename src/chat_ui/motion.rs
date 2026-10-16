@@ -192,9 +192,8 @@ impl Queue {
     }
 }
 
-/// The line that left the queue, drawn as its row was but without its buttons (nothing is to be done with a line that is going) and
-/// without the rule over it (the rule goes at once, and the words are what clears): it shrinks to nothing and clears over `Tempo::LEAVE`,
-/// and the lines under it come up with it.
+/// The line that left the queue, drawn as its row was but without its buttons (nothing is to be done with a line that is going): it
+/// shrinks to nothing and clears over `Tempo::LEAVE`, and the lines under it come up with it.
 pub(super) fn gone_row(line: &Gone, theme: Theme) -> AnyElement {
     let row = div().w_full().overflow_hidden().child(
         div()
