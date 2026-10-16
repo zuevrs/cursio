@@ -8,8 +8,8 @@ use crate::chat::{Item, Tool, ToolState};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// The kind that says a call starts a child agent (see `acp::child`).
-pub const SUBAGENT: &str = "subagent";
+/// The kind that says a call starts a child agent (see `acp::child`); the model that says what agents do names it too.
+pub use crate::activity::SUBAGENT;
 
 // ---- what a command printed ------------------------------------------------------------------------------------------
 
