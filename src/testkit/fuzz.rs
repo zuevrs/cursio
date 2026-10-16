@@ -259,8 +259,21 @@ fn what_is_appended_to_a_text_for_ever_is_refused_at_a_size() {
 fn wire_corpus() -> Vec<Vec<u8>> {
     vec![
         wire::control(&Request::Hello { version: wire::VERSION, outside: true, native: false }),
-        wire::control(&Request::Say { pane: 3, text: "ls -la\n".into(), enter: true }),
-        wire::control(&Request::Keys { pane: 3, keys: vec!["ctrl-c".into(), "enter".into()] }),
+        wire::control(&Request::Say {
+            pane: 3,
+            text: "ls -la\n".into(),
+            enter: true,
+            from: None,
+            when_idle: false,
+            force: false,
+        }),
+        wire::control(&Request::Keys {
+            pane: 3,
+            keys: vec!["ctrl-c".into(), "enter".into()],
+            from: None,
+            when_idle: false,
+            force: false,
+        }),
         wire::control(&Request::Attach { pane: 3, cols: 80, rows: 24, cell_w: 8, cell_h: 17 }),
         wire::control(&Reply::Text { pane: 3, text: "screen text".into() }),
         wire::control(&Reply::Error { pane: Some(1), message: "no such pane".into() }),

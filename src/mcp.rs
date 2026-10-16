@@ -768,6 +768,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 text("pane", PANE).must(),
                 text("text", "What to type.").must(),
                 yes("enter", "Press Return after it (the default); false to leave it typed and unsent."),
+                pick("when", "When to send it: now (the default) or idle (wait until the pane is idle).", &["now", "idle"]),
                 machine(),
             ],
             |params| {
@@ -780,6 +781,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 Ok(Argv::of(&["send"])
                     .machine(params)
                     .flag("--no-enter", !params.unless_no("enter"))
+                    .option("--when", params.some("when"))
                     .word("--")
                     .word(params.pane()?)
                     .word("-")
@@ -797,6 +799,7 @@ pub fn pane_tools() -> Vec<Tool> {
             vec![
                 text("pane", PANE).must(),
                 list("keys", "The keys, in order, e.g. [\"down\", \"enter\"].").must(),
+                pick("when", "When to send it: now (the default) or idle (wait until the pane is idle).", &["now", "idle"]),
                 machine(),
             ],
             |params| {
@@ -804,7 +807,13 @@ pub fn pane_tools() -> Vec<Tool> {
                 if keys.is_empty() {
                     return Err("keys is empty".to_string());
                 }
-                Ok(Argv::of(&["keys"]).machine(params).word("--").word(params.pane()?).words(keys).done(30))
+                Ok(Argv::of(&["keys"])
+                    .machine(params)
+                    .option("--when", params.some("when"))
+                    .word("--")
+                    .word(params.pane()?)
+                    .words(keys)
+                    .done(30))
             },
         ),
         Tool::new(
@@ -1005,6 +1014,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 text("prompt", "The work.").must(),
                 yes("wait", "Wait until the agent is done with it, or needs the user."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
+                pick("when", "When to send it: now (the default) or idle (wait until the pane is idle).", &["now", "idle"]),
                 machine(),
             ],
             |params| {
@@ -1015,6 +1025,7 @@ pub fn pane_tools() -> Vec<Tool> {
                     .machine(params)
                     .flag("--wait", wait)
                     .option("--timeout", wait.then(|| waits.to_string()))
+                    .option("--when", params.some("when"))
                     .word("--")
                     .word(params.pane()?)
                     .word("-")
