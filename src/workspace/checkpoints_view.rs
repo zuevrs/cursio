@@ -942,7 +942,7 @@ impl Workspace {
         // One popover at a time.
         self.schedules_open = None;
         let (theme, mono) = (self.theme, SharedString::from(self.config.font.family.clone()));
-        let (keeps, top) = (self.config.checkpoints, self.bar_height() + 4.0);
+        let (keeps, top) = (self.config.checkpoints_in_chats(), self.bar_height() + 4.0);
         let busy = self.working_in(&found.root, cx);
         let view = cx.new(|cx| CheckpointsView::new(found.root, keeps, busy, top, theme, mono, window, cx));
         let events = cx.subscribe_in(&view, window, |this, _, event: &CheckpointsEvent, window, cx| match event {

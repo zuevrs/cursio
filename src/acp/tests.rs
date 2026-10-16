@@ -2687,19 +2687,136 @@ fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_li
     );
     assert!(talk.plain().contains("[shot one.png, note.md, gone.txt]"), "{}", talk.plain());
 
-    // An agent that does not is given a link to it, which every agent takes; the address is written out.
+    // An agent that does not is given any other file as a link, which every agent takes (the address is written out), and the
+    // picture is left out, with a note that says so: there is no message of nothing else.
     let mut talk = Talk::new(chatty());
     talk.up();
+    talk.heard();
     talk.says(chat::Input::Say { text: String::new(), files: vec![named(&picture)] });
+    assert!(talk.sent.iter().all(|frame| frame["method"] != "session/prompt"), "{:?}", talk.sent);
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.starts_with("shot one.png was not sent"))), "{told:?}");
+    talk.says(chat::Input::Say { text: String::new(), files: vec![named(&picture), named(&note)] });
     let prompt = talk.sent.last().unwrap()["params"]["prompt"].clone();
     assert_eq!(prompt.as_array().unwrap().len(), 1, "{prompt}");
-    assert_eq!((&prompt[0]["type"], &prompt[0]["mimeType"]), (&json!("resource_link"), &json!("image/png")));
-    assert!(prompt[0]["uri"].as_str().unwrap().ends_with("/shot%20one.png"), "{prompt}");
+    assert_eq!((&prompt[0]["type"], &prompt[0]["mimeType"]), (&json!("resource_link"), &json!("text/markdown")));
+    assert!(prompt[0]["uri"].as_str().unwrap().ends_with("/note.md"), "{prompt}");
     // Nothing at all is not a message.
     let before = talk.sent.len();
     talk.says(chat::Input::Say { text: "  ".into(), files: Vec::new() });
     assert_eq!(talk.sent.len(), before);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A file in a folder of the test's own, which is deleted when it goes out of scope.
+struct Scrap(PathBuf);
+
+impl Scrap {
+    fn at(path: PathBuf, bytes: &[u8]) -> Scrap {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        Scrap(path)
+    }
+
+    fn text(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Scrap {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The prompt that an agent with these capabilities is given for `files`, said with `words`; the agent is the command `command`.
+fn prompt_for(command: &str, capabilities: Value, words: &str, files: Vec<String>) -> (Value, Vec<chat::Event>) {
+    let mut talk = Talk::new(Options { command: vec![command.into(), "acp".into()], ..chatty() });
+    up_with(&mut talk, capabilities);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    let began = talk.heard();
+    talk.says(chat::Input::Say { text: words.into(), files });
+    let told = talk.heard();
+    let prompt = talk.sent.iter().rev().find(|frame| frame["method"] == "session/prompt").map_or(Value::Null, |frame| frame["params"]["prompt"].clone());
+    (prompt, [began, told].concat())
+}
+
+#[test]
+fn what_an_agent_says_it_takes_in_a_prompt_is_told_to_the_window() {
+    let (_, told) = prompt_for("agent", json!({"promptCapabilities": {"image": true}}), "hi", Vec::new());
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Takes { image: true })), "{told:?}");
+    let (_, told) = prompt_for("agent", json!({}), "hi", Vec::new());
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Takes { image: false })), "{told:?}");
+    // And it is no part of the conversation: a window that comes later is told it as well.
+    let mut log = chat::ChatLog::default();
+    assert!(!log.no_images);
+    log.apply(chat::Event::Takes { image: false });
+    assert!(log.no_images);
+    log.apply(chat::Event::Reset);
+    assert!(log.no_images, "what the agent can do is not forgotten with the conversation");
+    log.apply(chat::Event::Takes { image: true });
+    assert!(!log.no_images);
+}
+
+#[test]
+fn a_picture_goes_in_the_message_for_an_agent_that_takes_pictures_and_is_left_out_with_a_note_for_one_that_does_not() {
+    let picture = Scrap::at(std::env::temp_dir().join(format!("cursio-shapes-{}", std::process::id())).join("shot.png"), &[0x89, b'P', b'N', b'G']);
+    let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"image": true}}), "look", vec![picture.text()]);
+    assert_eq!(prompt[1]["type"], "image", "{prompt}");
+    assert_eq!(prompt[1]["mimeType"], "image/png");
+    let (prompt, told) = prompt_for("agent", json!({"promptCapabilities": {"image": false}}), "look", vec![picture.text()]);
+    assert_eq!(prompt, json!([{"type": "text", "text": "look"}]), "the words go and the picture does not");
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text == "shot.png was not sent: Fake Agent 1.2 takes no pictures")),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn what_a_mention_read_goes_in_the_message_as_text_for_an_agent_that_takes_it_and_as_a_link_for_one_that_does_not() {
+    let kept = Scrap::at(crate::chat::context_dir().join(format!("diff-test{}.md", std::process::id())), b"# changes\n+ one line\n");
+    // An agent that takes embedded context is given the text itself, which it cannot fail to find.
+    let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"embeddedContext": true}}), "review", vec![kept.text()]);
+    assert_eq!(prompt[1]["type"], "resource", "{prompt}");
+    assert_eq!(prompt[1]["resource"]["text"], "# changes\n+ one line\n");
+    assert_eq!(prompt[1]["resource"]["mimeType"], "text/markdown");
+    assert!(prompt[1]["resource"]["uri"].as_str().unwrap().starts_with("file://"), "{prompt}");
+    // One that does not is given a link to the file.
+    let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"image": true}}), "review", vec![kept.text()]);
+    assert_eq!(prompt[1]["type"], "resource_link", "{prompt}");
+    // A file of the person's own is a link in either case: only what Cursio wrote for the message is put in it.
+    let own = Scrap::at(std::env::temp_dir().join(format!("cursio-shapes-{}", std::process::id())).join("notes.md"), b"mine");
+    let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"embeddedContext": true}}), "read", vec![own.text()]);
+    assert_eq!(prompt[1]["type"], "resource_link", "{prompt}");
+    // And text that is too much for a message is a link too.
+    let big = Scrap::at(crate::chat::context_dir().join(format!("terminal-big{}.txt", std::process::id())), &vec![b'x'; (dialect::MOST_EMBEDDED + 1) as usize]);
+    let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"embeddedContext": true}}), "read", vec![big.text()]);
+    assert_eq!(prompt[1]["type"], "resource_link", "{prompt}");
+}
+
+#[test]
+fn omp_is_given_the_path_of_a_file_in_words_as_its_link_loses_the_address() {
+    let own = Scrap::at(std::env::temp_dir().join(format!("cursio-shapes-{}", std::process::id())).join("plan.md"), b"steps");
+    let (prompt, _) = prompt_for("omp", json!({"promptCapabilities": {"embeddedContext": true}}), "follow", vec![own.text()]);
+    assert_eq!(prompt, json!([{"type": "text", "text": "follow"}, {"type": "text", "text": format!("Attached file: {}", own.text())}]));
+    // The others keep the address of a link, and are given one.
+    let (prompt, _) = prompt_for("codex-acp", json!({}), "follow", vec![own.text()]);
+    assert_eq!(prompt[1]["type"], "resource_link", "{prompt}");
+    // What a mention read is the text itself for omp too, where it takes it.
+    let kept = Scrap::at(crate::chat::context_dir().join(format!("terminal-omp{}.txt", std::process::id())), b"$ cargo test\nok\n");
+    let (prompt, _) = prompt_for("omp", json!({"promptCapabilities": {"embeddedContext": true}}), "why", vec![kept.text()]);
+    assert_eq!(prompt[1]["type"], "resource", "{prompt}");
+}
+
+#[test]
+fn a_file_over_the_most_that_goes_with_a_message_is_left_out_with_a_note() {
+    let dir = std::env::temp_dir().join(format!("cursio-shapes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let huge = Scrap(dir.join("huge.bin"));
+    std::fs::File::create(&huge.0).unwrap().set_len(crate::chat::MOST_FILE + 1).unwrap();
+    let (prompt, told) = prompt_for("agent", json!({"promptCapabilities": {"image": true}}), "here", vec![huge.text()]);
+    assert_eq!(prompt, json!([{"type": "text", "text": "here"}]));
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text == "huge.bin was not sent: it is larger than 50 MB")), "{told:?}");
 }
 
 // ---- how a command ended, whose agent it is, and what an agent calls its chat
@@ -4854,3 +4971,196 @@ fn opencode_apply_patch_files_diff_task_subagent_and_pi_startup_notify_and_exten
 
 
 
+
+// ---- Send now: a message that waits is said first, and the turn is asked to stop for it
+
+/// What `Talk::says(SendNow)` leaves of the queue: the words that wait, in order.
+fn waiting(talk: &Talk) -> Vec<String> {
+    talk.engine.waiting()
+}
+
+/// A conversation with a turn at work and these messages waiting behind it.
+fn at_work_with(waiting: &[&str]) -> Talk {
+    let mut talk = Talk::new(Options { prompt: Some("first".into()), ..chatty() });
+    talk.up();
+    for words in waiting {
+        talk.says(chat::Input::Say { text: (*words).into(), files: vec![] });
+    }
+    talk.heard();
+    talk
+}
+
+fn cancels(talk: &Talk) -> usize {
+    talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
+}
+
+#[test]
+fn send_now_stops_the_turn_and_says_the_message_first_and_the_others_stay_in_order() {
+    let mut talk = at_work_with(&["second", "third", "fourth"]);
+    talk.says(chat::Input::SendNow { at: 2, text: "fourth".into() });
+    // The window is told where it went, and the agent is asked to stop: the message is not said while the turn goes on.
+    let told = talk.heard();
+    assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::QueueMoved { .. })).count(), 2, "{told:?}");
+    assert_eq!(cancels(&talk), 1);
+    assert_eq!(prompts_sent(&talk), ["first"]);
+    assert_eq!(waiting(&talk), ["fourth", "second", "third"]);
+    // What the window keeps of it is the same order.
+    let mut log = chat::ChatLog::default();
+    for event in [chat::Event::User { text: "second".into(), queued: true, files: vec![] }, chat::Event::User { text: "third".into(), queued: true, files: vec![] }, chat::Event::User { text: "fourth".into(), queued: true, files: vec![] }] {
+        log.apply(event);
+    }
+    for event in told {
+        log.apply(event);
+    }
+    let rows: Vec<&str> = log.items.iter().filter_map(|item| match item { chat::Item::User { text, queued: true, .. } => Some(text.as_str()), _ => None }).collect();
+    assert_eq!(rows, ["fourth", "second", "third"]);
+    // The agent stops: the turn says why, and the message goes, and the others after it.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    let told = talk.heard();
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, words, .. } if words == "Stopped to send your message")),
+        "{told:?}"
+    );
+    assert!(talk.plain().contains("Stopped to send your message"), "{}", talk.plain());
+    assert_eq!(prompts_sent(&talk), ["first", "fourth"]);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 5, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(prompts_sent(&talk), ["first", "fourth", "second", "third"]);
+}
+
+#[test]
+fn send_now_answers_what_is_asked_as_cancelled_before_the_agent_is_asked_to_stop() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.update(call("t1", "Long", "execute", "in_progress"));
+    talk.hears(permission_request(42, "t1", &ALLOW_OR_NOT));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+    talk.heard();
+    talk.says(chat::Input::SendNow { at: 0, text: "second".into() });
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Answered { id: ask, label: None, ok: false }), "{told:?}");
+    // The answer to the agent's own request goes before the word that stops the turn.
+    let answered = talk.sent.iter().position(|value| value["id"] == 42).expect("the permission was answered");
+    let stopped = talk.sent.iter().position(|value| value["method"] == "session/cancel").expect("the agent was asked to stop");
+    assert!(answered < stopped, "{:?}", talk.sent_methods());
+    assert_eq!(talk.sent[answered]["result"]["outcome"]["outcome"], "cancelled");
+}
+
+#[test]
+fn send_now_pressed_twice_on_the_same_message_asks_the_agent_once() {
+    let mut talk = at_work_with(&["second", "third"]);
+    talk.says(chat::Input::SendNow { at: 1, text: "third".into() });
+    talk.heard();
+    // It is the first that waits now: the second press finds it there, and so does one that was on its way with the old place.
+    talk.says(chat::Input::SendNow { at: 0, text: "third".into() });
+    talk.says(chat::Input::SendNow { at: 1, text: "third".into() });
+    assert!(talk.heard().is_empty());
+    assert_eq!(cancels(&talk), 1);
+    assert_eq!(waiting(&talk), ["third", "second"]);
+    // A message that is not there (it was said already, or taken back) is nothing.
+    talk.says(chat::Input::SendNow { at: 5, text: "nobody".into() });
+    assert!(talk.heard().is_empty());
+}
+
+#[test]
+fn send_now_pressed_on_a_second_message_goes_behind_the_first_and_does_not_ask_again() {
+    let mut talk = at_work_with(&["second", "third", "fourth"]);
+    talk.says(chat::Input::SendNow { at: 1, text: "third".into() });
+    talk.says(chat::Input::SendNow { at: 2, text: "fourth".into() });
+    assert_eq!(waiting(&talk), ["third", "fourth", "second"]);
+    assert_eq!(cancels(&talk), 1);
+}
+
+#[test]
+fn send_now_to_an_agent_that_does_not_stop_says_so_and_the_message_stays_queued() {
+    let mut talk = at_work_with(&["second"]);
+    talk.says(chat::Input::SendNow { at: 0, text: "second".into() });
+    talk.heard();
+    talk.later(Duration::from_secs(8));
+    talk.ev(Ev::Tick);
+    assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Note { .. })), "its time is not over");
+    talk.later(Duration::from_secs(4));
+    talk.ev(Ev::Tick);
+    let told = talk.heard();
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.contains("has not stopped") && text.contains("stays in the queue"))),
+        "{told:?}"
+    );
+    // Said once, and the message is where it was.
+    talk.later(Duration::from_secs(30));
+    talk.ev(Ev::Tick);
+    assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Note { .. })));
+    assert_eq!(waiting(&talk), ["second"]);
+    assert_eq!(prompts_sent(&talk), ["first"]);
+    // A press once more asks it again; when it stops at last the message goes.
+    talk.says(chat::Input::SendNow { at: 0, text: "second".into() });
+    assert_eq!(cancels(&talk), 2);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    assert_eq!(prompts_sent(&talk), ["first", "second"]);
+}
+
+#[test]
+fn send_now_when_the_agent_ends_the_turn_by_itself_is_a_turn_that_ended_well_and_the_message_goes() {
+    let mut talk = at_work_with(&["second", "third"]);
+    talk.says(chat::Input::SendNow { at: 1, text: "third".into() });
+    talk.heard();
+    // It had finished at the moment the word reached it: no stop, and no line that says one.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Fine, .. })), "{told:?}");
+    assert!(!talk.plain().contains("Stopped to send your message"), "{}", talk.plain());
+    assert_eq!(prompts_sent(&talk), ["first", "third"]);
+    assert_eq!(waiting(&talk), ["second"]);
+    // The next turn is not one that a message was hurried for.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "cancelled"}}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, words, .. } if words == "cancelled")), "{told:?}");
+}
+
+#[test]
+fn send_now_while_the_queue_is_edited_keeps_what_is_left_in_order() {
+    let mut talk = at_work_with(&["second", "third", "fourth"]);
+    talk.says(chat::Input::SendNow { at: 1, text: "third".into() });
+    // The message that is being sent is taken back while the agent stops; another is said meanwhile.
+    talk.says(chat::Input::Unqueue { at: 0, text: "third".into() });
+    talk.says(chat::Input::Say { text: "fifth".into(), files: vec![] });
+    assert_eq!(waiting(&talk), ["second", "fourth", "fifth"]);
+    talk.heard();
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    let told = talk.heard();
+    // No message is being sent for: it is a turn that was cancelled.
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, words, .. } if words == "cancelled")), "{told:?}");
+    assert_eq!(prompts_sent(&talk), ["first", "second"]);
+    assert_eq!(waiting(&talk), ["fourth", "fifth"]);
+}
+
+#[test]
+fn send_now_then_stop_drops_what_waited_and_the_turn_is_cancelled() {
+    let mut talk = at_work_with(&["second", "third"]);
+    talk.says(chat::Input::SendNow { at: 1, text: "third".into() });
+    // The turn is being stopped already, for a message: the person's Stop is their first, and does not end the program.
+    talk.says(chat::Input::Cancel);
+    assert!(talk.exit.is_none());
+    assert!(waiting(&talk).is_empty());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, words, .. } if words == "cancelled")), "{told:?}");
+    assert_eq!(prompts_sent(&talk), ["first"]);
+}
+
+#[test]
+fn send_now_while_the_agent_is_starting_leaves_the_message_first_in_line_and_asks_nothing_to_stop() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "fake", "version": "1"}, "agentCapabilities": {}, "authMethods": []}}));
+    // The session is being asked for: what is said waits.
+    talk.says(chat::Input::Say { text: "one".into(), files: vec![] });
+    talk.says(chat::Input::Say { text: "two".into(), files: vec![] });
+    talk.says(chat::Input::SendNow { at: 1, text: "two".into() });
+    assert_eq!(waiting(&talk), ["two", "one"]);
+    assert_eq!(cancels(&talk), 0);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    assert_eq!(prompts_sent(&talk), ["two"]);
+    assert_eq!(waiting(&talk), ["one"]);
+}

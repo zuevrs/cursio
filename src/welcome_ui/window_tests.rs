@@ -181,7 +181,7 @@ fn the_look_is_the_second_of_four_steps_whether_or_not_another_terminal_left_set
     let said = describe(cx, &view);
     assert!(said.contains("step: 2 of 4 (Look & workflow)"), "{said}");
     // What the config says now, in words.
-    for line in ["theme: follows the system", "tabs: horizontal", "agents start as: terminal (Claude Code, Codex)", "cockpit tools: off, checkpoints off"] {
+    for line in ["theme: follows the system", "tabs: horizontal", "agents start as: terminal (Claude Code, Codex)", "cockpit tools: off, checkpoints on"] {
         assert!(said.contains(&format!("  {line}\n")), "{line}\n{said}");
     }
     // Nothing of another terminal's settings is said when none left any.
@@ -246,7 +246,7 @@ fn a_choice_that_is_so_already_writes_nothing(cx: &mut TestAppContext) {
         tabs: TabsLayout::Vertical,
         acp_agents: vec!["Claude Code".into(), "Codex".into()],
         chat_tools: ChatTools::Panes,
-        checkpoints: true,
+        checkpoints: Some(true),
         ..Config::default()
     };
     let (_guard, handle, view) = welcome_window(cx, &config, facts());

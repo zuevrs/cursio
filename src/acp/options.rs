@@ -101,9 +101,10 @@ impl Options {
 }
 
 /// What the config says of the checkpoints of a turn, as it is now: the limits to make them within, or none where `checkpoints` is off.
+/// A chat keeps them unless the config says no.
 pub fn checkpoints_by_config() -> Option<crate::checkpoint::Limits> {
     let (config, _) = crate::config::Config::load();
-    config.checkpoints.then(|| crate::checkpoint::Limits::from_config(&config))
+    config.checkpoints_in_chats().then(|| crate::checkpoint::Limits::from_config(&config))
 }
 
 pub const USAGE: &str = "\

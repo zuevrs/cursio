@@ -1276,16 +1276,16 @@ mod tests {
         for start in [config::TEMPLATE, SAMPLE, ""] {
             let on = apply(start, &Pick::Checkpoints(true).changes()).unwrap();
             let config = Config::parse(&on).unwrap();
-            assert!(config.checkpoints, "{on}");
+            assert_eq!(config.checkpoints, Some(true), "{on}");
             assert_eq!(on.lines().filter(|line| line.starts_with("checkpoints = ")).count(), 1, "{on}");
             let off = apply(&on, &Pick::Checkpoints(false).changes()).unwrap();
-            assert!(!Config::parse(&off).unwrap().checkpoints, "{off}");
+            assert_eq!(Config::parse(&off).unwrap().checkpoints, Some(false), "{off}");
             assert_eq!(off.lines().filter(|line| line.starts_with("checkpoints = ")).count(), 1, "{off}");
         }
         // What a person wrote for the limits stays where it is.
         let own = apply("checkpoints_max_files = 1000\ncheckpoints_max_mib = 64\n", &Pick::Checkpoints(true).changes()).unwrap();
         let config = Config::parse(&own).unwrap();
-        assert_eq!((config.checkpoints, config.checkpoints_max_files, config.checkpoints_max_mib), (true, Some(1000), Some(64)), "{own}");
+        assert_eq!((config.checkpoints, config.checkpoints_max_files, config.checkpoints_max_mib), (Some(true), Some(1000), Some(64)), "{own}");
     }
 
     #[test]

@@ -1464,6 +1464,72 @@ pub fn product_of(command: &[String]) -> Option<crate::sessions::Product> {
     None
 }
 
+/// The most of text that goes in the message itself as an embedded resource: what an `@` mention read is that, up to this, for an
+/// agent that says it takes it. A larger snapshot goes as a link, which the agent opens as it opens any file.
+pub const MOST_EMBEDDED: u64 = 256 << 10;
+
+/// What goes along with a message may be taken by the agent in four shapes, and which of them it takes is part of the agent: the two
+/// things it says in `initialize` (`promptCapabilities`: `image`, `embeddedContext`) and the one thing it does not say, whether
+/// a `resource_link` that it is given keeps its address (`link_keeps_address`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Takes {
+    pub image: bool,
+    pub embedded: bool,
+    pub link_keeps_address: bool,
+}
+
+/// How one file goes along with a message: see `shape_of`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// The picture itself, in the message (an `image` block).
+    Image,
+    /// What an `@` mention read, as text in the message (a `resource` block with the text in it).
+    Embedded,
+    /// A link to the file (a `resource_link` block): every agent takes it, and opens the file as it opens any file.
+    Link,
+    /// The file's path in words, for an agent whose link loses its address (see `link_keeps_address`).
+    Path,
+    /// Not sent: it is too large for any message, or it is a picture for an agent that takes none (the window says so before it comes
+    /// to this: this is what keeps a message from carrying what the person was told would not go).
+    Left,
+}
+
+/// How a file of this kind and size goes along with a message, for an agent that takes what `takes` says. `made_for_message` is a file
+/// that the window wrote for an `@` mention (its text is Cursio's own and may be put in the message), not one of the person's.
+pub fn shape_of(mime: Option<&str>, size: u64, made_for_message: bool, takes: Takes) -> Shape {
+    let link = if takes.link_keeps_address { Shape::Link } else { Shape::Path };
+    if size > crate::chat::MOST_FILE {
+        return Shape::Left;
+    }
+    if mime.is_some_and(|mime| mime.starts_with("image/")) {
+        return match (takes.image, size <= super::wire::MOST_IMAGE) {
+            (false, _) => Shape::Left,
+            (true, true) => Shape::Image,
+            (true, false) => link,
+        };
+    }
+    if made_for_message && takes.embedded && size <= MOST_EMBEDDED {
+        return Shape::Embedded;
+    }
+    link
+}
+
+/// What the person is told of a file that was left out of a message (`Shape::Left`): which, and why.
+pub fn left_words(name: &str, size: u64, who: &str) -> String {
+    if size > crate::chat::MOST_FILE {
+        format!("{name} was not sent: it is larger than {} MB", crate::chat::MOST_FILE >> 20)
+    } else {
+        format!("{name} was not sent: {who} takes no pictures")
+    }
+}
+
+/// Whether the agent keeps the address of a `resource_link` that it is given. omp's handler of the block keeps its name and drops the
+/// URI, so a file that went along as a link would reach the model as a bare name: for omp the path goes in words instead. The others
+/// show the model the link (Claude Code and Codex as `[@name](uri)`).
+pub fn link_keeps_address(command: &[String]) -> bool {
+    product_of(command) != Some(crate::sessions::Product::Omp)
+}
+
 /// Maps a `NativeAction` to the native slash command or CLI invocation for the agent running `command`.
 #[allow(dead_code)]
 pub fn native_command_for(command: &[String], action: crate::sessions::NativeAction) -> Option<&'static str> {
@@ -1482,6 +1548,42 @@ pub fn native_flags_of(command: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_goes_along_in_the_shape_that_the_agent_takes() {
+        let takes = |image, embedded, link_keeps_address| Takes { image, embedded, link_keeps_address };
+        let (png, md) = (Some("image/png"), Some("text/markdown"));
+        // A picture: itself where it is taken; left out where it is not; a link when it is too large for a message that carries it.
+        assert_eq!(shape_of(png, 1000, false, takes(true, true, true)), Shape::Image);
+        assert_eq!(shape_of(png, 1000, false, takes(false, true, true)), Shape::Left);
+        assert_eq!(shape_of(png, super::super::wire::MOST_IMAGE + 1, false, takes(true, true, true)), Shape::Link);
+        assert_eq!(shape_of(png, super::super::wire::MOST_IMAGE + 1, false, takes(true, true, false)), Shape::Path);
+        // What a mention read: text in the message where that is taken, up to the most of it.
+        assert_eq!(shape_of(md, 1000, true, takes(false, true, true)), Shape::Embedded);
+        assert_eq!(shape_of(md, 1000, true, takes(false, false, true)), Shape::Link);
+        assert_eq!(shape_of(md, MOST_EMBEDDED + 1, true, takes(false, true, true)), Shape::Link);
+        // A file of the person's own is never put in the message.
+        assert_eq!(shape_of(md, 1000, false, takes(true, true, true)), Shape::Link);
+        assert_eq!(shape_of(None, 1000, false, takes(true, true, false)), Shape::Path);
+        // Over the most of any message, nothing goes.
+        assert_eq!(shape_of(md, crate::chat::MOST_FILE + 1, true, takes(true, true, true)), Shape::Left);
+        assert_eq!(shape_of(md, crate::chat::MOST_FILE, false, takes(true, true, true)), Shape::Link);
+    }
+
+    #[test]
+    fn only_omp_loses_the_address_of_a_link() {
+        let words = |text: &str| text.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        assert!(!link_keeps_address(&words("/usr/local/bin/omp acp")));
+        for command in ["claude-agent-acp", "codex-acp", "cursor-agent acp", "opencode acp", "pi-acp", "/opt/fake/agent --acp"] {
+            assert!(link_keeps_address(&words(command)), "{command}");
+        }
+    }
+
+    #[test]
+    fn what_is_left_out_is_named_with_its_reason() {
+        assert_eq!(left_words("a.png", 10, "Pi"), "a.png was not sent: Pi takes no pictures");
+        assert_eq!(left_words("big.zip", crate::chat::MOST_FILE + 1, "Pi"), "big.zip was not sent: it is larger than 50 MB");
+    }
 
     fn block(words: &str) -> Value {
         text_block(words)

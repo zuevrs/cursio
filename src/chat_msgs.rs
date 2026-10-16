@@ -32,6 +32,8 @@ pub enum Action {
     Revert,
     /// Begin another session from this turn, in a tab of its own.
     Fork,
+    /// Say a message that waits for its turn now: the agent is asked to stop, and this goes first.
+    SendNow,
 }
 
 impl Action {
@@ -45,6 +47,7 @@ impl Action {
             Action::Again => "again",
             Action::Revert => "revert",
             Action::Fork => "fork",
+            Action::SendNow => "send-now",
         }
     }
 
@@ -59,6 +62,7 @@ impl Action {
             Action::Again => "Send again",
             Action::Revert => "Revert to here",
             Action::Fork => "Fork from here",
+            Action::SendNow => "Send now",
         }
     }
 
@@ -73,6 +77,7 @@ impl Action {
             Action::Again => "The same words and files, as a new turn",
             Action::Revert => "Roll the conversation and working tree back to this turn",
             Action::Fork => "Branch a new chat pane seeded up to this turn",
+            Action::SendNow => "Ask the agent to stop, and say this first. The others stay queued",
         }
     }
 }
@@ -101,14 +106,18 @@ pub fn in_flight(log: &ChatLog, at: usize) -> bool {
     log.working.is_some() && at >= log.turn_start()
 }
 
-/// What can be done with this item in this state, in the order of the buttons. A message that waits for its turn can be copied and
-/// quoted, and has its own way to be taken back; a message that has no words (files alone) can only be said again; what is no message
+/// What can be done with this item in this state, in the order of the buttons. A message that waits for its turn can be said now, copied
+/// and quoted, and has its own way to be taken back; a message that has no words (files alone) can only be said again; what is no message
 /// (a tool, a plan, the end of a turn) has nothing.
 pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
     let mut out = Vec::new();
     match item {
         Item::User { text, queued, files } => {
             let words = !text.trim().is_empty();
+            // A message that waits can be said now, once the agent is up to hear it: that is its first button.
+            if *queued && now.open {
+                out.push(Action::SendNow);
+            }
             if words {
                 out.extend([Action::Copy, Action::Quote]);
             }
@@ -693,12 +702,14 @@ mod tests {
     }
 
     #[test]
-    fn a_message_that_waits_for_its_turn_is_copied_and_quoted_and_nothing_more() {
+    fn a_message_that_waits_for_its_turn_is_said_now_copied_and_quoted_and_nothing_more() {
         use Action::*;
-        assert_eq!(actions(&queued("later"), false, BUSY), [Copy, Quote]);
-        assert_eq!(actions(&queued("later"), false, IDLE), [Copy, Quote]);
+        assert_eq!(actions(&queued("later"), false, BUSY), [SendNow, Copy, Quote]);
+        assert_eq!(actions(&queued("later"), false, IDLE), [SendNow, Copy, Quote]);
         // Not even Fork, where the agent can.
-        assert_eq!(actions(&queued("later"), false, Now { can_fork: true, ..BUSY }), [Copy, Quote]);
+        assert_eq!(actions(&queued("later"), false, Now { can_fork: true, ..BUSY }), [SendNow, Copy, Quote]);
+        // The agent is not up to hear it: it waits, and can be copied.
+        assert_eq!(actions(&queued("later"), false, Now { open: false, ..BUSY }), [Copy, Quote]);
     }
 
     #[test]

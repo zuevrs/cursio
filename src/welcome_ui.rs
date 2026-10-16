@@ -257,7 +257,9 @@ fn cockpit_picks(config: &Config, on: bool) -> Vec<Pick> {
     if config.chat_tools != level {
         picks.push(Pick::ChatTools(level));
     }
-    if config.checkpoints != on {
+    // Chats keep checkpoints unless the config says no: turning the tools off does not turn that off, and writes it only where it was on by
+    // a word of the person's own.
+    if (on && config.checkpoints != Some(true)) || (!on && config.checkpoints == Some(true)) {
         picks.push(Pick::Checkpoints(on));
     }
     picks
@@ -272,7 +274,7 @@ fn cockpit_words(config: &Config) -> (&'static str, &'static str) {
         ChatTools::Read => "Chats may look at the panes, the browser and the project: nothing is typed, clicked or changed",
         ChatTools::All => "Chats may also see the screen, use the mouse and keyboard, and commit, push and open pull requests",
     };
-    let checkpoints = if config.checkpoints {
+    let checkpoints = if config.checkpoints_in_chats() {
         "A checkpoint of the project is kept at each turn, so that a turn can be taken back from the chat"
     } else {
         "Turn it on to keep a checkpoint of the project at each turn, so that a turn can be taken back from the chat"
@@ -577,7 +579,7 @@ impl WelcomeView {
         out.push_str(&format!(
             "  cockpit tools: {}, checkpoints {}\n",
             if config.chat_tools == ChatTools::None { "off".to_string() } else { format!("on ({})", config.chat_tools.word()) },
-            if config.checkpoints { "on" } else { "off" }
+            if config.checkpoints_in_chats() { "on" } else { "off" }
         ));
         if let Some(problem) = &self.trouble {
             out.push_str(&format!("  trouble: {problem}\n"));
@@ -2205,7 +2207,7 @@ mod tests {
     fn the_switch_for_the_cockpit_tools_writes_the_level_the_tools_page_chose_and_the_checkpoints_and_only_what_is_not_so_yet() {
         use crate::config::ToolsSet;
         let mut config = Config::default();
-        // As it comes: the chats are given nothing and no checkpoints are kept.
+        // As it comes: the chats are given nothing, and keep checkpoints without being told to.
         assert_eq!(cockpit_picks(&config, true), [Pick::ChatTools(ChatTools::Panes), Pick::Checkpoints(true)]);
         assert!(cockpit_picks(&config, false).is_empty());
         // The level is the one the Tools page has chosen for the agents that are given the tools: that page's switch for chats.
@@ -2215,19 +2217,19 @@ mod tests {
         assert_eq!(cockpit_picks(&config, true), [Pick::ChatTools(ChatTools::Read), Pick::Checkpoints(true)]);
         // Turned on already: only what is missing is written; turned off, both go.
         config.chat_tools = ChatTools::Read;
-        config.checkpoints = true;
+        config.checkpoints = Some(true);
         assert!(cockpit_picks(&config, true).is_empty());
         assert_eq!(cockpit_picks(&config, false), [Pick::ChatTools(ChatTools::None), Pick::Checkpoints(false)]);
-        config.checkpoints = false;
+        config.checkpoints = Some(false);
         assert_eq!(cockpit_picks(&config, true), [Pick::Checkpoints(true)]);
         // What it writes is what the config says when it is read back, and it is one write.
         let changes: Vec<crate::config_edit::Change> = cockpit_picks(&Config::default(), true).iter().flat_map(Pick::changes).collect();
         let text = crate::config_edit::apply(crate::config::TEMPLATE, &changes).unwrap();
         let written = Config::parse(&text).unwrap();
-        assert_eq!((written.chat_tools, written.checkpoints), (ChatTools::Panes, true), "{text}");
+        assert_eq!((written.chat_tools, written.checkpoints), (ChatTools::Panes, Some(true)), "{text}");
         let changes: Vec<crate::config_edit::Change> = cockpit_picks(&written, false).iter().flat_map(Pick::changes).collect();
         let off = Config::parse(&crate::config_edit::apply(&text, &changes).unwrap()).unwrap();
-        assert_eq!((off.chat_tools, off.checkpoints), (ChatTools::None, false));
+        assert_eq!((off.chat_tools, off.checkpoints), (ChatTools::None, Some(false)));
     }
 
     #[test]
@@ -2236,13 +2238,15 @@ mod tests {
         let mut config = Config::default();
         let (tools, checkpoints) = cockpit_words(&config);
         assert!(tools.contains("panes") && tools.contains("browser"), "{tools}");
-        assert!(checkpoints.starts_with("Turn it on"), "{checkpoints}");
+        assert!(checkpoints.starts_with("A checkpoint"), "chats keep them unless the config says no: {checkpoints}");
+        config.checkpoints = Some(false);
+        assert!(cockpit_words(&config).1.starts_with("Turn it on"));
         // Off, it says what turning it on would give: the level the Tools page has chosen.
         config.tools.set = ToolsSet::Screen;
         assert!(cockpit_words(&config).0.contains("see the screen"));
         // On, it says what is given, which is what the config says (a level that was chosen by hand stays).
         config.chat_tools = ChatTools::Read;
-        config.checkpoints = true;
+        config.checkpoints = Some(true);
         let (tools, checkpoints) = cockpit_words(&config);
         assert!(tools.contains("look at"), "{tools}");
         assert!(checkpoints.starts_with("A checkpoint"), "{checkpoints}");

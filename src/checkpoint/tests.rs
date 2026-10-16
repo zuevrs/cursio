@@ -1014,7 +1014,7 @@ fn a_hook_makes_a_checkpoint_only_when_the_config_says_so() {
     let wait = Duration::from_secs(60);
     // Off, as it is unless asked: nothing is made and the project is not read.
     assert!(hook_with(&Config::default(), 7, Some(root), Edge::Start, wait).is_none());
-    assert!(!Config::default().checkpoints);
+    assert!(Config::default().checkpoints_in_chats() && !Config::default().checkpoints_in_hooks());
     assert!(scopes(&p.dir).unwrap().is_empty());
     let on = Config::parse("checkpoints = true").unwrap();
     let start = hook_with(&on, 7, Some(root), Edge::Start, wait).unwrap().unwrap().unwrap();

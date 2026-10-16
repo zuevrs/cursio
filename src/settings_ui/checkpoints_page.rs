@@ -10,7 +10,7 @@ impl SettingsView {
     /// what the limits are, which are set in the file (`checkpoints_max_files`, `checkpoints_max_mib`) and are no controls here.
     pub(super) fn checkpoint_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
-        let on = self.switch("keep-checkpoints", self.config.checkpoints, Pick::Checkpoints, cx);
+        let on = self.switch("keep-checkpoints", self.config.checkpoints_in_chats(), Pick::Checkpoints, cx);
         let limits = Limits::from_config(&self.config);
         let (files, size, one) = chat_checkpoint::limit_words(&limits);
         let value = |name: &'static str, text: String| {
@@ -38,7 +38,7 @@ impl SettingsView {
             Item::Heading("Checkpoints"),
             self.row(
                 "Keep a checkpoint at each turn",
-                "A chat keeps the files of its project when a turn begins and when it ends, so that the turn can be taken back from the chat with Undo. Each one reads the whole project while the agent waits, and writes into the project's own .git (objects and refs: your files, your index and your branches are not touched)",
+                "Lets Undo take a turn back. It costs a read of the project at the start and the end of each turn, and some space in the project's .git. On for chats unless you turn it off",
                 "checkpoint checkpoints undo turn snapshot git back restore revert chat",
                 on,
             ),

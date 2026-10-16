@@ -1499,7 +1499,7 @@ pub fn hook(pane: u32, cwd: Option<&str>, edge: Edge) {
 }
 
 fn hook_with(config: &Config, pane: u32, cwd: Option<&str>, edge: Edge, wait: Duration) -> Option<Result<Option<Checkpoint>>> {
-    if !config.checkpoints {
+    if !config.checkpoints_in_hooks() {
         return None;
     }
     let root = cwd.map(PathBuf::from).or_else(|| std::env::current_dir().ok())?;

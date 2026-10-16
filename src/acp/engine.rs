@@ -70,6 +70,8 @@ pub(super) struct Telling {
     forkable: Option<chat::Event>,
     /// The goal the agent works towards across turns (`omp --mode rpc`: `Event::Goal`).
     goal: Option<chat::Event>,
+    /// Whether the agent takes pictures in a prompt (nor is this part of the conversation).
+    takes: Option<chat::Event>,
     /// The subagents that omp runs, as the agent's updates told of them: what a window is told is all of them, each time.
     pub(super) roster: plan::Roster,
     pub(super) kept: VecDeque<chat::Event>,
@@ -594,6 +596,8 @@ pub struct Engine {
     page: Page,
     /// What was said while it was busy, to be said when it is not.
     queue: VecDeque<Saying>,
+    /// Which of those that wait were asked to go first ("Send now"), and whether the turn is being stopped for them.
+    hurry: turns::Hurry,
     input_ended: bool,
     log: VecDeque<String>,
     told: Option<Told>,
@@ -623,6 +627,8 @@ pub struct Engine {
     can_load: bool,
     can_resume: bool,
     can_image: bool,
+    /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
+    can_embed: bool,
     /// What a session that was gone back to said is being told again: it is not the agent at work.
     replaying: bool,
     /// How many things of it were told again (see `chat::Event::Resumed`).
@@ -694,6 +700,7 @@ impl Engine {
             asks: VecDeque::new(),
             page: Page { fresh: true, last: Block::Nothing },
             queue: VecDeque::new(),
+            hurry: turns::Hurry::default(),
             input_ended: false,
             log: VecDeque::new(),
             told: None,
@@ -715,6 +722,7 @@ impl Engine {
             can_load: false,
             can_resume: false,
             can_image: false,
+            can_embed: false,
             replaying: false,
             replayed: 0,
             first_printed: Vec::new(),
@@ -896,6 +904,7 @@ impl Engine {
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
             chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
+            chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
             chat::Event::Subagents { .. } => {}
             chat::Event::Reset | chat::Event::Login { .. } => {}
@@ -987,6 +996,9 @@ impl Engine {
         if let Some(goal) = self.chat.goal.clone() {
             out.push(Out::Chat(goal));
         }
+        if let Some(takes) = self.chat.takes.clone() {
+            out.push(Out::Chat(takes));
+        }
         if !self.chat.roster.is_empty() {
             out.push(Out::Chat(chat::Event::Subagents { items: self.chat.roster.agents().to_vec() }));
         }
@@ -1065,13 +1077,9 @@ impl Engine {
                 self.window(out, chat::Event::Truncated { keep });
             }
             chat::Input::QueueMove { from, to } => {
-                if from < self.queue.len() && to < self.queue.len() {
-                    if from == to {
-                        self.steer(from, out);
-                    } else {
-                        self.queue.swap(from, to);
-                        self.window(out, chat::Event::QueueMoved { from, to });
-                    }
+                if from != to && from < self.queue.len() && to < self.queue.len() {
+                    self.queue.swap(from, to);
+                    self.window(out, chat::Event::QueueMoved { from, to });
                 }
             }
             chat::Input::SubagentWake(wake) => self.on_subagent_wake(wake, out),
@@ -1121,6 +1129,7 @@ impl Engine {
                     out.push(Out::Agent(notice("omp/steer_subagent", json!({"subagentId": id, "message": message}))));
                 }
             }
+            chat::Input::SendNow { at, text } => self.send_now(at, &text, out),
         }
     }
 
@@ -1128,20 +1137,30 @@ impl Engine {
     /// words any more (the hand was on its way while the one before it was taken up), the first that waits with them. A window
     /// is told, to drop the row; one that came later is told of it too, in its place.
     fn unqueue(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
-        let place = match self.queue.get(at) {
-            Some(waiting) if waiting.text == text => at,
-            _ => match self.queue.iter().position(|waiting| waiting.text == text) {
-                Some(found) => found,
-                None => return,
-            },
-        };
+        let Some(place) = self.queued_at(at, text) else { return };
         if let Some(removed) = self.queue.remove(place)
             && self.opts.omp_rpc
             && !removed.text.trim().is_empty()
         {
             out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
         }
+        self.hurry.taken_back(place);
         self.window(out, chat::Event::Unqueued { at: place });
+    }
+
+    /// The words of the messages that wait, in the order they will be said.
+    #[cfg(test)]
+    pub(super) fn waiting(&self) -> Vec<String> {
+        self.queue.iter().map(|waiting| waiting.text.clone()).collect()
+    }
+
+    /// Where the message that waits is, as a window names it: at this place, or, if it is not the one with these words any more, the
+    /// first that waits with them.
+    fn queued_at(&self, at: usize, text: &str) -> Option<usize> {
+        match self.queue.get(at) {
+            Some(waiting) if waiting.text == text => Some(at),
+            _ => self.queue.iter().position(|waiting| waiting.text == text),
+        }
     }
 
     /// What waits for its turn is given up, the oldest first, as a window is told: Stop is to stop, and not to go on to the
@@ -1155,6 +1174,7 @@ impl Engine {
             self.window(out, chat::Event::Unqueued { at: 0 });
             dropped += 1;
         }
+        self.hurry.emptied();
         dropped
     }
 }

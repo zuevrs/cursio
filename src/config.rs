@@ -1227,10 +1227,10 @@ pub struct Config {
     /// `all`. A chat that is running keeps what it began with. The settings, Tools, switch it on at the chosen level.
     pub chat_tools: ChatTools,
     /// Whether the files of a project are kept as a checkpoint at the start and at the end of every turn of an agent in a pane
-    /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Off unless it is
-    /// asked for: each one reads the whole project while the agent waits for its hook, and puts objects and refs into the
-    /// project's own `.git` that nobody asked for.
-    pub checkpoints: bool,
+    /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Not said, a chat
+    /// keeps them (within the limits below) and the hooks of an agent in a terminal do not: a hook reads the whole project while the agent
+    /// waits for it. `true` is both, `false` is neither. Read it through `checkpoints_in_chats` and `checkpoints_in_hooks`.
+    pub checkpoints: Option<bool>,
     /// A project with more files than this (50,000 when it is not said), or more megabytes in them (2048), is given no checkpoint.
     pub checkpoints_max_files: Option<usize>,
     pub checkpoints_max_mib: Option<u64>,
@@ -1324,7 +1324,7 @@ impl Default for Config {
             acp_agents: Vec::new(),
             own_screen_agents: Vec::new(),
             chat_tools: ChatTools::default(),
-            checkpoints: false,
+            checkpoints: None,
             checkpoints_max_files: None,
             checkpoints_max_mib: None,
             tsp_agents: Vec::new(),
@@ -1350,6 +1350,16 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no.
+    pub fn checkpoints_in_chats(&self) -> bool {
+        self.checkpoints != Some(false)
+    }
+
+    /// Whether the hooks of an agent in a terminal pane keep them: only when the config says yes, for the hook is what the agent waits for.
+    pub fn checkpoints_in_hooks(&self) -> bool {
+        self.checkpoints == Some(true)
+    }
+
     /// Whether the rail asks to be on every Space.
     pub fn rail_everywhere(&self) -> bool {
         self.rail_everywhere.unwrap_or(true)
@@ -1783,15 +1793,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # clipboard is empty.
 # clipboard_osc52 = "write"
 
-# Whether the files of the project an agent works in, in a pane, are kept at the
-# start and at the end of each of its turns: a snapshot, as a git commit that no
-# branch has, under refs/cursio/checkpoints in the project's own .git (your files,
-# your index and your branches are not touched by it), so that what a turn changed
-# can be seen apart from what you did, and taken back (`cursio checkpoint --help`).
-# Off, because each one reads the whole project while the agent waits for its hook,
-# and writes into your .git. A project with more files or megabytes than these two
-# is given none, and a file over 50 MB is left out.
-# checkpoints = false
+# Whether the files of the project an agent works in are kept at the start and at the
+# end of each of its turns: a snapshot, as a git commit that no branch has, under
+# refs/cursio/checkpoints in the project's own .git (your files, your index and your
+# branches are not touched by it), so that what a turn changed can be seen apart from
+# what you did, and taken back with Undo. It costs a read of the project at the start
+# and the end of each turn (a few tenths of a second in a large one) and some space
+# in your .git. Chats keep them unless this is false; an agent in a terminal pane
+# only when it is true. A project with more files or megabytes than these two is
+# given none, and a file over 50 MB is left out.
+# checkpoints = true
 # checkpoints_max_files = 50000
 # checkpoints_max_mib = 2048
 
@@ -2524,12 +2535,17 @@ mod tests {
         assert_eq!(config.tools, defaults.tools);
         assert_eq!(config.chat_tools, defaults.chat_tools);
         assert_eq!(config.clipboard_osc52, defaults.clipboard_osc52);
-        // And the checkpoints, which are off until they are asked for, at the limits that are the defaults. Their lines
-        // are read apart from the rest: they come after tables in the template, where a key would be one of the table's.
+        // And the checkpoints, which a chat keeps unless the config says no (an agent in a terminal, when it says yes), at the limits
+        // that are the defaults. Their lines are read apart from the rest: they come after tables in the template, where a key would be
+        // one of the table's.
         let checkpoints: String =
             TEMPLATE.lines().filter_map(|line| line.strip_prefix("# checkpoints")).map(|rest| format!("checkpoints{rest}\n")).collect();
         let own = Config::parse(&checkpoints).unwrap();
-        assert!(!own.checkpoints && !defaults.checkpoints);
+        assert_eq!((own.checkpoints, defaults.checkpoints), (Some(true), None));
+        assert!(defaults.checkpoints_in_chats() && !defaults.checkpoints_in_hooks());
+        assert!(own.checkpoints_in_chats() && own.checkpoints_in_hooks());
+        let off = Config::parse("checkpoints = false").unwrap();
+        assert!(!off.checkpoints_in_chats() && !off.checkpoints_in_hooks(), "false is neither");
         assert_eq!((own.checkpoints_max_files, own.checkpoints_max_mib), (Some(50_000), Some(2048)));
         assert_eq!(config.forwards.len(), 1);
         assert_eq!((config.forwards[0].machine.as_str(), config.forwards[0].local, config.forwards[0].remote), ("devbox", 3000, 3000));
