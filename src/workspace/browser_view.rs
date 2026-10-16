@@ -427,6 +427,24 @@ pub(super) fn browser_wanted_when(window_open: bool) -> bool {
     window_open
 }
 
+/// Orders the panes of the active tab for `browser_deliver_to_agent`: agents in the tab first (starting from `focused`),
+/// then any non-agent panes in the tab (starting from `focused`).
+fn browser_target_order(focused: PaneId, leaves: &[PaneId], agents: &[PaneId]) -> Vec<PaneId> {
+    let at = leaves.iter().position(|id| *id == focused).unwrap_or(0);
+    let rotated: Vec<PaneId> = if leaves.is_empty() {
+        vec![focused]
+    } else {
+        (0..leaves.len()).map(|step| leaves[(at + step) % leaves.len()]).collect()
+    };
+    let mut order: Vec<PaneId> = rotated.iter().copied().filter(|id| agents.contains(id)).collect();
+    for id in rotated {
+        if !order.contains(&id) {
+            order.push(id);
+        }
+    }
+    order
+}
+
 /// A line over the top of the page that says what the next click or drag there does.
 fn browser_banner(id: &'static str, words: &'static str, theme: &Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
@@ -668,12 +686,10 @@ impl Workspace {
             self.browser_say(format!("{notice} (copied to clipboard)"), cx);
             return;
         };
-        let mut order = vec![tab.focused];
-        for leaf in tab.root.leaves() {
-            if leaf != tab.focused {
-                order.push(leaf);
-            }
-        }
+        let leaves = tab.root.leaves();
+        let focused = tab.focused;
+        let agents: Vec<PaneId> = self.agents(cx).into_iter().map(|a| a.key.1).collect();
+        let order = browser_target_order(focused, &leaves, &agents);
         if let Some(window) = window {
             for id in &order {
                 if let Some(held) = self.panes.get(id)
@@ -681,7 +697,10 @@ impl Workspace {
                     && let Some(chat) = held.chat.clone()
                 {
                     let pane_id = *id;
-                    self.tabs[self.active].focused = pane_id;
+                    if self.browser.window_open && std::env::var_os("CURSIO_SCRIPT").is_none() {
+                        self.close_browser_window(window, cx);
+                    }
+                    self.reveal(pane_id, window, cx);
                     chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
                     self.browser_say(notice.to_string(), cx);
                     self.say_for(pane_id, format!("{notice} (copied to clipboard)"), false, SETTLED, cx);
@@ -695,11 +714,17 @@ impl Workspace {
                     let pane_id = *id;
                     let pasted = format!("{text}\n");
                     held.terminal.update(cx, |terminal, _| terminal.paste(&pasted));
-                    self.tabs[self.active].focused = pane_id;
+                    if self.browser.window_open && std::env::var_os("CURSIO_SCRIPT").is_none() {
+                        self.close_browser_window(window, cx);
+                    }
+                    self.reveal(pane_id, window, cx);
                     self.browser_say(notice.to_string(), cx);
                     self.say_for(pane_id, format!("{notice} (copied to clipboard)"), false, SETTLED, cx);
                     return;
                 }
+            }
+            if self.browser.window_open && std::env::var_os("CURSIO_SCRIPT").is_none() {
+                self.close_browser_window(window, cx);
             }
             self.browser_say(notice.to_string(), cx);
             self.say_here(format!("{notice} (copied to clipboard \u{2014} paste with \u{2318}V)"), false, cx);
@@ -2134,10 +2159,10 @@ impl Workspace {
                             div()
                                 .id("browser-inspect-box")
                                 .absolute()
-                                .left(px(bx))
-                                .top(px(by))
-                                .w(px(bw))
-                                .h(px(bh))
+                                .left(gpui_kit::px(bx))
+                                .top(gpui_kit::px(by))
+                                .w(gpui_kit::px(bw))
+                                .h(gpui_kit::px(bh))
                                 .rounded(px(3.0))
                                 .border_2()
                                 .border_color(theme.accent)
@@ -2148,9 +2173,9 @@ impl Workspace {
                             div()
                                 .id("browser-inspect-label")
                                 .absolute()
-                                .left(px(bx.max(6.0)))
-                                .top(px(label_top))
-                                .max_w(px((area_w - 12.0).max(120.0)))
+                                .left(gpui_kit::px(bx.max(6.0)))
+                                .top(gpui_kit::px(label_top))
+                                .max_w(gpui_kit::px((area_w - 12.0).max(120.0)))
                                 .px(px(6.0))
                                 .py(px(2.0))
                                 .rounded(px(4.0))
@@ -2262,10 +2287,10 @@ impl Workspace {
                         div()
                             .id("browser-area-rect")
                             .absolute()
-                            .left(px(x))
-                            .top(px(y))
-                            .w(px(width))
-                            .h(px(height))
+                            .left(gpui_kit::px(x))
+                            .top(gpui_kit::px(y))
+                            .w(gpui_kit::px(width))
+                            .h(gpui_kit::px(height))
                             .border_1()
                             .border_color(theme.accent)
                             .bg(theme.accent.opacity(0.14)),
@@ -2742,5 +2767,13 @@ mod tests {
         for trouble in ["That part is too small: drag over a larger part of the page", "Could not keep the picture: no room", "not understood: x"] {
             assert!(!is_info_notice(trouble), "{trouble}");
         }
+    }
+
+    #[test]
+    fn browser_target_order_prefers_agents_in_the_tab_before_non_agent_shells() {
+        let (shell, agent1, agent2): (PaneId, PaneId, PaneId) = (1, 2, 3);
+        assert_eq!(browser_target_order(shell, &[shell, agent1, agent2], &[agent1, agent2]), vec![agent1, agent2, shell]);
+        assert_eq!(browser_target_order(agent2, &[shell, agent1, agent2], &[agent1, agent2]), vec![agent2, agent1, shell]);
+        assert_eq!(browser_target_order(shell, &[shell, agent1], &[]), vec![shell, agent1]);
     }
 }
