@@ -51,8 +51,12 @@ pub const RADIUS_SHEET: f32 = design::R_PANEL;
 /// The corners of the biggest thing: the settings card.
 pub const RADIUS_BIG: f32 = design::R_PANEL;
 
-/// How big an icon button is, and its picture.
+/// How big an icon button is.
 pub const ICON_BUTTON: f32 = 24.0;
+/// The pictures are one family in one weight (`assets.rs`: Lucide, stroke 2, round ends) on a grid of three sizes: 14 in a chip,
+/// a button or a field (this), 16 over a title, in a row or in a tab (`ICON_LARGE`), 10 for a mark that sits inside something
+/// else (`ICON_SMALL`: the chevron of a chip, the badge of a computer); the rail's own are 20. A new size is a new constant here,
+/// not a literal at the place.
 pub const ICON: f32 = 14.0;
 /// The other size of a picture that stands alone: in a page of its own, over a title.
 pub const ICON_LARGE: f32 = 16.0;
@@ -686,6 +690,36 @@ pub fn field_well(theme: &Theme, state: FieldState) -> Div {
         FieldState::Focused => well.tone(theme, Tone::Sunken).shadow(focus_ring(theme)),
         FieldState::Refused => well.bg(design::refused(theme)),
     }
+}
+
+/// The well a shortcut is shown in, and recorded by: a field's own well (the ring while the keys that are pressed are for it, the
+/// red of a refusal when what it holds is not a shortcut), the key in it, and a step of tone under the pointer. What a click does
+/// is for the caller to add.
+pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bool, valid: bool, shown: String) -> Stateful<Div> {
+    let state = if recording {
+        FieldState::Focused
+    } else if on && !valid {
+        FieldState::Refused
+    } else {
+        FieldState::Rest
+    };
+    field_well(theme, state)
+        .id(id)
+        .flex_none()
+        .min_w(px(112.0))
+        .justify_center()
+        .cursor_pointer()
+        .text_size(px(13.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if recording {
+            theme.accent
+        } else if !on {
+            theme.text_faint
+        } else {
+            theme.text
+        })
+        .when(!recording && (!on || valid), |well| well.hover_tone(theme, Tone::Sunken).pressed_tone(theme, Tone::Sunken))
+        .child(SharedString::from(shown))
 }
 
 // ---- keys --------------------------------------------------------------------------------------------------------------

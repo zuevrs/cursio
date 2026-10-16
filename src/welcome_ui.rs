@@ -13,16 +13,16 @@ use crate::assets;
 use crate::config::{ChatTools, Config, TabsLayout, ThemeChoice};
 use crate::config_edit::{Pick, Shortcut};
 use crate::controls;
+use crate::design::{self, Surface as _, Tone};
 use crate::firstrun::{self, Experience, Found, Next, Phase, Probe, Row};
 use crate::hotkey;
 use crate::import::Source;
 use crate::probe::{self, named};
-use crate::settings_ui::describe_key;
+use crate::settings_ui::{describe_key, presets};
 use crate::speech::{self, Access};
-use crate::theme::{Theme, schemes, to_hsla};
+use crate::theme::{Theme, mix, schemes, to_hsla};
 use crate::welcome::{self, Agent, Standing};
 use crate::widgets::{self, Kind};
-use crate::workspace::round_button;
 use futures::StreamExt as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -136,9 +136,6 @@ fn tail(text: &str, most: usize) -> String {
 /// all of them.
 const PRESETS: &[&str] = &["dark", "light", "tokyo-night", "catppuccin-mocha", "solarized-dark", "gruvbox-dark", "nord", "dracula"];
 
-/// How big the picture on a card is, in design points: a window, a little wider than it is tall.
-const PICTURE: (f32, f32) = (104.0, 60.0);
-
 /// What a choice of colour is called.
 fn theme_name(choice: ThemeChoice) -> String {
     match choice {
@@ -148,79 +145,11 @@ fn theme_name(choice: ThemeChoice) -> String {
     }
 }
 
-/// A part of the little window that shows where the tabs are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Part {
-    /// What holds the tabs: the strip along the top, or the sidebar.
-    Bar,
-    TabFront,
-    TabBack,
-    Pane,
-    Line,
-}
-
-/// A part, and where it is as a fraction of the window: the left and top edge, the width and the height.
-type Block = (Part, f32, f32, f32, f32);
-
-/// The window with its tabs where the layout puts them.
-fn layout_blocks(layout: TabsLayout) -> Vec<Block> {
-    match layout {
-        TabsLayout::Horizontal => vec![
-            (Part::Bar, 0.0, 0.0, 1.0, 0.24),
-            (Part::TabFront, 0.05, 0.06, 0.27, 0.12),
-            (Part::TabBack, 0.35, 0.06, 0.22, 0.12),
-            (Part::TabBack, 0.60, 0.06, 0.22, 0.12),
-            (Part::Pane, 0.04, 0.30, 0.92, 0.64),
-            (Part::Line, 0.09, 0.40, 0.55, 0.07),
-            (Part::Line, 0.09, 0.54, 0.40, 0.07),
-            (Part::Line, 0.09, 0.68, 0.48, 0.07),
-        ],
-        TabsLayout::Vertical => vec![
-            (Part::Bar, 0.0, 0.0, 0.30, 1.0),
-            (Part::TabFront, 0.04, 0.10, 0.22, 0.14),
-            (Part::TabBack, 0.04, 0.29, 0.22, 0.14),
-            (Part::TabBack, 0.04, 0.48, 0.22, 0.14),
-            (Part::Pane, 0.34, 0.08, 0.62, 0.84),
-            (Part::Line, 0.40, 0.20, 0.40, 0.07),
-            (Part::Line, 0.40, 0.34, 0.30, 0.07),
-            (Part::Line, 0.40, 0.48, 0.34, 0.07),
-        ],
-    }
-}
-
-/// What a part is filled with, in the colours of a theme: the ones the real parts have.
-fn part_fill(part: Part, theme: &Theme) -> Hsla {
-    match part {
-        Part::Bar => theme.sidebar,
-        Part::TabFront => theme.pill_active,
-        Part::TabBack => theme.chip,
-        Part::Pane => to_hsla(theme.term.bg),
-        Part::Line => to_hsla(theme.term.fg).opacity(0.45),
-    }
-}
-
-/// A card's picture of the window with its tabs where the layout puts them, in the colours of a theme.
-fn layout_picture(layout: TabsLayout, theme: &Theme) -> Div {
-    let (width, height) = PICTURE;
-    div().relative().flex_none().w(px(width)).h(px(height)).overflow_hidden().bg(theme.overlay).children(
-        layout_blocks(layout).into_iter().map(|(part, x, y, w, h)| {
-            div()
-                .absolute()
-                .left(relative(x))
-                .top(relative(y))
-                .w(relative(w))
-                .h(relative(h))
-                .rounded(px(if matches!(part, Part::Bar) { 0.0 } else { 2.5 }))
-                .bg(part_fill(part, theme))
-        }),
-    )
-}
-
 /// A card's picture of a colour scheme: a terminal in its colours, with a strip of tabs, a prompt, two lines of text and four of
-/// the colours that programs draw in.
+/// the colours that programs draw in. Every fill is a whole colour, the tones the real parts have.
 fn scheme_picture(look: &Theme) -> Div {
-    let (width, height) = PICTURE;
-    let text = to_hsla(look.term.fg);
+    let (width, height) = presets::PICTURE;
+    let (bg, text) = (to_hsla(look.term.bg), to_hsla(look.term.fg));
     let line = move |x: f32, y: f32, w: f32, colour: Hsla| {
         div().absolute().left(relative(x)).top(relative(y)).w(relative(w)).h(relative(0.07)).rounded(px(1.5)).bg(colour)
     };
@@ -230,13 +159,13 @@ fn scheme_picture(look: &Theme) -> Div {
         .w(px(width))
         .h(px(height))
         .overflow_hidden()
-        .bg(to_hsla(look.term.bg))
-        .child(div().absolute().top_0().left_0().w_full().h(relative(0.22)).bg(look.sidebar))
-        .child(div().absolute().left(relative(0.05)).top(relative(0.05)).w(relative(0.27)).h(relative(0.12)).rounded(px(2.5)).bg(look.pill_active))
-        .child(div().absolute().left(relative(0.35)).top(relative(0.05)).w(relative(0.22)).h(relative(0.12)).rounded(px(2.5)).bg(look.chip))
+        .bg(bg)
+        .child(div().absolute().top_0().left_0().w_full().h(relative(0.22)).bg(design::fill(look, Tone::Ground)))
+        .child(div().absolute().left(relative(0.05)).top(relative(0.05)).w(relative(0.27)).h(relative(0.12)).rounded(px(2.5)).bg(design::fill(look, Tone::Raised)))
+        .child(div().absolute().left(relative(0.35)).top(relative(0.05)).w(relative(0.22)).h(relative(0.12)).rounded(px(2.5)).bg(design::selected(look, Tone::Ground)))
         .child(line(0.08, 0.36, 0.16, look.accent))
-        .child(line(0.28, 0.36, 0.42, text.opacity(0.6)))
-        .child(line(0.08, 0.52, 0.58, text.opacity(0.45)))
+        .child(line(0.28, 0.36, 0.42, mix(bg, text, 0.6)))
+        .child(line(0.08, 0.52, 0.58, mix(bg, text, 0.45)))
         .children([1usize, 2, 3, 4].map(|ansi| {
             div()
                 .absolute()
@@ -275,9 +204,9 @@ fn cockpit_words(config: &Config) -> (&'static str, &'static str) {
         ChatTools::All => "Chats may also see the screen, use the mouse and keyboard, and commit, push and open pull requests",
     };
     let checkpoints = if config.checkpoints_in_chats() {
-        "A checkpoint of the project is kept at each turn, so that a turn can be taken back from the chat"
+        "A checkpoint is kept at each turn, so that a turn can be taken back from the chat"
     } else {
-        "Turn it on to keep a checkpoint of the project at each turn, so that a turn can be taken back from the chat"
+        "Turn it on to keep a checkpoint at each turn, so that a turn can be taken back from the chat"
     };
     (tools, checkpoints)
 }
@@ -347,12 +276,12 @@ impl Step {
     fn line(self) -> &'static str {
         match self {
             Step::Agents => {
-                "The coding agents that are on this Mac, and how each one stands. Each has one button, and what it does is said first."
+                "The coding agents on this Mac, and how each one stands."
             }
-            Step::FirstTab => "A folder, and an agent to start in it. Nothing is installed or changed by this.",
-            Step::Hints => "Keys that work whatever you are doing, and what dictation will ask for.",
+            Step::FirstTab => "A folder, and an agent to start in it.",
+            Step::Hints => "Keys that work from anywhere, and what dictation will ask for.",
             Step::Look => {
-                "How Cursio looks and how you work in it. Each choice is written as you click it, and Settings has all of them later."
+                "How Cursio looks and how you work in it. Each choice is saved as you click it."
             }
         }
     }
@@ -1059,20 +988,17 @@ impl WelcomeView {
     fn section(&self, title: &'static str) -> Div {
         div()
             .flex_none()
-            .pt(px(14.0))
-            .pb(px(2.0))
-            .text_size(px(11.5))
+            .pt(px(controls::LG))
+            .pb(px(controls::XS))
+            .text_size(px(13.0))
+            .line_height(px(18.0))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(self.theme.text_dim)
-            .child(title.to_uppercase())
+            .text_color(self.theme.text)
+            .child(title)
     }
 
     fn note(&self, text: impl Into<SharedString>) -> Div {
         div().flex_none().py(px(4.0)).text_size(px(12.0)).text_color(self.theme.text_dim).child(text.into())
-    }
-
-    fn rule(&self) -> Div {
-        div().flex_none().h(px(1.0)).bg(self.theme.card_border)
     }
 
     /// The container of a step's body: it scrolls when the step is longer than the card.
@@ -1083,7 +1009,7 @@ impl WelcomeView {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .px(px(28.0))
+            .px(px(controls::XL))
             .pb(px(12.0))
             .flex()
             .flex_col()
@@ -1107,7 +1033,7 @@ impl WelcomeView {
             ),
             Next::SignIn => one(
                 named(
-                    widgets::button(("sign-in", ix), "Sign in", Kind::Primary, theme)
+                    widgets::button(("sign-in", ix), "Sign in", Kind::Secondary, theme)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.sign_in(agent, cx))),
                     move || format!("sign-in-{slug}"),
                 )
@@ -1131,7 +1057,7 @@ impl WelcomeView {
                     },
                 );
                 let apply = named(
-                    widgets::button(("apply", ix), "Apply", Kind::Primary, theme)
+                    widgets::button(("apply", ix), "Apply", Kind::Secondary, theme)
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.hooks(agent, event.click_count(), cx))),
                     move || format!("apply-{slug}"),
                 );
@@ -1139,7 +1065,7 @@ impl WelcomeView {
             }
             Next::Hooks => one(
                 named(
-                    widgets::button(("set-up", ix), "Set up hooks", Kind::Primary, theme)
+                    widgets::button(("set-up", ix), "Set up hooks", Kind::Secondary, theme)
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.hooks(agent, event.click_count(), cx))),
                     move || format!("set-up-{slug}"),
                 )
@@ -1216,7 +1142,6 @@ impl WelcomeView {
             .child(
                 div()
                     .pt(px(1.0))
-                    .when(dim, |this| this.opacity(0.5))
                     .child(widgets::disc(28.0, crate::mark::auto_rgb(agent.title()), face, None, theme)),
             )
             .child(
@@ -1264,10 +1189,10 @@ impl WelcomeView {
                                         div()
                                             .flex_1()
                                             .min_w_0()
-                                            .px(px(8.0))
+                                            .px(px(controls::SM))
                                             .py(px(5.0))
-                                            .rounded(px(widgets::RADIUS))
-                                            .bg(theme.chip)
+                                            .rounded(px(controls::RADIUS))
+                                            .tone(&theme, Tone::Sunken)
                                             .text_size(px(11.5))
                                             .text_color(theme.text)
                                             .truncate()
@@ -1277,8 +1202,8 @@ impl WelcomeView {
                             )
                             .child(
                                 div().pt(px(2.0)).text_size(px(11.0)).text_color(theme.text_dim).child(
-                                    "Copied. Cursio does not run it by itself: paste it in a terminal, or let Open in Terminal run it in \
-                                     a new tab, where you see all of it. Then open this again.",
+                                    "Copied. Cursio does not run it by itself: paste it in a terminal, or use Open in Terminal. Then open \
+                                     this again.",
                                 ),
                             )
                     })
@@ -1339,38 +1264,7 @@ impl WelcomeView {
             "Off".to_string()
         };
         let badge = named(
-            div()
-                .id(("welcome-key", ix))
-                .flex_none()
-                .h(px(26.0))
-                .min_w(px(84.0))
-                .px(px(12.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(widgets::RADIUS))
-                .cursor_pointer()
-                .bg(theme.chip)
-                .border_1()
-                .border_color(if recording {
-                    theme.accent
-                } else if on && hotkey::parse(spec).is_err() {
-                    theme.danger
-                } else {
-                    gpui_kit::transparent_black()
-                })
-                .text_size(px(13.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(if recording {
-                    theme.accent
-                } else if on {
-                    theme.text
-                } else {
-                    theme.text_faint
-                })
-                .hover(|style| style.bg(theme.pill_hover))
-                .active(|style| style.bg(theme.pill_active))
-                .child(SharedString::from(shown))
+            controls::key_well(("welcome-key", ix), &theme, recording, on, hotkey::parse(spec).is_ok(), shown)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
             move || format!("welcome-key-{name}"),
         );
@@ -1384,11 +1278,11 @@ impl WelcomeView {
         });
         div()
             .flex_none()
-            .min_h(px(38.0))
-            .py(px(4.0))
+            .min_h(px(44.0))
+            .py(px(controls::SM))
             .flex()
             .items_center()
-            .gap(px(14.0))
+            .gap(px(controls::MD))
             .child(
                 div()
                     .flex_1()
@@ -1414,24 +1308,25 @@ impl WelcomeView {
     /// what the key does, and the words said come back here.
     fn voice_test_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
+        // Held down it is listening: the pressed fill stays under the words of the accent for as long as it is.
+        let fills = design::quiet(&theme);
+        let testing = self.testing;
         named(
             div()
                 .id("welcome-voice-test")
                 .flex_none()
-                .h(px(28.0))
-                .px(px(14.0))
+                .h(px(controls::CONTROL))
+                .px(px(controls::LG))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(widgets::RADIUS))
+                .rounded(px(controls::RADIUS_CARD))
                 .cursor_pointer()
-                .border_1()
-                .border_color(if self.testing { theme.accent } else { theme.card_border })
-                .bg(if self.testing { theme.pill_active } else { theme.chip })
+                .bg(if testing { fills.pressed } else { fills.fill })
                 .text_size(px(12.5))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(if self.testing { theme.accent } else { theme.text })
-                .hover(|style| style.bg(theme.pill_hover))
+                .text_color(if testing { theme.accent } else { fills.ink })
+                .when(!testing, |button| button.hover(move |style| style.bg(fills.hover)))
                 .child(if self.testing { "Listening\u{2026}" } else { "Test Voice" })
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.test_voice(true, cx)))
                 .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.test_voice(false, cx)))
@@ -1463,8 +1358,8 @@ impl WelcomeView {
                 (
                     "Set up every agent found here".to_string(),
                     format!(
-                        "{}: hooks that tell Cursio when each one works, waits or is done. What would change is shown first, in each \
-                         one; nothing is written until you Apply.",
+                        "{}: hooks that tell Cursio when each works, waits or is done. What would change is shown first; nothing is \
+                         written until you Apply.",
                         names.join(", ")
                     ),
                     Some(false),
@@ -1502,11 +1397,11 @@ impl WelcomeView {
         Some(
             div()
                 .flex_none()
-                .mt(px(8.0))
-                .px(px(14.0))
-                .py(px(10.0))
-                .rounded(px(widgets::RADIUS))
-                .bg(theme.chip)
+                .mt(px(controls::SM))
+                .px(px(controls::MD))
+                .py(px(controls::MD))
+                .rounded(px(controls::RADIUS_CARD))
+                .tone(&theme, Tone::Sunken)
                 .flex()
                 .flex_col()
                 .gap(px(3.0))
@@ -1521,7 +1416,7 @@ impl WelcomeView {
                                 .min_w_0()
                                 .text_size(px(13.5))
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(if agreeing.is_none() { theme.accent } else { theme.text })
+                                .text_color(theme.text)
                                 .child(SharedString::from(title)),
                         )
                         .when_some(buttons, |line, buttons| line.child(buttons)),
@@ -1538,9 +1433,6 @@ impl WelcomeView {
         let rows = self.rows.clone();
         let mut agent_rows = Vec::new();
         for (ix, row) in rows.iter().enumerate() {
-            if !agent_rows.is_empty() {
-                agent_rows.push(self.rule());
-            }
             agent_rows.push(self.agent_row(ix, row, cx));
         }
         let none_here = rows.iter().all(|row| !row.here);
@@ -1548,8 +1440,8 @@ impl WelcomeView {
         self.body()
             .children(banner)
             .child(self.note(
-                "What is added goes into an agent's own settings: what would change is shown first, the file as it was is \
-                 kept beside it, and Take out puts things back. Nothing is installed by Cursio.",
+                "Hooks go into each agent's own settings; the old file is kept beside it, and Take out puts it back. Cursio installs \
+                 nothing.",
             ))
             .when(none_here, |body| {
                 body.child(self.note("No coding agent was found on this Mac yet. Install shows how to get one."))
@@ -1642,7 +1534,7 @@ impl WelcomeView {
                         ),
                 )
                 .child(named(
-                    widgets::button(("look-at", ix), "Look at it\u{2026}", Kind::Primary, theme)
+                    widgets::button(("look-at", ix), "Look at it\u{2026}", Kind::Secondary, theme)
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Import(source)))),
                     move || format!("welcome-look-{}", source.word()),
                 ))
@@ -1652,31 +1544,7 @@ impl WelcomeView {
     /// A card that is a choice: a picture over its name, the accent round the picture when it is the one in use. What a click does
     /// is for the caller to add.
     fn card_of(&self, id: impl Into<gpui_kit::ElementId>, label: &'static str, chosen: bool, picture: Div) -> Stateful<Div> {
-        let theme = self.theme;
-        div()
-            .id(id)
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(4.0))
-            .cursor_pointer()
-            .child(
-                div()
-                    .p(px(2.0))
-                    .rounded(px(widgets::RADIUS + 2.0))
-                    .border_2()
-                    .border_color(if chosen { theme.accent } else { theme.card_border })
-                    .when(!chosen, |frame| frame.hover(|style| style.border_color(theme.text_faint)))
-                    .child(div().overflow_hidden().rounded(px(widgets::RADIUS)).child(picture)),
-            )
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .font_weight(if chosen { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
-                    .text_color(if chosen { theme.text } else { theme.text_dim })
-                    .child(label),
-            )
+        controls::picture_choice(id, label, chosen, picture, &self.theme)
     }
 
     /// The colour schemes as small windows in their own colours, and the one that follows the system. A click dresses the window in
@@ -1702,9 +1570,9 @@ impl WelcomeView {
             .flex()
             .flex_col()
             .items_start()
-            .gap(px(8.0))
-            .py(px(4.0))
-            .child(div().flex().flex_wrap().gap(px(10.0)).children(swatches))
+            .gap(px(controls::SM))
+            .py(px(controls::XS))
+            .child(controls::picture_track(&theme).flex_wrap().w_full().children(swatches))
             .child(follow)
     }
 
@@ -1716,12 +1584,12 @@ impl WelcomeView {
         ]
         .map(|(name, label, layout)| {
             named(
-                self.card_of(name, label, self.config.tabs == layout, layout_picture(layout, &self.theme))
+                self.card_of(name, label, self.config.tabs == layout, presets::tabs_picture(layout, &self.theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_tabs(layout, cx))),
                 move || name.to_string(),
             )
         });
-        div().flex_none().flex().items_start().gap(px(12.0)).py(px(4.0)).children(cards)
+        controls::picture_track(&self.theme).self_start().children(cards)
     }
 
     /// One of two ways for agents to start, as a card: what the scripts call it, its name and what it is, and a border in the accent
@@ -1743,22 +1611,22 @@ impl WelcomeView {
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .rounded(px(widgets::RADIUS))
-                .border_1()
-                .border_color(if chosen { theme.accent } else { theme.card_border })
-                .when(enabled, |card| card.cursor_pointer().when(!chosen, |card| card.hover(|style| style.bg(theme.chip))))
-                .when(!enabled, |card| card.opacity(0.5))
+                .px(px(controls::MD))
+                .py(px(controls::MD))
+                .rounded(px(controls::RADIUS_CARD))
+                // The one in use is raised out of the track; one that cannot be picked has no pointer and its words are faint.
+                .when(chosen, |card| card.tone(&theme, Tone::Raised))
+                .when(enabled, |card| card.cursor_pointer())
+                .when(enabled && !chosen, |card| card.hover_tone(&theme, Tone::Sunken).pressed_tone(&theme, Tone::Sunken))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_experience(chat, cx)))
                 .child(
                     div()
                         .text_size(px(13.5))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(if chosen { theme.accent } else { theme.text })
+                        .text_color(if enabled { theme.text } else { theme.text_faint })
                         .child(title),
                 )
-                .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(detail)),
+                .child(div().text_size(px(12.0)).text_color(if enabled { theme.text_dim } else { theme.text_faint }).child(detail)),
             move || name.to_string(),
         )
     }
@@ -1788,12 +1656,15 @@ impl WelcomeView {
             .child(
                 div()
                     .flex()
-                    .gap(px(10.0))
+                    .gap(px(controls::XS))
+                    .p(px(controls::XS))
+                    .rounded(px(controls::RADIUS_BIG))
+                    .tone(&self.theme, Tone::Sunken)
                     .child(self.way_card(
                         (
                             "welcome-mode-chat",
                             "Chat",
-                            "A conversation that Cursio draws: it knows what the agent asks and what it does, and can give it its tools.",
+                            "A conversation that Cursio draws. It can give the agent its tools.",
                         ),
                         now == Some(Experience::Chat),
                         enabled,
@@ -1832,14 +1703,11 @@ impl WelcomeView {
         );
         div()
             .flex_none()
-            .mt(px(4.0))
-            .px(px(14.0))
-            .py(px(12.0))
-            .rounded(px(widgets::RADIUS))
-            .bg(theme.chip)
+            .mt(px(controls::XS))
+            .py(px(controls::SM))
             .flex()
             .items_center()
-            .gap(px(14.0))
+            .gap(px(controls::MD))
             .child(
                 div()
                     .flex_1()
@@ -1885,13 +1753,13 @@ impl WelcomeView {
             .when(others, |body| {
                 body.child(self.section("Bring your look along"))
                     .child(self.note(
-                        "Cursio saw that these files exist, and has not opened them. A click on Look at it reads that one file (nothing in it is run) \
-                         and shows what would come along and what would stay behind; nothing is changed until you press Import there.",
+                        "These files exist, and Cursio has not opened them. Look at it reads one (nothing in it is run) and shows what would \
+                         come along; nothing changes until you press Import there.",
                     ))
                     .children(rows)
                     .child(self.note("The config is copied before anything is written, and Settings, Appearance, Import has Undo import."))
             })
-            .child(self.note("Each of these is a setting: Settings has them, and more, whenever you want to change one."))
+            .child(self.note("Settings has all of these, and more, whenever you want to change one."))
     }
 
     /// Step 4: the keys that work from anywhere, and dictation. Each key is a button to change it by, and dictation and the screen
@@ -1907,7 +1775,7 @@ impl WelcomeView {
         };
         let allow = asking.then(|| {
             named(
-                widgets::button("welcome-allow", "Allow\u{2026}", Kind::Primary, theme)
+                widgets::button("welcome-allow", "Allow\u{2026}", Kind::Secondary, theme)
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::AllowVoice))),
                 || "welcome-allow".to_string(),
             )
@@ -1944,12 +1812,11 @@ impl WelcomeView {
             .child(self.note("Click a key to change it, then press the keys you want instead. The cross turns it off."))
             .child(self.key_row(
                 Key { which: Shortcut::Window, name: "window", ix: 0, title: "Show Cursio", on: config.hotkey.enabled, spec: &config.hotkey.key },
-                "Brings the window up, and sends it away again",
+                "From anywhere; again, to send it away",
                 theme.text_dim,
                 None,
                 cx,
             ))
-            .child(self.rule())
             .child(self.key_row(
                 Key {
                     which: Shortcut::Agents,
@@ -1959,19 +1826,17 @@ impl WelcomeView {
                     on: !config.rail.key.trim().is_empty(),
                     spec: &config.rail.key,
                 },
-                "Opens the card of the agent that waits for you most",
+                "Opens the card of the agent that waits most",
                 theme.text_dim,
                 None,
                 cx,
             ))
-            .child(self.rule())
             .child(dictation)
             .when_some(voice_note, |body, note| body.child(self.note(note)))
             .children(heard)
-            .child(self.rule())
             .child(self.key_row(
                 Key { which: Shortcut::Region, name: "region", ix: 3, title: "Point at the screen", on: config.region.enabled, spec: &config.region.key },
-                "Draw a frame round something: its picture goes on the line, for the agent to see",
+                "Draw a frame on the screen; its picture goes on the line for the agent",
                 theme.text_dim,
                 Some(region),
                 cx,
@@ -2006,6 +1871,8 @@ impl Render for WelcomeView {
         let (number, count) = (self.number(step), self.steps().len());
         let (before, after) = (self.before(step), self.after(step));
         let others = !self.looks.is_empty();
+        // The one thing to do is the accent: while there are agents to set up, that is the button of the banner and the way on is quiet.
+        let primary_kind = if step == Step::Agents && !matches!(self.everyone(), Everyone::Nothing) { Kind::Secondary } else { Kind::Primary };
 
         div()
             .id("welcome")
@@ -2044,7 +1911,7 @@ impl Render for WelcomeView {
                     .child(
                         div()
                             .flex_none()
-                            .px(px(28.0))
+                            .px(px(controls::XL))
                             .pt(px(22.0))
                             .pb(px(12.0))
                             .flex()
@@ -2059,12 +1926,13 @@ impl Render for WelcomeView {
                                     .gap(px(6.0))
                                     .child(
                                         div()
-                                            .text_size(px(11.5))
-                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                            .text_color(theme.text_dim)
-                                            .child(SharedString::from(format!(
-                                                "WELCOME TO CURSIO \u{b7} STEP {number} OF {count}"
-                                            ))),
+                                            .text_size(px(12.0))
+                                            .text_color(theme.text_faint)
+                                            .child(SharedString::from(if number == 1 {
+                                                format!("Welcome to Cursio \u{b7} step {number} of {count}")
+                                            } else {
+                                                format!("Step {number} of {count}")
+                                            })),
                                     )
                                     .child(
                                         div()
@@ -2076,19 +1944,17 @@ impl Render for WelcomeView {
                                     .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(step.line())),
                             )
                             .child(named(
-                                round_button("welcome-close", assets::CLOSE, theme, 28.0)
+                                controls::icon_button("welcome-close", assets::CLOSE, theme)
                                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Done))),
                                 || "welcome-close".to_string(),
                             )),
                     )
-                    .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
                     .child(widgets::scrolling(body, &self.scroll))
-                    .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
                     .child(
                         div()
                             .h(px(56.0))
                             .flex_none()
-                            .px(px(28.0))
+                            .px(px(controls::XL))
                             .flex()
                             .items_center()
                             .gap(px(10.0))
@@ -2122,7 +1988,7 @@ impl Render for WelcomeView {
                                 ))
                             })
                             .child(named(
-                                widgets::button(primary_name, primary_label, Kind::Primary, theme)
+                                widgets::button(primary_name, primary_label, primary_kind, theme)
                                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.primary(cx))),
                                 move || primary_name.to_string(),
                             )),
@@ -2181,26 +2047,6 @@ mod tests {
         assert_eq!(theme_name(ThemeChoice::Dark), "Cursio Dark");
         // A look that came from another terminal is not a scheme: its id is its name.
         assert_eq!(theme_name(ThemeChoice::Scheme("imported-ghostty")), "imported-ghostty");
-    }
-
-    #[test]
-    fn the_tabs_are_along_the_top_or_down_the_side_as_the_layout_says_and_the_pane_is_clear_of_them() {
-        let find = |layout: TabsLayout, part: Part| layout_blocks(layout).into_iter().find(|block| block.0 == part).unwrap();
-        let (_, x, y, w, h) = find(TabsLayout::Horizontal, Part::Bar);
-        assert_eq!((x, y, w), (0.0, 0.0, 1.0), "along the top, the whole width");
-        assert!(h < 0.5);
-        let (_, x, y, w, h) = find(TabsLayout::Vertical, Part::Bar);
-        assert_eq!((x, y, h), (0.0, 0.0, 1.0), "down the side, the whole height");
-        assert!(w < 0.5);
-        for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
-            for (part, x, y, w, h) in layout_blocks(layout) {
-                assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.0 + 1e-4 && y + h <= 1.0 + 1e-4, "{layout:?}: {part:?} is out of the window");
-            }
-            let (_, bar_x, bar_y, bar_w, bar_h) = find(layout, Part::Bar);
-            let (_, pane_x, pane_y, ..) = find(layout, Part::Pane);
-            assert!(pane_x >= bar_x + bar_w || pane_y >= bar_y + bar_h, "{layout:?}: the pane is under the tabs");
-            assert_eq!(layout_blocks(layout).iter().filter(|block| block.0 == Part::TabFront).count(), 1, "one tab is in front");
-        }
     }
 
     #[test]

@@ -1548,7 +1548,7 @@ impl SettingsView {
                         }
                         Mark::Todo => badge.tone(&theme, Tone::Sunken).text_color(theme.text_faint).child((ix + 1).to_string()),
                     });
-                let step = div()
+                div()
                     .flex_none()
                     .flex()
                     .items_center()
@@ -1567,8 +1567,7 @@ impl SettingsView {
                             })
                             .child(word),
                     )
-                    .into_any_element();
-                step
+                    .into_any_element()
             })
             .collect();
         Some(

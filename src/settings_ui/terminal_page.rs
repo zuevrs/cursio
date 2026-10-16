@@ -15,19 +15,9 @@ impl SettingsView {
         );
         let glass_here = crate::theme::glass_supported();
         let glass = self.switch("glass", config.glass, Pick::Glass, cx);
-        let glass = if glass_here {
-            glass
-        } else {
-            // The choice is kept in the file, and it does nothing here: the tooltip says why.
-            glass.tooltip(widgets::tip(
-                "Not shown by this build",
-                Some("The blur is the macOS app's; here the choice is only kept in config.toml"),
-                None,
-                self.theme,
-            ))
-        };
-        // The words are there only where the build cannot blur: the label says what the switch does where it can.
-        let glass_detail = (!glass_here).then(|| "The macOS app blurs the desktop behind it; this build keeps the choice");
+        // The choice is kept in the file and does nothing where the build cannot blur: the words are there only then (the label says
+        // what the switch does where it can), and they are the row's own, not a tooltip on a switch.
+        let glass_detail = (!glass_here).then_some("The macOS app blurs the desktop behind it; this build keeps the choice");
         let agent_icons = self.segments(
             "agent-icons",
             &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
