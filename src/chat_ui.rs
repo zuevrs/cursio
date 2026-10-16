@@ -115,9 +115,6 @@ const FIND_BAR: f32 = 34.0;
 const SHIELD: &str = "cursio/mark-shield.svg";
 /// How many lines of a change are shown before the way to all of them.
 const CUT_DIFF: usize = 12;
-/// The radius of what docks onto the composer card (`12.0`): the queued strip and the roster of the agents. The card itself is a panel
-/// (`design::R_PANEL`, 14); these two still wait for it (`composer_docks`).
-const ROUND: f32 = 12.0;
 /// The room above the first row of the list for the drawer of to-dos, which is docked there over the list and is as high as its head when it is shut.
 const TODOS_ROOM: f32 = 40.0;
 /// How wide the bubble of what the user said may be, as a part of the column.
@@ -2522,9 +2519,13 @@ impl ChatView {
         self.offering.as_ref().map(|offering| (offering.rows.iter().map(Offer::title).collect(), offering.at))
     }
 
-    /// The list of offers, above the field.
-    fn offers_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let offering = self.offering.as_ref()?;
+    /// The list of offers, over what stands over the field: as wide as the card, a panel as it is (14), and 8 points over what is highest
+    /// of what stands on it. `lift` is how much of the working line is over the card's top edge, which the list clears.
+    fn offers_list(&self, lift: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(offering) = self.offering.as_ref() else {
+            forget_named("chat-offers");
+            return None;
+        };
         let theme = self.theme;
         let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
         let rows = offering.rows.iter().enumerate().skip(top).take(OFFERS_SHOWN).map(|(at, offer)| {
@@ -2539,7 +2540,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap(px(S3))
-                    .rounded(px(S2))
+                    .rounded(px(design::R_CONTROL))
                     .cursor_pointer()
                     .when(chosen, |this| this.selected_tone(&theme, Tone::Floating))
                     .hover_tone(&theme, Tone::Floating)
@@ -2589,12 +2590,12 @@ impl ChatView {
                 .left(px(0.0))
                 .right(px(0.0))
                 .bottom(relative(1.0))
-                .mb(px(S2))
+                .mb(px(S2 + lift))
                 .p(px(S1))
                 .flex()
                 .flex_col()
                 .gap(px(1.0))
-                .rounded(px(CARD))
+                .rounded(px(design::R_PANEL))
                 .tone(&theme, Tone::Floating)
                 .children(rows)
                 .child(
@@ -3780,18 +3781,18 @@ impl ChatView {
             let row = motion::gone_row(line, theme);
             entries.insert(line.at.min(entries.len()), row);
         }
+        // As wide as the card and of its tone, with no stroke: the strip rounds with the card where nothing is over it, and ends in a line of
+        // one point where it meets the card.
         let strip = div()
             .id("chat-queued-strip")
             .w_full()
             .flex()
             .flex_col()
             .overflow_hidden()
-            .when(rounded_top, |this| this.rounded_t(px(ROUND)))
+            .when(rounded_top, |this| this.rounded_t(px(design::R_PANEL)))
             .bg(field_ground(theme))
-            .border_x_1()
-            .border_t_1()
-            .border_color(theme.card_border)
-            .children(entries);
+            .children(entries)
+            .child(named(dock_divider(theme), || "chat-queued-divider".to_string()));
         let strip = named(strip, || "chat-queued-strip".to_string());
         // When the last line has left there is nothing for the strip to hold: it clears with it.
         Some(widgets::eased(all_gone, strip, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |strip, done| {
@@ -3805,7 +3806,8 @@ impl ChatView {
         let theme = self.theme;
         let log = self.terminal.read(cx).chat()?;
         // The pill shrinks, and what does not fit is cut, where the pane is narrow: what is at work gives way to how many agents run and to
-        // how to stop (a pill that cannot shrink ran out of the pane's edge).
+        // how to stop (a pill that cannot shrink ran out of the pane's edge). It is the card's own tone, with no stroke: over the pane it
+        // stands off it as the card does, and on the card's top edge it is one with the card, a lip on it.
         let pill = named(div().id("chat-edge"), || "chat-edge".to_string())
             .min_w_0()
             .overflow_hidden()
@@ -3816,8 +3818,6 @@ impl ChatView {
             .gap(px(S2))
             .rounded(px(CHIP / 2.0))
             .bg(field_ground(theme))
-            .border_1()
-            .border_color(theme.card_border)
             .text_size(px(META))
             .text_color(dim(theme));
         if log.over {
@@ -4104,7 +4104,6 @@ impl Render for ChatView {
         });
         let (chips, picks) = self.settings_row(cx).unwrap_or_default();
         let files = self.files_row(cx);
-        let offers = self.offers_list(cx);
         let action = {
             let lit = sending || stopping;
             // The button is muted when there is nothing to send and in the accent when there is: it changes from one to the other, not in a
@@ -4299,6 +4298,9 @@ impl Render for ChatView {
                 }),
             )
         };
+        // The list of what can be named stands 8 points over what is highest over the card: the working line where it is above the strips,
+        // and where it is on the card's top edge (half of it over the card) the list clears it, not only the card.
+        let offers = self.offers_list(if edge.is_some() { CHIP / 2.0 } else { 0.0 }, cx);
         // The composer is one card, as thin as Cursor's: its fill is its edge, with no frame at rest and no tint of the mode. While the
         // keyboard has the field, a ring of one point in the accent is drawn over that edge, and fades in and out. It is an overlay of its
         // own, so that it takes no room: nothing inside the card moves for the ring, nor for the outline of a file dragged over it.
@@ -4326,7 +4328,8 @@ impl Render for ChatView {
                     cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| window.focus(&this.focus, cx)),
                 )
             });
-        // The card is a panel (14). The strips that dock onto it (`queued_strip`, the roster of the agents) still round with `ROUND`.
+        // The card is a panel (14), and what docks to it is one too (the plan, the queued lines, the roster of the agents, the list of
+        // offers): the corner on the outside of each is the card's own. Under a strip the card's top is square, so that the two are one shape.
         let radius = design::R_PANEL;
         let outline = div()
             .absolute()
@@ -4376,8 +4379,19 @@ impl Render for ChatView {
                 .children(handoff)
                 .children(goal)
                 .children(subagents)
-                .children(status_above)
-                .child(div().w_full().min_w_0().relative().flex().flex_col().children(offers).children(strip).children(queued).child(field).children(edge))
+                // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends
+                // 8 points over the top of it.
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .children(offers)
+                        .children(status_above)
+                        .child(div().w_full().min_w_0().relative().flex().flex_col().children(strip).children(queued).child(field).children(edge)),
+                )
                 // Under the card, with no card of its own: where the session is, what it is given, how full its context is.
                 .children(footer),
         )
@@ -5585,6 +5599,14 @@ fn field_fill(theme: Theme) -> gpui_kit::Hsla {
 /// What the field is, as one colour: its fill over the pane. What is written in the field and on its pills is read on it.
 fn field_ground(theme: Theme) -> gpui_kit::Hsla {
     over(field_fill(theme), pane(theme))
+}
+
+/// The one line that stands where two of the pieces over the card meet and are of one tone, or of two that cannot be told apart (the
+/// queued lines over the card, the open plan over what is under it, the head of the roster over its list): one point, 6 per cent of the
+/// text's colour over the ground of the card, the most that a line may be. `design::divider` is the same over a tone of the ladder; the
+/// card is the chip over the pane, which is no rung of it, so the line is mixed here over what the card is filled with.
+fn dock_divider(theme: Theme) -> Div {
+    div().flex_none().w_full().h(px(1.0)).bg(mix(field_ground(theme), theme.text, 0.06))
 }
 
 // ---- what a row is --------------------------------------------------------------------------

@@ -650,24 +650,26 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                     .collect();
                 let chat_box = boxes.get("chat").expect("chat pane bounds");
                 let field_box = boxes.get("chat-field").expect("chat-field bounds");
-                let strip_box = boxes.get("plan-strip").expect("docked plan-strip bounds");
                 let (field_left, field_top, field_w, field_h) = *field_box;
                 let field_right = field_left + field_w;
                 assert!(field_w <= COLUMN + 1.0, "composer width {field_w} exceeds COLUMN at {width}px");
                 if width >= 860.0 {
                     assert!((field_w - COLUMN).abs() <= 2.0, "composer width {field_w} should equal COLUMN at {width}px");
                 }
-                // `plan-strip` docks directly onto `chat-field` with matching horizontal edges: the card has no frame, so what is measured
-                // is its own edge, and the strip (one step up from the pane, with no stroke of its own) is as wide as the card is.
+                // What docks onto `chat-field` (the plan, then the queued lines) has its left edge and its width: the card has no frame, so
+                // what is measured is its own edge, and a strip is a tone and has no stroke of its own to take a point of the width. One
+                // docks flush onto the next, and a queued line is as far in from the edge as the card's own words are.
+                let when = format!("at {width}px, {appearance:?}");
+                for docked in ["plan-strip", "plan-toggle", "chat-queued-strip"] {
+                    as_wide_as_the_card(&boxes, docked, &when);
+                }
+                assert!(gap(boxes["plan-strip"], boxes["chat-queued-strip"]).abs() < 0.5, "the queued lines dock flush under the plan {when}: {boxes:?}");
+                assert!(gap(boxes["chat-queued-strip"], *field_box).abs() < 0.5, "the card docks flush under the queued lines {when}: {boxes:?}");
+                let more = boxes["queue-more-0"];
                 assert!(
-                    (strip_box.0 - field_left).abs() <= 0.5,
-                    "plan-strip left {} aligns with chat-field {field_left} at {width}px",
-                    strip_box.0
-                );
-                assert!(
-                    (strip_box.2 - field_w).abs() <= 0.5,
-                    "plan-strip width {} matches chat-field {field_w} at {width}px",
-                    strip_box.2
+                    (field_left + field_w - S3 - (more.0 + more.2)).abs() < 0.5,
+                    "a queued line ends {} from the card's right edge, as far as the card's own words do ({S3}) {when}",
+                    field_left + field_w - (more.0 + more.2)
                 );
                 // The empty card is a line of text over its rows of controls, as `field.rs` counts them: the controls wrap in a narrow pane.
                 // What is suggested or attached stands above the text, inside the card; it is whatever room lies between the top and the text.
@@ -1572,11 +1574,6 @@ fn accept_suggested_file_resolves_relative_path_against_session_cwd(cx: &mut Tes
         .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-
-
-
-
 
 #[gpui_kit::test]
 fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_names(cx: &mut TestAppContext) {
@@ -2861,4 +2858,232 @@ fn footer_effort_chip_is_self_identifying_and_model_chip_keeps_its_caret(cx: &mu
     .unwrap();
 }
 
+// ---- what docks to the card: the roster, the working line, the plan, the queued lines and the list of offers ----------------------
 
+type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
+
+/// The window at this width, drawn until it settles, and the boxes of what is named in it.
+fn drawn_at(window: &mut Window, cx: &mut App, width: f32) -> Boxes {
+    window.resize(gpui_kit::size(px(width), px(820.0)));
+    window.bounds_changed(cx);
+    for _ in 0..3 {
+        window.render_frame(cx);
+    }
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// What docks to the card, by its name: it is drawn, and it has the card's left edge and the card's width, to the point. The card has no
+/// frame, so its edge is the edge of its fill, and nothing that stands over it has a stroke of its own that would take a point of that.
+fn as_wide_as_the_card(boxes: &Boxes, name: &str, when: &str) {
+    let card = boxes["chat-field"];
+    let drawn = *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn {when}: {:?}", boxes.keys().collect::<Vec<_>>()));
+    assert!(
+        (drawn.0 - card.0).abs() < 0.5 && (drawn.2 - card.2).abs() < 0.5,
+        "{name} is at x {} and {} wide, and the card is at x {} and {} wide, {when}",
+        drawn.0,
+        drawn.2,
+        card.0,
+        card.2
+    );
+}
+
+/// How far the top of the box below is under the bottom of the one above it: nothing where the two dock.
+fn gap(above: (f32, f32, f32, f32), below: (f32, f32, f32, f32)) -> f32 {
+    below.1 - (above.1 + above.3)
+}
+
+/// What the agent has said when it is at work with a plan, two agents of its own and two messages that wait for their turn: everything
+/// that may stand over the card at once, short of what asks something of the user.
+fn at_work_with_everything_over_the_card() -> Vec<Event> {
+    use crate::acp::plan::{AgentStatus, Glance, Subagent};
+    let agent = |id: &str, what: &str, status: AgentStatus| Subagent {
+        id: id.into(),
+        index: 0,
+        agent: "explore".into(),
+        source: "bundled".into(),
+        description: what.into(),
+        status,
+        task: "look".into(),
+        assignment: String::new(),
+        session_file: None,
+        parent_call: None,
+        detached: false,
+        glance: Some(Glance { tool_count: 2, tokens: 900, millis: 600, tool: None, intent: None }),
+    };
+    vec![
+        Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
+        Event::User { text: "dock it".into(), queued: false, files: Vec::new() },
+        Event::Plan {
+            steps: vec![
+                Step { what: "Look at the code".into(), status: StepStatus::Done },
+                Step { what: "Change it".into(), status: StepStatus::Doing },
+                Step { what: "Run the tests".into(), status: StepStatus::Pending },
+            ],
+        },
+        Event::Subagents { items: vec![agent("a-1", "Read the parser", AgentStatus::Running), agent("a-2", "Write the tests", AgentStatus::Completed)] },
+        Event::Working { doing: Some("Editing".into()), secs: 2 },
+        Event::User { text: "a message that waits".into(), queued: true, files: Vec::new() },
+        Event::User { text: "and a second one".into(), queued: true, files: Vec::new() },
+    ]
+}
+
+#[gpui_kit::test]
+fn the_roster_the_plan_and_the_queue_are_as_wide_as_the_card_flush_with_it_and_end_in_a_line_where_their_tone_is_the_next_one(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        for width in [360.0f32, 520.0, 860.0] {
+            let when = format!("at {width}px, {appearance:?}");
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
+                let boxes = drawn_at(window, cx, width);
+                let card = boxes["chat-field"];
+                // As wide as the card, from its left edge to its right.
+                for docked in ["chat-subagents-card", "chat-subagents-pill", "chat-subagents-roster", "plan-strip", "plan-toggle", "chat-queued-strip"] {
+                    as_wide_as_the_card(&boxes, docked, &when);
+                }
+                // Over the card in an order: the agents, the working line, the plan, the queued lines, the card. Where a piece is told
+                // from the next by the room round it (the agents, the working line) it is 4 points off; where it docks there is none.
+                let (roster, edge, plan, queued) = (boxes["chat-subagents-card"], boxes["chat-edge"], boxes["plan-strip"], boxes["chat-queued-strip"]);
+                assert!((gap(roster, edge) - S1).abs() < 0.5, "the working line is {} under the agents {when}", gap(roster, edge));
+                assert!((gap(edge, plan) - S1).abs() < 0.5, "the plan is {} under the working line {when}", gap(edge, plan));
+                assert!(gap(plan, queued).abs() < 0.5, "the queued lines dock flush under the plan {when}: {boxes:?}");
+                assert!(gap(queued, card).abs() < 0.5, "the card docks flush under the queued lines {when}: {boxes:?}");
+                // The working line is a tone of its own over the pane, with the room of the card's words in front of it.
+                assert!((edge.0 - (card.0 + S3)).abs() < 0.5, "the working line is {} in from the card's edge {when}", edge.0 - card.0);
+                // The queued lines are as far in from the card's edge as the card's own words are, and the strip ends in a line of one
+                // point where it meets the card, which is of its tone.
+                let more = boxes["queue-more-0"];
+                assert!((card.0 + card.2 - S3 - (more.0 + more.2)).abs() < 0.5, "a queued line ends {} in from the card's edge {when}", card.0 + card.2 - (more.0 + more.2));
+                let rule = boxes["chat-queued-divider"];
+                assert!(
+                    (rule.3 - 1.0).abs() < 0.5 && (rule.0 - card.0).abs() < 0.5 && (rule.2 - card.2).abs() < 0.5 && (rule.1 + rule.3 - card.1).abs() < 0.5,
+                    "the queued lines end in a line of one point across the card's width, on the card {when}: {rule:?} over {card:?}"
+                );
+                assert!(!boxes.contains_key("plan-divider"), "a plan that is shut ends in its line of how far it has come, not in a divider {when}");
+                // A plan that is open ends in a divider too: its steps are of the tone of the card, or near it (a strip of 41 over 38).
+                view.update(cx, |view, cx| view.toggle_strip(cx));
+                let boxes = drawn_at(window, cx, width);
+                as_wide_as_the_card(&boxes, "plan-strip", &when);
+                let (plan, rule) = (boxes["plan-strip"], boxes["plan-divider"]);
+                assert!(
+                    (rule.3 - 1.0).abs() < 0.5 && (rule.0 - card.0).abs() < 0.5 && (rule.2 - card.2).abs() < 0.5 && (rule.1 + rule.3 - (plan.1 + plan.3)).abs() < 0.5,
+                    "an open plan ends in a line of one point across the card's width {when}: {rule:?} in {plan:?}"
+                );
+                assert!(gap(plan, boxes["chat-queued-strip"]).abs() < 0.5, "the queued lines dock flush under the open plan {when}");
+                view.update(cx, |view, cx| view.toggle_strip(cx));
+            })
+            .unwrap();
+        }
+    }
+}
+
+/// Types an `@` in the field, which opens the list of what can be named, draws the window at this width, lets `then` look at the boxes,
+/// and puts the field back as it was.
+fn with_the_offers_open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, then: impl FnOnce(&Boxes)) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("@", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_at(window, cx, width);
+        then(&boxes);
+        view.update(cx, |view, cx| {
+            view.offer_close(cx);
+            view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_offers_are_as_wide_as_the_card_and_8_points_over_the_working_line_that_is_over_the_plan_and_the_queue(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        for width in [360.0f32, 520.0, 860.0] {
+            let when = format!("at {width}px, {appearance:?}");
+            cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx))).unwrap();
+            with_the_offers_open(cx, handle, &view, width, |boxes| {
+                as_wide_as_the_card(boxes, "chat-offers", &when);
+                // The highest of what stands on the card is the working line (over the plan, over the queue): the list does not run into it.
+                let (list, edge) = (boxes["chat-offers"], boxes["chat-edge"]);
+                assert!(
+                    (edge.1 - (list.1 + list.3) - S2).abs() < 0.5,
+                    "the offers end {} over the working line, the highest of what stands on the card, and should end {S2} {when}",
+                    edge.1 - (list.1 + list.3)
+                );
+            });
+        }
+    }
+}
+
+/// An agent that is at work and has nothing to dock to the card but the line that says so.
+fn at_work_alone() -> Vec<Event> {
+    vec![
+        Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
+        Event::User { text: "go".into(), queued: false, files: Vec::new() },
+        Event::Working { doing: Some("Editing".into()), secs: 2 },
+    ]
+}
+
+#[gpui_kit::test]
+fn the_working_line_sits_on_the_cards_top_edge_as_far_in_as_the_cards_own_words(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_alone());
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        for width in [360.0f32, 520.0, 860.0] {
+            let when = format!("at {width}px, {appearance:?}");
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
+                let boxes = drawn_at(window, cx, width);
+                let (card, edge) = (boxes["chat-field"], boxes["chat-edge"]);
+                assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("chat-queued-strip"), "nothing docks to the card {when}");
+                // Its middle is on the card's top edge, and it starts as far in as the card's own words.
+                assert!((edge.1 + edge.3 / 2.0 - card.1).abs() < 0.75, "the working line's middle is {} under the card's top {when}", edge.1 + edge.3 / 2.0 - card.1);
+                assert!((edge.0 - (card.0 + S3)).abs() < 0.5, "the working line is {} in from the card's edge {when}", edge.0 - card.0);
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_offers_stand_8_points_over_the_working_line_that_is_half_over_the_card(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_alone());
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        for width in [360.0f32, 520.0, 860.0] {
+            let when = format!("at {width}px, {appearance:?}");
+            cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx))).unwrap();
+            with_the_offers_open(cx, handle, &view, width, |boxes| {
+                as_wide_as_the_card(boxes, "chat-offers", &when);
+                // The line is half over the card, so the list stands 8 points over the line and not over the card: it does not run into it.
+                let (list, edge) = (boxes["chat-offers"], boxes["chat-edge"]);
+                assert!(
+                    (edge.1 - (list.1 + list.3) - S2).abs() < 0.5,
+                    "the offers end {} over the working line and should end {S2} {when}",
+                    edge.1 - (list.1 + list.3)
+                );
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_offers_stand_8_points_over_the_card_when_nothing_is_on_its_edge(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
+        Event::User { text: "go".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "done".into(), fresh: true },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        for width in [360.0f32, 520.0, 860.0] {
+            let when = format!("at {width}px, {appearance:?}");
+            cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx))).unwrap();
+            with_the_offers_open(cx, handle, &view, width, |boxes| {
+                assert!(!boxes.contains_key("chat-edge"), "nothing is at work {when}");
+                as_wide_as_the_card(boxes, "chat-offers", &when);
+                let (list, card) = (boxes["chat-offers"], boxes["chat-field"]);
+                assert!((gap(list, card) - S2).abs() < 0.5, "the offers end {} over the card and should end {S2} {when}", gap(list, card));
+            });
+        }
+    }
+}
