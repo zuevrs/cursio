@@ -869,6 +869,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 text("name", "A name for the pane, to find it by."),
                 text("cwd", "The folder to start in."),
                 text("run", "A command to run in the shell at once."),
+                text("idem", "An idempotence key: repeating the same key and command returns the same pane."),
                 machine(),
             ],
             |params| {
@@ -877,6 +878,7 @@ pub fn pane_tools() -> Vec<Tool> {
                     .option("--name", params.some("name"))
                     .option("--cwd", params.some("cwd"))
                     .option("--run", params.some("run"))
+                    .option("--idem", params.some("idem"))
                     .done(30))
             },
         ),
@@ -921,6 +923,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 text("prompt", "The first work for it."),
                 text("name", "A name for the pane, to find it by."),
                 text("cwd", "The folder to start in (the project)."),
+                text("idem", "An idempotence key: repeating the same key and command returns the same pane."),
                 yes("wait", "With a prompt: wait until the agent is done with it, or needs the user."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
                 machine(),
@@ -937,6 +940,7 @@ pub fn pane_tools() -> Vec<Tool> {
                     .flag("--wait", wait)
                     .option("--name", params.some("name"))
                     .option("--cwd", params.some("cwd"))
+                    .option("--idem", params.some("idem"))
                     .option("--prompt", prompt)
                     .option("--timeout", wait.then(|| waits.to_string()))
                     .word("--")

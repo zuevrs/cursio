@@ -1626,6 +1626,7 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
                 name: crate::wire::tidy_name(&plan.name),
                 input: Some(format!("{}\r", agent.command)),
                 parent_pane: crate::control::current_pane(),
+                idem: None,
             },
         )?;
         said.push(format!("agent   {} in pane {pane}", agent.name));

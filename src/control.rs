@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 /// The commands that work panes, as `cursio --help` lists them.
 pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the agents in them are
-       cursio spawn [--name N] [--cwd DIR] [--run COMMAND]
+       cursio spawn [--name N] [--cwd DIR] [--run COMMAND] [--idem KEY]
                               start a pane (prints its number)
        cursio read PANE [-n LINES]
                               what a pane shows (with -n: its last lines)
@@ -43,7 +43,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               name a pane, or take its name away
        cursio close [--subtree] PANE
                               end a pane (with --subtree: and its child panes)
-       cursio agent start [--name N] [--cwd DIR] [--prompt TEXT] [--wait] [--] COMMAND...
+       cursio agent start [--name N] [--cwd DIR] [--prompt TEXT] [--idem KEY] [--wait] [--] COMMAND...
                               start an agent in a new pane, and give it work (exit 5 when refused)
        cursio agent prompt PANE [--wait] [--timeout SECONDS] [--] TEXT...
                               give the agent in a pane work
@@ -1119,7 +1119,7 @@ fn ps(rest: &[String]) -> Done {
 }
 
 fn spawn(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--name", "--cwd", "--run"])?;
+    let args = Args::read(rest, &[], &["--name", "--cwd", "--run", "--idem"])?;
     if let Some(extra) = args.words.first() {
         return Err(format!("{extra}: spawn takes options only (--run COMMAND starts something in it)"));
     }
@@ -1133,6 +1133,7 @@ fn spawn(rest: &[String]) -> Done {
             name: args.option(&["--name"]).map(str::to_string),
             input: args.option(&["--run"]).map(|command| format!("{command}\r")),
             parent_pane,
+            idem: args.option(&["--idem"]).map(str::to_string),
         },
     )?;
     println!("{launched}");
@@ -1733,7 +1734,7 @@ fn quoted(word: &str) -> String {
 }
 
 fn agent_start(rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--wait"], &["--name", "--cwd", "--prompt", "--timeout"])?;
+    let args = Args::read(rest, &["--wait"], &["--name", "--cwd", "--prompt", "--timeout", "--idem"])?;
     if args.words.is_empty() {
         return Err("which agent? (cursio agent start claude)".into());
     }
@@ -1742,6 +1743,12 @@ fn agent_start(rest: &[String]) -> Done {
     let parent_pane = env_pane();
     check_machine_parent_caps(parent_pane)?;
     let mut line = connect(true)?;
+    let idem = args.option(&["--idem"]).map(str::to_string);
+    let existing: Vec<u32> = if idem.is_some() {
+        panes_of(&mut line).map(|ps| ps.into_iter().map(|p| p.id).collect()).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let pane = launch(
         &mut line,
         Launch {
@@ -1749,9 +1756,13 @@ fn agent_start(rest: &[String]) -> Done {
             name: args.option(&["--name"]).map(str::to_string),
             input: Some(format!("{command}\r")),
             parent_pane,
+            idem,
         },
     )?;
     println!("{pane}");
+    if existing.contains(&pane) {
+        return Ok(0);
+    }
     let Some(prompt) = args.option(&["--prompt"]) else {
         return Ok(0);
     };
