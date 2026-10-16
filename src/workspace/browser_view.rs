@@ -477,6 +477,25 @@ fn page_ready_for_inspect(conn: &Conn, at: &At, pending: Option<&str>) -> bool {
     matches!(conn, Conn::Live(_) | Conn::Starting) && !blank
 }
 
+/// How the Inspect button stands in the address bar: ready to pick from a page, lit while picking, or waiting for a page to be opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InspectState {
+    Ready,
+    On,
+    NeedsPage,
+}
+
+#[allow(dead_code)]
+fn inspect_state(conn: &Conn, at: &At, pending: Option<&str>, on: bool) -> InspectState {
+    if !page_ready_for_inspect(conn, at, pending) {
+        InspectState::NeedsPage
+    } else if on {
+        InspectState::On
+    } else {
+        InspectState::Ready
+    }
+}
+
 /// Keeps a known non-blank address when an early frame or state arrives before the host's tab lookup or while a navigation is starting.
 fn merge_frame_at(current: &At, incoming: At) -> At {
     let current_real = !current.url.is_empty() && current.url != "about:blank";
@@ -2878,5 +2897,31 @@ mod tests {
         assert_eq!(browser_target_order(shell, &[shell, agent1, agent2], &[agent1, agent2]), vec![agent1, agent2, shell]);
         assert_eq!(browser_target_order(agent2, &[shell, agent1, agent2], &[agent1, agent2]), vec![agent2, agent1, shell]);
         assert_eq!(browser_target_order(shell, &[shell, agent1], &[]), vec![shell, agent1]);
+    }
+
+    fn stand_in_live() -> Conn {
+        let (out_stream, _in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let (tx, _rx) = mpsc::channel();
+        Conn::Live(Live {
+            link: Arc::new(Link::new(out_stream)),
+            out: tx,
+            queued: Arc::new(Mutex::new(VecDeque::new())),
+            _reading: Task::ready(()),
+        })
+    }
+
+    #[test]
+    fn inspect_state_covers_idle_starting_blank_live_and_on() {
+        let empty = At::default();
+        let blank = At { tab: 1, url: "about:blank".into(), title: String::new(), loading: false };
+        let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+        let live = stand_in_live();
+
+        assert_eq!(inspect_state(&Conn::Idle, &page, None, false), InspectState::NeedsPage);
+        assert_eq!(inspect_state(&Conn::Starting, &empty, Some("http://127.0.0.1:3000/"), false), InspectState::Ready);
+        assert_eq!(inspect_state(&live, &blank, None, false), InspectState::NeedsPage);
+        assert_eq!(inspect_state(&live, &page, None, false), InspectState::Ready);
+        assert_eq!(inspect_state(&live, &page, None, true), InspectState::On);
+        assert_eq!(inspect_state(&live, &blank, None, true), InspectState::NeedsPage);
     }
 }
