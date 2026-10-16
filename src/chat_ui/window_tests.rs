@@ -687,6 +687,31 @@ fn a_bar_too_narrow_for_the_model_the_overflow_and_the_send_has_a_second_row_for
 }
 
 #[gpui_kit::test]
+fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut TestAppContext) {
+    let said = vec![Event::Settings { items: five_settings() }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let before = drawn_at(window, cx, 860.0);
+        let leaving = ["chat-attach", "chat-opt-mode", "chat-setting-mode", "chat-usage", "chat-context-ring", "chat-voice"];
+        for name in leaving {
+            assert!(before.contains_key(name), "{name} stands in a pane of 860 points: {:?}", bar_names(&before));
+        }
+        // The pane narrows. What the bar has no room for now is not drawn, and a script that asks for it is not to be told where it was:
+        // what was known of the frame before is kept here, as the app keeps it.
+        window.resize(gpui_kit::size(px(360.0), px(820.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let after = boxes_drawn();
+        for name in leaving {
+            assert!(!after.contains_key(name), "{name} is not in a pane of 360 points, and is still known at {:?}", after.get(name));
+        }
+        assert!(after.contains_key("chat-more") && after.contains_key("chat-send") && after.contains_key("chat-setting-model"), "what is kept is known: {:?}", bar_names(&after));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn the_strip_names_the_computer_of_a_remote_session_and_a_long_name_neither_widens_the_chip_past_its_limit_nor_leaves_the_strip(
     cx: &mut TestAppContext,
 ) {

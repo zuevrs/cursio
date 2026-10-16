@@ -316,9 +316,12 @@ impl Element for Bar {
     }
 }
 
-/// How wide the list behind the overflow is: as wide as the widest menu of a setting that it can hold (the mode's, with its notes).
+/// The least that the list behind the overflow is wide: a menu of a setting is about this wide, and a list of several is not narrower.
 const LIST_LEAST: f32 = 260.0;
+/// The most that it is wide: the widest menu that it can hold (the mode's, with its notes) fits in it.
 const LIST_MOST: f32 = 352.0;
+/// The most that it is high before it scrolls: the menus of a ring, two settings and a mode are taller than a pane that is short.
+const LIST_HIGH: f32 = 360.0;
 
 /// The list behind the overflow: the menus of the controls that did not fit, one after the other with a rule between, in the order of the
 /// bar. What is behind it is what the bar planned for the frame before the menu was opened.
@@ -338,7 +341,7 @@ fn more_menu(behind: Behind, lists: Vec<(Slot, Listing)>) -> impl Fn(PopupMenu, 
             first = false;
         }
         // Each menu sets its own size; the list is as wide as the widest of them and scrolls where it is tall.
-        menu.min_w(px(LIST_LEAST)).max_w(px(LIST_MOST)).max_h(px(360.0)).scrollable(true)
+        menu.min_w(px(LIST_LEAST)).max_w(px(LIST_MOST)).max_h(px(LIST_HIGH)).scrollable(true)
     }
 }
 
@@ -389,11 +392,10 @@ impl ChatView {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         // A control that the bar leaves out is not drawn, and its box is not where it was: the names are made again by the ones drawn now.
-        forget_named("chat-attach");
-        forget_named("chat-voice");
-        forget_named("chat-usage");
-        forget_named("chat-context-ring");
-        forget_named("chat-more");
+        // (`render` does the same for the chips of the settings, `chat-setting-`, `chat-opt-` and `chat-model-`.)
+        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more"] {
+            forget_named(name);
+        }
         let mut entries = Vec::new();
         if let Some(clip) = clip {
             let view = view.clone();
@@ -439,8 +441,11 @@ mod tests {
     use super::super::{COLUMN, S4, field};
     use super::*;
 
-    /// The widths that the controls of a session with five settings have in the window (a real font): the `+`, the model with how much it
-    /// thinks, the mode, the sandbox, how it asks, the overflow, the ring, the voice and the send.
+    /// The widths of the controls of a session with five settings (Mode, Model, Effort, Sandbox, Approval): the `+`, the model with how much
+    /// it thinks (a name like `Claude Sonnet 4.5 · High`), the mode (`Default`), the sandbox and how it asks (`Sandbox: ...`), the
+    /// overflow, the ring, the voice and the send. They are those of a real font, as the scene of the bar measured them (`Model One`
+    /// 112, `Default` 90, the buttons 28); an agent whose settings have longer words (`Sandbox: Workspace write` is 183) has the last of
+    /// them behind the overflow at 860 as well.
     fn five_settings() -> Vec<Item> {
         [
             (Slot::Attach, 28.0),
