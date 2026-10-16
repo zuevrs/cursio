@@ -888,9 +888,9 @@ mod tests {
             .collect();
         assert_eq!(announced, vec![("queued one", true), ("queued two", true)]);
 
-        // 3. User triggers send (`steer(0)` / `QueueMove { from: 0, to: 0 }`) -> front queued item starts a turn.
+        // 3. User presses Send now on the first (`Input::SendNow`) -> the front queued item starts a turn.
         out.clear();
-        engine2.steer(0, &mut out);
+        engine2.send_now(0, "queued one", &mut out);
         assert!(!engine2.queue_paused);
         assert_eq!(engine2.queue.len(), 1);
         assert!(matches!(engine2.phase, Phase::Turn(_)));
