@@ -3025,7 +3025,7 @@ impl ChatView {
                 let level = div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {level}")));
                 parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
             }
-            let menu = model_menu(control, &who, theme, &view);
+            let menu = model_menu(control, theme, &view);
             let chip = self.setting_chip(cx, at_of(&control.id), id, parts, bare, theme.pill_hover, menu);
             // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
             // calls its settings.
@@ -4785,7 +4785,6 @@ fn setting_menu(
 /// `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
 fn model_menu(
     control: &chat_options::ModelControl,
-    _who: &str,
     theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
@@ -5934,10 +5933,10 @@ fn turn_error_line(
     if again {
         match spec.action {
             Some(chat_states::ErrorAction::PickModel) => {
-                // The menu is the one of the chip of the model: the models that the agent has and the agents to switch to, without how
-                // much it thinks (the agent that has no model to choose has the agents only).
+                // The menu is the one of the chip of the model: the models that the agent has, without how much it thinks (an agent that
+                // has no model to choose has nothing to offer here).
                 let settings: Vec<chat::Setting> = model_setting.into_iter().collect();
-                if let Some(control) = chat_options::footer(who, &settings).model {
+                if let Some(control) = chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
                     let chip = Button::new(("chat-error-model", ix))
                         .label("Switch model")
                         .custom(look)
@@ -5949,7 +5948,7 @@ fn turn_error_line(
                         .text_size(px(META))
                         .dropdown_caret(true)
                         .tab_stop(false)
-                        .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, who, theme, view));
+                        .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, theme, view));
                     action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
                 }
             }
