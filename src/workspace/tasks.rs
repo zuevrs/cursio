@@ -62,9 +62,9 @@ pub(super) struct NewTask {
     /// The branches to make it from, the one that is checked out first, and the one that is chosen.
     bases: Vec<String>,
     base: usize,
-    /// "Work in a copy": a copy of the project is made for it; off, the agent starts in the project's own folder.
+    /// "A copy" is chosen: a copy of the project is made for it; "This folder" starts the agent in the project's own folder.
     copy: bool,
-    /// The person turned the switch themselves: a project that is looked at later does not turn it back.
+    /// The person chose between them themselves: a project that is looked at later does not choose again.
     copy_chosen: bool,
     /// Details (the branch, the folder, the name, what is carried over) are open.
     details: bool,
