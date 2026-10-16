@@ -8793,18 +8793,12 @@ const EDIT_PAD_Y: f32 = 8.0;
 /// own tone with no frame of its own, its words a text area that grows to ten rows and scrolls after them, the files that go along as
 /// chips above the words (each with the `x` that takes it off), and at the bottom right, inside the box, Cancel (Esc) and Send (Return;
 /// Shift and Return begin a new line). Where the files of the turns after it were kept, the question about them is under the box (see
-/// `revert_bar`); else one quiet line says what the agent still has (`edit_box::remembers`). A script knows the box as `msg-edit-box-N`, the
-/// buttons as `msg-edit-send-N` and `msg-edit-cancel-N`, a chip as `msg-edit-file-N-M`, the line as `msg-edit-note-N`.
+/// `revert_bar`). A script knows the box as `msg-edit-box-N`, the
+/// buttons as `msg-edit-send-N` and `msg-edit-cancel-N`, and a chip as `msg-edit-file-N-M`.
 fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>, bool, bool), theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (field, files, keyed, has_words) = editing;
     let facts = strip_facts(ix, item, view, cx);
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
-    // While the files are asked about, the box says nothing more.
-    let remembers = if questions.is_some() {
-        None
-    } else {
-        view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| edit_box::remembers(&log.items, ix))).ok().flatten()
-    };
     let chips = files.iter().enumerate().map(|(at, path)| {
         let on = view.clone();
         let chip = file_card(path, None, None, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
@@ -8904,12 +8898,6 @@ fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>
         .gap(px(S2))
         .child(div().w_full().pl(px(user_box::INSET)).child(named(card, move || format!("msg-edit-box-{ix}"))))
         .children(questions.map(|questions| div().w_full().child(questions)))
-        .children(remembers.map(|line| {
-            named(
-                div().w_full().pl(px(user_box::INSET + S3)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(line)),
-                move || format!("msg-edit-note-{ix}"),
-            )
-        }))
         .into_any_element()
 }
 
