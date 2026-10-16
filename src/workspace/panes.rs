@@ -373,6 +373,8 @@ impl Workspace {
         let far = self.far.clone();
         let history = self.history.clone();
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
+        let mono = SharedString::from(self.config.font.family.clone());
+        let tsp = cx.new(|cx| crate::tsp_view::TspView::new(view.clone(), terminal.clone(), theme, mono, cx));
         view.update(cx, |view, _| {
             view.font_family = family;
             view.look = look;
@@ -462,6 +464,7 @@ impl Workspace {
                 chat: None,
                 chat_shown: true,
                 terminal,
+                tsp,
                 started: Instant::now(),
                 attention: false,
                 flash: None,

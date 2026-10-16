@@ -389,6 +389,9 @@ pub(crate) struct SurfaceNode {
     pub(crate) props: Map<String, Value>,
     pub(crate) children: Vec<String>,
     pub(crate) parent: Option<String>,
+    /// When this node, or anything under it, last changed: the `clock` of its surface then. What a window draws from a node is
+    /// made again only when this is not what it was.
+    pub(crate) rev: u64,
 }
 
 impl SurfaceNode {
@@ -408,25 +411,45 @@ pub(crate) struct Surface {
     /// Whether the program reads what is said to it. One that does not gets no acknowledgements.
     pub(crate) listen: bool,
     pub(crate) nodes: HashMap<String, SurfaceNode>,
+    /// Counts the operations that were done (one for each), for `SurfaceNode::rev`.
+    clock: u64,
 }
 
 impl Surface {
     fn new(id: &str, mode: Mode, listen: bool) -> Surface {
-        let root = SurfaceNode { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None };
-        Surface { id: id.to_string(), mode, listen, nodes: HashMap::from([(id.to_string(), root)]) }
+        let root = SurfaceNode { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None, rev: 0 };
+        Surface { id: id.to_string(), mode, listen, nodes: HashMap::from([(id.to_string(), root)]), clock: 0 }
+    }
+
+    /// Says that a node, and so everything it is under, changed just now.
+    fn touch(&mut self, id: &str) {
+        let mark = self.clock;
+        let mut next = self.nodes.get_mut(id).map(|node| {
+            node.rev = mark;
+            node.parent.clone()
+        });
+        while let Some(Some(parent)) = next.take() {
+            next = self.nodes.get_mut(&parent).map(|node| {
+                node.rev = mark;
+                node.parent.clone()
+            });
+        }
     }
 
     /// Does one operation of a frame.
     fn apply(&mut self, op: &Value) -> Result<(), String> {
         let op = op.as_array().ok_or("an operation that is not a list")?;
         let name = op.first().and_then(Value::as_str).ok_or("an operation without a name")?;
+        self.clock += 1;
         let id = || op.get(1).and_then(Value::as_str).ok_or_else(|| format!("{name} without an id"));
         match name {
             "add" => {
                 let parent = op.get(2).and_then(Value::as_str).ok_or("add without a parent")?;
                 let before = op.get(3).and_then(Value::as_str);
                 let node = op.get(4).ok_or("add without a node")?;
-                self.add(parent, before, node, 0)
+                self.add(parent, before, node, 0)?;
+                self.touch(parent);
+                Ok(())
             }
             "set" => {
                 let id = id()?;
@@ -439,6 +462,7 @@ impl Surface {
                         node.props.insert(key.clone(), value.clone());
                     }
                 }
+                self.touch(id);
                 Ok(())
             }
             "text" => {
@@ -453,6 +477,7 @@ impl Surface {
                 }
                 let next = if how == "append" { format!("{held}{text}") } else { text.to_string() };
                 node.props.insert("text".into(), Value::String(next));
+                self.touch(id);
                 Ok(())
             }
             "splice" => {
@@ -471,6 +496,7 @@ impl Surface {
                 next.extend(text.encode_utf16());
                 next.extend_from_slice(&held[to..]);
                 node.props.insert("text".into(), Value::String(String::from_utf16_lossy(&next)));
+                self.touch(id);
                 Ok(())
             }
             "move" => {
@@ -483,15 +509,19 @@ impl Surface {
                 if self.depth_under(parent, id)? + self.span(id) > MAX_DEPTH {
                     return Err(format!("deeper than {MAX_DEPTH} levels"));
                 }
+                self.touch(id);
                 self.unlink(id);
                 self.link(parent, before, id);
                 if let Some(node) = self.nodes.get_mut(id) {
                     node.parent = Some(parent.to_string());
                 }
+                self.touch(id);
                 Ok(())
             }
             "del" => {
-                self.remove(id()?);
+                let id = id()?;
+                self.touch(id);
+                self.remove(id);
                 Ok(())
             }
             // The focus, a hint to settle, where to scroll to and a pause are for a terminal that draws more than this.
@@ -535,7 +565,8 @@ impl Surface {
         self.remove(id);
         let kind = node.get("k").and_then(Value::as_str).unwrap_or("").to_string();
         let props = node.get("p").and_then(Value::as_object).cloned().unwrap_or_default();
-        self.nodes.insert(id.to_string(), SurfaceNode { kind, props, children: Vec::new(), parent: Some(parent.to_string()) });
+        let rev = self.clock;
+        self.nodes.insert(id.to_string(), SurfaceNode { kind, props, children: Vec::new(), parent: Some(parent.to_string()), rev });
         self.link(parent, before, id);
         for child in node.get("c").and_then(Value::as_array).into_iter().flatten() {
             self.add(id, None, child, depth + 1)?;
@@ -574,7 +605,7 @@ impl Surface {
     }
 
     /// The nodes under one, parents before their children, in the order they are shown.
-    fn walk<'a>(&'a self, id: &str, each: &mut dyn FnMut(&'a str, &'a SurfaceNode)) {
+    pub(crate) fn walk<'a>(&'a self, id: &str, each: &mut dyn FnMut(&'a str, &'a SurfaceNode)) {
         let mut stack = vec![id];
         while let Some(next) = stack.pop() {
             let Some((key, node)) = self.nodes.get_key_value(next) else { continue };

@@ -1202,6 +1202,10 @@ impl TerminalView {
             probe::forget_named("tsp-ask");
             return None;
         };
+        // A window that draws the document draws the dialog too, over this (`tsp_view`).
+        if self.terminal.read(cx).tsp_doc.is_open() {
+            return None;
+        }
         let theme = self.theme;
         let view = cx.entity();
         let click = move |keys: Vec<Press>| {
