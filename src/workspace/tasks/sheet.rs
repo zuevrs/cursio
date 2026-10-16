@@ -64,20 +64,13 @@ impl Workspace {
     /// What is not a plain sentence (a project that cannot be copied) is a line in the colour of what it says.
     fn task_story(&self, parts: &[(String, bool)], how: Line) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let mut words = String::new();
-        let mut names = Vec::new();
+        let (words, names) = spans(parts);
         let strong = gpui_kit::HighlightStyle { color: Some(theme.text), font_weight: Some(gpui_kit::FontWeight::MEDIUM), ..Default::default() };
-        for (part, name) in parts {
-            if *name {
-                names.push((words.len()..words.len() + part.len(), strong));
-            }
-            words.push_str(part);
-        }
         match how {
             Line::Plain if !names.is_empty() => div()
                 .text_size(px(12.5))
                 .text_color(theme.text_dim)
-                .child(gpui_kit::StyledText::new(SharedString::from(words)).with_highlights(names))
+                .child(gpui_kit::StyledText::new(SharedString::from(words)).with_highlights(names.into_iter().map(|range| (range, strong))))
                 .into_any_element(),
             _ => self.task_line(words, how),
         }
@@ -212,7 +205,7 @@ impl Workspace {
         let typed = form.name.read(cx).text().to_string();
         let busy = form.making.is_some();
         let lines = self.new_task_lines(form, &prompt, &typed);
-        let state = if form.prompt.focus_handle(cx).is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
+        let state = if !busy && form.prompt.focus_handle(cx).is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
         let well = probe::named(
             controls::field_well(&theme, state)
                 .h_auto()
@@ -296,7 +289,8 @@ impl Workspace {
         });
         let primary = design::primary(&theme);
         let go = if busy {
-            // Not a control: what is being done, where Start was, and Cancel beside it.
+            // Not a control: what is being done, where Start was (a step towards the panel, so that it does not ask to be pressed), and
+            // Cancel beside it.
             let (label, hint) = match form.step {
                 Step::Git => ("Waits for git, then stops", "The copy git is making is kept, and the setup is not run"),
                 Step::Setup => ("Stops the setup", "The copy is kept; Archive task removes it"),
@@ -314,7 +308,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(controls::SM))
                     .rounded(px(design::R_CONTROL))
-                    .bg(primary.fill)
+                    .bg(crate::theme::mix(primary.fill, design::fill(&theme, Tone::Floating), 0.15))
                     .text_size(px(12.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(primary.ink)
@@ -325,7 +319,7 @@ impl Workspace {
             div().flex().flex_none().items_center().gap(px(controls::SM)).child(making).child(probe::named(cancel, || "task-cancel".to_string())).into_any_element()
         } else {
             // The key that does the same is in the button, in the colour of the words a step towards the fill.
-            let key = crate::theme::mix(primary.ink, primary.fill, 0.45);
+            let key = crate::theme::mix(primary.ink, primary.fill, 0.35);
             let start = widgets::button("task-create", self.task_card_button(form), widgets::Kind::Primary, theme)
                 .child(div().ml(px(design::XS)).text_size(px(11.5)).text_color(key).child("\u{2318}\u{21b5}"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_task(window, cx)));
