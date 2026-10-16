@@ -3383,6 +3383,23 @@ fn return_sends_the_box_and_shift_return_begins_another_line(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn the_words_a_script_types_go_to_the_box_where_the_keyboard_is_and_to_the_field_where_it_is_not(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        view.update(cx, |view, cx| view.type_text("under ", window, cx));
+        assert_eq!(view.read(cx).draft(cx), "under ", "with no box open the words are the field's");
+        click_named(window, cx, "msg-box-3");
+        view.update(cx, |view, cx| view.type_text(" and more", window, cx));
+        assert_eq!(the_edit_of(&view, cx).map(|edit| edit.1), Some("second and more".to_string()), "with the box open they are added to its words");
+        assert_eq!(view.read(cx).draft(cx), "under ", "and the field under the conversation is left as it was");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn nothing_is_sent_from_a_box_that_has_nothing_in_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
     cx.update_window(handle, |_, window, cx| {
