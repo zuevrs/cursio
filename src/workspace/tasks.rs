@@ -98,14 +98,12 @@ fn program_of(command: &str) -> &str {
 
 /// How the words of a new task reach the agent: on its command line, said to its chat once it is up, or copied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 enum Delivery {
     Typed,
     WhenUp,
     Copied,
 }
 
-#[allow(dead_code)]
 fn how_words_go(command: &str) -> Delivery {
     if agents::form_of(command) == Form::Chat {
         Delivery::WhenUp
@@ -633,20 +631,30 @@ impl Workspace {
     /// A tab in `folder`, named after the task when there is one, with the agent started in it on what it was asked. An agent
     /// that cannot be given the words at its start has them copied instead, and the note says so.
     fn task_started(&mut self, name: Option<&str>, folder: PathBuf, agent: Option<Agent>, prompt: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let (input, kept) = match &agent {
-            Some(agent) => {
-                let (line, sent) = start_line(&agent.command, prompt);
-                (Some(line), !sent && !prompt.trim().is_empty())
-            }
-            None => (None, false),
+        let trimmed = prompt.trim();
+        let (input, kept, when_up) = match &agent {
+            Some(agent) => match how_words_go(&agent.command) {
+                Delivery::WhenUp => (Some(format!("{}\r", agent.command)), false, !trimmed.is_empty()),
+                Delivery::Typed => {
+                    let (line, sent) = start_line(&agent.command, prompt);
+                    (Some(line), !sent && !trimmed.is_empty(), false)
+                }
+                Delivery::Copied => (Some(format!("{}\r", agent.command)), !trimmed.is_empty(), false),
+            },
+            None => (None, false, false),
         };
         self.open_tab(Some(folder), input, window, cx);
         if let (Some(name), Some(tab)) = (name, self.tabs.get_mut(self.active)) {
             tab.name = tabs::clean_name(name);
         }
+        if when_up
+            && let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused)
+        {
+            self.say_when_up(pane, trimmed.to_string(), "The first message could not be sent in time".to_string(), window, cx);
+        }
         self.touch(cx);
         if kept {
-            Self::copy_prompt_to_clipboard(prompt.trim(), cx);
+            Self::copy_prompt_to_clipboard(trimmed, cx);
             let who = agent.as_ref().map_or_else(|| "The agent".to_string(), |agent| agent.name.clone());
             cx.emit(WorkspaceEvent::Tell(format!("{who} takes no words at its start: what it is to do is copied.")));
         }
