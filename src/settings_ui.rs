@@ -3363,6 +3363,14 @@ impl SettingsView {
     fn sidebar(&self, narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
+        // A picture taken for the golden comparison names the file the same in every run: a throwaway folder is named at random.
+        #[cfg(feature = "offscreen")]
+        let place = if widgets::deterministic_clock() {
+            "~/.config/cursio/config.toml".to_string()
+        } else {
+            crate::install::shown(&config::config_path())
+        };
+        #[cfg(not(feature = "offscreen"))]
         let place = crate::install::shown(&config::config_path());
         let searching = !self.search.read(cx).text().is_empty();
         let focused = self.search.read(cx).focus.is_focused(window);
