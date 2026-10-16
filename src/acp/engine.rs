@@ -1098,7 +1098,10 @@ impl Engine {
                 self.window(out, chat::Event::Truncated { keep });
             }
             chat::Input::QueueMove { from, to } => {
-                if from != to && from < self.queue.len() && to < self.queue.len() {
+                if from == 0 && to == 0 && self.phase == Phase::Idle && self.queue_paused {
+                    self.queue_paused = false;
+                    self.next(out);
+                } else if from != to && from < self.queue.len() && to < self.queue.len() {
                     self.queue.swap(from, to);
                     self.save_queue();
                     self.window(out, chat::Event::QueueMoved { from, to });

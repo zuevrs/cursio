@@ -127,6 +127,22 @@ pub(super) fn unread_after(unread: usize, came: usize, away: bool) -> usize {
     if away { unread + came } else { 0 }
 }
 
+/// What entered the drawn transcript since the last look (`seen` items then, of which `waiting_before` waited in the queue strip at the end;
+/// `waiting_now` wait at the end now): whether the reader sent a new turn straight into the transcript (`Came::You`) or what entered was the
+/// agent's or a message taken from the queue (`Came::Agent`), how many messages arrived for the unread count (`Item::Said` plus any message
+/// taken from the queue once), and whether a queued message was taken into the transcript.
+pub(super) fn arrived_drawn(items: &[Item], seen: usize, waiting_before: usize, waiting_now: usize) -> (Came, usize, bool) {
+    let drawn_before = seen.saturating_sub(waiting_before);
+    let drawn_now = items.len().saturating_sub(waiting_now);
+    let new_drawn = items.get(drawn_before..drawn_now).unwrap_or_default();
+    let said = new_drawn.iter().filter(|item| matches!(item, Item::Said(_))).count();
+    let users = new_drawn.iter().filter(|item| matches!(item, Item::User { queued: false, .. })).count();
+    let taken = users.min(waiting_before);
+    let fresh_you = users.saturating_sub(taken);
+    let came = if fresh_you > 0 { Came::You } else { Came::Agent };
+    (came, said + taken, taken > 0)
+}
+
 /// The lines of the queue of messages that wait for their turn, as they were at the last look. A line that is not there any more has left
 /// (it was sent, taken back or removed): it is kept for the time of its going, so that the strip can shrink it and clear it away from where
 /// it stood, and the lines under it come up with it, instead of the strip cutting it out in one frame.
@@ -648,5 +664,32 @@ mod tests {
         all.look("tool-7", true, OPEN, start, true);
         all.clear();
         assert_eq!(all.look("tool-7", false, OPEN, at(start, 10), true), None, "the conversation began again: nothing is remembered");
+    }
+
+    #[test]
+    fn a_queued_message_counts_once_when_taken_into_the_transcript_and_does_not_jump_a_scrolled_up_reader() {
+        let user = |text: &str, queued: bool| Item::User { text: text.into(), queued, files: Vec::new() };
+        // A message that enters the strip while the agent works is not in the drawn transcript: it is not `Came::You` and counts 0.
+        let items = vec![user("first", false), user("queued one", true)];
+        assert_eq!(arrived_drawn(&items, 1, 0, 1), (Came::Agent, 0, false));
+        // A message taken back from the strip (`Unqueued`) leaves `drawn_now == drawn_before` and counts 0.
+        let after_unqueue = vec![user("first", false)];
+        assert_eq!(arrived_drawn(&after_unqueue, 2, 1, 0), (Came::Agent, 0, false));
+        // When the agent writes `Item::Said` while a message waits in the strip (`waiting == 1`), `Item::Said` is inserted before the
+        // waiting item and is still counted in `arrived_drawn`.
+        let with_said = vec![user("first", false), Item::Said("answer".into()), user("queued one", true)];
+        assert_eq!(arrived_drawn(&with_said, 2, 1, 1), (Came::Agent, 1, false));
+        // When the turn ends (`Footer` inserted) and the agent takes the queued message (`queued: false`), the taken message enters the
+        // drawn transcript once: it is `Came::Agent` (so a scrolled-up reader is not jumped to the end) and counts 1.
+        let taken = vec![
+            user("first", false),
+            Item::Said("answer".into()),
+            Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 },
+            user("queued one", false),
+        ];
+        assert_eq!(arrived_drawn(&taken, 3, 1, 0), (Came::Agent, 1, true));
+        // A turn that the user sends straight into the transcript when nothing waited is `Came::You`.
+        let fresh = vec![user("first", false), user("second", false)];
+        assert_eq!(arrived_drawn(&fresh, 1, 0, 0), (Came::You, 0, false));
     }
 }
