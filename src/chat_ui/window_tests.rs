@@ -863,6 +863,46 @@ fn the_ring_is_drawn_over_the_edge_of_the_field_only_while_the_keyboard_has_it_a
 }
 
 #[gpui_kit::test]
+fn a_click_round_the_one_line_of_text_gives_the_field_the_focus(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        let focus = view.read(cx).focus.clone();
+        let draw = |window: &mut Window, cx: &mut App| {
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            boxes_drawn()
+        };
+        let click = |window: &mut Window, cx: &mut App, x: f32, y: f32| {
+            let position = gpui_kit::point(px(x), px(y));
+            let (button, modifiers) = (gpui_kit::MouseButton::Left, gpui_kit::Modifiers::none());
+            let down = gpui_kit::MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
+            window.dispatch_event(gpui_kit::PlatformInput::MouseDown(down), cx);
+            let up = gpui_kit::MouseUpEvent { button, position, modifiers, click_count: 1 };
+            window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
+        };
+        let boxes = draw(window, cx);
+        let (card, input) = (boxes["chat-field"], boxes["chat-input"]);
+        let middle = card.0 + card.2 / 2.0;
+
+        // The twelve points above the text are the card's, not the text's: a click there is still a click on the field.
+        window.blur(cx);
+        assert!(!focus.is_focused(window));
+        click(window, cx, middle, card.1 + field::TOP / 2.0);
+        assert!(focus.is_focused(window), "a click above the text gives the field the focus");
+
+        // So are the eight between the text and the controls.
+        window.blur(cx);
+        assert!(!focus.is_focused(window));
+        click(window, cx, middle, input.1 + input.3 + field::GAP / 2.0);
+        assert!(focus.is_focused(window), "a click between the text and the controls gives the field the focus");
+        assert!(!draw(window, cx).contains_key("chat-ring"), "a click is the mouse: the focus it gives has no ring");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn inline_hunk_accept_reject_and_turn_changes_summary_bar_work_in_window(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("cursio-hunk-win-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
