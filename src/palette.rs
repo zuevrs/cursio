@@ -209,6 +209,8 @@ pub enum Command {
     TogglePromptBar,
     /// The sheet of the frame's parts in their states, over the window (listed only while a script runs or `CURSIO_DESIGN` is set).
     DesignGallery,
+    /// Copy the session identifier of the chat in the pane in front.
+    CopySessionId,
 }
 
 impl Command {
@@ -305,6 +307,7 @@ impl Command {
         Command::AddChatAgent,
         Command::TogglePromptBar,
         Command::DesignGallery,
+        Command::CopySessionId,
     ];
 
     pub fn title(self) -> &'static str {
@@ -401,6 +404,7 @@ impl Command {
             Command::AddChatAgent => "Add a Chat Agent...",
             Command::TogglePromptBar => "Toggle Prompt Bar",
             Command::DesignGallery => "Design Gallery",
+            Command::CopySessionId => "Copy Session ID",
         }
     }
 
@@ -496,6 +500,7 @@ impl Command {
             | Command::AddChatAgent
             | Command::TogglePromptBar
             | Command::DesignGallery
+            | Command::CopySessionId
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -629,6 +634,7 @@ impl Command {
             Command::AddChatAgent => "chat agent acp add own custom catalogue program command register new",
             Command::TogglePromptBar => "prompt bar input editor bottom shell agent mode mention file history warp",
             Command::DesignGallery => "design gallery calm tones sheet parts states look",
+            Command::CopySessionId => "copy session id identifier clipboard resume chat conversation",
         }
     }
 }

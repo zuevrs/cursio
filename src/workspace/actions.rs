@@ -179,6 +179,18 @@ impl Workspace {
                 }
             }
             Command::DesignGallery => self.show_gallery(!self.gallery, cx),
+            Command::CopySessionId => {
+                if let Some((id, session_id)) = self.tabs.get(self.active).and_then(|tab| {
+                    let id = tab.focused;
+                    let pane = self.panes.get(&id)?;
+                    let session_id = super::pane_view::chat_session_id(pane.shows_chat(), pane.terminal.read(cx).chat())?;
+                    Some((id, session_id))
+                }) {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(session_id));
+                    self.say(id, "Session ID copied".to_string(), false, cx);
+                    cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
+                }
+            }
         }
     }
 

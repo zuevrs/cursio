@@ -95,6 +95,18 @@ pub(super) enum HeaderMenuDo {
     SplitRight,
     SplitDown,
     Close,
+    /// Copies the session identifier of the chat in the pane.
+    CopySessionId(String),
+}
+
+pub(super) fn chat_session_id(shows_chat: bool, log: Option<&crate::chat::ChatLog>) -> Option<String> {
+    if !shows_chat {
+        return None;
+    }
+    log.and_then(|log| log.session.as_deref())
+        .map(str::trim)
+        .filter(|session| !session.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 /// How a pane stands, as the colour of the words of its state chip: the words are said only where the colour of the tile's dot is
@@ -541,6 +553,14 @@ impl Workspace {
                 false,
             ));
         }
+        if let Some(session_id) = chat_session_id(shows_chat, pane.terminal.read(cx).chat()) {
+            rows.push((
+                "Copy session ID".to_string(),
+                "copy-session-id".to_string(),
+                HeaderMenuDo::CopySessionId(session_id),
+                true,
+            ));
+        }
         // The buttons that had no room: zoom is in the pane's menu already (`move_rows`), and the others come here.
         if fit.buttons == Buttons::Folded {
             rows.push(("Split Right".to_string(), "split-right".to_string(), HeaderMenuDo::SplitRight, true));
@@ -574,6 +594,11 @@ impl Workspace {
                 self.split(Axis::Rows, window, cx);
             }
             HeaderMenuDo::Close => self.request_close_pane(id, false, window, cx),
+            HeaderMenuDo::CopySessionId(session_id) => {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(session_id));
+                self.say(id, "Session ID copied".to_string(), false, cx);
+                cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
+            }
         }
         cx.notify();
     }
@@ -1674,5 +1699,19 @@ mod tests {
         // Narrower still, the words go (the tile says it by its dot and its tooltip) and the control stays.
         let narrowest = header_fit(300.0, at_rest);
         assert_eq!((narrowest.state, narrowest.form), (ChipFit::Hidden, ChipFit::Icon));
+    }
+
+    #[test]
+    fn copy_session_id_is_offered_only_for_a_pane_that_shows_a_chat_with_a_session() {
+        let mut with_session = crate::chat::ChatLog::default();
+        with_session.session = Some("sess-42".into());
+        assert_eq!(chat_session_id(true, Some(&with_session)).as_deref(), Some("sess-42"));
+        assert_eq!(chat_session_id(false, Some(&with_session)), None, "terminal view does not offer it");
+
+        let mut blank = crate::chat::ChatLog::default();
+        assert_eq!(chat_session_id(true, Some(&blank)), None);
+        blank.session = Some("   ".into());
+        assert_eq!(chat_session_id(true, Some(&blank)), None);
+        assert_eq!(chat_session_id(true, None), None);
     }
 }
