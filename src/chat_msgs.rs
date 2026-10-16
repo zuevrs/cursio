@@ -1,17 +1,14 @@
-//! What a person can do with one message of a conversation (copy it, quote it in the field, pin it, put it back in the field to
-//! change it, say it again, begin another session from it), and how much of a very long conversation is built at a time.
+//! What a person can do with one message of a conversation (copy it, quote it in the field, put it back in the field to change it, say
+//! it again, begin another session from it), and how much of a very long conversation is built at a time.
 //!
-//! The window's side (the small buttons under a message, the chip of the pins, the row that shows earlier messages) is in `chat_ui`.
-//! What is decided here is plain data and plain functions, so that it is tested without a window: which of the actions a message
-//! has in the state the conversation is in, what it says as plain text and as Markdown, the quote, the key that a pin keeps its
-//! message by, the pins kept on disk for a session, and how the window of rows moves when earlier ones are asked for.
+//! The window's side (the small buttons under a message, the row that shows earlier messages) is in `chat_ui`. What is decided here is
+//! plain data and plain functions, so that it is tested without a window: which of the actions a message has in the state the
+//! conversation is in, what it says as plain text and as Markdown, the quote, and how the window of rows moves when earlier ones are
+//! asked for.
 
 use crate::chat::{ChatLog, Item, grouped};
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Read as _;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
 
 // ---- what can be done with a message ------------------------------------------------------------
 
@@ -22,8 +19,6 @@ pub enum Action {
     Copy,
     /// Put its words in the field as a Markdown quote, to answer it.
     Quote,
-    /// Keep it, to come back to it from the chip at the top of the conversation.
-    Pin,
     /// Put what the user said, and the files that went with it, back in the field, to change it and say it as a new turn.
     Edit,
     /// Say it to the agent again as it was, as a new turn.
@@ -42,7 +37,6 @@ impl Action {
         match self {
             Action::Copy => "copy",
             Action::Quote => "quote",
-            Action::Pin => "pin",
             Action::Edit => "edit",
             Action::Again => "again",
             Action::Revert => "revert",
@@ -52,12 +46,10 @@ impl Action {
     }
 
     /// What the button is, in a word or two, for its tip.
-    pub fn label(self, pinned: bool) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Action::Copy => "Copy",
             Action::Quote => "Quote",
-            Action::Pin if pinned => "Unpin",
-            Action::Pin => "Pin",
             Action::Edit => "Edit and send again",
             Action::Again => "Send again",
             Action::Revert => "Revert to here",
@@ -67,12 +59,10 @@ impl Action {
     }
 
     /// A line more for the tip: what it does, and where that is not what it seems to be.
-    pub fn about(self, pinned: bool) -> &'static str {
+    pub fn about(self) -> &'static str {
         match self {
             Action::Copy => "As plain text. The arrow beside it copies Markdown",
             Action::Quote => "Put it in the field as a quote",
-            Action::Pin if pinned => "Take it out of the Pinned list of this session",
-            Action::Pin => "Keep it in the Pinned list of this session",
             Action::Edit => "Put the words and files back in the field. Sending is a new turn: the agent's history is not rewritten",
             Action::Again => "The same words and files, as a new turn",
             Action::Revert => "Roll the conversation and working tree back to this turn",
@@ -101,7 +91,7 @@ impl Now {
 }
 
 /// Whether the item at `at` is of the turn that goes on: it came after what the user said last, and the agent is at work. What is
-/// said in such a turn is still changing, so it is not pinned (a pin knows its message by its words).
+/// said in such a turn is still changing, so no new session is forked from it yet.
 pub fn in_flight(log: &ChatLog, at: usize) -> bool {
     log.working.is_some() && at >= log.turn_start()
 }
@@ -124,9 +114,6 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
             if *queued {
                 return out;
             }
-            if words {
-                out.push(Action::Pin);
-            }
             // Said now, a message would only wait behind the turn that goes on: it is not offered then.
             if now.open && !now.busy && (words || !files.is_empty()) {
                 out.extend([Action::Edit, Action::Again, Action::Revert]);
@@ -139,11 +126,8 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
         }
         Item::Said(text) if !text.trim().is_empty() => {
             out.extend([Action::Copy, Action::Quote]);
-            if !in_flight {
-                out.push(Action::Pin);
-                if now.open && now.can_fork {
-                    out.push(Action::Fork);
-                }
+            if !in_flight && now.open && now.can_fork {
+                out.push(Action::Fork);
             }
         }
         _ => {}
@@ -403,188 +387,6 @@ pub fn quote(words: &str) -> String {
 /// How many lines of a message a quote holds.
 const MOST_QUOTED: usize = 3000;
 
-/// The first line of some words that has something in it, as plain words and no longer than `most` characters: what the list of the
-/// pins says of a message.
-pub fn first_line(words: &str, most: usize) -> String {
-    let plain = plain_of(words);
-    let line = plain.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
-    if line.chars().count() <= most {
-        return line.to_string();
-    }
-    let mut cut: String = line.chars().take(most.saturating_sub(1)).collect();
-    cut.push('\u{2026}');
-    cut
-}
-
-// ---- what a pin knows its message by ---------------------------------------------------------------
-
-/// A 64-bit FNV-1a hash of some words. It is the same on every computer and in every build, which `DefaultHasher` does not promise, so
-/// that a pin that was kept on disk finds its message again after an update.
-fn fnv(words: &str) -> u64 {
-    words.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
-}
-
-/// Which side said an item, and its words, when it is a message that can be pinned: the words are what a pin tells messages apart by.
-fn said_by(item: &Item) -> Option<(char, &str)> {
-    match item {
-        Item::User { text, .. } if !text.trim().is_empty() => Some(('u', text)),
-        Item::Said(text) if !text.trim().is_empty() => Some(('a', text)),
-        _ => None,
-    }
-}
-
-fn key_of(side: char, words: &str, ordinal: usize) -> String {
-    format!("{side}{:016x}.{ordinal}", fnv(words))
-}
-
-/// What a message is pinned as: who said it, a hash of what it says, and which of the messages that said just that it is (the first
-/// time the same words were said is 0). It does not depend on where the message is among the rows, so a pin finds its message again
-/// when only the last rows are built, and after the session is loaded again.
-pub fn pin_key(items: &[Item], at: usize) -> Option<String> {
-    let (side, words) = said_by(items.get(at)?)?;
-    let ordinal = items[..at].iter().filter(|item| said_by(item) == Some((side, words))).count();
-    Some(key_of(side, words, ordinal))
-}
-
-/// The key of every item that has one, in one pass.
-pub fn pin_keys(items: &[Item]) -> Vec<Option<String>> {
-    let mut seen: HashMap<(char, &str), usize> = HashMap::new();
-    items
-        .iter()
-        .map(|item| {
-            let (side, words) = said_by(item)?;
-            let count = seen.entry((side, words)).or_insert(0);
-            let key = key_of(side, words, *count);
-            *count += 1;
-            Some(key)
-        })
-        .collect()
-}
-
-/// Where the message pinned as `key` is among the items, when it is there.
-pub fn pinned_at(items: &[Item], key: &str) -> Option<usize> {
-    pin_keys(items).iter().position(|found| found.as_deref() == Some(key))
-}
-
-// ---- the pins of a session ---------------------------------------------------------------------------
-
-/// The most pins that a session keeps: the next one lets go of the oldest.
-pub const MOST_PINS: usize = 200;
-/// The most that is read of the file that keeps them.
-const MOST_KEPT: u64 = 256 * 1024;
-/// How long the first line that a pin says of its message is.
-pub const FIRST_LINE: usize = 140;
-
-/// One message that was pinned.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Pin {
-    pub key: String,
-    /// What the list of pins says of it: the first line of what it says.
-    pub first: String,
-    /// When it was pinned, in seconds since 1970.
-    #[serde(default)]
-    pub at: u64,
-}
-
-/// The messages of one session that are pinned, oldest first. It is kept in a small file of its own in Cursio's folder, for the agent
-/// and the session (see `file`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Pins {
-    #[serde(default)]
-    pub agent: String,
-    #[serde(default)]
-    pub session: String,
-    #[serde(default)]
-    pub pins: Vec<Pin>,
-}
-
-impl Pins {
-    pub fn new(agent: &str, session: &str) -> Pins {
-        Pins { agent: agent.to_string(), session: session.to_string(), pins: Vec::new() }
-    }
-
-    pub fn has(&self, key: &str) -> bool {
-        self.pins.iter().any(|pin| pin.key == key)
-    }
-
-    /// Pins a message, or lets go of it when it is pinned: whether it is pinned now. `words` is what it says; `now` is the time, in
-    /// seconds since 1970. The pin that would be one too many lets go of the oldest instead.
-    pub fn toggle(&mut self, key: &str, words: &str, now: u64) -> bool {
-        if self.remove(key) {
-            return false;
-        }
-        self.pins.push(Pin { key: key.to_string(), first: first_line(words, FIRST_LINE), at: now });
-        if self.pins.len() > MOST_PINS {
-            let extra = self.pins.len() - MOST_PINS;
-            self.pins.drain(..extra);
-        }
-        true
-    }
-
-    /// Lets go of a pin: whether there was one.
-    pub fn remove(&mut self, key: &str) -> bool {
-        match self.pins.iter().position(|pin| pin.key == key) {
-            Some(at) => {
-                self.pins.remove(at);
-                true
-            }
-            None => false,
-        }
-    }
-}
-
-/// Where the pins of a session are kept: a file for each agent and session, in the `pins` folder of what Cursio remembers.
-pub fn file(dir: &Path, agent: &str, session: &str) -> PathBuf {
-    let letters: String = agent.chars().filter(char::is_ascii_alphanumeric).take(16).collect::<String>().to_ascii_lowercase();
-    let hash = crate::sha256::hex(format!("{agent}\n{session}").as_bytes());
-    dir.join("pins").join(format!("{}-{}.json", if letters.is_empty() { "chat" } else { &letters }, &hash[..16]))
-}
-
-/// What was kept for a session, if it was and can be read; no pins otherwise.
-pub fn load(dir: &Path, agent: &str, session: &str) -> Pins {
-    let mut bytes = Vec::new();
-    let read = std::fs::File::open(file(dir, agent, session)).and_then(|file| file.take(MOST_KEPT).read_to_end(&mut bytes));
-    match read.ok().and_then(|_| serde_json::from_slice::<Pins>(&bytes).ok()) {
-        Some(mut pins) if pins.agent == agent && pins.session == session => {
-            pins.pins.truncate(MOST_PINS);
-            pins
-        }
-        _ => Pins::new(agent, session),
-    }
-}
-
-/// Keeps the pins of a session: written whole and put in its place, so that one that is read meanwhile is never half, and for the person
-/// alone (the folder 0700, the file 0600: what a person pinned is what they said). A session with no pins has no file.
-pub fn save(dir: &Path, pins: &Pins) -> std::io::Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
-    let file = file(dir, &pins.agent, &pins.session);
-    if pins.pins.is_empty() {
-        return match std::fs::remove_file(&file) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        };
-    }
-    if let Some(folder) = file.parent() {
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
-    }
-    // A part of its own for each save (the process and the save in it, as `asked::save` does): two windows on one session pin at the same
-    // moment, and a part that they shared would be written by both and put in its place by one, the other one failing, or a torn file in
-    // its place (which is read as no pins at all).
-    static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let part = file.with_extension(format!("json.{}.{}.part", std::process::id(), SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let kept = (|| {
-        let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&part)?;
-        out.write_all(&serde_json::to_vec(pins).map_err(std::io::Error::other)?)?;
-        drop(out);
-        std::fs::rename(&part, &file)
-    })();
-    if kept.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    kept
-}
-
 // ---- how much of a long conversation is built --------------------------------------------------------
 
 /// How many of the last items a long conversation is built from, how many more each press of "Show earlier" adds, and the most that
@@ -688,22 +490,22 @@ mod tests {
         let forking = Now { can_fork: true, ..IDLE };
         assert!(!actions(&said("hello"), false, IDLE).contains(&Revert));
         assert!(!actions(&said("hello"), false, forking).contains(&Revert));
-        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin]);
-        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Pin, Fork]);
+        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote]);
+        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Fork]);
     }
 
     #[test]
     fn what_can_be_done_with_a_message_depends_on_who_said_it_and_on_what_the_agent_is_at() {
         use Action::*;
         // The user's message: all of it, when the agent has nothing to do; no new turn can be begun from it while the agent is busy.
-        assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Pin, Edit, Again, Revert]);
-        assert_eq!(actions(&user("hi"), false, BUSY), [Copy, Quote, Pin]);
+        assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Edit, Again, Revert]);
+        assert_eq!(actions(&user("hi"), false, BUSY), [Copy, Quote]);
         // The agent's: Fork is offered when the agent can fork, and Revert is only on the user's message.
-        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote, Pin]);
+        assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote]);
         let forking = Now { can_fork: true, ..IDLE };
-        assert_eq!(actions(&user("hi"), false, forking), [Copy, Quote, Pin, Edit, Again, Revert, Fork]);
-        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Pin, Fork]);
-        assert_eq!(actions(&said("hello"), false, Now { open: false, ..forking }), [Copy, Quote, Pin]);
+        assert_eq!(actions(&user("hi"), false, forking), [Copy, Quote, Edit, Again, Revert, Fork]);
+        assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Fork]);
+        assert_eq!(actions(&said("hello"), false, Now { open: false, ..forking }), [Copy, Quote]);
     }
 
     #[test]
@@ -715,14 +517,6 @@ mod tests {
         assert_eq!(actions(&queued("later"), false, Now { can_fork: true, ..BUSY }), [SendNow, Copy, Quote]);
         // The agent is not up to hear it: it waits, and can be copied.
         assert_eq!(actions(&queued("later"), false, Now { open: false, ..BUSY }), [Copy, Quote]);
-    }
-
-    #[test]
-    fn what_the_agent_is_still_saying_is_copied_and_quoted_and_not_pinned_for_its_words_are_changing() {
-        use Action::*;
-        let forking = Now { can_fork: true, ..BUSY };
-        assert_eq!(actions(&said("Looking at it so far"), true, forking), [Copy, Quote]);
-        assert_eq!(actions(&said("Said before this turn"), false, forking), [Copy, Quote, Pin, Fork]);
     }
 
     #[test]
@@ -767,7 +561,7 @@ mod tests {
         let said_user = crate::chat::Event::User { text: "go".into(), queued: false, files: vec![] };
         let mut open = log(vec![hello.clone(), said_user.clone()]);
         assert_eq!(Now::of(&open), IDLE);
-        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Pin, Edit, Again, Revert]);
+        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Edit, Again, Revert]);
         open.apply(crate::chat::Event::Started);
         assert_eq!(Now::of(&open), BUSY);
         // The agent is at work on what the user said: its rows are in flight, and the user's own words are not.
@@ -778,9 +572,9 @@ mod tests {
         assert!(!in_flight(&open, 1), "a turn that is over is not in flight");
         open.apply(crate::chat::Event::Over);
         assert_eq!(Now::of(&open), Now { open: false, ..IDLE });
-        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Pin]);
+        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote]);
         let mut not_up = log(vec![crate::chat::Event::Hello { who: "A".into(), cwd: "/".into(), ready: false, session: None }, said_user]);
-        assert_eq!(actions(&not_up.items[0], false, Now::of(&not_up)), [Copy, Quote, Pin]);
+        assert_eq!(actions(&not_up.items[0], false, Now::of(&not_up)), [Copy, Quote]);
         // A question that waits is the agent being busy, too.
         not_up.apply(hello);
         not_up.apply(crate::chat::Event::Ask {
@@ -875,121 +669,6 @@ mod tests {
         assert!(quoted.ends_with(&format!("> (and {} more lines, not quoted)\n\n", 25_000 - MOST_QUOTED)), "{:?}", &quoted[quoted.len() - 60..]);
         // One that fits is quoted whole, without that line.
         assert_eq!(quote(&"x\n".repeat(MOST_QUOTED)).lines().count(), MOST_QUOTED + 1);
-    }
-
-    #[test]
-    fn the_first_line_of_a_message_is_what_the_list_of_pins_says_of_it() {
-        assert_eq!(first_line("\n\n## The plan\nmore", 40), "The plan");
-        assert_eq!(first_line("```rust\nfn main() {}\n```", 40), "fn main() {}");
-        assert_eq!(first_line("a **very** long first line that goes on and on", 20), "a very long first l\u{2026}");
-        assert_eq!(first_line("", 20), "");
-    }
-
-    #[test]
-    fn a_pin_knows_its_message_by_its_words_and_by_which_of_the_equal_ones_it_is() {
-        let items = vec![user("run it"), said("ok"), user("run it"), said("ok"), user("run it"), Item::Thought("hm".into())];
-        let keys = pin_keys(&items);
-        assert_eq!(keys.len(), items.len());
-        assert!(keys[5].is_none(), "a thought is no message");
-        // Equal words said by one side are told apart by their order; the same words by the other side are not the same message.
-        let (first, second, third) = (keys[0].clone().unwrap(), keys[2].clone().unwrap(), keys[4].clone().unwrap());
-        assert!(first.ends_with(".0") && second.ends_with(".1") && third.ends_with(".2"), "{first} {second} {third}");
-        assert_ne!(keys[0], keys[1]);
-        assert_eq!(keys[1].as_deref().map(|key| key.ends_with(".0")), Some(true));
-        assert_eq!(keys[3].as_deref().map(|key| key.ends_with(".1")), Some(true));
-        // One at a time gives what all at once does.
-        for (at, key) in keys.iter().enumerate() {
-            assert_eq!(&pin_key(&items, at), key, "item {at}");
-        }
-        // The key is a fixed thing: it is kept on disk, and a build that made another would lose the pins of every session.
-        assert_eq!(fnv(""), 0xcbf2_9ce4_8422_2325);
-        assert_eq!(fnv("a"), 0xaf63_dc4c_8601_ec8c);
-        assert_eq!(fnv("foobar"), 0x8594_4171_f739_67e8);
-        assert_eq!(key_of('a', "foobar", 3), "a85944171f73967e8.3");
-        assert_eq!(pin_key(&[said("foobar")], 0).as_deref(), Some("a85944171f73967e8.0"));
-        assert_eq!(pin_key(&[user("foobar")], 0).as_deref(), Some("u85944171f73967e8.0"));
-    }
-
-    #[test]
-    fn a_pin_finds_its_message_again_wherever_it_is_among_the_rows() {
-        let before = vec![user("one"), said("two"), user("three"), said("two")];
-        let key = pin_key(&before, 3).unwrap();
-        assert_eq!(pinned_at(&before, &key), Some(3));
-        // The conversation is read again from only its last rows, or with rows more before it: the message is where it is.
-        assert_eq!(pinned_at(&before[2..], &key), None, "it is the second 'two', and the first one is left out");
-        let more = [vec![user("zero")], before.clone()].concat();
-        assert_eq!(pinned_at(&more, &key), Some(4));
-        // What is left of the conversation when its front is cut off is counted from there: the only 'two' that is left is the first one
-        // of its kind now, and takes the place of the pin of the first. A session is read whole, so this is a cut file, and no more.
-        let first = pin_key(&before, 1).unwrap();
-        assert_eq!(pinned_at(&before[2..], &first), Some(1));
-        assert_eq!(pinned_at(&before, "nothing"), None);
-        // A message that is not there any more is not found.
-        assert_eq!(pinned_at(&[], &key), None);
-    }
-
-    #[test]
-    fn pins_are_pinned_and_let_go_of_by_the_same_press_and_the_201st_lets_go_of_the_oldest() {
-        let mut pins = Pins::new("Claude Code", "s1");
-        assert!(pins.toggle("k1", "## First\nmore", 10));
-        assert!(pins.has("k1") && !pins.has("k2"));
-        assert_eq!(pins.pins[0], Pin { key: "k1".into(), first: "First".into(), at: 10 });
-        assert!(!pins.toggle("k1", "## First\nmore", 11), "pinned again means let go");
-        assert!(pins.pins.is_empty());
-        for n in 0..MOST_PINS + 5 {
-            assert!(pins.toggle(&format!("k{n}"), &format!("message {n}"), n as u64));
-        }
-        assert_eq!(pins.pins.len(), MOST_PINS);
-        assert_eq!(pins.pins[0].key, "k5", "the oldest five let go");
-        assert_eq!(pins.pins.last().unwrap().first, format!("message {}", MOST_PINS + 4));
-        assert!(!pins.remove("k0") && pins.remove("k5") && pins.pins.len() == MOST_PINS - 1);
-    }
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("cursio-pins-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
-
-    #[test]
-    fn pins_are_kept_for_the_person_alone_and_found_again_for_the_same_agent_and_session_only() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = scratch("kept");
-        let mut pins = Pins::new("Claude Code", "sess-1");
-        pins.toggle("ka", "alpha", 1);
-        pins.toggle("kb", "beta", 2);
-        save(&dir, &pins).unwrap();
-        let path = file(&dir, "Claude Code", "sess-1");
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(load(&dir, "Claude Code", "sess-1"), pins);
-        // Another session, or another agent with the same session's name, has none of them.
-        assert!(load(&dir, "Claude Code", "sess-2").pins.is_empty());
-        assert!(load(&dir, "Codex", "sess-1").pins.is_empty());
-        // What is there but is not ours to read is no pins and no failure.
-        std::fs::write(&path, b"not json").unwrap();
-        assert!(load(&dir, "Claude Code", "sess-1").pins.is_empty());
-        std::fs::write(&path, serde_json::to_vec(&Pins::new("Codex", "sess-1")).unwrap()).unwrap();
-        assert!(load(&dir, "Claude Code", "sess-1").pins.is_empty());
-        // Letting go of the last pin takes the file away, and does so again without complaint.
-        let empty = Pins::new("Claude Code", "sess-1");
-        save(&dir, &empty).unwrap();
-        assert!(!path.exists());
-        save(&dir, &empty).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_file_of_pins_that_is_too_big_or_too_many_is_cut_to_what_is_kept() {
-        let dir = scratch("big");
-        let mut pins = Pins::new("A", "s");
-        pins.pins = (0..MOST_PINS + 50).map(|n| Pin { key: format!("k{n}"), first: String::new(), at: 0 }).collect();
-        save(&dir, &pins).unwrap();
-        assert_eq!(load(&dir, "A", "s").pins.len(), MOST_PINS);
-        let path = file(&dir, "A", "s");
-        std::fs::write(&path, vec![b' '; (MOST_KEPT as usize) + 10]).unwrap();
-        assert!(load(&dir, "A", "s").pins.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn turns(count: usize) -> Vec<Item> {
@@ -1245,28 +924,5 @@ mod tests {
         ] {
             assert_eq!(inline(line), inline_the_old_way(line), "{line:?}");
         }
-    }
-
-    #[test]
-    fn two_windows_that_pin_at_the_same_moment_leave_a_whole_file_and_none_of_them_fails() {
-        let dir = std::env::temp_dir().join(format!("cursio-pins-race-{}", std::process::id()));
-        let mut pins = Pins::new("Claude", "s1");
-        for at in 0..MOST_PINS as u64 {
-            pins.toggle(&format!("key {at}"), &format!("A message that has a first line of some length to write {at}"), at);
-        }
-        let want = pins.pins.len();
-        // Two windows on one session pin at once; here, six of them, many times.
-        std::thread::scope(|scope| {
-            for _ in 0..6 {
-                scope.spawn(|| {
-                    for _ in 0..60 {
-                        save(&dir, &pins).expect("a save that races others");
-                        assert_eq!(load(&dir, "Claude", "s1").pins.len(), want, "what is read meanwhile is whole");
-                    }
-                });
-            }
-        });
-        assert_eq!(std::fs::read_dir(dir.join("pins")).unwrap().count(), 1, "no part is left beside the file");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
