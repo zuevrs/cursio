@@ -2554,7 +2554,7 @@ impl ChatView {
                 .child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label)));
             named(div().flex_none().child(pill), move || format!("chat-suggest-file-{ix}")).into_any_element()
         });
-        // A picture that was not attached, offered as its path: a pill in a tone, with the picture's name, which puts the path in the words.
+        // A picture that was not attached, offered as its path: a pill with no fill at rest and a tone under the pointer, which puts the path in the words.
         let path_offers = self.path_offers.iter().enumerate().map(|(ix, path)| {
             let view = view.clone();
             let name = Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
@@ -2571,8 +2571,7 @@ impl ChatView {
                     .gap(px(S1))
                     .rounded(px(6.0))
                     .cursor_pointer()
-                    .bg(theme.pill_active)
-                    .hover(move |style| style.bg(theme.pill_hover))
+                    .hover_tone(&theme, Tone::Sunken)
                     .on_click(move |_: &ClickEvent, window, cx| {
                         view.update(cx, |this, cx| this.use_path_offer(ix, window, cx)).ok();
                     })

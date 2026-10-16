@@ -51,6 +51,11 @@ fn idle_for_undo(local: bool, working: bool, turn_working: bool, asked: bool) ->
     local && !working && !turn_working && !asked
 }
 
+/// Whether the turn was put back already. It is put back once: its line says what was done, below it, and offers nothing more.
+fn put_back(items: &[Item], turn: u32) -> bool {
+    items.iter().any(|item| matches!(item, Item::Undone { turn: n, .. } if *n == turn))
+}
+
 /// One answer for the rows and their buttons, so that an undo that a click began is refused again at the moment it would write.
 fn may_undo(this: &ChatView, cx: &App) -> bool {
     let working = this.undo.as_ref().is_some_and(|going| matches!(going.stage, Stage::Working));
@@ -88,7 +93,8 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Checkpoint { .. })) == Some(ix));
-            (last, !may_undo(this, cx), this.local, this.undo.as_ref().filter(|going| going.turn == turn).map(Undoing::line))
+            let undone = log.is_some_and(|log| put_back(&log.items, turn.n));
+            (last, !may_undo(this, cx) || undone, this.local, this.undo.as_ref().filter(|going| going.turn == turn).map(Undoing::line))
         })
         .unwrap_or((false, true, false, None));
     let group: SharedString = format!("checkpoint-{ix}").into();
@@ -288,5 +294,16 @@ mod tests {
         assert!(!idle_for_undo(true, true, false, false), "another undo is already writing");
         assert!(!idle_for_undo(true, false, true, false), "the agent is mid-turn");
         assert!(!idle_for_undo(true, false, false, true), "the agent is waiting on an ask");
+    }
+
+    #[test]
+    fn a_turn_that_was_put_back_is_not_offered_again_and_the_turns_around_it_are() {
+        let kept = |turn: u32| Item::Checkpoint { turn, scope: "s".into(), root: "/r".into(), files: 3 };
+        let undone = |turn: u32| Item::Undone { turn, again: false, words: "3 files restored".into(), root: "/r".into(), around: None };
+        let items = vec![kept(1), kept(2), undone(1)];
+        assert!(put_back(&items, 1), "the turn that was undone");
+        assert!(!put_back(&items, 2), "the one after it was not");
+        assert!(!put_back(&[kept(1)], 1), "a kept turn that nobody undid");
+        assert!(!put_back(&[], 1));
     }
 }
