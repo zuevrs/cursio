@@ -3931,6 +3931,8 @@ impl Render for ChatView {
         forget_named("chat-setting-");
         forget_named("chat-model-");
         forget_named("chat-opt-");
+        // The words, the dot, the note and the brain of the rows of those menus (`chat-menu-mode-plan-note`): they go with the menu, as its rows do.
+        forget_named("chat-menu-");
         forget_named("chat-reconnecting-line");
         forget_named("chat-new-line");
         // Back at the end of the conversation, there is nothing in it that was not seen.
@@ -4848,28 +4850,31 @@ fn mode_menu(
 
 /// A value of the mode: a dot before its name, which is one line, and under the name what it means. The dot is in the middle of the line
 /// of the name, not of the row; the note begins where the name does and is as wide as the menu lets it be (it is told how wide, as the
-/// note under the levels is: see `note_item`). The parts are `chat-mode-dot-{value}`, `chat-mode-title-{value}` and `chat-mode-note-{value}`.
+/// note under the levels is: see `note_item`). The parts are `chat-menu-{id}-{value}-dot`, `-title` and `-note`: under `chat-menu-`, which the
+/// chat forgets when it is drawn (see `render`), so that a shut menu leaves no box of its parts, and not under `chat-setting-`, which is the
+/// rows' (a script counts the rows of a menu by that beginning).
 fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow, theme: Theme) -> PopupMenuItem {
     let slug = crate::probe::slug(&row.value, || "value".to_string());
     let hue = mode_tone_of(&row.value, &row.title).hue(theme).unwrap_or(theme.text_faint);
     let key = format!("chat-setting-{id}-{slug}");
+    let stem = format!("chat-menu-{id}-{slug}");
     let (view, id, value) = (view.clone(), id.to_string(), row.value.clone());
     let (title, note) = (SharedString::from(row.title.clone()), SharedString::from(row.note.clone()));
     PopupMenuItem::element(move |_, _| {
         let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).child(title.clone()), {
-            let slug = slug.clone();
-            move || format!("chat-mode-title-{slug}")
+            let stem = stem.clone();
+            move || format!("{stem}-title")
         });
         let note = (!note.is_empty()).then(|| {
-            let slug = slug.clone();
+            let stem = stem.clone();
             named(
                 div().max_w(px(MODE_NOTE_MAX)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note.clone()),
-                move || format!("chat-mode-note-{slug}"),
+                move || format!("{stem}-note"),
             )
         });
         let dot = named(widgets::dot(hue, MODE_DOT).mt(px((MENU_WORDS_LINE - MODE_DOT) / 2.0)), {
-            let slug = slug.clone();
-            move || format!("chat-mode-dot-{slug}")
+            let stem = stem.clone();
+            move || format!("{stem}-dot")
         });
         let row = div()
             .w_full()
@@ -4922,8 +4927,8 @@ fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, n
 /// A value in the menu of the model or of how much it thinks, on ONE line: its name at 12.5, a brain after it where the model thinks
 /// (the agent's own say, `ModelRow::thinks`), a check where it is the one in use, and what the agent says it means as the tooltip of the
 /// row, never a second line. The row is as high as every row of a menu is, whatever is said of it. Named `chat-setting-{id}-{value}`, and
-/// its parts `chat-{id}-title-{value}` and `chat-{id}-brain-{value}`, for a script to choose it by. A click asks the agent to change
-/// the setting `id` to it.
+/// its parts `chat-menu-{id}-{value}-title` and `-brain` (forgotten with the menu: see `mode_item`), for a script to choose it by. A click
+/// asks the agent to change the setting `id` to it.
 #[allow(clippy::too_many_arguments)]
 fn choice_item(
     view: &WeakEntity<ChatView>,
@@ -4938,17 +4943,17 @@ fn choice_item(
     let slug = crate::probe::slug(value, || "value".to_string());
     let key = format!("chat-setting-{id}-{slug}");
     // The parts are named for the setting they are in as well as for the value: a level of `default` is not the model `default`.
-    let setting = id.to_string();
+    let stem = format!("chat-menu-{id}-{slug}");
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let (title, tip) = (SharedString::from(title.to_string()), tip.map(str::to_string));
     PopupMenuItem::element(move |_, _| {
         let words = named(div().min_w_0().text_size(px(MENU_WORDS)).truncate().child(title.clone()), {
-            let (slug, setting) = (slug.clone(), setting.clone());
-            move || format!("chat-{setting}-title-{slug}")
+            let stem = stem.clone();
+            move || format!("{stem}-title")
         });
         let brain = named(div().flex_none().size(px(BRAIN_SIZE)).child(glyph(BRAIN, BRAIN_SIZE, theme.text_faint)), {
-            let (slug, setting) = (slug.clone(), setting.clone());
-            move || format!("chat-{setting}-brain-{slug}")
+            let stem = stem.clone();
+            move || format!("{stem}-brain")
         });
         let row = div()
             .id(SharedString::from(key.clone()))

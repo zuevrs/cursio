@@ -3587,10 +3587,10 @@ fn every_model_in_the_menu_is_one_line_with_a_brain_after_the_name_of_each_that_
             let there = *boxes.get(&name).unwrap_or_else(|| panic!("{agent}: no row {name} in the open menu: {boxes:?}"));
             assert!((there.3 - LINE_ROW).abs() <= 0.5, "{agent}: {name} is one line, {LINE_ROW} high, and is {} high", there.3);
             assert_eq!(row.thinks, thinking.contains(&row.value.as_str()), "{agent}: {}: the model of it says whether it thinks", row.value);
-            let brain = boxes.get(&format!("chat-{}-brain-{slug}", control.id)).copied();
+            let brain = boxes.get(&format!("chat-menu-{}-{slug}-brain", control.id)).copied();
             assert_eq!(brain.is_some(), row.thinks, "{agent}: a brain is after the name of {} when it thinks, and only then: {boxes:?}", row.value);
             if let Some(brain) = brain {
-                let title = *boxes.get(&format!("chat-{}-title-{slug}", control.id)).unwrap_or_else(|| panic!("{agent}: the name of {} is known: {boxes:?}", row.value));
+                let title = *boxes.get(&format!("chat-menu-{}-{slug}-title", control.id)).unwrap_or_else(|| panic!("{agent}: the name of {} is known: {boxes:?}", row.value));
                 assert!((brain.2 - 13.0).abs() <= 0.5 && (brain.3 - 13.0).abs() <= 0.5, "{agent}: the brain is 13 points: {brain:?}");
                 let gap = brain.0 - (title.0 + title.2);
                 assert!((0.0..=12.0).contains(&gap), "{agent}: the brain is after the name, close to it, {gap} from its end: {brain:?} {title:?}");
@@ -3624,7 +3624,7 @@ fn a_group_of_models_is_told_once_by_a_quiet_label_before_its_first_row_and_a_me
         assert!(top("chat-model-group-deepseek") < top(v3) && top(v3) < top(r1), "{agent}: the label is above the first row of its group: {}", order());
         assert!(top(r1) < top("chat-model-group-anthropic") && top("chat-model-group-anthropic") < top(sonnet), "{agent}: and the next label is between the groups: {}", order());
         // A label is a line of its own, no taller than a row, and its words begin where the names of the rows do.
-        let (label, title) = (boxes["chat-model-group-deepseek"], boxes["chat-model-title-deepseek-deepseek-chat"]);
+        let (label, title) = (boxes["chat-model-group-deepseek"], boxes["chat-menu-model-deepseek-deepseek-chat-title"]);
         assert!(label.3 <= LINE_ROW + 0.5, "{agent}: a label is a line: {label:?}");
         assert!((label.0 - title.0).abs() <= 0.5, "{agent}: a label begins where the names do: {label:?} {title:?}");
     }
@@ -3898,14 +3898,14 @@ fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lin
         let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_of(&items, &mode.id));
         for row in &mode.rows {
             let slug = crate::probe::slug(&row.value, || "value".to_string());
-            let (line, dot, title) = (format!("chat-setting-{}-{slug}", mode.id), format!("chat-mode-dot-{slug}"), format!("chat-mode-title-{slug}"));
+            let (line, dot, title) = (format!("chat-setting-{}-{slug}", mode.id), format!("chat-menu-{}-{slug}-dot", mode.id), format!("chat-menu-{}-{slug}-title", mode.id));
             let (line, dot, title) = (boxes[&line], boxes[&dot], boxes[&title]);
             // The dot is before the name and in the middle of its line, and the name is one line.
             assert!(dot.0 + dot.2 <= title.0 + 0.5, "{agent}: {}: the dot is before the name: {dot:?} {title:?}", row.value);
             assert!(((dot.1 + dot.3 / 2.0) - (title.1 + title.3 / 2.0)).abs() <= 1.5, "{agent}: {}: the dot is in the middle of the line of the name: {dot:?} {title:?}", row.value);
             assert!(title.3 <= 22.0, "{agent}: {}: the name is one line: {title:?}", row.value);
             widest = widest.max(line.2);
-            let note = boxes.get(&format!("chat-mode-note-{slug}")).copied();
+            let note = boxes.get(&format!("chat-menu-{}-{slug}-note", mode.id)).copied();
             assert_eq!(note.is_some(), !row.note.is_empty(), "{agent}: {}: a note is under the name where the agent has words for it: {boxes:?}", row.value);
             let Some(note) = note else { continue };
             assert!(note.1 >= title.1 + title.3 - 0.5, "{agent}: {}: the note is under the name: {note:?} {title:?}", row.value);
@@ -3926,4 +3926,34 @@ fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lin
     assert!(height > NOTE_LINE + 0.5 && height <= 2.0 * NOTE_LINE + 0.5, "the longest note ({which}, {chars} characters) is whole on two lines: {height} high");
     assert!((200.0..=360.0).contains(&widest), "the menu is as wide as its rows need, between 260 and 360 with its padding: a row is {widest} wide");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_menu_that_is_shut_leaves_no_box_of_its_rows_to_be_found_by_a_script(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    // What a script lists (`controls`) is what was drawn last, and only the chat's own render says what is not drawn any more: it forgets
+    // names by their beginnings. The name, the dot, the note and the brain of a row have names of their own, and they must go with the menu
+    // as its rows do: a shut menu was found with its notes below the window (where the layout lint of the scripts looked) and a script
+    // could still "see" `chat-menu-mode-plan-title` after Plan was chosen.
+    let parts = |boxes: &Boxes| -> Vec<String> {
+        boxes.keys().filter(|name| ["-dot", "-title", "-note", "-brain"].iter().any(|part| name.contains(part))).cloned().collect()
+    };
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let claude = fixtures::learned(&fixtures::claude_code());
+    let omp = fixtures::learned(&fixtures::omp_reasoning());
+    for (agent, who, items, setting) in [("Claude Code's model and its levels", "Claude", &claude, "model"), ("Claude Code's mode", "Claude", &claude, "mode"), ("omp's mode", "omp", &omp, "mode")] {
+        let open = menu_boxes(cx, handle, &terminal, &view, who, items, chip_of(items, setting));
+        assert!(!parts(&open).is_empty(), "{agent}: the open menu has the parts of its rows: {open:?}");
+        cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();
+        // The menu is gone after the update that pressed Escape; the chat is drawn again after it, as it is after anything it is told.
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        let shut = boxes_drawn();
+        assert!(names_with(&shut, "chat-setting-").iter().all(|name| name.matches('-').count() < 3), "{agent}: no row of the shut menu is left: {shut:?}");
+        assert!(parts(&shut).is_empty(), "{agent}: the shut menu leaves the parts of its rows: {:?}", parts(&shut));
+    }
 }
