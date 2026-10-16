@@ -434,6 +434,8 @@ impl Workspace {
                         this.report_attention(cx);
                         cx.notify();
                     }
+                    // The pane shows the document the window draws, or its screen again.
+                    TerminalEvent::Surface => cx.notify(),
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {

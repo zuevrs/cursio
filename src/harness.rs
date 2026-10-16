@@ -49,6 +49,8 @@
 //! shot /tmp/s.png     a screenshot of the window
 //! shotr 40 80 900 600 /tmp/r.png   a screen region (points)
 //! frame               lay out and paint now (every step starts with one)
+//! bench 120 /tmp/b.txt   lay out and paint 120 frames, a sixtieth of a second apart, and write how long each took (mean, median,
+//!                     95th percentile and worst, in milliseconds): what a window costs while a program streams into it
 //! render /tmp/s.png [backdrop]   draw a frame to a file, over a colour such
 //!                     as d7dae0, without showing the window (needs the
 //!                     `offscreen` feature)
@@ -183,6 +185,23 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     settle(&window, cx).await;
                 }
                 "frame" => settle(&window, cx).await,
+                "bench" => {
+                    let mut parts = rest.split_whitespace();
+                    let count: usize = parts.next().and_then(|count| count.parse().ok()).unwrap_or(60).clamp(1, 10_000);
+                    let path = parts.next().unwrap_or("/tmp/cursio-bench.txt").to_string();
+                    let mut took = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        let began = std::time::Instant::now();
+                        draw_now(&window, cx);
+                        took.push(began.elapsed().as_secs_f64() * 1000.0);
+                        cx.background_executor().timer(Duration::from_millis(16)).await;
+                    }
+                    took.sort_by(f64::total_cmp);
+                    let mean = took.iter().sum::<f64>() / took.len() as f64;
+                    let at = |share: f64| took[((took.len() as f64 * share) as usize).min(took.len() - 1)];
+                    let report = format!("frames {count}\nmean_ms {mean:.2}\np50_ms {:.2}\np95_ms {:.2}\nmax_ms {:.2}\n", at(0.5), at(0.95), at(1.0));
+                    let _ = std::fs::write(&path, report);
+                }
                 #[cfg(feature = "offscreen")]
                 "render" => {
                     let mut parts = rest.split_whitespace();

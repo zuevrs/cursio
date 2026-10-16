@@ -18,7 +18,7 @@ use crate::theme::{Theme, mix, to_hsla};
 use crate::tsp::{self, Ask, Input};
 use crate::view::TerminalView;
 use crate::{assets, controls, highlight, widgets};
-use gpui_kit::component::input::{InputEvent, Position, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -41,8 +41,15 @@ const WIDE: usize = 48;
 const MOST_LINES: usize = 600;
 /// How tall a list in the middle of the transcript grows before it scrolls inside itself, in rows.
 const LIST_ROWS: usize = 10;
+/// The most bytes of one run of words, of markdown and of a line of code that are drawn: a program may hold 8 MiB in a node, and
+/// laying that out every frame would stop the window. What is left out is said.
+const MOST_WORDS: usize = 64 * 1024;
+const MOST_MARKDOWN: usize = 256 * 1024;
+const MOST_LINE: usize = 2000;
 /// The height of a row of a list.
 const ROW: f32 = 32.0;
+/// The line of a field: the same in the engine and in the text that stands in its place, so that taking the keyboard moves nothing.
+const FIELD_LINE: f32 = 20.0;
 const BODY: f32 = 13.0;
 const SMALL: f32 = 12.0;
 const CODE: f32 = 12.0;
@@ -126,12 +133,16 @@ fn tone_colour(word: &str, theme: &Theme) -> Option<Hsla> {
 /// parts of it. A run that says `hide` is not there.
 fn rich(value: Option<&Value>, theme: &Theme) -> (String, Vec<(Range<usize>, HighlightStyle)>) {
     match value {
-        Some(Value::String(text)) => (text.clone(), Vec::new()),
+        Some(Value::String(text)) => (clip(text, MOST_WORDS).to_string(), Vec::new()),
         Some(Value::Array(spans)) => {
             let (mut text, mut runs) = (String::new(), Vec::new());
             for span in spans {
+                if text.len() >= MOST_WORDS {
+                    break;
+                }
                 let words = span.get("s").and_then(Value::as_str).unwrap_or("");
                 let Some(piece) = span.get("t").and_then(Value::as_str) else { continue };
+                let piece = clip(piece, MOST_WORDS - text.len());
                 if words.split_whitespace().any(|word| word == "hide") {
                     continue;
                 }
@@ -156,6 +167,31 @@ fn rich(value: Option<&Value>, theme: &Theme) -> (String, Vec<(Range<usize>, Hig
             (text, runs)
         }
         _ => (String::new(), Vec::new()),
+    }
+}
+
+/// The start of some text that is at most `most` bytes long, cut between two characters.
+fn clip(text: &str, most: usize) -> &str {
+    if text.len() <= most {
+        return text;
+    }
+    let mut end = most;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// The start of some text that is at most `most` bytes long, cut at the end of a line when one is near: markdown cut in the middle
+/// of a fence or a table is a worse page than one cut a line sooner.
+fn clip_lines(text: &str, most: usize) -> &str {
+    let head = clip(text, most);
+    if head.len() == text.len() {
+        return head;
+    }
+    match head.rfind('\n') {
+        Some(at) if head.len() - at <= 4096 => &head[..at],
+        _ => head,
     }
 }
 
@@ -311,11 +347,17 @@ fn region<'a>(surface: &'a tsp::Surface, id: &str) -> Vec<&'a String> {
     surface.nodes.get(id).map(|node| node.children.iter().filter(|child| surface.nodes.get(*child).is_some_and(|node| !node.hidden())).collect()).unwrap_or_default()
 }
 
-/// The `editor` and `input` nodes of the surface: where the text is, and what is wanted of the field.
+/// The `editor` and `input` nodes of the surface that are shown: where the text is, and what is wanted of the field. What is under
+/// a hidden node is not shown, and has no field.
 fn editors(surface: &tsp::Surface) -> Vec<(String, String, Option<usize>, String, bool)> {
     let mut out = Vec::new();
-    surface.walk(&surface.id, &mut |id, node| {
-        if matches!(node.kind.as_str(), "editor" | "input") && !node.hidden() {
+    let mut stack = vec![surface.id.as_str()];
+    while let Some(next) = stack.pop() {
+        let Some((id, node)) = surface.nodes.get_key_value(next) else { continue };
+        if node.hidden() {
+            continue;
+        }
+        if matches!(node.kind.as_str(), "editor" | "input") {
             out.push((
                 id.to_string(),
                 text_of(node, "text").unwrap_or("").to_string(),
@@ -324,7 +366,8 @@ fn editors(surface: &tsp::Surface) -> Vec<(String, String, Option<usize>, String
                 node.kind == "input",
             ));
         }
-    });
+        stack.extend(node.children.iter().rev().map(String::as_str));
+    }
     out
 }
 
@@ -467,6 +510,85 @@ fn ansi_line(line: &str, theme: &Theme) -> (String, Vec<(Range<usize>, Highlight
     (text, runs)
 }
 
+/// What a kind of the protocol is drawn as. A kind that is not in this is `Unknown`, which says what the node says, and what is in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Stack,
+    Card,
+    Section,
+    Rule,
+    Spacer,
+    Words,
+    Markdown,
+    Code,
+    Diff,
+    Ansi,
+    Pairs,
+    Badge,
+    Keys,
+    Icon,
+    Spinner,
+    Elapsed,
+    Progress,
+    List,
+    Item,
+    Tabs,
+    Seg,
+    Status,
+    Field,
+    Overlay,
+    Unknown,
+}
+
+/// The tone of a card that stands on `on`: raised off the page or off a well, and a well when what it stands on is already raised
+/// or floats (a raised card in a raised one is not allowed).
+fn card_tone(on: Tone) -> Tone {
+    match on {
+        Tone::Ground | Tone::Sunken => Tone::Raised,
+        Tone::Raised | Tone::Floating => Tone::Sunken,
+    }
+}
+
+/// The tone of a well (code, a diff, a field, a track) in what stands on `on`: one step sunk, and raised out of a well.
+fn well_tone(on: Tone) -> Tone {
+    if on == Tone::Sunken { Tone::Raised } else { Tone::Sunken }
+}
+
+fn shape(kind: &str) -> Shape {
+    match kind {
+        "col" | "row" => Shape::Stack,
+        "card" | "tool" | "agent" => Shape::Card,
+        "section" => Shape::Section,
+        "rule" => Shape::Rule,
+        "spacer" => Shape::Spacer,
+        "text" | "toast" => Shape::Words,
+        "md" => Shape::Markdown,
+        "code" => Shape::Code,
+        "diff" => Shape::Diff,
+        "ansi" | "rows" => Shape::Ansi,
+        "kv" => Shape::Pairs,
+        "badge" => Shape::Badge,
+        "kbd" => Shape::Keys,
+        "icon" => Shape::Icon,
+        "spinner" => Shape::Spinner,
+        "elapsed" => Shape::Elapsed,
+        "progress" => Shape::Progress,
+        "list" => Shape::List,
+        "item" => Shape::Item,
+        "tabs" => Shape::Tabs,
+        "seg" => Shape::Seg,
+        "status" => Shape::Status,
+        "editor" | "input" => Shape::Field,
+        "overlay" => Shape::Overlay,
+        _ => Shape::Unknown,
+    }
+}
+
+/// The words a node says of itself, which is what a kind that is not known is drawn as.
+fn said_by(node: &tsp::SurfaceNode) -> Option<&Value> {
+    ["spans", "text", "label", "head", "title"].iter().find_map(|key| node.props.get(*key).filter(|value| !matches!(value, Value::Null)))
+}
+
 // ---- drawing ----------------------------------------------------------------------------------
 
 /// What every node is drawn with.
@@ -488,41 +610,40 @@ impl Ctx<'_> {
         }
         let theme = self.theme;
         let p = &node.props;
-        let kind = node.kind.as_str();
         // The nodes that are called the same here: what the painter writes alike.
-        let el = match kind {
-            "col" | "row" => self.stack(id, node, on),
-            "card" | "tool" | "agent" => self.card(id, node),
-            "section" => self.section(id, node, on),
-            "rule" => self.rule(node),
-            "spacer" => {
+        let el = match shape(&node.kind) {
+            Shape::Stack => self.stack(id, node, on),
+            Shape::Card => self.card(id, node, on),
+            Shape::Section => self.section(id, node, on),
+            Shape::Rule => self.rule(node),
+            Shape::Spacer => {
                 if p.contains_key("grow") { div().flex_1().into_any_element() } else { div().h(px(MD)).flex_none().into_any_element() }
             }
-            "text" | "toast" => words(p.get("spans").or(p.get("text")), &theme, base_colour(node, &theme, theme.text), BODY)?,
-            "md" => self.markdown(id, node),
-            "code" => self.code(id, node),
-            "diff" => self.diff(node),
-            "ansi" | "rows" => self.ansi_block(node),
-            "kv" => self.pairs(node),
-            "badge" => self.badge(node),
-            "kbd" => self.keys(node),
-            "icon" => self.icon(node),
-            "spinner" => self.spinner(id, node),
-            "elapsed" => {
+            Shape::Words => words(p.get("spans").or(p.get("text")), &theme, base_colour(node, &theme, theme.text), BODY)?,
+            Shape::Markdown => self.markdown(id, node),
+            Shape::Code => self.code(id, node, on),
+            Shape::Diff => self.diff(node, on),
+            Shape::Ansi => self.ansi_block(node, on),
+            Shape::Pairs => self.pairs(node),
+            Shape::Badge => self.badge(node, on),
+            Shape::Keys => self.keys(node),
+            Shape::Icon => self.icon(node),
+            Shape::Spinner => self.spinner(id, node),
+            Shape::Elapsed => {
                 let age = p.get("age").and_then(Value::as_u64).unwrap_or(0) / 1000;
                 let shown = if age >= 60 { format!("{}m {:02}s", age / 60, age % 60) } else { format!("{age}s") };
                 div().text_size(px(SMALL)).text_color(theme.text_dim).child(SharedString::from(shown)).into_any_element()
             }
-            "progress" => self.progress(node),
-            "list" => self.list(id, node, on),
-            "item" => self.item(id, id, node, false, on),
-            "tabs" => self.tabs(id, node),
-            "seg" => self.seg(id, node),
-            "status" => self.status(node),
-            "editor" | "input" => self.field(id, node),
-            "overlay" => self.overlay(id, node),
+            Shape::Progress => self.progress(node, on),
+            Shape::List => self.list(id, node, on),
+            Shape::Item => self.item(id, id, node, false, on),
+            Shape::Tabs => self.tabs(id, node),
+            Shape::Seg => self.seg(id, node),
+            Shape::Status => self.status(node),
+            Shape::Field => self.field(id, node, on),
+            Shape::Overlay => self.overlay(id, node),
             // A kind that this does not know is what it says, and what is in it: never a hole.
-            _ => self.unknown(id, node, on),
+            Shape::Unknown => self.unknown(id, node, on),
         };
         Some(el)
     }
@@ -558,9 +679,11 @@ impl Ctx<'_> {
             .into_any_element()
     }
 
-    /// A card: a raised piece of the page with its head, as the settings do theirs. The page it stands on is the ground.
-    fn card(&self, _id: &str, node: &tsp::SurfaceNode) -> AnyElement {
+    /// A card: a raised piece of the page with its head, as the settings do theirs. The page it stands on is the ground; in
+    /// something that is raised already it is a well.
+    fn card(&self, _id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
+        let tone = card_tone(on);
         let head = words(node.props.get("head"), &theme, theme.text, BODY).map(|head| div().font_weight(FontWeight::SEMIBOLD).child(head));
         div()
             .w_full()
@@ -569,9 +692,9 @@ impl Ctx<'_> {
             .gap(px(SM))
             .p(px(MD))
             .rounded(px(R_PANEL))
-            .tone(&theme, Tone::Raised)
+            .tone(&theme, tone)
             .when_some(head, |card, head| card.child(head))
-            .children(self.children(node, Tone::Raised))
+            .children(self.children(node, tone))
             .into_any_element()
     }
 
@@ -608,7 +731,9 @@ impl Ctx<'_> {
     /// Markdown, in the look the chat gives it.
     fn markdown(&self, id: &str, node: &tsp::SurfaceNode) -> AnyElement {
         let theme = self.theme;
-        let text = text_of(node, "text").unwrap_or("").to_string();
+        let whole = text_of(node, "text").unwrap_or("");
+        let text = clip_lines(whole, MOST_MARKDOWN).to_string();
+        let left = whole.len() - text.len();
         let key = key_of(id);
         div()
             .w_full()
@@ -618,12 +743,14 @@ impl Ctx<'_> {
             .child(crate::chat_ui::in_pieces(("tsp-md", key), &text, move |id, words| {
                 TextView::markdown(id, words).style(crate::chat_ui::prose_style(theme)).text_color(theme.text)
             }))
+            .when(left > 0, |page| page.child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(format!("{} more bytes", crate::diff::thousands(left))))))
             .into_any_element()
     }
 
     /// A block of code: a well, in the font of code, with the colours of its language when it is known.
-    fn code(&self, _id: &str, node: &tsp::SurfaceNode) -> AnyElement {
+    fn code(&self, _id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
+        let well = well_tone(on);
         let text = text_of(node, "text").unwrap_or("");
         let path = text_of(node, "path");
         let lang = text_of(node, "lang")
@@ -633,7 +760,7 @@ impl Ctx<'_> {
         let shown = cut(text, MOST_LINES);
         let runs: Vec<(Range<usize>, HighlightStyle)> = match lang.filter(|_| !highlight::too_big(&shown.0)) {
             Some(lang) => {
-                let palette = highlight::palette_on(&theme, theme.sunken);
+                let palette = highlight::palette_on(&theme, design::fill(&theme, well));
                 highlight::cached_spans(lang, &shown.0)
                     .iter()
                     .filter(|span| !palette.is_text(span.kind))
@@ -650,7 +777,7 @@ impl Ctx<'_> {
             .gap(px(XS))
             .p(px(MD))
             .rounded(px(R_CONTROL))
-            .tone(&theme, Tone::Sunken)
+            .tone(&theme, well)
             .when_some(path, |well, path| well.child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(path.to_string()))))
             .child(
                 div()
@@ -667,11 +794,13 @@ impl Ctx<'_> {
     }
 
     /// A change, as the Changes panel shows one: each line on a tint of its side.
-    fn diff(&self, node: &tsp::SurfaceNode) -> AnyElement {
+    fn diff(&self, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
+        let well = well_tone(on);
         let text = text_of(node, "text").unwrap_or("");
         let (shown, left) = cut(text, MOST_LINES);
-        let (added, removed) = (mix(theme.sunken, theme.ok, 0.16), mix(theme.sunken, theme.danger, 0.16));
+        let ground = design::fill(&theme, well);
+        let (added, removed) = (mix(ground, theme.ok, 0.16), mix(ground, theme.danger, 0.16));
         div()
             .w_full()
             .min_w_0()
@@ -679,7 +808,7 @@ impl Ctx<'_> {
             .flex_col()
             .py(px(SM))
             .rounded(px(R_CONTROL))
-            .tone(&theme, Tone::Sunken)
+            .tone(&theme, well)
             .font_family(self.mono.clone())
             .text_size(px(CODE))
             .children(shown.split('\n').map(|line| {
@@ -703,14 +832,15 @@ impl Ctx<'_> {
     }
 
     /// Text that has colours in it, as a terminal wrote it: lines in the font of code.
-    fn ansi_block(&self, node: &tsp::SurfaceNode) -> AnyElement {
+    fn ansi_block(&self, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
-        let lines: Vec<String> = if node.kind == "rows" {
-            node.props.get("lines").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+        let (lines, left): (Vec<String>, usize) = if node.kind == "rows" {
+            let all: Vec<&str> = node.props.get("lines").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            (all.iter().take(MOST_LINES).map(|line| clip(line, MOST_LINE).to_string()).collect(), all.len().saturating_sub(MOST_LINES))
         } else {
-            text_of(node, "text").unwrap_or("").split('\n').map(|line| line.trim_end_matches('\r').to_string()).collect()
+            let (shown, left) = cut(text_of(node, "text").unwrap_or(""), MOST_LINES);
+            (shown.split('\n').map(|line| line.trim_end_matches('\r').to_string()).collect(), left)
         };
-        let left = lines.len().saturating_sub(MOST_LINES);
         div()
             .w_full()
             .min_w_0()
@@ -718,12 +848,12 @@ impl Ctx<'_> {
             .flex_col()
             .p(px(MD))
             .rounded(px(R_CONTROL))
-            .tone(&theme, Tone::Sunken)
+            .tone(&theme, well_tone(on))
             .font_family(self.mono.clone())
             .text_size(px(CODE))
             .line_height(px(CODE * 1.5))
             .text_color(theme.text)
-            .children(lines.iter().take(MOST_LINES).map(|line| {
+            .children(lines.iter().map(|line| {
                 let (text, runs) = ansi_line(line, &theme);
                 div().w_full().min_h(px(CODE * 1.5)).child(StyledText::new(SharedString::from(text)).with_highlights(runs))
             }))
@@ -754,12 +884,12 @@ impl Ctx<'_> {
     }
 
     /// A chip of a tone: the word on a small tint of the colour that stands for it.
-    fn badge(&self, node: &tsp::SurfaceNode) -> AnyElement {
+    fn badge(&self, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
         let tone = text_of(node, "tone").and_then(|word| tone_colour(word, &theme));
         let (fill, ink) = match tone {
-            Some(colour) => (mix(theme.raised, colour, 0.20), colour),
-            None => (design::selected(&theme, Tone::Raised), theme.text_dim),
+            Some(colour) => (mix(design::fill(&theme, on), colour, 0.20), colour),
+            None => (design::selected(&theme, on), theme.text_dim),
         };
         let label = words(node.props.get("text").or(node.props.get("label")), &theme, ink, 11.0);
         div()
@@ -807,7 +937,7 @@ impl Ctx<'_> {
     }
 
     /// A thin bar on a well, and the words and the number beside it.
-    fn progress(&self, node: &tsp::SurfaceNode) -> AnyElement {
+    fn progress(&self, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
         let value = node.props.get("value").and_then(Value::as_f64).map(|v| v.clamp(0.0, 1.0) as f32);
         let label = words(node.props.get("label"), &theme, theme.text_dim, SMALL);
@@ -823,7 +953,7 @@ impl Ctx<'_> {
                     .min_w(px(96.0))
                     .h(px(4.0))
                     .rounded(px(R_FULL))
-                    .tone(&theme, Tone::Sunken)
+                    .tone(&theme, well_tone(on))
                     .child(div().h_full().rounded(px(R_FULL)).bg(theme.accent).w(relative(value.unwrap_or(0.0)))),
             )
             .when_some(value, |row, value| {
@@ -950,8 +1080,7 @@ impl Ctx<'_> {
     /// What a kind that is not known is: its words, and what is in it.
     fn unknown(&self, _id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
-        let p = &node.props;
-        let said = ["spans", "text", "label", "head", "title"].iter().find_map(|key| words(p.get(*key), &theme, theme.text, BODY));
+        let said = words(said_by(node), &theme, theme.text, BODY);
         div()
             .w_full()
             .flex()
@@ -1002,8 +1131,10 @@ impl Ctx<'_> {
 
     /// The text field of an `editor` or an `input`: the library's engine while it has the keyboard, and else the text as the
     /// program has it, with its caret.
-    fn field(&self, id: &str, node: &tsp::SurfaceNode) -> AnyElement {
+    fn field(&self, id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
+        let well = well_tone(on);
+        let line = px(FIELD_LINE);
         let p = &node.props;
         let prompt = words(p.get("prompt"), &theme, theme.accent, BODY);
         let held = self.fields.borrow();
@@ -1012,18 +1143,20 @@ impl Ctx<'_> {
         let name = format!("tsp-editor-{id}");
         let body: AnyElement = match engine.filter(|_| focused) {
             Some(editing) => {
-                let (view, node) = (self.view.clone(), id.to_string());
+                let view = self.view.clone();
                 div()
                     .flex_1()
                     .min_w_0()
+                    .line_height(line)
                     .on_key_down(move |event: &KeyDownEvent, window, cx| {
                         let key = event.keystroke.key.as_str();
-                        if matches!(key, "escape" | "up" | "down" | "tab") {
-                            let (view, node, key) = (view.clone(), node.clone(), key.to_string());
-                            view.update(cx, |this, cx| this.field_key(&node, &key, window, cx)).ok();
+                        let interrupt = key == "c" && event.keystroke.modifiers.control;
+                        if matches!(key, "escape" | "up" | "down" | "tab") || interrupt {
+                            let (view, key) = (view.clone(), if interrupt { "ctrl-c" } else { key }.to_string());
+                            view.update(cx, |this, cx| this.field_key(&key, window, cx)).ok();
                         }
                     })
-                    .child(Textarea::new(&editing.state).appearance(false).bordered(false).text_size(px(BODY)))
+                    .child(Textarea::new(&editing.state).appearance(false).bordered(false).p(px(0.0)).text_size(px(BODY)).line_height(line))
                     .into_any_element()
             }
             None => {
@@ -1037,12 +1170,13 @@ impl Ctx<'_> {
                     .min_w_0()
                     .cursor_text()
                     .text_size(px(BODY))
+                    .line_height(line)
                     .text_color(theme.text)
                     .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
                         let (view, node) = (view.clone(), node.clone());
                         view.update(cx, |this, cx| this.field_clicked(&node, window, cx)).ok();
                     })
-                    .child(caret_text(text, cursor, &hint, &theme))
+                    .child(caret_text(text, cursor, &hint, &theme, design::fill(&theme, well)))
                     .into_any_element()
             }
         };
@@ -1052,21 +1186,22 @@ impl Ctx<'_> {
             .px(px(MD))
             .py(px(SM))
             .flex()
+            .items_start()
             .gap(px(SM))
             .rounded(px(R_CONTROL))
-            .tone(&theme, Tone::Sunken)
+            .tone(&theme, well)
             .when(focused, |well| well.shadow(design::focus_ring(&theme)))
-            .children(prompt.map(|prompt| div().flex_none().child(prompt)))
+            .children(prompt.map(|prompt| div().flex_none().h(line).flex().items_center().child(prompt)))
             .child(body);
         probe::named(well, move || name).into_any_element()
     }
 }
 
 /// The text of a field as the program has it, and its caret as a block over the letter it is on, as the text painter does.
-fn caret_text(text: &str, cursor: Option<usize>, hint: &str, theme: &Theme) -> AnyElement {
+fn caret_text(text: &str, cursor: Option<usize>, hint: &str, theme: &Theme, under: Hsla) -> AnyElement {
+    let caret = HighlightStyle { color: Some(under), background_color: Some(theme.text), ..Default::default() };
     if text.is_empty() {
         let at = SharedString::from(" ");
-        let caret = HighlightStyle { color: Some(theme.sunken), background_color: Some(theme.text), ..Default::default() };
         return div()
             .flex()
             .child(StyledText::new(at).with_highlights(vec![(0..1, caret)]))
@@ -1090,21 +1225,32 @@ fn caret_text(text: &str, cursor: Option<usize>, hint: &str, theme: &Theme) -> A
         let width = shown[at..].chars().next().filter(|ch| *ch != '\n').map_or(0, char::len_utf8);
         if width == 0 {
             shown.insert(at, ' ');
-            runs.push((at..at + 1, HighlightStyle { color: Some(theme.sunken), background_color: Some(theme.text), ..Default::default() }));
+            runs.push((at..at + 1, caret));
         } else {
-            runs.push((at..at + width, HighlightStyle { color: Some(theme.sunken), background_color: Some(theme.text), ..Default::default() }));
+            runs.push((at..at + width, caret));
         }
     }
     StyledText::new(SharedString::from(shown)).with_highlights(runs).into_any_element()
 }
 
-/// The first `most` lines of some text, and how many lines were left out.
+/// The first `most` lines of some text, each at most `MOST_LINE` bytes long, and how many lines were left out.
 fn cut(text: &str, most: usize) -> (String, usize) {
-    let lines = text.split('\n').count();
-    if lines <= most {
-        return (text.to_string(), 0);
+    let mut out = String::new();
+    // The break that ends the last line does not start another.
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    let mut lines = text.split('\n');
+    for at in 0..most {
+        let Some(line) = lines.next() else { return (out, 0) };
+        if at > 0 {
+            out.push('\n');
+        }
+        let shown = clip(line, MOST_LINE);
+        out.push_str(shown);
+        if shown.len() < line.len() {
+            out.push('\u{2026}');
+        }
     }
-    (text.split('\n').take(most).collect::<Vec<_>>().join("\n"), lines - most)
+    (out, lines.count())
 }
 
 fn more(left: usize, theme: &Theme) -> AnyElement {
@@ -1178,51 +1324,50 @@ impl TspView {
         });
     }
 
-    /// Makes the fields that the document has, gives them what it says when that is new, and lets go of those that are gone.
+    /// Makes the fields that the document has, gives them what it says when that is new, and lets go of those that are gone. The
+    /// map of fields is not held while an engine is told anything: what an engine says back is heard after this, but it is not
+    /// this that is to find the map borrowed if it were not.
     fn sync_fields(&mut self, wanted: Vec<(String, String, Option<usize>, String, bool)>, window: &mut Window, cx: &mut Context<Self>) {
-        let mut fields = self.fields.borrow_mut();
-        fields.retain(|id, _| wanted.iter().any(|(want, ..)| want == id));
+        self.fields.borrow_mut().retain(|id, _| wanted.iter().any(|(want, ..)| want == id));
         for (id, text, cursor, hint, single) in wanted {
-            match fields.get_mut(&id) {
-                Some(editing) => {
-                    if editing.told != (text.clone(), cursor) {
-                        // The program said something: what is in the field is what it says, whatever was typed meanwhile.
-                        let text_changed = editing.told.0 != text;
-                        editing.told = (text.clone(), cursor);
-                        editing.held = (text.clone(), cursor);
-                        let state = editing.state.clone();
-                        let here = state.read(cx).value().to_string();
-                        if here != text || text_changed {
-                            let place = position_of(&text, cursor);
-                            state.update(cx, |input, cx| {
-                                if here != text {
-                                    input.set_value(text.clone(), window, cx);
-                                }
-                                input.set_cursor_position(place, window, cx);
-                            });
-                        } else if let Some(place) = cursor.map(|_| position_of(&text, cursor)) {
-                            state.update(cx, |input, cx| input.set_cursor_position(place, window, cx));
-                        }
-                    }
-                }
-                None => {
-                    let state = cx.new(|cx| {
-                        let state = TextareaState::new(window, cx).submit_on_enter(true).placeholder(hint);
-                        if single { state.auto_grow(1, 1) } else { state.auto_grow(1, 8) }
-                    });
-                    state.update(cx, |input, cx| {
+            let known = self.fields.borrow().get(&id).map(|editing| (editing.state.clone(), editing.told.clone()));
+            let Some((state, told)) = known else {
+                let state = cx.new(|cx| {
+                    let state = TextareaState::new(window, cx).submit_on_enter(true).placeholder(hint);
+                    if single { state.auto_grow(1, 1) } else { state.auto_grow(1, 8) }
+                });
+                state.update(cx, |input, cx| {
+                    input.set_value(text.clone(), window, cx);
+                    let at = offset_of(&text, cursor);
+                    input.set_selected_range(at..at, cx);
+                });
+                let node = id.clone();
+                let hears = cx.subscribe_in(&state, window, move |this, state, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => this.field_changed(&node, state, cx),
+                    InputEvent::PressEnter { shift: false, .. } => this.field_entered(window, cx),
+                    InputEvent::Blur => cx.notify(),
+                    _ => {}
+                });
+                self.fields.borrow_mut().insert(id, Editing { state, told: (text.clone(), cursor), held: (text, cursor), _hears: hears });
+                continue;
+            };
+            if told == (text.clone(), cursor) {
+                continue;
+            }
+            // The program said something: what is in the field is what it says, whatever was typed meanwhile.
+            if let Some(editing) = self.fields.borrow_mut().get_mut(&id) {
+                editing.told = (text.clone(), cursor);
+                editing.held = (text.clone(), cursor);
+            }
+            let here = state.read(cx).value().to_string();
+            if here != text || told.0 != text || cursor.is_some() {
+                let at = offset_of(&text, cursor);
+                state.update(cx, |input, cx| {
+                    if here != text {
                         input.set_value(text.clone(), window, cx);
-                        input.set_cursor_position(position_of(&text, cursor), window, cx);
-                    });
-                    let node = id.clone();
-                    let hears = cx.subscribe_in(&state, window, move |this, state, event: &InputEvent, window, cx| match event {
-                        InputEvent::Change => this.field_changed(&node, state, cx),
-                        InputEvent::PressEnter { shift: false, .. } => this.field_entered(&node, window, cx),
-                        InputEvent::Blur => cx.notify(),
-                        _ => {}
-                    });
-                    fields.insert(id, Editing { state, told: (text.clone(), cursor), held: (text, cursor), _hears: hears });
-                }
+                    }
+                    input.set_selected_range(at..at, cx);
+                });
             }
         }
     }
@@ -1274,8 +1419,7 @@ impl TspView {
     /// The text of a field was clicked: the field takes the keyboard, with the text the program has.
     pub fn field_clicked(&mut self, node: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.fields.borrow().get(node).map(|editing| editing.state.clone()) else { return };
-        state.update(cx, |_, _| {});
-        window.focus(&state.focus_handle(cx), cx);
+        state.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
 
@@ -1286,13 +1430,13 @@ impl TspView {
             let input = state.read(cx);
             (input.value().to_string(), units_at(&input.value(), input.cursor()))
         };
-        let (held, structured, sf) = {
+        let (held, structured) = {
             let fields = self.fields.borrow();
             let Some(editing) = fields.get(node) else { return };
             if editing.held.0 == text {
                 return;
             }
-            (editing.held.clone(), self.speaking(cx).is_some_and(|(_, structured)| structured), self.speaking(cx).map(|(sf, _)| sf).unwrap_or_default())
+            (editing.held.clone(), self.speaking(cx).is_some_and(|(_, structured)| structured))
         };
         if structured {
             let (at, removed, inserted) = difference(&held.0, &text);
@@ -1306,41 +1450,66 @@ impl TspView {
                 self.terminal.read(cx).input(bytes);
             }
         }
-        let _ = sf;
         if let Some(editing) = self.fields.borrow_mut().get_mut(node) {
             editing.held = (text, Some(caret));
         }
     }
 
     /// Return in a field: the program is told, and the keyboard goes back to the pane.
-    fn field_entered(&mut self, node: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn field_entered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let structured = self.speaking(cx).is_some_and(|(_, structured)| structured);
         if structured {
             self.say(&Input::Key { key: "enter".into(), mods: Vec::new(), text: None }, cx);
         } else {
             self.press(vec![Press::Enter], cx);
         }
-        let _ = node;
         self.give_back(window, cx);
     }
 
     /// A key that the field does not keep for itself is the program's: it is told as it would be in the pane.
-    fn field_key(&mut self, node: &str, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn field_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let press = match key {
+            "ctrl-c" => Press::Text("\u{3}".into()),
             "escape" => Press::Escape,
             "up" => Press::Up,
             "down" => Press::Down,
             _ => Press::Text("\t".into()),
         };
-        if self.speaking(cx).is_some_and(|(_, structured)| structured) {
-            self.say(&Input::Key { key: key.to_string(), mods: Vec::new(), text: None }, cx);
-        } else {
+        let said = match key {
+            "ctrl-c" => Input::Key { key: "c".into(), mods: vec!["ctrl"], text: None },
+            other => Input::Key { key: other.to_string(), mods: Vec::new(), text: None },
+        };
+        if !self.say(&said, cx) {
             self.press(vec![press], cx);
         }
         if key == "escape" {
             self.give_back(window, cx);
         }
-        let _ = node;
+    }
+
+    /// Types into the field that has the keyboard, as an input method does, for a scripted run: what is before a line break, and
+    /// then Return, as it is for a person. What follows Return is not the field's (the keyboard is the pane's again) and is given
+    /// back; `None` when no field has the keyboard.
+    pub fn type_into_field(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        let (id, state) = self
+            .fields
+            .borrow()
+            .iter()
+            .find(|(_, editing)| editing.state.focus_handle(cx).is_focused(window))
+            .map(|(id, editing)| (id.clone(), editing.state.clone()))?;
+        let (typed, after) = match text.find(['\r', '\n']) {
+            Some(at) => (&text[..at], Some(text[at + 1..].strip_prefix('\n').unwrap_or(&text[at + 1..]))),
+            None => (text, None),
+        };
+        if !typed.is_empty() {
+            let typed = typed.to_string();
+            state.update(cx, |input, cx| input.replace(typed, window, cx));
+            // The program is told now, and not when the engine's own event is heard, so that Return is after the words.
+            self.field_changed(&id, &state, cx);
+        }
+        let Some(after) = after else { return Some(String::new()) };
+        self.field_entered(window, cx);
+        Some(after.to_string())
     }
 
     /// The keyboard goes back to the pane, which is where the keys of the program are made.
@@ -1356,23 +1525,17 @@ impl TspView {
     }
 }
 
-/// Where in a text a place of the program's (UTF-16 units) is, as the engine counts: a line and a character.
-fn position_of(text: &str, cursor: Option<usize>) -> Position {
-    let units = cursor.unwrap_or_else(|| text.encode_utf16().count());
-    let (mut seen, mut line, mut column) = (0usize, 0u32, 0u32);
-    for ch in text.chars() {
+/// Where in a text a place of the program's (UTF-16 units) is, as the engine counts: a byte. No place is the end.
+fn offset_of(text: &str, cursor: Option<usize>) -> usize {
+    let Some(units) = cursor else { return text.len() };
+    let mut seen = 0usize;
+    for (at, ch) in text.char_indices() {
         if seen >= units {
-            break;
+            return at;
         }
         seen += ch.len_utf16();
-        if ch == '\n' {
-            line += 1;
-            column = 0;
-        } else {
-            column += 1;
-        }
     }
-    Position::new(line, column)
+    text.len()
 }
 
 /// UTF-16 units before a byte offset.
@@ -1618,8 +1781,9 @@ impl Render for TspView {
             .text_size(px(BODY))
             .text_color(theme.text)
             .occlude()
-            // The keyboard is the pane's unless a field has it: a click that did not go to a field puts it back.
-            .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+            // The keyboard is the pane's unless a field has it: a click that did not go to a field puts it back (seen first, for a
+            // control that stops the click does not stop this).
+            .capture_any_mouse_down(move |_: &MouseDownEvent, window, cx| {
                 let (this, pane_focus) = (this.clone(), pane_focus.clone());
                 window.defer(cx, move |window, cx| {
                     let typing = this.read_with(cx, |this, cx| this.typing(window, cx)).unwrap_or(false);
@@ -1647,5 +1811,375 @@ impl Render for TspView {
             })
             .when_some(ask, |page, ask| page.child(self.ask_card(&ask, cx)))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Appearance;
+    use serde_json::json;
+
+    fn theme() -> Theme {
+        Theme::new(Appearance::Dark)
+    }
+
+    /// A document as a window is told it: one screen surface that the operations build.
+    fn doc_of(ops: Vec<Value>) -> tsp::Doc {
+        let mut doc = tsp::Doc::default();
+        let opened = tsp::Opened { id: "s".into(), mode: "screen".into(), listen: true, ops };
+        doc.apply_native(&tsp::Native::Snapshot { structured: false, surfaces: vec![opened] });
+        doc
+    }
+
+    fn add(parent: &str, node: Value) -> Value {
+        json!(["add", parent, parent, null, node])
+    }
+
+    fn regions() -> Vec<Value> {
+        vec![
+            add("s", json!({ "id": "main", "k": "col" })),
+            add("s", json!({ "id": "dock", "k": "col" })),
+            add("s", json!({ "id": "layer", "k": "col" })),
+        ]
+    }
+
+    // ---- the mapping: what a kind is drawn as ----------------------------------------------------------------------------
+
+    #[test]
+    fn every_kind_the_hello_claims_is_drawn_as_something_of_its_own() {
+        for kind in tsp::KINDS {
+            assert_ne!(shape(kind), Shape::Unknown, "`{kind}` is claimed in the hello and has no drawing");
+        }
+        // What omp calls the same things the painter calls alike.
+        assert_eq!(shape("tool"), Shape::Card);
+        assert_eq!(shape("agent"), Shape::Card);
+        assert_eq!(shape("toast"), Shape::Words);
+        assert_eq!(shape("rows"), Shape::Ansi);
+        assert_eq!(shape("input"), Shape::Field);
+    }
+
+    #[test]
+    fn a_card_is_raised_off_the_page_and_a_well_in_what_is_raised_and_a_well_is_raised_out_of_a_well() {
+        assert_eq!(card_tone(Tone::Ground), Tone::Raised);
+        assert_eq!(card_tone(Tone::Sunken), Tone::Raised);
+        assert_eq!(card_tone(Tone::Raised), Tone::Sunken, "a raised card in a raised one is not allowed");
+        assert_eq!(card_tone(Tone::Floating), Tone::Sunken);
+        assert_eq!(well_tone(Tone::Raised), Tone::Sunken);
+        assert_eq!(well_tone(Tone::Ground), Tone::Sunken);
+        assert_eq!(well_tone(Tone::Sunken), Tone::Raised, "a well in a well is raised out of it, or it could not be told");
+    }
+
+    #[test]
+    fn a_kind_nobody_knows_is_what_it_says_and_never_a_hole() {
+        assert_eq!(shape("hologram"), Shape::Unknown);
+        assert_eq!(shape(""), Shape::Unknown);
+        let node = |props: Value| tsp::SurfaceNode {
+            kind: "hologram".into(),
+            props: props.as_object().cloned().unwrap_or_default(),
+            children: Vec::new(),
+            parent: None,
+            rev: 0,
+        };
+        assert_eq!(said_by(&node(json!({ "text": "words", "label": "other" }))), Some(&json!("words")));
+        assert_eq!(said_by(&node(json!({ "spans": [{ "t": "a" }], "text": "words" }))), Some(&json!([{ "t": "a" }])));
+        assert_eq!(said_by(&node(json!({ "title": "t" }))), Some(&json!("t")));
+        assert_eq!(said_by(&node(json!({ "text": null, "head": "h" }))), Some(&json!("h")));
+        assert_eq!(said_by(&node(json!({ "other": 1 }))), None);
+    }
+
+    // ---- the pure parts: what the keys of the program's own screen are for a click ---------------------------------------
+
+    fn list_doc() -> tsp::Doc {
+        let mut ops = regions();
+        ops.push(add(
+            "main",
+            json!({ "id": "l", "k": "list", "p": { "selected": "b" }, "c": [
+                { "id": "l/a", "k": "item", "p": { "label": "A" } },
+                { "id": "l/b", "k": "item", "p": { "label": "B" } },
+                { "id": "l/gone", "k": "item", "p": { "label": "hidden", "hidden": true } },
+                { "id": "l/c", "k": "item", "p": { "label": "C" } },
+            ] }),
+        ));
+        ops.push(add(
+            "main",
+            json!({ "id": "t", "k": "tabs", "p": { "active": "b", "items": [{ "id": "a", "label": "A" }, { "id": "b", "label": "B" }, { "id": "c", "label": "C" }, { "id": "d", "label": "D" }] } }),
+        ));
+        doc_of(ops)
+    }
+
+    #[test]
+    fn a_click_on_an_item_is_the_arrows_from_the_cursor_and_enter() {
+        let doc = list_doc();
+        let surface = doc.live().expect("a surface");
+        assert_eq!(item_keys(surface, "l", "l/c"), vec![Press::Down, Press::Enter], "a hidden row is not a step");
+        assert_eq!(item_keys(surface, "l", "l/a"), vec![Press::Up, Press::Enter]);
+        assert_eq!(item_keys(surface, "l", "l/b"), vec![Press::Enter]);
+        assert_eq!(item_keys(surface, "l", "nowhere"), vec![Press::Enter]);
+        assert_eq!(item_keys(surface, "nowhere", "l/a"), vec![Press::Enter]);
+    }
+
+    #[test]
+    fn a_click_on_a_tab_is_the_arrows_from_the_active_one() {
+        let doc = list_doc();
+        let surface = doc.live().expect("a surface");
+        assert_eq!(tab_keys(surface, "t", "d"), vec![Press::Right, Press::Right]);
+        assert_eq!(tab_keys(surface, "t", "a"), vec![Press::Left]);
+        assert!(tab_keys(surface, "t", "b").is_empty());
+        assert!(tab_keys(surface, "nowhere", "a").is_empty());
+    }
+
+    #[test]
+    fn the_transcript_is_what_main_holds_with_a_long_column_read_into_its_rows() {
+        let mut ops = regions();
+        ops.push(add("main", json!({ "id": "one", "k": "card" })));
+        ops.push(add("main", json!({ "id": "hid", "k": "card", "p": { "hidden": true } })));
+        let long: Vec<Value> = (0..WIDE + 2).map(|at| json!({ "id": format!("r{at}"), "k": "text", "p": { "text": "x" } })).collect();
+        ops.push(add("main", json!({ "id": "long", "k": "col", "c": long })));
+        ops.push(add("dock", json!({ "id": "ed", "k": "editor" })));
+        ops.push(add("layer", json!({ "id": "ov", "k": "overlay" })));
+        ops.push(add("s", json!({ "id": "beside", "k": "text", "p": { "text": "outside the regions" } })));
+        let doc = doc_of(ops);
+        let rows = transcript(doc.live().expect("a surface"));
+        assert_eq!(rows.len(), 1 + WIDE + 2 + 1, "{rows:?}");
+        assert_eq!(rows.first().map(String::as_str), Some("one"));
+        assert!(!rows.iter().any(|row| row == "hid" || row == "ed" || row == "ov" || row == "long"), "{rows:?}");
+        assert_eq!(rows.last().map(String::as_str), Some("beside"), "what is beside the regions is a row");
+    }
+
+    #[test]
+    fn the_fields_are_the_editors_that_are_shown() {
+        let mut ops = regions();
+        ops.push(add("dock", json!({ "id": "ed", "k": "editor", "p": { "text": "héllo", "cursor": 2, "placeholder": [{ "t": "Mess" }, { "t": "age" }] } })));
+        ops.push(add("main", json!({ "id": "shown", "k": "input", "p": { "text": "" } })));
+        ops.push(add("main", json!({ "id": "veiled", "k": "col", "p": { "hidden": true }, "c": [{ "id": "under", "k": "editor" }] })));
+        let doc = doc_of(ops);
+        let fields = editors(doc.live().expect("a surface"));
+        let ids: Vec<&str> = fields.iter().map(|field| field.0.as_str()).collect();
+        assert_eq!(ids, vec!["shown", "ed"], "what is under a hidden node has no field");
+        let ed = fields.iter().find(|field| field.0 == "ed").expect("the editor");
+        assert_eq!((ed.1.as_str(), ed.2, ed.3.as_str(), ed.4), ("héllo", Some(2), "Message", false));
+        assert!(fields.iter().find(|field| field.0 == "shown").is_some_and(|field| field.4), "an input is one line");
+    }
+
+    #[test]
+    fn colour_codes_become_runs_and_everything_else_is_let_go() {
+        let theme = theme();
+        let (text, runs) = ansi_line("\u{1b}[31mred\u{1b}[0m plain \u{1b}[1;32mbold\u{1b}[0m", &theme);
+        assert_eq!(text, "red plain bold");
+        assert_eq!(runs.len(), 2, "{runs:?}");
+        assert_eq!(runs[0].0, 0..3);
+        assert_eq!(runs[0].1.color, Some(to_hsla(theme.term.ansi[1])));
+        assert_eq!(runs[1].0, 10..14);
+        assert_eq!(runs[1].1.color, Some(to_hsla(theme.term.ansi[2])));
+        assert_eq!(runs[1].1.font_weight, Some(FontWeight::BOLD));
+        // True colour, the cube, and what is not a colour at all.
+        let (text, runs) = ansi_line("\u{1b}[38;2;255;0;0mA\u{1b}[38;5;21mB\u{1b}[2Jmore\u{1b}]0;title\u{7}\ttab\u{1}", &theme);
+        assert_eq!(text, "ABmore]0;title    tab", "a cursor movement and a control are let go, a tab is four spaces");
+        assert_eq!(runs.len(), 2, "{runs:?}");
+        assert_eq!(runs[0].1.color, Some(rgb_parts(1.0, 0.0, 0.0)));
+        assert_eq!(runs[1].1.color, Some(rgb_parts(0.0, 0.0, 1.0)));
+        // A run that is open at the end of the line is closed there, and an empty one is not one.
+        let (_, runs) = ansi_line("\u{1b}[33m", &theme);
+        assert!(runs.is_empty());
+        let (text, runs) = ansi_line("\u{1b}[33mtail", &theme);
+        assert_eq!((text.as_str(), runs.len()), ("tail", 1));
+    }
+
+    #[test]
+    fn words_keep_their_styles_and_drop_what_says_hide() {
+        let theme = theme();
+        let (text, runs) = rich(Some(&json!([{ "t": "a ", "s": "strong" }, { "t": "secret", "s": "hide" }, { "t": "b", "s": "accent" }, { "t": " c" }])), &theme);
+        assert_eq!(text, "a b c");
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].0, 0..2);
+        assert_eq!(runs[0].1.font_weight, Some(FontWeight::SEMIBOLD));
+        assert_eq!(runs[1].0, 2..3);
+        assert_eq!(runs[1].1.color, Some(theme.accent));
+        assert_eq!(rich(Some(&json!("plain")), &theme), ("plain".to_string(), Vec::new()));
+        assert_eq!(rich(None, &theme).0, "");
+        assert_eq!(plain(Some(&json!([{ "t": "a" }, { "t": "b", "s": "dim" }]))), "ab");
+    }
+
+    #[test]
+    fn a_change_in_a_field_is_told_as_where_what_was_taken_out_and_what_was_put_in() {
+        assert_eq!(difference("hello", "help"), (3, 2, "p".to_string()));
+        assert_eq!(difference("", "abc"), (0, 0, "abc".to_string()));
+        assert_eq!(difference("abc", ""), (0, 3, String::new()));
+        assert_eq!(difference("same", "same"), (4, 0, String::new()));
+        // Places are UTF-16 units: a letter outside the plane is two of them.
+        assert_eq!(difference("a\u{1f600}b", "a\u{1f600}cb"), (3, 0, "c".to_string()));
+        assert_eq!(units_at("a\u{1f600}b", 5), 3);
+        assert_eq!(units_at("abc", 99), 3);
+    }
+
+    #[test]
+    fn the_place_of_the_program_is_a_byte_for_the_engine() {
+        assert_eq!(offset_of("ab\ncd", Some(4)), 4);
+        assert_eq!(offset_of("ab\ncd", Some(0)), 0);
+        assert_eq!(offset_of("ab\ncd", None), 5, "no place is the end");
+        assert_eq!(offset_of("ab", Some(99)), 2, "a place past the end is the end");
+        assert_eq!(offset_of("\u{1f600}x", Some(2)), 4, "two units are one character of four bytes");
+        assert_eq!(offset_of("\u{1f600}x", Some(3)), 5);
+    }
+
+    #[test]
+    fn a_huge_text_is_cut_to_what_can_be_laid_out_and_the_rest_is_counted() {
+        let huge = "x".repeat(tsp_text_limit());
+        assert_eq!(clip(&huge, MOST_MARKDOWN).len(), MOST_MARKDOWN);
+        let lined = "a line of words\n".repeat(MOST_MARKDOWN / 10);
+        let cut_at = clip_lines(&lined, MOST_MARKDOWN);
+        assert!(cut_at.len() <= MOST_MARKDOWN && cut_at.ends_with("words"), "a long markdown is cut at the end of a line");
+        assert_eq!(clip_lines("short", MOST_MARKDOWN), "short");
+        assert_eq!(clip_lines(&huge, MOST_MARKDOWN).len(), MOST_MARKDOWN, "no line end near: cut where it is");
+        // Between two characters, never inside one.
+        let wide = "\u{e9}".repeat(MOST_WORDS);
+        assert!(clip(&wide, MOST_WORDS - 1).len() <= MOST_WORDS - 1);
+        assert!(clip(&wide, MOST_WORDS - 1).chars().all(|ch| ch == '\u{e9}'));
+        let (shown, left) = cut(&huge, MOST_LINES);
+        assert_eq!((shown.len(), left), (MOST_LINE + '\u{2026}'.len_utf8(), 0), "one line, cut and marked");
+        let lines = "a\n".repeat(MOST_LINES * 3);
+        let (shown, left) = cut(&lines, MOST_LINES);
+        assert_eq!(shown.split('\n').count(), MOST_LINES);
+        assert_eq!(left, MOST_LINES * 2, "the lines that were left out; the break that ends the last is not a line");
+        assert_eq!(cut("one\ntwo\n", MOST_LINES), ("one\ntwo".to_string(), 0));
+        let (text, _) = rich(Some(&json!(huge)), &theme());
+        assert_eq!(text.len(), MOST_WORDS);
+        let spans: Vec<Value> = (0..100).map(|_| json!({ "t": "y".repeat(MOST_WORDS / 4), "s": "strong" })).collect();
+        let (text, runs) = rich(Some(&Value::Array(spans)), &theme());
+        assert!(text.len() <= MOST_WORDS && runs.len() <= 5, "{} {}", text.len(), runs.len());
+    }
+
+    /// The longest text a node may hold, as the document keeps it.
+    fn tsp_text_limit() -> usize {
+        8 << 20
+    }
+
+    // ---- the whole drawing, in a window of the test platform ------------------------------------------------------------
+
+    #[cfg(feature = "offscreen")]
+    mod window_tests {
+        use super::*;
+        use gpui_kit::{AvailableSpace, TestAppContext, point, size};
+        use std::cell::Cell;
+
+        /// What the window holds while a page is drawn on its own: a window draws its own root view, and what is drawn in it is a
+        /// view of its own (the markdown and the animations ask which view they are in).
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        /// The rows of a document as the view makes them, without the list that makes them lazy.
+        struct Page {
+            doc: tsp::Doc,
+            rows: Rc<Cell<usize>>,
+        }
+
+        impl Render for Page {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let surface = self.doc.live().expect("a surface");
+                let (view, fields, mono) = (WeakEntity::<TspView>::new_invalid(), Rc::new(RefCell::new(HashMap::new())), SharedString::from("Menlo"));
+                let ctx = Ctx { theme: theme(), mono: &mono, surface, view: &view, fields: &fields, window, cx };
+                let all: Vec<AnyElement> = transcript(surface).iter().filter_map(|id| ctx.node(id, Tone::Ground)).collect();
+                self.rows.set(all.len());
+                div().w(px(900.0)).flex().flex_col().children(all)
+            }
+        }
+
+        /// Draws the rows of a document, and says how many it made.
+        fn drawn(cx: &mut TestAppContext, doc: tsp::Doc) -> usize {
+            cx.update(gpui_kit::init);
+            let (_, cx) = cx.add_window_view(|_, _| Blank);
+            let rows = Rc::new(Cell::new(0));
+            let page = cx.new(|_| Page { doc, rows: rows.clone() });
+            cx.draw(point(px(0.0), px(0.0)), size(AvailableSpace::Definite(px(900.0)), AvailableSpace::Definite(px(700.0))), |_, _| page.clone().into_any_element());
+            rows.get()
+        }
+
+        /// One node of each kind, with what omp puts in it.
+        fn every_kind() -> Vec<Value> {
+            let mut ops = regions();
+            let nodes = [
+                json!({ "id": "k1", "k": "col", "c": [{ "id": "k1a", "k": "text", "p": { "text": "in a col" } }] }),
+                json!({ "id": "k2", "k": "row", "p": { "gap": "sm" }, "c": [{ "id": "k2a", "k": "badge", "p": { "text": "row", "tone": "info" } }, { "id": "k2b", "k": "kbd", "p": { "keys": ["cmd", "k"] } }] }),
+                json!({ "id": "k3", "k": "card", "p": { "head": [{ "t": "A card", "s": "strong" }] }, "c": [{ "id": "k3a", "k": "text", "p": { "text": "in a card" } }] }),
+                json!({ "id": "k4", "k": "section", "p": { "head": "A section" }, "c": [{ "id": "k4a", "k": "text", "p": { "spans": [{ "t": "styled", "s": "em accent" }] } }] }),
+                json!({ "id": "k5", "k": "rule", "p": { "label": "rule" } }),
+                json!({ "id": "k6", "k": "spacer" }),
+                json!({ "id": "k7", "k": "text", "p": { "text": "plain words" } }),
+                json!({ "id": "k8", "k": "md", "p": { "text": "# Heading\n\nSome **bold** and `code`.\n\n```rust\nfn main() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n" } }),
+                json!({ "id": "k9", "k": "code", "p": { "text": "fn main() {\n    println!(\"hi\");\n}\n", "lang": "rust", "path": "src/main.rs" } }),
+                json!({ "id": "k10", "k": "diff", "p": { "text": "--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n context\n" } }),
+                json!({ "id": "k11", "k": "ansi", "p": { "text": "\u{1b}[31mred\u{1b}[0m and \u{1b}[38;5;208morange\u{1b}[0m\nsecond line" } }),
+                json!({ "id": "k12", "k": "kv", "p": { "items": [{ "k": "Model", "v": "gpt" }, { "k": [{ "t": "Ctx", "s": "dim" }], "v": [{ "t": "42%", "s": "accent" }] }] } }),
+                json!({ "id": "k13", "k": "badge", "p": { "text": "plain" } }),
+                json!({ "id": "k14", "k": "kbd", "p": { "keys": ["ctrl", "c"] } }),
+                json!({ "id": "k15", "k": "icon", "p": { "name": "check", "tone": "success" } }),
+                json!({ "id": "k16", "k": "icon", "p": { "name": "no-such-icon" } }),
+                json!({ "id": "k17", "k": "spinner", "p": { "label": "Thinking" } }),
+                json!({ "id": "k18", "k": "elapsed", "p": { "age": 83000 } }),
+                json!({ "id": "k19", "k": "progress", "p": { "label": "Index", "value": 0.4 } }),
+                json!({ "id": "k20", "k": "list", "p": { "selected": "k20b" }, "c": [{ "id": "k20a", "k": "item", "p": { "label": "A", "detail": "d", "value": "v" } }, { "id": "k20b", "k": "item", "p": { "label": "B", "icon": "check" } }] }),
+                json!({ "id": "k21", "k": "item", "p": { "label": "alone" } }),
+                json!({ "id": "k22", "k": "tabs", "p": { "active": "a", "items": [{ "id": "a", "label": "One" }, { "id": "b", "label": "Two" }] } }),
+                json!({ "id": "k23", "k": "seg", "p": { "items": [{ "id": "lo", "label": "Low" }, { "id": "hi", "label": "High" }], "active": "lo" } }),
+                json!({ "id": "k24", "k": "status", "c": [{ "id": "k24a", "k": "seg", "p": { "text": "gpt-5" } }, { "id": "k24b", "k": "seg", "p": { "text": "main" } }] }),
+                json!({ "id": "k25", "k": "editor", "p": { "text": "two\nlines", "cursor": 2, "prompt": [{ "t": "> " }] } }),
+                json!({ "id": "k26", "k": "input", "p": { "text": "", "placeholder": "name" } }),
+                json!({ "id": "k27", "k": "overlay", "p": { "head": "Sheet" }, "c": [{ "id": "k27a", "k": "text", "p": { "text": "floating" } }] }),
+                json!({ "id": "k28", "k": "toast", "p": { "text": "saved" } }),
+                json!({ "id": "k29", "k": "rows", "p": { "lines": ["one", "\u{1b}[1mtwo\u{1b}[0m"] } }),
+                json!({ "id": "k30", "k": "hologram", "p": { "text": "a kind nobody knows" }, "c": [{ "id": "k30a", "k": "text", "p": { "text": "inside it" } }] }),
+            ];
+            ops.extend(nodes.into_iter().map(|node| add("main", node)));
+            ops
+        }
+
+        #[gpui_kit::test]
+        fn every_kind_of_the_hello_and_a_kind_nobody_knows_are_drawn(cx: &mut TestAppContext) {
+            let doc = doc_of(every_kind());
+            let kinds: std::collections::HashSet<&str> = doc.live().expect("a surface").nodes.values().map(|node| node.kind.as_str()).collect();
+            for kind in tsp::KINDS {
+                assert!(kinds.contains(kind), "the document of this test has no `{kind}`");
+            }
+            assert_eq!(drawn(cx, doc), 30, "one row for each node of main, and none of them a hole");
+        }
+
+        #[gpui_kit::test]
+        fn a_column_as_deep_as_the_protocol_allows_is_drawn(cx: &mut TestAppContext) {
+            // The surface is the root and `main` is under it: 62 columns more are the deepest a text can stand in.
+            let mut ops = regions();
+            let mut parent = "main".to_string();
+            for level in 0..61 {
+                let id = format!("d{level}");
+                ops.push(add(&parent, json!({ "id": id, "k": "col", "p": { "gap": "xs" } })));
+                parent = id;
+            }
+            ops.push(add(&parent, json!({ "id": "bottom", "k": "text", "p": { "text": "the bottom" } })));
+            let doc = doc_of(ops);
+            let surface = doc.live().expect("a surface");
+            assert!(surface.nodes.contains_key("bottom"), "the document took it in");
+            assert_eq!(drawn(cx, doc), 1);
+        }
+
+        #[gpui_kit::test]
+        fn a_text_as_long_as_a_node_may_hold_is_drawn_in_what_a_frame_allows(cx: &mut TestAppContext) {
+            let huge = "word ".repeat(tsp_text_limit() / 5);
+            let lines = "a line of the output\n".repeat(tsp_text_limit() / 21);
+            let mut ops = regions();
+            ops.push(add("main", json!({ "id": "h1", "k": "md", "p": { "text": huge } })));
+            ops.push(add("main", json!({ "id": "h2", "k": "text", "p": { "text": huge } })));
+            ops.push(add("main", json!({ "id": "h3", "k": "code", "p": { "text": lines, "lang": "rust" } })));
+            ops.push(add("main", json!({ "id": "h4", "k": "ansi", "p": { "text": lines } })));
+            ops.push(add("main", json!({ "id": "h5", "k": "diff", "p": { "text": lines } })));
+            ops.push(add("main", json!({ "id": "h6", "k": "editor", "p": { "text": huge } })));
+            let doc = doc_of(ops);
+            let began = std::time::Instant::now();
+            assert_eq!(drawn(cx, doc), 6);
+            assert!(began.elapsed() < std::time::Duration::from_secs(20), "drawing the longest texts took {:?}", began.elapsed());
+        }
     }
 }

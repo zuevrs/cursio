@@ -64,6 +64,13 @@ impl Workspace {
             chat.update(cx, |chat, cx| chat.type_text(text, window, cx));
             return;
         }
+        // The field of a document that the window draws, when the keyboard is there: what is after its Return is the pane's.
+        let left = pane.tsp.update(cx, |tsp, cx| tsp.type_into_field(text, window, cx));
+        let text = match left.as_deref() {
+            Some("") => return,
+            Some(rest) => rest,
+            None => text,
+        };
         let view = pane.view.clone();
         if view.update(cx, |view, cx| view.type_into_find(text, window, cx)) {
             return;

@@ -54,7 +54,7 @@ pub const ASK_ROLE: &str = "omp.overlay.ask";
 
 /// What is said to the program is the kinds that `lines` can write, and no other: the program then describes what it
 /// has that is richer (a model picker, a tool call, a settings page) with these, as it does for a terminal of less.
-const KINDS: &[&str] = &[
+pub(crate) const KINDS: &[&str] = &[
     "col", "row", "card", "section", "rule", "spacer", "text", "md", "code", "diff", "ansi", "kv", "badge", "kbd", "icon",
     "spinner", "elapsed", "progress", "list", "item", "tabs", "editor", "input", "status", "seg", "overlay", "toast", "rows",
 ];
