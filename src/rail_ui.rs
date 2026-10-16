@@ -2758,9 +2758,15 @@ mod tests {
 
     /// The controls that were drawn are known by one table for the whole process: the tests that read it take turns.
     #[cfg(feature = "offscreen")]
-    fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    fn one_at_a_time() -> (std::sync::MutexGuard<'static, ()>, std::fs::File) {
         static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        let guard = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
+        let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).unwrap();
+        unsafe {
+            libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&file), libc::LOCK_EX);
+        }
+        (guard, file)
     }
 
     /// What the last frame drew of the controls that begin with `rail-`, by name: x, y, width and height in points.
@@ -3012,7 +3018,7 @@ mod tests {
 
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(360.0), px(400.0)));
-            crate::probe::forget();
+            crate::probe::forget_named("rail-");
             window.render_frame(cx);
             assert!(crate::probe::centre("rail-card-pin").is_some(), "expected rail-card-pin control");
             assert!(crate::probe::centre("rail-card-mute").is_some(), "expected rail-card-mute control");
@@ -3278,6 +3284,7 @@ mod tests {
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&live) as f32)));
             window.bounds_changed(cx);
+            crate::probe::forget_named("rail-");
             window.render_frame(cx);
             // Clicking `rail-stop` must not put the keyboard into the reply field.
             let stop = crate::probe::centre("rail-stop").expect("rail-stop drawn");

@@ -586,6 +586,14 @@ mod tests {
         use gpui_kit::AppContext as _;
         use gpui_kit::InputEvent as _;
         use gpui_kit::test::TestWindowExt as _;
+        let _guard = {
+            let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
+            let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).unwrap();
+            unsafe {
+                libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&file), libc::LOCK_EX);
+            }
+            file
+        };
         let rows = vec![item("/p/a.rs", 0, false, false), item("/p/b.rs", 0, false, false), item("/p/c.rs", 0, false, false)];
         let state = cx.new(|cx| TreeState::new(cx));
         state.update(cx, |state, cx| state.set_items(items(&rows, Path::new("/p")), cx));
@@ -616,8 +624,13 @@ mod tests {
             window.bounds_changed(cx);
             // The table of what was drawn is one for the whole process: draw until the rows are in it.
             for _ in 0..8 {
+                crate::probe::forget_named("file-");
+                crate::probe::forget_named("files-");
                 window.render_frame(cx);
-                if crate::probe::centre("file-a-rs").is_some() && crate::probe::centre("file-b-rs").is_some() {
+                if crate::probe::centre("file-a-rs").is_some()
+                    && crate::probe::centre("file-b-rs").is_some()
+                    && crate::probe::centre("file-c-rs").is_some()
+                {
                     break;
                 }
             }
