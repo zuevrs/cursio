@@ -3975,4 +3975,32 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(activity.as_deref(), Some("Running cargo test \u{b7} Explored 2 files, 1 search \u{b7} +18 -3 in 2 files"));
         clear_slot_controls();
     }
+
+    #[test]
+    fn the_three_stand_ins_of_the_scenes_say_the_same_words_in_every_size() {
+        clear_slot_controls();
+        // `claude working "Refactoring the parser"`, `codex waiting "Codex wants to run cargo test"`, `gemini done "Updated the docs"`:
+        // agents that say how they stand and one thing they said, and nothing of their steps.
+        let said = |look, message: &str| Agent { message: Some(message.into()), ..agent(20, look) };
+        let all = |agent: &Agent| {
+            agent.say(|view| {
+                let card = view.card();
+                (view.chip(), view.line(), view.sentence(), card.head, card.more)
+            })
+        };
+        let at_work = all(&said(Look::Working, "Refactoring the parser"));
+        assert_eq!(at_work, ("Working".into(), "Refactoring the parser".into(), "Refactoring the parser".into(), "Refactoring the parser".into(), None));
+        let asking = all(&said(Look::Waiting, "Codex wants to run cargo test"));
+        assert_eq!(asking.0, "Needs you");
+        assert_eq!(asking.1, "Needs you: Codex wants to run cargo test");
+        assert_eq!((asking.2.as_str(), asking.3.as_str(), asking.4), ("Needs you: Codex wants to run cargo test", "Needs you: Codex wants to run cargo test", None));
+        let done = all(&said(Look::Done, "Updated the docs"));
+        assert_eq!(done, ("Done".into(), "Done".into(), "Done".into(), "Done".into(), Some("Updated the docs".into())));
+        // The tab's second line is the line, and where it has no more than the word it falls back to what was asked.
+        assert_eq!(crate::sidebar::second_line(Look::Working, &at_work.1, None), "Refactoring the parser");
+        assert_eq!(crate::sidebar::second_line(Look::Done, &done.1, Some("Fix the docs")), "Done");
+        // A failure says what failed, in the same shape as a question.
+        assert_eq!(all(&said(Look::Error, "cargo test: 2 failed")).2, "Failed: cargo test: 2 failed");
+        clear_slot_controls();
+    }
 }
