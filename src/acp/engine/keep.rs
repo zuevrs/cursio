@@ -56,15 +56,23 @@ fn start_within(
     root: &Path,
     work: impl FnOnce() -> checkpoint::Result<Option<checkpoint::Checkpoint>> + Send + 'static,
 ) -> Option<checkpoint::Result<Option<checkpoint::Checkpoint>>> {
+    start_within_thread(wait, root, work).0
+}
+
+fn start_within_thread(
+    wait: Duration,
+    root: &Path,
+    work: impl FnOnce() -> checkpoint::Result<Option<checkpoint::Checkpoint>> + Send + 'static,
+) -> (Option<checkpoint::Result<Option<checkpoint::Checkpoint>>>, std::thread::JoinHandle<()>) {
     let (done, heard) = mpsc::sync_channel(0);
     let root = root.to_path_buf();
-    std::thread::spawn(move || {
+    let handle = std::thread::spawn(move || {
         let made = work();
         if let Err(mpsc::SendError(Ok(Some(orphan)))) = done.send(made) {
             checkpoint::discard(&root, &orphan);
         }
     });
-    heard.recv_timeout(wait).ok()
+    (heard.recv_timeout(wait).ok(), handle)
 }
 
 impl Engine {
@@ -189,12 +197,14 @@ mod tests {
 
         let scope = "chat-late";
         let root = dir.clone();
-        let late = start_within(Duration::from_millis(20), &dir, move || {
-            std::thread::sleep(Duration::from_millis(120));
+        let (go_tx, go_rx) = mpsc::channel();
+        let (late, handle) = start_within_thread(Duration::from_millis(5), &dir, move || {
+            let _ = go_rx.recv();
             checkpoint::on_turn_start(scope, &root)
         });
         assert!(late.is_none());
-        std::thread::sleep(Duration::from_millis(800));
+        let _ = go_tx.send(());
+        handle.join().unwrap();
         assert!(checkpoint::list(&dir, scope).unwrap().is_empty(), "the late start checkpoint ref was cleaned up");
         let _ = std::fs::remove_dir_all(&dir);
     }

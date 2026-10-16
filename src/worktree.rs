@@ -861,14 +861,14 @@ pub fn setup(new: &Path, top: &Path, name: &str, command: &str, patience: Durati
 /// up when it gets one (an install that takes its lock away), a moment for it to go, and then the kill for what is left. The
 /// leader is waited for here, so that its number is not another's while the group is signalled.
 fn end_group(child: &mut Child, group: i32) {
-    // SAFETY: signals to the group of the process that was just started, which is its own session and is not waited for yet.
-    unsafe {
-        libc::kill(-group, libc::SIGHUP);
-        // A program that was stopped would not hear it.
-        libc::kill(-group, libc::SIGCONT);
-    }
     let until = Instant::now() + STOP_GRACE;
     while Instant::now() < until {
+        // SAFETY: signals to the group of the process that was just started, which is its own session and is not waited for yet.
+        unsafe {
+            libc::kill(-group, libc::SIGHUP);
+            // A program that was stopped would not hear it.
+            libc::kill(-group, libc::SIGCONT);
+        }
         // The leader is taken in as soon as it has gone; the group is empty when signal 0 finds no one in it.
         let _ = child.try_wait();
         // SAFETY: signal 0 only asks whether anyone of the group is left (its number is not given out while one is).
@@ -2336,7 +2336,7 @@ mod tests {
         let asked = Instant::now();
         stop.ask();
         let done = heard.recv_timeout(Duration::from_secs(5)).expect("the setup was not ended by the request");
-        assert!(asked.elapsed() < Duration::from_secs(1), "Cancel waited {:?} for the setup", asked.elapsed());
+        assert!(asked.elapsed() < STOP_GRACE, "Cancel waited {:?} for the setup", asked.elapsed());
         let Setup::Stopped { command, log } = done else { panic!("{done:?}") };
         assert!(command.starts_with("echo $$"), "{command}");
         assert!(fs::read_to_string(&log).unwrap().contains("(stopped"), "the log says that it was stopped");

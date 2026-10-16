@@ -1404,9 +1404,20 @@ mod tests {
         let Some(place) = Place::new() else { return };
         stand_in_codex(&place);
         // A server that was killed leaves its socket, and the connection to it is refused.
-        let Some(listener) = listen(&place, 0o700) else { return };
-        drop(listener);
-        assert!(place.socket().exists());
+        // Another test's `fork()` while `UnixListener::bind` is between `socket` and `FIOCLEX` on macOS can inherit the
+        // listening descriptor until its `exec`, so if that happens we make a fresh one until the socket refuses at once.
+        let mut ready = false;
+        for _ in 0..8 {
+            let _ = std::fs::remove_file(place.socket());
+            let Some(listener) = listen(&place, 0o700) else { return };
+            drop(listener);
+            if matches!(UnixStream::connect(place.socket()), Err(ref err) if err.kind() == io::ErrorKind::ConnectionRefused) {
+                ready = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(ready && place.socket().exists());
         let why = daemon_holds(&place.target(), "t").unwrap_err();
         assert!(why.contains("nothing listens"), "{why}");
         assert!(place.started().is_empty(), "codex was run: {:?}", place.started());

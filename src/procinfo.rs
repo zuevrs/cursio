@@ -499,21 +499,28 @@ mod tests {
 
     #[test]
     fn a_port_a_child_of_the_pane_listens_on_is_the_panes() {
-        // A shell that starts a program that listens, as a dev server does: python's http.server, on a port found first.
+        // A shell that starts a program that listens, as a dev server does: `nc -l` (or `perl`'s `IO::Socket::INET` where `nc`
+        // is not), on a port found first. `python3 -m http.server` calls `getfqdn()` inside `server_bind()` before `listen()`,
+        // which on macOS 15 with Homebrew Python 3.14 hangs or stalls in reverse DNS while holding the bound (non-listening) socket.
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let cmd = format!(
+            "perl -MIO::Socket::INET -e '$s=IO::Socket::INET->new(LocalAddr=>\"127.0.0.1\",LocalPort=>{free},Proto=>\"tcp\",Listen=>5,ReuseAddr=>1) or exit 1; sleep 30' >/dev/null 2>&1 & wait"
+        );
         let Ok(mut shell) = std::process::Command::new("sh")
-            .args(["-c", &format!("python3 -m http.server {free} --bind 127.0.0.1 >/dev/null 2>&1 & wait")])
+            .args(["-c", &cmd])
             .stdin(std::process::Stdio::null())
             .spawn()
         else {
             return;
         };
         let root = shell.id() as libc::pid_t;
-        let found = (0..40).any(|_| {
-            std::thread::sleep(Duration::from_millis(100));
-            listening_ports(root).contains(&free)
+        let found = (0..100).any(|_| {
+            if listening_ports(root).contains(&free) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+            false
         });
-        // Python may not be here: the child has to have started for the test to say anything.
         let kids = children_of(root);
         let started = !kids.is_empty();
         for kid in kids {
