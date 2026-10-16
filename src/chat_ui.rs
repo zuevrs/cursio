@@ -118,8 +118,6 @@ const SHIELD: &str = "cursio/mark-shield.svg";
 const CUT_DIFF: usize = 12;
 /// The room above the first row of the list for the drawer of to-dos, which is docked there over the list and is as high as its head when it is shut.
 const TODOS_ROOM: f32 = 40.0;
-/// How wide the bubble of what the user said may be, as a part of the column.
-const BUBBLE: f32 = 0.75;
 /// The most rows of the card of what a turn changed that are shown, once the person has asked for them all: the rest are counted.
 const MOST_EDITED: usize = 100;
 /// The most lines of what a step printed that are shown.
@@ -1911,7 +1909,7 @@ impl ChatView {
     /// Whether the disclosure with this key is that of a thought, a tool or a plan that the find looks at: it is open for as long as it is
     /// the match, so that what was found can be seen. A click on it still counts for after the find has gone on.
     fn found_open(&self, key: &str) -> bool {
-        let number = ["tool-", "thought-", "plan-"].iter().find_map(|prefix| key.strip_prefix(prefix)).and_then(|number| number.parse::<usize>().ok());
+        let number = ["tool-", "thought-", "plan-", "user-"].iter().find_map(|prefix| key.strip_prefix(prefix)).and_then(|number| number.parse::<usize>().ok());
         number.is_some() && number == self.find.item()
     }
 
@@ -8131,10 +8129,12 @@ fn bytes_shown(bytes: u64) -> String {
     }
 }
 
-/// What the user said, in a quiet card of its own that is no wider than three quarters of the column, at its right edge, with what went
-/// along above it. A message that waits for its turn has no card: it is the line over the field until the agent takes it (see `parked`).
-/// The buttons of the message are in the corner of the card, at the bottom right, and the words leave them room at the end of their last
-/// line (`user_box`); what is asked about taking the message back is under the card.
+/// What the user said, in a quiet card of its own across the column, less the room that `user_box::INSET` leaves at the left (so that it stands
+/// at the right edge), his words left-aligned in it, with what went along above it. A message that waits for its turn has no card: it is
+/// the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner of the card, at the
+/// bottom right, and the words leave them room at the end of their last line; what is asked about taking the message back is under the
+/// card. Words of more than three and a half lines are cut there and fade into the card's own tone; a press opens the card (`msg-fold-N`),
+/// and a second one cuts it again.
 fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> AnyElement {
     let facts = strip_facts(ix, item, view, cx).filter(|facts| !facts.actions.is_empty());
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), theme, view));
@@ -8142,23 +8142,47 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
     // Files alone have no card to hold the corner: it is under their cards, at the right.
     let has_words = !text.trim().is_empty();
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
+    let cut = has_words && user_box::user_fold(text);
+    let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
     // One lit step over the pane, and no frame.
-    let bubble = has_words.then(|| {
+    let ground = card_ground(theme);
+    let card = has_words.then(|| {
         let words = if in_card.is_some() { user_box::with_corner_room(text) } else { text.to_string() };
-        let card = div()
-            .relative()
-            .max_w(relative(BUBBLE))
-            .px(px(S3))
-            .py(px(S2))
-            .rounded(px(design::R_CONTROL))
-            .bg(card_ground(theme))
+        let spoken = div()
+            .w_full()
             .text_size(px(PROSE))
             .line_height(relative(PROSE_LINE))
             .text_color(theme.text)
             .whitespace_normal()
-            .child(SharedString::from(words))
+            .when(shut, |this| this.max_h(px(user_box::CUT_HEIGHT)).overflow_hidden())
+            .child(SharedString::from(words));
+        // The words that run on past the cut are not cut off at its edge but let go of: they fade into the card's own tone.
+        let fade = div().absolute().left_0().right_0().bottom(px(S2)).h(px(user_box::FADE)).bg(gpui_kit::linear_gradient(
+            180.0,
+            gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0),
+            gpui_kit::linear_color_stop(ground, 1.0),
+        ));
+        let card = div()
+            .id(("msg-user", ix))
+            .relative()
+            .w_full()
+            .px(px(S3))
+            .py(px(S2))
+            .rounded(px(design::R_CONTROL))
+            .bg(ground)
+            .child(spoken)
+            .when(shut, |this| this.child(fade))
             .children(in_card.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
-        named(card, move || format!("msg-box-{ix}"))
+        let card = if cut {
+            let (on, key) = (view.clone(), user_box::key(ix));
+            let pressed = card.cursor_pointer().on_click(move |_: &ClickEvent, _, cx| {
+                on.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+            });
+            named(pressed, move || format!("msg-fold-{ix}"))
+        } else {
+            card
+        };
+        div().w_full().pl(px(user_box::INSET)).child(named(card, move || format!("msg-box-{ix}")))
     });
     // What went along is above the words, at the same edge.
     let cards = files.iter().enumerate().map(|(at, path)| with_preview(file_card(path, None, None, ("user-file", ix * 100 + at), theme), path, ("user-file-chip", ix * 100 + at), theme));
@@ -8168,8 +8192,8 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
         .flex_col()
         .items_end()
         .gap(px(S2))
-        .when(!files.is_empty(), |this| this.child(div().max_w(relative(BUBBLE)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
-        .children(bubble)
+        .when(!files.is_empty(), |this| this.child(div().w_full().pl(px(user_box::INSET)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
+        .children(card)
         .children(under)
         .children(questions.map(|questions| div().w_full().child(questions)))
         .into_any_element()

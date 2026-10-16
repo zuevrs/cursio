@@ -254,6 +254,125 @@ fn the_buttons_of_what_the_user_said_are_in_the_corner_of_its_box_with_its_time_
     .unwrap();
 }
 
+/// A message of `count` lines, none of which says anything that the stand-in agents of the scripts act on.
+fn a_message_of_lines(count: usize) -> String {
+    (1..=count).map(|n| format!("line {n}: tidy the notes for this release")).collect::<Vec<_>>().join("\n")
+}
+
+/// The boxes of a window as they are drawn now: two frames, the second after the first has forgotten what it named.
+fn frames_of(window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+    window.render_frame(cx);
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+#[gpui_kit::test]
+fn a_message_of_more_than_three_and_a_half_lines_is_cut_with_its_corner_and_a_press_opens_it_and_a_second_press_cuts_it_again(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: a_message_of_lines(40), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done too.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(900.0)));
+        window.bounds_changed(cx);
+        let boxes = frames_of(window, cx);
+        let cut = 2.0 * S2 + user_box::CUT_HEIGHT;
+        let long = boxes["msg-box-0"];
+        assert!((long.3 - cut).abs() <= 2.0, "words of 40 lines are cut at three and a half: the box is {cut} high, got {long:?}");
+        assert!(boxes.contains_key("msg-fold-0"), "a cut box has a press target");
+        assert!(!boxes.contains_key("msg-fold-3"), "a short message has nothing to open: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!((boxes["msg-box-3"].3 - (2.0 * S2 + PROSE * PROSE_LINE)).abs() <= 2.0, "a short message is as high as its line: {:?}", boxes["msg-box-3"]);
+        // The corner stays while the box is cut: its buttons are in the box, at the bottom.
+        for name in ["msg-copy-0", "msg-revert-0", "msg-time-0"] {
+            let one = boxes[name];
+            assert!(one.1 >= long.1 - 1.0 && one.1 + one.3 <= long.1 + long.3 + 1.0, "{name} is in the cut box: {one:?} in {long:?}");
+            assert!(one.1 > long.1 + long.3 / 2.0, "{name} is at the bottom of the cut box: {one:?} in {long:?}");
+        }
+        window.click(("msg-user", 0usize), cx);
+        assert!(view.read(cx).is_open(&user_box::key(0), false), "a press opens it");
+        let opened = frames_of(window, cx);
+        assert!(opened["msg-box-0"].3 >= 40.0 * PROSE * PROSE_LINE, "open, the box holds its 40 lines: {:?}", opened["msg-box-0"]);
+        assert!(opened["msg-box-3"].1 > opened["msg-box-0"].1 + 40.0 * PROSE * PROSE_LINE, "what follows is pushed down: {:?} {:?}", opened["msg-box-0"], opened["msg-box-3"]);
+        let corner_open = opened["msg-revert-0"];
+        assert!(corner_open.1 + corner_open.3 <= opened["msg-box-0"].1 + opened["msg-box-0"].3 + 1.0 && corner_open.1 > opened["msg-box-0"].1 + 40.0 * PROSE * PROSE_LINE - 2.0 * STRIP, "the corner is at the foot of the open box: {corner_open:?}");
+        window.click(("msg-user", 0usize), cx);
+        assert!(!view.read(cx).is_open(&user_box::key(0), false), "a second press cuts it again");
+        let again = frames_of(window, cx);
+        assert!((again["msg-box-0"].3 - cut).abs() <= 2.0, "cut again: {:?}", again["msg-box-0"]);
+        // A press on a button of the corner is the button's own: the box does not open under it.
+        let arrow = again["msg-copy-0"];
+        window.click(("msg-action", 0usize), cx);
+        assert!(!view.read(cx).is_open(&user_box::key(0), false), "Copy did not open the box that it is in: {arrow:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn opening_a_box_does_not_move_what_is_on_the_screen_of_a_reader_who_scrolled_up(cx: &mut TestAppContext) {
+    let mut said = vec![
+        Event::User { text: a_message_of_lines(40), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    for n in 0..16 {
+        said.push(Event::User { text: format!("Question {n}"), queued: false, files: Vec::new() });
+        said.push(Event::Said { text: format!("Paragraph {n}: {}", "word ".repeat(30)), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(640.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        // The reader is somewhere in the middle: the user's message 30 is on the screen, and the long one is far above it.
+        let row = view.read(cx).list_row_of(30).expect("a row");
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(row, cx)));
+        let before = frames_of(window, cx);
+        let still = frames_of(window, cx);
+        assert!(view.read(cx).list.read(cx).is_scrolled_up(), "the reader is not at the end");
+        let place = before.get("msg-box-30").copied().expect("the message is on the screen");
+        assert_eq!(still["msg-box-30"], place, "nothing moves between two frames of a conversation at rest");
+        view.update(cx, |view, cx| view.toggle(&user_box::key(0), 0, cx));
+        let after = frames_of(window, cx);
+        let _ = frames_of(window, cx);
+        let after = frames_of(window, cx).get("msg-box-30").copied().unwrap_or(after["chat"]);
+        assert!(view.read(cx).list.read(cx).is_scrolled_up(), "opening a box above does not take the reader to the end");
+        assert!((after.1 - place.1).abs() <= 1.0, "what is on the screen did not move when a box above it was opened: {place:?} then {after:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_box_of_his_message_is_as_wide_as_the_column_less_the_inset_and_stands_at_its_right_edge(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    for width in [360.0f32, 520.0, 860.0, 1200.0] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(760.0)));
+            window.bounds_changed(cx);
+            let boxes = frames_of(window, cx);
+            let (list, card) = (boxes["chat-transcript"], boxes["msg-box-0"]);
+            // The rows are set in by `S4` on each side, and the column is no wider than `COLUMN`, in the middle of what is left.
+            let column = COLUMN.min(list.2 - 2.0 * S4);
+            assert!((card.2 - (column - user_box::INSET)).abs() <= 1.5, "the box is the column ({column}) less the inset ({}) at {width}px, got {card:?} in {list:?}", user_box::INSET);
+            let right = list.0 + list.2 / 2.0 + column / 2.0;
+            assert!((card.0 + card.2 - right).abs() <= 1.5, "the box stands at the right edge of the column at {width}px: {card:?} in {list:?}");
+            assert_eq!(user_box::INSET, 32.0, "the inset is the column's margin on both sides");
+        })
+        .unwrap();
+    }
+}
+
 /// The boxes that the window drew, by the name that a script knows them by: x, y, width, height.
 fn boxes_drawn() -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
     crate::probe::all()
