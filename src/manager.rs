@@ -1039,6 +1039,7 @@ mod tests {
                 agent: None,
                 subagents: Vec::new(),
                 session: None,
+                doing: None,
             }),
             name: name.map(str::to_string),
             ports: Vec::new(),

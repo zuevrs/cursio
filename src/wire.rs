@@ -89,6 +89,11 @@ pub struct PaneStatus {
     /// agent says anything, and said again with each word.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// What it does, in typed words (`activity::Doing`: the step that is going on, what the turn has done so far, what it asks), made
+    /// by the server where the hooks arrive. A server that is older says none; the window then says what it can of the state and
+    /// of what was said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<crate::activity::Doing>,
 }
 
 /// A helper that an agent started to do a part of its work: the agent hands
@@ -397,6 +402,10 @@ pub enum Request {
         /// The session it is in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        /// What it did or asks, typed: a call that began or ended, a question, a request to be allowed (`activity::Note`). A server
+        /// that does not know of it does not mind it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        act: Option<crate::activity::Note>,
     },
     /// End the server and everything it runs.
     Shutdown,
@@ -938,6 +947,7 @@ mod tests {
                 done: false,
             }],
             session: Some("0b1c-22".into()),
+            doing: None,
         };
         let reply = Reply::Info {
             pane: 3,
@@ -1013,8 +1023,10 @@ mod tests {
             agent: None,
             subagent: None,
             session: None,
+            act: None,
         });
         assert!(!String::from_utf8_lossy(&bytes).contains("session"));
+        assert!(!String::from_utf8_lossy(&bytes).contains("act"), "a word with no step is sent without the field");
         assert!(!String::from_utf8_lossy(&bytes).contains("task"));
         assert!(!String::from_utf8_lossy(&bytes).contains("agent"));
         assert!(!String::from_utf8_lossy(&bytes).contains("subagent"));
@@ -1028,12 +1040,64 @@ mod tests {
             agent: Some("Claude".into()),
             subagent: Some(SubagentNote { id: "a1".into(), done: true, ..SubagentNote::default() }),
             session: Some("0b1c-22".into()),
+            act: None,
         };
         let bytes = control(&request);
         let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap() else {
             panic!("not a request");
         };
         assert_eq!(read, request);
+    }
+
+    #[test]
+    fn a_status_says_what_the_agent_does_and_one_that_does_not_still_reads() {
+        use crate::activity::{Act, Doing, Note, Now, Tracker, Verb};
+        // A word of a hook is a typed note, which the server's tracker turns into what the agent does.
+        let begin = Note::Begin(Act::new(Verb::Read, "src/lib.rs"));
+        let request = Request::Status {
+            pane: 3,
+            state: Some(AgentState::Working),
+            message: None,
+            task: None,
+            activity: None,
+            agent: None,
+            subagent: None,
+            session: None,
+            act: Some(begin.clone()),
+        };
+        let bytes = control(&request);
+        let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap() else { panic!("not a request") };
+        assert_eq!(read, request);
+        assert!(String::from_utf8_lossy(&bytes).contains(r#""act":{"begin":{"verb":"read","what":"src/lib.rs"}}"#), "{}", String::from_utf8_lossy(&bytes));
+        // The server of the build before this one has no such field and does not mind it; a word from a hook of the build before
+        // this one has none.
+        let old: Request = serde_json::from_slice(br#"{"Status":{"pane":3,"state":"working","message":null}}"#).unwrap();
+        assert!(matches!(old, Request::Status { act: None, .. }));
+
+        let mut tracker = Tracker::default();
+        tracker.hear(Some(AgentState::Working), None, true, Some(begin));
+        let doing = tracker.doing();
+        assert!(matches!(doing.now, Some(Now::At { .. })));
+        let status = PaneStatus {
+            state: AgentState::Working,
+            message: None,
+            serial: 4,
+            task: None,
+            activity: None,
+            agent: None,
+            subagents: Vec::new(),
+            session: None,
+            doing: Some(doing.clone()),
+        };
+        let bytes = serde_json::to_vec(&status).unwrap();
+        assert_eq!(serde_json::from_slice::<PaneStatus>(&bytes).unwrap(), status);
+        assert!(String::from_utf8_lossy(&bytes).contains(r#""doing":{"now":{"at":{"act":{"verb":"read","what":"src/lib.rs"}}}"#));
+        // What an older server sends reads, and says nothing of what the agent does; and one that has nothing to say does not say it.
+        let old: PaneStatus = serde_json::from_slice(br#"{"state":"working","serial":3,"activity":"Read main.rs"}"#).unwrap();
+        assert_eq!(old.doing, None);
+        let quiet = PaneStatus { doing: None, ..status };
+        assert!(!serde_json::to_string(&quiet).unwrap().contains("doing"));
+        assert_eq!(Doing::default(), serde_json::from_str::<Doing>("{}").unwrap());
     }
 
     #[test]

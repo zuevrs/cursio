@@ -696,6 +696,7 @@ mod tests {
                 agent: None,
                 subagents: Vec::new(),
                 session: None,
+                doing: None,
             }),
             name: Some("review/builder".into()),
             ports: Vec::new(),

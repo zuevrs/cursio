@@ -9,6 +9,7 @@
 //! what those two agents are set to run (`cursio hooks` prints how): they read
 //! the agent's own report of what happened and turn it into the same word.
 
+use crate::activity::{Act, Note, Verb};
 use crate::config;
 use crate::plugins;
 use crate::server;
@@ -34,6 +35,9 @@ pub struct Told {
     /// The session it is in, as the agent knows it by: what it can be told to go back to (`claude --resume`).
     /// Said with what the agent itself did, and not with what a helper of it did.
     pub session: Option<String>,
+    /// What it did or asks, typed (`note_of`): a call that began or ended, a question, a request to be allowed. Made where a report
+    /// is told, from the report, and not by the adapters that make the words of it.
+    pub act: Option<Note>,
 }
 
 /// What an agent's report comes to. A short-lived value, passed on at once.
@@ -386,6 +390,7 @@ pub fn codex(report: &Value) -> Verdict {
             agent: None,
             subagent: None,
             session: None,
+            act: None,
         }),
         Some(other) if other.contains("approval") || other.contains("input") => {
             Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
@@ -429,6 +434,7 @@ pub fn warp(report: &Value) -> Verdict {
             agent: agent.clone(),
             subagent: None,
             session: None,
+            act: None,
         })
     };
     match event {
@@ -554,7 +560,21 @@ pub fn with_session(verdict: Verdict, report: &Value) -> Verdict {
 /// (`Ran cargo test`, `Read main.rs`): what it is called, and what it is given,
 /// are put in the words that `step` knows.
 fn other_step(tool: &str, input: &Value) -> Option<String> {
-    let path = first_text(input, &["file_path", "absolute_path", "path", "target_file", "filePath"]);
+    let lowered = tool.to_ascii_lowercase().replace('-', "_");
+    if matches!(lowered.as_str(), "delete" | "delete_file") {
+        return shorten(&format!("Deleted {}", base(first_text(input, &PATH_KEYS)?)));
+    }
+    let (name, input) = normal(tool, input);
+    step(&name, &input)
+}
+
+/// The fields in which agents give the file a tool is about.
+const PATH_KEYS: [&str; 5] = ["file_path", "absolute_path", "path", "target_file", "filePath"];
+
+/// A tool of an agent that is not Claude Code, as Claude Code's tool of the same work, with the input it would be given: what
+/// `step` and `act_of` know the tools of Claude Code and Codex by.
+fn normal(tool: &str, input: &Value) -> (String, Value) {
+    let path = first_text(input, &PATH_KEYS);
     let word = |value: Option<&str>| value.map_or(Value::Null, |text| Value::String(text.to_string()));
     let lowered = tool.to_ascii_lowercase().replace('-', "_");
     let (name, input) = match lowered.as_str() {
@@ -566,7 +586,7 @@ fn other_step(tool: &str, input: &Value) -> Option<String> {
         "edit" | "replace" | "search_replace" | "strreplace" | "str_replace" | "edit_file" | "multiedit" => {
             ("Edit", serde_json::json!({ "file_path": word(path) }))
         }
-        "delete" | "delete_file" => return shorten(&format!("Deleted {}", base(path?))),
+        "delete" | "delete_file" => ("Edit", serde_json::json!({ "file_path": word(path) })),
         "grep" | "glob" | "search_file_content" | "grep_search" | "glob_file_search" | "codebase_search"
         | "semanticsearch" | "list_dir" | "list_directory" | "ls" => (
             "Grep",
@@ -590,7 +610,179 @@ fn other_step(tool: &str, input: &Value) -> Option<String> {
         ),
         _ => (tool, input.clone()),
     };
-    step(name, &input)
+    (name.to_string(), input)
+}
+
+// ---- what a report says, typed -------------------------------------------------------------------------------------------
+//
+// The words above (`step`, `wants`) are what the rail has always said. These are the same facts as data, which the server's
+// tracker (`activity::Tracker`) keeps and the windows say in one set of words.
+
+/// A path as the folder of the agent's work calls it: without that folder, when the file is in it.
+fn relative<'a>(path: &'a str, cwd: Option<&str>) -> &'a str {
+    cwd.and_then(|cwd| path.strip_prefix(cwd.trim_end_matches('/'))).and_then(|rest| rest.strip_prefix('/')).unwrap_or(path)
+}
+
+/// The files that a patch of Codex's names, in the order it names them.
+fn patch_paths(input: &Value) -> Vec<String> {
+    patch_text(input)
+        .lines()
+        .filter_map(|line| ["*** Add File: ", "*** Update File: ", "*** Delete File: "].iter().find_map(|marker| line.strip_prefix(marker)))
+        .map(|path| path.trim().to_string())
+        .collect()
+}
+
+fn patch_text(input: &Value) -> &str {
+    input
+        .get("command")
+        .and_then(|c| c.as_str().or_else(|| c.as_array().and_then(|w| w.get(1)).and_then(Value::as_str)))
+        .or_else(|| input.get("patch").and_then(Value::as_str))
+        .or_else(|| input.get("input").and_then(Value::as_str))
+        .unwrap_or("")
+}
+
+/// A tool as a call: its verb and what it is done to, in the names of Claude Code and Codex and, through `normal`, of the other
+/// agents. None for a tool that is no work to tell of (a plan that is kept, a question that is asked).
+fn act_of(tool: &str, input: &Value, cwd: Option<&str>) -> Option<Act> {
+    if tool == "apply_patch" {
+        let paths = patch_paths(input);
+        return Some(Act::new(Verb::Edit, paths.first().map_or("", |path| relative(path, cwd))));
+    }
+    let (name, input) = normal(tool, input);
+    let verb = Verb::of_tool(&name)?;
+    let said = |keys: &[&str]| first_text(&input, keys);
+    let what = match verb {
+        Verb::Run => said(&["command", "cmd"]).map(|command| command.lines().next().unwrap_or("").trim().to_string()),
+        Verb::Read | Verb::Edit => said(&["file_path", "notebook_path", "path"]).map(|path| relative(path, cwd).to_string()),
+        Verb::Search => said(&["pattern", "query"]).map(str::to_string),
+        Verb::Fetch => said(&["url"]).map(|url| url.split("://").last().unwrap_or(url).split('/').next().unwrap_or(url).to_string()),
+        Verb::Agent => said(&["subagent_type", "subagentType", "agent_type", "role"]).map(str::to_string),
+        Verb::Other => Some(name.trim_start_matches("mcp__").trim_start_matches("MCP:").replace("__", " ")),
+        Verb::Think => None,
+    };
+    Some(Act::new(verb, &what.unwrap_or_default()))
+}
+
+/// How many lines an edit put in and took out, less the lines that the old and the new have in common at their two ends: an edit that
+/// changes one line in a block is one added and one removed.
+fn lines_changed(old: &str, new: &str) -> (u32, u32) {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let (old, new) = (&old[head..], &new[head..]);
+    let tail = old.iter().rev().zip(new.iter().rev()).take_while(|(a, b)| a == b).count();
+    ((new.len() - tail) as u32, (old.len() - tail) as u32)
+}
+
+/// How many lines the input of an edit tool adds and takes away, when it says: Claude Code's `Edit` (`old_string`, `new_string`),
+/// `MultiEdit` (`edits`), `Write` (`content`, all of it new) and Codex's patches. What gives none has none.
+fn edit_size(input: &Value) -> Option<(u32, u32)> {
+    let field = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+    let sum = |sizes: Vec<(u32, u32)>| sizes.iter().fold((0u32, 0u32), |(a, r), (more, less)| (a + more, r + less));
+    if let (Some(old), Some(new)) = (field(input, "old_string"), field(input, "new_string")) {
+        return Some(lines_changed(&old, &new));
+    }
+    if let Some(edits) = input.get("edits").and_then(Value::as_array) {
+        let sizes: Vec<(u32, u32)> =
+            edits.iter().filter_map(|edit| Some(lines_changed(&field(edit, "old_string")?, &field(edit, "new_string")?))).collect();
+        return (!sizes.is_empty()).then(|| sum(sizes));
+    }
+    if let Some(content) = field(input, "content") {
+        return Some((content.lines().count() as u32, 0));
+    }
+    let patch = patch_text(input);
+    if patch.contains("*** ") {
+        let (mut added, mut removed) = (0u32, 0u32);
+        for line in patch.lines() {
+            match line.as_bytes().first() {
+                Some(b'+') => added += 1,
+                Some(b'-') => removed += 1,
+                _ => {}
+            }
+        }
+        return Some((added, removed));
+    }
+    None
+}
+
+/// What a person is asked to allow, in the words of a request: `run cargo test`, `edit main.rs`.
+fn approval_of(tool: &str, input: &Value, cwd: Option<&str>) -> String {
+    let Some(act) = act_of(tool, input, cwd) else {
+        return format!("use {tool}");
+    };
+    let what = match act.verb {
+        Verb::Read | Verb::Edit => base(&act.what).to_string(),
+        _ => act.what.clone(),
+    };
+    let verb = match act.verb {
+        Verb::Run => "run",
+        Verb::Read => "read",
+        Verb::Edit => "edit",
+        Verb::Search => "search for",
+        Verb::Fetch => "fetch",
+        Verb::Agent => "start the subagent",
+        Verb::Other => "use",
+        Verb::Think => "think",
+    };
+    if what.is_empty() {
+        match act.verb {
+            Verb::Run => "run a command".to_string(),
+            Verb::Search => "search".to_string(),
+            Verb::Agent => "start a subagent".to_string(),
+            _ => format!("{verb} a file"),
+        }
+    } else {
+        format!("{verb} {what}")
+    }
+}
+
+/// What a tool that is asked to be allowed, or that asks, says as a note: a question as the question, the rest as what is to be allowed.
+fn ask_note(tool: &str, input: &Value, cwd: Option<&str>) -> Note {
+    match tool {
+        "AskUserQuestion" | "request_user_input" => {
+            let question = input
+                .get("questions")
+                .and_then(Value::as_array)
+                .and_then(|questions| questions.first())
+                .and_then(|question| text(question, "question"))
+                .or_else(|| text(input, "question"));
+            Note::Asks(question.map_or_else(|| "has a question".to_string(), |question| question.lines().next().unwrap_or("").trim().to_string()))
+        }
+        "ExitPlanMode" => Note::Asks("approve the plan".to_string()),
+        _ => Note::Approval(approval_of(tool, input, cwd)),
+    }
+}
+
+/// What a report of an agent says in the typed form: a call that began or ended, a question, a request to be allowed. Made from the
+/// report by its shape, for whichever agent told it (Claude Code and Codex, Gemini CLI, Cursor Agent, Grok, Warp's way, dsh). Nothing for
+/// what a helper of the agent did, and for what is no call: the words of the state are all there is of it.
+///
+/// Cursor Agent's `beforeShellExecution`, `afterShellExecution` and `afterFileEdit` are not typed: it tells a tool call by `preToolUse` and
+/// `postToolUse` as well, and a call would be counted twice. The events of Claude Code that are installed are those that end a call
+/// (`PostToolUse`); `PreToolUse` is heard when the user has set it up, and then what goes on is said while it goes on.
+pub fn note_of(report: &Value) -> Option<Note> {
+    if report.get("agent_id").is_some() || first_text(report, &["subagentType", "subagent_type"]).is_some() {
+        return None;
+    }
+    let event = first_text(report, &["hook_event_name", "hookEventName", "event"])?;
+    let cwd = text(report, "cwd");
+    let tool = first_text(report, &["tool_name", "toolName"]);
+    let input = report.get("tool_input").or_else(|| report.get("toolInput")).or_else(|| report.get("args")).unwrap_or(&Value::Null);
+    let call = |begins: bool, failed: bool| -> Option<Note> {
+        let act = act_of(tool?, input, cwd)?;
+        Some(if begins {
+            Note::Begin(act)
+        } else {
+            let size = if failed || act.verb != Verb::Edit { None } else { edit_size(input) };
+            Note::End { act, size }
+        })
+    };
+    match event {
+        "PreToolUse" | "preToolUse" | "pre_tool_use" | "BeforeTool" => call(true, false),
+        "PostToolUse" | "postToolUse" | "post_tool_use" | "AfterTool" | "tool_complete" | "tool" => call(false, false),
+        "PostToolUseFailure" | "postToolUseFailure" => call(false, true),
+        "PermissionRequest" | "permission_request" => tool.map(|tool| ask_note(tool, input, cwd)),
+        _ => None,
+    }
 }
 
 /// What Gemini CLI's hooks are told: Claude Code's way, with events of its own
@@ -859,6 +1051,7 @@ fn tell(target: &Target, told: Told) -> std::io::Result<()> {
             agent: told.agent,
             subagent: told.subagent,
             session: told.session,
+            act: told.act,
         },
     )
 }
@@ -1029,7 +1222,13 @@ pub fn hook_command(args: &[String]) -> i32 {
         let verdict = with_session(read(report), report);
         let edge = turn_edge(&verdict);
         let told = match verdict {
-            Verdict::Say(told) => tell(target, told),
+            Verdict::Say(mut told) => {
+                // What it did, typed, goes with the words of it: the server says what the agent does from these.
+                if told.subagent.is_none() {
+                    told.act = note_of(report);
+                }
+                tell(target, told)
+            }
             Verdict::Clear => tell(target, Told::default()),
             Verdict::Nothing => Ok(()),
         };
@@ -1914,6 +2113,7 @@ mod tests {
                 agent: None,
                 subagent: None,
                 session: None,
+                act: None,
             })
         );
         assert_eq!(
@@ -2119,6 +2319,7 @@ mod tests {
                 agent: Some("omp".to_string()),
                 subagent: None,
                 session: None,
+                act: None,
             })
         };
         // A turn begins with what the user asked.
@@ -2693,5 +2894,74 @@ mod tests {
         assert_eq!(codex_step("web_search", json!({"query": "rust gpui"})), working_at("Searched the web"));
         assert_eq!(codex_step("update_plan", json!({"plan": []})), working_at("Updated the plan"));
         assert_eq!(codex_step("spawnAgent", json!({"role": "explorer"})), working_at("Ran the explorer subagent"));
+    }
+
+    #[test]
+    fn what_a_report_says_is_a_typed_note_for_the_server_to_keep() {
+        let note = |report: Value| note_of(&report);
+        let act = |verb, what: &str| Act::new(verb, what);
+        let ended = |verb, what: &str| Some(Note::End { act: act(verb, what), size: None });
+        // Claude Code: a call that ended, with the file as the folder of the work calls it...
+        assert_eq!(
+            note(json!({"hook_event_name": "PostToolUse", "cwd": "/w/app", "tool_name": "Read", "tool_input": {"file_path": "/w/app/src/lib.rs"}})),
+            ended(Verb::Read, "src/lib.rs")
+        );
+        // ...and one that began, when the user has set that event up: the first line of a command is the call.
+        assert_eq!(
+            note(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "cargo test\nsecond line"}})),
+            Some(Note::Begin(act(Verb::Run, "cargo test")))
+        );
+        // An edit says how much it changed: a line replaced by two is +2 -1, and lines that both sides have do not count.
+        assert_eq!(
+            note(json!({"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": "a.rs", "old_string": "one\nsame\n", "new_string": "uno\ndos\nsame\n"}})),
+            Some(Note::End { act: act(Verb::Edit, "a.rs"), size: Some((2, 1)) })
+        );
+        assert_eq!(lines_changed("a\nb\nc", "a\nB\nc"), (1, 1));
+        assert_eq!(lines_changed("", "x\ny"), (2, 0));
+        // A write is all new, a call that failed has no size, a patch is counted by its lines.
+        assert_eq!(
+            note(json!({"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": "n.md", "content": "a\nb\nc\n"}})),
+            Some(Note::End { act: act(Verb::Edit, "n.md"), size: Some((3, 0)) })
+        );
+        assert_eq!(
+            note(json!({"hook_event_name": "PostToolUseFailure", "tool_name": "Edit", "tool_input": {"file_path": "a.rs", "old_string": "x", "new_string": "y"}})),
+            ended(Verb::Edit, "a.rs")
+        );
+        let patch = "*** Begin Patch\n*** Update File: src/main.rs\n@@\n-old\n+new\n+newer\n*** End Patch";
+        assert_eq!(
+            note(json!({"hook_event_name": "PostToolUse", "tool_name": "apply_patch", "tool_input": {"command": patch}})),
+            Some(Note::End { act: act(Verb::Edit, "src/main.rs"), size: Some((2, 1)) })
+        );
+        // What asks: a request to be allowed says what for, a question is the question, a plan is approved.
+        assert_eq!(
+            note(json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "git push"}})),
+            Some(Note::Approval("run git push".into()))
+        );
+        assert_eq!(
+            note(json!({"hook_event_name": "PermissionRequest", "tool_name": "Edit", "tool_input": {"file_path": "/w/app/src/lib.rs"}})),
+            Some(Note::Approval("edit lib.rs".into()))
+        );
+        assert_eq!(
+            note(json!({"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": "Which branch?"}]}})),
+            Some(Note::Asks("Which branch?".into()))
+        );
+        assert_eq!(note(json!({"hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode"})), Some(Note::Asks("approve the plan".into())));
+        // The other agents, by the shape of their reports: Cursor's lowercase events and names, Gemini's, Warp's, dsh's.
+        assert_eq!(note(json!({"hook_event_name": "postToolUse", "tool_name": "Shell", "tool_input": {"command": "npm test"}})), ended(Verb::Run, "npm test"));
+        assert_eq!(
+            note(json!({"hook_event_name": "BeforeTool", "tool_name": "read_file", "tool_input": {"file_path": "/src/main.rs"}})),
+            Some(Note::Begin(act(Verb::Read, "/src/main.rs")))
+        );
+        assert_eq!(note(json!({"event": "tool_complete", "tool_name": "bash", "tool_input": {"command": "ls"}})), ended(Verb::Run, "ls"));
+        assert_eq!(note(json!({"event": "tool", "tool_name": "grep", "tool_input": {"pattern": "TODO"}})), ended(Verb::Search, "TODO"));
+        assert_eq!(note(json!({"hook_event_name": "PostToolUse", "tool_name": "mcp__linear__list_issues", "tool_input": {}})), ended(Verb::Other, "linear list_issues"));
+        // What is no call, what a helper did, and what Cursor tells twice say nothing: the words of the state are all there is.
+        assert_eq!(note(json!({"hook_event_name": "UserPromptSubmit", "prompt": "hi"})), None);
+        assert_eq!(note(json!({"hook_event_name": "PostToolUse", "tool_name": "TodoWrite", "tool_input": {}})), None);
+        assert_eq!(note(json!({"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "x.rs"}, "agent_id": "h1"})), None);
+        assert_eq!(note(json!({"hook_event_name": "afterShellExecution", "command": "ls"})), None);
+        // A hook tells it with the words of it.
+        let words = said(json!({"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "x.rs"}}));
+        assert!(matches!(words, Verdict::Say(Told { act: None, .. })), "the adapters make the words and the note is made where the word is told");
     }
 }

@@ -704,10 +704,10 @@ impl Terminal {
         // What the user has already moved on from is not news again.
         let status = status.filter(|status| status.serial > self.settled);
         if self.status != status {
-            // Only its helpers are different: the same agent in the same
+            // Only its helpers, or what it does (a call that began or ended), are different: the same agent in the same
             // state, which is not to be told of again.
             let bare = |status: &Option<PaneStatus>| {
-                status.clone().map(|status| PaneStatus { subagents: Vec::new(), ..status })
+                status.clone().map(|status| PaneStatus { subagents: Vec::new(), doing: None, ..status })
             };
             if self.status.is_some() && bare(&self.status) == bare(&status) {
                 self.status = status;
