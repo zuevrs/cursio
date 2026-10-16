@@ -1628,14 +1628,6 @@ impl ChatView {
         .detach();
     }
 
-    /// The message at `ix` goes into the field as a Markdown quote, and the keyboard goes there for what is to be said about it.
-    fn quote_message(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let words = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix)).and_then(chat_msgs::markdown).map(chat_msgs::quote);
-        let Some(words) = words else { return };
-        self.add_text(&words, window, cx);
-        window.focus(&self.focus, cx);
-    }
-
     /// The conversation goes on in a session of its own, seeded up to turn `ix`.
     fn fork_message(&mut self, ix: usize, cx: &mut Context<Self>) {
         cx.emit(ChatEvent::ForkFrom(ix));
@@ -6528,7 +6520,6 @@ fn action_icon(action: Action, copied: bool) -> &'static str {
     match action {
         Action::Copy if copied => assets::CHECK,
         Action::Copy => "icons/copy.svg",
-        Action::Quote => assets::CHAT,
         Action::Revert => assets::UNDO,
         Action::Fork => assets::GIT_BRANCH,
         Action::SendNow => assets::PLAY,
@@ -6539,7 +6530,6 @@ fn action_icon(action: Action, copied: bool) -> &'static str {
 fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, window: &mut Window, cx: &mut App) {
     view.update(cx, |this, cx| match action {
         Action::Copy => this.copy_message(ix, cx),
-        Action::Quote => this.quote_message(ix, window, cx),
         Action::Revert => this.begin_revert(ix, window, cx),
         Action::Fork => this.fork_message(ix, cx),
         Action::SendNow => this.send_now_message(ix, cx),
@@ -6554,7 +6544,7 @@ fn when_pointed(element: gpui_kit::Stateful<Div>, group: SharedString) -> gpui_k
     element.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0))
 }
 
-/// The buttons under what the agent said: copy, quote and fork (`chat_msgs::actions` says which a message has now). They are in the
+/// The buttons under what the agent said: copy and fork (`chat_msgs::actions` says which a message has now). They are in the
 /// row all the time, so that nothing moves when they show: they are faded in while the pointer is over the message (`group` is its
 /// column) or the keyboard is among them, and are there for good under the last answer of a turn that is over. A script knows each as
 /// `msg-NAME-N`, N being the place of the message among the items; the copy is also `chat-copy-N`, the name that the copy at the end of a

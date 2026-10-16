@@ -217,22 +217,22 @@ fn the_buttons_of_what_the_user_said_are_in_the_corner_of_its_box_with_its_time_
         let all = crate::probe::all();
         let boxes = boxes_drawn();
         for ix in [0, 3] {
-            for name in ["msg-box", "msg-copy", "msg-quote", "msg-revert", "msg-time"] {
+            for name in ["msg-box", "msg-copy", "msg-revert", "msg-time"] {
                 assert!(all.contains(&format!("{name}-{ix}:")), "missing {name}-{ix} in:\n{all}");
             }
-            for name in ["msg-edit", "msg-again", "msg-fork"] {
+            for name in ["msg-edit", "msg-again", "msg-fork", "msg-quote"] {
                 assert!(!all.contains(&format!("{name}-{ix}:")), "his message has no {name}-{ix}, and the window drew one:\n{all}");
             }
-            let (card, time, copy, quote, arrow) = (boxes[&format!("msg-box-{ix}")], boxes[&format!("msg-time-{ix}")], boxes[&format!("msg-copy-{ix}")], boxes[&format!("msg-quote-{ix}")], boxes[&format!("msg-revert-{ix}")]);
+            let (card, time, copy, arrow) = (boxes[&format!("msg-box-{ix}")], boxes[&format!("msg-time-{ix}")], boxes[&format!("msg-copy-{ix}")], boxes[&format!("msg-revert-{ix}")]);
             // In the box, at the bottom right: the time, then the buttons, the arrow last, none outside the box.
-            for (name, one) in [("time", time), ("copy", copy), ("quote", quote), ("arrow", arrow)] {
+            for (name, one) in [("time", time), ("copy", copy), ("arrow", arrow)] {
                 assert!(one.0 >= card.0 - 1.0 && one.0 + one.2 <= card.0 + card.2 + 1.0, "{name} is inside the box, across: {one:?} in {card:?}");
                 assert!(one.1 >= card.1 - 1.0 && one.1 + one.3 <= card.1 + card.3 + 1.0, "{name} is inside the box, down: {one:?} in {card:?}");
             }
-            assert!(time.0 + time.2 <= copy.0 + 1.0 && copy.0 + copy.2 <= quote.0 + 1.0 && quote.0 + quote.2 <= arrow.0 + 1.0, "time, copy, quote, arrow from left to right: {time:?} {copy:?} {quote:?} {arrow:?}");
+            assert!(time.0 + time.2 <= copy.0 + 1.0 && copy.0 + copy.2 <= arrow.0 + 1.0, "time, copy, arrow from left to right: {time:?} {copy:?} {arrow:?}");
             let gap_at_right = card.0 + card.2 - (arrow.0 + arrow.2);
             assert!((gap_at_right - CORNER_RIGHT).abs() <= 1.5, "the arrow is {CORNER_RIGHT} points from the right edge of the box, got {gap_at_right}");
-            for (name, one) in [("copy", copy), ("quote", quote), ("arrow", arrow)] {
+            for (name, one) in [("copy", copy), ("arrow", arrow)] {
                 assert!((one.2 - STRIP).abs() <= 1.0 && (one.3 - STRIP).abs() <= 1.0, "the {name} button keeps its size, got {one:?}");
             }
             // The box is one line of words and its padding: the corner takes no height of its own, and the room kept for it at the end of
@@ -1180,10 +1180,10 @@ fn his_message_has_the_arrow_and_no_pencil_no_send_again_and_no_fork_where_the_a
         crate::probe::forget();
         window.render_frame(cx);
         let all = crate::probe::all();
-        for name in ["msg-copy-0", "msg-quote-0", "msg-revert-0", "msg-fork-1"] {
+        for name in ["msg-copy-0", "msg-revert-0", "msg-fork-1"] {
             assert!(all.contains(&format!("{name}:")), "missing {name} in:\n{all}");
         }
-        for name in ["msg-edit-0", "msg-again-0", "msg-fork-0", "msg-edit-1", "msg-again-1", "msg-revert-1"] {
+        for name in ["msg-edit-0", "msg-again-0", "msg-fork-0", "msg-quote-0", "msg-quote-1", "msg-edit-1", "msg-again-1", "msg-revert-1"] {
             assert!(!all.contains(&format!("{name}:")), "unexpected {name} in:\n{all}");
         }
         assert!(view.read(cx).terminal.read(cx).chat().is_some_and(|log| log.can_fork), "the agent can fork, and still his message has no fork");
@@ -3753,8 +3753,6 @@ fn the_buttons_in_the_corner_of_his_box_are_their_own_and_open_no_box_and_the_ar
         let _ = frames_of(window, cx);
         click_named(window, cx, "msg-copy-3");
         assert_eq!(the_edit_of(&view, cx), None, "Copy is not a press on the box");
-        click_named(window, cx, "msg-quote-3");
-        assert_eq!(the_edit_of(&view, cx), None, "nor is Quote");
         click_named(window, cx, "msg-revert-3");
         assert_eq!(the_edit_of(&view, cx), None, "nor is the arrow");
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 3, "the arrow cut the list before his message, as it did");
