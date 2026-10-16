@@ -4888,11 +4888,13 @@ fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, n
 }
 
 /// A line of small print among the values of a menu that is not one of them and cannot be chosen: what the agent does not say, in
-/// Cursio's words. It is as long as it is, on as many lines.
+/// Cursio's words. It is as long as it is, on as many lines: the menu is at most 320 pt wide and its rows keep 44 pt of that for their
+/// padding and the place of a check, so the words are told how wide they may be, or a line that is a little too long for the menu is
+/// not wrapped but cut off at its edge.
 fn note_item(note: &str, theme: Theme) -> PopupMenuItem {
     let note = note.to_string();
     PopupMenuItem::element(move |_, _| {
-        let words = div().w_full().min_w_0().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(note.clone()));
+        let words = div().w_full().min_w_0().max_w(px(270.0)).text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(note.clone()));
         named(words, || "chat-model-levels-note".to_string())
     })
     .disabled(true)
