@@ -4583,5 +4583,274 @@ fn claude_code_and_codex_subagent_session_id_routing_terminal_delta_notice_descr
     );
 }
 
+#[test]
+fn cursor_ask_question_supports_multi_select_title_step_and_todo_merge_and_raw_output_summaries() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    assert_eq!(talk.sent[0]["params"]["clientCapabilities"]["_meta"]["terminal-auth"], json!(true));
+    talk.heard();
+
+    // 1. Cursor Agent diagnosticsToolCall rawOutput summary (`totalDiagnostics` + `totalFiles`)
+    talk.update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "diag-1",
+        "title": "Diagnostics src/lib.rs",
+        "kind": "read",
+        "status": "completed",
+        "rawInput": {"_toolName": "diagnosticsToolCall", "path": "src/lib.rs"},
+        "rawOutput": {"totalDiagnostics": 3, "totalFiles": 2}
+    }));
+    let diag_events = talk.heard();
+    assert!(
+        diag_events.iter().any(|ev| matches!(ev, chat::Event::ToolEnded { id, details, .. }
+            if id == "diag-1" && details.contains(&Detail::Output("3 diagnostics in 2 files".into())))),
+        "diagnosticsToolCall rawOutput should summarize diagnostics and files: {diag_events:?}"
+    );
+
+    // 2. `cursor/ask_question` with `title`, two questions, and `allowMultiple: true` on the first
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 70,
+        "method": "cursor/ask_question",
+        "params": {
+            "toolCallId": "q-call-1",
+            "title": "Feature Setup",
+            "questions": [
+                {
+                    "id": "features",
+                    "prompt": "Pick features",
+                    "allowMultiple": true,
+                    "options": [
+                        {"id": "a", "label": "Alpha"},
+                        {"id": "b", "label": "Beta"},
+                        {"id": "c", "label": "Gamma"}
+                    ]
+                },
+                {
+                    "id": "confirm",
+                    "prompt": "Proceed?",
+                    "allowMultiple": false,
+                    "options": [
+                        {"id": "yes", "label": "Yes"},
+                        {"id": "no", "label": "No"}
+                    ]
+                }
+            ]
+        }
+    }));
+    let q1_events = talk.heard();
+    let (ask1, shape1) = q1_events
+        .iter()
+        .find_map(|ev| match ev {
+            chat::Event::Ask { id, what: chat::AskKind::Question, shape, .. } => Some((*id, shape.clone())),
+            _ => None,
+        })
+        .expect("first question ask");
+    assert_eq!(shape1.head.as_deref(), Some("Feature Setup"));
+    assert!(shape1.multi);
+    assert_eq!(shape1.step, Some((0, 2)));
+
+    // Multi-select answer via `Input::Pick` with options 0 and 2 plus freeform text
+    talk.says(chat::Input::Pick { ask: ask1, chosen: vec![0, 2], text: Some("Custom".into()) });
+    let q2_events = talk.heard();
+    assert!(
+        q2_events.iter().any(|ev| matches!(ev, chat::Event::Answered { id, label: Some(l), ok: true } if *id == ask1 && l == "Alpha, Gamma, Custom")),
+        "{q2_events:?}"
+    );
+    let (ask2, shape2) = q2_events
+        .iter()
+        .find_map(|ev| match ev {
+            chat::Event::Ask { id, what: chat::AskKind::Question, shape, .. } => Some((*id, shape.clone())),
+            _ => None,
+        })
+        .expect("second question ask");
+    assert!(!shape2.multi);
+    assert_eq!(shape2.step, Some((1, 2)));
+    talk.says(chat::Input::Answer { ask: ask2, choice: Some(0) });
+    let reply = talk.sent.last().unwrap();
+    assert_eq!(reply["id"], 70);
+    assert_eq!(
+        reply["result"]["outcome"]["answers"],
+        json!([
+            {"questionId": "features", "selectedOptionIds": ["a", "c"], "freeformText": "Custom"},
+            {"questionId": "confirm", "selectedOptionIds": ["yes"]}
+        ])
+    );
+
+    // 3. `cursor/create_plan` with `todos` and `cursor/update_todos` with `merge: true`
+    talk.heard();
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 71,
+        "method": "cursor/create_plan",
+        "params": {
+            "toolCallId": "p-call-1",
+            "name": "Rollout",
+            "overview": "Two steps",
+            "plan": "1. First\n2. Second",
+            "todos": [
+                {"id": "1", "content": "First step", "status": "completed"},
+                {"id": "2", "content": "Second step", "status": "in_progress"}
+            ]
+        }
+    }));
+    let plan_events = talk.heard();
+    assert!(
+        plan_events.iter().any(|ev| matches!(ev, chat::Event::Todos { phases } if phases.len() == 1 && phases[0].tasks.len() == 2)),
+        "cursor/create_plan with todos should emit Todos: {plan_events:?}"
+    );
+    let (plan_ask, ..) = ask_of(&plan_events);
+    talk.says(chat::Input::Answer { ask: plan_ask, choice: Some(0) });
+    talk.heard();
+
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "method": "cursor/update_todos",
+        "params": {
+            "toolCallId": "t-call-1",
+            "merge": true,
+            "todos": [
+                {"id": "2", "content": "Second step", "status": "completed"},
+                {"id": "3", "content": "Third step", "status": "pending"}
+            ]
+        }
+    }));
+    let todo_events = talk.heard();
+    assert!(
+        todo_events.iter().any(|ev| matches!(ev, chat::Event::Todos { phases }
+            if phases.len() == 1
+                && phases[0].tasks.len() == 3
+                && phases[0].tasks[0].status == crate::acp::plan::TodoStatus::Completed
+                && phases[0].tasks[1].status == crate::acp::plan::TodoStatus::Completed
+                && phases[0].tasks[2].content == "Third step")),
+        "cursor/update_todos with merge: true should merge into existing todos: {todo_events:?}"
+    );
+}
+
+#[test]
+fn opencode_apply_patch_files_diff_task_subagent_and_pi_startup_notify_and_extension_ui_work() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    talk.heard();
+
+    // 1. Pre-turn `pi-acp` startup notification (`_meta.piAcp.notify`) becomes a Note instead of an assistant bubble
+    talk.update(json!({
+        "sessionUpdate": "agent_message_chunk",
+        "content": {"type": "text", "text": "[pi] Loaded extension pi-git\n"},
+        "_meta": {"piAcp": {"notify": "info", "source": "startup"}}
+    }));
+    let pre_turn = talk.heard();
+    assert!(
+        pre_turn.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text == "[pi] Loaded extension pi-git")),
+        "pre-turn _meta.piAcp.notify should emit a Note: {pre_turn:?}"
+    );
+    assert!(
+        !pre_turn.iter().any(|ev| matches!(ev, chat::Event::Said { .. })),
+        "pre-turn _meta.piAcp.notify must not emit Said: {pre_turn:?}"
+    );
+
+    // Start a turn
+    talk.says(chat::Input::Say { text: "run".into(), files: vec![] });
+    talk.heard();
+
+    // 2. OpenCode `apply_patch` with `rawOutput.metadata.files`
+    talk.update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "oc-patch-1",
+        "title": "apply_patch",
+        "kind": "edit",
+        "status": "completed",
+        "rawOutput": {
+            "output": "Applied patch",
+            "metadata": {
+                "files": [
+                    {
+                        "filePath": "/work/src/main.rs",
+                        "before": "fn old() {}\n",
+                        "after": "fn new() {}\n"
+                    }
+                ]
+            }
+        }
+    }));
+    let patch_events = talk.heard();
+    assert!(
+        patch_events.iter().any(|ev| matches!(ev, chat::Event::ToolEnded { id, details, .. }
+            if id == "oc-patch-1"
+                && details.contains(&Detail::File("/work/src/main.rs".into()))
+                && details.contains(&Detail::Removed("fn old() {}".into()))
+                && details.contains(&Detail::Added("fn new() {}".into())))),
+        "OpenCode metadata.files should produce File/Removed/Added details: {patch_events:?}"
+    );
+
+    // 3. OpenCode `task` with `rawOutput.metadata.sessionId`
+    talk.update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "oc-task-1",
+        "title": "Explore codebase",
+        "kind": "other",
+        "status": "completed",
+        "rawInput": {"subagent_type": "explore", "description": "Explore codebase", "prompt": "Find all tests"},
+        "rawOutput": {"output": "Found 10 tests", "metadata": {"sessionId": "ses_child_99"}}
+    }));
+    let task_events = talk.heard();
+    assert!(
+        task_events.iter().any(|ev| matches!(ev, chat::Event::Subagents { items }
+            if items.iter().any(|a| a.id == "ses_child_99" && a.agent == "explore"))),
+        "OpenCode task with metadata.sessionId should populate Subagents roster: {task_events:?}"
+    );
+
+    // 4. Pi string `rawOutput` fallback and `pi-ui-*` select prompt
+    talk.update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "pi-custom-1",
+        "title": "my_pi_tool",
+        "kind": "other",
+        "status": "completed",
+        "rawOutput": "Plain string result from pi"
+    }));
+    let pi_tool_events = talk.heard();
+    assert!(
+        pi_tool_events.iter().any(|ev| matches!(ev, chat::Event::ToolEnded { id, details, .. }
+            if id == "pi-custom-1" && details.contains(&Detail::Output("Plain string result from pi".into())))),
+        "Pi plain string rawOutput should become Detail::Output: {pi_tool_events:?}"
+    );
+
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 88,
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": "s1",
+            "toolCall": {
+                "toolCallId": "pi-ui-1",
+                "title": "Extension Ask: Pick target",
+                "kind": "other",
+                "status": "pending",
+                "rawInput": {"method": "select", "title": "Pick target", "options": ["Staging", "Prod"]}
+            },
+            "options": [
+                {"optionId": "choice-0", "name": "Staging", "kind": "allow_once"},
+                {"optionId": "choice-1", "name": "Prod", "kind": "allow_once"},
+                {"optionId": "cancel", "name": "Cancel", "kind": "reject_once"}
+            ]
+        }
+    }));
+    let ui_events = talk.heard();
+    let (ui_ask, ui_offers, ui_shape) = ui_events
+        .iter()
+        .find_map(|ev| match ev {
+            chat::Event::Ask { id, offers, shape, .. } => Some((*id, offers.clone(), shape.clone())),
+            _ => None,
+        })
+        .expect("pi-ui-1 ask");
+    assert_eq!(ui_shape.head.as_deref(), Some("Extension UI"));
+    assert_eq!(ui_offers, ["Staging", "Prod", "Cancel"]);
+    talk.says(chat::Input::Answer { ask: ui_ask, choice: Some(1) });
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "choice-1");
+}
+
 
 

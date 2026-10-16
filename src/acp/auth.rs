@@ -29,25 +29,34 @@ impl AuthMethod {
     /// What an entry of `authMethods` says. One that has no id is no way to sign in.
     fn of(method: &Value) -> Option<AuthMethod> {
         let id = text(method, "id").filter(|id| !id.is_empty())?;
-        let login = match text(method, "type") {
-            Some("terminal") => Login::Terminal {
-                args: method
+        let meta_term = method.get("_meta").and_then(|m| m.get("terminal-auth")).filter(|v| v.is_object());
+        let login = if text(method, "type") == Some("terminal") || meta_term.is_some() {
+            let src = meta_term.unwrap_or(method);
+            Login::Terminal {
+                args: src
                     .get("args")
+                    .or_else(|| method.get("args"))
                     .and_then(Value::as_array)
                     .map(|args| args.iter().filter_map(Value::as_str).map(str::to_string).collect())
                     .unwrap_or_default(),
-                env: method
+                env: src
                     .get("env")
+                    .or_else(|| method.get("env"))
                     .and_then(Value::as_object)
                     .map(|env| env.iter().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string()))).collect())
                     .unwrap_or_default(),
-            },
-            _ => Login::Agent,
+            }
+        } else {
+            Login::Agent
         };
+        let about = text(method, "description")
+            .or_else(|| meta_term.and_then(|t| text(t, "label")))
+            .map(|words| words.trim().to_string())
+            .unwrap_or_default();
         Some(AuthMethod {
             id: id.to_string(),
             name: text(method, "name").filter(|name| !name.trim().is_empty()).unwrap_or(id).to_string(),
-            about: text(method, "description").map(|words| words.trim().to_string()).unwrap_or_default(),
+            about,
             login,
         })
     }
@@ -231,5 +240,32 @@ mod tests {
         assert_eq!(how_it_ended(None, Some(2)), "it was ended by signal 2 (interrupt)");
         assert_eq!(how_it_ended(None, Some(31)), "it was ended by signal 31");
         assert_eq!(how_it_ended(None, None), "it ended, and no one can say how");
+    }
+
+    #[test]
+    fn opencode_meta_terminal_auth_is_recognized_as_a_terminal_sign_in() {
+        let result = json!({"authMethods": [
+            {
+                "id": "opencode-login",
+                "name": "Login with OpenCode",
+                "description": "Run `opencode auth login` in the terminal",
+                "_meta": {
+                    "terminal-auth": {
+                        "command": "opencode",
+                        "args": ["auth", "login"],
+                        "label": "OpenCode Terminal Login"
+                    }
+                }
+            }
+        ]});
+        let ways = auth_methods_of(&result);
+        assert_eq!(ways.len(), 1);
+        assert_eq!(ways[0].id, "opencode-login");
+        assert_eq!(ways[0].login, Login::Terminal { args: vec!["auth".into(), "login".into()], env: vec![] });
+        let command: Vec<String> = vec!["opencode".into(), "acp".into()];
+        assert_eq!(
+            how_to_sign_in(&ways, &command),
+            "sign in with --auth: opencode-login (Login with OpenCode); or by hand: `opencode acp auth login`"
+        );
     }
 }

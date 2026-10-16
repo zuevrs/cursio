@@ -398,6 +398,26 @@ impl Engine {
                 }
                 return;
             }
+            // `pi-acp` sends startup package/extension messages before any turn as `agent_message_chunk` with `_meta.piAcp.notify`.
+            Some("agent_message_chunk")
+                if !matches!(self.phase, Phase::Turn(_))
+                    && !self.replaying
+                    && update.pointer("/_meta/piAcp/notify").is_some() =>
+            {
+                if let Some(note_text) = update
+                    .get("content")
+                    .and_then(|c| text(c, "text"))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let level = update.pointer("/_meta/piAcp/notify").and_then(Value::as_str);
+                    let bad = matches!(level, Some("error" | "fatal" | "warning" | "warn"));
+                    let shown = self.look.dim(&format!("  \u{b7} {}", cut(note_text, self.room())));
+                    self.note(out, &shown);
+                    self.window(out, chat::Event::Note { text: note_text.to_string(), bad });
+                }
+                return;
+            }
             _ => {}
         }
         if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {
