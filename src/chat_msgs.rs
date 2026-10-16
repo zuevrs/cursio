@@ -1,7 +1,7 @@
-//! What a person can do with one message of a conversation (copy it, quote it in the field, put it back in the field to change it, say
-//! it again, begin another session from it), and how much of a very long conversation is built at a time.
+//! What a person can do with one message of a conversation (copy it, quote it in the field, go back to before it and have its words in
+//! the field, begin another session from an answer), and how much of a very long conversation is built at a time.
 //!
-//! The window's side (the small buttons under a message, the row that shows earlier messages) is in `chat_ui`. What is decided here is
+//! The window's side (the small buttons in the corner of his message and under an answer, the row that shows earlier messages) is in `chat_ui`. What is decided here is
 //! plain data and plain functions, so that it is tested without a window: which of the actions a message has in the state the
 //! conversation is in, what it says as plain text and as Markdown, the quote, and how the window of rows moves when earlier ones are
 //! asked for.
@@ -19,13 +19,10 @@ pub enum Action {
     Copy,
     /// Put its words in the field as a Markdown quote, to answer it.
     Quote,
-    /// Put what the user said, and the files that went with it, back in the field, to change it and say it as a new turn.
-    Edit,
-    /// Say it to the agent again as it was, as a new turn.
-    Again,
-    /// Roll the conversation transcript and files back to this turn.
+    /// Go back to before this message: the chat and the files of the turn are taken back, and what the user said (and the files that went
+    /// with it) is put in the field, to change it and say it as a new turn. The agent's own history is not rewritten.
     Revert,
-    /// Begin another session from this turn, in a tab of its own.
+    /// Begin another session from this answer, in a tab of its own.
     Fork,
     /// Say a message that waits for its turn now: the agent is asked to stop, and this goes first.
     SendNow,
@@ -37,8 +34,6 @@ impl Action {
         match self {
             Action::Copy => "copy",
             Action::Quote => "quote",
-            Action::Edit => "edit",
-            Action::Again => "again",
             Action::Revert => "revert",
             Action::Fork => "fork",
             Action::SendNow => "send-now",
@@ -50,9 +45,7 @@ impl Action {
         match self {
             Action::Copy => "Copy",
             Action::Quote => "Quote",
-            Action::Edit => "Edit and send again",
-            Action::Again => "Send again",
-            Action::Revert => "Revert to here",
+            Action::Revert => "Go back to before this message",
             Action::Fork => "Fork from here",
             Action::SendNow => "Send now",
         }
@@ -63,9 +56,7 @@ impl Action {
         match self {
             Action::Copy => None,
             Action::Quote => Some("Put it in the field as a quote"),
-            Action::Edit => Some("Put the words and files back in the field. Sending is a new turn: the agent's history is not rewritten"),
-            Action::Again => Some("The same words and files, as a new turn"),
-            Action::Revert => Some("Roll the conversation and working tree back to this turn"),
+            Action::Revert => Some("The chat and the files go back and the words are put in the field. The agent still remembers what came after"),
             Action::Fork => Some("Branch a new chat pane seeded up to this turn"),
             Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
         }
@@ -97,8 +88,9 @@ pub fn in_flight(log: &ChatLog, at: usize) -> bool {
 }
 
 /// What can be done with this item in this state, in the order of the buttons. A message that waits for its turn can be said now, copied
-/// and quoted, and has its own way to be taken back; a message that has no words (files alone) can only be said again; what is no message
-/// (a tool, a plan, the end of a turn) has nothing.
+/// and quoted, and has its own way to be taken back; a message that has no words (files alone) can only be taken back; what is no message
+/// (a tool, a plan, the end of a turn) has nothing. His message is never forked from: the session that is begun from a turn is the one that
+/// ends in the agent's answer, and the button for it is under the answer.
 pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
     let mut out = Vec::new();
     match item {
@@ -114,14 +106,9 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
             if *queued {
                 return out;
             }
-            // Said now, a message would only wait behind the turn that goes on: it is not offered then.
+            // Taken back while the agent works, the words would be put in the field to wait behind a turn that is going on: it is not offered then.
             if now.open && !now.busy && (words || !files.is_empty()) {
-                out.extend([Action::Edit, Action::Again, Action::Revert]);
-                if now.can_fork {
-                    out.push(Action::Fork);
-                }
-            } else if now.open && now.can_fork && words {
-                out.push(Action::Fork);
+                out.push(Action::Revert);
             }
         }
         Item::Said(text) if !text.trim().is_empty() => {
@@ -502,15 +489,38 @@ mod tests {
     #[test]
     fn what_can_be_done_with_a_message_depends_on_who_said_it_and_on_what_the_agent_is_at() {
         use Action::*;
-        // The user's message: all of it, when the agent has nothing to do; no new turn can be begun from it while the agent is busy.
-        assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Edit, Again, Revert]);
+        // The user's message: Copy, Quote and the one arrow back, when the agent has nothing to do; there is no way back while it is busy.
+        assert_eq!(actions(&user("hi"), false, IDLE), [Copy, Quote, Revert]);
         assert_eq!(actions(&user("hi"), false, BUSY), [Copy, Quote]);
         // The agent's: Fork is offered when the agent can fork, and Revert is only on the user's message.
         assert_eq!(actions(&said("hello"), false, IDLE), [Copy, Quote]);
         let forking = Now { can_fork: true, ..IDLE };
-        assert_eq!(actions(&user("hi"), false, forking), [Copy, Quote, Edit, Again, Revert, Fork]);
         assert_eq!(actions(&said("hello"), false, forking), [Copy, Quote, Fork]);
         assert_eq!(actions(&said("hello"), false, Now { open: false, ..forking }), [Copy, Quote]);
+    }
+
+    #[test]
+    fn his_message_has_no_fork_and_no_pencil_and_no_send_again_whatever_the_agent_can_do() {
+        use Action::*;
+        // Fork stays under the answer (above); under his message there is the arrow and nothing that branches or says it again.
+        for now in [IDLE, BUSY, Now { can_fork: true, ..IDLE }, Now { can_fork: true, ..BUSY }] {
+            let his = actions(&user("hi"), false, now);
+            assert!(!his.contains(&Fork), "{now:?}: {his:?}");
+            assert_eq!(his.contains(&Revert), now.open && !now.busy, "the arrow is there while the agent is idle, and not while it works: {now:?}");
+        }
+        assert_eq!(actions(&user("hi"), false, Now { can_fork: true, ..IDLE }), [Copy, Quote, Revert]);
+        assert_eq!(actions(&user("hi"), false, Now { can_fork: true, ..BUSY }), [Copy, Quote]);
+        let names: Vec<_> = [Copy, Quote, Revert, Fork, SendNow].map(Action::name).into();
+        assert_eq!(names, ["copy", "quote", "revert", "fork", "send-now"], "the names that scripts click are kept; edit and again are gone");
+    }
+
+    #[test]
+    fn the_arrow_says_it_goes_back_to_before_the_message_and_that_the_agent_still_remembers() {
+        assert_eq!(Action::Revert.label(), "Go back to before this message");
+        assert_eq!(
+            Action::Revert.about(),
+            Some("The chat and the files go back and the words are put in the field. The agent still remembers what came after")
+        );
     }
 
     #[test]
@@ -525,10 +535,11 @@ mod tests {
     }
 
     #[test]
-    fn a_message_of_files_alone_can_be_said_again_and_edited_and_has_no_words_to_copy() {
+    fn a_message_of_files_alone_can_only_be_taken_back_and_has_no_words_to_copy() {
         use Action::*;
         let alone = files("", &["/a/b.png"]);
-        assert_eq!(actions(&alone, false, IDLE), [Edit, Again, Revert]);
+        assert_eq!(actions(&alone, false, IDLE), [Revert]);
+        assert_eq!(actions(&alone, false, Now { can_fork: true, ..IDLE }), [Revert]);
         assert_eq!(actions(&alone, false, BUSY), Vec::<Action>::new());
         // Nothing at all to say, and nothing to send.
         assert_eq!(actions(&user("  \n"), false, IDLE), Vec::<Action>::new());
@@ -566,7 +577,7 @@ mod tests {
         let said_user = crate::chat::Event::User { text: "go".into(), queued: false, files: vec![] };
         let mut open = log(vec![hello.clone(), said_user.clone()]);
         assert_eq!(Now::of(&open), IDLE);
-        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Edit, Again, Revert]);
+        assert_eq!(actions(&open.items[0], false, Now::of(&open)), [Copy, Quote, Revert]);
         open.apply(crate::chat::Event::Started);
         assert_eq!(Now::of(&open), BUSY);
         // The agent is at work on what the user said: its rows are in flight, and the user's own words are not.
@@ -607,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_is_said_again_with_what_went_along_with_it_and_only_when_it_was_said() {
+    fn what_the_user_said_comes_back_with_what_went_along_with_it_and_only_when_it_was_said() {
         let mut log = ChatLog::default();
         log.apply(crate::chat::Event::User { text: "look at these".into(), queued: false, files: vec!["/a.png".into()] });
         log.apply(crate::chat::Event::Said { text: "ok".into(), fresh: true });

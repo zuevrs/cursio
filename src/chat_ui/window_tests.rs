@@ -161,7 +161,7 @@ fn a_stop_an_answer_and_a_message_said_again_that_did_not_go_say_so_and_the_pick
 }
 
 #[gpui_kit::test]
-fn the_pencil_of_a_message_keeps_what_is_attached_to_the_draft_and_adds_the_files_of_the_message(cx: &mut TestAppContext) {
+fn the_arrow_of_a_message_keeps_what_is_attached_to_the_draft_and_adds_the_files_of_the_message(cx: &mut TestAppContext) {
     let old = a_file("old.txt");
     let said = vec![Event::User { text: "an older question".into(), queued: false, files: vec![old.to_str().unwrap().into()] }];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -170,7 +170,7 @@ fn the_pencil_of_a_message_keeps_what_is_attached_to_the_draft_and_adds_the_file
         view.update(cx, |view, cx| {
             view.attach(std::slice::from_ref(&draft), cx);
             view.composer.update(cx, |input, cx| input.set_value("my draft", window, cx));
-            view.edit_message(0, window, cx);
+            view.revert_to_here(0, false, window, cx);
             assert_eq!(view.draft(cx), "an older question");
             assert_eq!(view.attached(), [draft.to_str().unwrap(), old.to_str().unwrap()], "the files of the draft stay, those of the message come on top");
         });
@@ -179,13 +179,13 @@ fn the_pencil_of_a_message_keeps_what_is_attached_to_the_draft_and_adds_the_file
 }
 
 #[gpui_kit::test]
-fn what_the_pencil_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) {
+fn what_the_arrow_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) {
     let said = vec![Event::User { text: "an older question".into(), queued: false, files: Vec::new() }];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.composer.update(cx, |input, cx| input.set_value("my draft", window, cx));
-            view.edit_message(0, window, cx);
+            view.revert_to_here(0, false, window, cx);
             assert_eq!(view.draft(cx), "an older question");
         });
         window.render_frame(cx);
@@ -211,8 +211,11 @@ fn what_the_user_said_has_a_pill_with_its_time_and_its_buttons_keep_their_names_
         crate::probe::forget();
         window.render_frame(cx);
         let all = crate::probe::all();
-        for name in ["msg-copy-0", "msg-quote-0", "msg-edit-0", "msg-again-0", "msg-time-0", "chat-send"] {
+        for name in ["msg-copy-0", "msg-quote-0", "msg-revert-0", "msg-time-0", "chat-send"] {
             assert!(all.contains(&format!("{name}:")), "missing {name} in:\n{all}");
+        }
+        for name in ["msg-edit-0", "msg-again-0", "msg-fork-0"] {
+            assert!(!all.contains(&format!("{name}:")), "his message has no {name}, and the window drew one:\n{all}");
         }
         let boxes: std::collections::BTreeMap<String, (f32, f32, f32, f32)> = all
             .lines()
@@ -222,8 +225,8 @@ fn what_the_user_said_has_a_pill_with_its_time_and_its_buttons_keep_their_names_
                 Some((name.to_string(), (nums.next()?, nums.next()?, nums.next()?, nums.next()?)))
             })
             .collect();
-        let again = boxes["msg-again-0"];
-        assert!((again.2 - STRIP).abs() <= 1.0 && (again.3 - STRIP).abs() <= 1.0, "a button of the pill keeps its size, got {again:?}");
+        let arrow = boxes["msg-revert-0"];
+        assert!((arrow.2 - STRIP).abs() <= 1.0 && (arrow.3 - STRIP).abs() <= 1.0, "a button of the pill keeps its size, got {arrow:?}");
         let (time, copy) = (boxes["msg-time-0"], boxes["msg-copy-0"]);
         assert!(time.0 + time.2 <= copy.0 + 1.0, "the time is on the left of the buttons: {time:?} {copy:?}");
         let send = boxes["chat-send"];
@@ -1025,6 +1028,32 @@ fn inline_hunk_accept_reject_and_turn_changes_summary_bar_work_in_window(cx: &mu
 }
 
 #[gpui_kit::test]
+fn his_message_has_the_arrow_and_no_pencil_no_send_again_and_no_fork_where_the_answer_has_the_fork(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::Forkable { can: true },
+        Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        for name in ["msg-copy-0", "msg-quote-0", "msg-revert-0", "msg-fork-1"] {
+            assert!(all.contains(&format!("{name}:")), "missing {name} in:\n{all}");
+        }
+        for name in ["msg-edit-0", "msg-again-0", "msg-fork-0", "msg-edit-1", "msg-again-1", "msg-revert-1"] {
+            assert!(!all.contains(&format!("{name}:")), "unexpected {name} in:\n{all}");
+        }
+        assert!(view.read(cx).terminal.read(cx).chat().is_some_and(|log| log.can_fork), "the agent can fork, and still his message has no fork");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("cursio-revert-win-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1063,13 +1092,13 @@ fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill
         crate::probe::forget();
         window.render_frame(cx);
         let all = crate::probe::all();
-        // User messages expose msg-revert-{ix} and msg-fork-{ix}; assistant messages expose msg-fork-{ix} without msg-revert-{ix}.
+        // User messages expose msg-revert-{ix} and no fork; assistant messages expose msg-fork-{ix} without msg-revert-{ix}.
         assert!(all.contains("msg-revert-0:"), "missing msg-revert-0 in:\n{all}");
-        assert!(all.contains("msg-fork-0:"), "missing msg-fork-0 in:\n{all}");
+        assert!(!all.contains("msg-fork-0:"), "his message has no fork, in:\n{all}");
         assert!(!all.contains("msg-revert-1:"), "unexpected msg-revert-1 in:\n{all}");
         assert!(all.contains("msg-fork-1:"), "missing msg-fork-1 in:\n{all}");
         assert!(all.contains("msg-revert-3:"), "missing msg-revert-3 in:\n{all}");
-        assert!(all.contains("msg-fork-3:"), "missing msg-fork-3 in:\n{all}");
+        assert!(!all.contains("msg-fork-3:"), "his message has no fork, in:\n{all}");
         assert!(!all.contains("msg-revert-5:"), "unexpected msg-revert-5 in:\n{all}");
         assert!(all.contains("msg-fork-5:"), "missing msg-fork-5 in:\n{all}");
         // Synthesized model/agent switch chip is present.

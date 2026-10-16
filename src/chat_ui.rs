@@ -1458,8 +1458,7 @@ impl ChatView {
     }
 
     /// Words and files that were told once are told again, as a new turn at the end of the conversation: nothing before it is rewritten
-    /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well, and what "Send again" does under
-    /// a message of the user.
+    /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well.
     fn say_again(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {
         if !self.tell(&chat::Input::Say { text: text.clone(), files }, cx) {
             return;
@@ -1515,30 +1514,6 @@ impl ChatView {
         window.focus(&self.focus, cx);
     }
 
-    /// What the user said at `ix` comes back to the field, with its files, to be changed and sent: as a new turn (see `say_again`), so
-    /// that the conversation is not rewritten.
-    fn edit_message(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((text, files)) = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix)) else { return };
-        // The draft is not thrown away: its files stay attached (those of the message come on top), and the words are put in the field in
-        // the way that keeps its history, so that Command-Z brings the draft back.
-        self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
-        self.composer.update(cx, |input, cx| {
-            input.replace_all(text.clone(), window, cx);
-            input.set_cursor_position(end_of(&text), window, cx);
-        });
-        self.empty = text.trim().is_empty();
-        self.offering = None;
-        self.recall.at = None;
-        window.focus(&self.focus, cx);
-        cx.notify();
-    }
-
-    /// What the user said at `ix` is said again, as it was, as a new turn.
-    fn repeat_message(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some((text, files)) = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix)) else { return };
-        self.say_again(text, files, cx);
-    }
-
     /// The conversation goes on in a session of its own, seeded up to turn `ix`.
     fn fork_message(&mut self, ix: usize, cx: &mut Context<Self>) {
         cx.emit(ChatEvent::ForkFrom(ix));
@@ -1577,10 +1552,7 @@ impl ChatView {
                 PathBuf::from(&log.cwd)
             };
             let keep = Self::turn_keep_for_revert(&log.items, ix);
-            let user_restore = match log.items.get(ix) {
-                Some(Item::User { text, files, queued: false }) => Some((text.clone(), files.clone())),
-                _ => None,
-            };
+            let user_restore = log.said_at(ix);
             // The checkpoints in the reverted range `keep..` (or at the turn of `ix` if `keep == log.items.len()`): the preview of the
             // revert (`begin_revert`) asks for the same ones.
             let checkpoints = crate::chat_checkpoint::turns_to_undo(&log.items, keep);
@@ -5967,7 +5939,7 @@ fn closes_last_turn(items: &[Item], ix: usize) -> bool {
     turn_end(items, ix).is_some_and(|end| items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(end))
 }
 
-/// The buttons under a message: copy, quote, pin and, for what the user said, edit and say again (`chat_msgs::actions` says which a
+/// The buttons under a message: copy, quote, fork and, for what the user said, the arrow back (`chat_msgs::actions` says which a
 /// message has now). They are in the row all the time, so that nothing moves when they show: they are faded in while the pointer is over
 /// the message (`group` is its column) or the keyboard is among them, and are there for good under the last answer of a turn that is
 /// over. A script knows each as `msg-NAME-N`, N being the place of the message among the items; the copy under what the agent said is
@@ -6014,8 +5986,6 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                 Action::Copy if copied => assets::CHECK,
                 Action::Copy => "icons/copy.svg",
                 Action::Quote => assets::CHAT,
-                Action::Edit => assets::PENCIL,
-                Action::Again => "icons/rotate-cw.svg",
                 Action::Revert => assets::UNDO,
                 Action::Fork => assets::GIT_BRANCH,
                 Action::SendNow => assets::PLAY,
@@ -6028,8 +5998,6 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                     on.update(cx, |this, cx| match action {
                         Action::Copy => this.copy_message(ix, cx),
                         Action::Quote => this.quote_message(ix, window, cx),
-                        Action::Edit => this.edit_message(ix, window, cx),
-                        Action::Again => this.repeat_message(ix, cx),
                         Action::Revert => this.begin_revert(ix, window, cx),
                         Action::Fork => this.fork_message(ix, cx),
                         Action::SendNow => this.send_now_message(ix, cx),
