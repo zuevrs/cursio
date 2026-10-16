@@ -215,6 +215,8 @@ struct Pane {
     id: u32,
     pid: u32,
     parent_pane: Option<u32>,
+    /// Whether the pane was started with a command (`agent start` / `Launch` with `input`).
+    started_as_agent: bool,
     inner: Mutex<PaneInner>,
     master: File,
     input: Mutex<mpsc::Sender<Vec<u8>>>,
@@ -226,6 +228,120 @@ struct Pane {
     /// The key of the pane, when it was started to run a chat: made here, put in the environment of its program, and told to
     /// the windows that look at it, over their connections to this server (`Reply::Info`) and nowhere else (see `chat::Token`).
     chat: Option<crate::chat::Token>,
+}
+
+/// Whether `process` (a pane's foreground program) is a known coding agent binary, and not a shell or wrapper.
+pub(crate) fn is_agent_process(process: &str, config: &config::Config) -> bool {
+    let binary = process
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('-');
+    if binary.is_empty()
+        || procinfo::is_shell(binary)
+        || crate::agent_sense::never(binary)
+    {
+        return false;
+    }
+    crate::agents::candidates(config)
+        .iter()
+        .any(|agent| agent.binaries().iter().any(|known| known.eq_ignore_ascii_case(binary)))
+}
+
+/// A pane's place in the family, for counting subagent depth and live children without a pty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Relation {
+    pub id: u32,
+    pub parent: Option<u32>,
+    pub is_agent: bool,
+    pub exited: Option<i32>,
+}
+
+/// Live child panes whose `parent` is `parent` (`exited` is `None`), sorted by pane id.
+pub(crate) fn live_children_of(relations: &[Relation], parent: u32) -> Vec<u32> {
+    let mut out: Vec<u32> = relations
+        .iter()
+        .filter(|rel| rel.parent == Some(parent) && rel.exited.is_none())
+        .map(|rel| rel.id)
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// How many agent panes sit strictly above `pane` in the `parent` chain. Cycle-safe.
+pub(crate) fn agent_depth_of(relations: &[Relation], pane: u32) -> u32 {
+    let mut visited = std::collections::HashSet::new();
+    visited.insert(pane);
+    let mut cur = relations.iter().find(|rel| rel.id == pane).and_then(|rel| rel.parent);
+    let mut depth = 0;
+    while let Some(id) = cur {
+        if !visited.insert(id) {
+            break;
+        }
+        let Some(rel) = relations.iter().find(|rel| rel.id == id) else {
+            break;
+        };
+        if rel.is_agent {
+            depth += 1;
+        }
+        cur = rel.parent;
+    }
+    depth
+}
+
+/// The subagent depth a new child of `parent` would have: counts agent panes at or above `parent`. Cycle-safe.
+pub(crate) fn spawn_depth_from(relations: &[Relation], parent: u32) -> u32 {
+    let mut visited = std::collections::HashSet::new();
+    let mut cur = Some(parent);
+    let mut depth = 0;
+    while let Some(id) = cur {
+        if !visited.insert(id) {
+            break;
+        }
+        let Some(rel) = relations.iter().find(|rel| rel.id == id) else {
+            break;
+        };
+        if rel.is_agent {
+            depth += 1;
+        }
+        cur = rel.parent;
+    }
+    depth
+}
+
+/// Checks `[orchestration]` caps for a `Spawn` or `Launch` carrying `parent_pane`.
+pub(crate) fn check_orchestration_caps(
+    config: &config::OrchestrationConfig,
+    relations: &[Relation],
+    parent_pane: Option<u32>,
+) -> Result<(), String> {
+    let Some(parent) = parent_pane else {
+        return Ok(());
+    };
+    if !config.enabled {
+        return Err(
+            "refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings"
+                .to_string(),
+        );
+    }
+    let child_depth = spawn_depth_from(relations, parent);
+    if child_depth > config.max_depth {
+        let parent_depth = agent_depth_of(relations, parent);
+        return Err(format!(
+            "refused: pane {parent} is at subagent depth {parent_depth} (max_depth = {}); raise `orchestration.max_depth` in config.toml or Settings",
+            config.max_depth
+        ));
+    }
+    let live_children = live_children_of(relations, parent).len() as u32;
+    if live_children >= config.max_children {
+        return Err(format!(
+            "refused: pane {parent} already started {live_children} agents; raise `orchestration.max_children` in config.toml or Settings"
+        ));
+    }
+    Ok(())
 }
 
 impl Pane {
@@ -265,6 +381,14 @@ impl Pane {
             pid: Some(self.pid).filter(|&pid| pid > 0),
             parent: self.parent_pane,
         }
+    }
+
+    /// Whether this pane is an agent (and not a plain shell) for counting subagent depth.
+    fn is_agent(&self, inner: &PaneInner, config: &config::Config) -> bool {
+        (inner.status.is_some() && inner.last_status_source != Some("subagent"))
+            || self.started_as_agent
+            || self.chat.is_some()
+            || is_agent_process(&inner.process, config)
     }
 }
 
@@ -408,6 +532,33 @@ impl Server {
         (!self.subtree_ids(id).contains(&parent)).then_some(parent)
     }
 
+    pub(crate) fn relations(&self, config: &config::Config) -> Vec<Relation> {
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+        let mut out: Vec<Relation> = panes
+            .iter()
+            .map(|pane| {
+                let inner = lock(&pane.inner);
+                Relation {
+                    id: pane.id,
+                    parent: pane.parent_pane,
+                    is_agent: pane.is_agent(&inner, config),
+                    exited: inner.exited,
+                }
+            })
+            .collect();
+        out.sort_by_key(|rel| rel.id);
+        out
+    }
+
+    fn check_caps(&self, parent_pane: Option<u32>) -> Result<(), String> {
+        let Some(parent) = parent_pane else {
+            return Ok(());
+        };
+        let config = config::Config::load().0;
+        let relations = self.relations(&config);
+        check_orchestration_caps(&config.orchestration, &relations, Some(parent))
+    }
+
     // ---- panes -----------------------------------------------------------
 
     fn spawn(self: &Arc<Self>, client: &Arc<Client>, spec: &Spawn) -> Result<(), String> {
@@ -425,6 +576,8 @@ impl Server {
         if lock(&self.panes).contains_key(&spec.pane) {
             return Err(format!("pane {} exists", spec.pane));
         }
+        let parent_pane = self.valid_parent_pane(spec.pane, spec.parent_pane);
+        self.check_caps(parent_pane)?;
         let size = Size {
             cols: spec.cols.max(2),
             rows: spec.rows.max(1),
@@ -449,11 +602,11 @@ impl Server {
         let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
         let reader_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
         let writer_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
-        let parent_pane = self.valid_parent_pane(spec.pane, spec.parent_pane);
         let pane = Arc::new(Pane {
             id: spec.pane,
             pid,
             parent_pane,
+            started_as_agent: spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
@@ -1343,6 +1496,7 @@ impl Server {
     /// Starts a pane for something that has no window: `cursio spawn`, a rig.
     fn launch(self: &Arc<Self>, launch: Launch) -> Result<u32, String> {
         let _naming = lock(&self.naming);
+        self.check_caps(launch.parent_pane)?;
         let name = match launch.name.as_deref().map(wire::tidy_name) {
             Some(None) => return Err("that is not a name".into()),
             Some(Some(name)) => {
@@ -1774,6 +1928,7 @@ impl tmuxsrv::Host for Server {
             id,
             pid: 0,
             parent_pane: None,
+            started_as_agent: false,
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
@@ -3994,6 +4149,7 @@ sleep 6
             id: spec.pane,
             pid: 0,
             parent_pane: spec.parent_pane.filter(|&p| p != spec.pane),
+            started_as_agent: spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
