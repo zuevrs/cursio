@@ -154,6 +154,24 @@ pub fn anew_line(who: &str) -> String {
     format!("{who} began a new conversation: the earlier one was not known by its id.")
 }
 
+/// How many conversation items have arrived so far during a session replay, and the total expected when known.
+pub fn loading_counts(log: &ChatLog) -> (usize, Option<u64>) {
+    let loaded = log.items.iter().filter(|item| !matches!(item, Item::Note { .. })).count();
+    (loaded, log.loading_total)
+}
+
+/// The words shown on the loading screen while a session is being replayed.
+pub fn loading_words(waiting: Option<&str>, loaded: usize, total: Option<u64>) -> String {
+    match waiting {
+        Some(waiting) if !waiting.trim().is_empty() => format!("Taking a little while... ({})", capitalised(waiting.trim())),
+        _ if loaded > 0 => match total.filter(|&total| total >= loaded as u64) {
+            Some(total) => format!("Loading {} of {}", crate::chat::grouped(loaded as u64), crate::chat::grouped(total)),
+            None => format!("Loading {}", crate::chat::grouped(loaded as u64)),
+        },
+        _ => "Loading chat".to_string(),
+    }
+}
+
 /// What a state is, in a line, for a test to read.
 pub fn describe(state: &State, who: &str) -> String {
     match state {
@@ -393,8 +411,22 @@ impl States {
 
     /// The state, in a line, for a test to read.
     pub fn line(&self, cx: &App) -> String {
-        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
-        describe(&self.state(cx), &who)
+        let state = self.state(cx);
+        let (who, loaded, total) = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                let (loaded, total) = loading_counts(log);
+                (log.who.clone(), loaded, total)
+            })
+            .unwrap_or_default();
+        if let State::Loading { waiting: None } = &state
+            && loaded > 0
+        {
+            return format!("loading: {}", loading_words(None, loaded, total));
+        }
+        describe(&state, &who)
     }
 
     /// A session that was loaded and told nothing is looked for among the files of the agent, once: if it had something in it, the
@@ -505,12 +537,9 @@ impl States {
         named(button, move || name.to_string()).into_any_element()
     }
 
-    fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>) -> AnyElement {
+    fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>, loaded: usize, total: Option<u64>) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
-        let line = match waiting {
-            Some(waiting) if !waiting.trim().is_empty() => format!("Taking a little while... ({})", capitalised(waiting.trim())),
-            _ => "Loading chat".to_string(),
-        };
+        let line = loading_words(waiting.as_deref(), loaded, total);
         named(
             Self::centred()
                 .child(Self::disc(who, 32.0, theme))
@@ -1067,8 +1096,15 @@ impl Render for States {
         // The controls of a state that was left are not there any more.
         forget_named("chat-state-");
         let state = self.state(cx);
-        let (who, cwd, commands) =
-            self.terminal.read(cx).chat().map(|log| (log.who.clone(), log.cwd.clone(), !log.commands.is_empty())).unwrap_or_default();
+        let (who, cwd, commands, loaded, total) = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                let (loaded, total) = loading_counts(log);
+                (log.who.clone(), log.cwd.clone(), !log.commands.is_empty(), loaded, total)
+            })
+            .unwrap_or_default();
         let fresh = self.fresh(cx);
         match state {
             State::Plain if fresh => self.room(&who, &cwd, commands, cx),
@@ -1076,7 +1112,7 @@ impl Render for States {
             // The line that says why it is empty goes under the room, where it stood under the greeting.
             State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd, commands, cx)).child(self.anew(&who)).into_any_element(),
             State::Anew => self.anew(&who),
-            State::Loading { waiting } => self.loading(&who, &cwd, waiting),
+            State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total),
             State::Failed { words, details } => self.failed(&who, &words, &details, cx),
             State::Silent { .. } => self.silent(&who, &cwd, cx),
         }
@@ -1416,6 +1452,26 @@ mod tests {
         assert_eq!(stopped_line_words("cancelled"), "Stopped");
         assert_eq!(stopped_line_words("stopped"), "Stopped");
         assert_eq!(stopped_line_words("stopped: out of output tokens"), "Stopped \u{b7} out of output tokens");
+    }
+
+    #[test]
+    fn loading_words_shows_grouped_progress_while_session_replay_arrives() {
+        assert_eq!(loading_words(None, 0, None), "Loading chat");
+        assert_eq!(loading_words(None, 0, Some(1_000)), "Loading chat");
+        assert_eq!(loading_words(None, 240, None), "Loading 240");
+        assert_eq!(loading_words(None, 240, Some(1_000)), "Loading 240 of 1,000");
+        assert_eq!(loading_words(None, 1_250, Some(10_000)), "Loading 1,250 of 10,000");
+        assert_eq!(loading_words(Some("waiting for the program"), 240, Some(1_000)), "Taking a little while... (Waiting for the program)");
+
+        let mut replaying = log(vec![
+            hello(false, Some("sess-1000")),
+            Event::Loading { total: 1_000 },
+            Event::User { text: "first".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "answer".into(), fresh: true },
+        ]);
+        assert_eq!(loading_counts(&replaying), (2, Some(1_000)));
+        replaying.apply(hello(true, Some("sess-1000")));
+        assert_eq!(loading_counts(&replaying), (2, None));
     }
 }
 

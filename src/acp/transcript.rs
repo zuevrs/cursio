@@ -450,7 +450,13 @@ impl Transcript {
     /// What the user said, as far as it was told, as one message.
     pub fn whole_asked(&mut self) -> Vec<Draw> {
         match self.asked.take() {
-            Some((_, said)) if !said.trim().is_empty() => vec![Draw::Asked(cut(&said, MOST_ASKED))],
+            Some((_, said)) if !said.trim().is_empty() => {
+                // A new turn begins: drop ended tools from prior turns so a long session replay
+                // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
+                self.tools.retain(|_, tool| !tool.ended);
+                self.left_out_tools = 0;
+                vec![Draw::Asked(cut(&said, MOST_ASKED))]
+            }
             _ => Vec::new(),
         }
     }

@@ -72,6 +72,8 @@ pub(super) struct Telling {
     goal: Option<chat::Event>,
     /// Whether the agent takes pictures in a prompt (nor is this part of the conversation).
     takes: Option<chat::Event>,
+    /// Total items expected during a session replay, when the agent reported it.
+    pub(super) loading: Option<chat::Event>,
     /// The subagents that omp runs, as the agent's updates told of them: what a window is told is all of them, each time.
     pub(super) roster: plan::Roster,
     pub(super) kept: VecDeque<chat::Event>,
@@ -87,10 +89,10 @@ pub(super) struct Telling {
 /// may ask it for all that was said.
 const BEAT: Duration = Duration::from_secs(1);
 
-/// The most that is kept to be told again: a conversation of a day is far
-/// less.
-pub(super) const MOST_KEPT: usize = 1 << 20;
-pub(super) const MOST_KEPT_EVENTS: usize = 4000;
+/// The most that is kept to be told again: a long conversation replay can have
+/// tens of thousands of events before the window subscribes.
+pub(super) const MOST_KEPT: usize = 5 << 20;
+pub(super) const MOST_KEPT_EVENTS: usize = 16000;
 /// A message that is kept in one piece is at most so long, so that what is told
 /// again is never an event too long for a window to take.
 pub(super) const MOST_PIECE: usize = 16 * 1024;
@@ -900,7 +902,13 @@ impl Engine {
         }
         match &event {
             chat::Event::Working { .. } => self.chat.working = Some(event.clone()),
-            chat::Event::Hello { .. } => self.chat.hello = Some(event.clone()),
+            chat::Event::Hello { ready, .. } => {
+                if *ready {
+                    self.chat.loading = None;
+                }
+                self.chat.hello = Some(event.clone());
+            }
+            chat::Event::Loading { .. } => self.chat.loading = Some(event.clone()),
             chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
             chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
             chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
@@ -980,6 +988,9 @@ impl Engine {
         out.push(Out::Chat(chat::Event::Reset));
         if let Some(hello) = self.chat.hello.clone() {
             out.push(Out::Chat(hello));
+        }
+        if let Some(loading) = self.chat.loading.clone() {
+            out.push(Out::Chat(loading));
         }
         if let Some(settings) = self.chat.settings.clone() {
             out.push(Out::Chat(settings));
