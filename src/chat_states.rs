@@ -347,6 +347,28 @@ pub struct States {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The room of a wait, in the middle of whatever it is laid over: the tile of the agent, and under it a turning spinner and what is
+/// being waited for. The conversation draws it while a session is asked for (`States::loading`); the window draws it as the card of a
+/// pane that is switched between its two forms (`workspace/switch_cover.rs`), so that one calm card follows the other. `name` and
+/// `spin` are how a script and the spinner's own motion know this one.
+pub(crate) fn waiting_room(tile: Div, words: SharedString, look: Look, name: &'static str, spin: &'static str) -> Div {
+    let Look { theme, dim, .. } = look;
+    named(
+        States::centred().child(tile).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .text_size(px(PROSE))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(widgets::spinner(12.0, dim, spin))
+                .child(words),
+        ),
+        move || name.to_string(),
+    )
+}
+
 impl States {
     pub fn new(terminal: Entity<Terminal>, look: Look, mono: SharedString, local: bool, cx: &mut Context<Self>) -> States {
         let subscriptions = vec![cx.observe(&terminal, |this, _, cx| {
@@ -538,25 +560,8 @@ impl States {
     }
 
     fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>, loaded: usize, total: Option<u64>) -> AnyElement {
-        let Look { theme, dim, .. } = self.look;
         let line = loading_words(waiting.as_deref(), loaded, total);
-        named(
-            Self::centred()
-                .child(Self::disc(who, 32.0, theme))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S2))
-                        .text_size(px(PROSE))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(widgets::spinner(12.0, dim, "chat-state-spin"))
-                        .child(SharedString::from(line)),
-                ),
-            || "chat-state-loading".to_string(),
-        )
-        .into_any_element()
+        waiting_room(Self::disc(who, 32.0, self.look.theme), line.into(), self.look, "chat-state-loading", "chat-state-spin").into_any_element()
     }
 
     fn failed(&self, who: &str, words: &str, details: &[String], cx: &mut Context<Self>) -> AnyElement {
