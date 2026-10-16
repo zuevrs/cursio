@@ -59,15 +59,15 @@ impl Action {
     }
 
     /// A line more for the tip: what it does, and where that is not what it seems to be.
-    pub fn about(self) -> &'static str {
+    pub fn about(self) -> Option<&'static str> {
         match self {
-            Action::Copy => "As plain text. The arrow beside it copies Markdown",
-            Action::Quote => "Put it in the field as a quote",
-            Action::Edit => "Put the words and files back in the field. Sending is a new turn: the agent's history is not rewritten",
-            Action::Again => "The same words and files, as a new turn",
-            Action::Revert => "Roll the conversation and working tree back to this turn",
-            Action::Fork => "Branch a new chat pane seeded up to this turn",
-            Action::SendNow => "Ask the agent to stop, and say this first. The others stay queued",
+            Action::Copy => None,
+            Action::Quote => Some("Put it in the field as a quote"),
+            Action::Edit => Some("Put the words and files back in the field. Sending is a new turn: the agent's history is not rewritten"),
+            Action::Again => Some("The same words and files, as a new turn"),
+            Action::Revert => Some("Roll the conversation and working tree back to this turn"),
+            Action::Fork => Some("Branch a new chat pane seeded up to this turn"),
+            Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
         }
     }
 }
@@ -153,6 +153,11 @@ pub fn plain(item: &Item) -> Option<String> {
         Item::Said(text) if !text.trim().is_empty() => Some(plain_of(text)),
         _ => None,
     }
+}
+
+/// What Copy puts on the clipboard for a message: its plain words.
+pub fn copy_text(item: &Item) -> Option<String> {
+    plain(item)
 }
 
 /// Markdown as the words that it shows: the marks of headings, emphasis, inline code, links and quotes are taken off, the lines of a
@@ -611,6 +616,19 @@ mod tests {
         assert_eq!(log.said_at(1), None, "that is the agent's");
         assert_eq!(log.said_at(2), None, "that waits, and has its own way to be taken back");
         assert_eq!(log.said_at(9), None);
+    }
+
+    #[test]
+    fn copy_text_gives_a_users_words_as_typed_and_an_answers_plain_words() {
+        assert_eq!(copy_text(&user("a **star** and `tick` as typed")).as_deref(), Some("a **star** and `tick` as typed"));
+        let answer = "## Heading\n\nSome **bold**, *italic* and `code`, see [link](https://x.y).\n\n```rust\nlet x = 1;\n```\n\n| col | val |\n|---|---|\n| **a** | 1 |\n";
+        assert_eq!(
+            copy_text(&said(answer)).as_deref(),
+            Some("Heading\n\nSome bold, italic and code, see link (https://x.y).\n\nlet x = 1;\n\ncol\tval\na\t1")
+        );
+        assert_eq!(copy_text(&Item::Thought("hm".into())), None);
+        assert_eq!(copy_text(&said("   ")), None);
+        assert_eq!(Action::Copy.about(), None);
     }
 
     #[test]
