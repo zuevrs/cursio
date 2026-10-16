@@ -912,11 +912,13 @@ mod tests {
         pairs
     }
 
-    /// The words on the pill of the picked tab, which is what it really is (`design::picked_look`) and not `pill_active`. On a solid
-    /// window the pill lies on the terminal's ground, at its top and at its foot. On the glass it is thin, so what the words stand on
-    /// is a matter of the desktop: over the bar over each of the two worst, white and black. The title is held at the pill's top; the
-    /// quiet words of a row of the sidebar stand lower, in the middle, where the shadow that is painted under the whole pill has
-    /// darkened the bar a little (a thin pill is one step lighter than the bar, and the faintest words need that darkening).
+    /// The words on the pill of the picked tab, which is what it really is (`design::picked_look`) and not `pill_active`. In a window
+    /// that is not `glass` nothing of ours is painted under the bar (a dark pill is thin there too, over the system's glass in the
+    /// app), so the pill is read over the terminal's ground. On the glass it is thin over a bar that is mostly the card, so what the
+    /// words stand on is a matter of the desktop: over the bar over each of the two worst, white and black. The title is held at the
+    /// pill's top and at its foot; the quiet words of a row of the sidebar stand lower, in the middle, where the shadow that is
+    /// painted under the whole pill has darkened what lies behind it a little (a thin pill is one step lighter than that, and the
+    /// faintest words need the darkening; a pill of paper hides it, being solid).
     fn picked_pairs(theme: &Theme) -> Vec<(String, Hsla, Hsla, f32)> {
         let look = crate::design::picked_look(theme);
         let mut pairs = Vec::new();
@@ -926,17 +928,19 @@ mod tests {
             }
         };
         let (text, dim, faint) = (("text", theme.text, 4.5), ("text_dim", theme.text_dim, 3.0), ("text_faint", theme.text_faint, 3.0));
-        if theme.glass {
-            for (behind, desktop) in [("white", white()), ("black", black())] {
-                let bar = over(theme.bar, desktop);
-                let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
-                on(format!("the top of what is picked on the glass over {behind}"), &[text], over(look.top, bar));
-                on(format!("the middle of what is picked on the glass over {behind}"), &[text, dim, faint], over(mix(look.top, look.bottom, 0.5), shaded));
-            }
+        let behind: Vec<(String, Hsla)> = if theme.glass {
+            [("white", white()), ("black", black())]
+                .iter()
+                .map(|(name, desktop)| (format!(" on the glass over {name}"), over(theme.bar, *desktop)))
+                .collect()
         } else {
-            let ground = to_hsla(theme.term.bg);
-            on("the top of what is picked".to_string(), &[text, dim, faint], over(look.top, ground));
-            on("the foot of what is picked".to_string(), &[text, dim, faint], over(look.bottom, ground));
+            vec![(String::new(), to_hsla(theme.term.bg))]
+        };
+        for (at, bar) in behind {
+            let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
+            on(format!("the top of what is picked{at}"), &[text], over(look.top, bar));
+            on(format!("the foot of what is picked{at}"), &[text], over(look.bottom, bar));
+            on(format!("the middle of what is picked{at}"), &[text, dim, faint], over(mix(look.top, look.bottom, 0.5), shaded));
         }
         pairs
     }

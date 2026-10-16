@@ -16,7 +16,7 @@
 
 use crate::scale::px;
 use crate::theme::{
-    Appearance, Chrome, HOVER_STEP, PRESSED_STEP, SELECTED_STEP, Theme, contrast, luminance, mix, schemes,
+    Appearance, Chrome, HOVER_STEP, PRESSED_STEP, SELECTED_STEP, Theme, contrast, luminance, mix, over, schemes,
 };
 use gpui_kit::{
     BoxShadow, Div, Hsla, InteractiveElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
@@ -261,20 +261,31 @@ pub struct PickedLook {
     pub shadow: BoxShadow,
 }
 
-/// The pill of the picked tab on this theme, said once. On a dark window it is the tone a picked thing has always had at its
-/// foot and a little lighter above, with a close shadow of black. On paper it is the pane's own white, a hair deeper at its foot:
-/// it cannot be lighter than the pane, so a fainter shadow does the lifting. On the glass the pill is thin, so that it takes the
-/// tint of the desktop behind it (the text's colour on a dark scheme, the paper on a light one): after the ground, the one fill
-/// of the window that is see-through. Its words are held to the worst desktop there could be (`tests`).
+/// The pill of the picked tab on this theme, said once: lit from above, lifted off the bar by a close shadow of black.
+///
+/// On a dark scheme it is thin, the text's colour over whatever lies behind it, so that it takes the tint of that and is not a
+/// grey chip of its own. That is the glass of the window on a Mac, where nothing of ours is painted under the bar (`theme.bar`
+/// is clear unless `glass` is asked for), and it is the ground anywhere else. A window that is not `glass` is therefore as
+/// see-through here as one that is, and the pill is the one fill besides the ground that is: the exception to "a pill that is
+/// lit is not see-through" (`lit`). Where nothing shows through, over the ground, it is as far from it as the tone that has
+/// always marked a picked thing was at its foot, and lighter above: a thin pill is never the fainter for it. On the glass of the
+/// cards (a bar that is mostly their colour) the desktop can only be lighter, so it is thinner, and its words are held to the
+/// worst desktop there could be (`tests`).
+///
+/// On paper it is the pane's own white, a hair deeper at its foot: it cannot be lighter than the pane, so a fainter shadow does
+/// the lifting, and it is thin only on the glass.
 pub fn picked_look(theme: &Theme) -> PickedLook {
     let paper = fill(theme, Tone::Raised);
-    match (theme.glass, theme.appearance == Appearance::Dark) {
+    match (theme.appearance == Appearance::Dark, theme.glass) {
         (true, true) => PickedLook { top: theme.text.opacity(0.18), bottom: theme.text.opacity(0.10), shadow: cast(2.0, 7.0, 0.30) },
-        (true, false) => PickedLook { top: paper.opacity(0.80), bottom: paper.opacity(0.55), shadow: cast(2.0, 7.0, 0.18) },
-        (false, true) => {
-            let picked = selected(theme, Tone::Raised);
-            PickedLook { top: mix(picked, theme.text, 0.055), bottom: mix(picked, theme.text, 0.015), shadow: cast(2.0, 7.0, 0.50) }
+        (true, false) => {
+            let ground = fill(theme, Tone::Ground);
+            let as_far = contrast(selected(theme, Tone::Raised), ground);
+            let foot = (1..=40).map(|n| n as f32 / 100.0).find(|alpha| contrast(over(theme.text.opacity(*alpha), ground), ground) >= as_far);
+            let foot = foot.unwrap_or(0.40);
+            PickedLook { top: theme.text.opacity(foot + 0.06), bottom: theme.text.opacity(foot), shadow: cast(2.0, 7.0, 0.30) }
         }
+        (false, true) => PickedLook { top: paper.opacity(0.80), bottom: paper.opacity(0.55), shadow: cast(2.0, 7.0, 0.18) },
         (false, false) => PickedLook { top: paper, bottom: mix(paper, black(), 0.035), shadow: cast(2.0, 7.0, 0.16) },
     }
 }
@@ -282,7 +293,6 @@ pub fn picked_look(theme: &Theme) -> PickedLook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::over;
 
     fn themes() -> Vec<(&'static str, Theme)> {
         schemes::all().iter().map(|scheme| (scheme.name, Theme::from_scheme(scheme))).collect()
@@ -483,16 +493,17 @@ mod tests {
         }
     }
 
-    /// The pill of the picked tab, on every scheme and on each of its two looks (a solid window and the glass): painted as
-    /// `picked_look` says, lit from above and with a shadow, see-through on the glass only, and its title readable on it over the
-    /// worst desktop there could be behind (white or black, as `Theme::glassy` holds its words).
+    /// The pill of the picked tab, on every scheme and on each of its two looks (a window that is not `glass`, and the glass):
+    /// painted as `picked_look` says, lit from above and with a shadow, see-through on a dark scheme (the glass of a Mac is
+    /// behind the bar of both looks) and on the glass of a light one, and its title readable on it over the worst desktop there
+    /// could be behind (white or black, as `Theme::glassy` holds its words) or over the ground where nothing is painted under it.
     #[test]
     fn the_picked_tab_is_lifted_on_every_look() {
         use gpui_kit::Fill;
         for scheme in schemes::all() {
             for theme in [Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy()] {
                 let dark = theme.appearance == Appearance::Dark;
-                let name = format!("{} {}", scheme.name, if theme.glass { "on the glass" } else { "solid" });
+                let name = format!("{} {}", scheme.name, if theme.glass { "on the glass" } else { "not glass" });
                 let look = picked_look(&theme);
 
                 // What the window paints is this look and nothing else: a fill that goes from the top to the foot, and a shadow.
@@ -502,9 +513,10 @@ mod tests {
                 assert_eq!(painted.background, Some(Fill::from(lit)), "{name}: the pill is lit from above");
                 assert_eq!(painted.box_shadow, Some(vec![look.shadow.clone()]), "{name}: the pill is lifted by its shadow");
 
-                // See-through on the glass and nowhere else (the ground of a glass window is the other fill that is).
+                // See-through where a desktop can show behind it and the pill is not paper: on every dark scheme, glass or not (the
+                // bar is clear over the system's glass), and on the glass of a light one. Paper that is not on the glass is solid.
                 for edge in [look.top, look.bottom] {
-                    assert_eq!(edge.a < 1.0, theme.glass, "{name}: the pill's alpha is {}", edge.a);
+                    assert_eq!(edge.a < 1.0, dark || theme.glass, "{name}: the pill's alpha is {}", edge.a);
                 }
 
                 // Every look has a shadow: black, soft, falling down, and not so dark that it is a line.
@@ -514,9 +526,10 @@ mod tests {
                 assert!((0.12..=0.55).contains(&look.shadow.color.a), "{name}: a shadow of alpha {}", look.shadow.color.a);
                 assert!(down > 0.0 && (4.0..=12.0).contains(&blur), "{name}: a shadow {down} down and {blur} soft");
 
-                // Where it is read: on a solid window over the bar, which is the ground; on the glass over the bar over a desktop, and
-                // the desktops tried are the worst for the words (white, black). The shadow is painted under the whole pill (it is not
-                // cut out of it), so the pill is also read over a bar that is as much darker as the shadow is.
+                // Where it is read: with nothing painted under the bar, over the ground (the least that is behind it: a Mac's glass is
+                // behind it in the window); on the glass over the bar over a desktop, and the desktops tried are the worst for the
+                // words (white, black). The shadow is painted under the whole pill (it is not cut out of it), so the pill is also read
+                // over a bar that is as much darker as the shadow is.
                 let desktops: Vec<(&str, Hsla)> = if theme.glass { vec![("white", white()), ("black", black())] } else { vec![("", white())] };
                 for (behind, desktop) in desktops {
                     let bar = if theme.glass { over(theme.bar, desktop) } else { fill(&theme, Tone::Ground) };
