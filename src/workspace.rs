@@ -14,6 +14,7 @@ mod firstrun;
 mod forms;
 mod goto;
 mod handoff;
+mod handoff_door;
 mod harness;
 mod look;
 mod menus;
@@ -559,6 +560,8 @@ struct PaneMenu {
     ask: Who,
     /// It has only what is done to the pane itself (zoom, the moves): it was opened by the button that moves the pane.
     own_only: bool,
+    /// It is the door of a hand-off (`handoff_door`) and not the menu of the pane: whose door it is.
+    door: Option<handoff_door::Door>,
     /// The menu itself, the library's: it has the keys, and says when it is let go.
     popup: Entity<PopupMenu>,
     _let_go: Subscription,
@@ -1142,6 +1145,7 @@ impl Render for Workspace {
         probe::forget_named("review-");
         probe::forget_named("ship-");
         probe::forget_named("pane-menu-");
+        probe::forget_named("handoff-door");
         probe::forget_named("pick-");
         probe::forget_named("overview-");
         probe::forget_named("pane-branch-");

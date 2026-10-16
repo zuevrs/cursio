@@ -1020,6 +1020,8 @@ impl Workspace {
 
     /// Does what was picked in the menu of a session, and closes the menu.
     fn session_do(&mut self, what: SessionDo, item: &Item, seen: &Seen, window: &mut Window, cx: &mut Context<Self>) {
+        // Where the menu was: the door of a hand-off opens there.
+        let at = self.files.card.menu.as_ref().map_or((0.0, 0.0), |menu| menu.at);
         self.files.card.menu = None;
         self.focus_current(window, cx);
         let (product, id) = match seen {
@@ -1070,6 +1072,9 @@ impl Workspace {
                     match carry {
                         crate::workspace::handoff::Carry::Fork => self.fork_row(past, window, cx),
                         crate::workspace::handoff::Carry::HandOff(to) => self.hand_off_row(past, to, window, cx),
+                        crate::workspace::handoff::Carry::Door => {
+                            self.open_hand_off_door_of_session(past.clone(), gpui_kit::point(gpui_kit::px(at.0), gpui_kit::px(at.1)), window, cx)
+                        }
                     }
                 }
             }

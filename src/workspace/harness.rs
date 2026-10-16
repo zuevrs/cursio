@@ -436,7 +436,9 @@ impl Workspace {
             out.push_str(&format!("mark menu: open (pane {})\n", menu.pane));
             out.push_str(&format!("mark name: \"{}\"\n", menu.name.read(cx).text()));
         }
-        if let Some(menu) = &self.pane_menu {
+        if let Some(door) = self.pane_menu.as_ref().and_then(|menu| menu.door.as_ref()) {
+            out.push_str(&self.door_describe(door, cx));
+        } else if let Some(menu) = &self.pane_menu {
             let items: Vec<String> = Self::pane_menu_items(menu.selected, &menu.ask)
                 .into_iter()
                 .filter(|_| !menu.own_only)
