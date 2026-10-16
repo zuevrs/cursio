@@ -54,20 +54,28 @@ fn facts() -> Facts {
 }
 
 /// The welcome over `facts`, with this config, in a window that is as GPUI's test platform gives it.
+fn open_welcome_window(
+    cx: &mut TestAppContext,
+    config: &Config,
+    facts: Facts,
+) -> (AnyWindowHandle, Entity<WelcomeView>) {
+    let theme = Theme::new(Appearance::Dark);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| WelcomeView::with(config, theme, facts, window, cx))
+        })
+        .expect("a window")
+    })
+}
+
 fn welcome_window(
     cx: &mut TestAppContext,
     config: &Config,
     facts: Facts,
 ) -> (WindowGuard, AnyWindowHandle, Entity<WelcomeView>) {
     let guard = lock_window();
-    let theme = Theme::new(Appearance::Dark);
-    let (handle, view) = cx.update(|cx| {
-        gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| WelcomeView::with(config, theme, facts, window, cx))
-        })
-        .expect("a window")
-    });
+    let (handle, view) = open_welcome_window(cx, config, facts);
     (guard, handle, view)
 }
 
@@ -116,20 +124,27 @@ fn describe(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> String {
 /// A frame is drawn twice (a scrolled body knows its length one frame late), and the controls it drew are read: where each is, as its
 /// left and top edge, its width and its height.
 fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    crate::probe::all()
-        .lines()
-        .filter_map(|line| {
-            let (name, rest) = line.split_once(": ")?;
-            let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
-            Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
-        })
-        .collect()
+    for _ in 0..4 {
+        let map = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                crate::probe::forget();
+                window.render_frame(cx);
+                crate::probe::all()
+                    .lines()
+                    .filter_map(|line| {
+                        let (name, rest) = line.split_once(": ")?;
+                        let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+                        Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
+                    })
+                    .collect::<BTreeMap<String, [f32; 4]>>()
+            })
+            .expect("the window is open");
+        if !map.is_empty() {
+            return map;
+        }
+    }
+    BTreeMap::new()
 }
 
 /// The names of the controls a frame drew.
@@ -137,11 +152,21 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     spots(cx, handle).into_keys().collect()
 }
 
+fn centre_of(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> (f32, f32) {
+    for _ in 0..4 {
+        if let Some(pos) = crate::probe::centre(name) {
+            return pos;
+        }
+        spots(cx, handle);
+    }
+    crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"))
+}
+
 /// Takes the body to where the control is in the middle of what is seen, so that a click on it lands on it and not on the footer or
 /// on what is clipped (the scripts of the e2e suite do the same with `scroll`).
 fn bring_into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &str) {
     drawn(cx, handle);
-    let (_, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    let (_, y) = centre_of(cx, handle, name);
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             let bounds = view.scroll.bounds();
@@ -159,7 +184,7 @@ fn bring_into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
 
 fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &'static str) {
     bring_into_view(cx, handle, view, name);
-    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    let (x, y) = centre_of(cx, handle, name);
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_event(
@@ -210,10 +235,7 @@ fn the_look_is_the_second_of_four_steps_whether_or_not_another_terminal_left_set
     // With the settings of another terminal there, the step is the same, and says them too.
     let mut with = facts();
     with.looks = vec![crate::import::Found { source: crate::import::Source::Ghostty, path: PathBuf::from("/stand-in-home/ghostty") }];
-    let (_guard2, handle2, view2) = {
-        drop(_guard);
-        welcome_window(cx, &Config::default(), with)
-    };
+    let (handle2, view2) = open_welcome_window(cx, &Config::default(), with);
     go(cx, handle2, &view2, Step::Look);
     let said = describe(cx, &view2);
     assert!(said.contains("step: 2 of 4 (Bring your look along)"), "it keeps the name it had when that was all it was for: {said}");
@@ -310,10 +332,7 @@ fn the_agents_step_offers_one_button_for_every_agent_that_is_here_and_has_hooks_
         row.hooks = Standing::Done;
     }
     drop(view);
-    let (_guard2, handle2, view2) = {
-        drop(_guard);
-        welcome_window(cx, &Config::default(), done)
-    };
+    let (handle2, view2) = open_welcome_window(cx, &Config::default(), done);
     assert!(!describe(cx, &view2).contains("all found agents"), "{}", describe(cx, &view2));
     assert!(!drawn(cx, handle2).iter().any(|name| name == "welcome-setup-all"));
 }
@@ -336,7 +355,7 @@ fn an_install_command_is_run_in_a_tab_only_by_the_button_under_it(cx: &mut TestA
 /// The pointer goes down on a control and stays there, or comes up over it: the two halves of a click, for what is done by each.
 fn pointer(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, name: &'static str, down: bool) {
     bring_into_view(cx, handle, view, name);
-    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    let (x, y) = centre_of(cx, handle, name);
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
         let input = if down {
@@ -417,10 +436,7 @@ fn every_key_is_a_button_with_a_cross_and_dictation_and_the_screen_can_be_tried(
     off.rail.key = String::new();
     let mut undecided = facts();
     undecided.access = Access::Undecided;
-    let (_guard2, handle2, view2) = {
-        drop(_guard);
-        welcome_window(cx, &off, undecided)
-    };
+    let (handle2, view2) = open_welcome_window(cx, &off, undecided);
     go(cx, handle2, &view2, Step::Hints);
     let names = drawn(cx, handle2);
     for name in ["welcome-key-window", "welcome-key-rail", "welcome-allow", "welcome-region-try"] {
