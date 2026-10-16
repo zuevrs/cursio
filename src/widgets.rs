@@ -463,6 +463,8 @@ pub fn arrive(card: Div, id: &'static str) -> AnyElement {
 
 /// A card that floats above the window: the settings, the welcome. It is
 /// opaque, with a shadow and no line round it, and the caller says how big it is.
+/// GPUI's `overflow_hidden` clips to the axis-aligned box, not to `rounded`, so any child
+/// with its own fill that reaches a corner of the card must round that corner too.
 pub fn card(theme: Theme) -> Div {
     div().flex().flex_col().overflow_hidden().rounded(px(CARD_RADIUS)).tone(&theme, Tone::Floating)
 }
