@@ -223,7 +223,7 @@ impl Workspace {
                 });
             }
             if brief.asks > 0 || !brief.last.is_empty() {
-                self.say_when_up(new_pane, prompt, None, window, cx);
+                self.say_when_up(new_pane, prompt, unsent_brief_words(None), window, cx);
             }
         }
         let carried = if mode == HandoffMode::Full { String::new() } else { format!(", with {}", mode.label()) };
@@ -293,7 +293,7 @@ impl Workspace {
                 let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
                 let folder_str = folder.to_string_lossy().into_owned();
                 let prompt = handoff::first_prompt(source.product.name(), &folder_str, Where::Inline(&markdown));
-                self.say_when_up(new_pane, prompt, None, window, cx);
+                self.say_when_up(new_pane, prompt, unsent_brief_words(None), window, cx);
             }
         }
     }
@@ -475,7 +475,7 @@ impl Workspace {
             tab.name = Some(format!("{} \u{2190} {from}", target.label));
         }
         if let (true, Some(pane)) = (target.chat, pane) {
-            self.say_when_up(pane, prompt, saved, window, cx);
+            self.say_when_up(pane, prompt, unsent_brief_words(saved.as_deref()), window, cx);
         }
         // The original keeps its conversation as it was: a line says where the work went.
         let words = format!("Handed off to {}", target.label);
@@ -493,8 +493,8 @@ impl Workspace {
     }
 
     /// Says `text` to the conversation in `pane` as soon as the agent there is up, which is waited for a minute and a half at most:
-    /// a message said before it is ready would be lost, and the first prompt of a hand-off is not to be.
-    fn say_when_up(&mut self, pane: PaneId, text: String, saved: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+    /// a message said before it is ready would be lost, and the first prompt of a hand-off or a task is not to be.
+    pub(super) fn say_when_up(&mut self, pane: PaneId, text: String, unsent: String, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let began = Instant::now();
             loop {
@@ -516,7 +516,7 @@ impl Workspace {
                     };
                     let step = poll_prompt(over, sent, elapsed);
                     if step == PromptPoll::Expired {
-                        this.say(pane, unsent_brief_words(saved.as_deref()), true, cx);
+                        this.say(pane, unsent.clone(), true, cx);
                     }
                     step
                 });
