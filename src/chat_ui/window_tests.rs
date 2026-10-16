@@ -1484,26 +1484,80 @@ fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_n
                 assert!(control.0 >= card.0 - 1.0 && control.0 + control.2 <= card.0 + card.2 + 1.0, "{name} is in the card at {width}px: {control:?} {card:?}");
                 assert!(control.3 <= 28.0, "{name} is a control of the ladder (20, 24, 28, 32) at {width}px: {control:?}");
             }
-            // It is one line at rest: the files are one press away, so no row for a file is there.
-            assert!(!boxes.contains_key(&format!("chat-edit-{at}-0")), "the files of the turn are shut at {width}px");
-            // Pressed, a row for each file, each as high as a row is.
+            // It is open at rest: a row for each file, each as high as a row is, and no row to open more of two files.
+            for row in 0..2 {
+                let line = boxes[&format!("chat-edit-{at}-{row}")];
+                assert!(line.3 >= 24.0 && line.3 <= 40.0, "a file's row is a row at {width}px: {line:?}");
+                assert!(line.0 >= card.0 - 1.0 && line.0 + line.2 <= card.0 + card.2 + 1.0);
+            }
+            assert!(!boxes.contains_key(&format!("chat-edits-more-{at}")), "two files have no row that shows more at {width}px");
+            // Pressed, the card is its line alone, and the files are one press away.
             let ix: usize = at.parse().expect("the card is named by the place of its end of turn");
             view.update(cx, |view, cx| view.toggle(&format!("edits-{ix}"), ix, cx));
             window.render_frame(cx);
             crate::probe::forget();
             window.render_frame(cx);
             let boxes = boxes_drawn();
-            let card = boxes[&format!("chat-turn-edits-{at}")];
-            for row in 0..2 {
-                let line = boxes[&format!("chat-edit-{at}-{row}")];
-                assert!(line.3 >= 24.0 && line.3 <= 40.0, "a file's row is a row at {width}px: {line:?}");
-                assert!(line.0 >= card.0 - 1.0 && line.0 + line.2 <= card.0 + card.2 + 1.0);
-            }
-            // Shut again for the next width.
+            assert!(!boxes.contains_key(&format!("chat-edit-{at}-0")), "the files of the turn are shut when the card is pressed, at {width}px");
+            // Open again for the next width.
             view.update(cx, |view, cx| view.toggle(&format!("edits-{ix}"), ix, cx));
         })
         .unwrap();
     }
+}
+
+#[gpui_kit::test]
+fn a_card_of_more_than_five_files_lists_four_and_a_row_like_theirs_that_lists_the_rest(cx: &mut TestAppContext) {
+    let mut said = vec![Event::User { text: "touch them all".into(), queued: false, files: Vec::new() }];
+    for file in 0..7 {
+        let path = format!("src/part{file}.rs");
+        said.extend([
+            Event::ToolBegan { id: format!("t{file}"), title: format!("Editing {path}"), kind: "edit".into(), parent: None, agent: None, args: None },
+            Event::ToolEnded {
+                id: format!("t{file}"),
+                title: format!("Edited {path}"),
+                ok: true,
+                details: vec![Detail::File(path.clone()), Detail::Removed("old".into()), Detail::Added("new".into())],
+                stopped: false,
+            },
+        ]);
+    }
+    said.extend([Event::Said { text: "Done.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 2 }]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let frames = |window: &mut Window, cx: &mut App| {
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        boxes_drawn()
+    };
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(1400.0)));
+        window.bounds_changed(cx);
+        let boxes = frames(window, cx);
+        let at = boxes.keys().find_map(|name| name.strip_prefix("chat-turn-edits-")).expect("the card of the turn").to_string();
+        let ix: usize = at.parse().expect("the card is named by the place of its end of turn");
+        let card = boxes[&format!("chat-turn-edits-{at}")];
+        // Four files have a row, and the row after them says how many more there are and looks like a file's row.
+        for row in 0..4 {
+            assert!(boxes.contains_key(&format!("chat-edit-{at}-{row}")), "file {row} has a row");
+        }
+        assert!(!boxes.contains_key(&format!("chat-edit-{at}-4")), "the fifth place is the row that shows more, not a file");
+        let (file, more) = (boxes[&format!("chat-edit-{at}-3")], boxes[&format!("chat-edits-more-{at}")]);
+        let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+        assert!(near(more.3, file.3), "the row that shows more is as high as a file's row: {more:?} {file:?}");
+        assert!(near(more.3, 28.0), "and it is a row of 28 points: {more:?}");
+        assert!(near(more.0, file.0) && near(more.2, file.2), "and as wide, where a file's row is: {more:?} {file:?}");
+        assert!(more.1 >= file.1 + file.3 - 1.0, "and it comes after the four: {more:?} {file:?}");
+        assert!(more.1 + more.3 <= card.1 + card.3 + 1.0, "and it is in the card: {more:?} {card:?}");
+        // Pressed, the other three have a row and the row that showed them is gone.
+        view.update(cx, |view, cx| view.toggle(&format!("edits-more-{ix}"), ix, cx));
+        let boxes = frames(window, cx);
+        for row in 0..7 {
+            assert!(boxes.contains_key(&format!("chat-edit-{at}-{row}")), "file {row} has a row once the rest is shown");
+        }
+        assert!(!boxes.contains_key(&format!("chat-edits-more-{at}")), "the row that shows more is gone once it has");
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
