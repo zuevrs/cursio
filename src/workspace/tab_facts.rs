@@ -12,6 +12,7 @@
 //!   said of itself through its hooks.
 
 use super::*;
+use super::overview::Act;
 use crate::facts::{self, Facts, Last};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -401,14 +402,45 @@ struct FactsCard {
     local: bool,
     tab: usize,
     theme: Theme,
+    /// The window the card is of, for what its two buttons do.
+    workspace: gpui_kit::WeakEntity<Workspace>,
+    /// The tab waits for the person: the card has Open and Answer, the two buttons that a card of the Board has for that.
+    asks: bool,
+    /// A button was pressed and the person is on the way to the question: what the card said is over, and it goes with the pointer.
+    gone: bool,
     _tick: Option<Task<()>>,
 }
 
 impl Render for FactsCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.gone {
+            return div().into_any_element();
+        }
         let theme = self.theme;
         let (local, tab) = (self.local, self.tab);
         let arts = build_hover_arts(&self.panes, theme, cx);
+        // What asks for the person has the two buttons the Board gives it: go to the tab, and go to the question. Pressed, they take
+        // the person there and the card goes.
+        let buttons = self.asks.then(|| {
+            let button = |act: Act, kind: widgets::Kind, name: &'static str| {
+                let workspace = self.workspace.clone();
+                probe::named(
+                    widgets::button((name, tab), act.label(), kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.gone = true;
+                        cx.notify();
+                        let _ = workspace.update(cx, |workspace, cx| workspace.board_do(act, tab, window, cx));
+                    })),
+                    move || format!("{name}-{tab}"),
+                )
+            };
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(8.0))
+                .child(button(Act::Resume, widgets::Kind::Secondary, "tab-card-open"))
+                .child(button(Act::Answer, widgets::Kind::Primary, "tab-card-answer"))
+        });
         // How the tab stands has the whole width under the name, in its tone; each other fact is a row of its own.
         let state = self.rows.first().filter(|row| row.is_state()).cloned();
         let has_rows = self.rows.iter().any(|row| !row.is_state());
@@ -515,7 +547,9 @@ impl Render for FactsCard {
             .children(self.hint.clone().map(|hint| {
                 div().min_w_0().line_clamp(2).text_ellipsis().text_size(px(11.5)).line_height(px(16.0)).text_color(widgets::tip_hint(theme)).child(hint)
             }))
+            .children(buttons)
             .when(has_rows, |this| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).children(rows))
+            .into_any_element()
     }
 }
 
@@ -543,6 +577,8 @@ fn said_on_last_row(hint: &str, last: Option<&Last>) -> bool {
 struct CardState {
     /// What it does or waits for, in the colour of how it stands (`facts::state_line`); none for a tab with nothing to say.
     line: Option<(String, facts::Tone)>,
+    /// The pane that speaks for the tab waits for the person: the card then has the two buttons that go to the question.
+    asks: bool,
 }
 
 impl Workspace {
@@ -565,7 +601,7 @@ impl Workspace {
             None => (String::new(), None),
         };
         let step = self.tab_steps(ix).pop().map(|(_, step)| step);
-        Some(CardState { line: facts::state_line(lead.look.state(), &said, step.as_deref(), held) })
+        Some(CardState { line: facts::state_line(lead.look.state(), &said, step.as_deref(), held), asks: lead.look == rail::Look::Waiting })
     }
 
     /// The card of the tab at `ix`, for what shows when it is rested on, or none when the tab has nothing to say of itself.
@@ -604,7 +640,9 @@ impl Workspace {
         let label = SharedString::from(label);
         Some(move |_: &mut Window, cx: &mut gpui_kit::App| {
             let mut found = found.clone();
-            found.state = workspace.read_with(&*cx, |this, cx| this.card_state(id, cx)).ok().flatten().and_then(|state| state.line);
+            let state = workspace.read_with(&*cx, |this, cx| this.card_state(id, cx)).ok().flatten();
+            let asks = state.as_ref().is_some_and(|state| state.asks);
+            found.state = state.and_then(|state| state.line);
             // What the agent said last has a row of its own, and the line a tab gives when its agent is done is those same words:
             // the card says them once.
             let hint = hint_of(hint.clone(), &found).map(SharedString::from);
@@ -612,6 +650,7 @@ impl Workspace {
             let (label, panes) = (label.clone(), panes.clone());
             // A card with no picture has nothing that moves: it is made again only when the window asks.
             let picture = widgets::moves() && any_picture(&panes, &*cx);
+            let workspace = workspace.clone();
             cx.new(|cx| {
                 let tick = picture.then(|| {
                     cx.spawn(async move |this, cx| {
@@ -623,7 +662,7 @@ impl Workspace {
                         }
                     })
                 });
-                FactsCard { label, hint, rows, panes, local, tab: ix, theme, _tick: tick }
+                FactsCard { label, hint, rows, panes, local, tab: ix, theme, workspace, asks, gone: false, _tick: tick }
             })
             .into()
         })

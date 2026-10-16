@@ -29,7 +29,7 @@ const BRANCH_CHARS: usize = 28;
 
 /// What a button of a card does. New ones go on the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Act {
+pub(in crate::workspace) enum Act {
     /// Go to the question that waits.
     Answer,
     /// Open the changes of the tab.
@@ -47,7 +47,7 @@ pub(super) enum Act {
 }
 
 impl Act {
-    pub(super) fn label(self) -> &'static str {
+    pub(in crate::workspace) fn label(self) -> &'static str {
         match self {
             Act::Answer => "Answer",
             Act::Diff => "Review",
@@ -810,7 +810,7 @@ impl Workspace {
     }
 
     /// A button of the card of the tab at `ix` was pressed.
-    pub(super) fn board_do(&mut self, act: Act, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn board_do(&mut self, act: Act, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {
             return;
         }
