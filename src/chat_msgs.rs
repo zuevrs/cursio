@@ -56,7 +56,7 @@ impl Action {
         match self {
             Action::Copy => None,
             Action::Quote => Some("Put it in the field as a quote"),
-            Action::Revert => Some("The chat and the files go back and the words are put in the field. The agent still remembers what came after"),
+            Action::Revert => Some("Go back to before this message. The agent is started again and told what was said before"),
             Action::Fork => Some("Branch a new chat pane seeded up to this turn"),
             Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
         }
@@ -515,11 +515,11 @@ mod tests {
     }
 
     #[test]
-    fn the_arrow_says_it_goes_back_to_before_the_message_and_that_the_agent_still_remembers() {
+    fn the_arrow_says_it_goes_back_to_before_the_message_and_that_the_agent_is_started_again() {
         assert_eq!(Action::Revert.label(), "Go back to before this message");
         assert_eq!(
             Action::Revert.about(),
-            Some("The chat and the files go back and the words are put in the field. The agent still remembers what came after")
+            Some("Go back to before this message. The agent is started again and told what was said before")
         );
     }
 

@@ -1,6 +1,6 @@
 //! What editing his message where it stands takes (`transcript_edit_box`), as plain data and plain functions with no window, so that
 //! it is tested without one: whether a message can be opened as an edit box, what saying it again would cut from the list and ask
-//! about the files, what a press on the box is (a click or the start of a drag), and the one quiet line under the box. The window's
+//! about the files, and what a press on the box is (a click or the start of a drag). The window's
 //! side (the click, the box, what Send does) is `ChatView` in `chat_ui.rs`.
 
 use super::ChatView;
@@ -33,13 +33,6 @@ pub(super) fn edit_plan(items: &[Item], ix: usize, local: bool) -> EditPlan {
     let keep = ChatView::turn_keep_for_revert(items, ix);
     let files_at_stake = if local { chat_checkpoint::turns_to_undo(items, keep) } else { Vec::new() };
     EditPlan { keep, files_at_stake }
-}
-
-/// The one quiet line under the box while the agent does not yet start again from before the message (the next slice, which makes it
-/// forget what came after, changes this and nothing else): it still remembers what came after. None where nothing came after the message,
-/// so that there is nothing to remember.
-pub(super) fn remembers(items: &[Item], ix: usize) -> Option<&'static str> {
-    (items.len() > ix + 1).then_some("The agent still remembers what came after")
 }
 
 /// How far, in points, the pointer may move between the press and the release for the two to be a click: a hand is not still, and a
@@ -193,14 +186,6 @@ mod tests {
             assert_eq!(edit_plan(&items, ix, true).keep, keep);
             assert_eq!(edit_plan(&items, ix, true).files_at_stake, chat_checkpoint::turns_to_undo(&items, keep));
         }
-    }
-
-    #[test]
-    fn the_quiet_line_says_what_the_agent_still_has_when_something_came_after_the_message() {
-        let items = three_turns();
-        assert_eq!(remembers(&items, 4), Some("The agent still remembers what came after"));
-        assert_eq!(remembers(&items, 8), Some("The agent still remembers what came after"), "its own answer came after it");
-        assert_eq!(remembers(&[said("alone")], 0), None, "nothing came after the message: nothing to remember");
     }
 
     #[test]

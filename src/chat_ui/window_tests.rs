@@ -3222,15 +3222,14 @@ fn a_press_on_his_message_opens_the_box_that_edits_it_in_its_own_place_and_what_
         assert!(send.0 > cancel.0 && send.1 > edit.1 + edit.3 / 2.0, "Cancel and then Send, at the bottom right: {cancel:?} {send:?} in {edit:?}");
         assert!(edit.0 + edit.2 - (send.0 + send.2) < 2.0 * S4, "Send is at the right edge of the box: {send:?} in {edit:?}");
         assert_eq!(view.read(cx).draft(cx), "half a thought", "what was written under the conversation is not touched");
-        assert!(open["msg-edit-note-3"].1 > edit.1 + edit.3 - 1.0, "the quiet line is under the box: {:?}", open.get("msg-edit-note-3"));
-        // Another is opened by the way in, not by a press: the first one is as he said it again, and the box of the last message has the
-        // answer to it still to remember.
+        assert!(!open.contains_key("msg-edit-note-3"), "there is no quiet line under the box: {:?}", open.get("msg-edit-note-3"));
+        // Another is opened by the way in, not by a press: the first one is as he said it again.
         view.update(cx, |view, cx| {
             assert!(view.open_edit(6, window, cx));
         });
         let last = frames_of(window, cx);
         assert!(last.contains_key("msg-edit-box-6") && !last.contains_key("msg-edit-box-3"), "one box at a time: {:?}", last.keys().collect::<Vec<_>>());
-        assert!(last.contains_key("msg-edit-note-6"), "the answer to the last message came after it: {:?}", last.keys().collect::<Vec<_>>());
+        assert!(!last.contains_key("msg-edit-note-6"), "no quiet line under the box: {:?}", last.keys().collect::<Vec<_>>());
         assert!(last.contains_key("msg-box-3"), "the one that was open is as he said it again");
     })
     .unwrap();
@@ -3455,7 +3454,6 @@ fn where_the_turns_after_it_kept_files_send_asks_first_with_three_buttons_and_ea
             let one = asked[name];
             assert!(one.0 >= bar.0 && one.0 + one.2 <= bar.0 + bar.2 + 1.0, "{name} is inside the question: {one:?} in {bar:?}");
         }
-        assert!(!asked.contains_key("msg-edit-note-4"), "the quiet line gives way to the question");
         // Return does not answer it.
         window.press("enter", cx);
     })
@@ -4504,7 +4502,6 @@ fn the_pill_under_the_box_is_not_known_where_it_was_once_it_is_let_go_of(cx: &mu
         });
         let asked = frames_of(window, cx);
         assert!(asked.contains_key("revert-confirm-4") && asked.contains_key("revert-cancel-4"), "the pill is drawn: {:?}", asked.keys().collect::<Vec<_>>());
-        assert!(!asked.contains_key("msg-edit-note-4"), "the quiet line gives way to the pill");
         click_named(window, cx, "revert-cancel-4");
         assert!(view.read(cx).revert_confirm.is_none(), "Cancel on the pill lets it be");
         assert!(the_edit_of(&view, cx).is_some(), "and leaves the box with its words");
@@ -4512,7 +4509,6 @@ fn the_pill_under_the_box_is_not_known_where_it_was_once_it_is_let_go_of(cx: &mu
         // A script reads what was last drawn: what is gone must not be listed, or it is clicked where it was.
         let after = boxes_drawn();
         assert!(!after.contains_key("revert-confirm-4") && !after.contains_key("revert-cancel-4"), "the pill that is gone is still known: {:?}", after.keys().collect::<Vec<_>>());
-        assert!(after.contains_key("msg-edit-note-4"), "the quiet line is back where the pill was");
     })
     .unwrap();
 }
