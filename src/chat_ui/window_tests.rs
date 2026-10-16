@@ -294,14 +294,15 @@ fn a_message_of_more_than_three_and_a_half_lines_is_cut_with_its_corner_and_a_pr
             assert!(one.1 >= long.1 - 1.0 && one.1 + one.3 <= long.1 + long.3 + 1.0, "{name} is in the cut box: {one:?} in {long:?}");
             assert!(one.1 > long.1 + long.3 / 2.0, "{name} is at the bottom of the cut box: {one:?} in {long:?}");
         }
-        window.click(("msg-user", 0usize), cx);
+        // The box is a plain element, not one of the kit's: it is pressed where a script would press it, at the middle of its last drawn box.
+        click_on(window, cx, "msg-fold-0");
         assert!(view.read(cx).is_open(&user_box::key(0), false), "a press opens it");
         let opened = frames_of(window, cx);
         assert!(opened["msg-box-0"].3 >= 40.0 * PROSE * PROSE_LINE, "open, the box holds its 40 lines: {:?}", opened["msg-box-0"]);
         assert!(opened["msg-box-3"].1 > opened["msg-box-0"].1 + 40.0 * PROSE * PROSE_LINE, "what follows is pushed down: {:?} {:?}", opened["msg-box-0"], opened["msg-box-3"]);
         let corner_open = opened["msg-revert-0"];
         assert!(corner_open.1 + corner_open.3 <= opened["msg-box-0"].1 + opened["msg-box-0"].3 + 1.0 && corner_open.1 > opened["msg-box-0"].1 + 40.0 * PROSE * PROSE_LINE - 2.0 * STRIP, "the corner is at the foot of the open box: {corner_open:?}");
-        window.click(("msg-user", 0usize), cx);
+        click_on(window, cx, "msg-fold-0");
         assert!(!view.read(cx).is_open(&user_box::key(0), false), "a second press cuts it again");
         let again = frames_of(window, cx);
         assert!((again["msg-box-0"].3 - cut).abs() <= 2.0, "cut again: {:?}", again["msg-box-0"]);

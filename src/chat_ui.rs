@@ -8134,6 +8134,7 @@ fn bytes_shown(bytes: u64) -> String {
 /// bottom right, and the words leave them room at the end of their last line; what is asked about taking the message back is under the
 /// card. Words of more than three and a half lines are cut there and fade into the card's own tone; a press opens the card (`msg-fold-N`),
 /// and a second one cuts it again.
+#[allow(clippy::too_many_arguments)]
 fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> AnyElement {
     let facts = strip_facts(ix, item, view, cx).filter(|facts| !facts.actions.is_empty());
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), theme, view));

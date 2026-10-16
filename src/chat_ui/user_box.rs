@@ -122,7 +122,7 @@ mod tests {
     fn the_cut_is_three_and_a_half_lines_of_the_prose_which_is_68_points() {
         assert_eq!(CUT_LINES, 3.5);
         assert!((CUT_HEIGHT - 68.25).abs() < 1e-4, "{CUT_HEIGHT}");
-        assert!(FADE < CUT_HEIGHT && FADE > PROSE * PROSE_LINE, "the fade takes most of the last line and not the lines above it");
+        const { assert!(FADE < CUT_HEIGHT && FADE > PROSE * PROSE_LINE, "the fade takes most of the last line and not the lines above it") };
     }
 
     #[test]
