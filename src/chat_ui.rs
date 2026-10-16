@@ -606,6 +606,8 @@ pub struct ChatView {
     /// answers (see `begin_revert`); and how many were asked, to tell a reading that comes for a question that was let go of since.
     revert_ask: Option<RevertAsk>,
     revert_asks: u64,
+    /// His message that is being edited where it stands, while there is one (see `edit_box`).
+    editing: Option<Edit>,
     /// Context file paths suggested as dashed pills above the composer before they are attached.
     pub suggested_files: Vec<String>,
     /// Recent failed command `(command, exit_code)` suggested as a dashed pill above the composer.
@@ -753,11 +755,36 @@ enum Preview {
     Failed(String),
 }
 
+/// What the question about the files goes on to do once it is answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Then {
+    /// The arrow back under the message: the conversation goes back to it, and its words are in the field.
+    Revert,
+    /// The edit box (`edit_box`): the conversation is cut before the message, and what was written in the box is said as the next one.
+    Send,
+}
+
 /// The question that is asked under the message at `ix` before the conversation is taken back to it (`id` tells it from the ones before).
 struct RevertAsk {
     ix: usize,
     id: u64,
     preview: Preview,
+    /// What is done when it is answered: the bar has two buttons for the arrow and three for the box.
+    then: Then,
+}
+
+/// His message that is open as the box that edits it (`edit_box`), one at a time. The words are in a text area of their own: the field
+/// under the conversation keeps its draft.
+struct Edit {
+    /// The item that is edited: his message.
+    ix: usize,
+    field: Entity<TextareaState>,
+    /// The files that go along with it: the message's own, less the ones that were taken off.
+    files: Vec<String>,
+    /// The place of the keyboard in the box as a whole, so that its ring is drawn while the keyboard is in the text area.
+    ring: FocusHandle,
+    /// What the box listens to in its text area: Return sends, and each change draws it again at the height of its words.
+    _listening: Subscription,
 }
 
 #[cfg(test)]
@@ -934,6 +961,7 @@ impl ChatView {
             revert_confirm: None,
             revert_ask: None,
             revert_asks: 0,
+            editing: None,
             suggested_files: Vec::new(),
             suggested_error: None,
             dismissed_suggestions: HashSet::new(),
@@ -1132,6 +1160,18 @@ impl ChatView {
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
     /// were.
     fn sync(&mut self, cx: &mut Context<Self>) {
+        // The box that edits his message holds only while its message is still one that can be edited (a turn that began, or a list that was
+        // cut under it, closes it).
+        if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {
+            let holds = self
+                .terminal
+                .read(cx)
+                .chat()
+                .is_some_and(|log| log.items.get(ix).is_some_and(|item| edit_box::editable(item, &chat_msgs::Now::of(log))));
+            if !holds {
+                self.close_edit(None, cx);
+            }
+        }
         // While a session replay is still in progress (`State::Loading`), the list of messages is hidden by `States`
         // (`hides_the_list`), so we skip rebuilding `slots`, `tree` and `sigs` on intermediate batches and run once
         // when `Hello { ready: true }` arrives.
@@ -1577,16 +1617,40 @@ impl ChatView {
     }
 
     /// Rolls back both the conversation transcript to turn `ix` and the working tree checkpoint (or file patches) for the reverted turns.
-    /// If dirty files on disk would conflict with a checkpoint, displays a confirmation pill first (`revert-confirm-{ix}`).
+    /// If dirty files on disk would conflict with a checkpoint, displays a confirmation pill first (`revert-confirm-{ix}`). It is two
+    /// halves with his words between them: the files (`revert_files`), his words into the field, and the cut of the list (`cut_to`).
+    /// The edit box (`edit_send`) takes the same two halves and says its own words after them instead.
     pub(crate) fn revert_to_here(&mut self, ix: usize, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((cwd, keep, user_restore, checkpoints, patch_hunks)) = self.terminal.read(cx).chat().map(|log| {
+        // What he said is read before anything is changed: the cut takes it from the list.
+        let user_restore = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
+        let Some(keep) = self.revert_files(ix, force_overwrite, cx) else { return };
+        self.editing = None;
+        if let Some((text, files)) = user_restore {
+            self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+            self.composer.update(cx, |input, cx| {
+                input.replace_all(text.clone(), window, cx);
+                input.set_cursor_position(end_of(&text), window, cx);
+            });
+            self.empty = text.trim().is_empty();
+        }
+        // Truncate the conversation transcript both via Input::Truncate and locally on the terminal's ChatLog so tests and live sessions update immediately.
+        let _ = self.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
+        self.cut_to(keep, cx);
+    }
+
+    /// The first half of taking the conversation back to the message at `ix`: the files of the turns that are cut go back to how they were
+    /// before it (from the checkpoints of the turns; where there are none, from the hunks of what the agent edited), on this computer.
+    /// Where dirty files would be overwritten and `force_overwrite` is not said, nothing is changed and the pill that asks is shown instead.
+    /// The place where the list is cut (`keep`) once the files are done, and the questions are let go of; none where a question was put,
+    /// or where there is no conversation.
+    fn revert_files(&mut self, ix: usize, force_overwrite: bool, cx: &mut Context<Self>) -> Option<usize> {
+        let Some((cwd, keep, checkpoints, patch_hunks)) = self.terminal.read(cx).chat().map(|log| {
             let cwd = if log.cwd.is_empty() {
                 self.terminal.read(cx).cwd.clone().unwrap_or_default()
             } else {
                 PathBuf::from(&log.cwd)
             };
             let keep = Self::turn_keep_for_revert(&log.items, ix);
-            let user_restore = log.said_at(ix);
             // The checkpoints in the reverted range `keep..` (or at the turn of `ix` if `keep == log.items.len()`): the preview of the
             // revert (`begin_revert`) asks for the same ones.
             let checkpoints = crate::chat_checkpoint::turns_to_undo(&log.items, keep);
@@ -1603,9 +1667,9 @@ impl ChatView {
                     }
                 }
             }
-            (cwd, keep, user_restore, checkpoints, patch_hunks)
+            (cwd, keep, checkpoints, patch_hunks)
         }) else {
-            return;
+            return None;
         };
 
         if self.local {
@@ -1623,7 +1687,7 @@ impl ChatView {
                 if !all_conflicts.is_empty() && !force_overwrite {
                     self.revert_confirm = Some((ix, keep, all_conflicts));
                     cx.notify();
-                    return;
+                    return None;
                 }
                 for (turn, reading) in readings {
                     let overwrite = if force_overwrite { reading.conflicts.clone() } else { Vec::new() };
@@ -1642,7 +1706,7 @@ impl ChatView {
                         if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
                             self.revert_confirm = Some((ix, keep, vec![format!("{err} (Revert transcript only)")]));
                             cx.notify();
-                            return;
+                            return None;
                         }
                     } else {
                         let _ = chat_tools::revert_nonconflicting_turn_hunks(&cwd, &patch_hunks);
@@ -1653,16 +1717,12 @@ impl ChatView {
 
         self.revert_confirm = None;
         self.revert_ask = None;
-        if let Some((text, files)) = user_restore {
-            self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
-            self.composer.update(cx, |input, cx| {
-                input.replace_all(text.clone(), window, cx);
-                input.set_cursor_position(end_of(&text), window, cx);
-            });
-            self.empty = text.trim().is_empty();
-        }
-        // Truncate the conversation transcript both via Input::Truncate and locally on the terminal's ChatLog so tests and live sessions update immediately.
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
+        Some(keep)
+    }
+
+    /// The second half: the list is cut before the item `keep` in the window at once, as the program is told to cut its own (the
+    /// `Truncate` that says so is sent by whoever calls this, which knows what to do when it cannot be: the arrow goes on, the box stops).
+    fn cut_to(&mut self, keep: usize, cx: &mut Context<Self>) {
         self.kept_turns.retain(|&t, _| t < keep);
         self.cached_mcp_servers = (0, Vec::new());
         self.terminal.update(cx, |terminal, cx| {
@@ -1687,10 +1747,18 @@ impl ChatView {
             self.revert_to_here(ix, false, window, cx);
             return;
         }
+        // A box that was open for another message is let go of: the conversation is about to go back.
+        self.close_edit(None, cx);
+        self.ask_files(ix, Then::Revert, turns, cx);
+    }
+
+    /// The question about the files under the message at `ix` (`revert_bar`): git is asked in the background what putting the files of
+    /// `turns` back would change, and the bar says it when it has. `then` is what answering it goes on to do.
+    fn ask_files(&mut self, ix: usize, then: Then, turns: Vec<crate::chat_checkpoint::Turn>, cx: &mut Context<Self>) {
         self.revert_asks += 1;
         let id = self.revert_asks;
         self.revert_confirm = None;
-        self.revert_ask = Some(RevertAsk { ix, id, preview: Preview::Reading });
+        self.revert_ask = Some(RevertAsk { ix, id, preview: Preview::Reading, then });
         cx.spawn(async move |this, cx| {
             let said = cx.background_executor().spawn(async move { crate::chat_checkpoint::preview_turns(&turns) }).await;
             this.update(cx, |this, cx| this.revert_read(id, said, cx)).ok();
@@ -1716,7 +1784,18 @@ impl ChatView {
             return;
         }
         if let Some(ask) = self.revert_ask.take() {
-            self.revert_to_here(ask.ix, false, window, cx);
+            match ask.then {
+                Then::Revert => self.revert_to_here(ask.ix, false, window, cx),
+                Then::Send => self.edit_answer(ask.ix, true, false, window, cx),
+            }
+        }
+    }
+
+    /// "Keep files and send", the second button of the question under the edit box: the files stay as they are, and the words are said from
+    /// where the message stood. It needs nothing that git says.
+    fn keep_files_and_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ask) = self.revert_ask.take_if(|ask| ask.then == Then::Send) {
+            self.edit_answer(ask.ix, false, false, window, cx);
         }
     }
 
@@ -1725,6 +1804,181 @@ impl ChatView {
         if self.revert_ask.take().is_some() {
             cx.notify();
         }
+    }
+
+    // ---- his message, edited where it stands (see `edit_box`) ----
+
+    /// A press on his message that can be edited: its box becomes the box that edits it, with its words and its files, the keyboard in it and
+    /// the caret at the end of the words. One at a time: another that was open is let go of first. Whether a box was opened.
+    pub(crate) fn open_edit(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.editing.as_ref().is_some_and(|edit| edit.ix == ix) {
+            return false;
+        }
+        let said = self
+            .terminal
+            .read(cx)
+            .chat()
+            .filter(|log| log.items.get(ix).is_some_and(|item| edit_box::editable(item, &chat_msgs::Now::of(log))))
+            .and_then(|log| log.said_at(ix));
+        let Some((text, files)) = said else { return false };
+        self.close_edit(None, cx);
+        // A question about taking some message back is not this box's: it goes.
+        self.revert_ask = None;
+        self.revert_confirm = None;
+        // The text area is the field's kind, built as the field is (see `new`) but of its own: it grows with its words up to the most rows and
+        // scrolls inside after them, and Return sends.
+        let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, edit_box::MOST_ROWS).submit_on_enter(true));
+        field.update(cx, |input, cx| {
+            input.set_value(text.clone(), window, cx);
+            input.set_cursor_position(end_of(&text), window, cx);
+        });
+        let listening = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
+            // Return sends; Shift and Return begin another line.
+            InputEvent::PressEnter { shift: false, .. } => this.send_edit(window, cx),
+            InputEvent::Change => this.edit_changed(cx),
+            _ => {}
+        });
+        let ring = cx.focus_handle();
+        field.update(cx, |input, cx| input.focus(window, cx));
+        self.editing = Some(Edit { ix, field, files, ring, _listening: listening });
+        self.remeasure_message(ix, cx);
+        cx.notify();
+        true
+    }
+
+    /// The box lets go of its message, which is shown as it was said: what was written in it is gone, and so is the question about the files
+    /// that was asked for it. Where a window is at hand the keyboard goes back to the field under the conversation.
+    fn close_edit(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        let Some(edit) = self.editing.take() else { return };
+        if self.revert_ask.as_ref().is_some_and(|ask| ask.ix == edit.ix && ask.then == Then::Send) {
+            self.revert_ask = None;
+        }
+        if self.revert_confirm.as_ref().is_some_and(|(at, _, _)| *at == edit.ix) {
+            self.revert_confirm = None;
+        }
+        self.remeasure_message(edit.ix, cx);
+        if let Some(window) = window {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// The row of the message at `ix` is measured again: what it shows changed its height (a box opened, grew with its words, or went).
+    fn remeasure_message(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(rows) = self.list_rows_of(ix) {
+            self.list.update(cx, |list, cx| list.remeasure_items(rows, cx));
+        }
+    }
+
+    /// The words in the box changed: it is as high as they are now, and Send is lit or muted by whether anything is left to say.
+    fn edit_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {
+            self.remeasure_message(ix, cx);
+        }
+        cx.notify();
+    }
+
+    /// A file is taken off the message in the box (the `x` of its chip): it does not go along when the words are said again.
+    fn edit_drop(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(edit) = self.editing.as_mut().filter(|edit| at < edit.files.len()) else { return };
+        edit.files.remove(at);
+        let ix = edit.ix;
+        self.remeasure_message(ix, cx);
+        cx.notify();
+    }
+
+    /// Whether the box has something to say: words, or files that were left on it.
+    fn edit_has_words(&self, cx: &App) -> bool {
+        self.editing.as_ref().is_some_and(|edit| !edit.files.is_empty() || !edit.field.read(cx).value().trim().is_empty())
+    }
+
+    /// Send in the box, by its button or by Return in its words: what is written there, with the files that are left on it, goes to
+    /// `edit_send`. Nothing while the question about the files is open: its buttons are the answer, and Return does not pick one of them.
+    fn send_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((ix, words, files)) = self.editing.as_ref().map(|edit| (edit.ix, edit.field.read(cx).value().to_string(), edit.files.clone())) else {
+            return;
+        };
+        if self.revert_ask.as_ref().is_some_and(|ask| ask.ix == ix) || self.revert_confirm.as_ref().is_some_and(|(at, _, _)| *at == ix) {
+            return;
+        }
+        self.edit_send(ix, words, files, window, cx);
+    }
+
+    /// Send, as the box means it: the words are said again from where the message stood. Where the turns that the cut takes kept the files that
+    /// they changed, and the files are on this computer, the person is asked about them first, under the box (`ask_files`: put them back,
+    /// keep them, or let it be); else the list is cut and the words are said at once.
+    pub(crate) fn edit_send(&mut self, ix: usize, words: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let words = words.trim().to_string();
+        if words.is_empty() && files.is_empty() {
+            return;
+        }
+        let plan = self
+            .terminal
+            .read(cx)
+            .chat()
+            .filter(|log| log.items.get(ix).is_some_and(|item| edit_box::editable(item, &chat_msgs::Now::of(log))))
+            .map(|log| edit_box::edit_plan(&log.items, ix, self.local));
+        let Some(plan) = plan else {
+            // The message is not there to be said again any more (a turn began, or the list changed under the box).
+            self.close_edit(Some(window), cx);
+            return;
+        };
+        if plan.files_at_stake.is_empty() {
+            self.edit_commit(ix, words, files, false, false, window, cx);
+        } else {
+            self.ask_files(ix, Then::Send, plan.files_at_stake, cx);
+        }
+    }
+
+    /// The person answered the question about the files under the box: what is in the box now is said, and the files go back (`put_back`,
+    /// and over the files that were changed since the turns ended when `force_overwrite`) or stay.
+    fn edit_answer(&mut self, ix: usize, put_back: bool, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let said = self
+            .editing
+            .as_ref()
+            .filter(|edit| edit.ix == ix)
+            .map(|edit| (edit.field.read(cx).value().trim().to_string(), edit.files.clone()));
+        let Some((words, files)) = said.filter(|(words, files)| !words.is_empty() || !files.is_empty()) else { return };
+        self.edit_commit(ix, words, files, put_back, force_overwrite, window, cx);
+    }
+
+    /// The end of Send, in one step: the files go back or stay, the list is cut before the message (his old message goes with the cut), the
+    /// box is gone, and the words are sent as the next message of the same session. No frame comes between them, so none shows the old
+    /// message again before what replaces it. Whether it went: where the words cannot be said (too long, or the link to the program is down)
+    /// nothing is cut, the box stays as it is, and the chat says why.
+    fn edit_commit(&mut self, ix: usize, words: String, files: Vec<String>, put_back: bool, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let say = chat::Input::Say { text: words.clone(), files };
+        if chat::too_long_to_say(&say) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+            return false;
+        }
+        let keep = if put_back {
+            match self.revert_files(ix, force_overwrite, cx) {
+                Some(keep) => keep,
+                None => return false,
+            }
+        } else {
+            let Some(plan) = self.terminal.read(cx).chat().map(|log| edit_box::edit_plan(&log.items, ix, self.local)) else { return false };
+            self.revert_confirm = None;
+            self.revert_ask = None;
+            plan.keep
+        };
+        if !self.tell(&chat::Input::Truncate { keep }, cx) {
+            return false;
+        }
+        self.editing = None;
+        self.cut_to(keep, cx);
+        if !self.tell(&say, cx) {
+            // The cut went and the words did not: they are not lost, they are in the field to be said again.
+            self.add_text(&words, window, cx);
+            return false;
+        }
+        self.recall.push(&words);
+        self.spoke = true;
+        window.focus(&self.focus, cx);
+        self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+        cx.notify();
+        true
     }
 
     /// What a script can see of the question under a message: nothing, `reading`, or what git said (the words that the bar says).
@@ -4212,8 +4466,14 @@ impl Render for ChatView {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 if this.recall_leave(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // The box that edits his message is open: Escape closes it, and does not stop the agent.
+                if this.editing.is_some() {
+                    this.close_edit(Some(window), cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -4408,6 +4668,12 @@ impl Render for ChatView {
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     let keys = &event.keystroke;
                     let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
+                    // The box that edits his message is open: Escape closes it wherever the keyboard is in the chat, and stops there.
+                    if keys.key == "escape" && plain && this.editing.is_some() {
+                        this.close_edit(Some(window), cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     // Escape, with nothing written, lets go of the question that waits; it is the card's own key when the card has the
                     // keyboard, and this is the field's (see `ask_dock`).
                     if keys.key == "escape" && plain && this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some()) {
@@ -6091,6 +6357,10 @@ struct StripFacts {
     confirm: Option<Vec<String>>,
     stamp: Option<String>,
     asking: Option<Preview>,
+    /// What the question under the message goes on to do: the arrow back, or the edit box that is open on it.
+    then: Then,
+    /// A press on his message opens the box that edits it (`edit_box::editable`).
+    can_edit: bool,
 }
 
 /// What the conversation says of the message at `ix` for its buttons; None where there is no conversation to read.
@@ -6108,13 +6378,19 @@ fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, cx: &App) ->
         let stamped = if by_user { Some(ix) } else { end_of_turn };
         let stamp = stamped.and_then(|at| this.stamps.get(&at)).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
         let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
+        let then = match this.revert_ask.as_ref().filter(|ask| ask.ix == ix) {
+            Some(ask) => ask.then,
+            None if this.editing.as_ref().is_some_and(|edit| edit.ix == ix) => Then::Send,
+            None => Then::Revert,
+        };
+        let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
         let last_footer = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
             this.render_summary.last_footer
         } else {
             log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
         };
         let for_good = if by_user { user_box::begins_last_turn(&log.items, ix) } else { end_of_turn.is_some() && end_of_turn == last_footer };
-        Some(StripFacts { actions, copied, for_good, focus, confirm, stamp, asking })
+        Some(StripFacts { actions, copied, for_good, focus, confirm, stamp, asking, then, can_edit })
     })
     .ok()
     .flatten()
@@ -6158,7 +6434,7 @@ fn when_pointed(element: gpui_kit::Stateful<Div>, group: SharedString) -> gpui_k
 /// turn had. The copy is the first of the buttons and the strip starts at the column, so that the buttons of every message stand at one x;
 /// the time that its turn ended is quiet at the other end. What the user said has its buttons in the corner of its box instead (`user_row`).
 fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, for_good, focus, confirm, stamp, asking } = strip_facts(ix, item, view, cx)?;
+    let StripFacts { actions, copied, for_good, focus, confirm, stamp, asking, then, .. } = strip_facts(ix, item, view, cx)?;
     if actions.is_empty() {
         return None;
     }
@@ -6185,7 +6461,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
         named(at, move || format!("msg-time-{ix}")).into_any_element()
     });
     // While a question is under the message, its buttons stay in sight.
-    let questions = revert_questions(ix, confirm, asking, theme, view);
+    let questions = revert_questions(ix, confirm, asking, then, theme, view);
     let line = div()
         .id(("msg-strip", ix))
         .track_focus(&focus)
@@ -6267,15 +6543,15 @@ fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool, theme: The
 
 /// What stands under a message while taking it back is asked about or is in the way: what git says that putting the files back would
 /// change (`revert_bar`) and, where dirty files would be overwritten, the pill that asks whether to go on. None when nothing is asked.
-fn revert_questions(ix: usize, confirm: Option<Vec<String>>, asking: Option<Preview>, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
-    let bar = asking.map(|preview| revert_bar(ix, &preview, theme, view));
-    let pill = confirm.map(|conflicts| revert_pill(ix, &conflicts, theme, view));
+fn revert_questions(ix: usize, confirm: Option<Vec<String>>, asking: Option<Preview>, then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+    let bar = asking.map(|preview| revert_bar(ix, &preview, then, theme, view));
+    let pill = confirm.map(|conflicts| revert_pill(ix, &conflicts, then, theme, view));
     (bar.is_some() || pill.is_some()).then(|| div().w_full().flex().flex_col().children(bar).children(pill).into_any_element())
 }
 
 /// The pill that says which dirty files would be overwritten by taking the conversation back (`revert-confirm-N` goes on and overwrites
-/// them, `revert-cancel-N` lets it be).
-fn revert_pill(ix: usize, conflicts: &[String], theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+/// them, `revert-cancel-N` lets it be). Under the edit box (`then` is `Then::Send`) going on says the edited words after it.
+fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let on_confirm = view.clone();
     let on_cancel = view.clone();
     let summary = if conflicts.len() == 1 {
@@ -6314,9 +6590,14 @@ fn revert_pill(ix: usize, conflicts: &[String], theme: Theme, view: &WeakEntity<
                         .cursor_pointer()
                         .hover(move |s| s.bg(theme.warn.opacity(0.34)))
                         .on_click(move |_: &ClickEvent, window, cx| {
-                            on_confirm.update(cx, |this, cx| this.revert_to_here(ix, true, window, cx)).ok();
+                            on_confirm
+                                .update(cx, |this, cx| match then {
+                                    Then::Revert => this.revert_to_here(ix, true, window, cx),
+                                    Then::Send => this.edit_answer(ix, true, true, window, cx),
+                                })
+                                .ok();
                         })
-                        .child("Overwrite & Revert"),
+                        .child(if then == Then::Send { "Overwrite & send" } else { "Overwrite & Revert" }),
                     move || format!("revert-confirm-{ix}"),
                 ))
                 .child(named(
@@ -6345,8 +6626,10 @@ fn revert_pill(ix: usize, conflicts: &[String], theme: Theme, view: &WeakEntity<
 
 /// The question under a message whose revert was asked for (`msg-revert-confirm-N`): what putting the files back would change as git said it
 /// ("Revert 3 files (+12 -5)", or "Files already match this checkpoint"), the first of the files with the lines each would take and give,
-/// the way to go on (`msg-revert-yes-N`, once git has said) and the way to let it be (`msg-revert-cancel-N`).
-fn revert_bar(ix: usize, preview: &Preview, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+/// the way to go on (`msg-revert-yes-N`, once git has said) and the way to let it be (`msg-revert-cancel-N`). Under the edit box
+/// (`then` is `Then::Send`) it has a button between the two, which says the words and leaves the files (`msg-revert-keep-N`), and the way on
+/// says what it does in its words: "Revert files and send".
+fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let (words, tone, files, ready) = match preview {
         Preview::Reading => ("Checking what would change\u{2026}".to_string(), dim(theme), &[][..], false),
         Preview::Ready(files) if files.is_empty() => (crate::chat_checkpoint::preview_words(files), dim(theme), &[][..], true),
@@ -6367,6 +6650,7 @@ fn revert_bar(ix: usize, preview: &Preview, theme: Theme, view: &WeakEntity<Chat
                 this.cursor_pointer().hover(move |style| style.bg(hover)).on_click(move |_: &ClickEvent, window, cx| {
                     on.update(cx, |this, cx| match id {
                         "msg-revert-yes" => this.confirm_revert(window, cx),
+                        "msg-revert-keep" => this.keep_files_and_send(window, cx),
                         _ => this.cancel_revert(cx),
                     })
                     .ok();
@@ -6413,17 +6697,27 @@ fn revert_bar(ix: usize, preview: &Preview, theme: Theme, view: &WeakEntity<Chat
             div()
                 .w_full()
                 .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(S2))
+                // Three buttons do not fit beside the words in a narrow pane, and a row of buttons that has no room does not wrap them: they
+                // go under the words, at the right.
+                .when(then == Then::Send, |row| row.flex_col().gap(px(S1)))
+                .when(then == Then::Revert, |row| row.items_center().justify_between().gap(px(S2)))
                 .child(div().min_w_0().truncate().text_color(tone).child(SharedString::from(words)))
                 .child(
                     div()
                         .flex_none()
+                        .when(then == Then::Send, |buttons| buttons.self_end())
                         .flex()
                         .items_center()
                         .gap(px(S1))
-                        .child(button("msg-revert-yes", "Confirm revert", theme.warn.opacity(0.22), theme.warn.opacity(0.34), theme.text, ready))
+                        .child(button(
+                            "msg-revert-yes",
+                            if then == Then::Send { "Revert files and send" } else { "Confirm revert" },
+                            theme.warn.opacity(0.22),
+                            theme.warn.opacity(0.34),
+                            theme.text,
+                            ready,
+                        ))
+                        .children((then == Then::Send).then(|| button("msg-revert-keep", "Keep files and send", theme.pill_hover, theme.pill_active, theme.text, true)))
                         .child(button("msg-revert-cancel", "Cancel", theme.pill_hover, theme.pill_active, theme.text_dim, true)),
                 ),
         )
@@ -8278,8 +8572,19 @@ fn bytes_shown(bytes: u64) -> String {
 /// and a second one cuts it again.
 #[allow(clippy::too_many_arguments)]
 fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> AnyElement {
+    // Open for editing, the box is the one that edits (`edit_row`): in the message's own place and width.
+    let editing = view
+        .read_with(cx, |this, cx| {
+            this.editing.as_ref().filter(|edit| edit.ix == ix).map(|edit| (edit.field.clone(), edit.files.clone(), edit.ring.clone(), this.edit_has_words(cx)))
+        })
+        .ok()
+        .flatten();
+    if let Some(editing) = editing {
+        return edit_row(ix, item, editing, theme, view, cx);
+    }
     let facts = strip_facts(ix, item, view, cx).filter(|facts| !facts.actions.is_empty());
-    let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), theme, view));
+    let can_edit = facts.as_ref().is_some_and(|facts| facts.can_edit);
+    let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
     let corner = facts.as_ref().map(|facts| message_corner(ix, facts, questions.is_some(), theme, view, group, cx));
     // Files alone have no card to hold the corner: it is under their cards, at the right.
     let has_words = !text.trim().is_empty();
@@ -8315,7 +8620,21 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
             .child(spoken)
             .when(shut, |this| this.child(fade))
             .children(in_card.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
-        let card = if cut {
+        // A press on a box that can be edited opens the edit (a press that moved, or that selected words, is not one); a cut box that cannot
+        // (the agent works) opens and shuts as it did. The press target of a cut box is `msg-fold-N` either way.
+        let card = if can_edit {
+            let on = view.clone();
+            let pressed = card
+                .cursor_text()
+                .hover(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
+                .on_click(move |event: &ClickEvent, window, cx| {
+                    let (down, up) = press_and_release(event);
+                    if edit_box::is_a_click(down, up, gpui_kit::base::TextSelection::has_selection(window, cx)) {
+                        on.update(cx, |this, cx| this.open_edit(ix, window, cx)).ok();
+                    }
+                });
+            if cut { named(pressed, move || format!("msg-fold-{ix}")) } else { pressed }
+        } else if cut {
             let (on, key) = (view.clone(), user_box::key(ix));
             let pressed = card.cursor_pointer().on_click(move |_: &ClickEvent, _, cx| {
                 on.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
@@ -8338,6 +8657,141 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
         .children(card)
         .children(under)
         .children(questions.map(|questions| div().w_full().child(questions)))
+        .into_any_element()
+}
+
+/// Where a press of the pointer began and where it was let go, in window points: what tells a click from a drag (`edit_box::is_a_click`).
+/// A touch or a key that clicks has gone nowhere.
+fn press_and_release(event: &ClickEvent) -> ((f32, f32), (f32, f32)) {
+    match event {
+        ClickEvent::Mouse(click) => (
+            (f32::from(click.down.position.x), f32::from(click.down.position.y)),
+            (f32::from(click.up.position.x), f32::from(click.up.position.y)),
+        ),
+        _ => ((0.0, 0.0), (0.0, 0.0)),
+    }
+}
+
+/// His message while it is edited where it stands (`ChatView::open_edit`): in the place and the width of the box that it was, on the box's
+/// own tone with no frame of its own, its words a text area that grows to ten rows and scrolls after them, the files that go along as
+/// chips above the words (each with the `x` that takes it off), and at the bottom right, inside the box, Cancel (Esc) and Send (Return;
+/// Shift and Return begin a new line). Where the files of the turns after it were kept, the question about them is under the box (see
+/// `revert_bar`); else one quiet line says what the agent still has (`edit_box::remembers`). A script knows the box as `msg-edit-box-N`, the
+/// buttons as `msg-edit-send-N` and `msg-edit-cancel-N`, a chip as `msg-edit-file-N-M`, the line as `msg-edit-note-N`.
+fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>, FocusHandle, bool), theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let (field, files, ring, has_words) = editing;
+    let facts = strip_facts(ix, item, view, cx);
+    let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
+    // While the files are asked about, the box says nothing more.
+    let remembers = if questions.is_some() {
+        None
+    } else {
+        view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| edit_box::remembers(&log.items, ix))).ok().flatten()
+    };
+    let chips = files.iter().enumerate().map(|(at, path)| {
+        let on = view.clone();
+        let chip = file_card(path, None, None, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
+            on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
+        });
+        named(with_preview(chip, path, ("msg-edit-file-chip", ix * 100 + at), theme), move || format!("msg-edit-file-{ix}-{at}")).into_any_element()
+    });
+    // A press on a button of the box does not take the keyboard from the words, nor begin a selection.
+    let keep_words = |_: &gpui_kit::MouseDownEvent, window: &mut Window, cx: &mut App| {
+        window.prevent_default();
+        gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+    };
+    let cancel = {
+        let on = view.clone();
+        named(
+            div()
+                .id(("msg-edit-cancel", ix))
+                .flex_none()
+                .h(px(PILL))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .rounded(px(design::R_SMALL))
+                .text_size(px(META))
+                .text_color(dim(theme))
+                .cursor_pointer()
+                .hover(move |style| style.bg(theme.pill_hover).text_color(theme.text))
+                .tooltip(widgets::tip("Cancel", None, Some("Esc".to_string()), theme))
+                .on_mouse_down(MouseButton::Left, keep_words)
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    on.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();
+                })
+                .child("Cancel"),
+            move || format!("msg-edit-cancel-{ix}"),
+        )
+    };
+    let send = {
+        let (on, fills) = (view.clone(), design::primary(&theme));
+        named(
+            div()
+                .id(("msg-edit-send", ix))
+                .flex_none()
+                .h(px(PILL))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .rounded(px(design::R_SMALL))
+                .text_size(px(META))
+                .font_weight(FontWeight::MEDIUM)
+                .bg(fills.fill)
+                .text_color(fills.ink)
+                // With nothing in the box there is nothing to say again: the button is muted, as Send is under the field.
+                .when(!has_words, |this| this.opacity(0.45))
+                .when(has_words, |this| {
+                    this.cursor_pointer()
+                        .hover(move |style| style.bg(fills.hover))
+                        .active(move |style| style.bg(fills.pressed))
+                        .tooltip(widgets::tip("Send", Some("Shift and Enter begin a new line"), Some("\u{21a9}".to_string()), theme))
+                        .on_mouse_down(MouseButton::Left, keep_words)
+                        .on_click(move |_: &ClickEvent, window, cx| {
+                            on.update(cx, |this, cx| this.send_edit(window, cx)).ok();
+                        })
+                })
+                .child("Send"),
+            move || format!("msg-edit-send-{ix}"),
+        )
+    };
+    let on_escape = view.clone();
+    let card = div()
+        .id(("msg-edit", ix))
+        .track_focus(&ring)
+        .relative()
+        .w_full()
+        .px(px(S3))
+        .py(px(S2))
+        .flex()
+        .flex_col()
+        .gap(px(S2))
+        .rounded(px(design::R_CONTROL))
+        // The box has the tone that his message has, and no frame: the ring is drawn only while the keyboard is in its words.
+        .bg(card_ground(theme))
+        .in_focus(move |style| style.shadow(design::focus_ring(&theme)))
+        // Escape closes the box and stops there: it is not the stop of the agent.
+        .capture_action(move |_: &Escape, window, cx| {
+            on_escape.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();
+            cx.stop_propagation();
+        })
+        .when(!files.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips)))
+        .child(div().w_full().min_w_0().child(Textarea::new(&field).appearance(false).bordered(false).text_size(px(PROSE))))
+        .child(div().w_full().flex().items_center().justify_end().gap(px(S1)).child(cancel).child(send));
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap(px(S2))
+        .child(div().w_full().pl(px(user_box::INSET)).child(named(card, move || format!("msg-edit-box-{ix}"))))
+        .children(questions.map(|questions| div().w_full().child(questions)))
+        .children(remembers.map(|line| {
+            named(
+                div().w_full().pl(px(user_box::INSET + S3)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(line)),
+                move || format!("msg-edit-note-{ix}"),
+            )
+        }))
         .into_any_element()
 }
 
