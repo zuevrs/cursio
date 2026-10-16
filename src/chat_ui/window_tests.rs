@@ -1991,7 +1991,7 @@ fn the_prompt_that_is_being_answered_sticks_to_the_top_with_the_drawer_of_todos_
 }
 
 #[gpui_kit::test]
-fn a_selection_of_what_the_agent_said_has_a_menu_over_the_pointer_whose_ways_quote_and_copy_it(cx: &mut TestAppContext) {
+fn a_selection_has_a_bar_over_the_pointer_whose_two_ways_quote_and_copy_it(cx: &mut TestAppContext) {
     let said = vec![
         Event::User { text: "what is the answer".into(), queued: false, files: Vec::new() },
         Event::Said { text: "The answer is forty-two.".into(), fresh: true },
@@ -2030,7 +2030,7 @@ fn a_selection_of_what_the_agent_said_has_a_menu_over_the_pointer_whose_ways_quo
         let (top, bottom) = view.read(cx).spans.borrow().span_of(1).expect("the row of the answer was drawn");
         let at = gpui_kit::point(px(400.0), px((top + bottom) / 2.0));
         let select = |view: &mut ChatView, cx: &mut Context<ChatView>| {
-            view.picked = Some(cursor::Picked { text: "forty-two".into(), at, seen: false });
+            view.picked = Some(cursor::Picked::new("forty-two", at));
             cx.notify();
         };
         view.update(cx, select);
@@ -2039,10 +2039,11 @@ fn a_selection_of_what_the_agent_said_has_a_menu_over_the_pointer_whose_ways_quo
         window.render_frame(cx);
         let boxes = boxes_drawn();
         let menu = boxes["chat-selection-menu"];
-        for name in ["chat-selection-quote", "chat-selection-ask", "chat-selection-copy"] {
+        for name in ["chat-selection-quote", "chat-selection-copy"] {
             let button = boxes[name];
             assert!(button.0 >= menu.0 - 1.0 && button.0 + button.2 <= menu.0 + menu.2 + 1.0, "{name} is in the menu: {button:?} {menu:?}");
         }
+        assert!(!boxes.contains_key("chat-selection-ask"), "the agent is not asked on his behalf: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(menu.1 + menu.3 <= f32::from(at.y) + 1.0, "the menu floats over the pointer: {menu:?} {at:?}");
         assert!(menu.0 >= 0.0 && menu.0 + menu.2 <= 860.0, "the menu is inside the window: {menu:?}");
         // Quote in reply puts the words, quoted, in the field, and the menu is gone.
@@ -2095,7 +2096,7 @@ fn a_bar_over_a_long_conversation(view: &Entity<ChatView>, window: &mut Window, 
     let (top, bottom) = view.read(cx).spans.borrow().span_of(31).expect("the answer is in sight");
     let at = gpui_kit::point(px(400.0), px((top + bottom) / 2.0));
     view.update(cx, |view, cx| {
-        view.picked = Some(cursor::Picked { text: "Paragraph 10".into(), at, seen: false });
+        view.picked = Some(cursor::Picked::new("Paragraph 10", at));
         cx.notify();
     });
     let boxes = frames_of(window, cx);
@@ -3327,28 +3328,10 @@ fn a_press_on_his_message_opens_the_box_that_edits_it_in_its_own_place_and_what_
     .unwrap();
 }
 
-/// The words of his message are plain text of the card, which the kit does not select (a drag over an answer does), so a drag over them leaves
-/// no selection here; when they can be selected, a drag that leaves one is no press either (`edit_box::is_a_click` asks for it).
-#[gpui_kit::test]
-fn a_drag_over_his_words_opens_no_box_and_a_press_after_it_still_does(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        window.bounds_changed(cx);
-        let card = frames_of(window, cx)["msg-box-3"];
-        let y = card.1 + card.3 / 2.0;
-        window.drag(gpui_kit::point(px(card.0 + 18.0), px(y)), gpui_kit::point(px(card.0 + 120.0), px(y)), cx);
-        assert_eq!(the_edit_of(&view, cx), None, "a drag is not a press: it opens no box");
-        click_named(window, cx, "msg-box-3");
-        assert_eq!(the_edit_of(&view, cx).map(|edit| edit.0), Some(3), "and a press, after it, still opens the box");
-    })
-    .unwrap();
-}
-
 /// His words are selected as the agent's are: a drag along them leaves a selection and the bar over it, which quotes them, and the drag is
-/// no press, so it opens no box (see `edit_box::is_a_click`).
+/// no press, so it opens no box (see `edit_box::is_a_click`); a press that is none, after it, still does.
 #[gpui_kit::test]
-fn a_drag_over_his_words_selects_them_and_brings_the_bar_that_quotes_them(cx: &mut TestAppContext) {
+fn a_drag_over_his_words_selects_them_and_brings_the_bar_that_quotes_them_and_opens_no_box(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -3357,7 +3340,8 @@ fn a_drag_over_his_words_selects_them_and_brings_the_bar_that_quotes_them(cx: &m
         let y = card.1 + card.3 / 2.0;
         // From inside his words to past their end, along their line.
         window.drag(gpui_kit::point(px(card.0 + 18.0), px(y)), gpui_kit::point(px(card.0 + 200.0), px(y)), cx);
-        assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "his words took the selection");
+        assert!(view.read(cx).his_selects(), "his words took the selection");
+        assert!(!gpui_kit::base::TextSelection::has_selection(window, cx), "and the window's own selection has none of it");
     })
     .unwrap();
     // The bar is looked for once the release has had its say: in the next turn of the window.
@@ -3371,6 +3355,9 @@ fn a_drag_over_his_words_selects_them_and_brings_the_bar_that_quotes_them(cx: &m
         click_named(window, cx, "chat-selection-quote");
         assert!(view.read(cx).draft(cx).starts_with("> "), "the quote is in the field: {:?}", view.read(cx).draft(cx));
         assert!(view.read(cx).picked.is_none(), "and the bar is gone");
+        // A press after it, with nothing selected any more, is still the press that edits the message.
+        click_named(window, cx, "msg-box-3");
+        assert_eq!(the_edit_of(&view, cx).map(|edit| edit.0), Some(3), "a press, after it, still opens the box");
     })
     .unwrap();
 }
@@ -3382,10 +3369,9 @@ fn a_drag_that_is_let_go_over_a_tool_row_brings_no_bar(cx: &mut TestAppContext) 
     let began = |id: &str, title: &str| Event::ToolBegan { id: id.into(), title: title.into(), kind: "execute".into(), parent: None, agent: None, args: None };
     let said = vec![
         Event::User { text: "run the checks".into(), queued: false, files: Vec::new() },
-        Event::Said { text: "I will run them now, and then I will tell you what they say.".into(), fresh: true },
         began("t1", "Run cargo check"),
         Event::ToolEnded { id: "t1".into(), title: "Run cargo check".into(), ok: true, details: vec![Detail::Output("fine\n".into())], stopped: false },
-        Event::Said { text: "They pass.".into(), fresh: true },
+        Event::Said { text: "They pass, and I will tell you what they say about the rest.".into(), fresh: true },
         Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
     ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -3393,9 +3379,10 @@ fn a_drag_that_is_let_go_over_a_tool_row_brings_no_bar(cx: &mut TestAppContext) 
         window.resize(gpui_kit::size(px(860.0), px(700.0)));
         window.bounds_changed(cx);
         let _ = frames_of(window, cx);
-        let tool = view.read(cx).spans.borrow().span_of(2).expect("the tool was drawn");
-        let (_, said) = crate::probe::centre("chat-said-1").expect("the answer is drawn");
-        let from = gpui_kit::point(px(100.0), px(said));
+        let tool = view.read(cx).spans.borrow().span_of(1).expect("the tool was drawn");
+        let (_, said) = crate::probe::centre("chat-said-2").expect("the answer is drawn");
+        // From the middle of the answer up to the middle of the tool's row, and let go there.
+        let from = gpui_kit::point(px(200.0), px(said));
         let to = gpui_kit::point(px(300.0), px((tool.0 + tool.1) / 2.0));
         window.drag(from, to, cx);
         assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "the words of the answer are selected on the way");

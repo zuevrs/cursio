@@ -267,7 +267,11 @@ pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &See
                 },
                 |_, _, _, _| {},
             )
+            // At the corner of the row. An absolute child with no inset stands where it would have stood in the flow, which is under the row,
+            // and every row was recorded one row's height too low (`row_at` could not find the one line of his message).
             .absolute()
+            .top_0()
+            .left_0()
             .size_full(),
         )
         .into_any_element()
@@ -343,63 +347,138 @@ impl ChatView {
 const STICKY_LINES: usize = 4;
 const STICKY_LINE: f32 = 19.0;
 
-// ---- the menu of a selection of what the agent said ---------------------------------------------------------------------------
+// ---- the bar over a selection of the conversation ------------------------------------------------------------------------------
 
-/// What was selected in an answer of the agent, and where the pointer was when it was let go: the menu comes up there. `seen` is whether
-/// the window has been seen to hold the selection: a menu whose selection was seen and is gone is gone with it.
+/// What was selected, in what the agent said or in what the user said, and where the pointer was when it was let go: the bar comes up
+/// there. `seen` is whether the window has been seen to hold the selection: a bar whose selection was seen and is gone is gone with it,
+/// except while a press is on the bar itself (`pressed`: that press cleared the selection, and the click that it begins is not lost).
+/// `row` is the item that it was let go in and where the top of its row was then: the list moving the row means that the words are
+/// somewhere else, and the bar, which is a point of the window, says nothing of them any more.
 pub(super) struct Picked {
     pub text: String,
     pub at: Point<Pixels>,
     pub seen: bool,
+    pub pressed: bool,
+    pub row: Option<(usize, f32)>,
+    pub actions: Vec<selection::BarAction>,
+}
+
+impl Picked {
+    /// The bar over `text` at `at`, as it is when the pointer is let go: with all its buttons, in no row yet (the first frame that draws
+    /// it says which), and not seen to be held.
+    pub(super) fn new(text: impl Into<String>, at: Point<Pixels>) -> Self {
+        Picked { text: text.into(), at, seen: false, pressed: false, row: None, actions: vec![selection::BarAction::Quote, selection::BarAction::Copy] }
+    }
+}
+
+impl Spans {
+    /// Where the top of the row of the item `ix` was drawn the last time.
+    fn top_of(&self, ix: usize) -> Option<f32> {
+        self.rows.iter().find(|(at, ..)| *at == ix).map(|(_, top, _)| *top)
+    }
+}
+
+/// Whether the list has moved the row that a bar was put over (a row that is no longer drawn has moved), by more than a thing that is
+/// laid out again to the same place can differ.
+fn row_moved(was: f32, now: Option<f32>) -> bool {
+    now.is_none_or(|now| (now - was).abs() > 0.5)
 }
 
 impl ChatView {
-    /// The pointer was let go over the conversation. Whether what is selected is in an answer of the agent (a row of words that it said, and
-    /// not what the user wrote, nor a tool's output) decides whether the menu of it comes up, and where. The selection is the window's: it is
-    /// asked once the text has had its say in the matter.
+    /// The pointer was let go over the conversation. Whether what is selected gets a bar, and which buttons it has, is decided by the row
+    /// that it was let go in (`selection::bar_actions`): a drag over several rows is judged by where it ends, as a drag that began there
+    /// would be, so that one that ends in a tool's row has none whatever it took on the way. The selection is the window's: it is asked
+    /// once the text has had its say in the matter.
     pub(super) fn look_at_selection(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
             view.update(cx, |this, cx| {
-                let in_answer = this.spans.borrow().row_at(f32::from(at.y)).is_some_and(|ix| {
-                    this.terminal.read(cx).chat().is_some_and(|log| matches!(log.items.get(ix), Some(Item::Said(_))))
-                });
-                let text = if in_answer && gpui_kit::base::TextSelection::has_selection(window, cx) {
-                    gpui_kit::base::TextSelection::selected_text(window, cx)
+                let row = this.spans.borrow().row_at(f32::from(at.y));
+                let actions = row
+                    .and_then(|ix| this.terminal.read(cx).chat().and_then(|log| log.items.get(ix).filter(|item| selection::bar_for(item)).map(selection::bar_actions)))
+                    .unwrap_or_default();
+                // What the window selects is an answer's; his words are selected by themselves (`selection::HisWords`), and the one that is
+                // newer has the bar: a window's selection that is there has been made after the press that let go of his.
+                let words = if actions.is_empty() {
+                    None
+                } else if gpui_kit::base::TextSelection::has_selection(window, cx) {
+                    this.his_pick = None;
+                    selection::words(&gpui_kit::base::TextSelection::selected_text(window, cx))
                 } else {
-                    String::new()
+                    this.his_words().and_then(|words| selection::words(&words))
                 };
-                this.picked = (!text.trim().is_empty()).then_some(Picked { text, at, seen: false });
+                this.picked = words.map(|text| {
+                    let top = row.and_then(|ix| this.spans.borrow().top_of(ix).map(|top| (ix, top)));
+                    Picked { actions, row: top, ..Picked::new(text, at) }
+                });
                 cx.notify();
             })
             .ok();
         });
     }
 
-    /// What was done with the selection is done: nothing is selected and the menu is gone.
+    /// What was done with the selection is done: nothing is selected and the bar is gone.
     fn let_go_of_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         gpui_kit::base::TextSelection::clear(window, cx);
         self.picked = None;
+        self.his_pick = None;
         cx.notify();
     }
 
-    /// The menu that floats over the end of a selection of what the agent said: to quote it in the reply, to ask the agent about it, to
-    /// copy it. It goes when nothing is selected any more.
+    /// Escape, while the bar is up, takes it away and is nothing else (it is not the stop of the agent). Whether it was up.
+    pub(super) fn close_selection_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.picked.is_none() {
+            return false;
+        }
+        self.let_go_of_selection(window, cx);
+        true
+    }
+
+    /// The bar that floats over the end of a selection of the conversation, with what it can do with it: quote it in the reply, copy it. It is
+    /// the tone and the shadow of what floats, with no line round it. It goes when nothing is selected any more, when the list moves under
+    /// it (the words are not where it was put), when a button was used and on Escape (`close_selection_bar`).
     pub(super) fn selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let held = gpui_kit::base::TextSelection::has_selection(window, cx);
+        let held = gpui_kit::base::TextSelection::has_selection(window, cx) || self.his_selects();
         if let Some(picked) = self.picked.as_mut() {
             if held {
                 picked.seen = true;
-            } else if picked.seen {
+            } else if picked.seen && !picked.pressed {
                 self.picked = None;
             }
         }
-        let Picked { text, at, .. } = self.picked.as_ref()?;
-        let (text, at) = (text.clone(), *at);
+        let moved = match self.picked.as_mut() {
+            Some(picked) => {
+                let spans = self.spans.borrow();
+                match picked.row {
+                    // The first frame that draws it: the row is where the last frame drew it, which is where the pointer was let go.
+                    None => {
+                        picked.row = spans.row_at(f32::from(picked.at.y)).and_then(|ix| spans.top_of(ix).map(|top| (ix, top)));
+                        false
+                    }
+                    Some((ix, was)) => row_moved(was, spans.top_of(ix)),
+                }
+            }
+            None => false,
+        };
+        if moved {
+            self.picked = None;
+        }
+        let Picked { text, at, actions, .. } = self.picked.as_ref()?;
+        let (text, at, actions) = (text.clone(), *at, actions.clone());
         let theme = self.theme;
         let view = cx.entity().downgrade();
-        let action = |id: &'static str, label: &'static str, run: fn(&mut ChatView, String, &mut Window, &mut Context<ChatView>)| {
+        let button = |action: selection::BarAction| {
             let (view, text) = (view.clone(), text.clone());
+            let run: fn(&mut ChatView, String, &mut Window, &mut Context<ChatView>) = match action {
+                selection::BarAction::Quote => |this, text, window, cx| {
+                    this.add_text(&chat_msgs::quote(&text), window, cx);
+                    window.focus(&this.focus, cx);
+                },
+                selection::BarAction::Copy => |_, text, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                },
+            };
+            let id = action.name();
             named(
                 div()
                     .id(id)
@@ -411,7 +490,7 @@ impl ChatView {
                     .text_size(px(META))
                     .text_color(theme.text)
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
+                    .hover_tone(&theme, Tone::Floating)
                     .on_click(move |_: &ClickEvent, window, cx| {
                         let text = text.clone();
                         view.update(cx, |this, cx| {
@@ -420,7 +499,7 @@ impl ChatView {
                         })
                         .ok();
                     })
-                    .child(label),
+                    .child(action.label()),
                 move || id.to_string(),
             )
         };
@@ -429,21 +508,30 @@ impl ChatView {
             .items_center()
             .gap(px(S1))
             .p(px(S1))
-            .rounded(px(999.0))
-            .bg(field_ground(theme))
-            .border_1()
-            .border_color(theme.card_border)
-            .shadow(crate::workspace::soft_shadow(gpui_kit::black().opacity(0.2), 16.0))
-            .child(action("chat-selection-quote", "Quote in reply", |this, text, window, cx| {
-                this.add_text(&chat_msgs::quote(&text), window, cx);
-                window.focus(&this.focus, cx);
-            }))
-            .child(action("chat-selection-ask", "Ask Agent", |this, text, _, cx| {
-                this.say_again(format!("{}Explain this in more detail.", chat_msgs::quote(&text)), Vec::new(), cx);
-            }))
-            .child(action("chat-selection-copy", "Copy", |_, text, _, cx| {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-            }));
+            .rounded(px(design::R_FULL))
+            .tone(&theme, Tone::Floating)
+            // The press that clears the selection is the one that begins a click on a button: the bar waits for it, and takes nothing
+            // under it.
+            .occlude()
+            .on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, cx| {
+                    if let Some(picked) = this.picked.as_mut() {
+                        picked.pressed = true;
+                    }
+                    cx.stop_propagation();
+                }),
+            )
+            .on_mouse_up_out(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, cx| {
+                    if let Some(picked) = this.picked.as_mut() {
+                        picked.pressed = false;
+                    }
+                    cx.notify();
+                }),
+            )
+            .children(actions.into_iter().map(button));
         Some(
             deferred(
                 anchored()

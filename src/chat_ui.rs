@@ -635,8 +635,10 @@ pub struct ChatView {
     pills: cursor::Pills,
     /// Where the rows of the list were drawn the last time: what tells which message of the user sticks to the top (see `cursor::Spans`).
     spans: cursor::Seen,
-    /// What is selected in an answer of the agent, with the menu that floats over it (see `cursor::Picked`).
+    /// What is selected in the conversation, in an answer of the agent or in his words, with the bar that floats over it (see `cursor::Picked`).
     picked: Option<cursor::Picked>,
+    /// What is selected in his words, which the kit's selection does not hold (see `selection::HisWords`).
+    his_pick: Option<selection::HisPick>,
     /// Command-F in the chat: what is looked for and which rows say it (see `find`), the field that it is typed in, and how much of the
     /// conversation was told when the rows were last looked at.
     find: find::Find,
@@ -986,6 +988,7 @@ impl ChatView {
             pills: cursor::Pills::default(),
             spans: cursor::Seen::default(),
             picked: None,
+            his_pick: None,
             find: find::Find::default(),
             find_field,
             find_told: told_at_first,
@@ -4575,6 +4578,11 @@ impl Render for ChatView {
                 }
             }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                // The bar over a selection is up: Escape takes it away, and does not stop the agent.
+                if this.close_selection_bar(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.recall_leave(cx) {
                     cx.stop_propagation();
                     return;
@@ -4781,6 +4789,12 @@ impl Render for ChatView {
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     let keys = &event.keystroke;
                     let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
+                    // The bar over a selection is up: Escape takes it away wherever the keyboard is in the chat (a press that selected has put it in
+                    // the words that were pressed), and stops there: it is not the stop of the agent.
+                    if keys.key == "escape" && plain && this.close_selection_bar(window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // The box that edits his message is open: Escape closes it wherever the keyboard is in the chat, and stops there.
                     if keys.key == "escape" && plain && this.editing.is_some() {
                         this.close_edit(Some(window), cx);
@@ -4834,7 +4848,7 @@ impl Render for ChatView {
                         .when(!hides, |this| {
                             this.children(pins).children(finding).child(
                                 named(div().flex_1().min_h_0().relative(), || "chat-transcript".to_string())
-                                    // A selection of what the agent said is finished where the pointer is let go.
+                                    // A selection, in what the agent said or in his words, is finished where the pointer is let go.
                                     .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.look_at_selection(event.position, window, cx)))
                                     .child(cursor::top_of_list(&self.spans))
                                     .child(rows)
@@ -8715,7 +8729,7 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
             .text_color(theme.text)
             .whitespace_normal()
             .when(shut, |this| this.max_h(px(user_box::CUT_HEIGHT)).overflow_hidden())
-            .child(SharedString::from(words));
+            .child(selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()));
         // The words that run on past the cut are not cut off at its edge but let go of: they fade into the card's own tone.
         let fade = div().absolute().left_0().right_0().bottom(px(S2)).h(px(user_box::FADE)).bg(gpui_kit::linear_gradient(
             180.0,
@@ -8742,9 +8756,13 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
                 .hover(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
                 .on_click(move |event: &ClickEvent, window, cx| {
                     let (down, up) = press_and_release(event);
-                    if edit_box::is_a_click(down, up, gpui_kit::base::TextSelection::has_selection(window, cx)) {
-                        on.update(cx, |this, cx| this.open_edit(ix, window, cx)).ok();
-                    }
+                    let selected = gpui_kit::base::TextSelection::has_selection(window, cx);
+                    on.update(cx, |this, cx| {
+                        if edit_box::is_a_click(down, up, selected || this.his_selects()) {
+                            this.open_edit(ix, window, cx);
+                        }
+                    })
+                    .ok();
                 });
             if cut { named(pressed, move || format!("msg-fold-{ix}")) } else { pressed }
         } else if cut {
