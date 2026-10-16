@@ -53,6 +53,8 @@ pub enum TerminalEvent {
     /// The Ask dialog that the program describes (Tern Surface Protocol) opened, changed or closed: the queue of what waits for
     /// the user (`waiting::Queue`) is looked at again, and the rail with it.
     Asked,
+    /// The program opened its first surface, or closed its last: the pane shows the document the window draws, or its screen.
+    Surface,
 }
 
 /// How long a command has to run to be news when it is over.
@@ -486,12 +488,22 @@ impl Terminal {
                     }
                     cx.emit(TerminalEvent::Title);
                 }
-                Incoming::Surface(news) => self.tsp_doc.apply_native(&news),
+                Incoming::Surface(news) => {
+                    let was = self.tsp_doc.is_open();
+                    self.tsp_doc.apply_native(&news);
+                    if was != self.tsp_doc.is_open() {
+                        cx.emit(TerminalEvent::Surface);
+                    }
+                }
                 Incoming::Exited(code) => {
                     self.exited = Some(code);
                     self.ask = None;
+                    let was = self.tsp_doc.is_open();
                     self.tsp_doc.clear();
                     self.tsp_session.clear();
+                    if was {
+                        cx.emit(TerminalEvent::Surface);
+                    }
                     cx.emit(TerminalEvent::Exited(code));
                 }
                 Incoming::Problem(message) => {
