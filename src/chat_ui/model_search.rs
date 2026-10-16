@@ -1,0 +1,195 @@
+//! What the menu of the model lists for a query.
+//!
+//! `plan` is the whole of the list (the models, then the part for how much the model thinks) as plain data, so that what a query leaves
+//! of it is tested without a window; `model_menu` in `chat_ui.rs` turns each line of it into a row.
+
+use super::*;
+
+/// One line of the menu of the model, in the order it is drawn.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Line<'a> {
+    /// The name of a group of models, before the first of its rows.
+    Group(&'a str),
+    Model(&'a chat_options::ModelRow),
+    /// The rule between the models and how much the model thinks.
+    Rule,
+    /// The label of the part about how much the model thinks.
+    Thinking,
+    Level(&'a chat_options::LevelRow),
+    /// What the agent cannot say with a level, in small print: it cannot be chosen.
+    Note(&'a str),
+    /// What a query that no model has says.
+    Nothing,
+}
+
+/// The words of a query: lower case, apart at any space. A query of nothing but spaces has none, and every row stays.
+fn words_of(query: &str) -> Vec<String> {
+    query.split_whitespace().map(str::to_lowercase).collect()
+}
+
+/// Whether the menu is being searched: some word is typed.
+pub(super) fn searching(query: &str) -> bool {
+    !words_of(query).is_empty()
+}
+
+/// Whether a model is one that the words ask for: every word is somewhere in its name, in its value (what an agent calls it, which is
+/// often `provider/id`) or in the name of its group, so that `anthropic` finds the models of a group and `4.5 son` finds a Sonnet.
+fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
+    let hay = format!("{} {} {}", row.title, row.value, row.group).to_lowercase();
+    words.iter().all(|word| hay.contains(word.as_str()))
+}
+
+/// What the menu lists for `query`: the models that stay, in the order the agent has them (a group is told once, before the first of
+/// its rows that stay, and told again when the agent lists its rows apart: the label is for the rows under it), then, set apart, the
+/// levels of how much the model thinks and the note under them. While a query is typed the levels are not listed: they are not what is
+/// searched for, and a menu that is narrowed has the rows that match and nothing else. A part that the agent has nothing for is not there.
+pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> Vec<Line<'a>> {
+    let words = words_of(query);
+    let mut out = Vec::with_capacity(control.rows.len() + control.levels.len() + 6);
+    let mut under = "";
+    for row in control.rows.iter().filter(|row| matches(row, &words)) {
+        if row.group != under && !row.group.is_empty() {
+            out.push(Line::Group(&row.group));
+        }
+        under = &row.group;
+        out.push(Line::Model(row));
+    }
+    if !words.is_empty() {
+        if out.is_empty() {
+            out.push(Line::Nothing);
+        }
+        return out;
+    }
+    if control.levels_id.is_some() && (!control.levels.is_empty() || control.levels_note.is_some()) {
+        if !out.is_empty() {
+            out.push(Line::Rule);
+        }
+        out.push(Line::Thinking);
+        out.extend(control.levels.iter().map(Line::Level));
+        if let Some(note) = &control.levels_note {
+            out.push(Line::Note(note));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chat_options::{LevelRow, ModelControl, ModelRow};
+
+    fn row(value: &str, title: &str, group: &str) -> ModelRow {
+        ModelRow { value: value.into(), title: title.into(), tip: None, thinks: false, group: group.into(), current: false }
+    }
+
+    fn level(value: &str) -> LevelRow {
+        LevelRow { value: value.into(), label: value.into(), tip: None, current: false }
+    }
+
+    fn control(rows: Vec<ModelRow>, levels: Vec<LevelRow>, note: Option<&str>) -> ModelControl {
+        ModelControl {
+            id: "model".into(),
+            chip: String::new(),
+            level: None,
+            mark: String::new(),
+            searchable: rows.len() > 8,
+            rows,
+            levels_id: (!levels.is_empty() || note.is_some()).then(|| "effort".to_string()),
+            levels_title: "Thinking".into(),
+            levels,
+            levels_note: note.map(str::to_string),
+        }
+    }
+
+    fn models() -> Vec<ModelRow> {
+        vec![
+            row("anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5", "Anthropic"),
+            row("anthropic/claude-haiku-4-5", "Claude Haiku 4.5", "Anthropic"),
+            row("openai/gpt-5.2", "GPT-5.2", "OpenAI"),
+            row("openai/o3", "o3", "OpenAI"),
+            row("deepseek/deepseek-reasoner", "DeepSeek R1", "DeepSeek"),
+        ]
+    }
+
+    /// The plan in words: `[Group]` for a label, the title of a model, `-` for the rule, `(Thinking)` for the label of the levels, `>level`
+    /// for a level, `"note"` for the note, `<none>` for what is said when nothing matches.
+    fn told(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| match line {
+                Line::Group(name) => format!("[{name}]"),
+                Line::Model(row) => row.title.clone(),
+                Line::Rule => "-".to_string(),
+                Line::Thinking => "(Thinking)".to_string(),
+                Line::Level(level) => format!(">{}", level.value),
+                Line::Note(note) => format!("\"{note}\""),
+                Line::Nothing => "<none>".to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn with_nothing_typed_every_model_stays_and_each_group_is_told_once_before_its_first_row() {
+        let control = control(models(), Vec::new(), None);
+        let all = ["[Anthropic]", "Claude Sonnet 4.5", "Claude Haiku 4.5", "[OpenAI]", "GPT-5.2", "o3", "[DeepSeek]", "DeepSeek R1"];
+        assert_eq!(told(&plan(&control, "")), all);
+        assert_eq!(told(&plan(&control, "   ")), all, "a query of spaces is no query");
+    }
+
+    #[test]
+    fn a_group_that_has_no_row_left_is_not_told_and_one_that_has_keeps_its_label() {
+        let control = control(models(), Vec::new(), None);
+        assert_eq!(told(&plan(&control, "sonnet")), ["[Anthropic]", "Claude Sonnet 4.5"]);
+        assert_eq!(told(&plan(&control, "5")), ["[Anthropic]", "Claude Sonnet 4.5", "Claude Haiku 4.5", "[OpenAI]", "GPT-5.2"]);
+        assert_eq!(told(&plan(&control, "zzz")), ["<none>"], "nothing matches: no label stands alone, and the menu says so");
+    }
+
+    #[test]
+    fn every_word_must_be_somewhere_in_the_name_the_value_or_the_group() {
+        let control = control(models(), Vec::new(), None);
+        assert_eq!(told(&plan(&control, "claude 4.5")), ["[Anthropic]", "Claude Sonnet 4.5", "Claude Haiku 4.5"]);
+        assert_eq!(told(&plan(&control, "haiku sonnet")), ["<none>"], "both words are asked for");
+        assert_eq!(told(&plan(&control, "OPENAI")), ["[OpenAI]", "GPT-5.2", "o3"], "the case does not matter, and the group is searched too");
+        assert_eq!(told(&plan(&control, "reasoner")), ["[DeepSeek]", "DeepSeek R1"], "the value is searched, not only the name");
+    }
+
+    #[test]
+    fn rows_without_a_group_have_no_label_and_a_group_that_comes_back_is_told_again() {
+        let plain = control(vec![row("a", "A", ""), row("b", "B", "")], Vec::new(), None);
+        assert_eq!(told(&plan(&plain, "")), ["A", "B"]);
+        let apart = control(vec![row("a", "A", "One"), row("b", "B", "Two"), row("c", "C", "One")], Vec::new(), None);
+        assert_eq!(told(&plan(&apart, "")), ["[One]", "A", "[Two]", "B", "[One]", "C"]);
+    }
+
+    #[test]
+    fn how_much_it_thinks_follows_the_models_set_apart_by_a_rule_and_a_note_ends_it() {
+        let levels = vec![level("off"), level("auto")];
+        let omp = control(vec![row("a", "A", ""), row("b", "B", "")], levels.clone(), Some("not a reasoning model"));
+        assert_eq!(told(&plan(&omp, "")), ["A", "B", "-", "(Thinking)", ">off", ">auto", "\"not a reasoning model\""]);
+        let claude = control(vec![row("a", "A", "")], levels, None);
+        assert_eq!(told(&plan(&claude, "")), ["A", "-", "(Thinking)", ">off", ">auto"], "no note where the agent says none");
+    }
+
+    #[test]
+    fn a_part_for_thinking_that_has_only_the_note_is_there_and_so_is_one_with_no_models_before_it() {
+        let only_note = control(vec![row("a", "A", "")], Vec::new(), Some("only a note"));
+        assert_eq!(told(&plan(&only_note, "")), ["A", "-", "(Thinking)", "\"only a note\""], "the note alone is a part of the menu");
+        let no_models = control(Vec::new(), vec![level("low"), level("high")], None);
+        assert_eq!(told(&plan(&no_models, "")), ["(Thinking)", ">low", ">high"], "no rule stands above what is first");
+    }
+
+    #[test]
+    fn an_agent_with_nothing_to_choose_has_an_empty_plan_and_a_query_leaves_no_part_for_thinking() {
+        assert!(plan(&control(Vec::new(), Vec::new(), None), "").is_empty(), "no models and no levels: nothing is listed");
+        let both = control(models(), vec![level("low"), level("high")], Some("a note"));
+        assert!(told(&plan(&both, "")).contains(&"(Thinking)".to_string()));
+        assert!(!told(&plan(&both, "gpt")).iter().any(|line| line == "(Thinking)" || line.starts_with('>') || line == "-"), "a narrowed menu has the rows that match");
+        assert_eq!(told(&plan(&control(Vec::new(), vec![level("low")], None), "low")), ["<none>"], "levels are not searched");
+    }
+
+    #[test]
+    fn the_menu_is_searched_only_where_a_word_is_typed() {
+        assert!(!searching("") && !searching("  \t "));
+        assert!(searching("gpt") && searching(" gpt "));
+    }
+}
