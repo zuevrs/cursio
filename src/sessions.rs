@@ -3239,7 +3239,8 @@ mod tests {
 
     #[test]
     fn earlier_includes_live_and_archived_copies_of_a_project() {
-        let dir = folder("copies");
+        // The folders of a copy are told as the disk spells them (what an agent's own cwd is), and a temp folder on a Mac is under a link.
+        let dir = folder("copies").canonicalize().unwrap();
         let now = SystemTime::now();
         let homes = homes_in(&dir);
         let repo = dir.join("app");
