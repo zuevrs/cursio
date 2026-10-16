@@ -96,6 +96,23 @@ fn program_of(command: &str) -> &str {
     first.rsplit('/').next().unwrap_or(first)
 }
 
+/// How the words of a new task reach the agent: on its command line, said to its chat once it is up, or copied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+enum Delivery {
+    Typed,
+    WhenUp,
+    Copied,
+}
+
+#[allow(dead_code)]
+fn how_words_go(command: &str) -> Delivery {
+    match program_of(command) {
+        "claude" | "codex" | "cursor-agent" | "droid" | "opencode" | "gemini" => Delivery::Typed,
+        _ => Delivery::Copied,
+    }
+}
+
 /// What is typed into the shell of a new tab to start an agent on what it was asked: its command, and the words as the one
 /// argument it takes for them. The agents that are known to take their first words so are given them; any other is started
 /// as it is (the second part is whether the words went). The words are one line, quoted for the shell, and a text with a
@@ -955,17 +972,38 @@ mod tests {
         let sent = |command: &str, prompt: &str| start_line(command, prompt);
         assert_eq!(sent("claude", "fix the parser"), ("claude 'fix the parser'\r".to_string(), true));
         assert_eq!(sent("/opt/bin/codex --model x", "add tests"), ("/opt/bin/codex --model x 'add tests'\r".to_string(), true));
+        assert_eq!(sent("omp", "fix it"), ("omp 'fix it'\r".to_string(), true));
+        assert_eq!(sent("pi", "fix it"), ("pi 'fix it'\r".to_string(), true));
         assert_eq!(sent("opencode", "rename it"), ("opencode --prompt 'rename it'\r".to_string(), true));
         assert_eq!(sent("gemini", "explain"), ("gemini -i explain\r".to_string(), true));
         // The words are one line: a line break is a blank, and a quote is quoted.
         assert_eq!(sent("claude", "fix\n  the parser's tests"), ("claude 'fix the parser'\\''s tests'\r".to_string(), true));
         // An agent that is not known to take them, nothing to say, a dash in front and a control character are started as they are.
-        assert_eq!(sent("omp", "fix it"), ("omp\r".to_string(), false));
+        assert_eq!(sent("aider", "fix it"), ("aider\r".to_string(), false));
         assert_eq!(sent("claude", "  \n "), ("claude\r".to_string(), false));
         assert_eq!(sent("claude", "-rf everything"), ("claude\r".to_string(), false));
         assert_eq!(sent("claude", "bell \u{7} rings"), ("claude\r".to_string(), false));
         assert_eq!(program_of("/usr/local/bin/claude --x"), "claude");
         assert_eq!(program_of(""), "");
+    }
+
+    #[test]
+    fn words_are_typed_on_the_command_line_said_when_a_chat_is_up_or_copied() {
+        let all = agents::candidates(&Config::default());
+        let by = |name: &str| all.iter().find(|agent| agent.name == name).unwrap_or_else(|| panic!("{name}"));
+        let omp_screen = by("omp").twin.as_deref().expect("omp terminal twin");
+        assert_eq!(how_words_go(&by("Claude Code").command), Delivery::Typed);
+        assert_eq!(how_words_go(omp_screen), Delivery::Typed);
+        assert_eq!(agents::form_of(&by("omp").command), Form::Chat);
+        assert_eq!(how_words_go(&by("omp").command), Delivery::WhenUp);
+        assert_eq!(agents::form_of(&by("dsh").command), Form::Chat);
+        assert_eq!(how_words_go(&by("dsh").command), Delivery::WhenUp);
+        for command in all.iter().flat_map(|agent| [Some(agent.command.as_str()), agent.twin.as_deref()]).flatten() {
+            if agents::form_of(command) == Form::Chat {
+                assert_eq!(how_words_go(command), Delivery::WhenUp, "{command}");
+            }
+        }
+        assert_eq!(how_words_go(&by("Aider").command), Delivery::Copied);
     }
 
     #[test]
