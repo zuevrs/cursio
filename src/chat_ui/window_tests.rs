@@ -291,6 +291,8 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_wraps_the_on
     // By appearance, width and name: how wide each chip is; and by appearance and width: how many rows the bar has.
     let mut wide = std::collections::BTreeMap::new();
     let mut rows = std::collections::BTreeMap::new();
+    // By the same keys: how far the end of the chip is from the voice, which is where the row of chips ends.
+    let mut before_the_voice = std::collections::BTreeMap::new();
     for appearance in [Appearance::Dark, Appearance::Light] {
         for width in [360.0f32, 440.0, 520.0, 860.0] {
             cx.update_window(handle, |_, window, cx| {
@@ -306,7 +308,9 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_wraps_the_on
                 let boxes = boxes_drawn();
                 let field = boxes["chat-field"];
                 let bar = bar_names(&boxes);
-                assert!(bar.len() >= 8, "the bar has the attach, five settings, the voice and the send: {bar:?}");
+                // How much the model thinks is in the chip of the model, so the five settings are four chips.
+                assert_eq!(bar.len(), 7, "the bar has the attach, four chips, the voice and the send: {bar:?}");
+                assert!(!bar.iter().any(|name| name.as_str() == "chat-setting-effort"), "the effort has no chip of its own: {bar:?}");
                 // Every control of the bar is in the card, and none lies over another, however narrow the pane is.
                 for (at, name) in bar.iter().enumerate() {
                     let b = boxes[*name];
@@ -333,20 +337,29 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_wraps_the_on
                 assert!((lowest - (send.1 + send.3)).abs() <= 2.5, "the last row is not on the line of the send at {width}px, {appearance:?}: {lowest} against {send:?}");
                 for name in chips.iter().filter(|name| name.starts_with("chat-setting-")) {
                     wide.insert((format!("{appearance:?}"), width as u32, (*name).clone()), boxes[*name].2);
+                    before_the_voice.insert((format!("{appearance:?}"), width as u32, (*name).clone()), voice.0 - (boxes[*name].0 + boxes[*name].2));
                 }
+                // What the chip of the model says of how much it thinks is as wide as its words too, and inside the chip.
+                let (model, level) = (boxes["chat-setting-model"], boxes["chat-model-level"]);
+                assert!(level.0 >= model.0 && level.0 + level.2 <= model.0 + model.2, "the level is inside the chip of the model at {width}px, {appearance:?}: {level:?} {model:?}");
+                wide.insert((format!("{appearance:?}"), width as u32, "chat-model-level".to_string()), level.2);
                 rows.insert((format!("{appearance:?}"), width as u32), rows_of(&boxes, &chips));
             })
             .unwrap();
         }
     }
     for appearance in ["Dark", "Light"] {
-        // A chip is as wide as its words at every width: the one that a wide pane gives it, and no narrower where the pane is not.
-        for name in ["chat-setting-mode", "chat-setting-model", "chat-setting-effort", "chat-setting-sandbox", "chat-setting-approval"] {
+        // A chip is as wide as its words at every width: the one that a wide pane gives it, and no narrower where the pane is not. The
+        // chip of the model, with the name of a model and its level, is the one that can be wider than a row there is: where it is, it
+        // is the whole of the row, the name is what gives way, and the level (its own box) is as wide as ever.
+        for name in ["chat-setting-mode", "chat-setting-model", "chat-model-level", "chat-setting-sandbox", "chat-setting-approval"] {
             let natural = wide[&(appearance.to_string(), 860, name.to_string())];
-            assert!(natural >= 60.0, "{appearance}: {name} has room for its words in a wide pane: {natural}");
+            let least = if name == "chat-model-level" { 20.0 } else { 60.0 };
+            assert!(natural >= least, "{appearance}: {name} has room for its words in a wide pane: {natural}");
             for width in [360u32, 440, 520] {
                 let at = wide[&(appearance.to_string(), width, name.to_string())];
-                assert!((at - natural).abs() <= 1.0, "{appearance}: {name} is squeezed at {width}px: {at} against {natural}");
+                let fills_the_row = name == "chat-setting-model" && before_the_voice[&(appearance.to_string(), width, name.to_string())] <= 6.0;
+                assert!((at - natural).abs() <= 1.0 || fills_the_row, "{appearance}: {name} is squeezed at {width}px: {at} against {natural}");
             }
         }
         // What does not fit goes on another row: more rows in a narrow pane than in a wide one, and never fewer as the pane narrows.
@@ -391,13 +404,14 @@ fn the_strip_names_the_computer_of_a_remote_session_and_a_long_name_neither_wide
 }
 
 #[gpui_kit::test]
-fn the_three_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_lies_over_another(cx: &mut TestAppContext) {
-    // What the layout lint of the scripts met in a pane of 360 points: the model, the mode and the effort of an agent, with its voice and
-    // send beside them; and tools that are at work, and one that failed, which are the rows that have a bar at their left edge.
+fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_lies_over_another(cx: &mut TestAppContext) {
+    // What the layout lint of the scripts met in a pane of 360 points: the model (with how much it thinks inside its chip) and the mode of
+    // an agent, with its voice and send beside them; and tools that are at work, and one that failed, which are the rows that have a bar at
+    // their left edge.
     let items = vec![
         setting("mode", "Mode", "mode", "default", "Default"),
         setting("model", "Model", "model", "deepseek-official", "deepseek-official"),
-        setting("effort", "Effort", "thought_level", "default", "Default"),
+        setting("effort", "Effort", "thought_level", "high", "High"),
     ];
     let began = |id: &str, title: &str| Event::ToolBegan { id: id.into(), title: title.into(), kind: "execute".into(), parent: None, agent: None, args: None };
     let said = vec![
@@ -409,7 +423,7 @@ fn the_three_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_
         began("t3", "Run cargo clippy"),
     ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
-    let chips = ["chat-setting-mode", "chat-setting-model", "chat-setting-effort"];
+    let chips = ["chat-setting-mode", "chat-setting-model", "chat-model-level"];
     let mut natural = std::collections::BTreeMap::new();
     // The widest pane first: what each chip needs for its words is what it is there.
     for width in [900.0f32, 439.0, 400.0, 360.0, 320.0] {
@@ -427,11 +441,14 @@ fn the_three_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_
             let (all, boxes) = (crate::probe::all(), boxes_drawn());
             let field = boxes["chat-field"];
             let bar = bar_names(&boxes);
-            assert_eq!(bar.len(), 6, "the attach, three chips, the voice and the send at {width}px: {bar:?}");
+            assert_eq!(bar.len(), 5, "the attach, two chips, the voice and the send at {width}px: {bar:?}");
             for name in chips {
                 let chip = boxes[name];
                 let needed = *natural.entry(name).or_insert(chip.2);
-                assert!(chip.2 + 1.0 >= needed, "{name} is squeezed at {width}px: {} wide where its words need {needed}", chip.2);
+                // The chip of the model is the one that can be wider than the row of a pane of 320: then it is the whole of the row (it
+                // ends at the voice), its name has given way, and its level (a box of its own, as wide as it needs) has not.
+                let fills_the_row = name == "chat-setting-model" && boxes["chat-voice"].0 - (chip.0 + chip.2) <= 6.0;
+                assert!(chip.2 + 1.0 >= needed || fills_the_row, "{name} is squeezed at {width}px: {} wide where its words need {needed}", chip.2);
                 assert!(chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0, "{name} sticks out of the card at {width}px: {chip:?} {field:?}");
             }
             for (at, name) in bar.iter().enumerate() {
@@ -473,7 +490,7 @@ fn the_three_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_
         })
         .unwrap();
     }
-    assert!(rows[0] == 1 && rows[1] >= 2, "three chips and the attach are one row in a wide pane, and more beside the voice and the send in 360 points: {rows:?}");
+    assert!(rows[0] == 1 && rows[1] >= 2, "two chips and the attach are one row in a wide pane, and more beside the voice and the send in 360 points: {rows:?}");
 }
 
 #[gpui_kit::test]
@@ -694,7 +711,7 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                     })
                     .cloned()
                     .collect();
-                assert!(composer_names.len() >= 7, "expected attach, stop/send, voice, and 5 settings: {composer_names:?}");
+                assert!(composer_names.len() >= 7, "expected attach, stop/send, voice, and the 4 chips of 5 settings (the effort is in the model's): {composer_names:?}");
                 for (i, name) in composer_names.iter().enumerate() {
                     let b = boxes[name];
                     let (left, right) = (b.0, b.0 + b.2);
@@ -2650,170 +2667,83 @@ fn message_strip_has_one_copy_button_and_no_copy_more_caret(cx: &mut TestAppCont
     .unwrap();
 }
 
-type FooterChip = (String, String, bool);
-
-/// What `settings_row` (`src/chat_ui.rs:3036-3098`) puts in `left` (`chips`: mode + non-model/effort) and `right`
-/// (`picks`: model + effort) for a list of `chat::Setting`: `(probe_id, words, caret)`.
-fn footer_groups_of(items: &[chat::Setting]) -> (Vec<FooterChip>, Vec<FooterChip>) {
-    let at_of = |cat: &str| items.iter().position(|s| s.category == cat || s.id == cat);
-    let (mode, model, effort) = (at_of("mode"), at_of("model"), at_of("thought_level"));
-    let mut left = Vec::new();
-    for (at, s) in items.iter().enumerate() {
-        if Some(at) == model || Some(at) == effort {
-            continue;
-        }
-        if Some(at) == mode {
-            left.push((format!("chat-setting-{}", s.id), short(s.current_name(), 24), true));
-        } else {
-            left.push((format!("chat-setting-{}", s.id), chip_label(s), true));
-        }
-    }
-    let mut right = Vec::new();
-    if let Some(at) = model {
-        let s = &items[at];
-        right.push((format!("chat-setting-{}", s.id), model_chip_label(s.current_name()), effort.is_none()));
-    }
-    if let Some(at) = effort {
-        let s = &items[at];
-        right.push((format!("chat-setting-{}", s.id), short(s.current_name(), 20), true));
-    }
-    (left, right)
-}
-
+/// What the row of the footer draws for each of the agents, as the pure model of it (`chat_options::footer`) says it: ONE chip for the
+/// model, with how much it thinks inside it (after its name, and only where the agent has a level to say) and the caret always; a chip
+/// for the mode only where the agent has modes; a chip of its own for every other setting; and no chip for how much it thinks.
 #[gpui_kit::test]
 fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAppContext) {
-    // Each entry is `(agent_label, who, settings_after_learn_settings, expected_left_chips, expected_right_picks)`.
-    // Note: in `ChatView::render` (`src/chat_ui.rs:4103, 4192-4193`), `let (chips, picks) = self.settings_row(cx)`
-    // renders `.children(clip).children(picks).children(chips)`, so on screen `right` (`picks`) stands to the left of `left` (`chips`).
+    // Each entry is `(agent_label, who, settings_after_learn_settings, says_level, has_mode)`: whether the chip of the model has how much it
+    // thinks after its name, and whether the agent has a chip for its mode (one that has no modes has none, and no gap where it would be).
+    // The words are `level_words`' to say: see `the_chip_of_the_model_says_how_much_it_thinks_...` in `chat_ui.rs`.
     use crate::chat_options::fixtures;
+    let mut claude_low = fixtures::learned(&fixtures::claude_code());
+    claude_low.iter_mut().find(|setting| setting.id == "effort").expect("Claude Code has an effort").current = "low".into();
     let cases = vec![
-        (
-            "omp (DeepSeek-V4.1-Flash, non-reasoning)",
-            "omp",
-            fixtures::learned(&fixtures::omp_non_reasoning()),
-            vec![("chat-setting-mode", "Default", true)],
-            vec![
-                ("chat-setting-model", "DeepSeek-V4.1-Flash", false),
-                ("chat-setting-thinking", "Off", true),
-            ],
-        ),
-        (
-            "omp (GLM-5.3-FlashX, reasoning)",
-            "omp",
-            fixtures::learned(&fixtures::omp_reasoning()),
-            vec![("chat-setting-mode", "Default", true)],
-            vec![
-                ("chat-setting-model", "GLM-5.3-FlashX", false),
-                ("chat-setting-thinking", "high", true),
-            ],
-        ),
-        (
-            "Claude Code (claude-agent-acp)",
-            "Claude",
-            fixtures::learned(&fixtures::claude_code()),
-            vec![("chat-setting-mode", "Default", true)],
-            vec![
-                ("chat-setting-model", "Default (recommended)", false),
-                ("chat-setting-effort", "Default", true),
-            ],
-        ),
-        (
-            "Codex (codex-acp)",
-            "Codex",
-            fixtures::learned(&fixtures::codex()),
-            vec![("chat-setting-mode", "Default", true)],
-            vec![
-                ("chat-setting-model", "gpt-5.4", false),
-                ("chat-setting-reasoning_effort", "Medium", true),
-            ],
-        ),
-        (
-            "Cursor Agent (parameterized select effort)",
-            "Cursor",
-            fixtures::learned(&fixtures::cursor_select()),
-            vec![("chat-setting-mode", "Agent", true)],
-            vec![
-                ("chat-setting-model", "Claude 4.5 Sonnet", false),
-                ("chat-setting-effort", "High", true),
-            ],
-        ),
-        (
-            "OpenCode (opencode acp)",
-            "OpenCode",
-            fixtures::learned(&fixtures::opencode()),
-            vec![("chat-setting-mode", "build", true)],
-            vec![
-                ("chat-setting-model", "Claude Sonnet 4.5", false),
-                ("chat-setting-effort", "Default", true),
-            ],
-        ),
-        (
-            "Pi (pi-acp without duplicate thinking mode)",
-            "Pi",
-            fixtures::learned(&fixtures::pi()),
-            vec![],
-            vec![
-                ("chat-setting-model", "Claude Sonnet 4.5", false),
-                ("chat-setting-thought_level", "Thinking: medium", true),
-            ],
-        ),
-        (
-            "dsh (@deepseek-ai/dsh-acp after flattened groups)",
-            "dsh",
-            fixtures::learned(&fixtures::dsh()),
-            vec![("chat-setting-mode", "Agent", true)],
-            vec![
-                ("chat-setting-model", "DeepSeek V3", false),
-                ("chat-setting-reasoning_effort", "Provider default", true),
-            ],
-        ),
+        ("omp (DeepSeek-V4.1-Flash, non-reasoning)", "omp", fixtures::learned(&fixtures::omp_non_reasoning()), false, true),
+        ("omp (GLM-5.3-FlashX, reasoning)", "omp", fixtures::learned(&fixtures::omp_reasoning()), true, true),
+        ("Claude Code (claude-agent-acp), Default effort", "Claude", fixtures::learned(&fixtures::claude_code()), false, true),
+        ("Claude Code (claude-agent-acp), Low effort", "Claude", claude_low, true, true),
+        ("Codex (codex-acp)", "Codex", fixtures::learned(&fixtures::codex()), true, true),
+        ("Cursor Agent (parameterized select effort)", "Cursor", fixtures::learned(&fixtures::cursor_select()), true, true),
+        ("OpenCode (opencode acp)", "OpenCode", fixtures::learned(&fixtures::opencode()), false, true),
+        ("Pi (pi-acp without duplicate thinking mode)", "Pi", fixtures::learned(&fixtures::pi()), true, false),
+        ("dsh (@deepseek-ai/dsh-acp after flattened groups)", "dsh", fixtures::learned(&fixtures::dsh()), false, true),
     ];
 
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
-        for (agent, who, items, exp_left, exp_right) in cases {
+        for (agent, who, items, says_level, has_mode) in cases {
             terminal.update(cx, |terminal, cx| {
-                terminal.hears(
-                    &[
-                        Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) },
-                        Event::Settings { items: items.clone() },
-                    ],
-                    cx,
-                );
+                let hello = Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+                terminal.hears(&[hello, Event::Settings { items: items.clone() }], cx);
             });
-            let (left_elems, right_elems) = view.update(cx, |view, cx| {
+            let footer = crate::chat_options::footer(who, &items);
+            let (chips, picks) = view.update(cx, |view, cx| {
                 cx.notify();
                 view.settings_row(cx).expect("settings_row returns Some for non-empty settings")
             });
-            assert_eq!(left_elems.len(), exp_left.len(), "{agent}: left (chips) count");
-            assert_eq!(right_elems.len(), exp_right.len(), "{agent}: right (picks) count");
-
-            let (left_desc, right_desc) = footer_groups_of(&items);
-            let left_ref: Vec<(&str, &str, bool)> = left_desc.iter().map(|(id, w, c)| (id.as_str(), w.as_str(), *c)).collect();
-            let right_ref: Vec<(&str, &str, bool)> = right_desc.iter().map(|(id, w, c)| (id.as_str(), w.as_str(), *c)).collect();
-            assert_eq!(left_ref, exp_left, "{agent}: left (chips) words");
-            assert_eq!(right_ref, exp_right, "{agent}: right (picks) words");
+            assert_eq!(picks.len(), 1 + usize::from(has_mode), "{agent}: the model, and the mode where the agent has modes");
+            assert_eq!(chips.len(), footer.others.len(), "{agent}: a chip for each of the other settings, and for no other");
+            drop((chips, picks));
 
             window.render_frame(cx);
             crate::probe::forget();
             window.render_frame(cx);
             let boxes = boxes_drawn();
-            // On screen (`src/chat_ui.rs:4192-4193`), `picks` (`right`) are drawn before `chips` (`left`).
-            for (r_id, _, _) in &exp_right {
-                assert!(boxes.contains_key(*r_id), "{agent}: missing right chip {r_id} in {boxes:?}");
+            let chip = *boxes.get("chat-setting-model").unwrap_or_else(|| panic!("{agent}: no chip of the model in {boxes:?}"));
+            // The name of the model, then how much it thinks where there is a level to say, then the caret: all inside the one chip.
+            let name = *boxes.get("chat-model-name").unwrap_or_else(|| panic!("{agent}: the chip of the model has no name in {boxes:?}"));
+            assert!(chip.0 <= name.0 + 0.5 && name.0 + name.2 <= chip.0 + chip.2, "{agent}: the name is inside the chip: {name:?} {chip:?}");
+            assert_eq!(boxes.contains_key("chat-model-level"), says_level, "{agent}: how much it thinks is said after the name where it has a level: {boxes:?}");
+            let words_end = match boxes.get("chat-model-level") {
+                Some(level) => {
+                    assert!(level.0 >= name.0 + name.2 - 0.5 && level.0 + level.2 <= chip.0 + chip.2, "{agent}: the level is after the name, inside the chip: {level:?} {name:?} {chip:?}");
+                    level.0 + level.2
+                }
+                None => name.0 + name.2,
+            };
+            assert!(chip.0 + chip.2 - words_end >= 12.0, "{agent}: the caret is always there, after the words: the chip ends {} after them", chip.0 + chip.2 - words_end);
+            // How much it thinks is not a chip of its own, under whatever id the agent gives it.
+            if let Some(id) = footer.model.as_ref().and_then(|model| model.levels_id.as_ref()) {
+                assert!(!boxes.contains_key(&format!("chat-setting-{id}")), "{agent}: how much it thinks (`{id}`) has no chip of its own: {boxes:?}");
             }
-            for (l_id, _, _) in &exp_left {
-                assert!(boxes.contains_key(*l_id), "{agent}: missing left chip {l_id} in {boxes:?}");
+            // The mode is a chip where the agent has modes, and is nothing where it has none.
+            assert_eq!(boxes.contains_key("chat-opt-mode"), has_mode, "{agent}: the mode has a chip only where the agent has modes: {boxes:?}");
+            assert_eq!(boxes.contains_key("chat-setting-mode"), has_mode, "{agent}: and the chip is named by its setting: {boxes:?}");
+            // On the screen: the model, then the mode, then the others, each after the one before.
+            let mut order = vec![("model".to_string(), chip)];
+            if has_mode {
+                order.push(("mode".to_string(), boxes["chat-opt-mode"]));
             }
-            if let (Some((last_pick, _, _)), Some((first_chip, _, _))) = (exp_right.last(), exp_left.first()) {
-                let pick_box = boxes[*last_pick];
-                let chip_box = boxes[*first_chip];
-                assert!(
-                    pick_box.0 + pick_box.2 <= chip_box.0 + 1.0,
-                    "{agent}: picks ({last_pick} {pick_box:?}) should stand to the left of chips ({first_chip} {chip_box:?})"
-                );
+            for other in &footer.others {
+                let name = format!("chat-setting-{}", other.id);
+                let there = *boxes.get(&name).unwrap_or_else(|| panic!("{agent}: no chip {name} in {boxes:?}"));
+                order.push((name, there));
+            }
+            for pair in order.windows(2) {
+                assert!(pair[0].1.0 + pair[0].1.2 <= pair[1].1.0 + 1.0, "{agent}: {} stands before {}: {:?} {:?}", pair[0].0, pair[1].0, pair[0].1, pair[1].1);
             }
         }
     })
@@ -2823,37 +2753,96 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
 #[gpui_kit::test]
 fn pi_footer_does_not_duplicate_thinking_level_as_a_mode_chip(cx: &mut TestAppContext) {
     let items = crate::chat_options::fixtures::learned(&crate::chat_options::fixtures::pi());
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items: items.clone() }]);
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items }]);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let (left, right) = footer_groups_of(&items);
-        assert!(
-            left.iter().all(|(_, words, _)| !words.starts_with("Thinking:")),
-            "mode chip should not duplicate a thinking level: left={left:?} right={right:?}"
-        );
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        // What pi calls its modes are its thinking levels: the agent has no mode, so no chip and no gap where one would be, and the level
+        // is where it belongs, in the chip of the model.
+        assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode"), "the thinking levels of pi are not a mode: {boxes:?}");
+        assert!(boxes.contains_key("chat-model-level"), "the thinking level of pi is in the chip of the model: {boxes:?}");
+        assert!(!boxes.contains_key("chat-setting-thought_level"), "and has no chip of its own: {boxes:?}");
     })
     .unwrap();
 }
 
 #[gpui_kit::test]
-#[ignore = "today settings_row (src/chat_ui.rs:3073, 3088) strips the caret from the model chip when effort is present and renders effort as bare current_name() ('Off', 'Default', 'Provider default') without naming Thinking/Effort"]
-fn footer_effort_chip_is_self_identifying_and_model_chip_keeps_its_caret(cx: &mut TestAppContext) {
-    let items = vec![
-        setting("mode", "Mode", "mode", "default", "Default"),
-        setting("model", "Model", "model", "llm-router/deepseek", "DeepSeek-V4.1-Flash (auto, off-peak)"),
-        setting("thinking", "Thinking", "thought_level", "off", "Off"),
-    ];
+fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_its_name_and_never_how_much_it_thinks(cx: &mut TestAppContext) {
+    // The longest names that agents have: an omp model with its notes, and one of forty characters; each with a level that the agent says.
+    let names = [("llm-router/deepseek", "DeepSeek-V4.1-Flash (auto, off-peak)"), ("a-40-character-model-name-from-a-gateway", "a-40-character-model-name-from-a-gateway")];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    for (value, name) in names {
+        let items = vec![
+            setting("mode", "Mode", "mode", "default", "Default"),
+            setting("model", "Model", "model", value, name),
+            setting("thinking", "Thinking", "thought_level", "medium", "Medium"),
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items }], cx));
+        let mut natural = None;
+        // The widest pane first: what the words need is what the chip is there. 240 is narrower than any pane there is, and is there to make
+        // the row too narrow for the chip (the row has room for the mark, the level and the caret there, and for little of the name).
+        for width in [900.0f32, 480.0, 360.0, 300.0, 240.0] {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(width), px(760.0)));
+                window.bounds_changed(cx);
+                view.update(cx, |_, cx| cx.notify());
+                window.render_frame(cx);
+                crate::probe::forget();
+                window.render_frame(cx);
+                let boxes = boxes_drawn();
+                let (field, chip) = (boxes["chat-field"], boxes["chat-setting-model"]);
+                let (words, level) = (boxes["chat-model-name"], boxes["chat-model-level"]);
+                let (natural_words, natural_level, natural_chip) = *natural.get_or_insert((words.2, level.2, chip.2));
+                assert!(chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0, "{name}: the chip sticks out of the card at {width}px: {chip:?} {field:?}");
+                assert!(level.0 + level.2 <= chip.0 + chip.2 + 0.5 && level.0 >= words.0 + words.2 - 0.5, "{name}: the level is after the name and inside the chip at {width}px: {level:?} {words:?} {chip:?}");
+                // How much it thinks is never cut: it is as wide as its words are in a wide pane.
+                assert!((level.2 - natural_level).abs() <= 1.0, "{name}: the level is cut at {width}px: {} wide where its words need {natural_level}", level.2);
+                // The chip is as wide as its words, unless the row is narrower than they are: then it is the whole of the row (it ends at
+                // the voice, where the row ends) and the name is what gave way.
+                let whole_row = boxes["chat-voice"].0 - (chip.0 + chip.2) <= 6.0;
+                if chip.2 + 1.0 < natural_chip {
+                    assert!(whole_row, "{name}: the chip is squeezed at {width}px, and is not the whole of its row: {chip:?} where its words need {natural_chip}");
+                    assert!(words.2 + 1.0 < natural_words, "{name}: it is the name that gives way at {width}px: {} against {natural_words}", words.2);
+                } else {
+                    assert!((words.2 - natural_words).abs() <= 1.0, "{name}: the name is cut at {width}px where the row has room for the chip: {} against {natural_words}", words.2);
+                }
+                if width >= 480.0 {
+                    assert!(chip.2 + 1.0 >= natural_chip, "{name}: a pane of {width}px has room for the whole chip: {} against {natural_chip}", chip.2);
+                }
+                if width <= 300.0 {
+                    assert!(words.2 + 1.0 < natural_words, "{name}: the name has given way in a pane of {width}px: {} against {natural_words}", words.2);
+                }
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_menu_of_the_chip_of_the_model_has_the_models_then_how_much_it_thinks_then_the_agents(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    // The menu of every other chip is the menu of its setting; the model's is the one that has the level in it.
+    let items = fixtures::learned(&fixtures::claude_code());
+    let at = items.iter().position(|setting| setting.id == "model").expect("Claude Code has a model");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items: items.clone() }]);
     cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
         window.render_frame(cx);
-        let (_left, right) = footer_groups_of(&items);
-        let (_, _, model_caret) = &right[0];
-        let (_, effort_words, _) = &right[1];
-        assert!(*model_caret, "model chip should keep its dropdown caret even when effort is present");
-        assert!(
-            effort_words.to_ascii_lowercase().contains("thinking") || effort_words.to_ascii_lowercase().contains("effort"),
-            "effort chip should identify itself instead of showing bare {effort_words:?}"
-        );
+        window.click(("setting", at), cx);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
+        // Every model, the one in use checked; every level, named by the id of its setting; and the agents last.
+        let (first_model, last_model) = (top("chat-setting-model-default"), top("chat-setting-model-haiku"));
+        let (first_level, last_level) = (top("chat-setting-effort-default"), top("chat-setting-effort-max"));
+        assert!(first_model < last_model && last_model < first_level, "the models, then the levels: {first_model} {last_model} {first_level}");
+        assert!(first_level < last_level && last_level < top("chat-setting-agent-claude"), "the levels, then the agents: {last_level}");
+        assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose says nothing of them: {boxes:?}");
     })
     .unwrap();
 }
@@ -3086,4 +3075,34 @@ fn the_offers_stand_8_points_over_the_card_when_nothing_is_on_its_edge(cx: &mut 
             });
         }
     }
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_model_that_does_not_think_says_so_after_its_two_levels(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    // omp's catalogue marks DeepSeek-V4.1-Flash as a model that does not reason: its menu has an Off and an Auto, and says why.
+    let items = fixtures::learned(&fixtures::omp_non_reasoning());
+    let at = items.iter().position(|setting| setting.id == "model").expect("omp has a model");
+    let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![]);
+    terminal.update(cx, |terminal, cx| {
+        terminal.hears(&[Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, Event::Settings { items }], cx);
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(!boxes_drawn().contains_key("chat-model-level"), "a model that does not think has no level after its name");
+        window.click(("setting", at), cx);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
+        let (off, auto, note) = (top("chat-setting-thinking-off"), top("chat-setting-thinking-auto"), top("chat-model-levels-note"));
+        assert!(top("chat-setting-model-anthropic-claude-sonnet-4-5") < off && off < auto && auto < note, "the levels, then the note: {off} {auto} {note}");
+        assert!(note < top("chat-setting-agent-omp"), "the note is above the agents");
+    })
+    .unwrap();
 }
