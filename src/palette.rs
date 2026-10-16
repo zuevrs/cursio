@@ -1086,7 +1086,7 @@ impl Entry {
         Entry {
             choice: Choice::More { narrow, count },
             title: goto::more_title(kind, count),
-            detail: narrow.prefix().map(|prefix| format!("type {prefix} to look only in {}", narrow.name().to_lowercase())),
+            detail: narrow.prefix().map(|prefix| format!("{prefix} for {} only", narrow.name().to_lowercase())),
             keywords: String::new(),
             urgent: false,
             tint: None,
@@ -3623,7 +3623,7 @@ mod tests {
         assert_eq!(Entry::file(Path::new("/work/api/README.md"), "").detail, None);
         let more = Entry::more(Kind::File, 124);
         assert_eq!(more.title, "124 more files");
-        assert_eq!(more.detail.as_deref(), Some("type / to look only in files"));
+        assert_eq!(more.detail.as_deref(), Some("/ for files only"));
         assert!(matches!(more.choice, Choice::More { narrow: Narrow::Files, count: 124 }));
         assert_eq!(Entry::prefix(Narrow::History).title, "History");
         // A tab is found by what is in it too.

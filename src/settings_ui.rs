@@ -2962,7 +2962,7 @@ impl SettingsView {
             items.extend([
                 self.row(
                     "The key works as",
-                    "Hold while you talk, or press to start and stop",
+                    "",
                     "hold toggle push to talk",
                     voice_mode,
                 ),
@@ -2998,7 +2998,7 @@ impl SettingsView {
             self.row("Notifications", "", "alerts banner", notifications),
             self.row(
                 "Dock badge",
-                "Agents waiting, while Cursio is behind",
+                "Agents waiting",
                 "badge dock icon count number red asks waiting not in front",
                 dock,
             ),
@@ -3024,7 +3024,7 @@ impl SettingsView {
                 self.row("Bell", "A program’s bell, while you are elsewhere", "beep sound", told_bell),
                 self.row(
                     "Messages from programs",
-                    "Programs that ask for your attention",
+                    "",
                     "osc escape sequence",
                     told_programs,
                 ),
@@ -3098,7 +3098,7 @@ impl SettingsView {
             ),
             self.row(
                 "Show agents started outside Cursio",
-                "Claude Code and Codex in iTerm or an editor\u{2019}s terminal, once set up",
+                "In iTerm or an editor’s terminal, once set up",
                 "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                 outside,
             ),
