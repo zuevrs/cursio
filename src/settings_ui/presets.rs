@@ -13,7 +13,7 @@ use gpui_kit::relative;
 
 /// How big a card's picture is, in design points: a window is a little wider than it is tall. It is low, so that the page has
 /// its other settings in view under the two rows of pictures.
-const PICTURE: (f32, f32) = (96.0, 52.0);
+pub(crate) const PICTURE: (f32, f32) = (96.0, 52.0);
 
 /// What a part of a miniature window is, which says what it is filled with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +144,12 @@ fn mock_halves(blocks: &[Block], left: &Theme, right: &Theme) -> Div {
 }
 
 /// Cursio's own look of a mode: the picture of "Dark" is the dark window Cursio opens with, whatever scheme is in use.
+/// A picture of the window with its tabs where the layout puts them, in the colours of a theme: what the settings and the first
+/// run both choose the tabs by.
+pub(crate) fn tabs_picture(layout: config::TabsLayout, theme: &Theme) -> Div {
+    mock(&window(layout), theme)
+}
+
 fn mode_theme(appearance: Appearance) -> Theme {
     Theme::from_scheme(schemes::default_for(appearance))
 }

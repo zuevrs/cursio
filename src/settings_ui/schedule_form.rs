@@ -662,7 +662,7 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap(px(1.0))
-                .px(px(2.0))
+                .px(px(controls::MD))
                 .text_size(px(12.0))
                 .line_height(px(17.0))
                 .children(lines.into_iter().map(|(text, color, aligned)| {

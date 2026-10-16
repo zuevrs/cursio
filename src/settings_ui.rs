@@ -43,7 +43,7 @@ mod schedules;
 mod schedule_form;
 mod browser_card;
 mod catalogue_page;
-mod presets;
+pub(crate) mod presets;
 mod terminal_page;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
@@ -2114,7 +2114,7 @@ impl SettingsView {
     fn note_under_field(&self, note: Option<SharedString>) -> Div {
         div()
             .h(px(NOTE_HEIGHT))
-            .px(px(2.0))
+            .px(px(controls::MD))
             .text_size(px(12.0))
             .text_color(self.theme.danger)
             .when_some(note, |row, note| row.child(note))
@@ -2472,33 +2472,7 @@ impl SettingsView {
             .items_center()
             .gap(px(6.0))
             .child(named(
-                // A well, as a field is: it has the ring while the keys that are pressed are for it, and the red of a refusal when
-                // the keys it holds are not a shortcut.
-                controls::field_well(
-                    &theme,
-                    if recording {
-                        controls::FieldState::Focused
-                    } else if on && !valid {
-                        controls::FieldState::Refused
-                    } else {
-                        controls::FieldState::Rest
-                    },
-                )
-                    .id(("shortcut", id))
-                    .min_w(px(112.0))
-                    .justify_center()
-                    .cursor_pointer()
-                    .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(if recording {
-                        theme.accent
-                    } else if !on {
-                        theme.text_faint
-                    } else {
-                        theme.text
-                    })
-                    .when(!recording && !(on && !valid), |well| well.hover_tone(&theme, Tone::Sunken).pressed_tone(&theme, Tone::Sunken))
-                    .child(SharedString::from(shown))
+                controls::key_well(("shortcut", id), &theme, recording, on, valid, shown)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
                 move || format!("shortcut-{id}"),
             ))
@@ -2783,7 +2757,9 @@ impl SettingsView {
                 rows
             }))
             .when_some(found, |column, text| {
-                column.child(div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(text)))
+                column.child(
+                    div().flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(text)),
+                )
             })
             .when(!suggestions.is_empty(), |column| {
                 column.child(
@@ -2792,7 +2768,7 @@ impl SettingsView {
                         .flex_wrap()
                         .items_center()
                         .gap(px(6.0))
-                        .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child("Look in"))
+                        .child(div().ml(px(controls::MD)).mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child("Look in"))
                         .children(suggestions),
                 )
             })

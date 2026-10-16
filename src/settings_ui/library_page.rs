@@ -645,7 +645,7 @@ impl SettingsView {
                     .px(px(controls::MD))
                     .text_size(px(12.0))
                     .line_height(px(17.0))
-                    .text_color(self.theme.text_faint)
+                    .text_color(self.theme.text_dim)
                     .child(SharedString::from(format!("Not for {}.", not_for.join("; ")))),
             )
             .child(if rows.is_empty() { self.library_empty("No skills yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
@@ -676,7 +676,7 @@ impl SettingsView {
                     div()
                         .px(px(controls::MD))
                         .text_size(px(12.0))
-                        .text_color(self.theme.text_faint)
+                        .text_color(self.theme.text_dim)
                         .child(SharedString::from(format!("Not found on this Mac: {}", absent.join(", ")))),
                 )
             })
