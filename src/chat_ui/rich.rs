@@ -221,7 +221,7 @@ pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -
     };
     let word = div().flex_none().text_size(px(ROW)).text_color(ink);
     if running && moves {
-        word.child(ShimmerText::new(verb).id(("tool-shimmer", ix))).into_any_element()
+        word.child(ShimmerText::new(verb).id(("tool-shimmer", ix)).duration(widgets::Dur::SHIMMER)).into_any_element()
     } else {
         word.child(SharedString::from(verb)).into_any_element()
     }

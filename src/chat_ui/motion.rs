@@ -127,6 +127,77 @@ pub(super) fn unread_after(unread: usize, came: usize, away: bool) -> usize {
     if away { unread + came } else { 0 }
 }
 
+/// The lines of the queue of messages that wait for their turn, as they were at the last look. A line that is not there any more has left
+/// (it was sent, taken back or removed): it is kept for the time of its going, so that the strip can shrink it and clear it away from where
+/// it stood, and the lines under it come up with it, instead of the strip cutting it out in one frame.
+#[derive(Debug, Default)]
+pub(super) struct Queue {
+    last: Vec<String>,
+    seen: Option<Instant>,
+    gone: Vec<Gone>,
+    count: usize,
+}
+
+/// A line of the queue on its way out: where it stood in the lines of the last look, and what it said.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Gone {
+    /// One for each line that left, so that two lines that leave from the same place one after another are two moves.
+    pub(super) key: usize,
+    pub(super) at: usize,
+    pub(super) words: String,
+    since: Instant,
+}
+
+impl Queue {
+    /// Look at the lines that wait as of `now` (each as the words it is told by). The lines of the last look that are not among them have
+    /// left; a line that moved up or down among them is still there. Where motion is not wanted, or the last look is not recent (the strip
+    /// was out of sight, and what left meanwhile left unseen), nothing is kept. Returns the lines that are on their way out.
+    pub(super) fn look(&mut self, lines: &[String], now: Instant, wanted: bool) -> &[Gone] {
+        let recent = self.seen.is_some_and(|seen| now.saturating_duration_since(seen) <= STALE);
+        if wanted && recent {
+            let mut there: Vec<&String> = lines.iter().collect();
+            for (at, words) in self.last.iter().enumerate() {
+                match there.iter().position(|line| *line == words) {
+                    Some(place) => {
+                        there.remove(place);
+                    }
+                    None => {
+                        self.count += 1;
+                        self.gone.push(Gone { key: self.count, at, words: words.clone(), since: now });
+                    }
+                }
+            }
+        }
+        let going = if wanted { Tempo::LEAVE.time + Dur::INSTANT } else { Duration::ZERO };
+        self.gone.retain(|gone| now.saturating_duration_since(gone.since) < going);
+        self.last = lines.to_vec();
+        self.seen = Some(now);
+        &self.gone
+    }
+}
+
+/// The line that left the queue, drawn as its row was but without its buttons (nothing is to be done with a line that is going): it shrinks
+/// to nothing and clears over `Tempo::LEAVE`, and the lines under it come up with it.
+pub(super) fn gone_row(line: &Gone, theme: Theme) -> AnyElement {
+    let row = div().w_full().overflow_hidden().child(
+        div()
+            .w_full()
+            .h(px(QUEUED_ROW))
+            .px(px(S3))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .text_size(px(META))
+            .text_color(dim(theme))
+            .child(glyph(assets::STEER, 12.0, theme.text_faint))
+            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(line.words.clone()))),
+    );
+    widgets::eased(true, row, ("chat-queue-gone", line.key), Tempo::LEAVE.time, |row, done| {
+        let way = Tempo::LEAVE.curve.at(done);
+        row.h(px(QUEUED_ROW * (1.0 - way))).opacity(1.0 - way)
+    })
+}
+
 /// A line of words that rolls to the next: what it said rolls up and out as what it says now comes up from below, over `Tempo::ROLL`, and
 /// each status is held for at least `Dur::HOLD` from the moment that its roll began before the line rolls to the next. A status that is asked
 /// for while the hold is on waits for it, and is dropped for a later one that is asked for before the hold is over (a line that says A,
@@ -427,6 +498,51 @@ mod tests {
         let rise = |done: f32| RISE * (1.0 - Tempo::ARRIVE.curve.at(done));
         assert_eq!((rise(0.0), rise(1.0)), (8.0, 0.0), "from 8 points below to its place, to the last bit");
         assert!(rise(0.25) < 8.0 * 0.5, "outQuint has done most of its way by a quarter of its time");
+    }
+
+    fn lines(words: &[&str]) -> Vec<String> {
+        words.iter().map(|words| words.to_string()).collect()
+    }
+
+    #[test]
+    fn a_line_that_is_sent_is_kept_where_it_stood_for_the_time_of_its_going() {
+        let (mut queue, start) = (Queue::default(), Instant::now());
+        assert!(queue.look(&lines(&["one", "two"]), start, true).is_empty(), "the first look: nothing left");
+        let gone = queue.look(&lines(&["two"]), at(start, 16), true).to_vec();
+        assert_eq!(gone.len(), 1);
+        assert_eq!((gone[0].at, gone[0].words.as_str()), (0, "one"), "the first line left, from the first place");
+        let ends = Tempo::LEAVE.time + Dur::INSTANT;
+        assert_eq!(queue.look(&lines(&["two"]), at(start, 16) + ends - widgets::ms(1), true).len(), 1, "going until its time and a moment");
+        assert!(queue.look(&lines(&["two"]), at(start, 16) + ends, true).is_empty(), "then it is gone for good");
+    }
+
+    #[test]
+    fn a_line_that_moved_up_or_down_has_not_left_and_the_last_of_two_alike_is_the_one_that_leaves() {
+        let (mut queue, start) = (Queue::default(), Instant::now());
+        queue.look(&lines(&["a", "b", "b"]), start, true);
+        assert!(queue.look(&lines(&["b", "a", "b"]), at(start, 16), true).is_empty(), "moved, not sent");
+        let gone = queue.look(&lines(&["b", "a"]), at(start, 32), true).to_vec();
+        assert_eq!(gone.iter().map(|gone| (gone.at, gone.words.as_str())).collect::<Vec<_>>(), vec![(2, "b")]);
+    }
+
+    #[test]
+    fn two_lines_that_leave_from_one_place_one_after_the_other_are_two_moves() {
+        let (mut queue, start) = (Queue::default(), Instant::now());
+        queue.look(&lines(&["a", "b"]), start, true);
+        let first = queue.look(&lines(&["b"]), at(start, 16), true)[0].key;
+        let gone = queue.look(&lines(&[]), at(start, 100), true).to_vec();
+        assert_eq!(gone.len(), 2, "the first is still on its way out, and the second begins");
+        assert_ne!(gone[0].key, gone[1].key);
+        assert_eq!(gone[0].key, first, "the first goes on as the same move");
+    }
+
+    #[test]
+    fn a_line_that_left_unseen_or_where_motion_is_not_wanted_is_not_kept() {
+        let (mut queue, start) = (Queue::default(), Instant::now());
+        queue.look(&lines(&["a"]), start, true);
+        assert!(queue.look(&lines(&[]), start + STALE + widgets::ms(1), true).is_empty(), "the last look was long ago");
+        queue.look(&lines(&["a"]), at(start, 10_000), true);
+        assert!(queue.look(&lines(&[]), at(start, 10_016), false).is_empty(), "no motion: it is just gone");
     }
 
     #[test]
