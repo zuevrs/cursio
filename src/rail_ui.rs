@@ -163,6 +163,7 @@ pub fn tone(look: Look, theme: &Theme) -> Hsla {
 
 pub struct Pill {
     state: Entity<RailState>,
+    focus: FocusHandle,
     /// When the rings began to move: where they are in their turn follows
     /// from how long ago that was.
     since: Instant,
@@ -186,9 +187,21 @@ impl Pill {
             this.keep_moving(cx);
             cx.notify();
         });
-        let mut this = Pill { state, since: Instant::now(), ticking: false, _watch: watch };
+        let focus = cx.focus_handle();
+        let mut this = Pill { state, focus, since: Instant::now(), ticking: false, _watch: watch };
         this.keep_moving(cx);
         this
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key.as_str() == "escape" {
+            let Some(card) = self.state.read(cx).card.as_ref() else {
+                return;
+            };
+            let event = if card.pending.is_some() { RailEvent::Undo } else { RailEvent::Close };
+            cx.stop_propagation();
+            emit(&self.state, event, cx);
+        }
     }
 
     /// Whether any ring has something to show by moving.
@@ -588,8 +601,11 @@ fn forget_card_probes() {
 }
 
 impl Render for Pill {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         forget_pill_probes();
+        if !self.focus.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
         let state = self.state.read(cx);
         let theme = state.theme;
         // A pane that another one began has no circle: it is a dot on its parent's, and a line in its parent's card. The
@@ -604,7 +620,11 @@ impl Render for Pill {
         // Where the pointer is, the shell looks for itself: a window that is
         // not the one in front, and is redrawn all the time, is told by the
         // toolkit that the pointer is on it long after it has left.
-        let root = div().id("rail").size_full();
+        let root = div()
+            .id("rail")
+            .size_full()
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::on_key));
         // The button went down where nothing is to be clicked: the rail may
         // be taken along the edge from here.
         let root = root.on_mouse_down(MouseButton::Left, {
@@ -3673,5 +3693,77 @@ mod tests {
         assert!(!should_close_card_on_press(on_pill_gap, pill, card, false, false), "press on the pill gap does not close it");
         assert!(!should_close_card_on_press(outside, pill, card, true, false), "press outside while a reply is typed or an answer is held does not close it");
         assert!(!should_close_card_on_press(outside, pill, card, false, true), "a drag that began inside and moved outside does not close it");
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn escape_on_pill_or_card_closes_card_or_undoes_pending(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        rail::clear_slot_controls();
+        let first = agent(1, Look::Working);
+        let card = plain_card(first.clone());
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: vec![first.clone()],
+            card: Some(card.clone()),
+            side: Side::Right,
+            tucked: false,
+        });
+        let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
+        let (pill_handle, card_handle) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            let events = events.clone();
+            cx.subscribe(&state, move |_, event: &RailEvent, _| events.borrow_mut().push(event.clone())).detach();
+            let (pill, _) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| Pill::new(state.clone(), cx))
+            })
+            .expect("pill window");
+            let (card, _) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| CardView::new(state.clone(), window, cx))
+            })
+            .expect("card window");
+            (pill, card)
+        });
+
+        let press_esc = |handle: AnyWindowHandle, cx: &mut gpui_kit::TestAppContext| {
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.dispatch_event(
+                    gpui_kit::PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: gpui_kit::Keystroke::parse("escape").unwrap(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        };
+
+        press_esc(pill_handle, cx);
+        assert_eq!(events.borrow().as_slice(), &[RailEvent::Close], "Esc on the pill closes the open card");
+
+        events.borrow_mut().clear();
+        press_esc(card_handle, cx);
+        assert_eq!(events.borrow().as_slice(), &[RailEvent::Close], "Esc on the card closes the open card");
+
+        state.update(cx, |state, cx| {
+            state.card.as_mut().unwrap().pending = Some(rail::Pending {
+                key: (None, 1),
+                title: "Claude Code".into(),
+                label: "Yes".into(),
+                hold: 2.0,
+                serial: 1,
+                stage: rail::Stage::Held,
+                option: 0,
+            });
+            cx.notify();
+        });
+        events.borrow_mut().clear();
+        press_esc(pill_handle, cx);
+        assert_eq!(events.borrow().as_slice(), &[RailEvent::Undo], "Esc on the pill undoes a held answer");
+        rail::clear_slot_controls();
     }
 }
