@@ -3679,7 +3679,7 @@ fn how_much_it_thinks_is_a_part_of_the_menu_of_the_model_with_one_line_levels_an
     for level in &levels {
         assert!((boxes[level].3 - LINE_ROW).abs() <= 0.5, "{level} is one line: {:?}", boxes[level]);
     }
-    assert!(top("chat-setting-effort-max") < top("chat-setting-agent-claude"), "the agents are last");
+    assert!(names_with(&boxes, "chat-setting-agent-").is_empty(), "the agents are not in this menu: the name of the agent is the door to them: {boxes:?}");
     assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose among says nothing of them");
     assert!(boxes["chat-model-thinking"].3 <= LINE_ROW + 0.5, "the label is a line: {:?}", boxes["chat-model-thinking"]);
     // omp with a model that does not reason: an Off and an Auto, and under them the note, small, on at most two lines.
@@ -3687,13 +3687,13 @@ fn how_much_it_thinks_is_a_part_of_the_menu_of_the_model_with_one_line_levels_an
     let boxes = menu_boxes(cx, handle, &terminal, &view, "omp", &items, chip_of(&items, "model"));
     let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in {boxes:?}")).1;
     assert!(top("chat-model-thinking") < top("chat-setting-thinking-off") && top("chat-setting-thinking-off") < top("chat-setting-thinking-auto"), "the label, then the levels");
-    assert!(top("chat-setting-thinking-auto") < top("chat-model-levels-note") && top("chat-model-levels-note") < top("chat-setting-agent-omp"), "the note is under the levels and above the agents");
+    assert!(top("chat-setting-thinking-auto") < top("chat-model-levels-note"), "the note is under the levels");
     let note = boxes["chat-model-levels-note"];
     assert!(note.3 <= 2.0 * NOTE_LINE + 0.5 && note.3 >= NOTE_LINE - 0.5, "the note is one or two lines of small print, none cut: {note:?}");
     // An agent with no setting for how much it thinks has no such part: no label, no level, no note.
     let items = vec![models_of(&[("", "a", "Alpha", ""), ("", "b", "Beta", "")], "a")];
     let boxes = menu_boxes(cx, handle, &terminal, &view, "omp", &items, 0);
-    assert!(boxes.contains_key("chat-setting-model-a") && boxes.contains_key("chat-setting-agent-omp"), "its models and the agents are there: {boxes:?}");
+    assert!(boxes.contains_key("chat-setting-model-a") && boxes.contains_key("chat-setting-model-b"), "its models are there: {boxes:?}");
     assert!(!boxes.contains_key("chat-model-thinking") && !boxes.contains_key("chat-model-levels-note"), "and no part for how much it thinks: {boxes:?}");
     assert!(names_with(&boxes, "chat-setting-effort-").is_empty() && names_with(&boxes, "chat-setting-thinking-").is_empty(), "no level: {boxes:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
@@ -3768,8 +3768,8 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     assert!(narrowed.contains_key("chat-model-search"), "the field stays: {narrowed:?}");
     // A menu that is narrowed has the rows that match and nothing else: Enter takes a model, and nothing that is not one can be lit.
     assert!(
-        !narrowed.contains_key("chat-model-thinking") && names_with(&narrowed, "chat-setting-effort-").is_empty() && names_with(&narrowed, "chat-setting-agent-").is_empty(),
-        "no levels and no agents while words are typed: {narrowed:?}"
+        !narrowed.contains_key("chat-model-thinking") && names_with(&narrowed, "chat-setting-effort-").is_empty(),
+        "no levels while words are typed: {narrowed:?}"
     );
     // What is left is as high and as wide as a row is, and no row has moved from its column, though the row that was checked is gone
     // from the list (the menu keeps the place of the check, and is as wide as it was).
@@ -3783,7 +3783,7 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     let nothing = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert!(names_with(&nothing, "chat-setting-model-").is_empty() && nothing.contains_key("chat-model-nothing"), "a query that nothing has: {nothing:?}");
     assert!(names_with(&nothing, "chat-setting-").iter().all(|name| name.matches('-').count() < 3), "and nothing to choose: {nothing:?}");
-    // The words taken back, the whole menu is back: thirty models, the levels, and the agents.
+    // The words taken back, the whole menu is back: thirty models and the levels.
     cx.update_window(handle, |_, window, cx| {
         for _ in 0.."gemini zzz".len() {
             window.press("backspace", cx);
@@ -3792,7 +3792,7 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     .unwrap();
     let back = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert_eq!(names_with(&back, "chat-setting-model-").len(), 30, "every model is back: {back:?}");
-    assert!(back.contains_key("chat-model-thinking") && back.contains_key("chat-setting-agent-omp"), "and so is the rest of the menu: {back:?}");
+    assert!(back.contains_key("chat-model-thinking") && names_with(&back, "chat-setting-effort-").len() == 3, "and so is the rest of the menu: {back:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 
