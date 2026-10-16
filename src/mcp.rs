@@ -727,6 +727,16 @@ pub fn pane_tools() -> Vec<Tool> {
             |params| Ok(Argv::of(&["ps", "--json"]).machine(params).done(30)),
         ),
         Tool::new(
+            "pane_whoami",
+            "Who this pane is",
+            "Which pane this agent runs in, its name, task, parent pane, child panes, subagent depth, and what is left \
+             of the orchestration caps.",
+            Group::Panes,
+            Effect::Reads,
+            vec![machine()],
+            |params| Ok(Argv::of(&["whoami", "--json"]).machine(params).done(30)),
+        ),
+        Tool::new(
             "pane_read",
             "Read a pane",
             "What a pane shows, as text. With `lines`, its last that many lines (what has scrolled off too).",
@@ -2895,6 +2905,7 @@ mod tests {
             assert!(
                 [
                     "pane_list",
+                    "pane_whoami",
                     "pane_read",
                     "pane_wait",
                     "browser_snapshot",
@@ -2914,7 +2925,7 @@ mod tests {
         }
         assert!(looking.contains(&"pane_read"));
         let watching = names(&Options::parse(&words(&["--panes", "--read-only"])).unwrap());
-        assert_eq!(watching, ["pane_list", "pane_read", "pane_wait"]);
+        assert_eq!(watching, ["pane_list", "pane_whoami", "pane_read", "pane_wait"]);
         let seeing = names(&Options::parse(&words(&["--screen", "--read-only"])).unwrap());
         assert_eq!(seeing, ["screen_windows", "screen_screenshot"]);
         let hands = names(&Options::parse(&words(&["--screen"])).unwrap());

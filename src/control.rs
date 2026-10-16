@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 /// The commands that work panes, as `cursio --help` lists them.
 pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the agents in them are
+       cursio whoami [--json] which pane this is, its parent and children, and what is left of the caps
        cursio spawn [--name N] [--cwd DIR] [--run COMMAND] [--idem KEY]
                               start a pane (prints its number)
        cursio read PANE [-n LINES]
@@ -273,14 +274,44 @@ pub fn state_word(pane: &PaneInfo) -> String {
     }
 }
 
+/// Orders panes as a forest: each root (a pane with no parent in `panes`) followed by its children recursively, with depth.
+fn ordered_with_depth(panes: &[PaneInfo]) -> Vec<(&PaneInfo, usize)> {
+    let ids: std::collections::HashSet<u32> = panes.iter().map(|p| p.id).collect();
+    let mut visited = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(panes.len());
+    fn visit<'a>(
+        pane: &'a PaneInfo,
+        depth: usize,
+        panes: &'a [PaneInfo],
+        visited: &mut std::collections::HashSet<u32>,
+        out: &mut Vec<(&'a PaneInfo, usize)>,
+    ) {
+        if !visited.insert(pane.id) {
+            return;
+        }
+        out.push((pane, depth));
+        for child in panes.iter().filter(|p| p.parent == Some(pane.id)) {
+            visit(child, depth + 1, panes, visited, out);
+        }
+    }
+    for root in panes.iter().filter(|p| p.parent.is_none_or(|parent| !ids.contains(&parent))) {
+        visit(root, 0, panes, &mut visited, &mut out);
+    }
+    for rest in panes {
+        visit(rest, 0, panes, &mut visited, &mut out);
+    }
+    out
+}
+
 /// What `cursio ps` prints.
 pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
     if panes.is_empty() {
         return "no panes\n".to_string();
     }
-    let rows: Vec<[String; 6]> = panes
-        .iter()
-        .map(|pane| {
+    let ordered = ordered_with_depth(panes);
+    let rows: Vec<[String; 6]> = ordered
+        .into_iter()
+        .map(|(pane, depth)| {
             let said = pane.status.as_ref().and_then(|status| {
                 status
                     .message
@@ -289,7 +320,12 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
                     .map(|text| clip(text, 44))
             });
             [
-                format!("{}{}", if mine == Some(pane.id) { "*" } else { "" }, pane.id),
+                format!(
+                    "{}{}{}",
+                    "  ".repeat(depth),
+                    if mine == Some(pane.id) { "*" } else { "" },
+                    pane.id
+                ),
                 pane.name.clone().unwrap_or_else(|| "-".to_string()),
                 pane.process.clone(),
                 state_word(pane),
@@ -344,6 +380,8 @@ pub fn json(panes: &[PaneInfo]) -> Value {
                     "activity": status.and_then(|status| status.activity.as_deref()),
                     "agent": status.and_then(|status| status.agent.as_deref()),
                     "session": status.and_then(|status| status.session.as_deref()),
+                    "parent": pane.parent,
+                    "children": pane.children,
                     "subagents": status.map(|status| {
                         status
                             .subagents
@@ -1007,18 +1045,123 @@ fn check_machine_parent_caps(parent: Option<u32>) -> Result<(), String> {
     }
     let config = Config::load().0;
     let relations = match connect_to(None, false).and_then(|mut line| panes_of(&mut line)) {
-        Ok(panes) => panes
-            .iter()
-            .map(|p| crate::server::Relation {
-                id: p.id,
-                parent: None,
-                is_agent: p.status.is_some() || crate::server::is_agent_process(&p.process, &config),
-                exited: p.exited,
-            })
-            .collect(),
+        Ok(panes) => relations_of(&panes, &config),
         Err(_) => Vec::new(),
     };
     crate::server::check_orchestration_caps(&config.orchestration, &relations, Some(parent))
+}
+
+/// Whether a `PaneInfo` is an agent pane (and not a plain shell) for counting subagent depth.
+pub(crate) fn is_agent_info(info: &PaneInfo, config: &Config) -> bool {
+    info.status.is_some()
+        || crate::server::is_agent_process(&info.process, config)
+        || (!procinfo::is_shell(&info.process) && info.process != "tmux")
+}
+
+pub(crate) fn relations_of(panes: &[PaneInfo], config: &Config) -> Vec<crate::server::Relation> {
+    panes
+        .iter()
+        .map(|p| crate::server::Relation {
+            id: p.id,
+            parent: p.parent,
+            is_agent: is_agent_info(p, config),
+            exited: p.exited,
+        })
+        .collect()
+}
+
+/// Builds the JSON object for `cursio whoami --json`.
+pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -> Value {
+    let relations = relations_of(panes, config);
+    let me = pane_id.and_then(|id| panes.iter().find(|p| p.id == id));
+    let status = me.and_then(|p| p.status.as_ref());
+    let children: Vec<u32> = match pane_id {
+        Some(id) => me
+            .map(|p| {
+                if !p.children.is_empty() {
+                    p.children.clone()
+                } else {
+                    panes.iter().filter(|other| other.parent == Some(id)).map(|other| other.id).collect()
+                }
+            })
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let live_children = pane_id
+        .map(|id| crate::server::live_children_of(&relations, id))
+        .unwrap_or_default();
+    let depth = pane_id
+        .map(|id| crate::server::agent_depth_of(&relations, id))
+        .unwrap_or(0);
+    let child_depth = pane_id
+        .map(|id| crate::server::spawn_depth_from(&relations, id))
+        .unwrap_or(0);
+    let orch = &config.orchestration;
+    let remaining_depth = if orch.enabled {
+        (orch.max_depth + 1).saturating_sub(child_depth)
+    } else {
+        0
+    };
+    let remaining_children = if orch.enabled {
+        orch.max_children.saturating_sub(live_children.len() as u32)
+    } else {
+        0
+    };
+    let can_spawn = orch.enabled && child_depth <= orch.max_depth && (live_children.len() as u32) < orch.max_children;
+    json!({
+        "pane": pane_id,
+        "name": me.and_then(|p| p.name.as_deref()),
+        "task": status.and_then(|s| s.task.as_deref()),
+        "agent": status.and_then(|s| s.agent.as_deref()).or_else(|| me.map(|p| p.process.as_str())),
+        "program": me.map(|p| p.process.as_str()),
+        "folder": me.and_then(|p| p.cwd.as_deref()),
+        "state": me.map(state_word),
+        "parent": me.and_then(|p| p.parent),
+        "children": children,
+        "live_children": live_children,
+        "depth": depth,
+        "caps": {
+            "enabled": orch.enabled,
+            "max_depth": orch.max_depth,
+            "max_children": orch.max_children,
+            "remaining_depth": remaining_depth,
+            "remaining_children": remaining_children,
+            "can_spawn": can_spawn,
+        },
+    })
+}
+
+/// Formats the plain-text output of `cursio whoami`.
+pub fn whoami_text(value: &Value) -> String {
+    let pane = value["pane"].as_u64().map_or_else(|| "none ($CURSIO_PANE is not set)".to_string(), |id| id.to_string());
+    let name = value["name"].as_str().unwrap_or("-");
+    let agent = value["agent"].as_str().unwrap_or("-");
+    let state = value["state"].as_str().unwrap_or("-");
+    let task = value["task"].as_str().unwrap_or("-");
+    let parent = value["parent"].as_u64().map_or_else(|| "none".to_string(), |id| id.to_string());
+    let children = value["children"]
+        .as_array()
+        .filter(|arr| !arr.is_empty())
+        .map_or_else(
+            || "none".to_string(),
+            |arr| arr.iter().filter_map(|v| v.as_u64()).map(|id| id.to_string()).collect::<Vec<_>>().join(", "),
+        );
+    let depth = value["depth"].as_u64().unwrap_or(0);
+    let caps = &value["caps"];
+    let enabled = caps["enabled"].as_bool().unwrap_or(true);
+    let max_depth = caps["max_depth"].as_u64().unwrap_or(1);
+    let max_children = caps["max_children"].as_u64().unwrap_or(6);
+    let rem_depth = caps["remaining_depth"].as_u64().unwrap_or(0);
+    let rem_children = caps["remaining_children"].as_u64().unwrap_or(0);
+    format!(
+        "pane:     {pane} ({name})\n\
+         agent:    {agent} ({state})\n\
+         task:     {task}\n\
+         parent:   {parent}\n\
+         children: {children}\n\
+         depth:    {depth} (max_depth {max_depth}, {rem_depth} remaining)\n\
+         caps:     enabled={enabled}, max_children={max_children} ({rem_children} remaining)\n"
+    )
 }
 
 /// Whether `command` is one of those that work panes.
@@ -1027,6 +1170,7 @@ pub fn run_known(command: &str) -> bool {
         command,
         "ps"
             | "list"
+            | "whoami"
             | "spawn"
             | "read"
             | "send"
@@ -1070,6 +1214,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
     }
     let result = match command {
         "ps" | "list" => ps(rest),
+        "whoami" => whoami(rest),
         "spawn" => spawn(rest),
         "read" => read(rest),
         "send" => send(rest),
@@ -1114,6 +1259,27 @@ fn ps(rest: &[String]) -> Done {
         println!("{}", serde_json::to_string_pretty(&json(&panes)).unwrap_or_default());
     } else {
         print!("{}", table(&panes, mine()));
+    }
+    Ok(0)
+}
+
+fn whoami(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let pane_id = args
+        .words
+        .first()
+        .and_then(|w| w.parse::<u32>().ok())
+        .or_else(env_pane);
+    let panes = match connect(false) {
+        Ok(mut line) => panes_of(&mut line).unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let config = Config::load().0;
+    let value = whoami_value(&panes, pane_id, &config);
+    if args.flag(&["--json"]) {
+        println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+    } else {
+        print!("{}", whoami_text(&value));
     }
     Ok(0)
 }
@@ -1850,6 +2016,8 @@ mod tests {
             status: None,
             name: name.map(str::to_string),
             ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
         }
     }
 

@@ -82,6 +82,8 @@ fn room(cx: &mut TestAppContext, up: bool, cwd: &str, told: Vec<Event>, tools: C
         status: None,
         name: None,
         ports: Vec::new(),
+        parent: None,
+        children: Vec::new(),
     };
     let theme = Theme::new(Appearance::Dark);
     let look = Look { theme, dim: gpui_kit::hsla(0.0, 0.0, 0.6, 1.0), red: gpui_kit::hsla(0.0, 0.8, 0.6, 1.0) };

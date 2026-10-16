@@ -553,6 +553,12 @@ pub struct PaneInfo {
     /// were told says none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<u16>,
+    /// The pane that started this one (`CURSIO_PANE` or `agent_start`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
+    /// The child panes started by this one, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -1159,6 +1165,8 @@ mod tests {
             status: None,
             name: Some("review".into()),
             ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
         };
         let replies = [
             Reply::Launched { pane: 7 },
