@@ -32,6 +32,9 @@ pub struct Offer {
     pub way: Way,
 }
 
+/// How many lines of a command that asks to be run are told to a window; `cap` keeps the first few and the last few of them.
+const MOST_COMMAND_LINES: usize = 40;
+
 /// A permission the agent asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
@@ -59,10 +62,18 @@ impl Ask {
         let (title, kind, details) = match known {
             Some(tool) => {
                 let mut details = Vec::new();
+                // A command of several lines is told line by line, so that a window can show the first few and keep the rest to open.
                 if tool.kind == "execute"
-                    && let Some(command) = tool.input.as_ref().and_then(command_of) {
-                        details.push(Detail::Output(format!("$ {}", cut(&command, MOST_LINE))));
+                    && let Some(command) = tool.input.as_ref().and_then(command_of)
+                {
+                    let lines: Vec<&str> = command.lines().take(MOST_COMMAND_LINES).collect();
+                    if lines.is_empty() {
+                        details.push(Detail::Output("$ ".to_string()));
                     }
+                    for (at, line) in lines.into_iter().enumerate() {
+                        details.push(Detail::Output(if at == 0 { format!("$ {}", cut(line, MOST_LINE)) } else { cut(line, MOST_LINE) }));
+                    }
+                }
                 details.extend(details_of(&tool.content, false));
                 (tool.title.clone(), tool.kind.clone(), cap(details))
             }

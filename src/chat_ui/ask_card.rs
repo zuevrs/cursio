@@ -557,7 +557,6 @@ fn foot_button(id: ElementId, name: String, label: String, weight: Weight, tip: 
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .rounded(px(R_CONTROL))
-        .tab_stop(false)
         .disabled(off)
         .map(|button| match weight {
             Weight::Primary => button.primary(),
@@ -632,7 +631,7 @@ fn code_lines(lines: &[Detail]) -> usize {
 fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Look<'_>) -> AnyElement {
     let theme = look.theme;
     let picked = draft.picks.contains(&at);
-    let cursor = draft.keys && draft.cursor == Some(at);
+    let cursor = look.focused && draft.keys && draft.cursor == Some(at);
     let on = look.on.clone();
     let off = draft.sent;
     let id = spec.id;
@@ -698,7 +697,7 @@ fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
     let id = spec.id;
     let on = look.on.clone();
     let picked = draft.other;
-    let cursor = draft.keys && draft.cursor == Some(at);
+    let cursor = look.focused && draft.keys && draft.cursor == Some(at);
     let writes = spec.rows.is_empty();
     let field = look.field.take();
     let badge = (!writes).then(|| {

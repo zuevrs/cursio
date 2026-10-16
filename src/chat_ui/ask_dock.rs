@@ -132,7 +132,8 @@ impl ChatView {
             view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
         });
         let words = self.ask.field.read(cx).text().to_string();
-        let focused = self.ask.focus.contains_focused(window, cx);
+        // The rings of the rows are the keyboard's: they show while the card or its field has it, not while it is on a button.
+        let focused = self.ask.focus.is_focused(window) || self.ask.field.read(cx).focus.is_focused(window);
         let writing = spec.other.is_some() && (draft.other || spec.rows.is_empty());
         let field = writing.then(|| self.ask.field.clone().into_any_element());
         let look = Look { theme, mono: &self.mono, field, focused, on };
