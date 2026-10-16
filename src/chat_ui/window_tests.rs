@@ -2449,3 +2449,35 @@ fn composer_draft_persists_across_chat_view_reopen_with_caret_at_end_and_clears_
     });
 }
 
+#[gpui_kit::test]
+fn header_bar_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: &mut TestAppContext) {
+    let pins_dir = crate::config::data_dir().join("pins");
+    std::fs::create_dir_all(&pins_dir).unwrap();
+    let hash = crate::sha256::hex(b"Claude\ns1");
+    let pins_file = pins_dir.join(format!("claude-{}.json", &hash[..16]));
+    std::fs::write(
+        &pins_file,
+        r#"{"agent":"Claude","session":"s1","pins":[{"key":"u85944171f73967e8.0","first":"Pinned item","at":1}]}"#,
+    )
+    .unwrap();
+    let said = vec![
+        Event::User { text: "Pinned item".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Reply to it.".into(), fresh: true },
+        Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-env-pill:"), "expected header_bar env pill in:\n{all}");
+        assert!(!all.contains("chat-pins:"), "unexpected chat-pins chip in:\n{all}");
+        assert!(!all.contains("msg-pin-0:"), "unexpected msg-pin-0 in:\n{all}");
+    })
+    .unwrap();
+    let _ = std::fs::remove_file(&pins_file);
+}
+
+

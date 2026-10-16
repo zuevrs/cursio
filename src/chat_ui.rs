@@ -561,9 +561,6 @@ pub struct ChatView {
     /// The reader asked for earlier rows, or a jump went to one: the first built item stays where it is while the conversation grows,
     /// where otherwise the rows at the top are let go as the end moves on (see `sync`).
     widened: bool,
-    /// The pins of this conversation and whose they are (the agent and the session), to be read again when either is another.
-    pins: chat_msgs::Pins,
-    pinned_for: Option<(String, String)>,
     /// The message that was copied a moment ago, and when: its button says so for a while (see `COPIED`).
     copied: Option<(usize, Instant)>,
     /// Where the keyboard is when it is in the buttons under a message, by the row: made when the row is first drawn and kept, because
@@ -820,7 +817,6 @@ impl ChatView {
             cx.observe_in(&terminal, window, |this, _, window, cx| {
                 this.sync(cx);
                 this.find_refresh(cx);
-                this.pins_read(cx);
                 this.draft_restore(window, cx);
                 this.address(window, cx);
                 this.ask_sync(window, cx);
@@ -893,8 +889,6 @@ impl ChatView {
             handoff: handoff_bar::State::default(),
             from,
             widened: false,
-            pins: chat_msgs::Pins::default(),
-            pinned_for: None,
             copied: None,
             strips: RefCell::new(HashMap::new()),
             undo: None,
@@ -927,7 +921,6 @@ impl ChatView {
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
-        view.pins_read(cx);
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log
                 .items
@@ -1449,52 +1442,6 @@ impl ChatView {
 
     // ---- what is done with a message (see `chat_msgs`) ----
 
-    /// The pins of the conversation are read from their file once its session is known, and again when the agent or the session is
-    /// another than the pins in hand are of.
-    fn pins_read(&mut self, cx: &mut Context<Self>) {
-        let Some(log) = self.terminal.read(cx).chat() else { return };
-        let Some(session) = log.session.as_deref() else { return };
-        if self.pinned_for.as_ref().is_some_and(|(who, was)| *who == log.who && was == session) {
-            return;
-        }
-        let key = (log.who.clone(), session.to_string());
-        self.pins = chat_msgs::load(&crate::config::data_dir(), &key.0, &key.1);
-        self.pinned_for = Some(key);
-    }
-
-    /// Whether the message at `ix` is pinned. A conversation with no pins does not even look for the key of the message.
-    fn is_pinned(&self, ix: usize, cx: &App) -> bool {
-        if self.pins.pins.is_empty() {
-            return false;
-        }
-        let key = self.terminal.read(cx).chat().and_then(|log| chat_msgs::pin_key(&log.items, ix));
-        key.is_some_and(|key| self.pins.has(&key))
-    }
-
-    /// The message at `ix` is pinned, or let go when it was. A file that cannot be written leaves the pin for this window only.
-    fn toggle_pin(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.pins_read(cx);
-        let Some(log) = self.terminal.read(cx).chat() else { return };
-        let (key, words) = (chat_msgs::pin_key(&log.items, ix), log.items.get(ix).and_then(chat_msgs::plain));
-        let (Some(key), Some(words)) = (key, words) else { return };
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
-        self.pins.toggle(&key, &words, now);
-        chat_msgs::save(&crate::config::data_dir(), &self.pins).ok();
-        cx.notify();
-    }
-
-    /// A pin is let go of by its key (from the list of pins, where the message may be left out of the rows). The list goes with its last
-    /// pin, and the keyboard that was in it goes back to the field.
-    fn unpin(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pins.remove(key) {
-            chat_msgs::save(&crate::config::data_dir(), &self.pins).ok();
-            if self.pins.pins.is_empty() {
-                window.focus(&self.focus, cx);
-            }
-            cx.notify();
-        }
-    }
-
     /// The message at `ix` goes to the clipboard, as the words it shows or as the Markdown it is written in, and its button says so for
     /// a moment.
     fn copy_message(&mut self, ix: usize, markdown: bool, cx: &mut Context<Self>) {
@@ -1740,12 +1687,6 @@ impl ChatView {
             Some(RevertAsk { ix, preview: Preview::Ready(files), .. }) => format!("revert asked at {ix}: {}", crate::chat_checkpoint::preview_words(files)),
             Some(RevertAsk { ix, preview: Preview::Failed(why), .. }) => format!("revert asked at {ix}: failed: {why}"),
         }
-    }
-
-    /// The list goes to the message pinned as `key`, and builds the rows before it when they were left out.
-    fn jump_to_pin(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(at) = self.terminal.read(cx).chat().and_then(|log| chat_msgs::pinned_at(&log.items, key)) else { return };
-        self.reveal(at, cx);
     }
 
     /// The first list row of the item at `ix`.
@@ -2052,7 +1993,7 @@ impl ChatView {
         named(div().flex_none().child(button), || "chat-find-open".to_string()).into_any_element()
     }
 
-    /// `Env` status pill and optional `Pinned (N)` chip on the top header bar above the conversation.
+    /// `Env` status pill on the top header bar above the conversation.
     /// `chat-env-pill` opens a compact popover showing the session's active working directory, git branch/worktree,
     /// active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status.
     fn header_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2087,33 +2028,6 @@ impl ChatView {
             );
         let env_chip = named(div().flex_none().child(env_button), || "chat-env-pill".to_string()).into_any_element();
 
-        let pins_chip = if self.pins.pins.is_empty() {
-            forget_named("chat-pins");
-            None
-        } else {
-            let look = ButtonCustomVariant::new(cx)
-                .color(field_ground(theme))
-                .foreground(dim(theme))
-                .hover(theme.pill_hover)
-                .active(theme.pill_active);
-            let button = Button::new("chat-pins")
-                .custom(look)
-                .compact()
-                .with_size(Size::XSmall)
-                .h(px(CHIP))
-                .px(px(S2))
-                .rounded(px(CHIP / 2.0))
-                .text_size(px(META))
-                .border_1()
-                .border_color(theme.card_border)
-                .dropdown_caret(true)
-                .tab_stop(false)
-                .child(glyph(assets::PIN, 12.0, dim(theme)))
-                .child(SharedString::from(format!("Pinned ({})", self.pins.pins.len())));
-            let chip = button.dropdown_menu_with_anchor(Anchor::TopRight, pins_menu(&self.pins, theme, &cx.entity().downgrade()));
-            Some(named(div().flex_none().child(chip), || "chat-pins".to_string()).into_any_element())
-        };
-
         Some(
             div()
                 .flex_none()
@@ -2131,7 +2045,6 @@ impl ChatView {
                         .justify_end()
                         .gap(px(S2))
                         .child(self.find_button(cx))
-                        .children(pins_chip)
                         .child(env_chip),
                 )
                 .into_any_element(),
@@ -5934,15 +5847,11 @@ fn closes_last_turn(items: &[Item], ix: usize) -> bool {
 /// ended) is quiet at the other end.
 fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
     let by_user = matches!(item, Item::User { .. });
-    let (actions, pinned, copied, last, focus, confirm_conflicts, stamp, asking) = view
+    let (actions, copied, last, focus, confirm_conflicts, stamp, asking) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let actual = log.items.get(ix).unwrap_or(item);
-            let mut actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
-            // A pin is kept for the session, which is known once the agent has said which it is.
-            if this.pinned_for.is_none() {
-                actions.retain(|action| *action != Action::Pin);
-            }
+            let actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
             let copied = this.copied.is_some_and(|(at, since)| at == ix && since.elapsed() < COPIED);
             let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
             let confirm = this
@@ -5960,7 +5869,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                 log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
             };
             let closes = end_of_turn.is_some() && end_of_turn == last_footer;
-            Some((actions, this.is_pinned(ix, cx), copied, closes, focus, confirm, stamp, asking))
+            Some((actions, copied, closes, focus, confirm, stamp, asking))
         })
         .ok()
         .flatten()?;
@@ -5971,12 +5880,11 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
         .into_iter()
         .enumerate()
         .map(|(n, action)| {
-            let (name, label, about) = (action.name(), action.label(pinned), action.about(pinned));
+            let (name, label, about) = (action.name(), action.label(), action.about());
             let icon = match action {
                 Action::Copy if copied => assets::CHECK,
                 Action::Copy => "icons/copy.svg",
                 Action::Quote => assets::CHAT,
-                Action::Pin => assets::PIN,
                 Action::Edit => assets::PENCIL,
                 Action::Again => "icons/rotate-cw.svg",
                 Action::Revert => assets::UNDO,
@@ -5991,7 +5899,6 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
                     on.update(cx, |this, cx| match action {
                         Action::Copy => this.copy_message(ix, false, cx),
                         Action::Quote => this.quote_message(ix, window, cx),
-                        Action::Pin => this.toggle_pin(ix, cx),
                         Action::Edit => this.edit_message(ix, window, cx),
                         Action::Again => this.repeat_message(ix, cx),
                         Action::Revert => this.begin_revert(ix, window, cx),
@@ -6003,8 +5910,7 @@ fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatVie
             let button = named(button, move || format!("msg-{name}-{ix}"));
             // The copy under an answer is the one copy that there is for it now, and has the name of the one at the end of the turn.
             let button = if action == Action::Copy && !by_user { named(button, move || format!("chat-copy-{ix}")) } else { button };
-            // A message that is pinned has its pin lit, and what was copied has its tick, for a moment.
-            let lit = (action == Action::Pin && pinned) || (action == Action::Copy && copied);
+            let lit = action == Action::Copy && copied;
             let one = div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button);
             if action != Action::Copy {
                 return one.into_any_element();
@@ -6396,58 +6302,6 @@ fn env_menu(
                 })
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_val.clone()));
-                }),
-            );
-        }
-        menu
-    }
-}
-
-/// The list of pins: the first line of each message, newest first, which takes the list to the message, and a way to let go of it.
-fn pins_menu(
-    pins: &chat_msgs::Pins,
-    theme: Theme,
-    view: &WeakEntity<ChatView>,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let listed: Vec<(String, String)> = pins.pins.iter().rev().map(|pin| (pin.key.clone(), pin.first.clone())).collect();
-    let view = view.clone();
-    move |mut menu, _, _| {
-        menu = menu.min_w(px(280.0)).max_h(px(340.0)).scrollable(true);
-        menu = menu.item(PopupMenuItem::label("Pinned messages"));
-        for (n, (key, first)) in listed.iter().enumerate() {
-            let (go, drop) = (view.clone(), view.clone());
-            let (go_key, drop_key, first) = (key.clone(), key.clone(), first.clone());
-            menu = menu.item(
-                PopupMenuItem::element(move |_, _| {
-                    let (drop, drop_key) = (drop.clone(), drop_key.clone());
-                    let let_go = div()
-                        .id(("chat-pin-drop", n))
-                        .flex_none()
-                        .size(px(18.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .hover(move |style| style.bg(theme.pill_hover))
-                        .child(glyph(assets::CLOSE, 10.0, dim(theme)))
-                        .on_click(move |_: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            drop.update(cx, |this, cx| this.unpin(&drop_key, window, cx)).ok();
-                        });
-                    named(
-                        div()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(S2))
-                            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).child(SharedString::from(first.clone())))
-                            .child(named(let_go, move || format!("chat-pin-drop-{n}"))),
-                        move || format!("chat-pin-{n}"),
-                    )
-                })
-                .on_click(move |_, _, cx| {
-                    go.update(cx, |this, cx| this.jump_to_pin(&go_key, cx)).ok();
                 }),
             );
         }
