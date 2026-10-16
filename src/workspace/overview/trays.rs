@@ -72,10 +72,12 @@ fn empty_line(column: Column) -> &'static str {
     }
 }
 
-/// The picture at the foot of a card, which says where its agent stands without a colour of its own.
-fn foot_glyph(column: Column) -> &'static str {
+/// The picture at the foot of a card, which says where its agent stands without a colour of its own. The first column is also where an
+/// agent that ended while nobody looked stands: it is not in trouble, so it has the check of what is done and not the alert.
+fn foot_glyph(column: Column, asks: bool, failed: bool) -> &'static str {
     match column {
-        Column::NeedsInput => assets::ALERT,
+        Column::NeedsInput if asks || failed => assets::ALERT,
+        Column::NeedsInput => assets::CHECK,
         Column::Working => assets::PLAY,
         Column::ReviewReady => assets::EYE,
         Column::IdleDone => assets::CHECK,
@@ -193,6 +195,8 @@ struct Face {
     /// What the agent is, for the line a grown card has under its rule.
     agent: Option<String>,
     asks: bool,
+    /// It stopped with an error.
+    failed: bool,
     reading: Option<Act>,
 }
 
@@ -230,6 +234,7 @@ impl Workspace {
             steps: said,
             agent: agent.map(|agent| agent.name.clone()),
             asks: stand.asks,
+            failed,
             reading: overview.board.reading(tab.id),
         }
     }
@@ -347,7 +352,7 @@ impl Workspace {
             .gap(px(6.0))
             .text_size(px(11.5))
             .text_color(theme.text_faint)
-            .child(glyph(foot_glyph(column), controls::ICON_SMALL + 2.0, theme.text_faint))
+            .child(glyph(foot_glyph(column, face.asks, face.failed), controls::ICON_SMALL + 2.0, theme.text_faint))
             .child(div().min_w_0().truncate().child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
@@ -654,6 +659,16 @@ mod tests {
         assert_eq!(with_steps - bare, design::SM + 3.0 * STEP_H);
         assert_eq!(with_buttons - bare, design::MD + BUTTONS_H);
         assert!(grown_room(4, true) > grown_room(1, true));
+    }
+
+    #[test]
+    fn the_first_column_has_the_alert_only_for_what_asks_or_failed() {
+        assert_eq!(foot_glyph(Column::NeedsInput, true, false), assets::ALERT);
+        assert_eq!(foot_glyph(Column::NeedsInput, false, true), assets::ALERT);
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false), assets::CHECK, "an agent that ended unseen is done, not in trouble");
+        assert_eq!(foot_glyph(Column::Working, false, false), assets::PLAY);
+        assert_eq!(foot_glyph(Column::ReviewReady, false, false), assets::EYE);
+        assert_eq!(foot_glyph(Column::IdleDone, false, false), assets::CHECK);
     }
 
     #[test]
