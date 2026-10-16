@@ -259,8 +259,8 @@ impl Workspace {
             return Vec::new();
         };
         let shows_chat = pane.shows_chat();
-        let has_chat = pane.chat.is_some();
         let switch_to = self.form_to_switch_to(id, cx);
+        let has_form_switch = forms::shows_form_switch(switch_to);
         let (heading, exited, lost, status, process) = {
             let terminal = pane.terminal.read(cx);
             (
@@ -312,7 +312,7 @@ impl Workspace {
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
-                form: has_chat || switch_to.is_some(),
+                form: has_form_switch,
                 state_chars: state.as_ref().map(|chip| chip.text.as_deref().map_or(0, |text| text.chars().count())),
                 running: dotted,
                 silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
@@ -327,7 +327,7 @@ impl Workspace {
         if let Some(running) = &running {
             rows.push((format!("Processes \u{b7} {}", running.label), "processes".to_string(), HeaderMenuDo::Processes, true));
         }
-        if fit.form == ChipFit::Hidden && (has_chat || switch_to.is_some()) {
+        if fit.form == ChipFit::Hidden && has_form_switch {
             let (label, key, target) = if shows_chat {
                 ("Show Terminal".to_string(), "form-screen".to_string(), Form::Terminal)
             } else {
@@ -379,11 +379,11 @@ impl Workspace {
         self.pane_menu = None;
         self.focus_current(window, cx);
         match what {
-            HeaderMenuDo::SwitchForm(want) => match self.form_to_switch_to(id, cx) {
-                Some(to) if to == want => self.switch_form_with(id, false, window, cx),
-                Some(_) => {}
-                None => self.show_chat(id, want == Form::Chat, window, cx),
-            },
+            HeaderMenuDo::SwitchForm(want) => {
+                if self.form_to_switch_to(id, cx) == Some(want) {
+                    self.switch_form_with(id, false, window, cx);
+                }
+            }
             HeaderMenuDo::SetUp => self.set_up_pane(id, cx),
             HeaderMenuDo::Track(program) => self.teach(&program, id, cx),
             HeaderMenuDo::NotAnAgent(program) => self.not_an_agent(&program, cx),
@@ -526,9 +526,9 @@ impl Workspace {
         let theme = self.theme;
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
-        let has_chat = pane.chat.is_some();
         // The form it would be switched to, when the agent in the pane has both.
         let switch_to = self.form_to_switch_to(id, cx);
+        let has_form_switch = forms::shows_form_switch(switch_to);
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
@@ -665,7 +665,7 @@ impl Workspace {
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
-                form: has_chat || switch_to.is_some(),
+                form: has_form_switch,
                 state_chars: state.as_ref().map(|chip| chip.text.as_deref().map_or(0, |text| text.chars().count())),
                 running: dotted.is_some(),
                 silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
@@ -673,6 +673,10 @@ impl Workspace {
                 zoomable: zoom.is_some(),
             },
         );
+        if !has_form_switch || fit.form == ChipFit::Hidden {
+            probe::forget_exact(&format!("pane-chat-{id}"));
+            probe::forget_exact(&format!("pane-screen-{id}"));
+        }
         // The chip of a chat that ended badly has no more to say of it than its word: the feed has the rest.
         let told = if keeps_line {
             line.clone()
@@ -948,16 +952,15 @@ impl Workspace {
                         (None, None) => String::new(),
                     })),
             )
-            // A conversation that the agent tells is shown in its own way; its screen is the other choice. An agent
-            // that has both forms (Claude Code, Codex, omp) is in either at any time: the other one is put in the
-            // place of this one, and goes on from the session.
-            .when((has_chat || switch_to.is_some()) && fit.form != ChipFit::Hidden, |this| {
+            // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched
+            // between its conversation and its own screen; a chat-only agent has no terminal form to switch to.
+            .when(has_form_switch && fit.form != ChipFit::Hidden, |this| {
                 // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
                 let choose = |want: Form| {
-                    cx.listener(move |this, event: &ClickEvent, window, cx| match this.form_to_switch_to(id, cx) {
-                        Some(to) if to == want => this.switch_form_with(id, event.click_count() > 1, window, cx),
-                        Some(_) => {}
-                        None => this.show_chat(id, want == Form::Chat, window, cx),
+                    cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if this.form_to_switch_to(id, cx) == Some(want) {
+                            this.switch_form_with(id, event.click_count() > 1, window, cx);
+                        }
                     })
                 };
                 let chat_seg = match fit.form {
