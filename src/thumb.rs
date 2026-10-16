@@ -279,11 +279,13 @@ pub struct Message {
 }
 
 /// The last messages of a conversation that a miniature draws: what was said by either, the tools that ran, a question
-/// that waits. How a turn ended, a note, and the agent's thoughts are left out.
+/// that waits. How a turn ended, a note, the agent's thoughts and a message that waits for its turn are left out.
 pub fn messages(items: &[Item]) -> Vec<Message> {
     let mut out: Vec<Message> = items
         .iter()
         .filter_map(|item| match item {
+            // A message that waits for its turn is one line over the field, not a row of the conversation, so it is not a bar here either.
+            Item::User { queued: true, .. } => None,
             Item::User { text, .. } => Some(Message { said: Said::User, len: text.chars().count() }),
             Item::Said(text) => Some(Message { said: Said::Agent, len: text.chars().count() }),
             Item::Ask(ask) if ask.answer.is_none() => Some(Message { said: Said::Ask, len: 0 }),
@@ -559,6 +561,17 @@ mod tests {
         assert_eq!(said.last().map(|message| message.said), Some(Said::Agent));
         assert_eq!(said.first().map(|message| message.said), Some(Said::User));
         assert!(messages(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_message_that_waits_for_its_turn_is_not_a_bar_of_the_miniature() {
+        let items = vec![
+            Item::User { text: "first".into(), queued: false, files: Vec::new() },
+            Item::Said("answer".into()),
+            Item::User { text: "and then this".into(), queued: true, files: Vec::new() },
+        ];
+        let said: Vec<Said> = messages(&items).iter().map(|message| message.said).collect();
+        assert_eq!(said, [Said::User, Said::Agent], "the line over the field is where it is shown; the conversation has no row for it");
     }
 
     #[test]
