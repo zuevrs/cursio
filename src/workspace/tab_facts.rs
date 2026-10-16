@@ -345,6 +345,7 @@ pub(super) fn facts_line(pieces: Vec<facts::Piece>, theme: Theme, size: f32) -> 
                 facts::Tone::Calm => theme.text_faint,
                 facts::Tone::Dirty => theme.warn,
                 facts::Tone::Failing => theme.danger,
+                facts::Tone::Waiting => theme.waiting,
             };
             let span = div().text_color(tone).child(SharedString::from(piece.text));
             if at == last { span.min_w_0().flex_shrink(1.0).truncate() } else { span.flex_none() }
@@ -393,6 +394,7 @@ impl Render for FactsCard {
                 facts::Tone::Calm => theme.text,
                 facts::Tone::Dirty => theme.warn,
                 facts::Tone::Failing => theme.danger,
+                facts::Tone::Waiting => theme.waiting,
             };
             let value = if row.links.is_empty() || !local {
                 div().min_w_0().line_clamp(3).text_ellipsis().text_color(tone).child(SharedString::from(row.value)).into_any_element()
@@ -592,14 +594,15 @@ mod tests {
     #[test]
     fn the_card_has_a_last_row_exactly_when_something_was_said_which_is_what_lets_the_line_go() {
         let found = Facts {
-            branch: Some(facts::Branch { name: "main".to_string(), ..Default::default() }),
+            branch: Some(facts::Branch { name: "fix-login".to_string(), ..Default::default() }),
             ports: vec![3000],
             pr: None,
             last: said("Нормально — жду задачу."),
+            state: None,
         };
         let rows = facts::card(&found, 160);
-        assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), ["Branch", "Ports", "Last"]);
-        assert_eq!(rows[2].value, "\"Нормально — жду задачу.\" (claude, 1m)");
+        assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), ["Last", "Branch", "Ports"]);
+        assert_eq!(rows[0].value, "\"Нормально — жду задачу.\" (claude, 1m)");
         // Without a message there is no such row, and so the line under the name is the only place for what the tab says.
         let quiet = Facts { last: None, ..found };
         assert!(facts::card(&quiet, 160).iter().all(|row| row.label != "Last"));

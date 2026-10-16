@@ -5,6 +5,7 @@
 //! how they are put in words at three sizes: a chip (`fix-login ●3`), a line (`fix-login ●3 · :3000 · "Done"`) and a
 //! card (one row for each).
 
+use crate::wire::AgentState;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -76,11 +77,14 @@ pub struct Facts {
     /// Not filled by this build: `gitops::gh::pr_for_branch(root)` is what would, with the poll policy of `gitops`.
     pub pr: Option<PrFact>,
     pub last: Option<Last>,
+    /// What the tab does or waits for just now, in words and in the tone of how it stands (`state_line`). Only a card has it, and the
+    /// window fills it when the card opens: the sidebar's row says the same under the tab's name, so a line of facts never does.
+    pub state: Option<(String, Tone)>,
 }
 
 impl Facts {
     pub fn is_empty(&self) -> bool {
-        self.branch.is_none() && self.ports.is_empty() && self.pr.is_none() && self.last.is_none()
+        self.branch.is_none() && self.ports.is_empty() && self.pr.is_none() && self.last.is_none() && self.state.is_none()
     }
 
     /// What is left of it when only the facts in `shown` are wanted.
@@ -90,6 +94,7 @@ impl Facts {
             ports: if shown.ports { self.ports.clone() } else { Vec::new() },
             pr: self.pr.filter(|_| shown.pr),
             last: self.last.clone().filter(|_| shown.last),
+            state: None,
         }
     }
 }
@@ -196,8 +201,10 @@ pub enum Tone {
     Calm,
     /// The dot of a branch that has changes.
     Dirty,
-    /// A pull request whose checks fail.
+    /// A pull request whose checks fail, or an agent that stopped with an error.
     Failing,
+    /// What waits for the person: the question an agent asks, in the colour of what can be acted on now.
+    Waiting,
 }
 
 /// A part of a line, with how it is set.
@@ -406,6 +413,55 @@ pub fn ago(now: u64, at: u64) -> String {
     }
 }
 
+/// What a tab does or waits for, as the first line of its card: how it stands in the word every place has for it (`Needs you`,
+/// `Working`, `Done`, `Failed`), then what it asks or does, and for what asks or works how long it has been so, once that is news.
+/// `state` is how its agent stands (none is a tab with no agent, or an agent that has said nothing: no line); `said` is what the tab's
+/// row says under its name when an agent is in it (`Needs you: Allow Bash(git push)?`, `Reading src/lib.rs`, `Failed: out of tokens`,
+/// or no more than the word); `step` is the last step it took; `held` is for how many seconds it has stood so. What asks is in the
+/// colour of what can be acted on now, and what failed in the colour of failing; what works and what is done are quiet, as they are
+/// in the sidebar: a colour that is always there tells nothing.
+pub fn state_line(state: Option<AgentState>, said: &str, step: Option<&str>, held: Option<u64>) -> Option<(String, Tone)> {
+    let state = state?;
+    let word = crate::activity::state_word(Some(state));
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The row's words say more than the word when they begin with it (`Needs approval` is the word of a request to be allowed something).
+    let said_more = |begin: &str| said.starts_with(begin).then(|| said.clone());
+    let (text, tone, dated) = match state {
+        AgentState::Waiting => (said_more("Needs").unwrap_or_else(|| word.to_string()), Tone::Waiting, true),
+        AgentState::Working => {
+            // What it does: the row's words when they say it (or what it was asked to do), else the last step it took.
+            let doing = if said.is_empty() || said == word { step.map(str::to_string) } else { Some(said.clone()) };
+            let text = match doing {
+                Some(doing) if doing.starts_with(word) => doing,
+                Some(doing) => format!("{word}: {doing}"),
+                None => word.to_string(),
+            };
+            (text, Tone::Calm, true)
+        }
+        // Where it ended is dated by the `Last` row, which says when its last word was said.
+        AgentState::Done => (said_more(word).unwrap_or_else(|| word.to_string()), Tone::Calm, false),
+        AgentState::Error => (said_more(word).unwrap_or_else(|| word.to_string()), Tone::Failing, false),
+    };
+    let text = match held.filter(|_| dated).and_then(span) {
+        Some(span) => format!("{text}{SEP}{span}"),
+        None => text,
+    };
+    Some((text, tone))
+}
+
+/// How long, when it is news: nothing for less than a minute, then `3 min`, `2 h`, `4 d`.
+fn span(secs: u64) -> Option<String> {
+    match secs {
+        0..=59 => None,
+        60..=3599 => Some(format!("{} min", secs / 60)),
+        3600..=86399 => Some(format!("{} h", secs / 3600)),
+        _ => Some(format!("{} d", secs / 86400)),
+    }
+}
+
+/// The label of the row that says how the tab stands: the card sets it as a line under the name, with no label beside it.
+pub const STATE: &str = "State";
+
 /// A row of the card of a tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -416,17 +472,40 @@ pub struct Row {
     pub links: Vec<u16>,
 }
 
+impl Row {
+    /// It is the line of how the tab stands, which has the whole width of the card.
+    pub fn is_state(&self) -> bool {
+        self.label == STATE
+    }
+}
+
 fn row(label: &'static str, value: impl Into<String>, tone: Tone) -> Row {
     Row { label, value: value.into(), tone, links: Vec::new() }
 }
 
-/// The card: every fact on a row of its own, with what the line leaves out (every port, how far the branch is from its
-/// remote, the whole of the last message and who said it).
+/// The card: what the tab does or waits for, then the last thing its agent said, whole and with who said it and when, and then a
+/// row for each fact that says something, with what the line leaves out (every port, how far the branch is from its remote). The
+/// branch is a row only when it is not the usual one (the project's default, with nothing changed in it says nothing), and the changes
+/// only when there are some. What a later fact adds goes at the end.
 pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
     let mut rows = Vec::new();
+    if let Some((words, tone)) = &facts.state {
+        rows.push(row(STATE, words.clone(), *tone));
+    }
+    if let Some(last) = &facts.last {
+        let who = match (last.who.as_str(), last.at) {
+            ("", None) => String::new(),
+            ("", Some(at)) => format!(" ({})", ago(now, at)),
+            (who, None) => format!(" ({who})"),
+            (who, Some(at)) => format!(" ({who}, {})", ago(now, at)),
+        };
+        rows.push(row("Last", format!("\"{}\"{who}", last.text), Tone::Calm));
+    }
     if let Some(branch) = &facts.branch {
-        let name = if branch.detached { format!("detached at {}", branch.name) } else { branch.name.clone() };
-        rows.push(row("Branch", if branch.is_default { format!("{name} (default)") } else { name }, Tone::Calm));
+        if branch.detached || !branch.is_default {
+            let name = if branch.detached { format!("detached at {}", branch.name) } else { branch.name.clone() };
+            rows.push(row("Branch", name, Tone::Calm));
+        }
         if branch.dirty > 0 {
             let many = if branch.dirty == 1 { "file" } else { "files" };
             rows.push(row("Changes", format!("{} {many} changed", branch.dirty), Tone::Dirty));
@@ -461,15 +540,6 @@ pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
         };
         let tone = if pr.checks == Checks::Failing { Tone::Failing } else { Tone::Calm };
         rows.push(row("Pull request", format!("#{} {state}{checks}", pr.number), tone));
-    }
-    if let Some(last) = &facts.last {
-        let who = match (last.who.as_str(), last.at) {
-            ("", None) => String::new(),
-            ("", Some(at)) => format!(" ({})", ago(now, at)),
-            (who, None) => format!(" ({who})"),
-            (who, Some(at)) => format!(" ({who}, {})", ago(now, at)),
-        };
-        rows.push(row("Last", format!("\"{}\"{who}", last.text), Tone::Calm));
     }
     rows
 }
@@ -826,6 +896,7 @@ mod tests {
             ports: ports.to_vec(),
             pr: None,
             last: last.map(|text| Last { text: text.to_string(), who: "claude".to_string(), at: None }),
+            state: None,
         }
     }
 
@@ -945,28 +1016,29 @@ mod tests {
     }
 
     #[test]
-    fn the_card_has_every_fact_on_a_row_of_its_own() {
+    fn the_card_has_every_fact_on_a_row_of_its_own_the_last_sentence_first() {
         let mut all = Facts {
-            branch: Some(Branch { ahead: 2, behind: 1, is_default: true, ..branch("main", 3) }),
+            branch: Some(Branch { ahead: 2, behind: 1, ..branch("fix-login", 3) }),
             ports: vec![5173, 3000, 4000, 8080],
             pr: Some(PrFact { number: 42, state: PrState::Open, checks: Checks::Failing }),
             last: Some(Last { text: "Done: tests pass".into(), who: "claude".into(), at: Some(1_000) }),
+            state: None,
         };
         let rows = card(&all, 1_000 + 190);
         let said: Vec<(&str, &str)> = rows.iter().map(|row| (row.label, row.value.as_str())).collect();
         assert_eq!(
             said,
             vec![
-                ("Branch", "main (default)"),
+                ("Last", "\"Done: tests pass\" (claude, 3m)"),
+                ("Branch", "fix-login"),
                 ("Changes", "3 files changed"),
                 ("Remote", "2 ahead, 1 behind"),
                 ("Ports", ":3000 :4000 :5173 :8080"),
                 ("Pull request", "#42 open, checks failing"),
-                ("Last", "\"Done: tests pass\" (claude, 3m)"),
             ]
         );
         // Every port is a link of its own, all of them, and the dot and the failure are the colours.
-        assert_eq!(rows[3].links, vec![3000, 4000, 5173, 8080]);
+        assert_eq!(rows[4].links, vec![3000, 4000, 5173, 8080]);
         assert_eq!(rows.iter().filter(|row| row.tone != Tone::Calm).map(|row| row.label).collect::<Vec<_>>(), ["Changes", "Pull request"]);
         // One file is not "files"; a commit is said to be one; nothing known is no row.
         all.branch = Some(Branch { name: "a1b2c3d".into(), dirty: 1, detached: true, ..Branch::default() });
@@ -978,6 +1050,67 @@ mod tests {
         assert_eq!(said("", None), "\"ok\"");
         assert_eq!(said("codex", None), "\"ok\" (codex)");
         assert_eq!(said("", Some(100)), "\"ok\" (2h)");
+    }
+
+    #[test]
+    fn the_card_of_a_waiting_tab_has_a_state_line_first_in_the_colour_of_waiting() {
+        let waiting = state_line(Some(AgentState::Waiting), "Needs you: Edit src/main.rs", None, Some(20));
+        assert_eq!(waiting, Some(("Needs you: Edit src/main.rs".to_string(), Tone::Waiting)));
+        let found = Facts {
+            state: waiting,
+            last: Some(Last { text: "I will change the parser.".into(), who: "omp".into(), at: Some(100) }),
+            branch: Some(Branch { is_default: true, ..branch("main", 3) }),
+            ..Facts::default()
+        };
+        let rows = card(&found, 160);
+        assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), [STATE, "Last", "Changes"]);
+        assert!(rows[0].is_state() && !rows[1].is_state());
+        assert_eq!((rows[0].value.as_str(), rows[0].tone), ("Needs you: Edit src/main.rs", Tone::Waiting));
+        // Without it the card begins with what was said, as it did.
+        let quiet = Facts { state: None, ..found };
+        assert_eq!(card(&quiet, 160)[0].label, "Last");
+    }
+
+    #[test]
+    fn a_tab_says_how_it_stands_in_one_word_and_then_what_it_asks_or_does() {
+        use AgentState::{Done, Error, Waiting, Working};
+        let say = |state, said: &str, step: Option<&str>, held| state_line(state, said, step, held);
+        let calm = |text: &str| Some((text.to_string(), Tone::Calm));
+        // What asks: the words of the row, and how long it has waited once that is news (a minute).
+        assert_eq!(say(Some(Waiting), "Needs you: Allow Bash(git push)?", None, Some(59)), Some(("Needs you: Allow Bash(git push)?".into(), Tone::Waiting)));
+        assert_eq!(
+            say(Some(Waiting), "Needs you: Allow Bash(git push)?", None, Some(240)),
+            Some(("Needs you: Allow Bash(git push)? \u{b7} 4 min".into(), Tone::Waiting))
+        );
+        // A request to be allowed something has its word, and a shell that rang says nothing but that it wants the person.
+        assert_eq!(say(Some(Waiting), "Needs approval: run cargo test", None, None), Some(("Needs approval: run cargo test".into(), Tone::Waiting)));
+        assert_eq!(say(Some(Waiting), "", None, Some(7_300)), Some(("Needs you \u{b7} 2 h".into(), Tone::Waiting)));
+        // What works: the word, then what it does: the words of the row when they say it, else its last step.
+        assert_eq!(say(Some(Working), "Running cargo test", None, Some(125)), calm("Working: Running cargo test \u{b7} 2 min"));
+        assert_eq!(say(Some(Working), "Working", Some("Edited lib.rs"), Some(9)), calm("Working: Edited lib.rs"));
+        assert_eq!(say(Some(Working), "Fix the login form", Some("Edited lib.rs"), None), calm("Working: Fix the login form"));
+        assert_eq!(say(Some(Working), "", None, None), calm("Working"));
+        assert_eq!(say(Some(Working), "Working on the parser", None, None), calm("Working on the parser"));
+        // What is done and what failed are not dated: the `Last` row says when it said it.
+        assert_eq!(say(Some(Done), "Done \u{b7} explored 2 files", None, Some(9_000)), calm("Done \u{b7} explored 2 files"));
+        assert_eq!(say(Some(Done), "claude said hello", None, Some(9_000)), calm("Done"));
+        assert_eq!(say(Some(Error), "Failed: out of tokens", None, Some(9_000)), Some(("Failed: out of tokens".into(), Tone::Failing)));
+        assert_eq!(say(Some(Error), "", None, None), Some(("Failed".into(), Tone::Failing)));
+        // A plain shell, and an agent that has said nothing, have nothing to say: no line, whatever else is known.
+        assert_eq!(say(None, "alpha", Some("Edited lib.rs"), Some(500)), None);
+    }
+
+    #[test]
+    fn the_branch_is_a_row_only_when_it_says_something() {
+        let rows = |branch: Branch| card(&Facts { branch: Some(branch), ..Facts::default() }, 0).into_iter().map(|row| (row.label, row.value)).collect::<Vec<_>>();
+        let on_main = |dirty| Branch { is_default: true, ..branch("main", dirty) };
+        // The default branch with nothing changed says nothing; with changes the rows say how many files, and not the name.
+        assert!(rows(on_main(0)).is_empty());
+        assert_eq!(rows(on_main(2)), [("Changes", "2 files changed".to_string())]);
+        // Another branch says its name; so does a commit, and how far the branch is from its remote is a row of its own.
+        assert_eq!(rows(branch("fix-login", 0)), [("Branch", "fix-login".to_string())]);
+        assert_eq!(rows(Branch { behind: 3, ..on_main(0) }), [("Remote", "3 behind".to_string())]);
+        assert_eq!(rows(Branch { name: "a1b2c3d".into(), detached: true, ..Branch::default() }), [("Branch", "detached at a1b2c3d".to_string())]);
     }
 
     #[test]
