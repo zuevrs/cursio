@@ -441,7 +441,7 @@ fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let field = boxes["chat-field"];
     let names = bar_names(boxes);
     assert_eq!(rows_of(boxes, &names), 1, "the bar is one row {when}: {names:?}");
-    let mut bar: Vec<(&String, (f32, f32, f32, f32))> = names.iter().map(|name| (*name, boxes[*name])).collect();
+    let mut bar: Vec<(&String, _)> = names.iter().map(|name| (*name, boxes[*name])).collect();
     bar.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
     let middle = field.1 + field.3 - field::BOTTOM - slots::HEIGHT / 2.0;
     let right_of_the_bar = |name: &str| matches!(name, "chat-usage" | "chat-voice" | "chat-send" | "chat-stop");

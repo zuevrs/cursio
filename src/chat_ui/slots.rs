@@ -514,7 +514,7 @@ mod tests {
         assert_eq!(plan.behind, vec![Slot::Attach, Slot::Mode, Slot::Other(0), Slot::Other(1), Slot::Ring, Slot::Voice]);
         let cut = plan.model.expect("the model is wider than the room that is left");
         assert!((cut + GAP + MORE + GAP + 28.0 - width).abs() < 0.01, "the model is exactly what is left of the row: {cut} of {width}");
-        assert!(cut < 200.0 && cut >= MODEL_LEAST, "it is cut, and not below its least: {cut}");
+        assert!((MODEL_LEAST..200.0).contains(&cut), "it is cut, and not below its least: {cut}");
     }
 
     #[test]
