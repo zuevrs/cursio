@@ -409,6 +409,8 @@ impl Pane {
             status: inner.status.clone(),
             name: inner.name.clone(),
             ports: inner.ports.clone(),
+            parent: self.parent_pane,
+            children: Vec::new(),
         }
     }
 
@@ -561,6 +563,17 @@ impl Server {
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         let mut infos: Vec<PaneInfo> = panes.iter().map(|pane| pane.info()).collect();
         infos.sort_by_key(|info| info.id);
+        let child_pairs: Vec<(u32, u32)> = infos
+            .iter()
+            .filter_map(|info| info.parent.map(|parent| (parent, info.id)))
+            .collect();
+        for info in &mut infos {
+            info.children = child_pairs
+                .iter()
+                .filter(|&&(parent, _)| parent == info.id)
+                .map(|&(_, child)| child)
+                .collect();
+        }
         infos
     }
 
@@ -3069,6 +3082,7 @@ mod tests {
             name: name.map(str::to_string),
             input: input.map(str::to_string),
             parent_pane: None,
+            idem: None,
         })
     }
 

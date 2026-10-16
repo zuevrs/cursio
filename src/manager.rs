@@ -1043,6 +1043,8 @@ mod tests {
             }),
             name: name.map(str::to_string),
             ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
         }
     }
 

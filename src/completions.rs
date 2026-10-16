@@ -177,6 +177,7 @@ pub const VERBS: &[Verb] = &[
     ),
     verb("rail", "what the rail's windows are as the system has them", &["status"], &["--json"], More::Nothing),
     verb("ps", "the panes, and how the agents in them are", &[], &["--json"], More::Nothing),
+    verb("whoami", "which pane this is, its parent and children, and what is left of the caps", &[], &["--json"], More::Nothing),
     verb("spawn", "start a pane", &[], &["--name", "--cwd", "--run", "--idem"], More::Nothing),
     verb("read", "what a pane shows", &[], &["-n"], More::Nothing),
     verb("send", "type text into a pane and press Return", &[], &["--no-enter"], More::Nothing),

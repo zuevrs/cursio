@@ -126,6 +126,7 @@ completions of the whole command line where your shell looks.
 | `cursio import` | bring along what you set up in another terminal |
 | `cursio worktree` | a task is a git worktree and an agent in it: make one, list them, and take one away when nothing would be lost |
 | `cursio ps` | the panes, and how the agents in them are |
+| `cursio whoami` | which pane this is, its parent and children, and what is left of the caps |
 | `cursio spawn` | start a pane (prints its number) |
 | `cursio read` | what a pane shows (with `-n`, its last lines) |
 | `cursio send` | type text into a pane and press Return |
