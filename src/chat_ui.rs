@@ -69,6 +69,7 @@ mod model_search;
 mod motion;
 mod rich;
 mod selection;
+mod slots;
 mod strip;
 mod turn;
 mod undo;
