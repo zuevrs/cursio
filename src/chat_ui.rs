@@ -1665,11 +1665,18 @@ impl ChatView {
     /// halves with his words between them: the files (`revert_files`), his words into the field, and the cut of the list (`cut_to`).
     /// The edit box (`edit_send`) takes the same two halves and says its own words after them instead.
     pub(crate) fn revert_to_here(&mut self, ix: usize, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.read(cx).chat().is_some_and(|log| !log.over && (log.working.is_some() || log.asked().is_some())) {
+            if self.local {
+                cx.emit(ChatEvent::RestartFrom { keep: ix, say: None });
+            }
+            return;
+        }
         // What he said is read before anything is changed: the cut takes it from the list.
         let user_restore = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
         let Some(keep) = self.revert_files(ix, force_overwrite, cx) else { return };
         self.editing = None;
         if let Some((text, files)) = user_restore {
+            self.prior_draft = Some(self.draft(cx));
             self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
             self.composer.update(cx, |input, cx| {
                 input.replace_all(text.clone(), window, cx);
@@ -1677,9 +1684,12 @@ impl ChatView {
             });
             self.empty = text.trim().is_empty();
         }
-        // Truncate the conversation transcript both via Input::Truncate and locally on the terminal's ChatLog so tests and live sessions update immediately.
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
         self.cut_to(keep, cx);
+        if self.local {
+            cx.emit(ChatEvent::RestartFrom { keep, say: None });
+        } else {
+            let _ = self.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
+        }
     }
 
     /// The first half of taking the conversation back to the message at `ix`: the files of the turns that are cut go back to how they were
@@ -2030,7 +2040,7 @@ impl ChatView {
     /// nothing is cut, the box stays as it is, and the chat says why.
     #[allow(clippy::too_many_arguments)]
     fn edit_commit(&mut self, ix: usize, words: String, files: Vec<String>, put_back: bool, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let say = chat::Input::Say { text: words.clone(), files };
+        let say = chat::Input::Say { text: words.clone(), files: files.clone() };
         if chat::too_long_to_say(&say) {
             self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
             return false;
@@ -2046,6 +2056,17 @@ impl ChatView {
             self.revert_ask = None;
             plan.keep
         };
+        if self.local {
+            self.editing = None;
+            self.cut_to(keep, cx);
+            self.recall.push(&words);
+            self.spoke = true;
+            window.focus(&self.focus, cx);
+            self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+            cx.emit(ChatEvent::RestartFrom { keep, say: Some((words, files)) });
+            cx.notify();
+            return true;
+        }
         if !self.tell(&chat::Input::Truncate { keep }, cx) {
             return false;
         }
