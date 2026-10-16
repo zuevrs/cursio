@@ -880,7 +880,6 @@ mod tests {
             ("the sidebar", theme.sidebar),
             ("a chip", over(theme.chip, ground)),
             ("what is pointed at", over(theme.pill_hover, ground)),
-            ("what is picked", over(theme.pill_active, ground)),
             ("a lit row", over(theme.row_selected, theme.overlay)),
         ];
         for (name, surface) in surfaces {
@@ -888,6 +887,7 @@ mod tests {
             pairs.push((format!("text_dim on {name}"), theme.text_dim, surface, 3.0));
             pairs.push((format!("text_faint on {name}"), theme.text_faint, surface, 3.0));
         }
+        pairs.extend(picked_pairs(theme));
         // What an agent's state is written in, on the three surfaces it stands on.
         for (name, surface) in [("the terminal", ground), ("the sheet", theme.overlay), ("the sidebar", theme.sidebar)] {
             for (what, words) in [("danger", theme.danger), ("warn", theme.warn), ("ok", theme.ok)] {
@@ -912,12 +912,41 @@ mod tests {
         pairs
     }
 
+    /// The words on the pill of the picked tab, which is what it really is (`design::picked_look`) and not `pill_active`. On a solid
+    /// window the pill lies on the terminal's ground, at its top and at its foot. On the glass it is thin, so what the words stand on
+    /// is a matter of the desktop: over the bar over each of the two worst, white and black. The title is held at the pill's top; the
+    /// quiet words of a row of the sidebar stand lower, in the middle, where the shadow that is painted under the whole pill has
+    /// darkened the bar a little (a thin pill is one step lighter than the bar, and the faintest words need that darkening).
+    fn picked_pairs(theme: &Theme) -> Vec<(String, Hsla, Hsla, f32)> {
+        let look = crate::design::picked_look(theme);
+        let mut pairs = Vec::new();
+        let mut on = |what: String, words: &[(&str, Hsla, f32)], surface: Hsla| {
+            for (name, colour, least) in words {
+                pairs.push((format!("{name} on {what}"), *colour, surface, *least));
+            }
+        };
+        let (text, dim, faint) = (("text", theme.text, 4.5), ("text_dim", theme.text_dim, 3.0), ("text_faint", theme.text_faint, 3.0));
+        if theme.glass {
+            for (behind, desktop) in [("white", white()), ("black", black())] {
+                let bar = over(theme.bar, desktop);
+                let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
+                on(format!("the top of what is picked on the glass over {behind}"), &[text], over(look.top, bar));
+                on(format!("the middle of what is picked on the glass over {behind}"), &[text, dim, faint], over(mix(look.top, look.bottom, 0.5), shaded));
+            }
+        } else {
+            let ground = to_hsla(theme.term.bg);
+            on("the top of what is picked".to_string(), &[text, dim, faint], over(look.top, ground));
+            on("the foot of what is picked".to_string(), &[text, dim, faint], over(look.bottom, ground));
+        }
+        pairs
+    }
+
     #[test]
     fn the_pairs_the_chrome_uses_read_in_every_scheme() {
         let mut misses = String::new();
         for scheme in schemes::all() {
             let theme = Theme::from_scheme(scheme);
-            for (what, top, ground, least) in chrome_pairs(&theme) {
+            for (what, top, ground, least) in chrome_pairs(&theme).into_iter().chain(picked_pairs(&theme.glassy())) {
                 let got = reads(top, ground);
                 if got < least {
                     misses.push_str(&format!("{:<18} {:<34} {got:5.2} (least {least})\n", scheme.name, what));
