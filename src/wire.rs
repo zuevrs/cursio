@@ -285,6 +285,9 @@ pub struct Launch {
     /// The parent pane that launched this one (when started while `CURSIO_PANE` is set or via `agent_start`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_pane: Option<u32>,
+    /// An idempotence key: repeating the same key and command from the same parent returns the existing pane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idem: Option<String>,
 }
 
 /// An agent that was not started in a pane of Cursio (in iTerm, in the terminal of an IDE, over ssh), as the server
@@ -1108,6 +1111,7 @@ mod tests {
                 name: Some("review".into()),
                 input: Some("claude\r".into()),
                 parent_pane: None,
+                idem: None,
             }),
             Request::Read { pane: 5, lines: 40, marked: false },
             Request::Read { pane: 5, lines: 0, marked: true },

@@ -312,6 +312,49 @@ pub(crate) fn spawn_depth_from(relations: &[Relation], parent: u32) -> u32 {
     depth
 }
 
+/// How long an `--idem` key is remembered per parent pane (10 minutes).
+pub(crate) const IDEM_TTL: Duration = Duration::from_secs(600);
+
+/// An idempotence entry remembered for `(parent_pane, key)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct IdemEntry {
+    pub pane: u32,
+    pub input: Option<String>,
+    pub at: Instant,
+}
+
+/// Outcome of checking an `--idem` key before launching a pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum IdemOutcome {
+    Fresh,
+    Replay(u32),
+    Mismatch(String),
+}
+
+/// Checks `(parent_pane, key)` against `table`, pruning expired entries (> 10 minutes).
+pub(crate) fn check_idem_table(
+    table: &mut HashMap<(Option<u32>, String), IdemEntry>,
+    parent_pane: Option<u32>,
+    key: &str,
+    input: Option<&str>,
+    now: Instant,
+) -> IdemOutcome {
+    table.retain(|_, entry| now.saturating_duration_since(entry.at) < IDEM_TTL);
+    let slot = (parent_pane, key.to_string());
+    if let Some(existing) = table.get(&slot) {
+        if existing.input.as_deref() == input {
+            IdemOutcome::Replay(existing.pane)
+        } else {
+            IdemOutcome::Mismatch(format!(
+                "refused: idempotence key `{key}` was already used for another command (pane {})",
+                existing.pane
+            ))
+        }
+    } else {
+        IdemOutcome::Fresh
+    }
+}
+
 /// Checks `[orchestration]` caps for a `Spawn` or `Launch` carrying `parent_pane`.
 pub(crate) fn check_orchestration_caps(
     config: &config::OrchestrationConfig,
@@ -470,6 +513,8 @@ pub struct Server {
     outside: Mutex<Outside>,
     /// The sessions of tmux this server is attached to (see `tmuxsrv`).
     tmux: Mutex<tmuxsrv::Links>,
+    /// Idempotence keys `(parent_pane, key) -> IdemEntry`, kept for 10 minutes.
+    idem: Mutex<HashMap<(Option<u32>, String), IdemEntry>>,
 }
 
 impl Server {
@@ -496,6 +541,7 @@ impl Server {
                 wanted: None,
             }),
             tmux: Mutex::new(tmuxsrv::Links::default()),
+            idem: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1496,6 +1542,15 @@ impl Server {
     /// Starts a pane for something that has no window: `cursio spawn`, a rig.
     fn launch(self: &Arc<Self>, launch: Launch) -> Result<u32, String> {
         let _naming = lock(&self.naming);
+        let idem_key = launch.idem.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
+        if let Some(ref key) = idem_key {
+            let mut table = lock(&self.idem);
+            match check_idem_table(&mut table, launch.parent_pane, key, launch.input.as_deref(), Instant::now()) {
+                IdemOutcome::Replay(pane) => return Ok(pane),
+                IdemOutcome::Mismatch(err) => return Err(err),
+                IdemOutcome::Fresh => {}
+            }
+        }
         self.check_caps(launch.parent_pane)?;
         let name = match launch.name.as_deref().map(wire::tidy_name) {
             Some(None) => return Err("that is not a name".into()),
@@ -1510,6 +1565,7 @@ impl Server {
         let id = self.launched.fetch_add(1, Ordering::Relaxed);
         // The agents the config names are started as a terminal that speaks the Tern Surface Protocol here as in a window.
         let tsp = crate::tsp::wanted(&config::Config::load().0.tsp_agents, launch.input.as_deref());
+        let input_for_idem = launch.input.clone();
         let spec = Spawn {
             pane: id,
             cols: UNSEEN_SIZE.cols,
@@ -1528,6 +1584,12 @@ impl Server {
             parent_pane: launch.parent_pane,
         };
         self.start(None, &spec, name)?;
+        if let Some(key) = idem_key {
+            lock(&self.idem).insert(
+                (launch.parent_pane, key),
+                IdemEntry { pane: id, input: input_for_idem, at: Instant::now() },
+            );
+        }
         if let Some(pane) = self.pane(id) {
             self.tell_everyone(&Reply::Appeared(pane.info()));
         }
