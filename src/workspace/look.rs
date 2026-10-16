@@ -112,6 +112,7 @@ impl Workspace {
         self.task_dress(cx);
         theme::apply_component_theme(&theme, cx);
         crate::controls::tune(cx);
+        theme::sync_scrollbar_motion(cx);
         #[cfg(target_os = "macos")]
         crate::macos::set_appearance(window, theme.appearance, theme.tint);
         #[cfg(not(target_os = "macos"))]

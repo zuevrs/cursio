@@ -101,6 +101,7 @@ pub fn run() {
         // run was asked to show motion.
         if !widgets::moves() {
             cx.set_reduce_motion(true);
+            theme::sync_scrollbar_motion(cx);
         }
 
         if let Some(session) = ends_with_the_window {
@@ -144,6 +145,7 @@ pub fn run() {
         let look = theme::Theme::from_scheme(scheme);
         theme::apply_component_theme(&if glass { look.glassy() } else { look }, cx);
         controls::tune(cx);
+        theme::sync_scrollbar_motion(cx);
 
         let window_size = (config.window.width, config.window.height);
         let bounds = match env_pair("CURSIO_POS") {

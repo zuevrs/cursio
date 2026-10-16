@@ -237,8 +237,9 @@ static ASKED_FOR_LESS: AtomicBool = AtomicBool::new(false);
 
 /// Takes what the system says of motion, which the library has read into the app: at the start, and each time the
 /// window is brought up, since macOS tells no one when it is switched.
-pub fn follow_the_system(cx: &App) {
+pub fn follow_the_system(cx: &mut App) {
     ASKED_FOR_LESS.store(cx.reduce_motion(), Ordering::Relaxed);
+    crate::theme::sync_scrollbar_motion(cx);
 }
 
 /// Whether what comes up on the screen moves as it does. It does not for someone who asked the system for less
