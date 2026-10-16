@@ -62,8 +62,8 @@ impl PromptMode {
     /// What clicking the mark does, and what the keys of the line are: the second line of its tooltip.
     pub fn switch_hint(self) -> &'static str {
         match self {
-            PromptMode::Shell => "Click to ask the agent \u{b7} \u{2191}\u{2193} history \u{b7} @ a file",
-            PromptMode::Agent => "Click to run in the shell \u{b7} \u{2191}\u{2193} history \u{b7} @ a file",
+            PromptMode::Shell => "Ask the agent \u{b7} \u{2191}\u{2193} history \u{b7} @ a file",
+            PromptMode::Agent => "Run in the shell \u{b7} \u{2191}\u{2193} history \u{b7} @ a file",
         }
     }
 

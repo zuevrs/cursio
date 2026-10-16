@@ -359,8 +359,8 @@ impl Workspace {
                     .tooltip(widgets::tip(
                         match (entry.group, locked) {
                             (_, true) => "In conflict: settle the file first",
-                            (Group::Staged, _) => "Staged: click to take it out of the next commit",
-                            _ => "Click to put it in the next commit",
+                            (Group::Staged, _) => "Staged: take it out of the next commit",
+                            _ => "Put it in the next commit",
                         },
                         None,
                         None,

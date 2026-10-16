@@ -887,8 +887,8 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(self.block_title(
                 "Add an agent of your own",
-                "Any agent that speaks ACP: the program that runs it, and its words. It runs as given, never by a shell, so a pipe or a $ is \
-                 refused. Name only the variables it reads; a key stays where you set it. A known agent's name is replaced.",
+                "The command that runs a chat agent. It runs as given, never in a shell, so a pipe or a $ is refused. Name only the variables it \
+                 reads; a key stays where you set it. A known agent's name is replaced.",
             ))
             .child(div().flex().child(named(
                 widgets::button("catalogue-add", "Add an agent\u{2026}", Kind::Secondary, theme)

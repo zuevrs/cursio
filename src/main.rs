@@ -569,6 +569,9 @@ fn run_app() {
 mod docs_tests;
 
 #[cfg(test)]
+mod words_test;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};

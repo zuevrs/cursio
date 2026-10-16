@@ -202,7 +202,7 @@ impl Page {
     fn group(self) -> &'static str {
         match self {
             Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
-            Page::Projects | Page::Terminal => "Workspace",
+            Page::Projects | Page::Terminal => "Work",
             Page::Agents | Page::Library => "Agents",
             Page::Tools | Page::Computers => "Integrations",
             Page::Schedules => "Automation",
@@ -2328,9 +2328,9 @@ impl SettingsView {
                     None => widgets::Face::Initials(crate::rail::monogram(name)),
                 };
                 let (said, color) = match (on, here) {
-                    (true, false) => ("A chat first, but it is not found on this computer", theme.warn),
-                    (true, true) => ("A chat first: Cursio draws it, and is told what it asks and what it does", theme.text_dim),
-                    (false, _) => ("Its own screen first, as in any terminal", theme.text_dim),
+                    (true, false) => ("Opens as a chat, but it is not found on This Mac", theme.warn),
+                    (true, true) => ("Opens as a chat, drawn by Cursio", theme.text_dim),
+                    (false, _) => ("Opens in the terminal", theme.text_dim),
                 };
                 self.list_row()
                     .child(widgets::disc(28.0, crate::mark::auto_rgb(name), face, None, theme))
@@ -2371,7 +2371,7 @@ impl SettingsView {
             ))
             .when(none, |column| {
                 column.child(self.list_card(vec![div().child(
-                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent that speaks ACP was found here", &theme)
+                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No chat agent found on This Mac", &theme)
                         .icon(assets::BOT)
                         .named("state-acp-none"),
                 )]))
@@ -3102,7 +3102,7 @@ impl SettingsView {
             ),
             self.row(
                 "Show agents started outside Cursio",
-                "Claude Code and Codex in iTerm or an editor\u{2019}s terminal, once their hooks are set up",
+                "Claude Code and Codex in iTerm or an editor\u{2019}s terminal, once set up",
                 "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                 outside,
             ),
@@ -3114,7 +3114,7 @@ impl SettingsView {
                 welcome,
             ),
             Item::Block {
-                label: "Agents over ACP",
+                label: "Chat agents",
                 words: "acp protocol agent client own screen switch cursor gemini copilot goose over",
                 body: self.over_acp(cx).into_any_element(),
             },
@@ -3748,7 +3748,7 @@ mod tests {
                 groups.push(page.group());
             }
         }
-        assert_eq!(groups, ["Personal", "Workspace", "Agents", "Integrations", "Automation"]);
+        assert_eq!(groups, ["Personal", "Work", "Agents", "Integrations", "Automation"]);
         // The settings open on Appearance, and a search lists the pages in this order.
         assert_eq!(Page::ALL[0], Page::Appearance);
         // The arrows walk the list as it is shown, and come round again at its ends.

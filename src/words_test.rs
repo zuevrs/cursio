@@ -1,0 +1,732 @@
+//! One vocabulary in the window, kept by a test. A person reads Project, Task, Copy, Chat and Session; the words of the machinery
+//! (worktree, workspace, ACP, TSP, OSC, hook, CoW, pty, stand-in) stay in Settings > Advanced, in the command line and in the logs.
+//! The same goes for how a line is written: no "Click to ...", no "Please", no "Successfully". `.par/ref/glossary.md` says what to
+//! write instead.
+//!
+//! The test reads the source files of the window (`UI`) and looks at the string literals that can reach the screen: prose, not
+//! element ids, search keywords, key contexts, log lines or command lines. A literal that has to keep a banned word (the word is the
+//! thing itself: the name of a command a person types, a setting that is about hooks) is named in `src/words_allow.txt` with the
+//! file, a piece of its line and the reason. An entry that no longer matches anything fails too, so the list cannot go stale.
+//! It fails with the file, the line and the word.
+
+use std::path::{Path, PathBuf};
+
+/// The files whose string literals are the window's words: a path of a file, or of a folder (it ends with a slash) and everything
+/// under it. Window-only files are read as text here, so the test runs in every build shape. A new file of the window goes in this list.
+const UI: &[&str] = &[
+    "src/welcome_ui.rs",
+    "src/welcome_ui/",
+    "src/welcome.rs",
+    "src/chat_ui.rs",
+    "src/chat_ui/",
+    "src/chat_states.rs",
+    "src/chat_offer.rs",
+    "src/chat_msgs.rs",
+    "src/chat_checkpoint.rs",
+    "src/chat_tools.rs",
+    "src/controls.rs",
+    "src/widgets.rs",
+    "src/palette.rs",
+    "src/palette/",
+    "src/rail.rs",
+    "src/rail_ui.rs",
+    "src/settings_ui.rs",
+    "src/settings_ui/",
+    "src/shell.rs",
+    "src/shell/",
+    "src/view.rs",
+    "src/field.rs",
+    "src/compose.rs",
+    "src/sidebar.rs",
+    "src/tabs.rs",
+    "src/workspace.rs",
+    "src/workspace/",
+    "src/files_list.rs",
+    "src/findbar.rs",
+    "src/import_ui.rs",
+    "src/region_ui.rs",
+    "src/runs_inbox.rs",
+    "src/schedule_words.rs",
+    "src/tsp_view.rs",
+    "src/panel.rs",
+    "src/hud.rs",
+    "src/statusbar.rs",
+    "src/thumb.rs",
+    "src/design/gallery.rs",
+    "src/worktree.rs",
+    "src/project.rs",
+    "src/projects.rs",
+];
+
+/// Files that are tests of the window or fixtures: what they say is what they check, not what a person reads.
+fn is_test_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name == "tests.rs" || name.ends_with("_tests.rs") || path.contains("/tests/")
+}
+
+/// A word a person does not read in the window, and what to say. `exact` is how it is found: a whole word, with the case of the
+/// acronyms kept (`ACP` is the protocol, `acp` is also the name of a command).
+struct Banned {
+    word: &'static str,
+    exact: bool,
+    say: &'static str,
+}
+
+const BANNED: &[Banned] = &[
+    Banned { word: "worktree", exact: false, say: "copy" },
+    Banned { word: "worktrees", exact: false, say: "copies" },
+    Banned { word: "workspace", exact: false, say: "project" },
+    Banned { word: "workspaces", exact: false, say: "projects" },
+    Banned { word: "ACP", exact: true, say: "chat" },
+    Banned { word: "TSP", exact: true, say: "the agent's screen" },
+    Banned { word: "OSC", exact: true, say: "what it does" },
+    Banned { word: "hook", exact: false, say: "status" },
+    Banned { word: "hooks", exact: false, say: "status" },
+    Banned { word: "CoW", exact: true, say: "copy" },
+    Banned { word: "pty", exact: false, say: "terminal" },
+    Banned { word: "stand-in", exact: false, say: "sample agent" },
+    Banned { word: "stand-ins", exact: false, say: "sample agents" },
+];
+
+/// Phrases of a line that is written the old way: the glossary's rules of writing. A button says what it does, and a tooltip does not
+/// tell a person to click.
+const BANNED_PHRASES: &[(&str, &str)] = &[
+    ("click to", "a verb and an object, without \"Click to\""),
+    ("click here", "a verb and an object, without \"Click here\""),
+    ("please", "no \"Please\""),
+    ("successfully", "no \"Successfully\""),
+];
+
+/// What a literal is the argument of, when that is a name, a key, a path, a command or a log line and so never read by a person.
+/// A name is what `callee` returns: `named`, `probe::named`, `format!`.
+const NOT_READ: &[&str] = &[
+    "named", "probe::named", "probe::slug", "probe::forget_named", "forget_named", "slug", "id", "ElementId::from", "ElementId::new",
+    "KeyBinding::new", "key_context", "expect", "arg", "args", "env", "contains", "starts_with", "ends_with", "strip_prefix",
+    "strip_suffix", "split", "split_once", "rsplit_once", "find", "rfind", "replace", "eq_ignore_ascii_case", "get", "insert",
+    "remove", "entry", "extension", "file_name", "var", "Command::new", "Path::new", "PathBuf::from", "join", "matches!", "include_str!",
+    "env!", "cfg!", "println!", "eprintln!", "print!", "eprint!", "panic!", "assert!", "assert_eq!", "assert_ne!", "debug_assert!",
+    "unreachable!", "todo!", "unimplemented!", "debug!", "info!", "warn!", "error!", "trace!", "log", "unwrap_or_default", "has",
+];
+
+/// A string literal of a source, and what surrounds it.
+#[derive(Debug)]
+struct Literal {
+    line: usize,
+    text: String,
+    /// The names of the calls it is inside of, the innermost first, up to the nearest block.
+    chain: Vec<String>,
+    /// The code before it on its line, with the blanks cut off at both ends, and the code after it.
+    before: String,
+    after: String,
+}
+
+enum Token {
+    Text { at: usize, text: String },
+    Mark { at: usize, ch: u8 },
+}
+
+/// A walk over the tokens of a Rust source that matter here: the strings, and the brackets. Comments and char literals are skipped.
+struct Walk<'a> {
+    src: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Walk<'a> {
+    fn new(src: &'a str) -> Self {
+        Walk { src: src.as_bytes(), at: 0 }
+    }
+
+    fn is_word_byte(b: u8) -> bool {
+        b.is_ascii_alphanumeric() || b == b'_'
+    }
+
+    /// The text between quotes, with the escapes made what they say. A `\` before a newline takes the newline and the blanks that follow.
+    fn decode(raw: &[u8]) -> String {
+        let mut out: Vec<u8> = Vec::with_capacity(raw.len());
+        let mut i = 0;
+        while i < raw.len() {
+            if raw[i] != b'\\' {
+                out.push(raw[i]);
+                i += 1;
+                continue;
+            }
+            i += 1;
+            match raw.get(i) {
+                Some(b'n') => out.push(b'\n'),
+                Some(b't') => out.push(b'\t'),
+                Some(b'r') => out.push(b'\r'),
+                Some(b'0') => out.push(0),
+                Some(b'\n') | Some(b'\r') => {
+                    while i < raw.len() && matches!(raw[i], b' ' | b'\t' | b'\n' | b'\r') {
+                        i += 1;
+                    }
+                    continue;
+                }
+                Some(b'u') if raw.get(i + 1) == Some(&b'{') => {
+                    let end = raw[i..].iter().position(|b| *b == b'}').map_or(raw.len(), |p| i + p);
+                    let hex: String = raw[i + 2..end.min(raw.len())].iter().map(|b| *b as char).filter(|c| *c != '_').collect();
+                    let ch = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32).unwrap_or('?');
+                    let mut buf = [0u8; 4];
+                    out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                    i = end;
+                }
+                Some(b'x') => {
+                    let hex: String = raw[i + 1..(i + 3).min(raw.len())].iter().map(|b| *b as char).collect();
+                    out.push(u8::from_str_radix(&hex, 16).unwrap_or(b'?'));
+                    i += 2;
+                }
+                Some(other) => out.push(*other),
+                None => {}
+            }
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+}
+
+impl Iterator for Walk<'_> {
+    type Item = Token;
+
+    fn next(&mut self) -> Option<Token> {
+        let s = self.src;
+        let n = s.len();
+        while self.at < n {
+            let i = self.at;
+            let c = s[i];
+            if c == b'/' && s.get(i + 1) == Some(&b'/') {
+                self.at = s[i..].iter().position(|b| *b == b'\n').map_or(n, |p| i + p);
+                continue;
+            }
+            if c == b'/' && s.get(i + 1) == Some(&b'*') {
+                let mut depth = 1;
+                let mut j = i + 2;
+                while j < n && depth > 0 {
+                    if s[j] == b'/' && s.get(j + 1) == Some(&b'*') {
+                        depth += 1;
+                        j += 2;
+                    } else if s[j] == b'*' && s.get(j + 1) == Some(&b'/') {
+                        depth -= 1;
+                        j += 2;
+                    } else {
+                        j += 1;
+                    }
+                }
+                self.at = j;
+                continue;
+            }
+            // r"..", r#".."#, br"..", cr".." (not the end of a name such as `bar"`)
+            if matches!(c, b'r' | b'b' | b'c') && (i == 0 || !Self::is_word_byte(s[i - 1])) {
+                let mut j = i;
+                if c != b'r' && s.get(j + 1) == Some(&b'r') {
+                    j += 1;
+                }
+                if s[j] == b'r' {
+                    let mut k = j + 1;
+                    while s.get(k) == Some(&b'#') {
+                        k += 1;
+                    }
+                    if s.get(k) == Some(&b'"') {
+                        let hashes = k - j - 1;
+                        let body = k + 1;
+                        let mut close = vec![b'"'];
+                        close.extend(std::iter::repeat_n(b'#', hashes));
+                        let end = s[body..].windows(close.len()).position(|w| w == close.as_slice()).map_or(n, |p| body + p);
+                        self.at = (end + close.len()).min(n);
+                        return Some(Token::Text { at: i, text: String::from_utf8_lossy(&s[body..end.min(n)]).into_owned() });
+                    }
+                }
+                if c != b'r' && s.get(i + 1) == Some(&b'"') {
+                    self.at = i + 1;
+                    continue;
+                }
+            }
+            if c == b'"' {
+                let mut j = i + 1;
+                while j < n && s[j] != b'"' {
+                    j += if s[j] == b'\\' { 2 } else { 1 };
+                }
+                self.at = (j + 1).min(n);
+                return Some(Token::Text { at: i, text: Self::decode(&s[i + 1..j.min(n)]) });
+            }
+            if c == b'\'' {
+                // A char literal, or a lifetime or a label.
+                if s.get(i + 1) == Some(&b'\\') {
+                    self.at = s[i + 2..].iter().position(|b| *b == b'\'').map_or(n, |p| i + 2 + p + 1);
+                    continue;
+                }
+                let width = match s.get(i + 1) {
+                    Some(b) if *b >= 0xF0 => 4,
+                    Some(b) if *b >= 0xE0 => 3,
+                    Some(b) if *b >= 0xC0 => 2,
+                    Some(_) => 1,
+                    None => 0,
+                };
+                if width > 0 && s.get(i + 1 + width) == Some(&b'\'') {
+                    self.at = i + 2 + width;
+                } else {
+                    self.at = i + 1;
+                }
+                continue;
+            }
+            self.at = i + 1;
+            if matches!(c, b'(' | b')' | b'[' | b']' | b'{' | b'}' | b';') {
+                return Some(Token::Mark { at: i, ch: c });
+            }
+        }
+        None
+    }
+}
+
+/// What a call is named, from the code before its `(`: `child`, `probe::named`, `format!`, or nothing for a bare group.
+fn callee(before: &[u8]) -> String {
+    let mut end = before.len();
+    while end > 0 && before[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    let mut name = String::new();
+    let mut macro_bang = false;
+    if end > 0 && before[end - 1] == b'!' {
+        macro_bang = true;
+        end -= 1;
+    }
+    let mut start = end;
+    while start > 0 && Walk::is_word_byte(before[start - 1]) {
+        start -= 1;
+    }
+    if start == end {
+        return name;
+    }
+    name.push_str(&String::from_utf8_lossy(&before[start..end]));
+    if macro_bang {
+        name.push('!');
+    }
+    // One path segment before it: `probe::named`, `Command::new`.
+    if start >= 2 && &before[start - 2..start] == b"::" {
+        let mut p = start - 2;
+        while p > 0 && Walk::is_word_byte(before[p - 1]) {
+            p -= 1;
+        }
+        if p < start - 2 {
+            name = format!("{}::{name}", String::from_utf8_lossy(&before[p..start - 2]));
+        }
+    }
+    name
+}
+
+/// The string literals of a source that a person may read: not those of comments or of attributes (`#[cfg(feature = "gui")]`).
+/// The `#[cfg(test)]` items are taken out before (`without_test_items`).
+fn literals(source: &str) -> Vec<Literal> {
+    let bytes = source.as_bytes();
+    let mut starts = vec![0usize];
+    starts.extend(bytes.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i + 1));
+    let line_of = |at: usize| starts.partition_point(|s| *s <= at);
+    let line_text = |line: usize| -> &str {
+        let from = starts[line - 1];
+        let to = starts.get(line).copied().unwrap_or(bytes.len());
+        &source[from..to]
+    };
+
+    let mut out = Vec::new();
+    let mut stack: Vec<(u8, String)> = Vec::new();
+    for token in Walk::new(source) {
+        match token {
+            Token::Mark { at, ch } => match ch {
+                b'(' | b'[' | b'{' => {
+                    let name = if ch == b'(' { callee(&bytes[..at]) } else { String::new() };
+                    stack.push((ch, name));
+                }
+                b')' | b']' | b'}' => {
+                    stack.pop();
+                }
+                _ => {}
+            },
+            Token::Text { at, text } => {
+                let line = line_of(at);
+                let row = line_text(line);
+                let trimmed = row.trim_start();
+                if trimmed.starts_with("#[") || trimmed.starts_with("#![") {
+                    continue;
+                }
+                let col = at - starts[line - 1];
+                let before = row[..col.min(row.len())].trim().to_string();
+                let after = row[(col + 1).min(row.len())..].trim().to_string();
+                let chain: Vec<String> = stack
+                    .iter()
+                    .rev()
+                    .take_while(|(ch, _)| *ch != b'{')
+                    .filter(|(ch, name)| *ch == b'(' && !name.is_empty())
+                    .map(|(_, name)| name.clone())
+                    .collect();
+                out.push(Literal { line, text, chain, before, after });
+            }
+        }
+    }
+    out
+}
+
+/// The source with each `#[cfg(test)]` item blanked: what a test is made of is not what a person reads. The newlines stay, so the
+/// lines of what is left are the lines of the file.
+fn without_test_items(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut keep = bytes.to_vec();
+    let mut pos = 0;
+    while let Some(found) = source[pos..].find("#[cfg(test)]") {
+        let at = pos + found;
+        let line_start = source[..at].rfind('\n').map_or(0, |p| p + 1);
+        if !source[line_start..at].trim().is_empty() {
+            pos = at + 1;
+            continue;
+        }
+        // Walk from the end of the attribute to the end of the item it is on.
+        let from = at + "#[cfg(test)]".len();
+        let mut depth = 0i32;
+        let mut opened = false;
+        let mut end = bytes.len();
+        for token in Walk::new(&source[from..]) {
+            if let Token::Mark { at: m, ch } = token {
+                match ch {
+                    b'{' => {
+                        depth += 1;
+                        opened = true;
+                    }
+                    b'}' => {
+                        depth -= 1;
+                        if opened && depth == 0 {
+                            end = from + m + 1;
+                            break;
+                        }
+                    }
+                    b';' if !opened && depth == 0 => {
+                        end = from + m + 1;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for b in &mut keep[at..end] {
+            if *b != b'\n' {
+                *b = b' ';
+            }
+        }
+        pos = end;
+    }
+    String::from_utf8(keep).unwrap_or_else(|_| source.to_string())
+}
+
+/// A text that is a name, a key or a list of search words and not a sentence: no blank and nothing but the characters of a name, or
+/// only lowercase words with no punctuation (the words a search is also given; what a person types and does not read).
+fn is_not_prose(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() {
+        return true;
+    }
+    let name_chars = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.:/{}-#@$%+=<>*".contains(c);
+    if !t.contains(char::is_whitespace) && t.chars().all(name_chars) {
+        return true;
+    }
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ' || c == '-' || c == '\'' || c == '\u{2019}';
+    t.split_whitespace().count() >= 3 && t.chars().all(plain)
+}
+
+/// A command a person types or a program runs: not a sentence of the window.
+fn is_command(text: &str) -> bool {
+    let t = text.trim_start();
+    t.starts_with("cursio ") || t.starts_with("\"$CURSIO_BIN\"") || t.starts_with("$CURSIO_BIN") || t.starts_with("--") || t.starts_with("$ ")
+}
+
+/// The text of a literal as a person reads it: without what is in braces (the name of an argument, `{hooks}`) and without what is
+/// between backticks (a command or a file, which is the thing itself).
+fn read_as_prose(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let (mut braces, mut ticks) = (0, false);
+    for c in text.chars() {
+        match c {
+            '`' => ticks = !ticks,
+            '{' if !ticks => braces += 1,
+            '}' if !ticks && braces > 0 => braces -= 1,
+            _ if braces == 0 && !ticks => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The first banned word (or phrase) in a text, and what to say instead.
+fn banned_in(text: &str) -> Option<(String, &'static str)> {
+    let plain = read_as_prose(text);
+    // The words of a text: what is between blanks and marks. A chunk that is a path, a name or a key (`worktree_dir`, `a/b`,
+    // `hooks.json`, `--cow`) is the thing itself and not a word.
+    let marks = |c: char| c.is_whitespace() || "()[],;:!?\"\u{201c}\u{201d}\u{2026}\u{2014}\u{2013}\u{b7}".contains(c);
+    for chunk in plain.split(marks) {
+        let word = chunk.trim_matches(|c: char| matches!(c, '.' | '\'' | '\u{2019}' | '-' | '*'));
+        if word.is_empty() || word.contains(['/', '_', '=']) || word.trim_end_matches('.').contains('.') || chunk.starts_with("--") {
+            continue;
+        }
+        for banned in BANNED {
+            let hit = if banned.exact { word == banned.word } else { word.eq_ignore_ascii_case(banned.word) };
+            if hit {
+                return Some((word.to_string(), banned.say));
+            }
+        }
+    }
+    let lower = plain.to_lowercase();
+    for (phrase, say) in BANNED_PHRASES {
+        // A phrase at the beginning of a word: "please" is not "pleased".
+        let mut from = 0;
+        while let Some(found) = lower[from..].find(phrase) {
+            let at = from + found;
+            let before_ok = lower[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+            let after_ok = lower[at + phrase.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+            if before_ok && after_ok {
+                return Some((phrase.to_string(), say));
+            }
+            from = at + phrase.len();
+        }
+    }
+    None
+}
+
+/// What a literal is, when it is not what a person reads.
+fn not_read(lit: &Literal) -> bool {
+    if lit.chain.iter().any(|name| NOT_READ.contains(&name.as_str())) {
+        return true;
+    }
+    // A pattern: `"name" => ..`, `"a" | "b" =>`, `if x == "name"`.
+    if lit.after.starts_with("=>") || lit.after.starts_with('|') || lit.before.ends_with("==") || lit.before.ends_with("!=") {
+        return true;
+    }
+    is_not_prose(&lit.text) || is_command(&lit.text)
+}
+
+#[derive(Debug, PartialEq)]
+struct Hit {
+    file: String,
+    line: usize,
+    word: String,
+    say: &'static str,
+    text: String,
+    code: String,
+}
+
+/// The banned words of the literals of one source file that a person may read.
+fn scan(file: &str, source: &str) -> Vec<Hit> {
+    let source = without_test_items(source);
+    let lines: Vec<&str> = source.lines().collect();
+    let mut hits = Vec::new();
+    for lit in literals(&source) {
+        if not_read(&lit) {
+            continue;
+        }
+        if let Some((word, say)) = banned_in(&lit.text) {
+            let code = lines.get(lit.line - 1).map_or(String::new(), |l| l.trim().to_string());
+            hits.push(Hit { file: file.to_string(), line: lit.line, word, say, text: lit.text, code });
+        }
+    }
+    hits
+}
+
+/// What the allowlist says, one entry per line: the file, a piece of the line of code, the reason; apart by a tab.
+struct Allowed {
+    file: String,
+    piece: String,
+    reason: String,
+}
+
+fn allowlist(text: &str) -> Vec<Allowed> {
+    text.lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let file = parts.next().unwrap_or("").trim().to_string();
+            let piece = parts.next().unwrap_or("").trim().to_string();
+            let reason = parts.next().unwrap_or("").trim().to_string();
+            assert!(!file.is_empty() && !piece.is_empty() && !reason.is_empty(), "src/words_allow.txt: a line needs a file, a piece of the line and a reason, apart by tabs: {line:?}");
+            Allowed { file, piece, reason }
+        })
+        .collect()
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Every source file of `UI`, as a path from the root of the crate (with `/`) and its text.
+fn ui_sources() -> Vec<(String, String)> {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for entry in UI {
+        let path = root().join(entry);
+        if entry.ends_with('/') {
+            walk(&path, &mut paths);
+        } else if path.exists() {
+            paths.push(path);
+        } else {
+            panic!("src/words_test.rs lists {entry} as a file of the window, and there is none: take it out of UI");
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    paths
+        .into_iter()
+        .map(|path| {
+            let rel = path.strip_prefix(root()).unwrap().to_string_lossy().replace('\\', "/");
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{rel}: {error}"));
+            (rel, text)
+        })
+        .filter(|(rel, _)| !is_test_file(rel))
+        .collect()
+}
+
+/// The hits of every file of `UI`, with the allowlist applied: what is left is what is wrong, and the entries that matched nothing.
+fn findings() -> (Vec<Hit>, Vec<String>) {
+    let allowed = allowlist(include_str!("words_allow.txt"));
+    let mut used = vec![false; allowed.len()];
+    let mut wrong = Vec::new();
+    for (file, source) in ui_sources() {
+        for hit in scan(&file, &source) {
+            let mut pardoned = false;
+            for (i, entry) in allowed.iter().enumerate() {
+                if entry.file == hit.file && hit.code.contains(&entry.piece) {
+                    used[i] = true;
+                    pardoned = true;
+                }
+            }
+            if !pardoned {
+                wrong.push(hit);
+            }
+        }
+    }
+    let stale = allowed
+        .iter()
+        .zip(&used)
+        .filter(|(_, used)| !**used)
+        .map(|(entry, _)| format!("{}: {:?} (allowed because: {})", entry.file, entry.piece, entry.reason))
+        .collect();
+    (wrong, stale)
+}
+
+#[test]
+fn the_window_says_project_task_copy_chat_and_session() {
+    let (wrong, _) = findings();
+    let report: Vec<String> = wrong
+        .iter()
+        .map(|hit| format!("{}:{}: {:?} says \"{}\"; say {} (`.par/ref/glossary.md`), or name it in src/words_allow.txt with the reason", hit.file, hit.line, hit.text, hit.word, hit.say))
+        .collect();
+    assert!(report.is_empty(), "words a person must not read in the window:\n{}", report.join("\n"));
+}
+
+#[test]
+fn every_entry_of_the_allowlist_still_has_a_word_to_allow() {
+    let (_, stale) = findings();
+    assert!(stale.is_empty(), "src/words_allow.txt names a line that has no banned word now: take it out\n{}", stale.join("\n"));
+}
+
+#[test]
+fn the_list_of_window_files_is_not_empty_and_has_prose() {
+    let sources = ui_sources();
+    assert!(sources.len() > 50, "the window's files: {}", sources.len());
+    let prose: usize = sources.iter().map(|(_, text)| literals(&without_test_items(text)).iter().filter(|lit| !not_read(lit)).count()).sum();
+    assert!(prose > 1500, "the literals that a person may read: {prose}");
+}
+
+#[cfg(test)]
+mod scanner {
+    use super::*;
+
+    fn words(source: &str) -> Vec<String> {
+        scan("src/x.rs", source).into_iter().map(|hit| hit.word).collect()
+    }
+
+    #[test]
+    fn a_banned_word_in_what_a_control_says_is_found() {
+        assert_eq!(words(r#"fn f() { div().child("Open the worktree"); }"#), ["worktree"]);
+        assert_eq!(words(r#"fn f() { div().child(format!("{n} Worktrees")); }"#), ["Worktrees"]);
+        assert_eq!(words("fn f() { tip(\"Set up hooks\"); }"), ["hooks"]);
+        assert_eq!(words("fn f() { block(\"Agents over ACP\"); }"), ["ACP"]);
+    }
+
+    #[test]
+    fn a_planted_word_fails_and_the_same_line_without_it_does_not() {
+        assert_eq!(words(r#"fn f() { label("Archive the worktree of this task"); }"#), ["worktree"]);
+        assert!(words(r#"fn f() { label("Archive the copy of this task"); }"#).is_empty());
+    }
+
+    #[test]
+    fn the_old_way_of_writing_a_line_is_found() {
+        assert_eq!(words(r#"fn f() { tip("Click to see all the files"); }"#), ["click to"]);
+        assert_eq!(words(r#"fn f() { say("Please wait"); }"#), ["please"]);
+        assert_eq!(words(r#"fn f() { say("Saved successfully"); }"#), ["successfully"]);
+        assert!(words(r#"fn f() { say("Pleased to meet you; unsuccessfully is not a word here"); }"#).is_empty());
+    }
+
+    #[test]
+    fn a_word_that_only_looks_like_a_banned_one_is_left_alone() {
+        assert!(words(r#"fn f() { say("A webhook, a hookup and a copy of Workspace-like"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("The cow jumped; acp is a verb of the command line"); }"#).is_empty());
+    }
+
+    #[test]
+    fn what_a_person_never_reads_is_left_alone() {
+        // names of controls, keys, key contexts, search words, commands, patterns
+        assert!(words(r#"fn f() { probe::named(div(), || "tsp-ask-tab".into()); }"#).is_empty());
+        assert!(words(r#"fn f() { probe::named(div(), || format!("tsp-ask-{}", at)); }"#).is_empty());
+        assert!(words(r#"fn f() { KeyBinding::new("cmd-k", Open, Some("Workspace")); }"#).is_empty());
+        assert_eq!(words(r#"fn f() { row("Worktrees", "copy worktree task branch archive remove delete finish done"); }"#), ["Worktrees"]);
+        assert!(words(r#"const KEYS: &str = "copy worktree task branch archive remove delete finish done";"#).is_empty());
+        assert!(words(r#"fn f() { run("cursio worktree new NAME [--agent AGENT]"); }"#).is_empty());
+        assert!(words(r#"fn f() { match name { "worktree" => 1, _ => 2 } }"#).is_empty());
+        assert!(words(r#"fn f() { if kind == "Hooks" { go() } }"#).is_empty());
+        assert!(words(r#"fn f() { eprintln!("Hooks are set up in {}", dir); }"#).is_empty());
+    }
+
+    #[test]
+    fn names_placeholders_and_commands_inside_a_sentence_are_not_words() {
+        assert!(words(r#"fn f() { say(format!("  {}: {}, {hooks}{button}\n", a, b)); }"#).is_empty());
+        assert!(words(r#"fn f() { say("worktree_dir is a whole path, or begins with ~/"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("It has a setup command in .cursio/worktree.toml; pass --cow to run it"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Run `cursio hooks install claude` to set it up by hand"); }"#).is_empty());
+        assert_eq!(words(r#"fn f() { say("The hooks, worktree and ACP are gone."); }"#), ["hooks"]);
+    }
+
+    #[test]
+    fn comments_attributes_and_tests_are_not_the_window() {
+        assert!(words("// the worktree\n/// Set up hooks\n/* ACP */\nfn f() {}").is_empty());
+        assert!(words("#[cfg(feature = \"gui\")]\nfn f() {}\n#[doc = \"Worktree\"]\nfn g() {}").is_empty());
+        assert!(words("fn f() {}\n#[cfg(test)]\nmod tests {\n    fn t() { say(\"Set up hooks\"); }\n}\n").is_empty());
+        assert_eq!(words("#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn g() { say(\"Set up hooks\"); }\n"), ["hooks"]);
+    }
+
+    #[test]
+    fn a_line_is_found_where_it_is() {
+        let hits = scan("src/x.rs", "fn f() {\n    let a = 1;\n    say(\"The worktree is gone\");\n}\n");
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].line, hits[0].file.as_str()), (3, "src/x.rs"));
+        assert_eq!(hits[0].code, "say(\"The worktree is gone\");");
+    }
+
+    #[test]
+    fn strings_with_escapes_raw_strings_and_continuations_are_read() {
+        assert_eq!(words("fn f() { say(\"A \\\"quoted\\\" worktree\"); }"), ["worktree"]);
+        assert_eq!(words("fn f() { say(r#\"A \"raw\" worktree\"#); }"), ["worktree"]);
+        assert_eq!(words("fn f() { say(\"The work\\\n            tree is made; a worktree\"); }"), ["worktree"]);
+        assert_eq!(words("fn f<'a>(x: &'a str) -> char { let c = 'x'; let d = '\\''; let e = '\u{b7}'; say(\"The worktree\"); c }"), ["worktree"]);
+    }
+
+    #[test]
+    fn the_allowlist_is_read() {
+        let list = allowlist("# a comment\n\nsrc/a.rs\tsay(\"Hooks\")\tthe name of the setting\n");
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].file.as_str(), list[0].piece.as_str(), list[0].reason.as_str()), ("src/a.rs", "say(\"Hooks\")", "the name of the setting"));
+    }
+}

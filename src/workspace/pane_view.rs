@@ -818,7 +818,7 @@ impl Workspace {
                             .rounded_full()
                             .cursor_pointer()
                             .bg(quiet.fill)
-                            .tooltip(widgets::tip("Looks like an agent", Some("Click to track"), None, theme))
+                            .tooltip(widgets::tip("Looks like an agent", Some("Track it"), None, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.teach(&track, id, cx);

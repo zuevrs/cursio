@@ -418,7 +418,7 @@ impl ChatView {
                 window.focus(&this.focus, cx);
             }))
             .child(action("chat-selection-ask", "Ask Agent", |this, text, _, cx| {
-                this.say_again(format!("{}Please explain this in more detail.", chat_msgs::quote(&text)), Vec::new(), cx);
+                this.say_again(format!("{}Explain this in more detail.", chat_msgs::quote(&text)), Vec::new(), cx);
             }))
             .child(action("chat-selection-copy", "Copy", |_, text, _, cx| {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));

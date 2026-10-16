@@ -536,7 +536,7 @@ impl Workspace {
             self.browser.pick = Pick::Off;
             let focus = self.browser.focus.clone();
             window.focus(&focus, cx);
-            self.browser_say("Hover to highlight an element, click to send it to the agent".to_string(), cx);
+            self.browser_say("Hover to highlight an element, pick one to send it to the agent".to_string(), cx);
         } else {
             self.browser.said = None;
             cx.notify();

@@ -572,7 +572,7 @@ impl WelcomeView {
                 Next::Install => "Install",
                 Next::SignIn => "Sign in",
                 Next::Hooks if shown => "Apply",
-                Next::Hooks => "Set up hooks",
+                Next::Hooks => "Set up status",
                 Next::TakeOut => "Take out",
                 Next::Nothing => "",
             };
@@ -1065,7 +1065,7 @@ impl WelcomeView {
             }
             Next::Hooks => one(
                 named(
-                    widgets::button(("set-up", ix), "Set up hooks", Kind::Secondary, theme)
+                    widgets::button(("set-up", ix), "Set up status", Kind::Secondary, theme)
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.hooks(agent, event.click_count(), cx))),
                     move || format!("set-up-{slug}"),
                 )
@@ -1095,16 +1095,16 @@ impl WelcomeView {
                 theme.text_dim,
             ),
             (_, Standing::Trouble(problem)) => (problem.clone(), theme.danger),
-            (_, Standing::Done) => (format!("Hooks are set up in {}", row.place), theme.accent),
+            (_, Standing::Done) => (format!("Status is set up in {}", row.place), theme.accent),
             (_, Standing::Some(have, all)) => {
-                (format!("{have} of {all} hooks are in; Set up hooks adds the rest"), theme.text_dim)
+                (format!("Partly set up ({have} of {all}); Set up status adds the rest"), theme.text_dim)
             }
             (_, Standing::Untrusted) => (
-                "The hooks are in, but Codex does not trust them yet; Set up hooks tells it to".to_string(),
+                "Set up, but Codex does not trust it yet; Set up status tells it to".to_string(),
                 theme.text_dim,
             ),
             (_, Standing::Old) => {
-                ("An older Cursio's extension is there; Set up hooks replaces it".to_string(), theme.text_dim)
+                ("An older Cursio's extension is there; Set up status replaces it".to_string(), theme.text_dim)
             }
             (_, Standing::Open | Standing::Itself | Standing::Absent) => (agent.gives().to_string(), theme.text_dim),
         };
@@ -1358,7 +1358,7 @@ impl WelcomeView {
                 (
                     "Set up every agent found here".to_string(),
                     format!(
-                        "{}: hooks that tell Cursio when each works, waits or is done. What would change is shown first; nothing is \
+                        "{}: lets Cursio see when each works, waits or is done. What changes is shown first; nothing is \
                          written until you Apply.",
                         names.join(", ")
                     ),
@@ -1440,8 +1440,7 @@ impl WelcomeView {
         self.body()
             .children(banner)
             .child(self.note(
-                "Hooks go into each agent's own settings; the old file is kept beside it, and Take out puts it back. Cursio installs \
-                 nothing.",
+                "Set up writes to each agent's own settings; the old file is kept beside it, and Take out puts it back.",
             ))
             .when(none_here, |body| {
                 body.child(self.note("No coding agent was found on this Mac yet. Install shows how to get one."))
@@ -1675,7 +1674,7 @@ impl WelcomeView {
                         (
                             "welcome-mode-tui",
                             "Terminal",
-                            "The agent\u{2019}s own screen, as in any terminal. Cursio follows it by its hooks.",
+                            "The agent\u{2019}s own screen, as in any terminal",
                         ),
                         now == Some(Experience::Terminal),
                         enabled,

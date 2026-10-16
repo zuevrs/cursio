@@ -532,7 +532,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         GIT_PATIENCE,
     )?;
     if !said.ok {
-        return Err(format!("cannot make the worktree: {}", said.complaint()));
+        return Err(format!("cannot make a copy of the project: {}", said.complaint()));
     }
     // The path git made, however the system names it, and the mark.
     let made = plan.path.canonicalize().unwrap_or_else(|_| plan.path.clone());
@@ -545,7 +545,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         copied: Vec::new(),
         manifest: BTreeMap::new(),
     };
-    write_marker(&admin, &marker).map_err(|error| format!("the worktree is made but could not be marked as a task: {error}"))?;
+    write_marker(&admin, &marker).map_err(|error| format!("the copy is made but could not be marked as a task: {error}"))?;
     Ok(Created { path: made, branch: plan.branch.clone() })
 }
 
@@ -1400,11 +1400,11 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
         entries
             .iter()
             .find(|entry| whole(&entry.path) == wanted)
-            .ok_or_else(|| format!("{} is not a worktree of this repository", path.display()))?,
+            .ok_or_else(|| format!("{} is not a copy of this project", path.display()))?,
     );
     match entry.origin {
         Origin::Main => return Err("that is the project itself, and not a task".to_string()),
-        Origin::Other => return Err("it was not made by Cursio, and is not taken away by it (git worktree remove)".to_string()),
+        Origin::Other => return Err("it was not made by Cursio, so Cursio does not take it away".to_string()),
         Origin::Task | Origin::Rig => {}
     }
     let state = state_of(entry, main);
@@ -1413,7 +1413,7 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
         return Ok(Archived { state, removed: false, branch_deleted: false, kept: None });
     }
     if entry.locked {
-        return kept(state, "it is locked (git worktree unlock)".to_string());
+        return kept(state, "it is locked: unlock it with git first".to_string());
     }
     if state.at_risk() && mode != Mode::Force {
         let why = format!("it has {}", state.words());
@@ -2228,7 +2228,7 @@ mod tests {
         git_ok(&top, &["worktree", "add", "-q", "-b", "mine", theirs.to_str().unwrap()]);
         assert!(archive(&top, &theirs, Mode::Force).unwrap_err().contains("not made by Cursio"));
         assert!(theirs.exists());
-        assert!(archive(&top, &dir, Mode::Force).unwrap_err().contains("not a worktree"));
+        assert!(archive(&top, &dir, Mode::Force).unwrap_err().contains("not a copy of this project"));
         assert!(archive(&dir, &top, Mode::Force).is_err(), "a folder that is no repository has no tasks");
         let _ = fs::remove_dir_all(&dir);
     }

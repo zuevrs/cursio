@@ -649,8 +649,8 @@ impl Setup {
 
     pub fn title(self) -> &'static str {
         match self {
-            Setup::InstallHooks => "Install Agent Hooks",
-            Setup::RemoveHooks => "Remove Agent Hooks",
+            Setup::InstallHooks => "Set Up Agent Status",
+            Setup::RemoveHooks => "Remove Agent Status",
             Setup::Doctor => "Check Setup",
         }
     }
@@ -3144,12 +3144,12 @@ mod tests {
         let titles = |query: &str| -> Vec<String> {
             rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
         };
-        assert_eq!(titles("hooks"), ["Install Agent Hooks", "Remove Agent Hooks"]);
+        assert_eq!(titles("hooks"), ["Set Up Agent Status", "Remove Agent Status"]);
         assert_eq!(titles("doctor"), ["Check Setup"]);
-        assert_eq!(titles("uninstall"), ["Remove Agent Hooks"]);
+        assert_eq!(titles("uninstall"), ["Remove Agent Status"]);
         let first = titles("onboarding");
-        assert!(first.contains(&"Check Setup".to_string()) && first.contains(&"Install Agent Hooks".to_string()), "{first:?}");
-        assert!(!first.contains(&"Remove Agent Hooks".to_string()), "{first:?}");
+        assert!(first.contains(&"Check Setup".to_string()) && first.contains(&"Set Up Agent Status".to_string()), "{first:?}");
+        assert!(!first.contains(&"Remove Agent Status".to_string()), "{first:?}");
         // Each is a command of Cursio's own, found by the program that runs.
         for setup in Setup::ALL {
             assert!(setup.command().starts_with("\"$CURSIO_BIN\" "), "{setup:?}");

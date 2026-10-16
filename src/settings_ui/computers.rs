@@ -1394,8 +1394,8 @@ impl SettingsView {
         let (detail, color) = match &entry.standing {
             How::Absent => (String::new(), theme.text_dim),
             How::Open => ("Not set up".to_string(), theme.text_dim),
-            How::Some(have, all) => (format!("{have} of {all} hooks are in"), theme.warn),
-            How::Untrusted => ("The hooks are in, and Codex does not trust them yet".to_string(), theme.warn),
+            How::Some(have, all) => (format!("Partly set up ({have} of {all})"), theme.warn),
+            How::Untrusted => ("Set up, and Codex does not trust it yet".to_string(), theme.warn),
             How::Old => ("An older Cursio\u{2019}s extension is there".to_string(), theme.warn),
             How::Done => (format!("Set up in {}", entry.place), theme.ok),
             How::Itself => ("Needs nothing: it says how it is by itself".to_string(), theme.ok),

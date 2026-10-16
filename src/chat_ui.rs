@@ -6108,8 +6108,8 @@ fn env_menu(
         let session = session_id.clone().unwrap_or_else(|| "active".to_string());
         let rows: Vec<(&'static str, String, String, &'static str)> = vec![
             ("Computer", computer.clone(), String::new(), "chat-env-machine"),
-            ("Working directory", if cwd.is_empty() { "~".to_string() } else { cwd.clone() }, String::new(), "chat-env-cwd"),
-            ("Git branch / worktree", branch.clone(), String::new(), "chat-env-branch"),
+            ("Folder", if cwd.is_empty() { "~".to_string() } else { cwd.clone() }, String::new(), "chat-env-cwd"),
+            ("Branch", branch.clone(), String::new(), "chat-env-branch"),
             ("Active MCP servers", mcp_servers.join(", "), String::new(), "chat-env-mcp"),
             ("Connection status", status.clone(), String::new(), "chat-env-status"),
             ("Session ID", short(&session, ENV_ID_WORDS), session, "chat-env-session"),

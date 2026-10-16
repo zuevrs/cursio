@@ -76,14 +76,14 @@ impl Agent {
     /// What setting it up gives.
     pub fn gives(self) -> &'static str {
         match self {
-            Agent::Claude => "Shows when it works, waits for you or asks, and its subagents",
-            Agent::Codex => "Shows when it works, waits for you or asks, and its subagents. It is told to trust the hooks too",
-            Agent::Gemini => "Shows when it works, waits for you or asks, and what it answered: hooks in its settings",
-            Agent::Cursor => "Shows when it works and when it is done: hooks in its folder. When it asks you, Cursio reads that off its screen; started over ACP (Settings, Agents) it asks exactly",
-            Agent::Grok => "Shows when it works, waits for you or asks, and its subagents: a file of its own in Grok's hooks folder",
-            Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks: an extension in its folder",
+            Agent::Claude => "Shows when it works, waits for you or asks",
+            Agent::Codex => "Shows when it works, waits for you or asks. Cursio tells it to trust the setup",
+            Agent::Gemini => "Shows when it works, waits for you or asks, and what it answered",
+            Agent::Cursor => "Shows when it works and when it is done. When it asks you, Cursio reads that off its screen; as a chat it asks exactly",
+            Agent::Grok => "Shows when it works, waits for you or asks",
+            Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks",
             Agent::Omp => "Nothing to set up: it tells Cursio how it is by itself",
-            Agent::Dsh => "Shows when it works, waits for you or asks, and what it answered: a plugin in its home, named in its cordis.patch.yml",
+            Agent::Dsh => "Shows when it works, waits for you or asks, and what it answered",
         }
     }
 
