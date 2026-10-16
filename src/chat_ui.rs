@@ -119,8 +119,8 @@ const ROUND: f32 = 12.0;
 const TODOS_ROOM: f32 = 40.0;
 /// How wide the bubble of what the user said may be, as a part of the column.
 const BUBBLE: f32 = 0.75;
-/// The most rows of the card of what a turn changed that are shown before the rest are counted.
-const MOST_EDITED: usize = 8;
+/// The most rows of the card of what a turn changed that are shown, once the person has asked for them all: the rest are counted.
+const MOST_EDITED: usize = 100;
 /// The most lines of what a step printed that are shown.
 const MOST_DETAIL: usize = 48;
 /// The most files that go along with one message.
@@ -3988,6 +3988,7 @@ impl Render for ChatView {
         forget_named("chat-latest");
         forget_named("chat-said-");
         forget_named("chat-edit-");
+        forget_named("chat-edits-more-");
         forget_named("offer-");
         forget_named("chat-setting-model-");
         forget_named("chat-setting-mode-");
@@ -5316,7 +5317,7 @@ fn thought_words(thinking: bool, took: Option<Duration>, title: Option<&str>) ->
     }
 }
 
-/// How long a tool took, in as few words as are plain: under a second, a second and a tenth, or the units of the end of a turn.
+/// How long a tool took, in as few words as are plain: under a second, a second and a tenth, or the words that all times have (`turn::duration_words`).
 fn took_words(took: Duration) -> String {
     let secs = took.as_secs_f32();
     if secs < 1.0 {
@@ -5324,7 +5325,7 @@ fn took_words(took: Duration) -> String {
     } else if secs < 10.0 {
         format!("{secs:.1} s")
     } else {
-        seconds(took.as_secs())
+        turn::duration_words(took.as_secs())
     }
 }
 
@@ -6768,7 +6769,7 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
             .text_size(px(META))
             .text_color(dim(theme))
             .when(how != How::Fine, |this| {
-                this.child(glyph(icon, 12.0, color)).child(div().min_w_0().child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs)))))
+                this.child(glyph(icon, 12.0, color)).child(div().min_w_0().child(SharedString::from(format!("{words} \u{b7} {}", turn::duration_words(secs)))))
             })
             .when(again, |this| this.child(retry_button(theme, view, cx)))
             .child(actions)
@@ -6780,13 +6781,17 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
 /// The one line at the end of a turn that changed files: `3 Files Changed +19 −3`, which a press opens to a row for each file (the badge
 /// of its language, its bare name, plain counts, and a press on it shows what was changed in it), and at its right the three things to
 /// do with the changes: `Review` them in the list of the window, `Undo All` (take the turn's changes back) and `Keep All`. It is one lit
-/// step of the pane, with no frame, and shut: the files are one press away. `Undo All` is what `Revert Turn` was and what the checkpoint
-/// line's `Undo` was (`turn::checkpoint_yields`): one way back, not two.
+/// step of the pane, with no frame, and open: what the turn did is in sight and a press on the title shuts it (and what a person shut
+/// stays shut). With more than five files only four have a row and the fifth row, `Show 2 more`, looks like theirs and lists the rest
+/// where they are (`turn::card_rows`); a card opened up to `MOST_EDITED` ends with words that say where the others are. `Undo All` is
+/// what `Revert Turn` was and what the checkpoint line's `Undo` was (`turn::checkpoint_yields`): one way back, not two.
 fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
     let key = format!("edits-{ix}");
-    let open = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
+    let open = view.read_with(cx, |this, _| this.is_open(&key, true)).unwrap_or(true);
+    let more_key = format!("edits-more-{ix}");
+    let more_open = view.read_with(cx, |this, _| this.is_open(&more_key, false)).unwrap_or(false);
     let turn_state = view.read_with(cx, |this, _| this.turn_change_state(ix)).unwrap_or_default();
     let title = turn::changed_words(files.len());
     let chevron = |open: bool| glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint);
@@ -6874,7 +6879,7 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
         );
     let rows = open.then(|| {
         let dirs = cursor::dirs_shown(&files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>());
-        let plan = turn::card_rows(files.len(), false, MOST_EDITED);
+        let plan = turn::card_rows(files.len(), more_open, MOST_EDITED);
         let shown = files.iter().take(plan.shown).enumerate().map(|(at, file)| {
             let key = format!("edit-{ix}-{at}");
             let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
@@ -6930,9 +6935,37 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                     this.child(named(body, move || format!("chat-edit-diff-{ix}-{at}")))
                 })
         });
-        div().w_full().flex().flex_col().pb(px(S1)).children(shown).when_some(plan.more, |this, more| {
-            this.child(div().w_full().px(px(S3)).py(px(S1)).text_size(px(META)).text_color(dim).child(SharedString::from(turn::more_words(more))))
-        })
+        // The last row is the one that lists the rest, which has the look of a file's row (its height, its tone under the pointer, a quiet
+        // picture where the file's badge is); once the rest is listed, what is left past the cap is words, since only `Review` has them.
+        let more = plan.more.map(|more| {
+            if more_open {
+                return div().w_full().px(px(S3)).py(px(S1)).text_size(px(META)).text_color(dim).child(SharedString::from(turn::more_words(more))).into_any_element();
+            }
+            let toggle = view.clone();
+            let key = more_key.clone();
+            let on = design::pressed(&theme, Tone::Raised);
+            let line = div()
+                .id(("edits-more", ix))
+                .w_full()
+                .h(px(28.0))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .rounded(px(design::R_SMALL))
+                .cursor_pointer()
+                .hover(move |style| style.bg(on))
+                .text_size(px(ROW))
+                .text_color(dim)
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let key = key.clone();
+                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                })
+                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, 13.0, theme.text_faint)))
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(turn::show_more_words(more))));
+            named(line, move || format!("chat-edits-more-{ix}")).into_any_element()
+        });
+        div().w_full().flex().flex_col().pb(px(S1)).children(shown).children(more)
     });
     named(
         div().w_full().flex().flex_col().rounded(px(design::R_CONTROL)).bg(card).overflow_hidden().child(header).children(rows),
@@ -6941,23 +6974,9 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
     .into_any_element()
 }
 
-fn seconds(secs: u64) -> String {
-    match secs {
-        0..=59 => format!("{secs} s"),
-        60..=3599 => format!("{} min {} s", secs / 60, secs % 60),
-        _ => format!("{} h {} min", secs / 3600, secs % 3600 / 60),
-    }
-}
-
 /// How long the agent worked, as the line of its work says it: `Worked for 6m 34s`.
 fn worked_words(secs: u64) -> String {
-    match secs {
-        0 => "Worked for under a second".to_string(),
-        1..=59 => format!("Worked for {secs}s"),
-        60..=3599 if secs.is_multiple_of(60) => format!("Worked for {}m", secs / 60),
-        60..=3599 => format!("Worked for {}m {}s", secs / 60, secs % 60),
-        _ => format!("Worked for {}h {}m", secs / 3600, secs % 3600 / 60),
-    }
+    format!("Worked for {}", turn::duration_words(secs))
 }
 
 /// The time of day at a moment for someone whose clock is `offset` seconds ahead of UTC: `14:53`.
@@ -8695,15 +8714,6 @@ mod tests {
     }
 
     #[test]
-    fn how_long_it_took_is_said_in_the_units_that_fit() {
-        assert_eq!(seconds(0), "0 s");
-        assert_eq!(seconds(59), "59 s");
-        assert_eq!(seconds(61), "1 min 1 s");
-        assert_eq!(seconds(3600), "1 h 0 min");
-        assert_eq!(seconds(3 * 3600 + 25 * 60 + 9), "3 h 25 min");
-    }
-
-    #[test]
     fn the_arrow_up_brings_back_what_was_sent_and_the_arrow_down_goes_forward_again() {
         let mut recall = Recall::default();
         assert_eq!(recall.older("", 0), None, "nothing was sent: the arrow is the editor's");
@@ -9445,10 +9455,11 @@ mod tests {
 
     #[test]
     fn how_long_the_agent_worked_and_when_it_said_so_are_told_in_few_words() {
-        assert_eq!(worked_words(0), "Worked for under a second");
+        assert_eq!(worked_words(0), "Worked for 1s");
         assert_eq!(worked_words(45), "Worked for 45s");
         assert_eq!(worked_words(394), "Worked for 6m 34s");
         assert_eq!(worked_words(600), "Worked for 10m");
+        assert_eq!(worked_words(3_600), "Worked for 1h");
         assert_eq!(worked_words(3_725), "Worked for 1h 2m");
         let at = UNIX_EPOCH + Duration::from_secs(14 * 3600 + 53 * 60 + 12);
         assert_eq!(clock_words(at, 0), "14:53");
@@ -9805,8 +9816,8 @@ mod tests {
     fn how_long_a_tool_took_is_said_in_few_words() {
         assert_eq!(took_words(widgets::ms(300)), "<1 s");
         assert_eq!(took_words(widgets::ms(2340)), "2.3 s");
-        assert_eq!(took_words(Duration::from_secs(12)), "12 s");
-        assert_eq!(took_words(Duration::from_secs(75)), "1 min 15 s");
+        assert_eq!(took_words(Duration::from_secs(12)), "12s");
+        assert_eq!(took_words(Duration::from_secs(75)), "1m 15s");
     }
 
     #[test]

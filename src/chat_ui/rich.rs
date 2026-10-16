@@ -1422,7 +1422,7 @@ mod tests {
         assert_eq!(time_words(ToolState::Done, None), None);
         assert_eq!(time_words(ToolState::Done, Some(FAST)).as_deref(), Some("1.0 s"));
         assert_eq!(time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2 s"));
-        assert_eq!(time_words(ToolState::Done, Some(Duration::from_secs(75))).as_deref(), Some("1 min 15 s"));
+        assert_eq!(time_words(ToolState::Done, Some(Duration::from_secs(75))).as_deref(), Some("1m 15s"));
         // A failure keeps its time as well; one that was stopped says so, and one at work has no clock of its own (its verb shimmers, and
         // the pill over the field has the time of the whole turn).
         assert_eq!(time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3.0 s"));

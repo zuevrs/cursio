@@ -14,24 +14,51 @@ pub(super) fn changed_words(files: usize) -> String {
     format!("{files} {} Changed", if files == 1 { "File" } else { "Files" })
 }
 
-/// What stands for the files that the line does not list (the list of the window, `Review`, has them all): `2 more files`.
+/// What the last line of a card that is opened up to its cap says about the files it does not list, and where they are (`Review` has
+/// them all): `and 120 more in Review`.
 pub(super) fn more_words(more: usize) -> String {
-    format!("{more} more {}", if more == 1 { "file" } else { "files" })
+    format!("and {more} more in Review")
 }
+
+/// What the row that opens the rest of a card says, in Cursor's words: `Show 2 more`.
+pub(super) fn show_more_words(more: usize) -> String {
+    format!("Show {more} more")
+}
+
+/// How long something took, in Cursor's words and in as few as are plain: `1s` (nothing is said to take less), `45s`, `6m 34s`, `10m`,
+/// `1h 2m`, `2h`. A unit that is nought is not said, and an hour and more has no seconds. The line of the work of a turn, the line of
+/// a turn that did not end well and the clock of a long tool all say a time this way, so that one time is not told three ways.
+pub(super) fn duration_words(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{}s", secs.max(1)),
+        60..=3599 if secs.is_multiple_of(60) => format!("{}m", secs / 60),
+        60..=3599 => format!("{}m {}s", secs / 60, secs % 60),
+        _ if secs % 3600 < 60 => format!("{}h", secs / 3600),
+        _ => format!("{}h {}m", secs / 3600, secs % 3600 / 60),
+    }
+}
+
+/// How many files a card lists whole, without a row that opens the rest (Cursor's `CWh`).
+const WHOLE: usize = 5;
+
+/// How many files a card of more than `WHOLE` lists before that row: the row takes the place of the last of the `WHOLE` lines, so the
+/// card is never taller than a card of `WHOLE` files.
+const FIRST: usize = WHOLE - 1;
 
 /// Which of the files of a turn the card lists, and how many it leaves out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Rows {
     /// How many files have a row, in the order they were changed.
     pub shown: usize,
-    /// How many files have none, when there are some.
+    /// How many files have none, when there are some: a card that is not opened has a row that shows them (`show_more_words`), and one
+    /// that is opened up to its cap has a line that says where they are (`more_words`).
     pub more: Option<usize>,
 }
 
-/// The rows of the card of `files` files: all of them up to `cap`, and the rest counted. `expanded` is whether the person asked for more.
+/// The rows of the card of `files` files, in Cursor's rule: up to `WHOLE` files all have a row; above that only the first `FIRST` do, and
+/// the line after them says how many more there are, until the person opens the card (`expanded`), which lists them all up to `cap`.
 pub(super) fn card_rows(files: usize, expanded: bool, cap: usize) -> Rows {
-    let _ = expanded;
-    let shown = files.min(cap);
+    let shown = if files <= WHOLE { files } else if expanded { files.min(cap) } else { FIRST };
     Rows { shown, more: (files > shown).then(|| files - shown) }
 }
 
@@ -339,16 +366,72 @@ mod tests {
     fn the_end_of_turn_line_says_what_changed_in_cursors_words() {
         assert_eq!(changed_words(1), "1 File Changed");
         assert_eq!(changed_words(3), "3 Files Changed");
-        assert_eq!(more_words(1), "1 more file");
-        assert_eq!(more_words(4), "4 more files");
     }
 
     #[test]
-    fn the_card_lists_the_files_up_to_the_cap_and_counts_the_rest() {
-        assert_eq!(card_rows(0, false, 8), Rows { shown: 0, more: None });
-        assert_eq!(card_rows(3, false, 8), Rows { shown: 3, more: None });
-        assert_eq!(card_rows(8, true, 8), Rows { shown: 8, more: None });
-        assert_eq!(card_rows(9, true, 8), Rows { shown: 8, more: Some(1) });
+    fn the_files_past_the_cap_are_said_to_be_in_review() {
+        assert_eq!(more_words(120), "and 120 more in Review");
+        assert_eq!(more_words(1), "and 1 more in Review");
+    }
+
+    #[test]
+    fn the_row_that_opens_the_rest_says_how_many_there_are() {
+        assert_eq!(show_more_words(2), "Show 2 more");
+        assert_eq!(show_more_words(66), "Show 66 more");
+    }
+
+    #[test]
+    fn how_long_it_took_is_said_in_the_units_that_fit() {
+        // Cursor's rule: `1s` under a second, `Ns`, `Xm Ys` or `Xm`, `Xh Ym` or `Xh`; a unit that is nought is not said.
+        for (secs, words) in [
+            (0, "1s"),
+            (1, "1s"),
+            (59, "59s"),
+            (60, "1m"),
+            (61, "1m 1s"),
+            (119, "1m 59s"),
+            (120, "2m"),
+            (3599, "59m 59s"),
+            (3600, "1h"),
+            (3659, "1h"),
+            (3660, "1h 1m"),
+            (3 * 3600 + 25 * 60 + 9, "3h 25m"),
+            (7200, "2h"),
+            (25 * 3600, "25h"),
+        ] {
+            assert_eq!(duration_words(secs), words, "{secs} s");
+        }
+    }
+
+    #[test]
+    fn a_card_of_up_to_five_files_lists_them_all_and_a_longer_one_lists_four_and_a_row_that_shows_the_rest() {
+        // Cursor's rule: with more than five files, four have a row and the fifth row says how many more there are.
+        let cap = 100;
+        for (files, expanded, shown, more) in [
+            (0, false, 0, None),
+            (1, false, 1, None),
+            (1, true, 1, None),
+            (4, false, 4, None),
+            (4, true, 4, None),
+            (5, false, 5, None),
+            (5, true, 5, None),
+            (6, false, 4, Some(2)),
+            (6, true, 6, None),
+            (70, false, 4, Some(66)),
+            (70, true, 70, None),
+            (700, false, 4, Some(696)),
+        ] {
+            assert_eq!(card_rows(files, expanded, cap), Rows { shown, more }, "{files} files, expanded {expanded}");
+        }
+    }
+
+    #[test]
+    fn what_the_person_opened_is_shown_up_to_the_cap_and_the_rest_is_counted() {
+        assert_eq!(card_rows(100, true, 100), Rows { shown: 100, more: None });
+        assert_eq!(card_rows(101, true, 100), Rows { shown: 100, more: Some(1) });
+        assert_eq!(card_rows(700, true, 100), Rows { shown: 100, more: Some(600) });
+        // The cap is never what hides a card of five files or less.
+        assert_eq!(card_rows(5, false, 100), Rows { shown: 5, more: None });
     }
 
     #[test]
