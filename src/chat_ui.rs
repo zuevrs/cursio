@@ -1105,11 +1105,20 @@ impl ChatView {
                 }
             }
         }
-        // What the agent wrote since the last look counts, for a reader who is away from the end of the conversation.
+        // What the agent wrote since the last look counts, for a reader who is away from the end of the conversation: away is further than a
+        // row from it (see `motion::at_the_end`). A turn of the reader's own goes to the end whatever they were reading, and what the agent
+        // does goes there only while they are at it.
         let said = log.items.get(seen..).map_or(0, |new| new.iter().filter(|item| matches!(item, Item::Said(_))).count());
+        let came = match log.items.get(seen..) {
+            Some(new) if new.iter().any(|item| matches!(item, Item::User { queued: false, .. })) => motion::Came::You,
+            _ => motion::Came::Agent,
+        };
+        let end = log.items.len().checked_sub(1).and_then(|last| self.spans.borrow().end_of(last));
+        let goes = motion::goes_to_end(came, end);
         self.told = told;
-        if said > 0 && self.list.read(cx).is_scrolled_up() {
-            self.unread += said;
+        let scrolled_up = self.list.read(cx).is_scrolled_up();
+        if scrolled_up && !goes {
+            self.unread = motion::unread_after(self.unread, said, true);
         }
         // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was opened stays
         // open. Any other loss of rows is that it began again.
@@ -1161,6 +1170,10 @@ impl ChatView {
             let added = sigs.len() - before.len();
             self.list.update(cx, |list, cx| {
                 list.append(added, cx);
+                // The reader is a scroll of less than a row from the end, or has said something: the list goes with what came.
+                if scrolled_up && goes {
+                    list.scroll_to_end(cx);
+                }
             });
         }
         for at in changed {
@@ -3835,6 +3848,8 @@ impl Render for ChatView {
             .with_row_style(StyleRefinement::default().pb(px(0.0)).px(px(S4)))
             .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(S5)))
             .with_jump_button_label("Back to the latest")
+            // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
+            .with_jump_button_transition(if widgets::moves() { widgets::Tempo::LEAVE.time } else { Duration::ZERO })
             .with_jump_button_renderer(move |button| {
                 let button = button
                     .custom(jump)
@@ -6331,7 +6346,11 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .children(strip)
             .children(lit),
     );
-    let come = fade_in(outer, arrival);
+    // What the agent ends a turn with, and what it asks, come up from a little below as they clear (see `motion::arrive`); the rest fades in.
+    let come = match item {
+        Item::Footer { .. } | Item::Ask(_) => motion::arrive(outer, arrival),
+        _ => fade_in(outer, arrival),
+    };
     // The line of a run is as it is when the run opens: it is the rows under it that come, each as the line of the run opens or shuts them.
     match slot.shown {
         Shown::Inside(_) => motion::reveal(come, ("chat-fold-row", ix), moving, widgets::Tempo::OPEN),

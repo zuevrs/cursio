@@ -841,7 +841,9 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         .into_any_element();
     // What kind of agent, how it ended and how much it did are ONE quiet line of their own (under the title, so that the words of what it
     // was sent to do keep the room of the header in a narrow pane). The verb says that it is at work, and the line does not say it again.
-    let line = (!said.is_empty()).then(|| div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(said)).into_any_element());
+    // The line rolls to a new status (held for 1200 ms, then 300 ms up), so that a child that makes calls in quick turns reads as one line
+    // that goes on, and not as words that flicker.
+    let line = (!said.is_empty()).then(|| motion::Rolling::new(("chat-subagent-line", ix), said, META, dim).into_any_element());
     let parts = Parts { verb: if look.state == ToolState::Running { "Delegating" } else { "Delegated" }.to_string(), object, chips, usual: Some(false), preview: None, line };
     let (view, mono, root) = (look.view.clone(), look.mono.clone(), look.root);
     let lines = lines_of(&tool.details).to_vec();

@@ -1395,8 +1395,9 @@ impl Tempo {
     pub const SHIMMER: Tempo = Tempo { time: Dur::SHIMMER, curve: Curve::EASE_IN_OUT };
     /// A row that comes into the conversation, and what answers a pointer: 100 ms outCubic.
     pub const COME: Tempo = Tempo { time: Dur::FAST, curve: Curve::OUT_CUBIC };
-    /// What comes and goes over the conversation (the pill that is the way to the latest), 200 ms outStrong.
-    pub const PILL: Tempo = Tempo { time: Dur::SLOW, curve: Curve::OUT_STRONG };
+    /// What leaves, and what comes and goes over the conversation (a queued line that was sent, the pill that is the way to the latest):
+    /// 200 ms outStrong.
+    pub const LEAVE: Tempo = Tempo { time: Dur::SLOW, curve: Curve::OUT_STRONG };
 }
 
 #[cfg(test)]
