@@ -2189,6 +2189,25 @@ impl Workspace {
         }
     }
 
+    #[cfg(test)]
+    fn browser_inspect_look(&self) -> (InspectState, Hsla, (&'static str, &'static str)) {
+        let state = inspect_state(
+            &self.browser.conn,
+            &self.browser.at,
+            self.browser.pending.as_deref(),
+            self.browser.inspect_mode,
+        );
+        let (colour, help) = inspect_button_look(
+            state,
+            (
+                "Inspect element for agent",
+                "Click an element to send it to the agent",
+            ),
+            &self.theme,
+        );
+        (state, colour, help)
+    }
+
     /// The tabs of the browser as small chips: one is shown, a click on another shows it, its cross closes it, and the plus opens a
     /// new one.
     fn browser_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2970,5 +2989,199 @@ mod tests {
         assert_eq!(inspect_state(&live, &page, None, false), InspectState::Ready);
         assert_eq!(inspect_state(&live, &page, None, true), InspectState::On);
         assert_eq!(inspect_state(&live, &blank, None, true), InspectState::NeedsPage);
+    }
+
+    #[cfg(feature = "offscreen")]
+    mod windows {
+        use super::*;
+        use crate::workspace::popover_kit as kit;
+        use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+
+        fn browser_window(
+            cx: &mut TestAppContext,
+            conn: Conn,
+            at: At,
+        ) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<Workspace>) {
+            kit::window(cx, |_, cx| {
+                let config = Config::default();
+                let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+                let look = look::Look::new(scheme, false);
+                let theme = look.dress(scheme);
+                let session = Session::connect(false).expect("an embedded session");
+                let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+                let mut browser = Browser::new(cx);
+                browser.conn = conn;
+                browser.at = at;
+                browser.used = true;
+                browser.window_open = true;
+                browser.open_tabs.insert(1);
+                browser.active_tab = Some(1);
+                Workspace {
+                    theme,
+                    tabs: vec![Tab {
+                        id: 1,
+                        name: None,
+                        pinned: false,
+                        kept_with: None,
+                        root: Node::Leaf(1),
+                        focused: 1,
+                        zoomed: None,
+                    }],
+                    active: 0,
+                    panes: HashMap::new(),
+                    next_tab: 2,
+                    session,
+                    config,
+                    default_font_size: 13.0,
+                    font_size: 13.0,
+                    machine: None,
+                    machines,
+                    far: None,
+                    history: history::Cache::new(history::Place::Nowhere),
+                    in_front: true,
+                    extras: Extras {
+                        machines: Vec::new(),
+                        machine: None,
+                        style: Default::default(),
+                        fullscreen: None,
+                        rail_side: Default::default(),
+                        rail_at: None,
+                        rail_sort: crate::rail::SortMode::from_saved(None),
+                    },
+                    reported_attention: 0,
+                    layout: Layout::default(),
+                    drag: None,
+                    tmux: Default::default(),
+                    tab_scroll: ScrollHandle::new(),
+                    folded: HashSet::new(),
+                    strip_seen: (0.0, 0, false),
+                    strip_settling: false,
+                    strip_expanded: false,
+                    arrived: None,
+                    closed: Vec::new(),
+                    closing_pinned: Default::default(),
+                    closing_project: Default::default(),
+                    leaving: Vec::new(),
+                    spare: Rc::default(),
+                    files: FilesPanel::default(),
+                    browser,
+                    sidebar: sidebar::SidebarState::new(None, false),
+                    projects: Projects::default(),
+                    facts: Default::default(),
+                    files_menu: None,
+                    files_menu_focus: None,
+                    pane_menu: None,
+                    pane_menu_focus: None,
+                    pick: None,
+                    pick_focus: cx.focus_handle(),
+                    ask_hints: 0,
+                    peek_focus: cx.focus_handle(),
+                    screen_first: false,
+                    switching: Default::default(),
+                    persist: false,
+                    appearance_chosen: false,
+                    look,
+                    save_task: None,
+                    last_saved: String::new(),
+                    window_state: None,
+                    renaming: None,
+                    flashes: 0,
+                    notes: 0,
+                    not_agents: HashSet::new(),
+                    mark_menu: None,
+                    mark_focus: cx.focus_handle(),
+                    standings: HashMap::new(),
+                    looking_there: None,
+                    asked: Vec::new(),
+                    queue_view: HashMap::new(),
+                    last_find: String::new(),
+                    overview: None,
+                    gallery: false,
+                    palette: None,
+                    palette_events: None,
+                    goto: goto::Goto::new(&[]),
+                    task: None,
+                    candidates: Vec::new(),
+                    found: HashSet::new(),
+                    scanned: true,
+                    _scan: None,
+                    _quiet: None,
+                    _news: None,
+                    elsewhere: elsewhere::Elsewhere::default(),
+                    runs: schedules::Runs::default(),
+                    remote_history: None,
+                    checkpoints_open: None,
+                    schedules_open: None,
+                    carrying: None,
+                    _subscriptions: Vec::new(),
+                }
+            })
+        }
+
+        #[gpui_kit::test]
+        fn without_a_page_inspect_is_dim_with_its_own_tip_and_clicking_it_only_focuses_the_address_bar(cx: &mut TestAppContext) {
+            for (conn, at) in [
+                (Conn::Idle, At::default()),
+                (stand_in_live(), At { tab: 1, url: "about:blank".into(), title: String::new(), loading: false }),
+            ] {
+                let (_guard, handle, view) = browser_window(cx, conn, at);
+                kit::spots(cx, handle, "browser-");
+                let (state, colour, help) = cx.update(|cx| {
+                    let ws = view.read(cx);
+                    assert_eq!(ws.browser_inspect_look().1, ws.theme.text_faint);
+                    ws.browser_inspect_look()
+                });
+                assert_eq!(state, InspectState::NeedsPage);
+                let _ = colour;
+                assert_eq!(help, ("Open a page first", "Then Inspect picks an element for the agent"));
+
+                kit::click(cx, handle, "browser-", "browser-inspect");
+                let (inspect_mode, has_keys, said) = cx
+                    .update_window(handle, |_, window, cx| {
+                        let ws = view.read(cx);
+                        (
+                            ws.browser.inspect_mode,
+                            ws.browser_address_has_keyboard(window, cx),
+                            ws.browser.said.clone(),
+                        )
+                    })
+                    .expect("the window is open");
+                assert!(!inspect_mode);
+                assert!(has_keys);
+                assert!(said.is_none(), "expected nothing said in the foot, got {said:?}");
+            }
+        }
+
+        #[gpui_kit::test]
+        fn with_a_page_clicking_inspect_turns_the_mode_on_and_lights_the_button(cx: &mut TestAppContext) {
+            let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+            let (_guard, handle, view) = browser_window(cx, stand_in_live(), page);
+            kit::spots(cx, handle, "browser-");
+            cx.update(|cx| {
+                let ws = view.read(cx);
+                assert_eq!(
+                    ws.browser_inspect_look(),
+                    (
+                        InspectState::Ready,
+                        ws.theme.text_dim,
+                        ("Inspect element for agent", "Click an element to send it to the agent"),
+                    )
+                );
+            });
+
+            kit::click(cx, handle, "browser-", "browser-inspect");
+            cx.update(|cx| {
+                let ws = view.read(cx);
+                assert!(ws.browser.inspect_mode);
+                assert_eq!(
+                    ws.browser_inspect_look(),
+                    (
+                        InspectState::On,
+                        ws.theme.text,
+                        ("Inspect element for agent", "Click an element to send it to the agent"),
+                    )
+                );
+            });
+        }
     }
 }
