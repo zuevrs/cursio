@@ -779,6 +779,13 @@ pub fn clear_in_band_cache() {
     IN_BAND_CACHE.lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
+/// Serialises tests that read or clear the process-wide in-band completion cache.
+#[cfg(test)]
+pub(crate) fn lock_in_band_cache() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// Pure-Rust in-process completion provider (`< 5 ms`, zero PTY or subprocess spawns).
 /// Completes file/folder paths, `git` subcommands/branches/tags/flags, `cursio` subcommands/flags,
 /// environment variables, user aliases, and executables in `PATH`.
@@ -2031,7 +2038,6 @@ mod tests {
             return;
         }
         let _one = one_at_a_time();
-        clear_in_band_cache();
         let home = std::env::temp_dir().join(format!("cursio-complete-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let work = home.join("work");
@@ -2170,7 +2176,6 @@ mod tests {
             return;
         }
         let _one = one_at_a_time();
-        clear_in_band_cache();
         let home = std::env::temp_dir().join(format!("cursio-aliases-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let work = home.join("work");
@@ -2274,6 +2279,7 @@ mod tests {
 
     #[test]
     fn in_band_cache_serves_exact_and_narrowed_words_scoped_to_cwd() {
+        let _lock = lock_in_band_cache();
         clear_in_band_cache();
         let cwd_a = Path::new("/tmp/cursio-apc-cache-a");
         let cwd_b = Path::new("/tmp/cursio-apc-cache-b");

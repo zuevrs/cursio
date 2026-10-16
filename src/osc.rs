@@ -1278,6 +1278,7 @@ mod tests {
 
     #[test]
     fn in_band_completions_are_heard_via_apc_and_osc_7771_and_cached() {
+        let _lock = crate::complete::lock_in_band_cache();
         crate::complete::clear_in_band_cache();
         let apc = b"\x1b_cursio;complete;line=git ch\ncheckout\tswitch branches\t\tmain_porcelain_commands\t\ncherry-pick\tapply commits\t\tmain_porcelain_commands\t\n\x1b\\";
         let found = taps(apc);
