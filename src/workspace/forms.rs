@@ -14,10 +14,6 @@ impl Workspace {
             let theme = self.theme;
             let mono = SharedString::from(self.config.font.family.clone());
             let terminal = self.panes[&id].terminal.clone();
-            let both = terminal
-                .read(cx)
-                .chat()
-                .is_some_and(|chat| crate::sessions::Product::named(&chat.who).is_some());
             let local = self.machine.is_none();
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             // What `@terminal` in this chat reads: the terminal beside it (the window knows the panes; the chat does not).
@@ -59,8 +55,7 @@ impl Workspace {
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
-                // Its screen is Cursio's own program talking; the agent's is one switch away (see `switch_form`).
-                pane.chat_shown = !self.screen_first || both;
+                pane.chat_shown = true;
                 pane._subscriptions.push(focused);
             }
             // The keyboard goes where it will be wanted: to say something to the agent.
@@ -102,43 +97,28 @@ impl Workspace {
         Some((terminal.heading(), terminal.tail_text(lines)))
     }
 
-    /// The conversation is shown, or the screen of the program: what the pane's two words at the top say.
-    pub(super) fn show_chat(&mut self, id: PaneId, chat: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pane) = self.panes.get_mut(&id) else {
-            return;
-        };
-        if pane.chat.is_none() || pane.chat_shown == chat {
-            return;
-        }
-        pane.chat_shown = chat;
-        // What was chosen is what the next pane that tells a conversation will show.
-        self.screen_first = !chat;
-        self.touch(cx);
-        self.focus_pane(id, window, cx);
-    }
-
     /// What the agent of a pane can be switched to, when it can: the ones that are in a form of their own and
     /// can go back to a session in the other one (see `sessions::Product`).
     pub(super) fn switch_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Switch> {
-        use crate::sessions::Product;
         let pane = self.panes.get(&id)?;
         let terminal = pane.terminal.read(cx);
-        if terminal.exited.is_some() || terminal.lost || terminal.reconnecting {
-            return None;
-        }
-        let (product, from, working) = match terminal.chat() {
-            // A conversation, told by `cursio acp`: its agent is what it says it is.
-            Some(chat) => (Product::named(&chat.who)?, Form::Chat, chat.working.is_some()),
-            // The agent in its own screen: it is the program in front, or says what it is.
+        let chat = terminal.chat();
+        let said = terminal.status.as_ref().and_then(|status| status.agent.as_deref());
+        let (product, from) = switchable_form(
+            terminal.exited.is_some(),
+            terminal.lost || terminal.reconnecting,
+            chat.map(|chat| chat.who.as_str()),
+            terminal.process.as_deref(),
+            said,
+        )?;
+        let working = match chat {
+            Some(chat) => chat.working.is_some(),
             None => {
-                let product =
-                    agent_in_front(terminal.process.as_deref(), terminal.status.as_ref().and_then(|status| status.agent.as_deref()))?;
-                let busy = terminal
+                terminal
                     .status
                     .as_ref()
                     .is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting))
-                    || pane.seen.is_some();
-                (product, Form::Terminal, busy)
+                    || pane.seen.is_some()
             }
         };
         Some(Switch {
@@ -311,6 +291,32 @@ fn agent_in_front(process: Option<&str>, said: Option<&str>) -> Option<crate::se
     process.and_then(Product::named).or_else(|| said.and_then(Product::named))
 }
 
+/// The agent in a pane and the form it is in (`Form::Chat` when `cursio acp` tells a conversation, `Form::Terminal` when the
+/// agent runs on its own screen), only when the agent has both forms (`sessions::Product`) and the pane has not exited or lost
+/// its connection. A chat-only agent (`dsh`, Gemini CLI, a custom ACP server) has no terminal form of its own, so `None` is
+/// returned and the header shows no `Chat | Terminal` switch.
+pub(super) fn switchable_form(
+    exited: bool,
+    lost_or_reconnecting: bool,
+    chat_who: Option<&str>,
+    process: Option<&str>,
+    said: Option<&str>,
+) -> Option<(crate::sessions::Product, Form)> {
+    use crate::sessions::Product;
+    if exited || lost_or_reconnecting {
+        return None;
+    }
+    match chat_who {
+        Some(who) => Some((Product::named(who)?, Form::Chat)),
+        None => Some((agent_in_front(process, said)?, Form::Terminal)),
+    }
+}
+
+/// Whether the pane header (and its overflow menu) should show the `Chat | Terminal` form choice.
+pub(super) fn shows_form_switch(switch_to: Option<Form>) -> bool {
+    switch_to.is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,5 +355,56 @@ mod tests {
         let product = Product::named("OpenCode").unwrap();
         assert_eq!(product.terminal(Some("ses_abc123")).as_deref(), Some("opencode --session ses_abc123"));
         assert_eq!(product.terminal(None).as_deref(), Some("opencode"), "with no session the other form starts anew");
+    }
+
+    #[test]
+    fn form_switch_is_shown_only_for_alive_connected_agents_with_both_forms() {
+        let to_switch = |exited, lost, chat_who, process, said| {
+            switchable_form(exited, lost, chat_who, process, said).map(|(_, from)| from.other())
+        };
+
+        // 1. Chat with a terminal form (known Product): offers Terminal.
+        let claude_chat = to_switch(false, false, Some("Claude Code"), Some("cursio"), None);
+        assert_eq!(claude_chat, Some(Form::Terminal));
+        assert!(shows_form_switch(claude_chat));
+
+        // 2. Chat-only agent (dsh, Gemini CLI, custom ACP stand-in): no Terminal form to switch to.
+        for chat_only in ["dsh", "Gemini CLI", "GitHub Copilot", "Fake ACP", "Custom Agent"] {
+            let switch_to = to_switch(false, false, Some(chat_only), Some("cursio"), None);
+            assert_eq!(switch_to, None, "{chat_only}");
+            assert!(!shows_form_switch(switch_to), "{chat_only}");
+        }
+
+        // 3. Terminal with a chat form (known Product on its own screen): offers Chat.
+        let claude_term = to_switch(false, false, None, Some("claude"), None);
+        assert_eq!(claude_term, Some(Form::Chat));
+        assert!(shows_form_switch(claude_term));
+        let opencode_term = to_switch(false, false, None, Some("node"), Some("OpenCode"));
+        assert_eq!(opencode_term, Some(Form::Chat));
+        assert!(shows_form_switch(opencode_term));
+
+        // 4. Plain terminal (shell or non-agent program): no form switch.
+        let plain_shell = to_switch(false, false, None, Some("zsh"), None);
+        assert_eq!(plain_shell, None);
+        assert!(!shows_form_switch(plain_shell));
+
+        // 5. A chat that failed to start (process exited): no form switch in the header.
+        let failed_chat = to_switch(true, false, Some("Claude Code"), Some("cursio"), None);
+        assert_eq!(failed_chat, None);
+        assert!(!shows_form_switch(failed_chat));
+        let failed_dsh = to_switch(true, false, Some("dsh"), Some("cursio"), None);
+        assert_eq!(failed_dsh, None);
+        assert!(!shows_form_switch(failed_dsh));
+
+        // 6. A chat on another computer: offers Terminal only when the remote agent has both forms and the link is up.
+        let remote_codex = to_switch(false, false, Some("Codex"), None, None);
+        assert_eq!(remote_codex, Some(Form::Terminal));
+        assert!(shows_form_switch(remote_codex));
+        let remote_dsh = to_switch(false, false, Some("dsh"), None, None);
+        assert_eq!(remote_dsh, None);
+        assert!(!shows_form_switch(remote_dsh));
+        let remote_lost = to_switch(false, true, Some("Codex"), None, None);
+        assert_eq!(remote_lost, None);
+        assert!(!shows_form_switch(remote_lost));
     }
 }
