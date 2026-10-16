@@ -1073,7 +1073,7 @@ impl ChatView {
         let from = self.from;
         let seen = from + self.sigs.len();
         let grew_cleanly = log.items.len() >= self.slots.len() && self.waiting == 0;
-        let turn_cut = if grew_cleanly && self.slots.len() > 0 {
+        let turn_cut = if grew_cleanly && !self.slots.is_empty() {
             log.items[..self.slots.len()]
                 .iter()
                 .rposition(|item| matches!(item, Item::User { queued: false, .. }))

@@ -192,7 +192,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "frame" => settle(&window, cx).await,
                 // `bench COUNT FILE` times COUNT frames; a word after it (`start`, `scroll` ...) is the long chat's bench (`run_bench`, below).
-                "bench" if rest.split_whitespace().next().map_or(true, |first| first.parse::<usize>().is_ok()) => {
+                "bench" if rest.split_whitespace().next().is_none_or(|first| first.parse::<usize>().is_ok()) => {
                     let mut parts = rest.split_whitespace();
                     let count: usize = parts.next().and_then(|count| count.parse().ok()).unwrap_or(60).clamp(1, 10_000);
                     let path = parts.next().unwrap_or("/tmp/cursio-bench.txt").to_string();
@@ -1470,8 +1470,7 @@ async fn run_bench(
                     // If scrolling up on the old fixed window where `chat-earlier` is drawn at the top, click it so scrolling continues.
                     if lines > 0.0
                         && let Some((ex, ey)) = crate::probe::centre("chat-earlier")
-                        && ey >= 60.0
-                        && ey <= 260.0
+                        && (60.0..=260.0).contains(&ey)
                     {
                         let p = point(px(ex), px(ey));
                         let _ = window.update(cx, |_, window, cx| {
@@ -1535,7 +1534,7 @@ async fn run_bench(
                 }
                 let mut step = 0usize;
                 loop {
-                    let dir = if (step / 12) % 2 == 0 { delta } else { -delta };
+                    let dir = if (step / 12).is_multiple_of(2) { delta } else { -delta };
                     let _ = window.update(cx, |_, window, cx| {
                         window.dispatch_event(
                             PlatformInput::ScrollWheel(ScrollWheelEvent {
