@@ -1,11 +1,10 @@
 //! The box that holds what the user said, as plain data and plain functions, so that it is tested without a window (`chat_ui::user_row`
 //! draws it): when his words are too long to be shown whole, the room that the corner of the box (the time, Copy and the arrow back)
-//! takes from the last line of the words, whether the corner is there for good, and which of the open boxes a turn that was taken back
-//! lets go of.
+//! takes from the last line of the words, and whether the corner is there for good. (A conversation that is taken back lets go of the
+//! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
 use super::{PROSE, PROSE_LINE, S4, STRIP};
 use crate::chat::Item;
-use std::collections::HashSet;
 
 /// How many lines of his words the box shows while it is cut: three and a half, as Cursor's does. The half line, faded into the box,
 /// is what says that there is more.
@@ -80,11 +79,6 @@ pub(super) fn begins_last_turn(items: &[Item], ix: usize) -> bool {
         && items[ix + 1..].iter().any(|item| matches!(item, Item::Footer { .. }))
 }
 
-/// A conversation that was taken back to `keep` items lets go of the boxes that were open after it: the places are the next messages'.
-pub(super) fn forget_from(opened: &mut HashSet<String>, keep: usize) {
-    opened.retain(|opened| !opened.strip_prefix("user-").and_then(|at| at.parse::<usize>().ok()).is_some_and(|at| at >= keep));
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::{COLUMN, S2};
@@ -156,7 +150,7 @@ mod tests {
 
     #[test]
     fn the_corner_is_wide_enough_for_the_time_and_the_longest_list_of_buttons_that_a_message_of_his_has() {
-        use crate::chat_msgs::{Action, Now, actions};
+        use crate::chat_msgs::{Now, actions};
         let his = Item::User { text: "hi".into(), queued: false, files: Vec::new() };
         let most = [Now { open: true, busy: false, can_fork: false }, Now { open: true, busy: false, can_fork: true }]
             .into_iter()
@@ -187,12 +181,8 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_taken_back_lets_go_of_the_boxes_that_were_open_after_the_place_it_went_back_to() {
-        let mut opened: HashSet<String> = ["user-0", "user-4", "user-12", "thought-7", "fold-3"].into_iter().map(String::from).collect();
-        forget_from(&mut opened, 4);
-        let mut left: Vec<_> = opened.into_iter().collect();
-        left.sort();
-        assert_eq!(left, ["fold-3", "thought-7", "user-0"], "the boxes from 4 on are gone; what is not a box is not touched");
+    fn the_key_of_an_open_box_is_by_the_place_of_its_message() {
         assert_eq!(key(12), "user-12");
+        assert_ne!(key(1), key(11));
     }
 }
