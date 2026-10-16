@@ -624,7 +624,6 @@ impl Workspace {
             self.browser.inspect_mode = false;
             self.browser.inspect_hover = None;
             self.browser_edit_address(window, cx);
-            self.browser_say("Open a page first, then click Inspect to pick an element".to_string(), cx);
             return;
         }
         self.browser.inspect_mode = !self.browser.inspect_mode;
