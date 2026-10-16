@@ -510,6 +510,9 @@ fn slot(
             .flex_col()
             .items_center()
             .cursor_pointer()
+            .when(selected, |this| {
+                this.tooltip(widgets::tip("Click again to close", None, None, theme))
+            })
             .child(item(agent, chip, kids, selected, &group, theme, clock))
             .children(words),
         move || format!("rail-slot-{}", ix + 1),
@@ -892,7 +895,7 @@ fn hint_of(card: &Card) -> String {
         parts.push("e seen".to_string());
     }
     parts.push("j/k".to_string());
-    parts.push("esc".to_string());
+    parts.push("esc close".to_string());
     parts.join(" \u{b7} ")
 }
 
@@ -3765,5 +3768,13 @@ mod tests {
         press_esc(pill_handle, cx);
         assert_eq!(events.borrow().as_slice(), &[RailEvent::Undo], "Esc on the pill undoes a held answer");
         rail::clear_slot_controls();
+    }
+
+    #[test]
+    fn hint_of_names_esc_close_across_card_states() {
+        let working = Card { agent: agent(1, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
+        assert_eq!(hint_of(&working), "r reply \u{b7} j/k \u{b7} esc close");
+        let done = Card { agent: agent(2, Look::Done), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
+        assert_eq!(hint_of(&done), "r reply \u{b7} e seen \u{b7} j/k \u{b7} esc close");
     }
 }
