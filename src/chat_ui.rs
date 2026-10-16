@@ -4475,19 +4475,7 @@ fn chip_words(text: impl Into<SharedString>) -> Div {
     div().min_w_0().truncate().child(text.into())
 }
 
-/// The label on the model chip: strips a trailing parenthetical qualifier like `" (auto, off-peak)"` when the full label is long
-/// (the menu shows the full qualifier on its row), then caps at `CHIP_WORDS` characters so the composer bar fits on one line.
-fn model_chip_label(name: &str) -> String {
-    let trimmed = if name.chars().count() > CHIP_WORDS && name.ends_with(')') {
-        match name.find(" (") {
-            Some(idx) if name[..idx].chars().count() >= 4 => name[..idx].trim_end(),
-            _ => name,
-        }
-    } else {
-        name
-    };
-    short(trimmed, CHIP_WORDS)
-}
+pub(crate) use crate::chat_options::model_chip_label;
 
 /// What a chip says of a setting that has no chip of its own: its value, with what it is when that is not plain from the value.
 fn chip_label(setting: &chat::Setting) -> String {
@@ -10253,11 +10241,6 @@ mod tests {
         assert!(label.ends_with('\u{2026}'));
         assert_eq!(CHIP_WORDS, 22);
         assert_eq!(short("Opus 4.5", CHIP_WORDS), "Opus 4.5", "a short name is as it is");
-        assert_eq!(model_chip_label("DeepSeek-V4.1-Flash (auto, off-peak)"), "DeepSeek-V4.1-Flash");
-        assert_eq!(
-            model_chip_label("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking"),
-            short("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS)
-        );
     }
 
     #[test]

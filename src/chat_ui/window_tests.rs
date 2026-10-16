@@ -2503,9 +2503,11 @@ fn message_strip_has_one_copy_button_and_no_copy_more_caret(cx: &mut TestAppCont
     .unwrap();
 }
 
+type FooterChip = (String, String, bool);
+
 /// What `settings_row` (`src/chat_ui.rs:3036-3098`) puts in `left` (`chips`: mode + non-model/effort) and `right`
 /// (`picks`: model + effort) for a list of `chat::Setting`: `(probe_id, words, caret)`.
-fn footer_groups_of(items: &[chat::Setting]) -> (Vec<(String, String, bool)>, Vec<(String, String, bool)>) {
+fn footer_groups_of(items: &[chat::Setting]) -> (Vec<FooterChip>, Vec<FooterChip>) {
     let at_of = |cat: &str| items.iter().position(|s| s.category == cat || s.id == cat);
     let (mode, model, effort) = (at_of("mode"), at_of("model"), at_of("thought_level"));
     let mut left = Vec::new();
@@ -2537,7 +2539,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
     // Note: in `ChatView::render` (`src/chat_ui.rs:4103, 4192-4193`), `let (chips, picks) = self.settings_row(cx)`
     // renders `.children(clip).children(picks).children(chips)`, so on screen `right` (`picks`) stands to the left of `left` (`chips`).
     use crate::chat_options::fixtures;
-    let cases: Vec<(&str, &str, Vec<chat::Setting>, Vec<(&str, &str, bool)>, Vec<(&str, &str, bool)>)> = vec![
+    let cases = vec![
         (
             "omp (DeepSeek-V4.1-Flash, non-reasoning)",
             "omp",
