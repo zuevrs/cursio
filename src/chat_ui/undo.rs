@@ -20,11 +20,14 @@ enum Stage {
     /// What an undo would do is being read.
     Reading,
     /// Some of the files were changed since the turn ended: they stay as they are, and the rest can be put back.
-    Asked(Reading),
+    Asked(Box<Reading>),
     /// The files are being put back.
     Working,
     Failed(String),
 }
+
+/// What a word on the line does when it is clicked.
+type Way = Box<dyn Fn(&mut ChatView, &mut Context<ChatView>)>;
 
 /// What the line under a turn says while its undo is being done, and the ways on that it offers.
 enum Line {
@@ -100,7 +103,7 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
     let group: SharedString = format!("checkpoint-{ix}").into();
     let n = turn.n as usize;
     let plain = line.is_none();
-    let button = |name: &'static str, label: &'static str, ink: gpui_kit::Hsla, on: Box<dyn Fn(&mut ChatView, &mut Context<ChatView>)>| {
+    let button = |name: &'static str, label: &'static str, ink: gpui_kit::Hsla, on: Way| {
         let view = view.clone();
         named(
             quiet((name, n), label, ink).on_click(move |_: &ClickEvent, _, cx| {
@@ -217,7 +220,7 @@ impl ChatView {
             }
             Ok(reading) => {
                 if let Some(going) = self.undo.as_mut() {
-                    going.stage = Stage::Asked(reading);
+                    going.stage = Stage::Asked(Box::new(reading));
                 }
             }
             Err(error) => self.undo_failed(id, error),
@@ -250,7 +253,7 @@ impl ChatView {
         if reading.would_write(false) == 0 {
             return;
         }
-        let (id, reading) = (going.id, reading.clone());
+        let (id, reading) = (going.id, (**reading).clone());
         self.undo_run(id, reading, cx);
     }
 

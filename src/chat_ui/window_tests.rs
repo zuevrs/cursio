@@ -2281,7 +2281,7 @@ fn a_picture_for_an_agent_that_takes_none_is_offered_as_its_path_and_a_large_fil
         // An agent that takes pictures is given the picture as any file.
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Takes { image: true }], cx));
         view.update(cx, |view, cx| {
-            view.attach(&[shot.clone()], cx);
+            view.attach(std::slice::from_ref(&shot), cx);
             assert_eq!(view.attached(), vec![text(&note), text(&shot)]);
             assert!(view.path_offers.is_empty());
         });
