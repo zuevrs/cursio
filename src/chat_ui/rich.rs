@@ -227,18 +227,15 @@ pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -
     }
 }
 
-/// The chevron of what opens and shuts: right when shut, down when open. Where motion is wanted and it was just toggled (`turning`, from
-/// `ChatView::turning`), it is the one picture of the chevron that turns through the quarter between the two; else it is the picture of
-/// where it points, which is what the turning one ends as.
-pub(super) fn chevron(open: bool, turning: Option<usize>, key: (&'static str, usize), theme: Theme) -> AnyElement {
+/// The chevron of what opens and shuts: right when shut, down when open. Where it is in a move (`moving`, from `ChatView::disclosure`) it is
+/// the one picture of the chevron that turns through the quarter between the two, 0 to 90 degrees, as its disclosure opens; else it is the
+/// picture of where it points, which is what the turning one ends as.
+pub(super) fn chevron(open: bool, moving: Option<motion::Moving>, key: (&'static str, usize), theme: Theme) -> AnyElement {
     let arrow = |path: &'static str| glyph(path, 12.0, theme.text_faint);
-    match turning.filter(|_| widgets::moves()) {
-        Some(epoch) => {
-            let (from, to) = if open { (0.0, 0.25) } else { (0.25, 0.0) };
-            widgets::eased(true, arrow(assets::CHEVRON_RIGHT), (key.0, fade_key(key.1, epoch as u64)), widgets::FADE, move |svg, time| {
-                svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(from + (to - from) * widgets::settle(time))))
-            })
-        }
+    match moving {
+        Some(moving) => widgets::eased(true, arrow(assets::CHEVRON_RIGHT), (key.0, fade_key(key.1, u64::from(moving.epoch))), widgets::Tempo::OPEN.time, move |svg, time| {
+            svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(0.25 * moving.way(time, widgets::Tempo::OPEN.curve))))
+        }),
         None => arrow(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }).into_any_element(),
     }
 }
@@ -248,8 +245,11 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let (theme, ix, root) = (look.theme, look.ix, look.root);
     let dim = dim(theme);
     let key = format!("tool-{ix}");
-    let open = parts.usual.is_some_and(|usual| look.view.read_with(cx, |this, _| this.is_open(&key, usual)).unwrap_or(usual));
-    let (took, turning) = look.view.read_with(cx, |this, _| (this.took.get(&ix).copied(), this.turning(&key))).unwrap_or_default();
+    let (open, moving) = match parts.usual {
+        Some(usual) => look.view.read_with(cx, |this, _| this.disclosure(&key, usual, widgets::Tempo::OPEN)).unwrap_or((usual, None)),
+        None => (false, None),
+    };
+    let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
     let time = time_words(look.state, took.map(|took| took.how_long()));
     let mut said = parts.chips;
     said.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
@@ -285,20 +285,23 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
                 .child(verb_el(parts.verb, look.state, ix, theme))
                 .child(div().flex_1().min_w_0().flex().overflow_hidden().child(parts.object))
                 .children(said)
-                .when(more, |this| this.child(chevron(open, turning, ("tool-chevron", ix), theme)))
+                .when(more, |this| this.child(chevron(open, moving, ("tool-chevron", ix), theme)))
                 // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
                 .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
         )
-        .when_some(parts.preview.filter(|_| !open), |this, preview| this.child(div().pl(px(16.0 + S2)).min_w_0().child(preview)))
+        // What shows of the card while it is shut goes the other way as the card opens, and comes as it shuts: the two are one move.
+        .when_some(parts.preview.filter(|_| !open || moving.is_some()), |this, preview| {
+            this.child(motion::reveal(div().pl(px(16.0 + S2)).min_w_0().child(preview), ("tool-preview", ix), moving.map(motion::Moving::inverse), widgets::Tempo::OPEN))
+        })
         .when_some(parts.line, |this, line| this.child(div().pl(px(16.0 + S2)).min_w_0().child(line)));
     let header = named(header, move || format!("chat-tool-{ix}"));
     // The card hangs out to the left by the room that the header has round its picture, so that what it opens to is in line with it.
     let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
     let all_open = all.as_ref().is_some_and(|(can, _)| *can) && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
-    if open && let Some(body) = body(all_open) {
+    if (open || moving.is_some()) && let Some(body) = body(all_open) {
         let content = div().w_full().px(px(S2)).py(px(S1)).child(body);
-        // What opens comes in clear, and from a little above its place (an offset of the drawing, so nothing under it moves).
-        card = card.child(super::fade_in(content, turning, "tool-body-open", true));
+        // What opens grows from its header and comes clear as it grows, and goes back the same way.
+        card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
     }
     let (can, words) = all.unwrap_or((false, String::new()));
     let words = if all_open { "Show less".to_string() } else { words };
@@ -972,12 +975,12 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
 }
 
 /// Collapsible Phases & Todos drawer (`chat-todos-drawer`) for `ChatLog.todos`, docked under the card that sticks to the top of the
-/// conversation. `open` is whether its body is drawn; `motion` is the move that is going on, if there is one: which one it is and whether
-/// the drawer is opening (a drawer that is shutting keeps its body for as long as the move takes).
+/// conversation. `open` is whether it is open; `moving` is the move that it is in, if it is in one (a drawer that is shutting keeps its
+/// body for as long as the move takes, and the move is what the chevron turns with as well as what the body grows with).
 pub(super) fn todos_drawer(
     phases: &[crate::acp::plan::Phase],
     open: bool,
-    motion: Option<(u32, bool)>,
+    moving: Option<motion::Moving>,
     theme: Theme,
     mono: &SharedString,
     view: &WeakEntity<ChatView>,
@@ -997,7 +1000,7 @@ pub(super) fn todos_drawer(
     };
     let toggle = view.clone();
     // The chevron says where the drawer is going, not where it has been while it gets there.
-    let opening = motion.map_or(open, |(_, opening)| opening);
+    let opening = moving.map_or(open, |moving| moving.open);
     let blocked_badge = (counts.blocked > 0).then(|| {
         let warn_fg = legible(theme.warn, theme);
         div()
@@ -1046,7 +1049,13 @@ pub(super) fn todos_drawer(
             )
         })
         .child(div().flex_1())
-        .child(glyph(if opening { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, 12.0, theme.text_faint));
+        .child(match moving {
+            // Up when it is open and down when it is shut, and the half turn between the two is the drawer's own move.
+            Some(moving) => widgets::eased(true, glyph(assets::CHEVRON_UP, 12.0, theme.text_faint), ("chat-todos-chevron", fade_key(0, u64::from(moving.epoch))), widgets::Tempo::DRAWER.time, move |svg, time| {
+                svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(0.5 * (1.0 - moving.way(time, widgets::Tempo::DRAWER.curve)))))
+            }),
+            None => glyph(if opening { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, 12.0, theme.text_faint).into_any_element(),
+        });
     let head = named(head, || "chat-todos-toggle".to_string());
     let line = div()
         .w_full()
@@ -1054,7 +1063,7 @@ pub(super) fn todos_drawer(
         .bg(theme.card_border)
         .child(div().h_full().w(relative(counts.done as f32 / counts.total.max(1) as f32)).bg(ring_color));
 
-    let body = open.then(|| {
+    let body = (open || moving.is_some()).then(|| {
         let mono_font = mono.clone();
         div()
             .id("chat-todos-body")
@@ -1174,14 +1183,8 @@ pub(super) fn todos_drawer(
             }))
     });
 
-    // The body grows from the head and fades in as it does, and goes back the same way: its height is what it is let have so far.
-    let body = body.map(|body| match motion {
-        Some((epoch, opening)) => widgets::eased(widgets::moves(), body, ("chat-todos-move", epoch as usize), widgets::FADE, move |body, time| {
-            let way = if opening { widgets::settle(time) } else { 1.0 - widgets::settle(time) };
-            body.max_h(px(220.0 * way)).opacity(way)
-        }),
-        None => body.into_any_element(),
-    });
+    // The body grows from the head and comes clear as it does, over the whole of its height, and goes back the same way.
+    let body = body.map(|body| motion::reveal(body, ("chat-todos-reveal", 0), moving, widgets::Tempo::DRAWER));
     let card = div()
         .w_full()
         .min_w_0()
@@ -1407,7 +1410,7 @@ pub(super) fn subagents_roster(
 mod tests {
     use super::*;
 
-    const MS: fn(u64) -> Duration = Duration::from_millis;
+    const MS: fn(u64) -> Duration = widgets::ms;
 
     #[test]
     fn a_row_says_how_long_its_tool_took_only_when_it_took_a_second_or_more() {

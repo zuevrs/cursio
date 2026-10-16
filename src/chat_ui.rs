@@ -61,6 +61,7 @@ mod find;
 mod govern;
 mod handoff_bar;
 mod mermaid;
+mod motion;
 mod rich;
 mod turn;
 mod undo;
@@ -492,8 +493,9 @@ pub struct ChatView {
     told: u64,
     /// The steps whose details are shown against what is usual for them, and the thoughts that are open.
     flipped: HashSet<String>,
-    /// The disclosure that was opened or shut last: its key, how many were before it, and when. Its chevron turns for a moment, once.
-    toggled: Option<(String, u32, Instant)>,
+    /// What opens and shuts, as each was when it was last looked at: a change that is seen as it comes is a move, and moves for a moment
+    /// (see `motion::Disclosures`). A cell, as the rows look at it while they are built and have the view by `&`.
+    moves: RefCell<motion::Disclosures>,
     /// The lines of work that the user opened or shut, by the place of their first row: what they chose, which is what stays when the
     /// turn is over and the work would be shut (see `Slot::shut`).
     folds: HashMap<usize, bool>,
@@ -503,9 +505,6 @@ pub struct ChatView {
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
     /// is wanted (see `note_arrivals`).
     arrived: HashMap<usize, (u64, Instant)>,
-    /// The line of work that the user opened a moment ago: the place of its row, how many lines were opened before it, and when. The
-    /// rows under it fade in.
-    opened: Option<(usize, u32, Instant)>,
     /// Whether there is nothing written yet.
     empty: bool,
     /// Whether the field was seen with the keyboard in it, and how many times that changed: the ring round it fades from one state to
@@ -600,9 +599,6 @@ pub struct ChatView {
     spans: cursor::Seen,
     /// What is selected in an answer of the agent, with the menu that floats over it (see `cursor::Picked`).
     picked: Option<cursor::Picked>,
-    /// How many times the drawer of to-dos was opened or shut, and whether it is shutting: its body stays while it goes.
-    todos_epoch: u32,
-    todos_closing: bool,
     /// Command-F in the chat: what is looked for and which rows say it (see `find`), the field that it is typed in, and how much of the
     /// conversation was told when the rows were last looked at.
     find: find::Find,
@@ -809,11 +805,10 @@ impl ChatView {
             unread: 0,
             told,
             flipped: HashSet::new(),
-            toggled: None,
+            moves: RefCell::default(),
             folds: HashMap::new(),
             stamps: HashMap::new(),
             arrived: HashMap::new(),
-            opened: None,
             empty: true,
             ring: (false, 0),
             morph: Morph::default(),
@@ -858,8 +853,6 @@ impl ChatView {
             pills: cursor::Pills::default(),
             spans: cursor::Seen::default(),
             picked: None,
-            todos_epoch: 0,
-            todos_closing: false,
             find: find::Find::default(),
             find_field,
             find_told: told_at_first,
@@ -1146,8 +1139,7 @@ impl ChatView {
                 self.stamps.clear();
                 self.strips.borrow_mut().clear();
                 self.copied = None;
-                self.opened = None;
-                self.toggled = None;
+                self.moves.get_mut().clear();
                 self.heads.clear();
                 self.spoke = false;
                 self.widened = false;
@@ -2974,7 +2966,7 @@ impl ChatView {
         if !self.flipped.remove(key) {
             self.flipped.insert(key.to_string());
         }
-        self.note_toggled(key.to_string());
+        self.moves.get_mut().touched(key, Instant::now());
         if let Some(row) = chat_msgs::row_of(row, self.from) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(row..row + 1, cx);
@@ -3224,17 +3216,16 @@ impl ChatView {
         usual != self.flipped.contains(key) || self.found_open(key)
     }
 
-    /// Takes note that the disclosure with this key was just opened or shut, for its chevron to turn (see `turning`).
-    fn note_toggled(&mut self, key: String) {
-        let before = self.toggled.as_ref().map_or(0, |(_, count, _)| count + 1);
-        self.toggled = Some((key, before, Instant::now()));
+    /// `is_open`, and the move that the disclosure is in, when it is in one: it was seen to change a moment ago, whether the user pressed it
+    /// or it shut of itself (a thought that ended), and motion is wanted (see `motion::Disclosures`).
+    fn disclosure(&self, key: &str, usual: bool, tempo: widgets::Tempo) -> (bool, Option<motion::Moving>) {
+        let open = self.is_open(key, usual);
+        (open, self.looked(key, open, tempo))
     }
 
-    /// What tells the turn of the chevron of the disclosure with this key from the last one, while the user's toggling of it is a
-    /// moment old and motion is wanted. A chevron that was not just toggled is still, in the place it points.
-    fn turning(&self, key: &str) -> Option<usize> {
-        let (toggled, count, since) = self.toggled.as_ref()?;
-        (widgets::moves() && toggled == key && since.elapsed() < ARRIVED).then_some(*count as usize)
+    /// The move that a disclosure is in that is `open` as of now, when it is in one.
+    fn looked(&self, key: &str, open: bool, tempo: widgets::Tempo) -> Option<motion::Moving> {
+        self.moves.borrow_mut().look(key, open, tempo, Instant::now(), widgets::moves())
     }
 
     /// Whether the rows of the run of work that begins at `first` are shown: what the user chose, and, where they did not choose,
@@ -3257,22 +3248,13 @@ impl ChatView {
         (widgets::moves() && at.elapsed() < ARRIVED).then(|| fade_key(ix, *sig))
     }
 
-    /// The same for the rows under the line of work at `first`, while the user's opening of it is a moment old.
-    fn opening(&self, first: usize) -> Option<usize> {
-        let (at, count, since) = self.opened?;
-        (widgets::moves() && at == first && since.elapsed() < ARRIVED).then(|| fade_key(first, u64::from(count)))
-    }
-
     /// Opens a run of work that is one line (`first` is its line, it is of `count` rows), or shuts it. The rows in it were not rows
     /// while it was shut: they are measured as they are now.
     fn toggle_fold(&mut self, first: usize, count: usize, cx: &mut Context<Self>) {
         let shut = self.slots.get(first).is_some_and(|slot| slot.shut);
         let open = self.fold_open(first, shut);
         self.folds.insert(first, !open);
-        self.note_toggled(format!("fold-{first}"));
-        if !open {
-            self.opened = Some((first, self.opened.map_or(0, |(_, count, _)| count + 1), Instant::now()));
-        }
+        self.moves.get_mut().touched(&format!("fold-{first}"), Instant::now());
         if let Some(row) = chat_msgs::row_of(first, self.from) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(row..row + count, cx);
@@ -3305,38 +3287,22 @@ impl ChatView {
     fn toggle_strip(&mut self, cx: &mut Context<Self>) {
         self.strip_open = !self.strip_open;
         if self.terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty()) {
-            self.set_todos_open(!self.todos_open, cx);
+            self.set_todos_open(!self.todos_open);
         }
         cx.notify();
     }
 
     /// Toggles the Phases & Todos drawer (`chat-todos-drawer`) between expanded and collapsed.
     pub(crate) fn toggle_todos(&mut self, cx: &mut Context<Self>) {
-        self.set_todos_open(!self.todos_open, cx);
+        self.set_todos_open(!self.todos_open);
         cx.notify();
     }
 
     /// Opens or shuts the drawer of to-dos. Where motion is wanted a drawer that shuts keeps its body for as long as the move takes, so
-    /// that the body can go the way it came; a drawer that is opened again meanwhile keeps it.
-    fn set_todos_open(&mut self, open: bool, cx: &mut Context<Self>) {
+    /// that the body can go the way it came (the drawer is looked at as a disclosure, see `todos_drawer`).
+    fn set_todos_open(&mut self, open: bool) {
+        self.moves.get_mut().touched("todos", Instant::now());
         self.todos_open = open;
-        self.todos_epoch += 1;
-        self.todos_closing = !open && widgets::moves();
-        if !self.todos_closing {
-            return;
-        }
-        let epoch = self.todos_epoch;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(widgets::FADE).await;
-            this.update(cx, |this, cx| {
-                if this.todos_epoch == epoch {
-                    this.todos_closing = false;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
     }
 
     /// Toggles the Subagents Roster (`chat-subagents-roster`) between expanded and collapsed.
@@ -3520,11 +3486,11 @@ impl ChatView {
             forget_named("chat-todo-");
             return None;
         }
-        if !self.todos_open && !self.todos_closing {
+        let moving = self.looked("todos", self.todos_open, widgets::Tempo::DRAWER);
+        if !self.todos_open && moving.is_none() {
             forget_named("chat-todo-");
         }
-        let motion = (self.todos_epoch > 0).then_some((self.todos_epoch, self.todos_open));
-        Some(rich::todos_drawer(&phases, self.todos_open || self.todos_closing, motion, self.theme, &self.mono, &cx.entity().downgrade()))
+        Some(rich::todos_drawer(&phases, self.todos_open, moving, self.theme, &self.mono, &cx.entity().downgrade()))
     }
 
     /// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) when `ChatLog.subagents` is non-empty.
@@ -3985,7 +3951,7 @@ impl Render for ChatView {
             let faded = if epoch == 0 {
                 button.into_any_element()
             } else {
-                widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::FADE, move |button, time| {
+                widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |button, time| {
                     button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(target, SEND_FROM, time)))
                 })
             };
@@ -4140,7 +4106,7 @@ impl Render for ChatView {
         let field = if epoch == 0 {
             field.into_any_element()
         } else {
-            widgets::eased(widgets::moves(), field, ("chat-ring", epoch as usize), widgets::FADE, move |field, time| {
+            widgets::eased(widgets::moves(), field, ("chat-ring", epoch as usize), widgets::Dur::FAST, move |field, time| {
                 field.border_color(mix(from, to, widgets::settle(time)))
             })
         };
@@ -5033,7 +4999,8 @@ impl Took {
     fn how_long(&self) -> Duration {
         #[cfg(feature = "offscreen")]
         if widgets::deterministic_clock() {
-            return Duration::from_millis(200);
+            // A golden picture is the same every time: every tool in it took as long as `Dur::SLOW`.
+            return widgets::Dur::SLOW;
         }
         self.took.unwrap_or_else(|| self.began.elapsed())
     }
@@ -5085,7 +5052,7 @@ fn thought_words(thinking: bool, took: Option<Duration>, title: Option<&str>) ->
     let head = match (thinking, took) {
         (true, Some(took)) if took.as_secs() > 0 => format!("Thinking {}s", took.as_secs()),
         (true, _) => "Thinking".to_string(),
-        (false, Some(took)) if took < Duration::from_millis(500) => "Thought briefly".to_string(),
+        (false, Some(took)) if took < Duration::from_secs(1) / 2 => "Thought briefly".to_string(),
         (false, Some(took)) if took < Duration::from_secs(1) => format!("Thought for 0.{}s", took.as_millis() / 100),
         (false, Some(took)) => format!("Thought for {}s", took.as_secs()),
         (false, None) => "Thought".to_string(),
@@ -5668,7 +5635,7 @@ fn turn_error_line(
 }
 
 /// How long a button that copied says so.
-const COPIED: Duration = Duration::from_millis(1600);
+const COPIED: Duration = widgets::Dur::CONFIRM;
 /// How big the buttons under a message are.
 const STRIP: f32 = 24.0;
 /// How big the button that sends or stops is, and how much of that it is at the moment that it becomes the other.
@@ -6260,18 +6227,31 @@ fn head_row(who: &str, theme: Theme) -> AnyElement {
 /// begins a turn of the agent that has one, the head of the turn (see `slots`).
 fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, _window: &mut Window, cx: &mut App) -> AnyElement {
     let slot = view.read_with(cx, |this, _| this.slots.get(ix).copied()).ok().flatten().unwrap_or(Slot::ALONE);
-    // Whether the work that this row is of, or the line of, is shown.
-    let shown_run = |first: usize, cx: &App| view.read_with(cx, |this, _| this.run_open(first, slot.shut)).unwrap_or(!slot.shut);
-    // Among the rows of a run that is shut, and where a question stands for the tool, there is no row.
+    // Whether the work that this row is of, or the line of, is shown, and the move that its opening or shutting is in: the line and the
+    // rows under it are one disclosure, and move as one.
+    let shown_run = |first: usize, cx: &App| {
+        view.read_with(cx, |this, _| {
+            let open = this.run_open(first, slot.shut);
+            (open, this.looked(&format!("fold-{first}"), open, widgets::Tempo::OPEN))
+        })
+        .unwrap_or((!slot.shut, None))
+    };
+    let (run_is_open, moving) = match slot.shown {
+        Shown::Run(_) => shown_run(ix, cx),
+        Shown::Inside(first) => shown_run(first, cx),
+        _ => (false, None),
+    };
+    // Among the rows of a run that is shut, and where a question stands for the tool, there is no row (but for the time that the run takes
+    // to shut).
     let hidden = match slot.shown {
         Shown::Hidden => true,
-        Shown::Inside(first) => !shown_run(first, cx),
+        Shown::Inside(_) => !run_is_open && moving.is_none(),
         _ => false,
     };
     if hidden {
         return div().into_any_element();
     }
-    let open_run = matches!(slot.shown, Shown::Run(_)) && shown_run(ix, cx);
+    let open_run = matches!(slot.shown, Shown::Run(_)) && run_is_open;
     let own = |cx: &mut App| -> AnyElement {
         match item {
             Item::User { text, queued, files } => {
@@ -6308,17 +6288,8 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             Item::Undone { words, .. } => undo::undone_row(words, theme),
         }
     };
-    // Where motion is wanted, a row that has just come fades in, and so do the rows under a line of work that was just opened.
-    let (arrival, opening) = view
-        .read_with(cx, |this, _| {
-            let first = match slot.shown {
-                Shown::Run(_) => Some(ix),
-                Shown::Inside(first) => Some(first),
-                _ => None,
-            };
-            (this.arrival(ix), first.and_then(|first| this.opening(first)))
-        })
-        .unwrap_or_default();
+    // Where motion is wanted, a row that has just come fades in.
+    let arrival = view.read_with(cx, |this, _| this.arrival(ix)).ok().flatten();
     // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little (no
     // rule down its edge: the room it is set in says it is inside).
     let body: AnyElement = match slot.shown {
@@ -6326,17 +6297,12 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
         // that says what the row says would say it twice (a thought that is being thought would be `Thought` over `Thinking`).
         Shown::Run(count) if turn::is_bare(count, open_run, slot.shut, slot.worked) => own(cx),
         Shown::Run(count) => {
-            let line = fold_row(ix, count, open_run, slot.worked, theme, view, cx);
-            let inner = open_run.then(|| fade_in(div().relative().w_full().pl(px(S4)).child(own(cx)), opening, "chat-open", true));
+            let line = fold_row(ix, count, open_run, moving, slot.worked, theme, view, cx);
+            let inner = (open_run || moving.is_some())
+                .then(|| motion::reveal(div().relative().w_full().pl(px(S4)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN));
             div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
         }
         _ => own(cx),
-    };
-    // The line of a run is as it is when the run opens: it is the rows under it that come.
-    let (whole, drift) = if matches!(slot.shown, Shown::Run(_)) {
-        (arrival, false)
-    } else {
-        (arrival.or(opening), arrival.is_none() && opening.is_some())
     };
     let head = slot.head.then(|| {
         let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.who.clone())).ok().flatten().unwrap_or_default();
@@ -6365,7 +6331,12 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .children(strip)
             .children(lit),
     );
-    fade_in(outer, whole, "chat-row-in", drift)
+    let come = fade_in(outer, arrival);
+    // The line of a run is as it is when the run opens: it is the rows under it that come, each as the line of the run opens or shuts them.
+    match slot.shown {
+        Shown::Inside(_) => motion::reveal(come, ("chat-fold-row", ix), moving, widgets::Tempo::OPEN),
+        _ => come,
+    }
 }
 
 /// What lights the row of an item that says the words that Command-F looks for: a faint wash of the accent on each, and on the one that is
@@ -6388,9 +6359,9 @@ fn find_light(hit: find::Hit, top: f32, ix: usize, theme: Theme) -> AnyElement {
     }
 }
 
-/// How long a row that came, or rows that were opened, are told to fade in: twice what the fade takes, so that it is over when the
-/// row is looked at as an ordinary one.
-const ARRIVED: Duration = Duration::from_millis(300);
+/// How long a row that came, or rows that were opened, are told to move in: twice what the longest of their moves takes
+/// (`Dur::NORMAL`), so that it is over when the row is looked at as an ordinary one.
+const ARRIVED: Duration = widgets::Dur::SLOWER;
 
 /// Notes the rows that came with the last look at the conversation (those after the `before` that were there), for them to fade in,
 /// with what each was when it came; and forgets those that came longer ago than `ARRIVED`. A row that is scrolled back to later, or
@@ -6410,15 +6381,11 @@ fn fade_key(place: usize, was: u64) -> usize {
     hasher.finish() as usize
 }
 
-/// The element, fading in over `widgets::FADE` when it has a `key` (it just came, and motion is wanted), and as it is when it has none.
-/// What is opened (`drift`) also comes from a little above its place, as the body of a tool does (`widgets::drift`).
-fn fade_in(element: Div, key: Option<usize>, name: &'static str, drift: bool) -> AnyElement {
+/// The row, fading in over `Tempo::COME` when it has a `key` (it just came, and motion is wanted), and as it is when it has none.
+fn fade_in(row: Div, key: Option<usize>) -> AnyElement {
     match key {
-        Some(key) => widgets::eased(true, element, (name, key), widgets::FADE, move |element: Div, time| {
-            let element = element.opacity(widgets::settle(time));
-            if drift { element.relative().top(px(widgets::drift(time))) } else { element }
-        }),
-        None => element.into_any_element(),
+        Some(key) => widgets::eased(true, row, ("chat-row-in", key), widgets::Tempo::COME.time, move |row: Div, time| row.opacity(widgets::Tempo::COME.curve.at(time))),
+        None => row.into_any_element(),
     }
 }
 
@@ -7588,7 +7555,7 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
 fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let key = format!("thought-{ix}");
-    let (open, thinking, took) = view
+    let (open, moving, thinking, took) = view
         .read_with(cx, |this, cx| {
             let active = this
                 .terminal
@@ -7596,11 +7563,12 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                 .chat()
                 .is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len());
             let took = this.took.get(&ix).map(|took| took.how_long());
-            (this.is_open(&key, active), active, took)
+            // A thought is open while it is thought and shuts of itself when it ends: that is a move like any other.
+            let (open, moving) = this.disclosure(&key, active, widgets::Tempo::OPEN);
+            (open, moving, active, took)
         })
-        .unwrap_or((false, false, None));
+        .unwrap_or((false, None, false, None));
     let toggle = view.clone();
-    let turning = view.read_with(cx, |this, _| this.turning(&format!("thought-{ix}"))).ok().flatten();
     let words = thought_words(thinking, took, turn::thought_title(text).as_deref());
     let label: AnyElement = if thinking && widgets::moves() {
         ShimmerText::new(words).id(("thought-shimmer", ix)).into_any_element()
@@ -7625,7 +7593,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .hover_tone(&theme, Tone::Raised)
         .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, 14.0, dim)))
         .child(div().min_w_0().truncate().child(label))
-        .child(rich::chevron(open, turning, ("thought-chevron", ix), theme))
+        .child(rich::chevron(open, moving, ("thought-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();
             toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
@@ -7637,7 +7605,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .flex_col()
         .gap(px(S1))
         .child(div().flex().child(header))
-        .when(open, |this| {
+        .when(open || moving.is_some(), |this| {
             let content = div()
                 .pl(px(16.0 + S2))
                 .text_size(px(CODE))
@@ -7654,7 +7622,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                             }
                         })
                 }));
-            this.child(fade_in(content, turning, "thought-body-open", true))
+            this.child(motion::reveal(content, ("thought-body", ix), moving, widgets::Tempo::OPEN))
         })
         .into_any_element()
 }
@@ -7732,8 +7700,8 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     let exit = exit_of(&tool.details);
     let lines = lines_of(&tool.details);
     // A change is a line until it is pressed, as it is in `rich`: the diff is one press away.
-    let open = !lines.is_empty() && view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
-    let (took, turning) = view.read_with(cx, |this, _| (this.took.get(&ix).copied(), this.turning(&key))).unwrap_or_default();
+    let (open, moving) = if lines.is_empty() { (false, None) } else { view.read_with(cx, |this, _| this.disclosure(&key, false, widgets::Tempo::OPEN)).unwrap_or((false, None)) };
+    let took = view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
     // The picture of its kind, at work as well (what says that it is at work is its verb, see `rich::verb_el`).
     let mark: AnyElement = match tool.state {
         ToolState::Running | ToolState::Done => glyph(kind_icon(&tool.kind), 14.0, dim).into_any_element(),
@@ -7780,7 +7748,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
                 .child(SharedString::from(said)),
         )
         .children(said_meta)
-        .when(more, |this| this.child(rich::chevron(open, turning, ("tool-chevron", ix), theme)))
+        .when(more, |this| this.child(rich::chevron(open, moving, ("tool-chevron", ix), theme)))
         // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
         .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
     let header = named(header, move || format!("chat-tool-{ix}"));
@@ -7793,14 +7761,14 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let can_open = !tool.whole.is_empty() || kept + left > cut;
     let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
-    if open {
+    if open || moving.is_some() {
         let whole: &[Detail] = if tool.whole.is_empty() { lines } else { &tool.whole };
         let content = div()
             .w_full()
             .px(px(S2))
             .py(px(S1))
             .child(if all { details_lit(whole, usize::MAX, theme, mono, lang) } else { details_lit(lines, cut, theme, mono, lang) });
-        card = card.child(fade_in(content, turning, "tool-body-open", true));
+        card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
     }
     let words = if all { "Show less".to_string() } else { all_words(kept, left) };
     card.children(all_control(ix, root, open && can_open, all, words, theme, view)).into_any_element()
@@ -7809,7 +7777,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
 /// else what it did (`Ran 4 commands, read 2 files`); it opens to show the rows that are in it. `count` rows are in it, the one that
 /// the line is of the first of them.
-fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let kinds: Vec<String> = view
         .read_with(cx, |this, cx| {
@@ -7834,7 +7802,6 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
         })
         .unwrap_or_default();
     let words = fold_line_words(worked, &kinds.iter().map(String::as_str).collect::<Vec<_>>());
-    let turning = view.read_with(cx, |this, _| this.turning(&format!("fold-{ix}"))).ok().flatten();
     let toggle = view.clone();
     // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
     // its words start where the words of the answer and the face over them start.
@@ -7854,7 +7821,7 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
         .text_size(px(ROW))
         .text_color(dim)
         .child(div().min_w_0().truncate().child(SharedString::from(words)))
-        .child(rich::chevron(open, turning, ("fold-chevron", ix), theme))
+        .child(rich::chevron(open, moving, ("fold-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
         });
@@ -8899,7 +8866,7 @@ mod tests {
         assert_eq!(told.len(), huge.items.len());
         // The slow way took 1.6 s here on an idle Mac, this takes 33 ms, and a Mac with other builds going took 0.6 s for it: the bound is
         // between the two, so that a quadratic comes back as a failure and a busy machine does not.
-        assert!(took < Duration::from_millis(1200), "{took:?} for {} rows", huge.items.len());
+        assert!(took < widgets::ms(1200), "{took:?} for {} rows", huge.items.len());
     }
 
     #[test]
@@ -8929,13 +8896,13 @@ mod tests {
         assert_eq!(arrived.len(), 2);
         assert_eq!(arrived[&3].0, 13, "the row that went on being written is not one that came again");
         // What came longer ago than the fade takes is forgotten, so that a row that is scrolled back to does not fade again.
-        note_arrivals(&mut arrived, 5, &[10, 11, 12, 99, 5], start + ARRIVED + Duration::from_millis(1));
+        note_arrivals(&mut arrived, 5, &[10, 11, 12, 99, 5], start + ARRIVED + widgets::ms(1));
         assert!(arrived.is_empty());
         // Rows are not told from one another by their place alone, nor by what they were alone.
         assert_ne!(fade_key(3, 7), fade_key(4, 7));
         assert_ne!(fade_key(3, 7), fade_key(3, 8));
         assert_eq!(fade_key(3, 7), fade_key(3, 7));
-        assert!(ARRIVED > widgets::FADE, "the fade is over before the row is looked at as an ordinary one");
+        assert!(ARRIVED > widgets::Tempo::COME.time && ARRIVED > widgets::Tempo::OPEN.time, "the moves are over before the row is looked at as an ordinary one");
     }
 
     #[test]
@@ -9031,7 +8998,7 @@ mod tests {
             let parts = blocks(text);
             let took = started.elapsed();
             assert!(most_marks_in(&parts) <= MOST_MARKS, "{} marks stay in {head:?} ...", most_marks_in(&parts));
-            assert!(took < Duration::from_millis(250), "{took:?} for {head:?} ...: the part of the words that Cursio does is linear");
+            assert!(took < widgets::ms(250), "{took:?} for {head:?} ...: the part of the words that Cursio does is linear");
         }
         // What is past the eighth is plain text: the same words, the one mark written with a backslash, and nothing else changed.
         let Block::List(bullets) = &blocks(&("- ".repeat(40) + "x"))[0] else { panic!("a list") };
@@ -9079,7 +9046,7 @@ mod tests {
         let big = "a line of words\n".repeat(70_000);
         let started = Instant::now();
         let parts = pieces(&big);
-        assert!(started.elapsed() < Duration::from_millis(250), "{:?}", started.elapsed());
+        assert!(started.elapsed() < widgets::ms(250), "{:?}", started.elapsed());
         assert_eq!(parts.concat().len(), big.len());
         assert!(parts.len() >= 68);
     }
@@ -9160,8 +9127,8 @@ mod tests {
 
     #[test]
     fn how_long_a_tool_took_is_said_in_few_words() {
-        assert_eq!(took_words(Duration::from_millis(300)), "<1 s");
-        assert_eq!(took_words(Duration::from_millis(2340)), "2.3 s");
+        assert_eq!(took_words(widgets::ms(300)), "<1 s");
+        assert_eq!(took_words(widgets::ms(2340)), "2.3 s");
         assert_eq!(took_words(Duration::from_secs(12)), "12 s");
         assert_eq!(took_words(Duration::from_secs(75)), "1 min 15 s");
     }
@@ -9394,7 +9361,7 @@ mod tests {
         let step = started.elapsed();
         assert_eq!(more.lines.len(), CODE_FIRST + CODE_STEP);
         eprintln!("50,000 lines: first plan {first:?}, the same again {second:?}, {} elements built in {built:?}, one step of more {step:?}", elements.len());
-        assert!(first < Duration::from_secs(1) && second < Duration::from_millis(250) && built < Duration::from_millis(250) && step < Duration::from_millis(500));
+        assert!(first < Duration::from_secs(1) && second < widgets::ms(250) && built < widgets::ms(250) && step < widgets::ms(500));
     }
 
     #[test]
@@ -9532,7 +9499,7 @@ mod tests {
         note_times(&mut took, &finished);
         assert_eq!(took[&1].took, Some(fixed), "a completed thought keeps its recorded duration");
 
-        let ms = Duration::from_millis;
+        let ms = widgets::ms;
         let secs = Duration::from_secs;
         assert_eq!(thought_words(true, None, None), "Thinking\u{2026}");
         assert_eq!(thought_words(true, Some(Duration::ZERO), None), "Thinking\u{2026}");
