@@ -151,7 +151,7 @@ impl Workspace {
             controls::icon_button("changes-ask-review", assets::BOT, theme)
                 .tooltip(widgets::tip(
                     "Ask the agent to review these changes",
-                    Some("A request that names the files goes on its line: add to it, and send it"),
+                    Some("Goes on the agent’s line: add to it, then send"),
                     None,
                     theme,
                 ))

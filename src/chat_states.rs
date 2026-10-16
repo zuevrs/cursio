@@ -778,7 +778,7 @@ impl States {
                         .gap(px(S1))
                         .text_size(px(META))
                         .text_color(dim)
-                        .child("Or write below. Enter sends, Shift and Enter begin a new line.")
+                        .child("Or write below.")
                         .children(reach),
                 ),
             || "chat-state-room".to_string(),

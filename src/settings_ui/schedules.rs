@@ -284,7 +284,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title("Start from a template", "Pick one to fill in the form with it. Nothing is saved until you save it."))
+            .child(self.block_title("Start from a template", "Pick one to fill in the form."))
             .children(rows)
     }
 
@@ -336,7 +336,7 @@ impl SettingsView {
                     .text_size(px(13.0))
                     .line_height(px(19.0))
                     .text_color(self.theme.text)
-                    .child("The inbox tells you how each run went."),
+                    .child("Each run lands in the inbox."),
             )
             // In a row of its own, so that it is the size of its words and not the width of the page.
             .child(div().flex().child(self.open_file_button(cx)))
@@ -350,7 +350,7 @@ impl SettingsView {
             .items_center()
             .gap(px(12.0))
             .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(
-                "A schedule is a [[schedule]] in the config file. The form writes the keys it knows; a time zone, a rig and a run's time limit stay as the file has them.",
+                "A schedule is a [[schedule]] in the config file; a time zone, a rig and a time limit stay as the file has them.",
             ))
             .child(self.open_file_button(cx))
     }

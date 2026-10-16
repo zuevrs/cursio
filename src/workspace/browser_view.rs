@@ -1822,7 +1822,7 @@ impl Workspace {
                         .bright(true)
                         .tooltip(widgets::tip(
                             "Open in Browser Panel",
-                            Some("Forwards the remote port over SSH (-L) and opens 127.0.0.1 in this panel"),
+                            Some("Opens the remote port here"),
                             None,
                             theme,
                         ))
@@ -1878,7 +1878,7 @@ impl Workspace {
                 .child(probe::named(
                     controls::chip("browser-open-local-port", format!("Open localhost:{first_port}"), theme)
                         .bright(true)
-                        .tooltip(widgets::tip("Open local dev server", Some("Opens http://localhost in this browser card"), None, theme))
+                        .tooltip(widgets::tip("Open local dev server", None, None, theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.browser_open_url(&format!("http://localhost:{first_port}"), window, cx);
                         })),
@@ -2393,7 +2393,7 @@ impl Workspace {
                         .hover_tone(&theme, Tone::Raised)
                         .tooltip(widgets::tip(
                             "Send console errors to the agent",
-                            Some("Sends the page's recent JS exceptions and console errors to the active agent"),
+                            None,
                             None,
                             theme,
                         ))
@@ -2417,7 +2417,7 @@ impl Workspace {
                     .cursor_pointer()
                     .text_color(if kept { theme.text_dim } else { theme.text_faint })
                     .hover_tone(&theme, Tone::Raised)
-                    .tooltip(widgets::tip("Back to the terminal", Some("The keyboard goes back to the pane you were in"), Some("\u{2318}.".to_string()), theme))
+                    .tooltip(widgets::tip("Back to the terminal", None, Some("\u{2318}.".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.focus_current(window, cx);
                         cx.notify();

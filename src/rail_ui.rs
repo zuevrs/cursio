@@ -1671,7 +1671,7 @@ impl CardView {
                     .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
                         if pinned { "Unpin" } else { "Pin" },
-                        Some("Keeps it at the top of the rail"),
+                        None,
                         None,
                         theme,
                     ))
@@ -1705,7 +1705,7 @@ impl CardView {
                     .pressed_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
                         if muted { "Unmute" } else { "Mute" },
-                        Some("A muted agent does not pull the rail open, and goes last"),
+                        Some("It does not pull the rail open"),
                         None,
                         theme,
                     ))
@@ -1961,7 +1961,7 @@ impl CardView {
                     )
                     .child(
                         crate::probe::named(tool("rail-open", assets::OPEN, theme.text_dim, theme), || "rail-open".into())
-                            .tooltip(widgets::tip("Open in Cursio", Some("Shows its pane in the window"), None, theme))
+                            .tooltip(widgets::tip("Open in Cursio", None, None, theme))
                             .on_click({
                                 let (pill, key) = (pill.clone(), key.clone());
                                 move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
@@ -1973,7 +1973,7 @@ impl CardView {
                                 tool("rail-stop", assets::STOP, theme.danger, theme),
                                 || "rail-stop".into(),
                             )
-                            .tooltip(widgets::tip("Stop", Some("Tells it to stop what it is doing"), None, theme))
+                            .tooltip(widgets::tip("Stop", None, None, theme))
                             .on_click({
                                 let (pill, key) = (pill.clone(), key.clone());
                                 move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx)
@@ -1986,7 +1986,7 @@ impl CardView {
                                 tool("rail-seen", assets::CHECK, tone, theme),
                                 || "rail-seen".into(),
                             )
-                            .tooltip(widgets::tip("Seen", Some("Takes what it did off the rail"), None, theme))
+                            .tooltip(widgets::tip("Seen", Some("Takes it off the rail"), None, theme))
                             .on_click({
                                 let (pill, key) = (pill.clone(), key.clone());
                                 move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)

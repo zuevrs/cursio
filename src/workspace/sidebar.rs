@@ -831,7 +831,7 @@ impl Workspace {
         let foot = div().flex_none().h(px(46.0)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)
                 .on(Tone::Ground)
-                .tooltip(widgets::tip("New tab", Some("Right click: the tabs closed lately"), Some("\u{2318}T".to_string()), theme))
+                .tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     let cwd = this.current_directory(cx);
                     this.open_tab(cwd, None, window, cx);
@@ -986,7 +986,7 @@ impl Workspace {
                     controls::chip("tabs-all", count.to_string(), theme)
                         .on(Tone::Ground)
                         .chevron()
-                        .tooltip(widgets::tip("All tabs", Some("Go to a tab by its name"), None, theme))
+                        .tooltip(widgets::tip("All tabs", None, None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx))),
                     || "tabs-all".to_string(),
                 ))

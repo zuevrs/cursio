@@ -227,7 +227,7 @@ impl SettingsView {
         let reset_detail = match (&browser.said, browser.sure) {
             (Some((said, wrong)), _) => (SharedString::from(said.clone()), if *wrong { theme.danger } else { theme.ok }),
             (None, true) => (SharedString::from("Press again to sign the agents' browser out of everything"), theme.danger),
-            (None, false) => (SharedString::from("Signs the agents' browser out of everything, and starts it fresh"), theme.text_dim),
+            (None, false) => (SharedString::from("Signs the agents’ browser out of everything"), theme.text_dim),
         };
         // Reset signs the agents' browser out of everything: it asks first, and is filled only in its second press.
         let reset = named(
@@ -239,7 +239,7 @@ impl SettingsView {
 
         vec![
             Item::Heading("Browser"),
-            Item::About("The browser that agents use is a Chromium with a profile of its own: what an agent signs in to there is not in yours."),
+            Item::About("Agents use a Chromium with its own profile: what they sign in to is not in yours."),
             self.row(
                 "Open browser panel",
                 "Auto opens it when an agent opens a page",

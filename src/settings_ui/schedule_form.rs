@@ -231,7 +231,7 @@ pub(super) const TEMPLATES: [Template; 4] = [
         name: "nightly-test-sweep",
         when: "daily 02:00",
         aim: Aim::Command("cargo test"),
-        about: "Run the test suite overnight and flag any regressions",
+        about: "Run the tests overnight, flag failures",
     },
     Template {
         id: "health",
@@ -239,7 +239,7 @@ pub(super) const TEMPLATES: [Template; 4] = [
         name: "repo-health-check",
         when: "every 2h",
         aim: Aim::Command("git status -sb"),
-        about: "Check working tree status and unpushed commits",
+        about: "Check uncommitted and unpushed work",
     },
     Template {
         id: "changelog",

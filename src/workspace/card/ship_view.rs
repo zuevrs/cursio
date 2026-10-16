@@ -557,7 +557,7 @@ impl Workspace {
                             small_action("ship-undo-commit", assets::UNDO, "Undo", theme)
                                 .tooltip(widgets::tip(
                                     "Take this commit back",
-                                    Some("What it changed is staged again, and its message is back in the box"),
+                                    Some("Its changes are staged again and its message is back"),
                                     None,
                                     theme,
                                 ))

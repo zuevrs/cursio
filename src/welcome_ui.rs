@@ -1825,7 +1825,7 @@ impl WelcomeView {
                     on: !config.rail.key.trim().is_empty(),
                     spec: &config.rail.key,
                 },
-                "Opens the card of the agent that waits most",
+                "Opens the agent that waits most",
                 theme.text_dim,
                 None,
                 cx,
@@ -1835,7 +1835,7 @@ impl WelcomeView {
             .children(heard)
             .child(self.key_row(
                 Key { which: Shortcut::Region, name: "region", ix: 3, title: "Point at the screen", on: config.region.enabled, spec: &config.region.key },
-                "Draw a frame on the screen; its picture goes on the line for the agent",
+                "Draw a frame; the picture goes to the agent",
                 theme.text_dim,
                 Some(region),
                 cx,

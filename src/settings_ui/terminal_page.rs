@@ -17,7 +17,7 @@ impl SettingsView {
         let glass = self.switch("glass", config.glass, Pick::Glass, cx);
         // The choice is kept in the file and does nothing where the build cannot blur: the words are there only then (the label says
         // what the switch does where it can), and they are the row's own, not a tooltip on a switch.
-        let glass_detail = (!glass_here).then_some("The macOS app blurs the desktop behind it; this build keeps the choice");
+        let glass_detail = (!glass_here).then_some("Blurs the desktop behind the window");
         let agent_icons = self.segments(
             "agent-icons",
             &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
@@ -182,7 +182,7 @@ impl SettingsView {
             ),
             self.row(
                 "Tab menu",
-                "Tab at a prompt lists completions (zsh, fish)",
+                "Tab at a prompt lists completions",
                 "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                 tab_menu,
             ),
@@ -194,7 +194,7 @@ impl SettingsView {
             ),
             self.row(
                 "Tell me when a long command ends",
-                "Over ten seconds, while Cursio is in the background",
+                "Over ten seconds, while Cursio is behind",
                 "notify notification finished done exit status long command block osc 133 background shells",
                 notify_commands,
             ),
@@ -388,7 +388,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(self.block_title(
                 "Fallback fonts",
-                "Drawn in place of a glyph the font lacks, such as Nerd Font symbols. Names that are not installed are skipped.",
+                "Drawn in place of a glyph the font lacks, like Nerd Font symbols",
             ))
             .child(
                 div()
@@ -518,7 +518,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(self.block_title(
                 "History file",
-                "Command History (\u{2318}R) reads your shell\u{2019}s history. Cursio finds it itself; say where it is if yours is elsewhere.",
+                "Where your shell keeps its history, if Cursio does not find it",
             ))
             .child(
                 div()

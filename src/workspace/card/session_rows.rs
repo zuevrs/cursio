@@ -738,7 +738,7 @@ impl Workspace {
                 .hover_tone(&theme, Tone::Raised)
                 .tooltip(widgets::tip(
                     "Hidden sessions",
-                    Some("Hiding takes a session out of this list. It is not deleted: the agent keeps it, and it comes back from here"),
+                    Some("Hiding is not deleting: the agent keeps it"),
                     None,
                     theme,
                 ))

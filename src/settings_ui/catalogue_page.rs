@@ -531,8 +531,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Chat agents",
-                "Agents that speak the Agent Client Protocol: Cursio draws the chat. Check runs one once, to hear what it needs; it is sent \
-                 nothing to do. Nothing runs until you press it, and Cursio installs nothing.",
+                "Agents Cursio draws as chats. Check runs one once, with nothing to do, to see what it needs; nothing runs until you press it.",
             ))
             .child(if empty {
                 self.list_card(vec![div().child(
@@ -599,7 +598,7 @@ impl SettingsView {
         let detail: Option<(String, Hsla)> = match (&state, checked.and_then(|checked| checked.who.as_ref())) {
             (State::Failed(why), _) => Some((why.clone(), theme.danger)),
             (_, Some(who)) => Some((format!("It calls itself {who}"), theme.text_dim)),
-            _ if !chat => Some(("It has a screen of its own and no chat: it is run in a tab".to_string(), theme.text_dim)),
+            _ if !chat => Some(("No chat: it runs in a tab".to_string(), theme.text_dim)),
             _ => None,
         };
 
@@ -866,7 +865,7 @@ impl SettingsView {
             .children(lines)
             .child(
                 div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(
-                    "Cursio runs none of these. Copy puts a line on the clipboard; the other button types it into a new shell and leaves Return to you.",
+                    "Copy puts the line on the clipboard; the other button types it into a new terminal and leaves Return to you.",
                 ),
             )
     }
@@ -887,8 +886,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(self.block_title(
                 "Add an agent of your own",
-                "The command that runs a chat agent. It runs as given, never in a shell, so a pipe or a $ is refused. Name only the variables it \
-                 reads; a key stays where you set it. A known agent's name is replaced.",
+                "The command that runs a chat agent. It runs as given, never in a shell, so a pipe or $ is refused. A known agent’s name is replaced.",
             ))
             .child(div().flex().child(named(
                 widgets::button("catalogue-add", "Add an agent\u{2026}", Kind::Secondary, theme)
