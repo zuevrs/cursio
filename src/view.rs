@@ -2590,6 +2590,17 @@ mod tests {
             }
             // A block that ended well and one that is pointed at do not look alike, or the pointer would show nothing.
             assert_ne!(strip_tone(&theme, Status::Done, false), strip_tone(&theme, Status::Done, true), "{}", scheme.name);
+            // What each strip reads against the ground, to one in ten (`cargo test the_strip -- --nocapture` says it).
+            let reads = |status, lit| contrast(strip_tone(&theme, status, lit), ground);
+            eprintln!(
+                "{:<26} done {:.1}  done lit {:.1}  failed {:.1}  running {:.1}  (text {:.1})",
+                scheme.name,
+                reads(Status::Done, false),
+                reads(Status::Done, true),
+                reads(Status::Failed, false),
+                reads(Status::Running, false),
+                contrast(theme.text, ground),
+            );
         }
         assert!(worst.0 >= 2.0, "the quietest strip, on {}, is {:.2} to 1", worst.1, worst.0);
     }
