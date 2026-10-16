@@ -247,6 +247,45 @@ mod tests {
         }
     }
 
+    /// What is written is read at 4.5 to 1 and what is drawn is seen at 3 to 1, on each of the four tones (not only on the pane of
+    /// the terminal): the text and the dim text, the icons at rest and lit, and the accent that the ring of the keyboard is made of.
+    /// A miss is mended by moving the scheme's tones (`Theme::from_scheme`), never by a special case.
+    #[test]
+    fn text_icons_and_the_focus_mark_read_on_every_tone_of_every_scheme() {
+        use crate::controls::{State, ink};
+        use crate::design::{Tone, fill};
+        use crate::theme::{Theme, over};
+        use gpui_kit::Hsla;
+        let mut misses = String::new();
+        for scheme in all() {
+            let theme = Theme::from_scheme(scheme);
+            let mut worst = [f32::MAX; 4];
+            for tone in Tone::LADDER {
+                let on = Hsla { a: 1.0, ..fill(&theme, tone) };
+                let drawn = [
+                    ("text", theme.text, 4.5),
+                    ("dim text", theme.text_dim, 4.5),
+                    ("icon at rest", ink(State::Rest, &theme), 3.0),
+                    ("focus mark", theme.accent, 3.0),
+                ];
+                for (at, (what, colour, least)) in drawn.into_iter().enumerate() {
+                    let got = contrast(over(colour, on), on);
+                    worst[at] = worst[at].min(got);
+                    if got < least {
+                        misses.push_str(&format!("{:<18} {tone:?}: {what} is {got:.2}:1 (least {least})\n", scheme.name));
+                    }
+                }
+                // Icons that are lit are the text's own colour, which is held to more already; named so that a change of `ink` is seen.
+                let lit = contrast(over(ink(State::Active, &theme), on), on);
+                if lit < 4.5 {
+                    misses.push_str(&format!("{:<18} {tone:?}: icon lit is {lit:.2}:1 (least 4.5)\n", scheme.name));
+                }
+            }
+            println!("{:<18} worst: text {:.2}, dim text {:.2}, icon {:.2}, focus mark {:.2}", scheme.name, worst[0], worst[1], worst[2], worst[3]);
+        }
+        assert!(misses.is_empty(), "what cannot be read or seen (scheme, tone, what, contrast):\n{misses}");
+    }
+
     #[test]
     fn an_id_is_found_as_it_is_written_and_a_wrong_one_is_not_found() {
         assert_eq!(find("nord").map(|scheme| scheme.name), Some("Nord"));

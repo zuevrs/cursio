@@ -420,6 +420,31 @@ mod tests {
         assert!(std::str::from_utf8(&loaded).unwrap().starts_with("<svg"));
     }
 
+    /// One family: what is drawn here and what the kit brings are Lucide's outlines, on the 24 grid, in a stroke of 2 with round
+    /// ends, so that at one size they weigh the same. What is not says why: the spinner (a circle of 36, a little heavier because
+    /// it turns) and the rings of a plan (heavy, because they are drawn small); the filled stop is a shape inside the same frame;
+    /// and the logos of the programs are other people's marks, drawn filled, and not icons of the window.
+    #[test]
+    fn the_icons_are_one_family_of_outlines_on_the_24_grid_in_a_stroke_of_two() {
+        for (name, svg) in ICONS {
+            if *name == ARC {
+                assert!(svg.contains(r#"viewBox="0 0 36 36""#) && svg.contains(r#"stroke-width="2.4""#), "the spinner is as it was said");
+                continue;
+            }
+            assert!(svg.contains(r#"viewBox="0 0 24 24""#), "{name} is not on the 24 grid");
+            assert!(svg.contains(r#"fill="none""#) && svg.contains(r#"stroke-width="2""#), "{name} is not an outline of stroke 2");
+            assert!(svg.contains(r#"stroke-linecap="round""#) && svg.contains(r#"stroke-linejoin="round""#), "{name} has square ends");
+        }
+        let square = ICONS.iter().find(|(name, _)| *name == SQUARE).expect("the stop").1;
+        assert!(square.contains(r#"fill="currentColor""#), "the stop is a filled square");
+        // The kit's own files, that the window draws, are the same family: Lucide's, at the same weight.
+        for path in [PLUS, CLOSE, BOT, CHEVRON_UP, CHEVRON_DOWN, ALERT, CHECK, SEND, UNDO, FOLDER, FOLDER_OPEN, CHEVRON_RIGHT, EYE, MORE, GLOBE, MINUS, ARROW_LEFT, ARROW_RIGHT, RELOAD] {
+            let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(svg.contains(r#"stroke-width="2""#) && svg.contains(r#"fill="none""#), "{path} is not an outline of stroke 2");
+        }
+    }
+
     #[test]
     fn the_icons_that_are_the_kits_own_are_found_by_their_paths() {
         // They were drawn here once, shape for shape the same; now the kit's file is the one that is drawn.
