@@ -267,8 +267,8 @@ impl Workspace {
         }
         let nothing = match &self.machine {
             Some(machine) if self.far.is_none() => format!("{machine} is not in the config any more."),
-            Some(machine) => format!("No project of {machine} yet. A folder with a git repository in it is one as soon as a pane is in it."),
-            None => "No project yet. A folder with a git repository in it is one as soon as a pane is in it.".to_string(),
+            Some(machine) => format!("No project of {machine} yet: open a pane in a folder with a git repository."),
+            None => "No project yet: open a pane in a folder with a git repository.".to_string(),
         };
         let entries = self.project_entries(cx).into_iter().map(|(entry, _)| entry).collect();
         let theme = self.theme;

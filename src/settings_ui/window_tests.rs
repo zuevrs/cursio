@@ -560,7 +560,7 @@ fn the_empty_schedules_page_keeps_its_words_and_offers_four_templates_that_open_
     assert!(again.has("schedule-tpl-triage") && !again.has("schedule-form"), "the form is put away, and the cards are back");
     click(cx, handle, "schedule-tpl-triage");
     let told = said(cx, &view);
-    let asked = "Summarize open PRs, failing CI checks, and today's priorities";
+    let asked = "Summarize open PRs and failing checks";
     assert!(
         told.contains(&format!("name \"morning-triage\" | when \"weekdays 09:00\" | starts agent | project \"\" | agent \"claude\" | prompt \"{asked}\" | command \"\"")),
         "{told}"

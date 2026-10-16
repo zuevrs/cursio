@@ -284,7 +284,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title("Start from a template", "Pick one to fill in the form."))
+            .child(self.block_title("Start from a template", ""))
             .children(rows)
     }
 

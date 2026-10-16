@@ -611,7 +611,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Text you use again; Insert Prompt in the palette types it in.",
+                "Text you use again",
             ))
             .child(if rows.is_empty() { self.library_empty("No prompts yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
     }
@@ -636,7 +636,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "A folder with a SKILL.md, linked into an agent’s skills folder; the agent’s own skills are never touched.",
+                "A folder with a SKILL.md; an agent’s own skills are never touched",
             ))
             .child(
                 div()
@@ -645,7 +645,7 @@ impl SettingsView {
                     .text_size(px(12.0))
                     .line_height(px(17.0))
                     .text_color(self.theme.text_dim)
-                    .child(SharedString::from(format!("Not for {}: their skills folders are not settled.", not_for.join(" or ")))),
+                    .child(SharedString::from(format!("Not for {}", not_for.join(" or ")))),
             )
             .child(if rows.is_empty() { self.library_empty("No skills yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
     }
@@ -667,7 +667,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Programs and addresses agents use as tools. Giving one adds an entry to the agent’s list; taking it back removes only that entry.",
+                "Programs and addresses agents use as tools; taking one back removes only its entry",
             ))
             .when(!absent.is_empty(), |column| {
                 column.child(
@@ -762,7 +762,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Kept in Cursio’s folder: no agent’s files change until you give it to one.",
+                "No agent’s files change until you give it one",
             ))
             .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(first))
@@ -780,7 +780,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.lead(
-                "Shows what your agents keep already; nothing in their folders changes.",
+                "Nothing in their folders changes",
             ))
             .child(div().flex().child(named(
                 widgets::button("library-import", "Look at what agents have", Kind::Secondary, self.theme).on_click(cx.listener(

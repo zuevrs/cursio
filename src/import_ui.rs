@@ -468,11 +468,9 @@ impl Render for ImportView {
         }
         let none = self.found.is_empty();
         let intro = if none {
-            "No settings of another terminal were found on this Mac (Cursio looked for the files of Ghostty, WezTerm, iTerm2, \
-             Alacritty and Terminal.app). A file kept somewhere else can be read with cursio import --from NAME --file PATH."
+            "No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app)."
         } else {
-            "These terminals left settings on this Mac. Cursio has read none of them: Read opens that one file and shows what \
-             would come along. Nothing is changed until you press Import."
+            "These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import."
         };
         let body = self
             .body()

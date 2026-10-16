@@ -647,7 +647,7 @@ impl Workspace {
         let dirs = agents::search_dirs();
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
         let Some(entry) = catalogue::default_of(&merged.entries, &self.config, &state_of) else {
-            self.say_here("No agent that Cursio can chat with was found. Settings, then Agents, says where to get one".to_string(), true, cx);
+            self.say_here("No chat agent found: Settings, Agents says where to get one".to_string(), true, cx);
             return;
         };
         let (cwd, line) = (self.current_directory(cx), entry.start_line());
@@ -673,7 +673,7 @@ impl Workspace {
                 row
             })
             .collect();
-        let nothing = "No agent that Cursio can chat with was found. Settings, then Agents, says where to get one".to_string();
+        let nothing = "No chat agent found: Settings, Agents says where to get one".to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::chat_agents(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);

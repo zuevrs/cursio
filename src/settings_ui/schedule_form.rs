@@ -223,7 +223,7 @@ pub(super) const TEMPLATES: [Template; 4] = [
         name: "morning-triage",
         when: "weekdays 09:00",
         aim: Aim::Agent("claude"),
-        about: "Summarize open PRs, failing CI checks, and today's priorities",
+        about: "Summarize open PRs and failing checks",
     },
     Template {
         id: "tests",
@@ -247,7 +247,7 @@ pub(super) const TEMPLATES: [Template; 4] = [
         name: "weekly-changelog",
         when: "weekly fri 17:00",
         aim: Aim::Agent("claude"),
-        about: "Draft release notes from commits landed this week",
+        about: "Draft release notes from this week’s commits",
     },
 ];
 
@@ -576,7 +576,7 @@ impl SettingsView {
                             .text_size(px(12.0))
                             .line_height(px(17.0))
                             .text_color(theme.text_dim)
-                            .child("Starts a rig, an agent or a command by itself, at a time you say."),
+                            .child("Starts an agent or a command at a time you say"),
                     ),
             )
             .when(form.open, |column| column.child(self.schedule_form(window, cx)))
@@ -954,7 +954,7 @@ mod tests {
                 name: "morning-triage".into(),
                 when: "weekdays 09:00".into(),
                 agent: Some("claude".into()),
-                prompt: Some("Summarize open PRs, failing CI checks, and today's priorities".into()),
+                prompt: Some("Summarize open PRs and failing checks".into()),
                 ..Default::default()
             },
             "an agent is asked what the card says the schedule is for"
