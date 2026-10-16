@@ -6,6 +6,7 @@
 //! is a pane to keep. The window can also run a private server inside itself
 //! (nothing then outlives the window): the conversation is the same.
 
+use crate::activity::{Doing, Note, Tracker};
 use crate::config;
 use crate::control;
 use crate::hooks::{self, Verdict};
@@ -172,6 +173,8 @@ struct PaneInner {
     /// The last few steps the agent took in this turn, which is what its
     /// status says it did lately.
     trail: Vec<String>,
+    /// What the agent's words, typed, come to: what it does now and what its turn has done (`activity`).
+    tracker: Tracker,
     /// What the pane was named, to be asked for by that name.
     name: Option<String>,
     /// Looks through what the program prints for what an agent reports of
@@ -310,12 +313,14 @@ struct Said {
     subagent: Option<SubagentNote>,
     /// The session the agent is in.
     session: Option<String>,
+    /// What it did or asks, typed (`activity::Note`).
+    act: Option<Note>,
 }
 
 impl Said {
     /// Nothing said: the agent has nothing to tell, and what was is gone.
     fn nothing() -> Self {
-        Said { state: None, message: None, task: None, activity: None, agent: None, subagent: None, session: None }
+        Said { state: None, message: None, task: None, activity: None, agent: None, subagent: None, session: None, act: None }
     }
 
     fn of(state: AgentState, message: Option<&str>) -> Self {
@@ -462,7 +467,7 @@ impl Server {
                 exited: None,
                 status: None,
                 ports: Vec::new(),
-                trail: Vec::new(),
+                trail: Vec::new(), tracker: Tracker::default(),
                 name,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
                 taps: osc::Taps::default(),
@@ -613,6 +618,7 @@ impl Server {
         };
         let said = match hooks::with_session(hooks::warp(&report), &report) {
             Verdict::Say(told) => Said {
+                act: if told.subagent.is_none() { hooks::note_of(&report) } else { None },
                 state: told.state,
                 message: told.message,
                 task: told.task,
@@ -666,6 +672,9 @@ impl Server {
                 helper.done = true;
             }
         }
+        // What the agent does, typed: the tracker of the pane hears each word in the order it came, and a new turn begins with a task.
+        inner.tracker.hear(said.state, message.as_deref(), task.is_some(), said.act.clone());
+        let doing = Some(inner.tracker.doing()).filter(|doing| *doing != Doing::default());
         let status = said.state.map(|state| PaneStatus {
             state,
             message,
@@ -676,6 +685,7 @@ impl Server {
             subagents: helpers,
             // The session stays as it was said, for as long as the agent says anything.
             session: said.session.clone().or_else(|| inner.status.as_ref().and_then(|before| before.session.clone())),
+            doing,
         });
         if status.is_none() {
             inner.trail.clear();
@@ -706,11 +716,13 @@ impl Server {
             }
         } else if let (Some(before), Some(now)) = (&mut inner.status, status) {
             // Not news of the agent, and maybe of its helpers: a step that a
-            // helper took says the agent is at work, and who else is.
-            if before.subagents == now.subagents {
+            // helper took says the agent is at work, and who else is. Nor of what it does, when a call began or ended: the
+            // serial stays, and the windows are told what it does now.
+            if before.subagents == now.subagents && before.doing == now.doing {
                 return;
             }
             before.subagents = now.subagents;
+            before.doing = now.doing;
             inner.last_status_at = Some(Instant::now());
         } else {
             return;
@@ -802,6 +814,7 @@ impl Server {
                             agent: parent_inner.status.as_ref().and_then(|s| s.agent.clone()),
                             subagents: helpers,
                             session: parent_inner.status.as_ref().and_then(|s| s.session.clone()),
+                            doing: None,
                         });
                         parent_inner.last_status_at = Some(Instant::now());
                         parent_inner.last_status_source = Some("subagent");
@@ -886,6 +899,7 @@ impl Server {
                     agent: None,
                     subagents: helpers,
                     session: None,
+                    doing: None,
                 });
                 if inner.last_status_source.is_none() {
                     inner.last_status_source = Some("subagent");
@@ -1580,8 +1594,8 @@ impl Server {
             Request::List => {
                 client.reply(&Reply::Panes(self.infos()));
             }
-            Request::Status { pane, state, message, task, activity, agent, subagent, session } => {
-                self.set_status(client, pane, Said { state, message, task, activity, agent, subagent, session });
+            Request::Status { pane, state, message, task, activity, agent, subagent, session, act } => {
+                self.set_status(client, pane, Said { state, message, task, activity, agent, subagent, session, act });
             }
             Request::RunSchedule { name } => match crate::scheduler::run_now(&name) {
                 Ok(text) => {
@@ -1773,7 +1787,7 @@ impl tmuxsrv::Host for Server {
                 exited: None,
                 status: None,
                 ports: Vec::new(),
-                trail: Vec::new(),
+                trail: Vec::new(), tracker: Tracker::default(),
                 name: None,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
                 taps: osc::Taps::default(),
@@ -2046,6 +2060,7 @@ fn wait_pane(pane: Arc<Pane>, mut child: Child) {
         inner.exited = Some(code);
         inner.status = None;
         inner.trail.clear();
+        inner.tracker = Tracker::default();
         inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
     }
 }
@@ -2198,6 +2213,7 @@ fn watch_panes(server: Arc<Server>) {
                 if forgotten {
                     inner.status = None;
                     inner.trail.clear();
+                    inner.tracker = Tracker::default();
                 }
                 let reply = pane.info_reply(&inner);
                 inner.broadcast_reply(&reply);
@@ -2858,7 +2874,7 @@ mod tests {
     }
 
     fn says(pane: u32, state: Option<AgentState>, message: Option<String>) -> Request {
-        Request::Status { pane, state, message, task: None, activity: None, agent: None, subagent: None, session: None }
+        Request::Status { pane, state, message, task: None, activity: None, agent: None, subagent: None, session: None, act: None }
     }
 
     fn step(pane: u32, task: Option<&str>, activity: Option<&str>) -> Request {
@@ -2871,6 +2887,7 @@ mod tests {
             agent: None,
             subagent: None,
             session: None,
+            act: None,
         }
     }
 
@@ -2892,6 +2909,7 @@ mod tests {
                 done,
             }),
             session: None,
+            act: None,
         }
     }
 
@@ -2922,6 +2940,7 @@ mod tests {
                 agent: None,
                 subagent: None,
                 session: None,
+                act: None,
             },
         )
         .unwrap();
@@ -3921,6 +3940,48 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn the_calls_of_an_agent_come_to_what_it_does_and_a_call_that_began_is_no_news_of_the_agent() {
+        use crate::activity::{Act, Now, Verb};
+        let dir = folder("status-doing");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let spec = match spawn(1, None) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (pane, _) = seated_without_pty(&server, &spec);
+        let said = |state, task: Option<&str>, act| Said { state, message: None, task: task.map(str::to_string), activity: None, agent: None, subagent: None, session: None, act };
+        let status = |pane: &Pane| lock(&pane.inner).status.clone();
+        let read = Act::new(Verb::Read, "src/lib.rs");
+        // A turn begins; then a call begins: what the agent does is told, and the serial of its word is the same.
+        server.apply_said(&pane, &mut lock(&pane.inner), said(Some(AgentState::Working), Some("fix it"), None));
+        let first = status(&pane).unwrap();
+        assert_eq!(first.doing, None, "nothing is done yet: nothing is said");
+        server.apply_said(&pane, &mut lock(&pane.inner), said(Some(AgentState::Working), None, Some(Note::Begin(read.clone()))));
+        let began = status(&pane).unwrap();
+        assert_eq!(began.doing.as_ref().and_then(|doing| doing.now.clone()), Some(Now::At { act: read.clone(), same: 1 }));
+        assert_eq!(began.serial, first.serial, "a call that began is not news of the agent");
+        // The call ended: it is counted, and the agent thinks until the next word.
+        server.apply_said(&pane, &mut lock(&pane.inner), said(Some(AgentState::Working), None, Some(Note::End { act: read, size: None })));
+        let ended = status(&pane).unwrap().doing.unwrap();
+        assert_eq!((ended.tally.read, ended.now), (1, Some(Now::Thinking)));
+        // A question is what it says it is, and is news.
+        server.apply_said(&pane, &mut lock(&pane.inner), said(Some(AgentState::Waiting), None, Some(Note::Approval("run git push".into()))));
+        let asked = status(&pane).unwrap();
+        assert_eq!(asked.doing.as_ref().and_then(|doing| doing.now.clone()), Some(Now::Approval("run git push".into())));
+        assert!(asked.serial > first.serial);
+        // Done: what it did stays, and nothing is going on; and a new turn does not have the counts of the last.
+        server.apply_said(&pane, &mut lock(&pane.inner), said(Some(AgentState::Done), None, None));
+        let done = status(&pane).unwrap().doing.unwrap();
+        assert_eq!((done.now, done.tally.read), (None, 1));
+        server.apply_said(&pane, &mut lock(&pane.inner), said(Some(AgentState::Working), Some("next"), None));
+        assert_eq!(status(&pane).unwrap().doing, None);
+        // What is nothing in particular is forgotten.
+        server.apply_said(&pane, &mut lock(&pane.inner), said(None, None, None));
+        assert!(status(&pane).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A pane in `server` that was prepared from `spec` without opening a pseudo-terminal, and the variables that its program
     /// would be given.
     fn seated_without_pty(server: &Server, spec: &Spawn) -> (Arc<Pane>, Vec<(&'static str, String)>) {
@@ -3946,7 +4007,7 @@ sleep 6
                 exited: None,
                 status: None,
                 ports: Vec::new(),
-                trail: Vec::new(),
+                trail: Vec::new(), tracker: Tracker::default(),
                 name: None,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
                 taps: osc::Taps::default(),
@@ -4164,6 +4225,7 @@ sleep 6
             activity: None,
             subagent: None,
             session: None,
+            act: None,
         });
         let wake = win
             .wait_for(within, |r| match r {
@@ -4206,6 +4268,7 @@ sleep 6
             activity: Some("Running tests".into()),
             subagent: None,
             session: None,
+            act: None,
         });
         assert!(win.wait_for(within, |r| matches!(r, Reply::Ok).then_some(())).is_some());
         {
@@ -4224,6 +4287,7 @@ sleep 6
             activity: None,
             subagent: None,
             session: None,
+            act: None,
         });
         assert!(
             win.wait_for(within, |r| match r {

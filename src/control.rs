@@ -1816,6 +1816,7 @@ mod tests {
             agent: None,
             subagents: Vec::new(),
             session: None,
+            doing: None,
         })
     }
 
@@ -2007,6 +2008,7 @@ mod tests {
                 done: false,
             }],
             session: Some("0b1c-22".into()),
+            doing: None,
         });
         let value = json(&[pane(1, None, "zsh"), working]);
         assert_eq!(value[0]["subagents"], json!([]));
