@@ -582,7 +582,7 @@ struct CardState {
 }
 
 impl Workspace {
-    /// How the tab with the id `tab` stands, as its card says it: what the vertical sidebar's row of it says under its name (the
+    /// How the tab with the id `id` stands, as its card says it: what the vertical sidebar's row of it says under its name (the
     /// pane that speaks for the tab, in the words every place has for an agent, but not cut to one line: a question is read whole
     /// here), and the last step it took for when that says no more than that it works. None when the tab is gone.
     fn card_state(&self, id: u64, cx: &gpui_kit::App) -> Option<CardState> {
