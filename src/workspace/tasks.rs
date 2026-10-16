@@ -656,7 +656,7 @@ impl Workspace {
         if kept {
             Self::copy_prompt_to_clipboard(trimmed, cx);
             let who = agent.as_ref().map_or_else(|| "The agent".to_string(), |agent| agent.name.clone());
-            cx.emit(WorkspaceEvent::Tell(format!("{who} takes no words at its start: what it is to do is copied.")));
+            cx.emit(WorkspaceEvent::Tell(format!("{who} takes no words at its start: what it is to do is copied")));
         }
         cx.notify();
     }
