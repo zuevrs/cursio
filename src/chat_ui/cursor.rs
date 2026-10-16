@@ -198,7 +198,7 @@ impl Spans {
     }
 
     /// Where the row of the item `ix` was drawn the last time: from what height to what height.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn span_of(&self, ix: usize) -> Option<(f32, f32)> {
         self.rows.iter().find(|(at, ..)| *at == ix).map(|(_, top, bottom)| (*top, *bottom))
     }
