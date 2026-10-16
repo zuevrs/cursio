@@ -749,8 +749,9 @@ fn usage_rows(usage: &chat::Usage) -> Vec<(&'static str, String, &'static str)> 
 }
 
 /// The menu of the ring: what is known of the context, and the one thing to do about a context that fills up, which is to have the
-/// agent sum it up (`/compact`, said to it as any words of the user are).
-fn usage_menu(
+/// agent sum it up (`/compact`, said to it as any words of the user are). It is also what the overflow lists for a ring that the bar
+/// has no room for.
+pub(super) fn usage_menu(
     usage: chat::Usage,
     breakdown: (u64, u64, u64),
     theme: Theme,
@@ -851,10 +852,11 @@ fn usage_menu(
     }
 }
 
-/// What the session has used of its context, as a ring in the strip under the field that is as full as the context is: its tip says how
+/// What the session has used of its context, as a ring in the bar of the card (`slots`) that is as full as the context is: its tip says how
 /// much of how much, and what it cost; a click opens the menu of it. A context that is nearly full is a warning: the agent has to sum it
 /// up soon, or let go of some of it. An agent that says what it cost and not how much it holds has the cost in words in place of the ring.
-fn usage_ring(
+/// The button is a round one as high as the bar, with the ring in it, and widens only for the words that a full context adds to it.
+pub(super) fn usage_ring(
     usage: Option<&chat::Usage>,
     breakdown: (u64, u64, u64),
     theme: Theme,
@@ -879,7 +881,7 @@ fn usage_ring(
             .flex()
             .items_center()
             .gap(px(S1))
-            .child(widgets::ring(percent.min(100) as u32, 16.0, color))
+            .child(widgets::ring(percent.min(100) as u32, super::slots::RING, color))
             .when(percent >= 75, |this| {
                 this.child(div().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(color).child(SharedString::from(format!("{percent}%"))))
             })
@@ -887,13 +889,17 @@ fn usage_ring(
         None => div().text_size(px(META)).text_color(color).child(SharedString::from(words.clone())).into_any_element(),
     };
     let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(theme.pill_active);
+    // The ring by itself is a round button; the words of a full context, or of a cost, are what make it wider.
+    let bare = matches!(usage.percent(), Some(percent) if percent < 75);
     let button = Button::new("chat-usage-menu")
         .custom(look)
         .compact()
         .with_size(Size::XSmall)
-        .h(px(CHIP))
-        .px(px(S2))
-        .rounded(px(CHIP / 2.0))
+        .h(px(super::slots::HEIGHT))
+        .min_w(px(super::slots::HEIGHT))
+        .rounded(px(super::slots::HEIGHT / 2.0))
+        .when(bare, |this| this.p_0())
+        .when(!bare, |this| this.px(px(S2)))
         .tab_stop(false)
         .child(mark)
         .dropdown_menu_with_anchor(Anchor::BottomRight, usage_menu(usage.clone(), breakdown, theme, can_compact, view.clone()));
@@ -1142,9 +1148,9 @@ impl ChatView {
     }
 
     /// The strip under the field, with no card and no rule: where the session is when it is on another computer and what it is given
-    /// (the Cursio tools, allowed tools, checkpoints) at the left, and how full its context is at the right. Empty on this Mac when
-    /// nothing optional is active.
-    pub(super) fn footer_bar(&mut self, can_compact: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// (the Cursio tools, allowed tools, checkpoints). How full the context is is not here: the ring is in the bar of the card (`slots`).
+    /// Empty on this Mac when nothing optional is active.
+    pub(super) fn footer_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let Surroundings { branch, mcp_servers, link, .. } = self.surroundings(cx)?;
         let dim = dim(theme);
@@ -1264,23 +1270,7 @@ impl ChatView {
                 }
             }
         }
-        let (usage, breakdown) = {
-            let term = self.terminal.read(cx);
-            let log = term.chat();
-            let u = log.and_then(|log| log.usage.clone());
-            let b = log
-                .map(|log| {
-                    if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
-                        self.render_summary.context_breakdown
-                    } else {
-                        context_breakdown(&log.items)
-                    }
-                })
-                .unwrap_or((50, 30, 20));
-            (u, b)
-        };
-        let ring = usage_ring(usage.as_ref(), breakdown, theme, &view, can_compact, cx);
-        if chips.is_empty() && ring.is_none() {
+        if chips.is_empty() {
             forget_named("chat-footer-bar");
             return None;
         }
@@ -1303,8 +1293,7 @@ impl ChatView {
                             .items_center()
                             .gap(px(S1))
                             .children(chips),
-                    )
-                    .children(ring),
+                    ),
                 || "chat-footer-bar".to_string(),
             )
             .into_any_element(),

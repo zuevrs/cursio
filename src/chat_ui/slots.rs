@@ -11,7 +11,9 @@
 //! (`Bar`). The widths are the controls' own, measured in the frame they are drawn in, so that none is guessed, and the bar that is drawn
 //! is the one that was planned for the room it has in that same frame, not the one before.
 
-use super::S1;
+use super::*;
+use gpui_kit::{AvailableSpace, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Style, point, size, transparent_black};
+use std::rc::Rc;
 
 /// How high every control of the bar is (the Send button's 28), and the room between one and the next.
 pub(super) const HEIGHT: f32 = 28.0;
@@ -154,6 +156,282 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
         shown.push(Slot::More);
     }
     Plan { rows: vec![in_order(shown)], behind, model: cut }
+}
+
+// ---- the bar that is drawn -------------------------------------------------------------------------------------------------------
+
+/// What is behind the overflow, as the bar last planned it: the menu of the overflow is made when it opens and lists what is behind it
+/// then. The bar writes it in the frame that it is drawn, and the menu reads it.
+pub(super) type Behind = Rc<RefCell<Vec<Slot>>>;
+
+/// How a control is listed in the menu of the overflow when it is behind it: the rows of its own menu, or one row for a control that has
+/// none.
+type Listing = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
+
+/// A control of the bar, drawn by whoever made it: the bar only says where it stands, and whether.
+pub(super) struct Entry {
+    slot: Slot,
+    element: AnyElement,
+    listing: Option<Listing>,
+}
+
+impl Entry {
+    pub(super) fn new(slot: Slot, element: AnyElement) -> Self {
+        Entry { slot, element, listing: None }
+    }
+
+    /// Where it stands in the bar.
+    #[cfg(test)]
+    pub(super) fn slot(&self) -> Slot {
+        self.slot
+    }
+
+    /// How the control is listed behind the overflow where it did not fit. A menu that the control opens is that menu's rows, so that
+    /// the overflow offers what the control would have: the same choices, the same words, the same names for a script.
+    pub(super) fn listed(mut self, rows: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static) -> Self {
+        self.listing = Some(Rc::new(rows));
+        self
+    }
+}
+
+/// The row of controls under the field. Each frame it asks every control how wide it is as wide as its words, plans (`plan`) for the room
+/// it was given, and draws the controls that the plan has where the plan puts them; the others are measured and not drawn. So the
+/// controls are not wrapped by a layout that cannot know, and nothing is a frame late.
+pub(super) struct Bar {
+    entries: Vec<Entry>,
+    behind: Behind,
+}
+
+impl Bar {
+    /// The bar of these controls, and the overflow that goes with it.
+    pub(super) fn new(mut entries: Vec<Entry>, behind: Behind, theme: Theme, cx: &mut Context<ChatView>) -> Self {
+        let lists: Vec<(Slot, Listing)> = entries.iter().filter_map(|entry| entry.listing.clone().map(|rows| (entry.slot, rows))).collect();
+        entries.push(Entry::new(Slot::More, more_button(theme, more_menu(behind.clone(), lists), cx)));
+        entries.sort_by_key(|entry| entry.slot);
+        Bar { entries, behind }
+    }
+}
+
+impl IntoElement for Bar {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Bar {
+    type RequestLayoutState = ();
+    /// Which controls were placed, to be drawn.
+    type PrepaintState = Vec<usize>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, _: &mut App) -> (LayoutId, ()) {
+        // As wide as the room it is given, and as high as the rows that the room makes: that is all that `rows` needs to know of it.
+        let model = self.entries.iter().any(|entry| entry.slot == Slot::Model);
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        style.flex_shrink = 0.0;
+        let layout = window.request_measured_layout(style, move |known, available, _, _| {
+            let width = known.width.or(match available.width {
+                AvailableSpace::Definite(width) => Some(width),
+                AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
+            });
+            let count = width.map_or(1, |width| rows(crate::scale::design(f32::from(width)), model));
+            size(width.unwrap_or_default(), px(height(count)))
+        });
+        (layout, ())
+    }
+
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Vec<usize> {
+        let mut placed = Vec::new();
+        if bounds.size.width <= gpui_kit::px(0.0) {
+            return placed;
+        }
+        // Every control says how wide it is as wide as its words; the plan is made in design points, the units of the chrome.
+        let factor = crate::scale::factor();
+        let natural = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+        let mut sizes: Vec<_> = self.entries.iter_mut().map(|entry| entry.element.layout_as_root(natural, window, cx)).collect();
+        let items: Vec<Item> =
+            self.entries.iter().zip(&sizes).map(|(entry, size)| Item { slot: entry.slot, width: f32::from(size.width) / factor }).collect();
+        let plan = plan(f32::from(bounds.size.width) / factor, &items);
+        *self.behind.borrow_mut() = plan.behind.clone();
+        let slots: Vec<Slot> = self.entries.iter().map(|entry| entry.slot).collect();
+        let at = |slot: Slot| slots.iter().position(|&known| known == slot);
+        // A model that is wider than its row is made as wide as the row, and says less of its name (never of its level).
+        if let (Some(cut), Some(ix)) = (plan.model, at(Slot::Model)) {
+            let room = size(AvailableSpace::Definite(gpui_kit::px(cut * factor)), AvailableSpace::MaxContent);
+            sizes[ix] = self.entries[ix].element.layout_as_root(room, window, cx);
+        }
+        let gap = gpui_kit::px(GAP * factor);
+        let row_height = gpui_kit::px(crate::scale::lens(HEIGHT));
+        let row_gap = gpui_kit::px(crate::scale::lens(GAP));
+        for (number, row) in plan.rows.iter().enumerate() {
+            let top = bounds.origin.y + (row_height + row_gap) * number as f32;
+            let mut put = |slot: Slot, x: Pixels, window: &mut Window, cx: &mut App| {
+                let Some(ix) = at(slot) else { return };
+                // Each control is in the middle of the row, the stop button (24) as much as the send (28).
+                let origin = point(x, top + (row_height - sizes[ix].height) / 2.0);
+                self.entries[ix].element.prepaint_at(origin, window, cx);
+                placed.push(ix);
+            };
+            // The left is laid out from the left edge, and the right from the right edge, which is where the send is.
+            let mut x = bounds.origin.x;
+            for &slot in row.iter().filter(|slot| !slot.right()) {
+                let width = at(slot).map_or(gpui_kit::px(0.0), |ix| sizes[ix].width);
+                put(slot, x, window, cx);
+                x += width + gap;
+            }
+            let mut end = bounds.origin.x + bounds.size.width;
+            for &slot in row.iter().rev().filter(|slot| slot.right()) {
+                let width = at(slot).map_or(gpui_kit::px(0.0), |ix| sizes[ix].width);
+                end -= width;
+                put(slot, end, window, cx);
+                end -= gap;
+            }
+        }
+        placed
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        placed: &mut Vec<usize>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for &ix in placed.iter() {
+            self.entries[ix].element.paint(window, cx);
+        }
+    }
+}
+
+/// How wide the list behind the overflow is: as wide as the widest menu of a setting that it can hold (the mode's, with its notes).
+const LIST_LEAST: f32 = 260.0;
+const LIST_MOST: f32 = 352.0;
+
+/// The list behind the overflow: the menus of the controls that did not fit, one after the other with a rule between, in the order of the
+/// bar. What is behind it is what the bar planned for the frame before the menu was opened.
+fn more_menu(behind: Behind, lists: Vec<(Slot, Listing)>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, window, cx| {
+        let left_out = behind.borrow().clone();
+        let mut menu = menu;
+        let mut first = true;
+        for (slot, rows) in &lists {
+            if !left_out.contains(slot) {
+                continue;
+            }
+            if !first {
+                menu = menu.item(PopupMenuItem::separator());
+            }
+            menu = rows(menu, window, cx);
+            first = false;
+        }
+        // Each menu sets its own size; the list is as wide as the widest of them and scrolls where it is tall.
+        menu.min_w(px(LIST_LEAST)).max_w(px(LIST_MOST)).max_h(px(360.0)).scrollable(true)
+    }
+}
+
+/// The overflow: three dots on a round button as high as the bar, that opens the list upward over itself. It is not there while the
+/// controls all fit (the bar does not place it), and it is the only control that the bar adds to what the window makes.
+fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static, cx: &mut Context<ChatView>) -> AnyElement {
+    let look = ButtonCustomVariant::new(cx)
+        .color(transparent_black())
+        .foreground(theme.text_dim)
+        .hover(design::hover(&theme, Tone::Raised))
+        .active(design::pressed(&theme, Tone::Raised));
+    // Made as the round buttons of `widgets::round_button` are, which cannot open a menu: the library draws the picture at three quarters
+    // of the size it is given, so this makes it half of the button.
+    let button = Button::new("chat-more-menu")
+        .custom(look)
+        .icon(Icon::empty().path(assets::MORE))
+        .with_size(Size::Size(px(MORE * 2.0 / 3.0)))
+        .rounded(px(MORE / 2.0))
+        .size(px(MORE))
+        .p_0()
+        .cursor_pointer()
+        .tab_stop(false)
+        .dropdown_menu_with_anchor(Anchor::BottomLeft, menu);
+    let wrapper = div().id("chat-more").flex_none().tooltip(widgets::tip("More", Some("What did not fit in this width"), None, theme)).child(button);
+    named(wrapper, || "chat-more".to_string()).into_any_element()
+}
+
+/// The `+` as a row of the list, for a bar that has no room for it.
+fn attach_row(view: &WeakEntity<ChatView>) -> PopupMenuItem {
+    let view = view.clone();
+    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child("Attach files"), || "chat-more-attach".to_string()))
+        .on_click(move |_, _, cx| {
+            view.update(cx, |this, cx| this.pick_files(cx)).ok();
+        })
+}
+
+/// The voice as a row of the list.
+fn voice_row() -> PopupMenuItem {
+    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child("Dictate"), || "chat-more-voice".to_string()))
+        .on_click(|_, _, _| crate::summon::send(crate::summon::Command::Dictate))
+}
+
+impl ChatView {
+    /// The bar under the field: the `+` (`clip`), the model, the mode and the other settings, the ring of the context, the voice and the
+    /// send (`action`), in the places that `Bar` gives them. Each is drawn as it always was (a chip is a chip and opens its own menu) and
+    /// is listed behind the overflow as its menu where it did not fit.
+    pub(super) fn bar(&mut self, clip: Option<AnyElement>, voice: Option<AnyElement>, action: AnyElement, can_compact: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        // A control that the bar leaves out is not drawn, and its box is not where it was: the names are made again by the ones drawn now.
+        forget_named("chat-attach");
+        forget_named("chat-voice");
+        forget_named("chat-usage");
+        forget_named("chat-context-ring");
+        forget_named("chat-more");
+        let mut entries = Vec::new();
+        if let Some(clip) = clip {
+            let view = view.clone();
+            entries.push(Entry::new(Slot::Attach, clip).listed(move |menu, _, _| menu.item(attach_row(&view))));
+        }
+        entries.extend(self.settings_row(cx).unwrap_or_default());
+        entries.extend(self.ring_entry(can_compact, cx));
+        if let Some(voice) = voice {
+            entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row())));
+        }
+        entries.push(Entry::new(Slot::Send, action));
+        Bar::new(entries, self.behind.clone(), theme, cx).into_any_element()
+    }
+
+    /// The ring of the context as a control of the bar, with its menu for the list of the overflow: what the session has used of its
+    /// window, and the one thing to do about a window that fills up. None where the agent says nothing of its context.
+    fn ring_entry(&mut self, can_compact: bool, cx: &mut Context<Self>) -> Option<Entry> {
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        let (usage, breakdown) = {
+            let term = self.terminal.read(cx);
+            let log = term.chat();
+            let usage = log.and_then(|log| log.usage.clone());
+            let breakdown = log
+                .map(|log| {
+                    if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                        self.render_summary.context_breakdown
+                    } else {
+                        cursor::context_breakdown(&log.items)
+                    }
+                })
+                .unwrap_or((50, 30, 20));
+            (usage, breakdown)
+        };
+        let ring = cursor::usage_ring(usage.as_ref(), breakdown, theme, &view, can_compact, cx)?;
+        let usage = usage?;
+        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, breakdown, theme, can_compact, view)))
+    }
 }
 
 #[cfg(test)]
