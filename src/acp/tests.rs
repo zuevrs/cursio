@@ -2862,8 +2862,32 @@ fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_li
 struct Scrap(PathBuf);
 
 impl Scrap {
-    fn at(path: PathBuf, bytes: &[u8]) -> Scrap {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fn next_id() -> usize {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn own(name: &str, bytes: &[u8]) -> Scrap {
+        let dir = std::env::temp_dir().join(format!("cursio-shapes-{}-{}", std::process::id(), Self::next_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        Scrap(path)
+    }
+
+    fn context(name: &str, bytes: &[u8]) -> Scrap {
+        let ctx = crate::chat::context_dir();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&ctx);
+            let _ = std::fs::set_permissions(&ctx, std::fs::Permissions::from_mode(0o700));
+        }
+        #[cfg(not(unix))]
+        let _ = std::fs::create_dir_all(&ctx);
+        let dir = ctx.join(format!("test-{}-{}", std::process::id(), Self::next_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
         Scrap(path)
     }
@@ -2876,6 +2900,9 @@ impl Scrap {
 impl Drop for Scrap {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
+        if let Some(parent) = self.0.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
     }
 }
 
@@ -2910,7 +2937,7 @@ fn what_an_agent_says_it_takes_in_a_prompt_is_told_to_the_window() {
 
 #[test]
 fn a_picture_goes_in_the_message_for_an_agent_that_takes_pictures_and_is_left_out_with_a_note_for_one_that_does_not() {
-    let picture = Scrap::at(std::env::temp_dir().join(format!("cursio-shapes-{}", std::process::id())).join("shot.png"), &[0x89, b'P', b'N', b'G']);
+    let picture = Scrap::own("shot.png", &[0x89, b'P', b'N', b'G']);
     let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"image": true}}), "look", vec![picture.text()]);
     assert_eq!(prompt[1]["type"], "image", "{prompt}");
     assert_eq!(prompt[1]["mimeType"], "image/png");
@@ -2924,7 +2951,7 @@ fn a_picture_goes_in_the_message_for_an_agent_that_takes_pictures_and_is_left_ou
 
 #[test]
 fn what_a_mention_read_goes_in_the_message_as_text_for_an_agent_that_takes_it_and_as_a_link_for_one_that_does_not() {
-    let kept = Scrap::at(crate::chat::context_dir().join(format!("diff-test{}.md", std::process::id())), b"# changes\n+ one line\n");
+    let kept = Scrap::context("diff-test.md", b"# changes\n+ one line\n");
     // An agent that takes embedded context is given the text itself, which it cannot fail to find.
     let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"embeddedContext": true}}), "review", vec![kept.text()]);
     assert_eq!(prompt[1]["type"], "resource", "{prompt}");
@@ -2935,34 +2962,32 @@ fn what_a_mention_read_goes_in_the_message_as_text_for_an_agent_that_takes_it_an
     let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"image": true}}), "review", vec![kept.text()]);
     assert_eq!(prompt[1]["type"], "resource_link", "{prompt}");
     // A file of the person's own is a link in either case: only what Cursio wrote for the message is put in it.
-    let own = Scrap::at(std::env::temp_dir().join(format!("cursio-shapes-{}", std::process::id())).join("notes.md"), b"mine");
+    let own = Scrap::own("notes.md", b"mine");
     let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"embeddedContext": true}}), "read", vec![own.text()]);
     assert_eq!(prompt[1]["type"], "resource_link", "{prompt}");
     // And text that is too much for a message is a link too.
-    let big = Scrap::at(crate::chat::context_dir().join(format!("terminal-big{}.txt", std::process::id())), &vec![b'x'; (dialect::MOST_EMBEDDED + 1) as usize]);
+    let big = Scrap::context("terminal-big.txt", &vec![b'x'; (dialect::MOST_EMBEDDED + 1) as usize]);
     let (prompt, _) = prompt_for("agent", json!({"promptCapabilities": {"embeddedContext": true}}), "read", vec![big.text()]);
     assert_eq!(prompt[1]["type"], "resource_link", "{prompt}");
 }
 
 #[test]
 fn omp_is_given_the_path_of_a_file_in_words_as_its_link_loses_the_address() {
-    let own = Scrap::at(std::env::temp_dir().join(format!("cursio-shapes-{}", std::process::id())).join("plan.md"), b"steps");
+    let own = Scrap::own("plan.md", b"steps");
     let (prompt, _) = prompt_for("omp", json!({"promptCapabilities": {"embeddedContext": true}}), "follow", vec![own.text()]);
     assert_eq!(prompt, json!([{"type": "text", "text": "follow"}, {"type": "text", "text": format!("Attached file: {}", own.text())}]));
     // The others keep the address of a link, and are given one.
     let (prompt, _) = prompt_for("codex-acp", json!({}), "follow", vec![own.text()]);
     assert_eq!(prompt[1]["type"], "resource_link", "{prompt}");
     // What a mention read is the text itself for omp too, where it takes it.
-    let kept = Scrap::at(crate::chat::context_dir().join(format!("terminal-omp{}.txt", std::process::id())), b"$ cargo test\nok\n");
+    let kept = Scrap::context("terminal-omp.txt", b"$ cargo test\nok\n");
     let (prompt, _) = prompt_for("omp", json!({"promptCapabilities": {"embeddedContext": true}}), "why", vec![kept.text()]);
     assert_eq!(prompt[1]["type"], "resource", "{prompt}");
 }
 
 #[test]
 fn a_file_over_the_most_that_goes_with_a_message_is_left_out_with_a_note() {
-    let dir = std::env::temp_dir().join(format!("cursio-shapes-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let huge = Scrap(dir.join("huge.bin"));
+    let huge = Scrap::own("huge.bin", &[]);
     std::fs::File::create(&huge.0).unwrap().set_len(crate::chat::MOST_FILE + 1).unwrap();
     let (prompt, told) = prompt_for("agent", json!({"promptCapabilities": {"image": true}}), "here", vec![huge.text()]);
     assert_eq!(prompt, json!([{"type": "text", "text": "here"}]));
