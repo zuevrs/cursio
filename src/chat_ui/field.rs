@@ -1,0 +1,92 @@
+//! How big the writing field at the foot of the chat is, and when the ring is drawn round it. The numbers are here so that the render and
+//! the test of the layout read the same ones; nothing in this file draws.
+//!
+//! The field is thin, as the one in Cursor is: nothing is reserved above what is written, so an empty one is a single line of text over
+//! the row of controls (75 points with the 19-point line), and it grows by a line for each row that is written, to ten. It has no frame
+//! at rest: its fill is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
+
+use super::{CHIP, S1};
+
+/// How many rows of text the field has when nothing is written, and the most that it grows to; past that the text scrolls inside.
+pub(super) const REST_ROWS: usize = 1;
+pub(super) const MAX_ROWS: usize = 10;
+/// A row of the text. GPUI draws a line at a whole number of points: the 19.5 of the prose (13 at 1.5) would be drawn as 20, and five
+/// rows of 20 make a card of 156 where Cursor's, with its 19.5, is 154. 19 is the line that keeps the card inside Cursor's numbers.
+pub(super) const LINE: f32 = 19.0;
+/// The room above the text, between the text and the controls, and under the controls.
+pub(super) const TOP: f32 = 12.0;
+pub(super) const GAP: f32 = 8.0;
+pub(super) const BOTTOM: f32 = 8.0;
+/// A row of controls: the Send button, which is the tallest of them.
+pub(super) const CONTROLS: f32 = 28.0;
+/// The room at the sides of the card: the text and the files stand 12 from its edge, the controls 8 (their own padding makes up the rest).
+pub(super) const SIDE: f32 = 12.0;
+pub(super) const SIDE_CONTROLS: f32 = 8.0;
+/// What the kit leaves at each side of its smallest textarea, which is the only size with nothing above and below the text: taken from
+/// `SIDE`, so that the text still stands where `SIDE` says.
+pub(super) const KIT_SIDE: f32 = 4.0;
+
+/// How high `control_rows` rows of controls are. One row is as tall as the Send button; the chips that do not fit wrap into rows of their
+/// own, `CHIP` high with `S1` between them (two rows are the same 56 as two of the Send button).
+fn controls(control_rows: usize) -> f32 {
+    match control_rows {
+        0 | 1 => CONTROLS,
+        n => n as f32 * CHIP + (n - 1) as f32 * S1,
+    }
+}
+
+/// How high the card is with `rows` of text and `control_rows` rows of controls, when a row of text is `line` high; what is attached
+/// above the text comes on top of that. An empty text still has its one row, the bar of controls is never less than one row, and the
+/// text stops growing at `MAX_ROWS`.
+pub(super) fn height(rows: usize, control_rows: usize, line: f32) -> f32 {
+    TOP + rows.clamp(REST_ROWS, MAX_ROWS) as f32 * line + GAP + controls(control_rows) + BOTTOM
+}
+
+/// Whether the ring is drawn: only when the field has the keyboard and the keyboard is what was used last. It is GPUI's `focus_visible`
+/// rule, worked out by hand, because the style can only be given to the element that tracks the focus handle, and that is the kit's own.
+/// A field that opened with the focus, or that was clicked, is a field that is being pointed at and wants no ring.
+pub(super) fn ring_shown(focused: bool, keyboard: bool) -> bool {
+    focused && keyboard
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_field_is_a_row_of_text_over_a_row_of_controls() {
+        assert_eq!(height(REST_ROWS, 1, 19.5), 75.5);
+        assert_eq!(height(0, 1, 19.5), 75.5, "a field with nothing in it still has its one row");
+    }
+
+    #[test]
+    fn the_field_grows_by_a_line_for_each_row_and_stops_at_ten() {
+        assert_eq!(height(5, 1, 19.5), 153.5);
+        assert_eq!(height(10, 1, 19.5), 251.0);
+        assert_eq!(height(MAX_ROWS + 1, 1, 19.5), 251.0, "past ten rows the text scrolls and the card does not grow");
+        assert_eq!(height(400, 1, 19.5), 251.0);
+    }
+
+    #[test]
+    fn a_bar_of_controls_that_wraps_adds_a_row_of_chips_and_never_takes_one_away() {
+        assert_eq!(height(1, 2, 19.5), 75.5 + CONTROLS, "the second row is a chip and the gap, as much as a Send button");
+        assert_eq!(height(1, 3, 19.5), 75.5 + 58.0, "three rows: three chips and two gaps");
+        assert_eq!(height(1, 5, 19.5), 75.5 + 118.0, "five rows: five chips and four gaps");
+        assert_eq!(height(1, 0, 19.5), 75.5, "a bar has one row at least, whatever was counted");
+    }
+
+    #[test]
+    fn the_line_is_a_whole_number_of_points_and_keeps_the_card_inside_the_numbers_of_cursor() {
+        assert_eq!(LINE.fract(), 0.0, "GPUI rounds a line to whole points, so a fraction would be drawn as another number");
+        assert!(height(REST_ROWS, 1, LINE) <= 76.5, "an empty card is {} high", height(REST_ROWS, 1, LINE));
+        assert!(height(5, 1, LINE) <= 154.5, "a card of five rows is {} high", height(5, 1, LINE));
+    }
+
+    #[test]
+    fn the_ring_is_shown_only_while_the_keyboard_has_the_field() {
+        assert!(ring_shown(true, true));
+        assert!(!ring_shown(true, false), "a field that was clicked or opened with the focus has no ring");
+        assert!(!ring_shown(false, true), "a field that does not have the keyboard shows none, whatever was typed last");
+        assert!(!ring_shown(false, false));
+    }
+}
