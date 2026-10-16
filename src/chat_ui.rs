@@ -2034,7 +2034,6 @@ impl ChatView {
     /// The strip at the top right of the chat column: the Find button. The `Env` pill that stood beside it is gone: where a session runs is
     /// said once, in the strip under the field, and only when it is not plain.
     fn header_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = self.theme;
         self.terminal.read(cx).chat()?;
 
         Some(
