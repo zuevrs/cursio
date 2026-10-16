@@ -731,13 +731,14 @@ impl Workspace {
             .gap(px(controls::XS))
             .rounded(px(controls::RADIUS))
             .cursor_pointer()
-            .when(open, |this| this.selected_tone(&theme, Tone::Ground))
-            .child(glyph(BOARD_ICON, controls::ICON, ink))
-            .children(count)
-            .tooltip(widgets::tip_with("Board".to_string(), board_hint(alerts), theme))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx)));
+            .when(open, |this| this.selected_tone(&theme, Tone::Ground));
+        let board = controls::lit_on(board, ElementId::from("bar-board"), open, controls::RADIUS, Tone::Ground, &theme, window, cx);
         let board = probe::named(
-            controls::lit_on(board, ElementId::from("bar-board"), open, controls::RADIUS, Tone::Ground, &theme, window, cx),
+            board
+                .child(glyph(BOARD_ICON, controls::ICON, ink))
+                .children(count)
+                .tooltip(widgets::tip_with("Board".to_string(), board_hint(alerts), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx))),
             || "bar-board".to_string(),
         );
         div()

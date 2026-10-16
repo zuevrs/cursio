@@ -184,6 +184,7 @@ pub fn lit(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, theme: &
 }
 
 /// The same for an element that stands on another tone than a pane (a tab on the ground, a row of a menu).
+/// Call this before adding the element's children: when motion is on, the hover is an opaque child that lies under what is added after it.
 #[allow(clippy::too_many_arguments)]
 pub fn lit_on(
     el: Stateful<Div>,
