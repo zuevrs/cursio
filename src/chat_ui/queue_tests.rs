@@ -71,3 +71,69 @@ fn a_message_that_waits_is_drawn_once_over_the_field_and_has_its_row_when_the_ag
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_scrolled_up_reader_keeps_their_place_and_unread_counts_a_taken_queued_message_once(cx: &mut TestAppContext) {
+    let mut initial = Vec::new();
+    for i in 0..16 {
+        initial.push(Event::User { text: format!("Question {i}"), queued: false, files: Vec::new() });
+        initial.push(Event::Started);
+        initial.push(Event::Said { text: format!("Paragraph {i}: {}\n\nSecond line of {i}.", "word ".repeat(30)), fresh: true });
+        initial.push(Event::Done { how: chat::How::Fine, words: "done".into(), secs: 1 });
+    }
+    initial.push(Event::User { text: "Active turn".into(), queued: false, files: Vec::new() });
+    initial.push(Event::Started);
+    initial.push(Event::Working { doing: Some("Thinking".into()), secs: 1 });
+    let (_guard, handle, terminal, view) = chat_window(cx, true, initial);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(640.0)));
+        window.render_frame(cx);
+        window.render_frame(cx);
+        // Scroll to the top of the conversation.
+        let list = view.read(cx).list.clone();
+        list.update(cx, |list, cx| {
+            list.scroll_to_item(0, cx);
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).list.read(cx).is_scrolled_up());
+        assert_eq!(view.read(cx).unread, 0);
+
+        // Two messages wait in the strip, and the first is taken back: the strip alone and the taken-back message count 0.
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[waiting("Take me back", &[]), waiting("Keep me queued", &[])], cx);
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        assert!(view.read(cx).list.read(cx).is_scrolled_up());
+        assert_eq!(view.read(cx).unread, 0, "the strip alone does not count");
+
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::Unqueued { at: 0 }], cx);
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        assert!(view.read(cx).list.read(cx).is_scrolled_up());
+        assert_eq!(view.read(cx).unread, 0, "a message taken back never counts");
+
+        // The active turn ends without saying a new `Said` block, and the agent takes "Keep me queued" from the queue:
+        // the scrolled-up reader stays scrolled up, and `unread` counts the taken message once (1, not 0 and not 2).
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::Done { how: chat::How::Fine, words: "done".into(), secs: 2 }, Event::Started], cx);
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        assert!(view.read(cx).list.read(cx).is_scrolled_up(), "taking a queued message must not scroll a scrolled-up reader to the end");
+        assert_eq!(view.read(cx).unread, 1, "a message taken from the queue counts once");
+
+        // At the end of the conversation, the unread count is gone.
+        let list = view.read(cx).list.clone();
+        list.update(cx, |list, cx| list.scroll_to_end(cx));
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(!view.read(cx).list.read(cx).is_scrolled_up());
+        assert_eq!(view.read(cx).unread, 0, "the count is gone at the end");
+    })
+    .unwrap();
+}
+

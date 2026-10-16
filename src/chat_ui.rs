@@ -1185,27 +1185,26 @@ impl ChatView {
                 }
             }
         }
-        // What the agent wrote since the last look counts, for a reader who is away from the end of the conversation: away is further than a
-        // row from it (see `motion::at_the_end`). A turn of the reader's own goes to the end whatever they were reading, and what the agent
-        // does goes there only while they are at it.
-        let said = log.items.get(seen..).map_or(0, |new| new.iter().filter(|item| matches!(item, Item::Said(_))).count());
-        let came = match log.items.get(seen..) {
-            Some(new) if new.iter().any(|item| matches!(item, Item::User { queued: false, .. })) => motion::Came::You,
-            _ => motion::Came::Agent,
-        };
+        // What the agent wrote since the last look, and any message taken from the queue into the transcript, count for a reader who is away
+        // from the end of the conversation: away is further than a row from it (see `motion::at_the_end`). A turn that the reader sent straight
+        // into the transcript goes to the end whatever they were reading; a message taken from the queue and what the agent does go there only
+        // while the reader is at the end.
+        let (came, arrived, took_queued) = motion::arrived_drawn(&log.items, seen, waiting, self.waiting);
         // The end that the reader is at is the end of what is drawn: the messages that wait, at the end of the items, have no row.
         let end = last_drawn(&slots).and_then(|last| self.spans.borrow().end_of(last));
         let goes = motion::goes_to_end(came, end);
         self.told = told;
         let scrolled_up = self.list.read(cx).is_scrolled_up();
-        if scrolled_up && !goes {
-            self.unread = motion::unread_after(self.unread, said, true);
-        }
         // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was opened stays
         // open. Any other loss of rows is that it began again.
         let shrank = sigs.len() < before.len();
         let kept = if shrank { before.iter().zip(&sigs).take_while(|(then, now)| then == now).count() } else { 0 };
         let taken_back = shrank && before.len() - kept <= waiting;
+        self.unread = if shrank && !taken_back {
+            0
+        } else {
+            motion::unread_after(self.unread, arrived, scrolled_up && !goes)
+        };
         let began = shrank && !taken_back || (before.is_empty() && from == 0 && log.items.len() > chat_msgs::FIRST);
         // The rows that are left out are looked for again when it began again, and when the conversation has grown to twice what is
         // built while the reader is at its end and has not asked for more: the top is let go, as it is far from sight (see `window`).
@@ -1283,7 +1282,7 @@ impl ChatView {
                         list.remeasure_items(range, cx);
                     }
                     // The reader is a scroll of less than a row from the end, or has said something: the list goes with what came.
-                    if added > 0 && scrolled_up && goes {
+                    if (added > 0 || took_queued) && scrolled_up && goes {
                         list.scroll_to_end(cx);
                     }
                 });
@@ -1316,13 +1315,18 @@ impl ChatView {
         // came back on `session/load` after a crash), Return or Send starts the front queued message; not while a question waits (the
         // card has the keyboard then).
         if text.is_empty() && self.files.is_empty() {
-            let can_start_queued = self.terminal.read(cx).chat().is_some_and(|log| {
-                log.asked().is_none()
-                    && log.working.is_none()
-                    && log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. }))
+            let first_waiting = self.terminal.read(cx).chat().and_then(|log| {
+                if log.asked().is_some() || log.working.is_some() {
+                    return None;
+                }
+                log.items.iter().find_map(|item| match item {
+                    Item::User { text, queued: true, .. } => Some(text.clone()),
+                    _ => None,
+                })
             });
-            if can_start_queued && self.tell(&chat::Input::QueueMove { from: 0, to: 0 }, cx) {
-                self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+            if let Some(queued_text) = first_waiting
+                && self.tell(&chat::Input::SendNow { at: 0, text: queued_text }, cx)
+            {
                 cx.notify();
             }
             return;
@@ -1332,6 +1336,11 @@ impl ChatView {
         if !self.ask_gives_way(cx) {
             return;
         }
+        let waits = self
+            .terminal
+            .read(cx)
+            .chat()
+            .is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
         let sent = {
             let files = self.files.iter().map(|file| file.path.clone()).collect();
             let sent = self.tell(&chat::Input::Say { text: text.clone(), files }, cx);
@@ -1357,8 +1366,11 @@ impl ChatView {
         crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &keys);
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
         self.draft_edited = false;
-        // What was said is at the end of it.
-        self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+        // What was said straight into the conversation is at the end of it; what waits in the strip above the field leaves a
+        // scrolled-up reader where they are.
+        if !waits {
+            self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+        }
         self.empty = true;
         cx.notify();
     }
@@ -4068,7 +4080,11 @@ impl Render for ChatView {
                     .mb(px(S2))
                     .text_size(px(META))
                     .label(if unread > 0 { format!("{unread} new") } else { "Latest".to_string() });
-                if scrolled_up { named(button, || "chat-latest".to_string()) } else { button }
+                if scrolled_up {
+                    named(named(button, || "chat-latest".to_string()), move || format!("chat-latest-{unread}"))
+                } else {
+                    button
+                }
             })
         };
 
