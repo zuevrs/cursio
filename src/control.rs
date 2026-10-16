@@ -44,7 +44,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio close [--subtree] PANE
                               end a pane (with --subtree: and its child panes)
        cursio agent start [--name N] [--cwd DIR] [--prompt TEXT] [--wait] [--] COMMAND...
-                              start an agent in a new pane, and give it work
+                              start an agent in a new pane, and give it work (exit 5 when refused)
        cursio agent prompt PANE [--wait] [--timeout SECONDS] [--] TEXT...
                               give the agent in a pane work
        cursio agent explain [PANE] [--json]
@@ -115,7 +115,8 @@ A PANE is the number `cursio ps` shows, or the name it was given (`cursio spawn
 --name`, a rig's seats are rig/seat); in a pane, $CURSIO_PANE is its own number.
 These work with no window open, and what they start appears as a tab in the
 window when there is one. Exit status: 0 done, 1 not in time, 2 not understood
-or no such pane, 3 the program in the pane ended first.
+or no such pane, 3 the program in the pane ended first, 5 refused by the
+orchestration caps or an idempotence mismatch.
 
 --machine NAME, with any of them, is about the panes of another computer (a
 [[machine]] of the config file, reached over ssh) instead of this one's: the
@@ -451,6 +452,7 @@ pub const EXIT_IDLE: i32 = 0;
 pub const EXIT_BLOCKED: i32 = 2;
 pub const EXIT_EXITED: i32 = 3;
 pub const EXIT_STALLED: i32 = 4;
+pub const EXIT_REFUSED: i32 = 5;
 pub const EXIT_TIMEOUT: i32 = 124;
 
 /// Default output silence threshold (in seconds) while working before a pane is considered `stalled`.
@@ -977,17 +979,46 @@ fn here() -> Option<String> {
     std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned())
 }
 
+/// The pane in the environment (`CURSIO_PANE`), regardless of `--machine`.
+fn env_pane() -> Option<u32> {
+    std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
+}
+
 /// The pane the command is run in. (Not another computer's.)
 fn mine() -> Option<u32> {
     if machine().is_some() {
         return None;
     }
-    std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
+    env_pane()
 }
 
 /// Returns the pane ID from `CURSIO_PANE` when running inside a local Cursio pane.
 pub fn current_pane() -> Option<u32> {
     mine()
+}
+
+/// Checks local `[orchestration]` caps when a pane starts a child on `--machine`.
+fn check_machine_parent_caps(parent: Option<u32>) -> Result<(), String> {
+    let Some(parent) = parent else {
+        return Ok(());
+    };
+    if machine().is_none() {
+        return Ok(());
+    }
+    let config = Config::load().0;
+    let relations = match connect_to(None, false).and_then(|mut line| panes_of(&mut line)) {
+        Ok(panes) => panes
+            .iter()
+            .map(|p| crate::server::Relation {
+                id: p.id,
+                parent: None,
+                is_agent: p.status.is_some() || crate::server::is_agent_process(&p.process, &config),
+                exited: p.exited,
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    crate::server::check_orchestration_caps(&config.orchestration, &relations, Some(parent))
 }
 
 /// Whether `command` is one of those that work panes.
@@ -1055,8 +1086,9 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
     Some(match result {
         Ok(code) => code,
         Err(message) => {
+            let code = if message.starts_with("refused:") { EXIT_REFUSED } else { 2 };
             eprintln!("cursio: {message}");
-            2
+            code
         }
     })
 }
@@ -1091,6 +1123,8 @@ fn spawn(rest: &[String]) -> Done {
     if let Some(extra) = args.words.first() {
         return Err(format!("{extra}: spawn takes options only (--run COMMAND starts something in it)"));
     }
+    let parent_pane = env_pane();
+    check_machine_parent_caps(parent_pane)?;
     let mut line = connect(true)?;
     let launched = launch(
         &mut line,
@@ -1098,7 +1132,7 @@ fn spawn(rest: &[String]) -> Done {
             cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
             name: args.option(&["--name"]).map(str::to_string),
             input: args.option(&["--run"]).map(|command| format!("{command}\r")),
-            parent_pane: mine(),
+            parent_pane,
         },
     )?;
     println!("{launched}");
@@ -1705,6 +1739,8 @@ fn agent_start(rest: &[String]) -> Done {
     }
     let command = command_line(&args.words);
     let timeout = args.number(&["--timeout"])?.map(Duration::from_secs_f64);
+    let parent_pane = env_pane();
+    check_machine_parent_caps(parent_pane)?;
     let mut line = connect(true)?;
     let pane = launch(
         &mut line,
@@ -1712,7 +1748,7 @@ fn agent_start(rest: &[String]) -> Done {
             cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
             name: args.option(&["--name"]).map(str::to_string),
             input: Some(format!("{command}\r")),
-            parent_pane: mine(),
+            parent_pane,
         },
     )?;
     println!("{pane}");

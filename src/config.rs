@@ -747,6 +747,24 @@ pub struct ToolsConfig {
     pub set: ToolsSet,
 }
 
+/// Limits on how agents in panes may start other panes and subagents (`cursio agent start`, `cursio spawn`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct OrchestrationConfig {
+    /// Whether an agent in a pane may start child panes or subagents.
+    pub enabled: bool,
+    /// How deep a chain of subagents may go from a root agent (1 allows a root agent and its direct subagents).
+    pub max_depth: u32,
+    /// How many live child panes one parent pane may have at once.
+    pub max_children: u32,
+}
+
+impl Default for OrchestrationConfig {
+    fn default() -> Self {
+        Self { enabled: true, max_depth: 1, max_children: 6 }
+    }
+}
+
 /// What the agent of one of Cursio's chats is given of Cursio's tools, through the session itself (`cursio acp --tools`):
 /// none, which is what a chat is unless it is asked; what only looks; the panes and the browser; or those and the screen.
 /// The settings' Tools page switches it on at the level that is chosen there for the agents that are given the tools.
@@ -1303,6 +1321,8 @@ pub struct Config {
     pub own_acp: Vec<AcpAgentConfig>,
     /// The agent that New Chat starts: its name, or its id in the catalogue. Left out, it is the first that is ready.
     pub default_chat_agent: Option<String>,
+    /// Limits on subagent orchestration (`[orchestration]`).
+    pub orchestration: OrchestrationConfig,
 }
 
 #[allow(clippy::derivable_impls)]
@@ -1355,6 +1375,7 @@ impl Default for Config {
             browser_panel: BrowserPanel::default(),
             own_acp: Vec::new(),
             default_chat_agent: None,
+            orchestration: OrchestrationConfig::default(),
         }
     }
 }
@@ -1976,6 +1997,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # args = ["--acp"]
 # env = ["MY_AGENT_API_KEY"]
 # cwd = "~/work"
+
+# Subagent orchestration: how far an agent in a pane may go when it starts other
+# panes or agents (`cursio agent start`, `cursio spawn`). `max_depth = 1` lets a
+# root agent start direct subagents, and refuses grandchildren; `max_children = 6`
+# limits how many live child panes one parent pane may have at once.
+# [orchestration]
+# enabled = true
+# max_depth = 1
+# max_children = 6
 "##;
 
 /// Makes sure a config file exists to be edited, and says where it is.
