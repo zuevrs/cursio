@@ -4246,7 +4246,15 @@ impl Render for ChatView {
             .pt(px(field::TOP))
             .pb(px(field::GAP))
             .children(files.map(|files| div().px(px(field::SIDE)).child(files)))
-            .child(input);
+            .child(input)
+            // The text is one line thin and the card is not: a click on what is round the text (above it, between it and the controls)
+            // gives the field the focus, as a click on the card does in Cursor, where the whole card is the field.
+            .when(usable, |this| {
+                this.cursor_text().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| window.focus(&this.focus, cx)),
+                )
+            });
         // The card is a panel (14). The strips that dock onto it (`queued_strip`, the roster of the agents) still round with `ROUND`.
         let radius = design::R_PANEL;
         let outline = div()
