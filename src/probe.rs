@@ -108,6 +108,19 @@ pub fn centre(name: &str) -> Option<(f32, f32)> {
     SEEN.lock().unwrap().get(name).map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
 }
 
+/// The name and middle of the lowest control starting with `prefix` whose vertical centre lies in `y_min..=y_max`.
+#[cfg(feature = "offscreen")]
+pub fn lowest_with_prefix(prefix: &str, y_min: f32, y_max: f32) -> Option<(String, (f32, f32))> {
+    SEEN.lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(name, (x, y, w, h))| {
+            let cy = y + h / 2.0;
+            (name.starts_with(prefix) && cy >= y_min && cy <= y_max).then(|| (name.clone(), (x + w / 2.0, cy)))
+        })
+        .max_by(|a, b| a.1.1.total_cmp(&b.1.1))
+}
+
 /// Every control that is known, one to a line.
 #[cfg(feature = "offscreen")]
 pub fn all() -> String {

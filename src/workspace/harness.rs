@@ -144,6 +144,19 @@ impl Workspace {
         out
     }
 
+    /// Whether the conversation in front is ready (`ready`, `working`, `items.len()`, and `state_line`), for `bench` steps.
+    #[cfg(feature = "offscreen")]
+    pub fn chat_bench_state(&self, cx: &gpui_kit::App) -> Option<(bool, bool, usize, String)> {
+        let pane = self.focused_pane()?;
+        let log = pane.terminal.read(cx).chat()?;
+        let state = pane
+            .chat
+            .as_ref()
+            .map(|chat| chat.read(cx).state_line(cx))
+            .unwrap_or_else(|| "plain".to_string());
+        Some((log.ready, log.working.is_some(), log.items.len(), state))
+    }
+
     /// Rings the bell in the focused pane, as a program would.
     pub fn ring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
