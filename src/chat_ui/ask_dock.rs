@@ -7,11 +7,14 @@
 //!
 //! The keyboard. A card that appears while the field has the keyboard and nothing is written in it takes the keyboard, so that the keys
 //! `A` to `Z` and `1` to `9` pick a row; one that appears while something is written, or while the keyboard is anywhere else, does not take
-//! it (a half-typed message, or a terminal in another pane, is never taken). It is reached by a click, or by Tab.
+//! it (a half-typed message, or a terminal in another pane, is never taken). It is reached by a click, or by Tab. A character that the card has
+//! no use for, typed while the card has the keyboard, is the start of a message: the keyboard goes to the field of the message and the
+//! character is written there (`ask_key_target` says which keys those are), and so does a paste. The card stays up, with what was picked
+//! kept, until the message is sent; sending it lets the question go and the words go on as a steer (`ask_gives_way`).
 
 use super::ask_card::{self, Act, Always, Draft, Foot, Look, On, Press, Reply, Spec};
 use super::*;
-use gpui_kit::KeyDownEvent;
+use gpui_kit::{KeyDownEvent, Keystroke};
 use std::rc::Rc;
 
 /// How long a card whose answer went waits for the agent to take it before it can be pressed again (an agent that does not take what it was
@@ -50,6 +53,67 @@ pub(super) fn row(ask: &Ask, ix: usize, theme: Theme, view: &WeakEntity<ChatView
         .unwrap_or_default();
     let from = view.read_with(cx, |this, cx| this.answered_from(ask.id, cx)).ok().flatten();
     ask_card::line(ask, answer, &kind, from, theme)
+}
+
+/// Where a key goes when the keyboard is in the card that asks and not in the field of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Keyed {
+    /// A key of the card's: Escape, Enter, the arrows and Space where a row is picked from, and the letter or digit of a row.
+    Card,
+    /// A character the card has no use for: it begins a message to the agent, and goes to the field of the message with the keyboard.
+    Message(String),
+    /// Command-V: what is on the clipboard goes to the field of the message as well.
+    Paste,
+    /// A key that is nobody's here: a command key, a key that writes nothing (Tab, Backspace, a function key), an arrow where there are no
+    /// rows, a space that would only begin a message with a blank.
+    Past,
+}
+
+/// The row that a key is the own shortcut of: `1` to `9` and `a` to `z`, with no Shift (a capital is a letter to write), among the `reach`
+/// rows that the keys can reach.
+fn row_of(keys: &Keystroke, reach: usize) -> Option<usize> {
+    if keys.modifiers.shift {
+        return None;
+    }
+    Draft::row_of_key(&keys.key).filter(|at| *at < reach)
+}
+
+/// What a key writes, when it writes something: what the keyboard made of it (a capital, a symbol, a letter of another script), and else
+/// the key itself where it is one character (a key that was pressed by a script has no more than that). Blanks alone, control characters
+/// and the private-use characters that the keys of a Mac's keyboard are named by do not write anything.
+fn written(keys: &Keystroke) -> Option<String> {
+    let text = match &keys.key_char {
+        Some(text) => text.clone(),
+        None if keys.key.chars().count() == 1 && keys.modifiers.shift => keys.key.to_uppercase(),
+        None if keys.key.chars().count() == 1 => keys.key.clone(),
+        None => return None,
+    };
+    let writes = !text.trim().is_empty() && !text.chars().any(|ch| ch.is_control() || ('\u{e000}'..='\u{f8ff}').contains(&ch));
+    writes.then_some(text)
+}
+
+/// Where a key goes while a question waits and the keyboard is in the card (not in its field): what the card uses is its own (`reach` rows
+/// can be keyed; `permits` is a permission, which has buttons and no rows to step through), a character it has no use for begins a
+/// message in the field of the message, Command-V pastes there, and any other key is nobody's. This is the one place that says which
+/// keys are the card's, so a key that the card gets is never taken for a message, and one that it does not get is never lost.
+pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool) -> Keyed {
+    let modifiers = &keys.modifiers;
+    if modifiers.platform && !modifiers.control && !modifiers.alt && !modifiers.shift && keys.key == "v" {
+        return Keyed::Paste;
+    }
+    // Every other key with Control, Command, Option or Fn is a command, and not text.
+    if modifiers.control || modifiers.platform || modifiers.alt || modifiers.function {
+        return Keyed::Past;
+    }
+    match keys.key.as_str() {
+        "escape" | "enter" => return Keyed::Card,
+        "up" | "down" | "space" if !permits => return Keyed::Card,
+        _ => {}
+    }
+    if row_of(keys, reach).is_some() {
+        return Keyed::Card;
+    }
+    written(keys).map_or(Keyed::Past, Keyed::Message)
 }
 
 impl ChatView {
@@ -278,12 +342,20 @@ impl ChatView {
             self.ask.draft = Draft::default();
         }
         let keys = &event.keystroke;
+        let in_field = self.ask.field.read(cx).focus.is_focused(window);
+        // The card is no place for words of the user's own: a character it has no use for, and a paste, are the start of a message.
+        if !in_field {
+            match ask_key_target(keys, spec.reach(), spec.permits()) {
+                Keyed::Message(text) => return self.ask_to_message(Some(&text), window, cx),
+                Keyed::Paste => return self.ask_to_message(None, window, cx),
+                Keyed::Card | Keyed::Past => {}
+            }
+        }
         let modifiers = &keys.modifiers;
         let plain = !modifiers.control && !modifiers.platform && !modifiers.alt;
         if !plain {
             return false;
         }
-        let in_field = self.ask.field.read(cx).focus.is_focused(window);
         let on_card = self.ask.focus.is_focused(window);
         let words = self.ask.field.read(cx).text().to_string();
         match keys.key.as_str() {
@@ -331,15 +403,262 @@ impl ChatView {
                 cx.notify();
                 true
             }
-            key if !modifiers.shift => match Draft::row_of_key(key) {
-                Some(at) if at < spec.reach() => {
+            _ => match row_of(keys, spec.reach()) {
+                Some(at) => {
                     self.ask.draft.keys = true;
                     self.ask_act(Act::Row(at), window, cx);
                     true
                 }
-                _ => false,
+                None => false,
             },
-            _ => false,
         }
+    }
+
+    /// A key that the card has no use for goes to the field of the message as if the field had been clicked first: the keyboard moves there
+    /// and the character is written, or the clipboard is pasted (the paste of a picture or a file too: it is the field's own). The card stays
+    /// as it is, with what was picked kept, until the message is sent. Written into the field here, and not left to the platform's text input
+    /// after a change of focus, because the platform's input handler is the one of the last frame, and the first character would be lost.
+    /// Whether the key was taken: not while the agent cannot be written to (the field is shut then), where it is nobody's, as it was.
+    fn ask_to_message(&mut self, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
+            return false;
+        }
+        window.focus(&self.focus, cx);
+        match text {
+            Some(text) => self.type_text(text, window, cx),
+            None => window.dispatch_action(Box::new(Paste), cx),
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(text: &str) -> Keystroke {
+        Keystroke::parse(text).unwrap()
+    }
+
+    /// Where `text` (a keystroke, as `Keystroke::parse` has it: `shift-a->A` is a capital A) goes, on a card with `reach` rows.
+    fn goes(text: &str, reach: usize) -> Keyed {
+        ask_key_target(&key(text), reach, false)
+    }
+
+    fn message(text: &str) -> Keyed {
+        Keyed::Message(text.to_string())
+    }
+
+    #[test]
+    fn a_letter_that_no_row_has_begins_a_message() {
+        // Three rows are A, B and C: D and the rest write.
+        assert_eq!(goes("d->d", 3), message("d"));
+        assert_eq!(goes("h->h", 3), message("h"));
+        assert_eq!(goes("z->z", 3), message("z"));
+        // A key that a script pressed has no more than the key: it is written as it is, and a capital with Shift.
+        assert_eq!(goes("h", 3), message("h"));
+        assert_eq!(goes("shift-h", 3), message("H"));
+    }
+
+    #[test]
+    fn the_letter_and_the_digit_of_a_row_are_the_cards_and_no_others() {
+        for row in ["a->a", "b->b", "c->c", "1->1", "2->2", "3->3"] {
+            assert_eq!(goes(row, 3), Keyed::Card, "{row}");
+        }
+        // The fourth row is not there: its letter and its digit are words.
+        assert_eq!(goes("d->d", 3), message("d"));
+        assert_eq!(goes("4->4", 3), message("4"));
+        // A card with no rows to key (a permission, a line to write) leaves every letter and digit to the message.
+        assert_eq!(goes("a->a", 0), message("a"));
+        assert_eq!(goes("1->1", 0), message("1"));
+        // `0` is no row's, whatever the number of rows.
+        assert_eq!(goes("0->0", 9), message("0"));
+        // A capital is not the key of a row: it is a letter that is written.
+        assert_eq!(goes("shift-a->A", 3), message("A"));
+    }
+
+    #[test]
+    fn enter_escape_the_arrows_and_space_are_the_cards_where_a_row_is_picked() {
+        for key in ["enter", "escape", "up", "down", "space", "shift-enter", "shift-space"] {
+            assert_eq!(goes(key, 3), Keyed::Card, "{key}");
+        }
+        // Enter and Escape are the card's on a permission too (allow, let go of); the arrows and Space have nothing to move there.
+        assert_eq!(ask_key_target(&key("enter"), 0, true), Keyed::Card);
+        assert_eq!(ask_key_target(&key("escape"), 0, true), Keyed::Card);
+        assert_eq!(ask_key_target(&key("up"), 0, true), Keyed::Past);
+        assert_eq!(ask_key_target(&key("down"), 0, true), Keyed::Past);
+    }
+
+    #[test]
+    fn a_space_never_begins_a_message() {
+        // On a permission a space is nobody's, and a blank is not a word that moves the keyboard.
+        assert_eq!(ask_key_target(&key("space->\u{20}"), 0, true), Keyed::Past);
+        assert_eq!(ask_key_target(&key("space"), 0, true), Keyed::Past);
+    }
+
+    #[test]
+    fn a_key_with_control_command_or_option_is_a_command_and_no_text() {
+        for chord in ["ctrl-a->a", "ctrl-c", "cmd-a->a", "cmd-c->c", "cmd-shift-p->P", "alt-d->d", "alt-shift-d->D", "ctrl-1->1", "fn-h"] {
+            assert_eq!(goes(chord, 3), Keyed::Past, "{chord}");
+        }
+        // Not even where it would be a row's key.
+        assert_eq!(goes("cmd-a->a", 3), Keyed::Past);
+    }
+
+    #[test]
+    fn command_v_is_a_paste_and_only_it() {
+        assert_eq!(goes("cmd-v", 3), Keyed::Paste);
+        assert_eq!(goes("cmd-v->v", 0), Keyed::Paste);
+        assert_eq!(ask_key_target(&key("cmd-v"), 0, true), Keyed::Paste);
+        // With another modifier it is another command; without Command it is the letter V.
+        assert_eq!(goes("cmd-shift-v", 3), Keyed::Past);
+        assert_eq!(goes("ctrl-cmd-v", 3), Keyed::Past);
+        assert_eq!(goes("alt-cmd-v", 3), Keyed::Past);
+        assert_eq!(goes("ctrl-v", 3), Keyed::Past);
+        assert_eq!(goes("v->v", 3), message("v"));
+    }
+
+    #[test]
+    fn a_key_that_writes_nothing_is_nobodys() {
+        for named in ["tab", "shift-tab", "backspace", "delete", "left", "right", "home", "end", "pageup", "pagedown", "f1", "f12", "insert"] {
+            assert_eq!(goes(named, 3), Keyed::Past, "{named}");
+        }
+        // What the keyboard made of a key is a control character, or a private-use one (a Mac names its function keys by them).
+        assert_eq!(goes("tab->\t", 3), Keyed::Past);
+        assert_eq!(goes("backspace->\u{7f}", 3), Keyed::Past);
+        assert_eq!(goes("left->\u{f702}", 3), Keyed::Past);
+    }
+
+    #[test]
+    fn capitals_symbols_and_the_letters_of_other_scripts_are_written() {
+        assert_eq!(goes("shift-1->!", 3), message("!"));
+        assert_eq!(goes("/->/", 3), message("/"));
+        assert_eq!(goes("@->@", 3), message("@"));
+        assert_eq!(goes("?->?", 3), message("?"));
+        assert_eq!(goes("я->я", 3), message("я"));
+        assert_eq!(goes("é->é", 3), message("é"));
+        assert_eq!(goes("5->5", 3), message("5"));
+    }
+}
+
+/// The keys of the card in a window of GPUI's test context, through the path the platform's keyboard takes: a key that nothing took is text
+/// for the input handler of the last frame.
+#[cfg(all(test, feature = "offscreen"))]
+mod in_a_window {
+    use super::super::window_tests::chat_window;
+    use super::*;
+    use crate::chat::Event;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{ClipboardItem, TestAppContext};
+
+    /// A question with three rows to pick from, any of them.
+    fn which_parts() -> Event {
+        Event::Ask {
+            id: 7,
+            what: AskKind::Question,
+            title: "Which parts?".into(),
+            details: vec![],
+            offers: vec!["Docs".into(), "Tests".into(), "Lint".into()],
+            shape: chat::Shape { multi: true, ..chat::Shape::default() },
+        }
+    }
+
+    fn at_work() -> Event {
+        Event::Working { doing: Some("thinking".into()), secs: 0 }
+    }
+
+    #[gpui_kit::test]
+    fn typing_while_a_question_waits_leaves_every_letter_in_the_field_and_the_card_keeps_its_pick(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_parts()]);
+        cx.update_window(handle, |_, window, cx| {
+            // The card came up while the field had the keyboard and nothing was written in it: the card has the keyboard.
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+                assert!(view.ask.focus.is_focused(window), "the card has the keyboard");
+                view.ask_act(Act::Row(1), window, cx);
+            });
+            // `hello` as a person types it: h is the first key and moves the keyboard, and the four others go where the keyboard is.
+            for key in ["h", "e", "l", "l", "o"] {
+                window.press(key, cx);
+            }
+            let view = view.read(cx);
+            assert_eq!(view.draft(cx), "hello", "all five letters are in the field, the first one too");
+            assert!(view.focus.is_focused(window), "the keyboard is in the field of the message");
+            assert!(!view.ask.focus.is_focused(window));
+            assert_eq!(view.ask.draft.picks, [1], "the card keeps what was picked");
+            assert!(view.ask_now(cx).is_some(), "and stays up until the message is sent");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_keys_of_the_card_are_still_its_own_and_write_nothing_in_the_field(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_parts()]);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            // A and 3 are rows of the card, and Down moves the keyboard in it: the keyboard stays there and the field stays empty.
+            for key in ["a", "3", "down", "space"] {
+                window.press(key, cx);
+            }
+            assert_eq!(view.read(cx).draft(cx), "", "what the card uses is not written");
+            assert!(view.read(cx).ask.focus.is_focused(window), "the keyboard stays in the card");
+            assert!(!view.read(cx).ask.draft.picks.is_empty(), "the keys picked rows");
+            // Keys with Command or Control are commands, not letters: nothing is written, and the keyboard stays.
+            for key in ["cmd-d", "ctrl-d", "alt-d"] {
+                window.press(key, cx);
+            }
+            assert_eq!(view.read(cx).draft(cx), "");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_paste_with_the_card_focused_goes_to_the_field_and_the_card_stays_up(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_parts()]);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+                view.ask_act(Act::Row(0), window, cx);
+            });
+            cx.write_to_clipboard(ClipboardItem::new_string("pasted words".to_string()));
+            window.press("cmd-v", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            let view = view.read(cx);
+            assert_eq!(view.draft(cx), "pasted words", "the clipboard is in the field of the message");
+            assert!(view.focus.is_focused(window), "and the keyboard is there");
+            assert_eq!(view.ask.draft.picks, [0], "the pick is kept");
+            assert!(view.ask_now(cx).is_some());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_message_that_was_begun_by_a_letter_is_sent_as_a_steer_and_lets_the_question_go(cx: &mut TestAppContext) {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, vec![at_work(), which_parts()]);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            for key in ["x", "y", "z"] {
+                window.press(key, cx);
+            }
+            assert_eq!(view.read(cx).draft(cx), "xyz");
+            view.update(cx, |view, cx| view.send(window, cx));
+            let view = view.read(cx);
+            assert_eq!(view.draft(cx), "", "the message left the field");
+            assert_eq!(view.recall.said, ["xyz"], "as a message of the user's own");
+            // The question was let go of before the words went (the program ends the ask when it hears it; here nothing runs).
+            assert!(terminal.read(cx).chat().is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::Ask(_)))));
+        })
+        .unwrap();
     }
 }
