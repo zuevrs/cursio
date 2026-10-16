@@ -107,8 +107,6 @@ const COMPUTER_MAX: f32 = 140.0;
 /// How many characters a chip shows of what it says (`short` cuts the rest with an ellipsis): a few chips make a row, and a long name
 /// of a model or a mode would take the room of the others.
 const CHIP_WORDS: usize = 22;
-/// How many characters of the session id the menu of the environment shows (a click copies all of it).
-const ENV_ID_WORDS: usize = 12;
 /// How many characters of the note under a value the menu of a setting shows: it is one line in a menu that is 320 points wide at most.
 const MENU_NOTE_WORDS: usize = 42;
 /// The height of the bar of the find (Command-F) that is set over the conversation.
@@ -2062,40 +2060,11 @@ impl ChatView {
         named(div().flex_none().child(button), || "chat-find-open".to_string()).into_any_element()
     }
 
-    /// `Env` status pill on the top header bar above the conversation.
-    /// `chat-env-pill` opens a compact popover showing the session's active working directory, git branch/worktree,
-    /// active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status.
+    /// The strip at the top right of the chat column: the Find button. The `Env` pill that stood beside it is gone: where a session runs is
+    /// said once, in the strip under the field, and only when it is not plain.
     fn header_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let cursor::Surroundings { cwd: cwd_str, branch, mcp_servers, status: status_label, dot: dot_color, session, .. } = self.surroundings(cx)?;
-        let branch = branch.unwrap_or_else(|| "main".to_string());
-        let computer = cursor::computer_words(self.local, self.machine.as_deref());
-
-        let look = ButtonCustomVariant::new(cx)
-            .color(field_ground(theme))
-            .foreground(dim(theme))
-            .hover(theme.pill_hover)
-            .active(theme.pill_active);
-        let env_button = Button::new("chat-env-pill")
-            .custom(look)
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(CHIP))
-            .px(px(S2))
-            .rounded(px(CHIP / 2.0))
-            .text_size(px(META))
-            .border_1()
-            .border_color(theme.card_border)
-            .dropdown_caret(true)
-            .tab_stop(false)
-            .child(widgets::dot(dot_color, 6.0))
-            .child(glyph(assets::SERVER, 11.0, dim(theme)))
-            .child("Env")
-            .dropdown_menu_with_anchor(
-                Anchor::TopRight,
-                env_menu(cwd_str, branch, mcp_servers, status_label, session, computer, theme),
-            );
-        let env_chip = named(div().flex_none().child(env_button), || "chat-env-pill".to_string()).into_any_element();
+        self.terminal.read(cx).chat()?;
 
         Some(
             div()
@@ -2113,8 +2082,7 @@ impl ChatView {
                         .items_center()
                         .justify_end()
                         .gap(px(S2))
-                        .child(self.find_button(cx))
-                        .child(env_chip),
+                        .child(self.find_button(cx)),
                 )
                 .into_any_element(),
         )
@@ -3922,7 +3890,6 @@ impl Render for ChatView {
         forget_named("queue-remove-");
         forget_named("queue-more-");
         forget_named("chat-send-now-");
-        forget_named("chat-env-pill");
         forget_named("chat-find-");
         forget_named("chat-retry");
         forget_named("msg-");
@@ -6384,58 +6351,6 @@ fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, view: &WeakEnt
             .when(earlier.all, |this| this.child(pill("chat-earlier-all", "Show all".to_string(), true))),
     )
     .into_any_element()
-}
-
-/// Compact popover menu for the `Env` header pill (`chat-env-pill`), showing the session's active working directory,
-/// git branch/worktree, active MCP servers (`cursio mcp` + agent MCPs), and connection latency/status. Each is one line, between
-/// 280 and 320 points wide: what it is on the left, quiet, and what it says on the right, cut with an ellipsis where it is long. A click
-/// copies what it says whole, so the session id, which is a long run of characters, is shown cut short and copied in full.
-fn env_menu(
-    cwd: String,
-    branch: String,
-    mcp_servers: Vec<String>,
-    status: String,
-    session_id: Option<String>,
-    computer: String,
-    theme: Theme,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |mut menu, _, _| {
-        menu = menu.min_w(px(280.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
-        menu = menu.item(PopupMenuItem::label("Session Environment"));
-        // What each line is, what it shows, what a click copies, and the name that a script knows it by.
-        let session = session_id.clone().unwrap_or_else(|| "active".to_string());
-        let rows: Vec<(&'static str, String, String, &'static str)> = vec![
-            ("Computer", computer.clone(), String::new(), "chat-env-machine"),
-            ("Folder", if cwd.is_empty() { "~".to_string() } else { cwd.clone() }, String::new(), "chat-env-cwd"),
-            ("Branch", branch.clone(), String::new(), "chat-env-branch"),
-            ("Active MCP servers", mcp_servers.join(", "), String::new(), "chat-env-mcp"),
-            ("Connection status", status.clone(), String::new(), "chat-env-status"),
-            ("Session ID", short(&session, ENV_ID_WORDS), session, "chat-env-session"),
-        ];
-        for (label, shown, copied, key) in rows {
-            // A line that shows all of what it says copies what it shows.
-            let copy_val = if copied.is_empty() { shown.clone() } else { copied };
-            menu = menu.item(
-                PopupMenuItem::element(move |_, _| {
-                    named(
-                        div()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(12.0))
-                            .child(div().flex_none().text_size(px(11.5)).text_color(dim(theme)).child(label))
-                            .child(div().min_w_0().text_size(px(11.5)).text_color(theme.text).truncate().child(SharedString::from(shown.clone()))),
-                        move || key.to_string(),
-                    )
-                })
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_val.clone()));
-                }),
-            );
-        }
-        menu
-    }
 }
 
 /// What is written of how a conversation ended is a mark and some words.

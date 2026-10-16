@@ -1703,8 +1703,7 @@ mod tests {
 
     #[test]
     fn copy_session_id_is_offered_only_for_a_pane_that_shows_a_chat_with_a_session() {
-        let mut with_session = crate::chat::ChatLog::default();
-        with_session.session = Some("sess-42".into());
+        let with_session = crate::chat::ChatLog { session: Some("sess-42".into()), ..Default::default() };
         assert_eq!(chat_session_id(true, Some(&with_session)).as_deref(), Some("sess-42"));
         assert_eq!(chat_session_id(false, Some(&with_session)), None, "terminal view does not offer it");
 
