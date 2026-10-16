@@ -385,6 +385,40 @@ mod tests {
         assert!(!drawn.contains("chat-selection-ask") && !drawn.contains("Explain this"), "the agent is not asked on the user's behalf");
     }
 
+    fn pick(text: &str, anchor: usize, cursor: usize) -> HisPick {
+        HisPick { ix: 0, text: text.to_string().into(), anchor, cursor, held: false }
+    }
+
+    #[test]
+    fn what_is_selected_in_his_words_runs_from_the_earlier_end_to_the_later_whichever_way_the_drag_went() {
+        let forward = pick("fix the build", 4, 7);
+        let back = pick("fix the build", 7, 4);
+        assert_eq!((forward.range(), back.range()), (4..7, 4..7));
+        assert_eq!(forward.words(), "the");
+        assert_eq!(pick("fix the build", 3, 3).words(), "", "a press that was not dragged selects nothing");
+    }
+
+    #[test]
+    fn what_is_selected_in_his_words_never_cuts_a_letter_and_never_runs_past_the_end() {
+        // "héllo": the é is the two bytes 1..3.
+        assert_eq!(pick("héllo", 2, 4).words(), "él", "an end inside a letter takes the whole letter");
+        assert_eq!(pick("héllo", 0, 2).words(), "hé");
+        assert_eq!(pick("héllo", 0, 99).words(), "héllo", "an end past the words is their end");
+        assert_eq!(pick("", 3, 9).range(), 0..0);
+    }
+
+    #[test]
+    fn a_double_press_takes_the_word_the_run_of_marks_or_the_run_of_blanks_it_is_in() {
+        let text = "fix the build";
+        assert_eq!(word_at(text, 5), (4, 7), "the middle of a word");
+        assert_eq!(word_at(text, 4), (4, 7), "its first letter");
+        assert_eq!(word_at(text, 3), (3, 4), "a blank between two words is the blank");
+        assert_eq!(word_at(text, 13), (8, 13), "the end of the words is the last word");
+        assert_eq!(word_at("a -- b", 3), (2, 4), "marks are a run of their own");
+        assert_eq!(word_at("héllo wörld", 2), (0, 6), "a place inside a letter is the letter's");
+        assert_eq!(word_at("", 0), (0, 0));
+    }
+
     #[test]
     fn a_selection_over_one_line_is_one_quad_and_over_more_it_is_the_rest_of_the_first_the_lines_between_and_the_start_of_the_last() {
         use gpui_kit::{point, px, size};
