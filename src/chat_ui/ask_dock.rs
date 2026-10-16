@@ -71,9 +71,9 @@ impl ChatView {
             let at = log.items.iter().rposition(|item| matches!(item, Item::Tool(other) if other.id == tool.id));
             tool.parent.is_some() || at.is_some_and(|at| self.tree.parent(at).is_some())
         });
-        // Cursio's own `Always allow` is for a command that only looks or builds, and it is the one that is shown: the agent's own is not
+        // Cursio's own `Always allow` (for a call that is safe to give for a session) is the one that is shown: the agent's own is not
         // drawn beside it (`ask_card::spec_of` takes the agent's when Cursio has none).
-        let always = (ask.what == AskKind::Permission && kind == "execute")
+        let always = (ask.what == AskKind::Permission)
             .then(|| self.allowance(ix, cx))
             .flatten()
             .map(|(key, _)| Always { scope: format!("Allow this and every later {} for this session, without asking", govern::words_of_key(&key)), offer: None });
@@ -139,7 +139,7 @@ impl ChatView {
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
-        let card = ask_card::card(&spec, &draft, look, &words);
+        let card = ask_card::card(&spec, &draft, look, &words, cx);
         Some(
             div()
                 .id(("ask-dock", ask.id as usize))
