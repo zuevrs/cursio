@@ -2162,6 +2162,8 @@ pub struct Host {
     hovered: bool,
     /// What the pill is now: the strip at the edge, or the pill.
     tucked: bool,
+    /// What the agents did when the rail was last drawn (`rail::doings_version`): it is not in `Agent`, and a card draws again for it.
+    doings: u64,
     /// A test: windows open only where there is no real screen to put them on.
     panels_allowed: bool,
     scripted: bool,
@@ -2240,6 +2242,7 @@ impl Host {
             forced: false,
             hovered: false,
             tucked: false,
+            doings: 0,
             // A scripted run on a real screen must not put windows on it; one
             // that has no screen (the offscreen build) may.
             panels_allowed: !scripted || cfg!(feature = "offscreen") || std::env::var_os("CURSIO_RAIL_PANELS").is_some(),
@@ -2404,8 +2407,10 @@ impl Host {
             self.forced,
             self.hovered,
         );
+        let doings = std::mem::replace(&mut self.doings, rail::doings_version());
+        let said_more = doings != self.doings;
         self.state.update(cx, |state, cx| {
-            if state.agents != agents || state.card != card || state.side != side || state.tucked != tucked {
+            if state.agents != agents || state.card != card || state.side != side || state.tucked != tucked || said_more {
                 state.agents = agents.clone();
                 state.card = card.clone();
                 state.side = side;

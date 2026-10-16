@@ -359,6 +359,9 @@ struct SlotControls {
     last_reply: std::collections::HashMap<Key, String>,
     /// What each agent does, as the window last found out, and how many seconds it was since the agent said a word.
     doing: std::collections::HashMap<Key, (crate::activity::Doing, u64)>,
+    /// A number that is another when what an agent does, or whether that is still known (`activity::Doing::lapse`), changed: the rail
+    /// is drawn again for it, since it is in no `Agent`.
+    doings: u64,
     /// How the slots are put in order: the person's to choose, in the head of a card.
     sort: SortMode,
     /// The pane that began each pane, where one did: the window says so whenever it looks at its panes.
@@ -477,21 +480,29 @@ pub fn doing_of(key: &Key) -> Option<(crate::activity::Doing, u64)> {
     SLOTS.with(|slots| slots.borrow().doing.get(key).cloned())
 }
 
-/// Sets what the agent at `key` does; none forgets it.
+/// Sets what the agent at `key` does, and how many seconds it was since it said a word; none forgets it.
 pub fn set_doing(key: &Key, doing: Option<(crate::activity::Doing, u64)>) {
     SLOTS.with(|slots| {
         let mut slots = slots.borrow_mut();
         match doing {
-            Some(doing) => {
-                if slots.doing.get(key) != Some(&doing) {
-                    slots.doing.insert(key.clone(), doing);
-                }
+            Some(new) => {
+                // What was said only in the seconds that have passed is not news; that it is no longer known (the lapse) is.
+                let known = |(doing, quiet): &(crate::activity::Doing, u64)| doing.lapse.is_none_or(|lapse| *quiet < u64::from(lapse));
+                let news = slots.doing.get(key).is_none_or(|old| old.0 != new.0 || known(old) != known(&new));
+                slots.doings += u64::from(news);
+                slots.doing.insert(key.clone(), new);
             }
             None => {
-                slots.doing.remove(key);
+                let removed = slots.doing.remove(key).is_some();
+                slots.doings += u64::from(removed);
             }
         }
     });
+}
+
+/// A number that is another when what any agent does changed (see `set_doing`).
+pub fn doings_version() -> u64 {
+    SLOTS.with(|slots| slots.borrow().doings)
 }
 
 /// Extracts up to 2 clean, non-empty lines from the end of an agent's latest reply or output tail.
@@ -4002,6 +4013,32 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(crate::sidebar::second_line(Look::Done, &done.1, Some("Fix the docs")), "Done");
         // A failure says what failed, in the same shape as a question.
         assert_eq!(all(&said(Look::Error, "cargo test: 2 failed")).2, "Failed: cargo test: 2 failed");
+        clear_slot_controls();
+    }
+
+    #[test]
+    fn what_an_agent_does_is_news_to_the_rail_when_it_changes_or_stops_being_known_and_not_as_the_seconds_pass() {
+        use crate::activity::{Act, Doing, Now, Tally, Verb};
+        clear_slot_controls();
+        let key = (None, 31);
+        let reading = Doing {
+            now: Some(Now::At { act: Act { verb: Verb::Read, what: "a.rs".into() }, same: 1 }),
+            tally: Tally::default(),
+            lapse: Some(30),
+        };
+        let before = doings_version();
+        set_doing(&key, Some((reading.clone(), 0)));
+        assert_eq!(doings_version(), before + 1, "a first word");
+        set_doing(&key, Some((reading.clone(), 12)));
+        assert_eq!(doings_version(), before + 1, "seconds that pass are not news");
+        set_doing(&key, Some((reading.clone(), 31)));
+        assert_eq!(doings_version(), before + 2, "that it is no longer known is");
+        set_doing(&key, Some((Doing::default(), 31)));
+        assert_eq!(doings_version(), before + 3, "another step is");
+        set_doing(&key, None);
+        assert_eq!(doings_version(), before + 4, "and so is the end of it");
+        set_doing(&key, None);
+        assert_eq!(doings_version(), before + 4, "but nothing to forget is not");
         clear_slot_controls();
     }
 }
