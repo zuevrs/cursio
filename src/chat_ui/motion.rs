@@ -4,6 +4,7 @@
 
 use super::*;
 use gpui_kit::base::motion::MotionReveal;
+use gpui_kit::{ElementId, RenderOnce};
 use widgets::{Curve, Dur, Tempo};
 
 /// How long a disclosure may have been out of sight and still move when it is seen to have changed: a row that was not drawn for longer
@@ -98,9 +99,175 @@ impl Disclosures {
     }
 }
 
+/// What came to the conversation, for the list to know whether to go with it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Came {
+    /// Something that the agent did or said: the reader keeps their place unless they were at the end.
+    Agent,
+    /// A turn of the reader's own: they want to see it go, wherever they were.
+    You,
+}
+
+/// Whether the reader is at the end of the conversation, for what comes after it: the end is no further below the list than one row
+/// (`end` is how far, and how high the last row is: a scroll of less than a row, as a trackpad makes of itself, has not left the end).
+/// An end that is not in sight is far.
+pub(super) fn at_the_end(end: Option<(f32, f32)>) -> bool {
+    end.is_some_and(|(below, row)| below <= row)
+}
+
+/// Whether the list goes to the end for what came: for a turn of the reader's always, and for what the agent does only while the reader is
+/// at the end (the list does not move under someone who scrolled up to read).
+pub(super) fn goes_to_end(came: Came, end: Option<(f32, f32)>) -> bool {
+    came == Came::You || at_the_end(end)
+}
+
+/// How many messages wait behind the way back to the latest, when `came` more were written: those that came while the reader was away from
+/// the end are counted (`away`), and for a reader who is at the end none is.
+pub(super) fn unread_after(unread: usize, came: usize, away: bool) -> usize {
+    if away { unread + came } else { 0 }
+}
+
+/// A line of words that rolls to the next: what it said rolls up and out as what it says now comes up from below, over `Tempo::ROLL`, and
+/// each status is held for at least `Dur::HOLD` from the moment that its roll began before the line rolls to the next. A status that is asked
+/// for while the hold is on waits for it, and is dropped for a later one that is asked for before the hold is over (a line that says A,
+/// then B, then C within the hold rolls from A to C).
+#[derive(Debug)]
+pub(super) struct Roll {
+    shown: String,
+    since: Instant,
+    gone: Option<String>,
+    /// When a look is already asked for at the end of a hold, so that a line that is looked at again meanwhile does not ask again.
+    wake: Option<Instant>,
+}
+
+/// What a rolling line is, at a moment.
+#[derive(Debug, PartialEq)]
+pub(super) enum Frame<'a> {
+    Still(&'a str),
+    /// `done` of the roll is gone: `leaving` is on its way up and out, `coming` on its way up from below.
+    Rolling { leaving: &'a str, coming: &'a str, done: f32 },
+}
+
+impl Roll {
+    /// A line that says `words` as of `now`: it was not rolled to, so it does not roll, but its hold begins.
+    pub(super) fn new(words: &str, now: Instant) -> Roll {
+        Roll { shown: words.to_string(), since: now, gone: None, wake: None }
+    }
+
+    /// The line is asked to say `words` as of `now`: it rolls to them when it says something else and what it says has been held for
+    /// `Dur::HOLD`; else it goes on saying what it said.
+    pub(super) fn say(&mut self, words: &str, now: Instant) {
+        if words != self.shown && now.saturating_duration_since(self.since) >= Dur::HOLD {
+            self.gone = Some(std::mem::replace(&mut self.shown, words.to_string()));
+            self.since = now;
+        }
+    }
+
+    /// What is drawn as of `now`.
+    pub(super) fn frame(&self, now: Instant) -> Frame<'_> {
+        let done = fraction(now.saturating_duration_since(self.since), Tempo::ROLL.time);
+        match &self.gone {
+            Some(gone) if done < 1.0 => Frame::Rolling { leaving: gone, coming: &self.shown, done },
+            _ => Frame::Still(&self.shown),
+        }
+    }
+
+    /// How long the hold of what is said still has to go, when the line is asked for other words: when to look again for the roll to begin.
+    pub(super) fn hold_left(&self, words: &str, now: Instant) -> Option<Duration> {
+        (words != self.shown).then(|| Dur::HOLD.saturating_sub(now.saturating_duration_since(self.since)))
+    }
+
+    /// Whether a look at the end of the hold (`left` from `now`) is to be asked for: not when one is already.
+    pub(super) fn wake_at(&mut self, now: Instant, left: Duration) -> bool {
+        if self.wake.is_some_and(|wake| wake > now) {
+            return false;
+        }
+        self.wake = Some(now + left);
+        true
+    }
+}
+
+/// The height of a line of text, as a multiple of its size (the one that GPUI sets when nothing says another).
+const LINE: f32 = 1.618_034;
+
+/// A line that rolls to what it is asked to say (see `Roll`), set as a quiet line of `size` and `colour`; where motion is not wanted it is
+/// the line that says the words, with no state. While it is at rest it is the plain line of those words, so that nothing about it differs
+/// from a line that does not roll.
+#[derive(IntoElement)]
+pub(super) struct Rolling {
+    id: ElementId,
+    words: SharedString,
+    size: f32,
+    colour: gpui_kit::Hsla,
+}
+
+impl Rolling {
+    pub(super) fn new(id: impl Into<ElementId>, words: impl Into<SharedString>, size: f32, colour: gpui_kit::Hsla) -> Self {
+        Self { id: id.into(), words: words.into(), size, colour }
+    }
+}
+
+impl RenderOnce for Rolling {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (size, colour) = (self.size, self.colour);
+        let line = move |words: &str| div().min_w_0().truncate().text_size(px(size)).text_color(colour).child(SharedString::from(words.to_string()));
+        if !widgets::moves() {
+            return line(&self.words).into_any_element();
+        }
+        let now = Instant::now();
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| Roll::new(&self.words, now));
+        state.update(cx, |roll, _| roll.say(&self.words, now));
+        // The line is looked at again when a roll is to begin: the hold is a time, and no one else asks for a frame then.
+        let wait = state.read(cx).hold_left(&self.words, now);
+        if let Some(left) = wait.filter(|left| state.update(cx, |roll, _| roll.wake_at(now, *left))) {
+            let view = window.current_view();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(left).await;
+                cx.update(|cx| cx.notify(view));
+            })
+            .detach();
+        }
+        let roll = state.read(cx);
+        match roll.frame(now) {
+            Frame::Still(shown) => line(shown).into_any_element(),
+            Frame::Rolling { leaving, coming, done } => {
+                window.request_animation_frame();
+                let way = Tempo::ROLL.curve.at(done);
+                let height = size * LINE;
+                // Both lines are the one line's room, and the box is clipped to it: the old one goes up out of it, and the new one comes in
+                // from under it, a whole line each (translateY from 100% to 0 and from 0 to -100%).
+                div()
+                    .relative()
+                    .overflow_hidden()
+                    .min_w_0()
+                    .h(px(height))
+                    .child(line(leaving).absolute().w_full().top(px(-way * height)).opacity(1.0 - way))
+                    .child(line(coming).absolute().w_full().top(px((1.0 - way) * height)).opacity(way))
+                    .into_any_element()
+            }
+        }
+    }
+}
+
 /// How much of `time` has gone, from 0 to 1.
 fn fraction(since: Duration, time: Duration) -> f32 {
     if time.is_zero() { 1.0 } else { (since.as_secs_f32() / time.as_secs_f32()).clamp(0.0, 1.0) }
+}
+
+/// How far below its place what arrives starts, in points (Cursor's tray: 8).
+const RISE: f32 = 8.0;
+
+/// What arrives from a little below (the line at the end of a turn, a question): it comes up the `RISE` of 8 points and clears as it does,
+/// over `Tempo::ARRIVE`, once, when it has a `key` (it just came, and motion is wanted); as it is when it has none. The rise is an offset of
+/// the drawing (`relative().top(..)`), so nothing under it moves.
+pub(super) fn arrive(element: Div, key: Option<usize>) -> AnyElement {
+    match key {
+        Some(key) => widgets::eased(true, element, ("chat-arrive", key), Tempo::ARRIVE.time, move |element: Div, done| {
+            let way = Tempo::ARRIVE.curve.at(done);
+            element.opacity(way).relative().top(px(RISE * (1.0 - way)))
+        }),
+        None => element.into_any_element(),
+    }
 }
 
 /// What opens or shuts, drawn as its move says: it grows from the line that heads it to its height (or goes back to nothing) and comes
@@ -227,6 +394,100 @@ mod tests {
             assert!((sum - 1.0).abs() < 1e-5, "at {done} the two are {sum} together");
         }
         assert_eq!(opening.inverse().inverse(), opening);
+    }
+
+    #[test]
+    fn a_turn_of_the_readers_own_always_goes_to_the_end() {
+        assert!(goes_to_end(Came::You, Some((0.0, 40.0))));
+        assert!(goes_to_end(Came::You, Some((4_000.0, 40.0))), "from far above, where they were reading");
+        assert!(goes_to_end(Came::You, None), "from further than the rows that are built");
+    }
+
+    #[test]
+    fn what_the_agent_does_goes_to_the_end_only_while_the_reader_is_within_a_row_of_it() {
+        assert!(goes_to_end(Came::Agent, Some((0.0, 40.0))), "at the end");
+        assert!(goes_to_end(Came::Agent, Some((40.0, 40.0))), "a row away is still at the end");
+        assert!(!goes_to_end(Came::Agent, Some((40.5, 40.0))), "more than a row away has left it");
+        assert!(!goes_to_end(Came::Agent, Some((600.0, 90.0))), "scrolled up to read");
+        assert!(!goes_to_end(Came::Agent, None), "the end is not even in sight");
+        // A tall last row (a long answer) is a long way to be from the end and still be at it; a short one is a short way.
+        assert!(at_the_end(Some((200.0, 300.0))) && !at_the_end(Some((200.0, 24.0))));
+    }
+
+    #[test]
+    fn the_way_back_counts_what_came_while_the_reader_was_away_and_nothing_at_the_end() {
+        assert_eq!(unread_after(0, 1, true), 1);
+        assert_eq!(unread_after(2, 3, true), 5, "what came is added to what waits");
+        assert_eq!(unread_after(2, 3, false), 0, "back at the end, nothing is unseen");
+        assert_eq!(unread_after(0, 0, true), 0);
+    }
+
+    #[test]
+    fn what_arrives_rises_eight_points_on_a_curve_that_ends_in_its_place() {
+        let rise = |done: f32| RISE * (1.0 - Tempo::ARRIVE.curve.at(done));
+        assert_eq!((rise(0.0), rise(1.0)), (8.0, 0.0), "from 8 points below to its place, to the last bit");
+        assert!(rise(0.25) < 8.0 * 0.5, "outQuint has done most of its way by a quarter of its time");
+    }
+
+    #[test]
+    fn a_line_holds_each_status_for_a_second_and_a_fifth_before_it_rolls_to_the_next() {
+        let start = Instant::now();
+        let mut line = Roll::new("explore \u{b7} 1 call", start);
+        assert_eq!(line.frame(start), Frame::Still("explore \u{b7} 1 call"));
+        // A new status that is asked for at once waits: the hold of the first has not gone.
+        line.say("explore \u{b7} 2 calls", at(start, 100));
+        assert_eq!(line.frame(at(start, 100)), Frame::Still("explore \u{b7} 1 call"));
+        line.say("explore \u{b7} 2 calls", at(start, 1_199));
+        assert_eq!(line.frame(at(start, 1_199)), Frame::Still("explore \u{b7} 1 call"), "a millisecond short of the hold");
+        // The hold is over: it rolls, from the first word of the roll.
+        line.say("explore \u{b7} 2 calls", at(start, 1_200));
+        assert_eq!(line.frame(at(start, 1_200)), Frame::Rolling { leaving: "explore \u{b7} 1 call", coming: "explore \u{b7} 2 calls", done: 0.0 });
+    }
+
+    #[test]
+    fn a_roll_takes_three_hundred_milliseconds_and_then_the_line_is_still_on_the_new_status() {
+        let start = Instant::now();
+        let mut line = Roll::new("a", start);
+        line.say("b", at(start, 1_500));
+        let half = at(start, 1_500) + Tempo::ROLL.time / 2;
+        assert!(matches!(line.frame(half), Frame::Rolling { done, .. } if (done - 0.5).abs() < 1e-3), "half of the roll");
+        assert_eq!(line.frame(at(start, 1_500) + Tempo::ROLL.time), Frame::Still("b"), "its time is over");
+    }
+
+    #[test]
+    fn the_hold_of_a_status_is_from_the_moment_its_roll_began_and_the_latest_ask_wins() {
+        let start = Instant::now();
+        let mut line = Roll::new("a", start);
+        line.say("b", at(start, 1_300));
+        // `c` comes at once after the roll to `b` began: it waits for the hold of `b`, not for that of `a`.
+        line.say("c", at(start, 1_700));
+        assert_eq!(line.frame(at(start, 2_000)), Frame::Still("b"));
+        assert_eq!(line.hold_left("c", at(start, 1_700)), Some(Dur::HOLD - widgets::ms(400)));
+        // `d` is asked for before the hold is over and takes the place of `c`: the line rolls from `b` to `d` and never says `c`.
+        line.say("d", at(start, 2_400));
+        assert_eq!(line.frame(at(start, 2_400)), Frame::Still("b"), "still held: 1100 ms since the roll");
+        line.say("d", at(start, 2_500));
+        assert_eq!(line.frame(at(start, 2_500)), Frame::Rolling { leaving: "b", coming: "d", done: 0.0 });
+    }
+
+    #[test]
+    fn a_status_that_comes_back_within_the_hold_does_not_roll_at_all() {
+        let start = Instant::now();
+        let mut line = Roll::new("a", start);
+        line.say("b", at(start, 300));
+        line.say("a", at(start, 900));
+        line.say("a", at(start, 5_000));
+        assert_eq!(line.frame(at(start, 5_000)), Frame::Still("a"));
+        assert_eq!(line.hold_left("a", at(start, 5_000)), None, "nothing is waited for");
+    }
+
+    #[test]
+    fn a_look_at_the_end_of_a_hold_is_asked_for_once() {
+        let start = Instant::now();
+        let mut line = Roll::new("a", start);
+        assert!(line.wake_at(start, widgets::ms(900)), "the first time it is asked for");
+        assert!(!line.wake_at(at(start, 100), widgets::ms(800)), "it is already asked for");
+        assert!(line.wake_at(at(start, 1_000), widgets::ms(200)), "the look came and went: the next hold asks again");
     }
 
     #[test]

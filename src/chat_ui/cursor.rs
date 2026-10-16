@@ -153,6 +153,8 @@ pub(super) fn prompt_words(text: &str, files: usize) -> String {
 #[derive(Default)]
 pub(super) struct Spans {
     top: f32,
+    /// Where the bottom of the list is: what the end of the conversation is measured against (see `end_of`).
+    bottom: f32,
     first: Option<usize>,
     shown: Option<usize>,
     asked: bool,
@@ -161,9 +163,10 @@ pub(super) struct Spans {
 }
 
 impl Spans {
-    /// The list is about to be drawn: where its top is, and nothing of its rows is known yet.
-    fn begin(&mut self, top: f32) {
+    /// The list is about to be drawn: where its top and its bottom are, and nothing of its rows is known yet.
+    fn begin(&mut self, top: f32, bottom: f32) {
         self.top = top;
+        self.bottom = bottom;
         self.first = None;
         self.asked = false;
         self.rows.clear();
@@ -180,6 +183,13 @@ impl Spans {
         let wanted = self.first != self.shown && !self.asked;
         self.asked |= wanted;
         wanted
+    }
+
+    /// How far the end of the conversation is below the bottom of the list, and how high its last row is, as the last frame drew them
+    /// (`last` is the last item): `None` when the last row was not drawn, which is when it is further away than the rows that are built
+    /// round the screen reach. What is above the bottom is no distance (0).
+    pub(super) fn end_of(&self, last: usize) -> Option<(f32, f32)> {
+        self.rows.iter().find(|(ix, ..)| *ix == last).map(|(_, top, bottom)| ((bottom - self.bottom).max(0.0), bottom - top))
     }
 
     /// The item whose row was drawn over this height of the window, as the last frame drew the list.
@@ -205,7 +215,7 @@ pub(super) type Seen = std::rc::Rc<std::cell::RefCell<Spans>>;
 /// A mark at the corner of the list, with nothing to see, that says where its top is before its rows are drawn.
 pub(super) fn top_of_list(seen: &Seen) -> AnyElement {
     let seen = seen.clone();
-    gpui_kit::canvas(move |bounds, _, _| seen.borrow_mut().begin(f32::from(bounds.top())), |_, _, _, _| {}).absolute().size_full().into_any_element()
+    gpui_kit::canvas(move |bounds, _, _| seen.borrow_mut().begin(f32::from(bounds.top()), f32::from(bounds.bottom())), |_, _, _, _| {}).absolute().size_full().into_any_element()
 }
 
 /// A row of the list that says where it is drawn, and asks for one more frame when it is the first in sight and the card is not made of it.
@@ -1258,7 +1268,7 @@ mod tests {
     #[test]
     fn a_frame_is_asked_for_only_when_the_first_row_in_sight_is_not_the_one_the_card_was_made_for() {
         let mut spans = Spans::default();
-        spans.begin(100.0);
+        spans.begin(100.0, 600.0);
         assert!(!spans.note(3, 20.0, 90.0), "a row that ends above the top is not in sight");
         assert!(!spans.note(4, 90.0, 101.0), "a row that ends a point below the top is not in sight either");
         assert!(spans.note(5, 101.0, 160.0), "the first row below the top is not the one on show (there is none yet)");
@@ -1268,13 +1278,25 @@ mod tests {
         assert_eq!(spans.row_at(160.0), Some(6), "a row is as high as it reaches, and not a point more");
         assert_eq!(spans.row_at(500.0), None);
         // The same frame again: nothing is new.
-        spans.begin(100.0);
+        spans.begin(100.0, 600.0);
         assert!(!spans.note(3, 20.0, 90.0));
         assert!(!spans.note(5, 101.0, 160.0), "the card on show is made of this row");
         // The list moved by a row.
-        spans.begin(100.0);
+        spans.begin(100.0, 600.0);
         assert!(spans.note(6, 90.0, 150.0));
         assert!(!spans.note(7, 150.0, 400.0));
+    }
+
+    #[test]
+    fn the_end_of_the_conversation_is_as_far_below_the_list_as_its_last_row_reaches() {
+        let mut spans = Spans::default();
+        spans.begin(100.0, 600.0);
+        spans.note(8, 450.0, 520.0);
+        assert_eq!(spans.end_of(8), Some((0.0, 70.0)), "a last row that ends above the bottom is no distance away");
+        spans.begin(100.0, 600.0);
+        spans.note(8, 560.0, 640.0);
+        assert_eq!(spans.end_of(8), Some((40.0, 80.0)), "40 points below the bottom, and 80 high");
+        assert_eq!(spans.end_of(9), None, "a last row that was not drawn is far");
     }
 
     #[test]
