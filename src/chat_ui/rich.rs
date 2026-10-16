@@ -1392,7 +1392,7 @@ pub(super) fn subagents_roster(
         named(list, || "chat-subagents-roster".to_string())
     });
 
-    div()
+    named(div(), || "chat-subagents-card".to_string())
         .w_full()
         .min_w_0()
         .mb(px(S1))

@@ -2584,7 +2584,7 @@ impl ChatView {
             )
         });
         Some(
-            div()
+            named(div(), || "chat-offers".to_string())
                 .absolute()
                 .left(px(0.0))
                 .right(px(0.0))
@@ -3729,6 +3729,7 @@ impl ChatView {
         let summaries: Vec<String> = rows.iter().map(|(_, text, files)| queued_summary(text, files.len())).collect();
         let mut gone = self.queue_moves.borrow_mut().look(&summaries, Instant::now(), widgets::moves()).to_vec();
         if rows.is_empty() && gone.is_empty() {
+            forget_named("chat-queued-strip");
             return None;
         }
         let total = rows.len();
@@ -3791,6 +3792,7 @@ impl ChatView {
             .border_t_1()
             .border_color(theme.card_border)
             .children(entries);
+        let strip = named(strip, || "chat-queued-strip".to_string());
         // When the last line has left there is nothing for the strip to hold: it clears with it.
         Some(widgets::eased(all_gone, strip, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |strip, done| {
             strip.opacity(1.0 - widgets::Tempo::LEAVE.curve.at(done))
@@ -3804,8 +3806,7 @@ impl ChatView {
         let log = self.terminal.read(cx).chat()?;
         // The pill shrinks, and what does not fit is cut, where the pane is narrow: what is at work gives way to how many agents run and to
         // how to stop (a pill that cannot shrink ran out of the pane's edge).
-        let pill = div()
-            .id("chat-edge")
+        let pill = named(div().id("chat-edge"), || "chat-edge".to_string())
             .min_w_0()
             .overflow_hidden()
             .h(px(CHIP))
