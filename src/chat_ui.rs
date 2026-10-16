@@ -67,6 +67,8 @@ mod motion;
 mod rich;
 mod turn;
 mod undo;
+#[allow(dead_code)]
+mod unread;
 mod visual;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
