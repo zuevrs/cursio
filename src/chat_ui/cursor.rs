@@ -1320,6 +1320,15 @@ mod tests {
         Item::User { text: "go".into(), queued: false, files: Vec::new() }
     }
 
+    #[test]
+    fn a_bar_goes_with_the_row_it_was_put_over_when_the_list_moves_it_or_stops_drawing_it() {
+        assert!(!row_moved(120.0, Some(120.0)), "the row stands where it stood");
+        assert!(!row_moved(120.0, Some(120.4)), "a row laid out again to the same place differs by less than half a point");
+        assert!(row_moved(120.0, Some(121.0)), "a scroll of a point is a scroll");
+        assert!(row_moved(120.0, Some(80.0)), "up as well as down");
+        assert!(row_moved(120.0, None), "a row that is not drawn has moved out of the window");
+    }
+
     fn footer() -> Item {
         Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 }
     }
