@@ -1,0 +1,176 @@
+//! Starting an agent again when a conversation is taken back to before a message: what is kept on screen (`Seed::items`), the brief of
+//! what was said before the cut (`Seed::brief`), and the first prompt or waiting prelude that tells the fresh agent session what came
+//! before.
+//!
+//! Nothing here touches a window, so the headless session server compiles it too.
+
+use crate::chat::Item;
+use crate::handoff::{Brief, Origin, View};
+
+pub const RESTART_NOTE: &str = "Went back to before this message. The agent was started again and told what was said before it";
+
+const PRELUDE_HEAD: &str = "Context from earlier in this conversation before it was rewound:\n\n";
+const PRELUDE_DIVIDER: &str = "\n\n---";
+const PRELUDE_JOIN: &str = "\n\n---\n\n";
+
+/// What is kept of a conversation that is cut at `keep`: the messages and footers before `keep` that stay on screen, and the brief of
+/// those turns for the restarted agent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seed {
+    pub items: Vec<Item>,
+    pub brief: Brief,
+}
+
+/// Builds the seed for a conversation cut at `keep` (`items[..keep]`).
+pub fn seed(items: &[Item], keep: usize) -> Seed {
+    let slice = &items[..keep.min(items.len())];
+    let kept = slice
+        .iter()
+        .filter(|item| matches!(item, Item::User { queued: false, .. } | Item::Said(_) | Item::Footer { .. }))
+        .cloned()
+        .collect();
+    let brief = Brief::from(&View { origin: Origin::default(), items: slice, changed: &[] });
+    Seed { items: kept, brief }
+}
+
+/// Whether `brief_markdown` carries any prior turn to tell the restarted agent about.
+fn brief_has_turns(brief_markdown: &str) -> bool {
+    let trimmed = brief_markdown.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    !(trimmed.contains("\n## Goal\n\nNothing was asked in the session.\n") && trimmed.contains("\n> (it said nothing)"))
+}
+
+/// Builds the prompt or waiting prelude from `brief_markdown` and an optional user message `say`.
+///
+/// When `say` is `Some(words)` (an inline edit's send), returns the brief's hand-off prelude followed by a clear divider and `words`, so
+/// the restarted agent answers `words` in one turn while knowing what came before. When `brief_markdown` has no turns (`keep == 0`),
+/// returns `words.to_string()` unchanged.
+///
+/// When `say` is `None` (the arrow, which puts the reverted message into the composer), returns the prelude that `ChatView` will prepend
+/// to the next message the user sends from the composer, or `String::new()` when `keep == 0`.
+pub fn restart_prompt(brief_markdown: &str, say: Option<&str>) -> String {
+    if !brief_has_turns(brief_markdown) {
+        return say.unwrap_or("").to_string();
+    }
+    let prelude = format!("{PRELUDE_HEAD}{}{PRELUDE_DIVIDER}", brief_markdown.trim_end());
+    match say {
+        None => prelude,
+        Some(words) => take_prelude(&mut Some(prelude), words),
+    }
+}
+
+/// Consumes `prelude` once, prepending it to `say` when present and non-empty.
+pub fn take_prelude(prelude: &mut Option<String>, say: &str) -> String {
+    if let Some(p) = prelude.take().filter(|p| !p.trim().is_empty()) {
+        format!("{p}\n\n{say}")
+    } else {
+        say.to_string()
+    }
+}
+
+/// Strips the restart prelude from a user turn's wire text so the transcript bubble shows only the user's words.
+pub fn displayed_user_text(text: &str) -> &str {
+    if text.starts_with(PRELUDE_HEAD)
+        && let Some((_, words)) = text.rsplit_once(PRELUDE_JOIN)
+    {
+        return words;
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::{How, Tool, ToolState};
+    use crate::handoff::DEFAULT_LIMIT;
+
+    fn user(text: &str) -> Item {
+        Item::User { text: text.to_string(), queued: false, files: Vec::new() }
+    }
+
+    fn tool(id: &str, title: &str) -> Item {
+        Item::Tool(Tool {
+            id: id.to_string(),
+            title: title.to_string(),
+            kind: "read".to_string(),
+            state: ToolState::Done,
+            details: Vec::new(),
+            whole: Vec::new(),
+            parent: None,
+            agent: None,
+            args: None,
+        })
+    }
+
+    fn said(text: &str) -> Item {
+        Item::Said(text.to_string())
+    }
+
+    fn footer() -> Item {
+        Item::Footer { how: How::Fine, words: "done".to_string(), secs: 1 }
+    }
+
+    #[test]
+    fn the_seed_holds_the_turns_before_keep_and_none_after() {
+        let items = vec![
+            user("turn one user"),
+            tool("t1", "Read one.rs"),
+            said("turn one assistant"),
+            footer(),
+            user("turn two user"),
+            tool("t2", "Read two.rs"),
+            said("turn two assistant"),
+            footer(),
+            user("turn three user"),
+            tool("t3", "Read three.rs"),
+            said("turn three assistant"),
+            footer(),
+        ];
+        let seeded = seed(&items, 4);
+        assert_eq!(seeded.items, vec![user("turn one user"), said("turn one assistant"), footer()]);
+        let md = seeded.brief.to_markdown(DEFAULT_LIMIT);
+        assert!(md.contains("turn one user"), "missing turn 1 user in:\n{md}");
+        assert!(md.contains("turn one assistant"), "missing turn 1 assistant in:\n{md}");
+        assert!(!md.contains("turn two"), "unexpected turn 2 in:\n{md}");
+        assert!(!md.contains("turn three"), "unexpected turn 3 in:\n{md}");
+        assert!(!RESTART_NOTE.is_empty());
+    }
+
+    #[test]
+    fn a_brief_of_an_empty_log() {
+        let items = vec![user("first"), said("reply"), footer()];
+        let seeded = seed(&items, 0);
+        assert!(seeded.items.is_empty());
+        assert_eq!(restart_prompt("", Some("hello")), "hello");
+        assert!(restart_prompt("", None).is_empty());
+        assert_eq!(restart_prompt(&seeded.brief.to_markdown(DEFAULT_LIMIT), Some("hello")), "hello");
+        assert!(restart_prompt(&seeded.brief.to_markdown(DEFAULT_LIMIT), None).is_empty());
+    }
+
+    #[test]
+    fn a_say_with_markdown_and_quotes_in_it_is_not_altered() {
+        let items = vec![user("first question"), said("first answer"), footer()];
+        let md = seed(&items, 3).brief.to_markdown(DEFAULT_LIMIT);
+        let complex = "Check this:\n```rust\nlet x = \"$vars\" && \"quotes\";\n```\nand tell me why.";
+        let out = restart_prompt(&md, Some(complex));
+        assert!(out.contains("first question"), "missing brief in:\n{out}");
+        assert!(out.ends_with(complex), "complex say altered in:\n{out}");
+        assert_eq!(displayed_user_text(&out), complex);
+    }
+
+    #[test]
+    fn the_prelude_is_used_once() {
+        let items = vec![user("first question"), said("first answer"), footer()];
+        let md = seed(&items, 3).brief.to_markdown(DEFAULT_LIMIT);
+        let mut prelude = Some(restart_prompt(&md, None));
+        let first = take_prelude(&mut prelude, "second question");
+        assert!(first.contains("first question"));
+        assert!(first.ends_with("second question"));
+        assert_eq!(displayed_user_text(&first), "second question");
+        assert!(prelude.is_none());
+        let second = take_prelude(&mut prelude, "third question");
+        assert_eq!(second, "third question");
+    }
+}
