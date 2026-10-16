@@ -110,29 +110,42 @@ pub fn inspect_js(x: f64, y: f64) -> String {
     let y = if y.is_finite() { y } else { 0.0 };
     format!(
         r#"(() => {{
-  const deepAt = (px, py) => {{
-    const stack = typeof document.elementsFromPoint === 'function'
-      ? document.elementsFromPoint(px, py)
-      : [document.elementFromPoint(px, py)].filter(Boolean);
-    const vw = window.innerWidth || 1;
-    const vh = window.innerHeight || 1;
-    const isFullPage = (node) => {{
-      if (!node || !node.getBoundingClientRect) return true;
-      const t = (node.tagName || '').toLowerCase();
+  let ox = 0, oy = 0, px = {x}, py = {y}, win = window, doc = document;
+  const pickIn = (d, w, x, y) => {{
+    const stack = typeof d.elementsFromPoint === 'function'
+      ? d.elementsFromPoint(x, y)
+      : [d.elementFromPoint(x, y)].filter(Boolean);
+    const vw = w.innerWidth || 1, vh = w.innerHeight || 1;
+    const isFull = (n) => {{
+      if (!n || !n.getBoundingClientRect) return true;
+      const t = (n.tagName || '').toLowerCase();
       if (t === 'html' || t === 'body') return true;
-      const b = node.getBoundingClientRect();
+      if (t === 'iframe' || n.shadowRoot) return false;
+      const b = n.getBoundingClientRect();
       return b.width >= vw * 0.95 && b.height >= vh * 0.95;
     }};
-    let pick = stack.find(n => !isFullPage(n)) || stack[0] || document.elementFromPoint(px, py);
-    let guard = 0;
-    while (pick && pick.shadowRoot && typeof pick.shadowRoot.elementFromPoint === 'function' && guard++ < 10) {{
-      const inner = pick.shadowRoot.elementFromPoint(px, py);
-      if (!inner || inner === pick) break;
-      pick = inner;
-    }}
-    return pick;
+    return stack.find(n => !isFull(n)) || stack[0] || d.elementFromPoint(x, y);
   }};
-  const el = deepAt({x}, {y});
+  let el = pickIn(doc, win, px, py);
+  for (let guard = 0; el && guard < 10; guard++) {{
+    if ((el.tagName || '').toLowerCase() === 'iframe') {{
+      try {{
+        const idoc = el.contentDocument, iwin = el.contentWindow;
+        if (!idoc || !iwin) break;
+        const ir = el.getBoundingClientRect();
+        const dx = ir.left + (el.clientLeft || 0), dy = ir.top + (el.clientTop || 0);
+        const inner = pickIn(idoc, iwin, px - dx, py - dy);
+        if (!inner) break;
+        ox += dx; oy += dy; px -= dx; py -= dy; doc = idoc; win = iwin; el = inner;
+        continue;
+      }} catch (_) {{ break; }}
+    }}
+    if (el.shadowRoot && typeof el.shadowRoot.elementFromPoint === 'function') {{
+      const inner = el.shadowRoot.elementFromPoint(px, py);
+      if (inner && inner !== el) {{ el = inner; continue; }}
+    }}
+    break;
+  }}
   if (!el) return {{ found: false }};
   const tag = (el.tagName || '').toLowerCase();
   const id = el.id || '';
@@ -166,7 +179,7 @@ pub fn inspect_js(x: f64, y: f64) -> String {
     return parts.join(' > ');
   }};
   const r = el.getBoundingClientRect();
-  const cs = window.getComputedStyle(el);
+  const cs = win.getComputedStyle(el);
   const styles = {{}};
   for (const k of ['display', 'position', 'color', 'backgroundColor', 'fontSize', 'fontWeight', 'padding', 'margin', 'border', 'zIndex', 'opacity', 'visibility']) {{
     const v = cs ? cs[k] : '';
@@ -184,8 +197,8 @@ pub fn inspect_js(x: f64, y: f64) -> String {
     classes,
     selector: cssPath(el),
     rect: {{
-      x: Math.round(r.left),
-      y: Math.round(r.top),
+      x: Math.round(r.left + ox),
+      y: Math.round(r.top + oy),
       width: Math.round(r.width),
       height: Math.round(r.height),
     }},
@@ -1809,6 +1822,10 @@ mod tests {
 
         let missing = json!({ "found": false });
         assert!(format_inspected_element(&missing, 10.0, 20.0, "https://example.com").is_err());
+
+        let js = inspect_js(120.5, 84.25);
+        assert!(js.contains("contentDocument") && js.contains("shadowRoot"), "inspect_js must descend into same-origin iframes and shadow roots");
+        assert!(js.contains("r.left + ox") && js.contains("r.top + oy"), "inspect_js must offset iframe element bounds to the top-level viewport");
     }
 
     #[test]
