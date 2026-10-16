@@ -3736,6 +3736,15 @@ mod tests {
                 assert_eq!((glass.x, glass.y), (PAD, PAD));
                 assert_eq!((glass.w, glass.h), (size.0 - 2.0 * PAD, size.1 - 2.0 * PAD));
                 assert_eq!(glass.radius, f64::from(design::R_CONTROL));
+                // The window, margins and all, covers no circle of the pill: a click on a circle is the pill's, bubble or none.
+                for other in 0..4 {
+                    let (mid, level) = (pill.frame.x + pill.frame.w / 2.0, rail::dot_level(pill.frame, other));
+                    let covers = frame.x < mid + rail::DOT / 2.0
+                        && frame.x + frame.w > mid - rail::DOT / 2.0
+                        && frame.y < level + rail::DOT / 2.0
+                        && frame.y + frame.h > level - rail::DOT / 2.0;
+                    assert!(!covers, "{side:?} {slot}: the bubble's window covers circle {other}");
+                }
             }
         }
     }
