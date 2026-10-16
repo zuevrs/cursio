@@ -635,6 +635,9 @@ pub struct ChatView {
     find: find::Find,
     find_field: Entity<Field>,
     find_told: u64,
+    /// The field that heads the menu of the model while that menu is open (`model_search`): where the words of a script's `type` go
+    /// when the keyboard is in it. Only a pointer: the field goes with its menu.
+    model_search: Option<WeakEntity<Field>>,
     prefill_seq: u64,
     draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
@@ -945,6 +948,7 @@ impl ChatView {
             find: find::Find::default(),
             find_field,
             find_told: told_at_first,
+            model_search: None,
             prefill_seq: 0,
             draft_task: None,
             draft_keys: Vec::new(),
@@ -1020,6 +1024,11 @@ impl ChatView {
         // Where the keyboard is in the field of a card that asks, the words are for it.
         if self.ask.field.read(cx).focus.is_focused(window) {
             self.ask.field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        // And where it is in the field that heads the menu of the model, what is typed is what is searched for, not the message.
+        if let Some(field) = self.model_search.as_ref().and_then(WeakEntity::upgrade).filter(|field| field.read(cx).focus.is_focused(window)) {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
         let text = text.to_string();
@@ -4788,7 +4797,7 @@ fn model_menu(
             let (control, view) = (control.clone(), view.clone());
             move |menu: PopupMenu, query: &str| model_items(menu, &control, query, theme, &view)
         };
-        if control.searchable { model_search::with_field(menu, window, cx, theme, fill) } else { fill(menu, "") }
+        if control.searchable { model_search::with_field(menu, window, cx, theme, view.clone(), fill) } else { fill(menu, "") }
     }
 }
 

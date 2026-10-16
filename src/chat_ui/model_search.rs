@@ -87,25 +87,27 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
 
 /// A menu that begins with a field to search in. `fill` puts the rest of the menu in for what is typed so far (nothing, when it opens);
 /// it is the same for every query, so that the menu has one shape and the field is all that is added. When the words change the menu is
-/// made again, with the field the same one, and the first row that is left is the one that is lit: Enter takes it.
+/// made again, with the field the same one, and the first row that is left is the one that is lit: Enter takes it. `view` is the chat,
+/// which is told where the field is once the keyboard is in it, for a script's `type` to say its words there.
 pub(super) fn with_field(
     menu: PopupMenu,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
     theme: Theme,
+    view: WeakEntity<ChatView>,
     fill: impl Fn(PopupMenu, &str) -> PopupMenu + 'static,
 ) -> PopupMenu {
     let field = cx.new(|cx| Field::new("Search models", theme, 12.5, window, cx));
     let focus = field.read(cx).focus.clone();
-    let build = {
-        let field = field.clone();
-        Rc::new(move |menu: PopupMenu, query: &str| fill(menu.item(field_item(&field, theme)), query))
-    };
+    let known = field.downgrade();
+    // The field is given to what makes the menu each time, not kept by it: what the field's listener holds lives as long as the field, and
+    // a field that held itself would never be let go of when its menu is shut.
+    let build = Rc::new(move |menu: PopupMenu, query: &str, field: &Entity<Field>| fill(menu.item(field_item(field, theme)), query));
     {
         let build = build.clone();
         cx.subscribe_in(&field, window, move |menu: &mut PopupMenu, field, _: &FieldEvent, window, cx| {
             let query = field.read(cx).text().to_string();
-            menu.rebuild(window, cx, |menu, _, _| build(menu, &query));
+            menu.rebuild(window, cx, |menu, _, _| build(menu, &query, field));
             highlight(searching(&query), window, cx);
         })
         .detach();
@@ -115,8 +117,9 @@ pub(super) fn with_field(
     window.defer(cx, move |window, cx| {
         focus.focus(window, cx);
         press_down(1, window, cx);
+        view.update(cx, |chat, _| chat.model_search = Some(known)).ok();
     });
-    build(menu, "")
+    build(menu, "", &field)
 }
 
 /// Lights the first row that is left, as the arrows would. The menu cannot be told which row to light, and it starts at its first item
