@@ -412,11 +412,6 @@ impl RenderOnce for IconButton {
     }
 }
 
-/// A line of one point, as tall as an icon, between groups of a row: one of the three strokes there are (`design::line`).
-pub fn separator(theme: &Theme) -> Div {
-    div().w(px(1.0)).h(px(LG)).flex_none().bg(design::line(theme, Tone::Raised))
-}
-
 // ---- the settings card -------------------------------------------------------------------------------------------------
 
 /// A group of settings that belong together: a column of rows on the page, with no box round it and no line between one row
