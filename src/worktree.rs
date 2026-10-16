@@ -862,12 +862,18 @@ pub fn setup(new: &Path, top: &Path, name: &str, command: &str, patience: Durati
 /// leader is waited for here, so that its number is not another's while the group is signalled.
 fn end_group(child: &mut Child, group: i32) {
     let until = Instant::now() + STOP_GRACE;
+    let mut said: Option<Instant> = None;
     while Instant::now() < until {
-        // SAFETY: signals to the group of the process that was just started, which is its own session and is not waited for yet.
-        unsafe {
-            libc::kill(-group, libc::SIGHUP);
-            // A program that was stopped would not hear it.
-            libc::kill(-group, libc::SIGCONT);
+        // The hang-up is said again every 100 ms while anyone is left, so that a program that was being started as the first one went
+        // out (a fork that had not finished) hears it too; not every poll, a program that tidies up on it is not to be hit 150 times.
+        if said.is_none_or(|at| at.elapsed() >= Duration::from_millis(100)) {
+            // SAFETY: signals to the group of the process that was just started, which is its own session and is not waited for yet.
+            unsafe {
+                libc::kill(-group, libc::SIGHUP);
+                // A program that was stopped would not hear it.
+                libc::kill(-group, libc::SIGCONT);
+            }
+            said = Some(Instant::now());
         }
         // The leader is taken in as soon as it has gone; the group is empty when signal 0 finds no one in it.
         let _ = child.try_wait();
