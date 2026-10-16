@@ -99,6 +99,17 @@ impl Engine {
         let Some(update) = params.get("update") else {
             return;
         };
+        if self.replaying
+            && let Some(total) = params
+                .get("total")
+                .or_else(|| update.get("total"))
+                .or_else(|| update.get("_meta").and_then(|meta| meta.get("total")))
+                .and_then(Value::as_u64)
+            && total > 0
+            && self.chat.loading != Some(chat::Event::Loading { total })
+        {
+            self.window(out, chat::Event::Loading { total });
+        }
         let mut child_session: Option<&str> = None;
         if let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId"))
             && mine != theirs

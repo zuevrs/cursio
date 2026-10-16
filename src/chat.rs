@@ -378,6 +378,10 @@ pub enum Event {
     /// a chat whose agent does not is not sent, and the window says so. It is a thing about the agent and no part of the conversation:
     /// told once, after `initialize`, and what is told last is what is.
     Takes { image: bool },
+    /// How many items a session replay will load in total, when the agent tells us.
+    Loading {
+        total: u64,
+    },
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -881,6 +885,8 @@ pub struct ChatLog {
     /// Optimistic unqueue and queue-swap counts applied locally via `spent(...)` before `cursio acp` echoes the event back.
     pub optimistic_unqueues: usize,
     pub optimistic_swaps: usize,
+    /// Total items expected during a session replay, when the agent reported it.
+    pub loading_total: Option<u64>,
 }
 
 impl ChatLog {
@@ -933,6 +939,9 @@ impl ChatLog {
                 self.who = who;
                 self.cwd = cwd;
                 self.ready = ready;
+                if ready {
+                    self.loading_total = None;
+                }
                 self.session = session;
             }
             Event::Settings { items } => self.settings = items,
@@ -1099,6 +1108,7 @@ impl ChatLog {
             }
             Event::Goal { goal } => self.goal = goal,
             Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
+            Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
         }
     }
 
