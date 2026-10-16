@@ -112,8 +112,14 @@ pub const FILTER: &str = "cursio/filter.svg";
 pub const FILE_PLUS: &str = "cursio/file-plus.svg";
 /// A folder to make (Lucide's folder-plus): the foot of the Files panel.
 pub const FOLDER_PLUS: &str = "cursio/folder-plus.svg";
+/// A hexagon (Lucide's hexagon): what the head of a pane tells Node, and what runs on it, by (`mark::program_glyph`).
+pub const HEXAGON: &str = "cursio/hexagon.svg";
 
 const ICONS: &[(&str, &str)] = &[
+    icon!(
+        "hexagon",
+        r#"<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>"#
+    ),
     icon!("filter", r#"<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>"#),
     icon!(
         "file-plus",
@@ -472,7 +478,7 @@ mod tests {
 
     #[test]
     fn the_icons_that_say_what_a_tool_is_are_there() {
-        for path in [GLOBE, THINK, WRENCH, PROMPT, FILE, PENCIL, SEARCH, PLAY, GIT_BRANCH, FILE_CODE, FILE_TEXT, FILE_IMAGE, FILE_CONFIG, FILE_LOCK, CHEVRONS_UP, CHEVRONS_DOWN] {
+        for path in [GLOBE, THINK, WRENCH, PROMPT, FILE, PENCIL, SEARCH, PLAY, GIT_BRANCH, FILE_CODE, FILE_TEXT, FILE_IMAGE, FILE_CONFIG, FILE_LOCK, CHEVRONS_UP, CHEVRONS_DOWN, HEXAGON] {
             assert!(Assets.load(path).unwrap().is_some(), "{path}");
         }
     }

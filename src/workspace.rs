@@ -258,18 +258,18 @@ impl Pane {
 }
 
 /// The colour of the disc of a pane that has no agent in it and was not marked.
-const SHELL_GREY: u32 = 0x8b92a1;
+pub(crate) const SHELL_GREY: u32 = 0x8b92a1;
 
-/// The disc a tab shows for one of its panes.
-struct Badge {
-    pane: PaneId,
-    face: widgets::Face,
-    tint: widgets::Tint,
-    look: rail::Look,
+/// The disc a tab shows for one of its panes (and the tile the head of the pane draws, `mark::head_tile`).
+pub(crate) struct Badge {
+    pub(crate) pane: PaneId,
+    pub(crate) face: widgets::Face,
+    pub(crate) tint: widgets::Tint,
+    pub(crate) look: rail::Look,
     /// It finished, or rang, while nobody was looking: what a finished agent says until it was seen.
-    unseen: bool,
+    pub(crate) unseen: bool,
     /// What it is and how it is, in a line, for the tooltip.
-    said: String,
+    pub(crate) said: String,
 }
 
 /// The menu to mark a pane with, open under the bar.

@@ -292,6 +292,79 @@ pub fn alone(status: Status, theme: crate::theme::Theme, id: impl Into<gpui_kit:
     }
 }
 
+/// What a program that is no agent is told by in the head of its pane. A small table, not a guess: a shell, and every name that is
+/// not in it, is the prompt that the tab draws for a shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glyph {
+    /// `>_`: a shell, or a program nobody here knows.
+    Prompt,
+    /// A hexagon: Node, and what runs on it.
+    Node,
+    /// A page of code: an editor of the terminal.
+    Editor,
+    /// A branch: git, and the screens that are made for it.
+    Git,
+}
+
+impl Glyph {
+    /// The picture that is drawn (see `assets`).
+    pub fn path(self) -> &'static str {
+        match self {
+            Glyph::Prompt => crate::assets::PROMPT,
+            Glyph::Node => crate::assets::HEXAGON,
+            Glyph::Editor => crate::assets::FILE_CODE,
+            Glyph::Git => crate::assets::GIT_BRANCH,
+        }
+    }
+}
+
+/// The picture of the program in the foreground of a pane (`Terminal.process`, the name a person typed it by: a program that runs a
+/// script is called by the script, so a `.js` file is Node's). Nothing in front, a shell and an unknown name are the prompt.
+pub fn program_glyph(process: Option<&str>) -> Glyph {
+    let Some(name) = process else {
+        return Glyph::Prompt;
+    };
+    let name = name.trim().trim_start_matches('-');
+    let name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    match name.as_str() {
+        "node" | "nodejs" | "npm" | "npx" | "pnpm" | "yarn" | "bun" | "deno" | "tsx" | "ts-node" => Glyph::Node,
+        "vim" | "nvim" | "vi" | "view" | "vimdiff" | "nano" | "emacs" | "hx" | "helix" | "micro" | "kak" => Glyph::Editor,
+        "git" | "lazygit" | "tig" | "gitui" => Glyph::Git,
+        script if [".js", ".mjs", ".cjs", ".ts"].iter().any(|ending| script.ends_with(ending)) => Glyph::Node,
+        _ => Glyph::Prompt,
+    }
+}
+
+/// What the head of a pane draws as its tile: the colour, the picture, and how the pane stands as the one mark at its corner.
+pub struct HeadTile {
+    pub tint: crate::widgets::Tint,
+    pub face: crate::widgets::Face,
+    pub status: Option<Status>,
+}
+
+/// The tile of a pane's head. It is the tab's tile (`Workspace::badges`): an agent, or a pane that a person marked, keeps the one
+/// it has whatever program is in front just now, since the mark belongs to the pane. A pane that has neither is told by its
+/// program (`program_glyph`), on the grey of a shell or the colour that was chosen for it. How it stands is the tab's mark as well.
+pub fn head_tile(badge: Option<&crate::workspace::Badge>, process: Option<&str>) -> HeadTile {
+    use crate::widgets::{Face, Tint};
+    let plain = |face: &Face| matches!(face, Face::Glyph(path) if *path == crate::assets::PROMPT);
+    match badge {
+        Some(badge) if !plain(&badge.face) => {
+            HeadTile { tint: badge.tint, face: badge.face.clone(), status: Status::of(badge.look, badge.unseen) }
+        }
+        Some(badge) => HeadTile {
+            tint: badge.tint,
+            face: Face::Glyph(program_glyph(process).path()),
+            status: Status::of(badge.look, badge.unseen),
+        },
+        None => HeadTile {
+            tint: Tint { rgb: crate::workspace::SHELL_GREY, chosen: false },
+            face: Face::Glyph(program_glyph(process).path()),
+            status: None,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,5 +563,131 @@ mod tests {
         assert_eq!(known("claude code"), Some(0));
         assert!(auto_tint("whatever") < TINTS.len());
         assert!(auto_tint("") < TINTS.len());
+    }
+
+    #[test]
+    fn a_program_is_told_by_the_picture_of_its_kind_and_a_shell_or_a_stranger_by_the_prompt() {
+        // Nothing in front, the shells (a login shell has a dash before its name) and what the table does not have: `>_`.
+        for name in [None, Some("zsh"), Some("-zsh"), Some("bash"), Some("fish"), Some("make"), Some("cargo"), Some(""), Some("claude")] {
+            assert_eq!(program_glyph(name), Glyph::Prompt, "{name:?}");
+        }
+        for name in ["node", "nodejs", "npm", "npx", "pnpm", "yarn", "bun", "deno", "tsx"] {
+            assert_eq!(program_glyph(Some(name)), Glyph::Node, "{name}");
+        }
+        for name in ["vim", "nvim", "vi", "nano", "emacs", "hx", "micro"] {
+            assert_eq!(program_glyph(Some(name)), Glyph::Editor, "{name}");
+        }
+        for name in ["git", "lazygit", "tig", "gitui"] {
+            assert_eq!(program_glyph(Some(name)), Glyph::Git, "{name}");
+        }
+        // A program that runs a script is called by the script (`procinfo::friendly_name`), and a script of Node's is told by its ending.
+        for name in ["server.js", "build.mjs", "worker.cjs", "dev.ts"] {
+            assert_eq!(program_glyph(Some(name)), Glyph::Node, "{name}");
+        }
+        // The name is read as it is typed: a path, a capital, a space round it.
+        assert_eq!(program_glyph(Some("/usr/local/bin/nvim")), Glyph::Editor);
+        assert_eq!(program_glyph(Some("Node")), Glyph::Node);
+        assert_eq!(program_glyph(Some(" git ")), Glyph::Git);
+        // A name that only contains one of them is not it.
+        for name in ["vimeo-dl", "gitlab-runner", "nodemon-not", "jsx"] {
+            assert_eq!(program_glyph(Some(name)), Glyph::Prompt, "{name}");
+        }
+    }
+
+    #[test]
+    fn every_picture_a_program_has_is_in_the_assets_and_no_two_are_alike() {
+        use gpui_kit::AssetSource;
+        let all = [Glyph::Prompt, Glyph::Node, Glyph::Editor, Glyph::Git];
+        for glyph in all {
+            let svg = crate::assets::Assets.load(glyph.path()).unwrap().unwrap_or_else(|| panic!("{glyph:?} has no picture"));
+            assert!(svg.starts_with(b"<svg"), "{glyph:?}");
+        }
+        let mut paths: Vec<&str> = all.iter().map(|glyph| glyph.path()).collect();
+        paths.sort_unstable();
+        paths.dedup();
+        assert_eq!(paths.len(), all.len(), "told apart");
+        // The prompt is the very one the tab draws for a shell.
+        assert_eq!(Glyph::Prompt.path(), crate::assets::PROMPT);
+    }
+
+    fn badge(face: crate::widgets::Face, tint: crate::widgets::Tint, look: crate::rail::Look, unseen: bool) -> crate::workspace::Badge {
+        crate::workspace::Badge { pane: 1, face, tint, look, unseen, said: String::new() }
+    }
+
+    fn picture_of(face: &crate::widgets::Face) -> String {
+        match face {
+            crate::widgets::Face::Glyph(path) | crate::widgets::Face::Logo(path) => path.to_string(),
+            crate::widgets::Face::Initials(letters) => format!("initials {letters}"),
+        }
+    }
+
+    #[test]
+    fn an_agent_keeps_its_tile_when_its_program_changes_because_the_mark_belongs_to_the_pane() {
+        use crate::rail::Look;
+        use crate::widgets::{Face, Tint};
+        let claude = badge(Face::Logo("cursio/logo-claude.svg"), Tint { rgb: auto_rgb("Claude Code"), chosen: false }, Look::Idle, false);
+        let letters = badge(Face::Initials("AI".into()), Tint { rgb: auto_rgb("Aider"), chosen: false }, Look::Idle, false);
+        // Claude runs node for a tool, then vim, then it is quiet: whatever is in front, the tile is the tab's.
+        for process in [Some("claude"), Some("node"), Some("vim"), Some("git"), Some("zsh"), None] {
+            let tile = head_tile(Some(&claude), process);
+            assert_eq!(picture_of(&tile.face), "cursio/logo-claude.svg", "{process:?}");
+            assert_eq!(tile.tint, claude.tint, "{process:?}");
+            let tile = head_tile(Some(&letters), process);
+            assert_eq!(picture_of(&tile.face), "initials AI", "{process:?}");
+        }
+        // What a person chose for a pane is its tile too, with the colour as a choice.
+        let chosen = Tint { rgb: TINTS[0].1, chosen: true };
+        let marked = badge(Face::Glyph(GLYPHS[6].1), chosen, Look::Idle, false);
+        for process in [Some("zsh"), Some("node"), None] {
+            let tile = head_tile(Some(&marked), process);
+            assert_eq!(picture_of(&tile.face), GLYPHS[6].1, "{process:?}");
+            assert_eq!(tile.tint, chosen);
+        }
+    }
+
+    #[test]
+    fn a_pane_without_an_agent_is_told_by_its_program_on_the_grey_of_a_shell_or_the_colour_it_was_given() {
+        use crate::rail::Look;
+        use crate::widgets::{Face, Tint};
+        let grey = Tint { rgb: crate::workspace::SHELL_GREY, chosen: false };
+        let shell = badge(Face::Glyph(crate::assets::PROMPT), grey, Look::Idle, false);
+        for (process, want) in [
+            (Some("zsh"), crate::assets::PROMPT),
+            (None, crate::assets::PROMPT),
+            (Some("make"), crate::assets::PROMPT),
+            (Some("node"), crate::assets::HEXAGON),
+            (Some("nvim"), crate::assets::FILE_CODE),
+            (Some("git"), crate::assets::GIT_BRANCH),
+        ] {
+            let tile = head_tile(Some(&shell), process);
+            assert_eq!(picture_of(&tile.face), want, "{process:?}");
+            assert_eq!(tile.tint, grey, "{process:?}: a shell stays grey");
+        }
+        // A colour and no picture: the program's picture, on that colour.
+        let coral = Tint { rgb: TINTS[0].1, chosen: true };
+        let tinted = badge(Face::Glyph(crate::assets::PROMPT), coral, Look::Idle, false);
+        let tile = head_tile(Some(&tinted), Some("node"));
+        assert_eq!((picture_of(&tile.face), tile.tint), (crate::assets::HEXAGON.to_string(), coral));
+        // No badge at all (the pane is not in the list): still a tile, grey, with no mark at its corner.
+        let none = head_tile(None, Some("vim"));
+        assert_eq!((picture_of(&none.face), none.tint, none.status), (crate::assets::FILE_CODE.to_string(), grey, None));
+    }
+
+    #[test]
+    fn the_head_tile_stands_as_the_tab_says_the_pane_stands() {
+        use crate::rail::Look;
+        use crate::widgets::{Face, Tint};
+        let tint = Tint { rgb: auto_rgb("omp"), chosen: false };
+        let status = |look, unseen| head_tile(Some(&badge(Face::Logo("cursio/logo-omp.svg"), tint, look, unseen)), Some("omp")).status;
+        assert_eq!(status(Look::Working, false), Some(Status::Working));
+        assert_eq!(status(Look::Waiting, false), Some(Status::Needs));
+        assert_eq!(status(Look::Error, true), Some(Status::Failed));
+        assert_eq!(status(Look::Done, true), Some(Status::Unseen));
+        // What is idle, or finished and seen, has no mark: a mark that is always there tells nothing.
+        assert_eq!(status(Look::Idle, false), None);
+        assert_eq!(status(Look::Done, false), None);
+        // A shell that rang is what a shell can ask.
+        let shell = badge(Face::Glyph(crate::assets::PROMPT), Tint { rgb: crate::workspace::SHELL_GREY, chosen: false }, Look::Waiting, true);
+        assert_eq!(head_tile(Some(&shell), Some("zsh")).status, Some(Status::Needs));
     }
 }
