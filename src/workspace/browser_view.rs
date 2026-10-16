@@ -1741,8 +1741,9 @@ impl Workspace {
             .rounded(px(CARD_RADIUS))
             // A pane's own tone, and solid: nothing of the panes under it reads through the page.
             .tone(&theme, Tone::Raised)
-            // What is under the window is not for the pointer: not to be hovered, scrolled or pressed through the page.
-            .occlude()
+            // What is under the window is not for the pointer: not to be hovered, scrolled or pressed through the page. Except while an edge is
+            // being dragged: the drag listens in the window's root, which an occluding card would hide the pointer from as it crosses.
+            .when(!self.edge_is_dragged(), |this| this.occlude())
             .text_color(theme.text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {

@@ -330,6 +330,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Whether an edge is being dragged now: the sidebar's, one of the two docks', or the divider between panes. The window's root hears the
+    /// pointer for all of them, so nothing that occludes may stand in its way while one is.
+    pub(super) fn edge_is_dragged(&self) -> bool {
+        self.sidebar.resizing || self.files.resizing || self.files.sessions.resizing || self.drag.is_some()
+    }
+
     /// The edge of the sidebar is being taken along: it is as wide as the pointer is from the left of the window.
     pub(super) fn drag_sidebar(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if !self.sidebar.resizing {
