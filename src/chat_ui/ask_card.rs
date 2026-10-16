@@ -528,6 +528,9 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
 
 // ---- the drawing ----------------------------------------------------------------------------
 
+/// Tells what a card does to whoever holds it: one act at a time.
+pub(super) type On = Rc<dyn Fn(Act, &mut Window, &mut App)>;
+
 /// What a card is drawn with besides its `Spec` and its `Draft`.
 pub(crate) struct Look<'a> {
     pub theme: Theme,
@@ -537,7 +540,7 @@ pub(crate) struct Look<'a> {
     /// The card has the keyboard.
     pub focused: bool,
     /// Tells what the card does to whoever holds it.
-    pub on: Rc<dyn Fn(Act, &mut Window, &mut App)>,
+    pub on: On,
 }
 
 /// A button of the foot: what it says, how much it matters, what it is called for a script. `Quiet` is a tone with no line, `Ghost` a word.
@@ -548,7 +551,17 @@ enum Weight {
     Ghost,
 }
 
-fn foot_button(id: ElementId, name: String, label: String, weight: Weight, tip: Option<String>, off: bool, theme: Theme, cx: &mut App, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+/// What a button of the foot says and what a script calls it; how it is drawn and what it does come from the card.
+struct Btn {
+    id: ElementId,
+    name: String,
+    label: String,
+    weight: Weight,
+    tip: Option<String>,
+    off: bool,
+}
+
+fn foot_button(Btn { id, name, label, weight, tip, off }: Btn, theme: Theme, cx: &mut App, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     let button = gpui_kit::component::button::Button::new(id)
         .label(SharedString::from(label))
         .with_size(Size::Small)
@@ -754,7 +767,7 @@ fn dots(at: usize, of: usize, theme: Theme) -> Div {
 }
 
 /// A quiet word that is a button of the head: the chevron that shuts the card to its pill.
-fn shut_button(id: u64, theme: Theme, on: Rc<dyn Fn(Act, &mut Window, &mut App)>) -> AnyElement {
+fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
     let button = div()
         .id(("ask-shut", id as usize))
         .size(px(controls::ICON_BUTTON))
@@ -918,23 +931,13 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             let sendable = draft.can_send(spec, words);
             vec![
                 foot_button(
-                    ("ask-skip", id as usize).into(),
-                    format!("chat-ask-{id}-skip"),
-                    "Skip".to_string(),
-                    Weight::Quiet,
-                    None,
-                    off,
+                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Quiet, tip: None, off },
                     theme,
                     cx,
                     move |window, cx| skip(Act::Skip, window, cx),
                 ),
                 foot_button(
-                    ("ask-send", id as usize).into(),
-                    format!("chat-ask-{id}-send"),
-                    "Continue".to_string(),
-                    Weight::Primary,
-                    None,
-                    off || !sendable,
+                    Btn { id: ("ask-send", id as usize).into(), name: format!("chat-ask-{id}-send"), label: "Continue".to_string(), weight: Weight::Primary, tip: None, off: off || !sendable },
                     theme,
                     cx,
                     move |window, cx| send(Act::Send, window, cx),
@@ -949,19 +952,17 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                     None => format!("chat-ask-session-{id}"),
                 };
                 let tap = on.clone();
-                buttons.push(foot_button(("ask-always", id as usize).into(), name, "Always allow".to_string(), Weight::Ghost, Some(always.scope.clone()), off, theme, cx, move |window, cx| {
-                    tap(Act::Always, window, cx)
-                }));
+                buttons.push(foot_button(
+                    Btn { id: ("ask-always", id as usize).into(), name, label: "Always allow".to_string(), weight: Weight::Ghost, tip: Some(always.scope.clone()), off },
+                    theme,
+                    cx,
+                    move |window, cx| tap(Act::Always, window, cx),
+                ));
             }
             if let Some(reject) = reject {
                 let tap = on.clone();
                 buttons.push(foot_button(
-                    ("ask-reject", id as usize).into(),
-                    format!("chat-ask-{id}-{}", reject.offer),
-                    reject.label.clone(),
-                    Weight::Quiet,
-                    None,
-                    off,
+                    Btn { id: ("ask-reject", id as usize).into(), name: format!("chat-ask-{id}-{}", reject.offer), label: reject.label.clone(), weight: Weight::Quiet, tip: None, off },
                     theme,
                     cx,
                     move |window, cx| tap(Act::Reject, window, cx),
@@ -969,12 +970,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             }
             let tap = on.clone();
             buttons.push(foot_button(
-                ("ask-allow", id as usize).into(),
-                format!("chat-ask-{id}-{}", allow.offer),
-                allow.label.clone(),
-                Weight::Primary,
-                None,
-                off,
+                Btn { id: ("ask-allow", id as usize).into(), name: format!("chat-ask-{id}-{}", allow.offer), label: allow.label.clone(), weight: Weight::Primary, tip: None, off },
                 theme,
                 cx,
                 move |window, cx| tap(Act::Allow, window, cx),
