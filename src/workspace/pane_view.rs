@@ -93,16 +93,19 @@ fn state_of_word(word: &str) -> AgentState {
     }
 }
 
-/// How the turn that the last row of a chat ends ended, when it did not end well and nothing has been said since (a message that waits
-/// has not begun a turn, and while the agent works there is no end to speak of).
+/// How the last turn of a chat ended, when it did not end well and nothing has been said since (a message that waits has not begun a
+/// turn, and while the agent works there is no end to speak of). The end of a turn is its last footer: the window's own rows that follow
+/// it (the checkpoint of the turn) are not another turn.
 fn ended_badly(log: &crate::chat::ChatLog) -> Option<crate::chat::How> {
+    use crate::chat::{How, Item};
     if log.working.is_some() {
         return None;
     }
-    match log.items.iter().rev().find(|item| !matches!(item, crate::chat::Item::User { queued: true, .. }))? {
-        crate::chat::Item::Footer { how, .. } if *how != crate::chat::How::Fine => Some(*how),
+    let ended = log.items[log.turn_start()..].iter().rev().find_map(|item| match item {
+        Item::Footer { how, .. } => Some(*how),
         _ => None,
-    }
+    })?;
+    (ended != How::Fine).then_some(ended)
 }
 
 /// How the header of a chat takes the word of its agent when the last turn of the chat did not end well. The feed under the header says
@@ -1249,6 +1252,14 @@ mod tests {
         assert_eq!(ended_badly(&stopped), Some(How::Stopped));
         let failed = told_log(vec![user("go", false), Event::Started, done(How::Failed)]);
         assert_eq!(ended_badly(&failed), Some(How::Failed));
+        // The checkpoint of the turn is a row that follows the footer: it is not what the turn ended with.
+        let checkpoint = Event::Checkpoint { turn: 1, scope: String::new(), root: String::new(), files: 0 };
+        let failed_with_one = told_log(vec![user("go", false), Event::Started, done(How::Failed), checkpoint.clone()]);
+        assert_eq!(ended_badly(&failed_with_one), Some(How::Failed));
+        let stopped_with_one = told_log(vec![user("go", false), Event::Started, said.clone(), done(How::Stopped), checkpoint.clone()]);
+        assert_eq!(ended_badly(&stopped_with_one), Some(How::Stopped));
+        let fine_with_one = told_log(vec![user("go", false), Event::Started, said.clone(), done(How::Fine), checkpoint]);
+        assert_eq!(ended_badly(&fine_with_one), None);
         let fine = told_log(vec![user("go", false), Event::Started, said.clone(), done(How::Fine)]);
         assert_eq!(ended_badly(&fine), None);
         let going = told_log(vec![user("go", false), Event::Started, said.clone()]);
