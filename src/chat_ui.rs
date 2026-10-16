@@ -3959,16 +3959,12 @@ impl Render for ChatView {
         forget_named("chat-edit-");
         forget_named("chat-edits-more-");
         forget_named("offer-");
-        // The values of a setting are rows of its menu, named by the id that the agent gave it: how much the model thinks is in the menu of
-        // the model, and its id is whatever the agent calls it (`effort`, `thinking`, `reasoning_effort`).
-        if let Some(log) = self.terminal.read(cx).chat() {
-            for setting in &log.settings {
-                forget_named(&format!("chat-setting-{}-", setting.id));
-            }
-        }
-        forget_named("chat-setting-model-");
-        forget_named("chat-setting-mode-");
-        forget_named("chat-setting-agent-");
+        // The chips of the settings and the rows of their menus are named by the id that the agent gave the setting (`effort`, `thinking`,
+        // `reasoning_effort`, or none, for the chip of an agent that says nothing of its options), and the model's chip has its name and how
+        // much it thinks in it: a level that the chip does not say any more, or a mode that the agent no longer has, is not where it was.
+        forget_named("chat-setting-");
+        forget_named("chat-model-");
+        forget_named("chat-opt-");
         forget_named("chat-reconnecting-line");
         forget_named("chat-new-line");
         // Back at the end of the conversation, there is nothing in it that was not seen.
