@@ -356,11 +356,30 @@ const HOVER_THUMB_W: f32 = 296.0;
 const HOVER_THUMB_H: f32 = 148.0;
 pub(super) const HOVER_THUMB_DELAY: Duration = Duration::from_millis(350);
 
+/// Whether a screen is worth a drawing on a card: a program that has the whole screen (the alternate one: an editor, an agent's own
+/// interface) looks like itself in a miniature, and a prompt with what it printed is a few words in a box that the lines of the card
+/// say better.
+fn has_picture<T: alacritty_terminal::event::EventListener>(term: &alacritty_terminal::term::Term<T>) -> bool {
+    term.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN)
+}
+
+/// Whether any pane of a card's tab has a screen of its own (a chat is told in the card's words, whatever its terminal is at).
+fn any_picture(panes: &[(Rect, gpui_kit::WeakEntity<Terminal>, bool)], cx: &gpui_kit::App) -> bool {
+    panes.iter().any(|(_, weak, shows_chat)| {
+        !shows_chat && weak.upgrade().is_some_and(|terminal| has_picture(&terminal.read(cx).term.lock()))
+    })
+}
+
+/// The miniature of a tab, when it has a picture worth showing: its panes where they lie, all of them, so that the drawing is of the
+/// tab and not of one of its parts.
 fn build_hover_arts(
     panes: &[(Rect, gpui_kit::WeakEntity<Terminal>, bool)],
     theme: Theme,
     cx: &gpui_kit::App,
 ) -> Vec<super::overview::Art> {
+    if !any_picture(panes, cx) {
+        return Vec::new();
+    }
     panes
         .iter()
         .filter_map(|(rect, weak, shows_chat)| {
@@ -591,8 +610,10 @@ impl Workspace {
             let hint = hint_of(hint.clone(), &found).map(SharedString::from);
             let rows = facts::card(&found, unix_now());
             let (label, panes) = (label.clone(), panes.clone());
+            // A card with no picture has nothing that moves: it is made again only when the window asks.
+            let picture = widgets::moves() && any_picture(&panes, &*cx);
             cx.new(|cx| {
-                let tick = widgets::moves().then(|| {
+                let tick = picture.then(|| {
                     cx.spawn(async move |this, cx| {
                         loop {
                             cx.background_executor().timer(HOVER_THUMB_DELAY).await;
@@ -672,6 +693,29 @@ mod tests {
         assert_eq!(hint_of(Some("Done: all green.".to_string()), &with(None, said("Done: all green."))), None);
         assert_eq!(hint_of(Some("  ".to_string()), &with(None, None)), None);
         assert_eq!(hint_of(None, &with(None, None)), None);
+    }
+
+    /// A screen of 40 by 10 that the bytes were written to, as the program of a pane writes to its terminal.
+    fn screen(bytes: &str) -> alacritty_terminal::term::Term<Quiet> {
+        use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+        let size = crate::session::GridSize { cols: 40, rows: 10 };
+        let mut term = alacritty_terminal::term::Term::new(alacritty_terminal::term::Config::default(), &size, Quiet);
+        Processor::<StdSyncHandler>::new().advance(&mut term, bytes.as_bytes());
+        term
+    }
+
+    struct Quiet;
+    impl alacritty_terminal::event::EventListener for Quiet {}
+
+    #[test]
+    fn only_a_program_that_has_the_whole_screen_has_a_picture_on_the_card() {
+        // A prompt, and what the commands before it printed, are words that the lines of the card say better.
+        assert!(!has_picture(&screen("")));
+        assert!(!has_picture(&screen("$ cargo test\r\n   Compiling cursio\r\n$ ")));
+        // An editor or an agent's own interface moves to the screen of its own, and a miniature of that is what it looks like.
+        assert!(has_picture(&screen("\x1b[?1049h\x1b[2J\x1b[Homp  working on the parser")));
+        // When it ends it gives the screen back, and the prompt is words again.
+        assert!(!has_picture(&screen("\x1b[?1049h\x1b[?1049l$ ")));
     }
 
     #[test]
