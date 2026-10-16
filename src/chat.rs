@@ -908,6 +908,8 @@ pub struct ChatLog {
     pub optimistic_swaps: usize,
     /// Total items expected during a session replay, when the agent reported it.
     pub loading_total: Option<u64>,
+    /// Quiet notes that the window put into the conversation itself (`ChatLog::put`), which stay when the agent comes up (`Hello { ready: true }`).
+    pub put_notes: Vec<String>,
 }
 
 impl ChatLog {
@@ -967,9 +969,13 @@ impl ChatLog {
             Event::Takes { image } => self.no_images = !image,
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
-                // the conversation once the agent is up; what went wrong (`bad`) stays.
+                // the conversation once the agent is up; what went wrong (`bad`) and what the window put itself stay.
                 if ready && !self.ready {
-                    self.items.retain(|item| !matches!(item, Item::Note { bad: false, .. }));
+                    let put_notes = &self.put_notes;
+                    self.items.retain(|item| match item {
+                        Item::Note { text, bad: false } => put_notes.contains(text),
+                        _ => true,
+                    });
                 }
                 self.who = who;
                 self.cwd = cwd;
@@ -983,9 +989,13 @@ impl ChatLog {
             Event::Commands { items } => self.commands = items,
             Event::User { text, queued: true, files } => {
                 // It waits at the end, behind what the agent is still saying.
+                let text = crate::chat_restart::displayed_user_text(&text).to_string();
                 self.items.push(Item::User { text, queued: true, files });
             }
-            Event::User { text, queued: false, files } => self.add(Item::User { text, queued: false, files }),
+            Event::User { text, queued: false, files } => {
+                let text = crate::chat_restart::displayed_user_text(&text).to_string();
+                self.add(Item::User { text, queued: false, files });
+            }
             Event::Said { text, fresh } => match self.last_mut() {
                 Some(Item::Said(said)) if !fresh => said.push_str(&text),
                 _ => self.add(Item::Said(text)),
@@ -1198,6 +1208,9 @@ impl ChatLog {
     /// where what is new goes, and is gone when the conversation is told again from its beginning.
     pub fn put(&mut self, item: Item) {
         self.told += 1;
+        if let Item::Note { text, bad: false } = &item {
+            self.put_notes.push(text.clone());
+        }
         self.add(item);
     }
 
@@ -2159,5 +2172,24 @@ mod tests {
         ] {
             assert!(!is_over(other), "{other}");
         }
+    }
+
+    #[test]
+    fn put_notes_survive_hello_ready_and_user_event_strips_restart_prelude() {
+        let mut log = ChatLog::default();
+        log.put(Item::User { text: "turn one".into(), queued: false, files: Vec::new() });
+        log.put(Item::Note { text: crate::chat_restart::RESTART_NOTE.into(), bad: false });
+        log.apply(Event::Note { text: "waiting for the program".into(), bad: false });
+        log.apply(Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: Some("s2".into()) });
+        assert_eq!(
+            log.items,
+            vec![
+                Item::User { text: "turn one".into(), queued: false, files: Vec::new() },
+                Item::Note { text: crate::chat_restart::RESTART_NOTE.into(), bad: false },
+            ]
+        );
+        let prompt = crate::chat_restart::restart_prompt("# Handoff brief\n\n## Goal\n\n> turn one\n\n## Where it stopped\n\n> ok\n", Some("turn two"));
+        log.apply(Event::User { text: prompt, queued: false, files: Vec::new() });
+        assert_eq!(log.items.last(), Some(&Item::User { text: "turn two".into(), queued: false, files: Vec::new() }));
     }
 }

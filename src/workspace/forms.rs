@@ -31,6 +31,10 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);
                 }
+                ChatEvent::RestartFrom { keep, say } => {
+                    this.note_focus(id, cx);
+                    this.restart_pane_from(id, *keep, say.clone(), window, cx);
+                }
                 // The card at the end of a turn that changed files asks for the list of changes, of the project of this pane.
                 ChatEvent::Review => {
                     this.note_focus(id, cx);
@@ -258,8 +262,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
         let ix = self.tabs.iter().position(|tab| tab.root.contains(id))?;
-        let (mark, project) = match self.panes.get(&id) {
-            Some(pane) => (pane.mark, pane.project.clone()),
+        let (mark, project, dims) = match self.panes.get(&id) {
+            Some(pane) => (pane.mark, pane.project.clone(), pane.terminal.read(cx).dimensions()),
             None => return None,
         };
         // The old one goes first: a session is not to be in two agents at once.
@@ -268,11 +272,14 @@ impl Workspace {
         if let Some(created) = self.panes.get_mut(&new) {
             created.mark = mark;
             created.project = project;
-            // It goes back to a session that is known, and the pane knows it before the agent says so: the way back
-            // to the other form is there from the first moment.
-            if let Some(session) = session {
-                created.terminal.update(cx, |terminal, _| terminal.resumes(session));
-            }
+            created.terminal.update(cx, |terminal, _| {
+                terminal.copy_dimensions(dims);
+                // It goes back to a session that is known, and the pane knows it before the agent says so: the way back
+                // to the other form is there from the first moment.
+                if let Some(session) = session {
+                    terminal.resumes(session);
+                }
+            });
         }
         let tab = &mut self.tabs[ix];
         tab.root.replace(id, new);

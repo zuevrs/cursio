@@ -223,49 +223,183 @@ impl Workspace {
             return;
         };
         let folder = source.cwd.clone().unwrap_or_default();
+        let folder_str = folder.to_string_lossy().into_owned();
         let (mode, extras) = self.handoff_choice(id, cx);
-        let brief_and_items = self.panes.get(&id).and_then(|pane| {
+        let Some((seed, first_prompt)) = self.panes.get(&id).and_then(|pane| {
             let log = pane.terminal.read(cx).chat()?;
-            let origin = Origin {
+            let mut seed = crate::chat_restart::seed(&log.items, log.items.len());
+            seed.brief.origin = Origin {
                 product: source.product.name().to_string(),
                 session: log.session.clone(),
-                folder: folder.to_string_lossy().into_owned(),
+                folder: folder_str.clone(),
                 branch: None,
             };
-            let view = handoff::View { origin, items: &log.items, changed: &[] };
-            let brief = Brief::from(&view);
-            let prior: Vec<chat::Item> = log
-                .items
-                .iter()
-                .filter(|item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Footer { .. }))
-                .cloned()
-                .collect();
-            Some((brief, prior))
-        });
-        let Some(new_pane) = self.replace_pane(id, format!("{command}\r"), source.cwd.clone(), None, window, cx) else {
+            let first_prompt = (seed.brief.asks > 0 || !seed.brief.last.is_empty()).then(|| {
+                let markdown = seed.brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
+                let prompt = handoff::first_prompt(source.product.name(), &folder_str, Where::Inline(&markdown));
+                (prompt, Vec::new(), unsent_brief_words(None))
+            });
+            Some((seed, first_prompt))
+        }) else {
+            let _ = self.replace_pane(id, format!("{command}\r"), source.cwd.clone(), None, window, cx);
             return;
         };
-        if let Some((brief, prior)) = brief_and_items {
-            if let Some(pane) = self.panes.get(&new_pane) {
-                pane.terminal.update(cx, |terminal, cx| {
-                    for item in &prior {
-                        terminal.chat_put(item.clone(), cx);
-                    }
-                    terminal.chat_put(
-                        chat::Item::Note {
-                            text: format!("Switched agent from {} to {}", source.product.name(), to.name()),
-                            bad: false,
-                        },
-                        cx,
-                    );
-                });
+        self.replace_chat_in_pane(
+            id,
+            &command,
+            source.cwd.clone(),
+            to.name().to_string(),
+            &seed.items,
+            format!("Switched agent from {} to {}", source.product.name(), to.name()),
+            None,
+            first_prompt,
+            window,
+            cx,
+        );
+    }
+
+    /// Starts the agent of `id` again in-place as a new session, seeded with the turns before `keep` and told what was said before
+    /// the cut (`say` is `None` for the arrow, where the prelude waits for the next message, and `Some((words, files))` for an inline
+    /// edit's Send, where the brief and the new words go together in the first prompt).
+    pub(super) fn restart_pane_from(
+        &mut self,
+        id: PaneId,
+        keep: usize,
+        say: Option<(String, Vec<String>)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
+            let notice = self
+                .source_of_pane(id, cx)
+                .map(|s| working_notice(s.product))
+                .unwrap_or_else(|| "This agent is still at work — wait for the turn to end or stop it first".to_string());
+            self.say(id, notice, true, cx);
+            return;
+        }
+        let source = self.source_of_pane(id, cx);
+        let Some((term_cmd, term_cwd, log_who, log_cwd, log_session, mut seed)) = self.panes.get(&id).and_then(|pane| {
+            let term = pane.terminal.read(cx);
+            let log = term.chat()?;
+            Some((
+                term.chat_command().map(str::to_string),
+                term.cwd.clone(),
+                log.who.clone(),
+                log.cwd.clone(),
+                log.session.clone(),
+                crate::chat_restart::seed(&log.items, keep),
+            ))
+        }) else {
+            return;
+        };
+        let command = term_cmd.or_else(|| {
+            let source = source.as_ref()?;
+            source.product.chat(None).or_else(|| {
+                self.hand_off_targets(None)
+                    .into_iter()
+                    .find(|t| t.product == source.product && t.chat)
+                    .map(|t| t.command)
+            })
+        });
+        let who_name = source
+            .as_ref()
+            .map(|s| s.product.name().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| if log_who.is_empty() { "This agent".to_string() } else { log_who.clone() });
+        let Some(command) = command else {
+            if let Some(pane) = self.panes.get(&id) {
+                let term = pane.terminal.read(cx);
+                let _ = term.send_chat(&chat::Input::Truncate { keep });
+                if let Some((text, files)) = say {
+                    let _ = term.send_chat(&chat::Input::Say { text, files });
+                }
             }
-            if brief.asks > 0 || !brief.last.is_empty() {
-                let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
-                let folder_str = folder.to_string_lossy().into_owned();
-                let prompt = handoff::first_prompt(source.product.name(), &folder_str, Where::Inline(&markdown));
-                self.say_when_up(new_pane, prompt, unsent_brief_words(None), window, cx);
+            self.say(id, format!("{who_name} cannot be started again here"), true, cx);
+            return;
+        };
+        let cwd = source
+            .as_ref()
+            .and_then(|s| s.cwd.clone())
+            .or(term_cwd)
+            .or_else(|| (!log_cwd.is_empty()).then(|| PathBuf::from(&log_cwd)));
+        let folder_str = cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| log_cwd.clone());
+        let (mode, extras) = self.handoff_choice(id, cx);
+        seed.brief.origin = Origin {
+            product: who_name.clone(),
+            session: log_session,
+            folder: folder_str,
+            branch: None,
+        };
+        let brief_markdown = if seed.brief.asks > 0 || !seed.brief.last.is_empty() {
+            seed.brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT)
+        } else {
+            String::new()
+        };
+        let (prelude, first_prompt) = match say {
+            None => {
+                let p = crate::chat_restart::restart_prompt(&brief_markdown, None);
+                ((!p.is_empty()).then_some(p), None)
             }
+            Some((words, files)) => {
+                let prompt = crate::chat_restart::restart_prompt(&brief_markdown, Some(&words));
+                (None, Some((prompt, files, unsent_brief_words(None))))
+            }
+        };
+        self.replace_chat_in_pane(
+            id,
+            &command,
+            cwd,
+            if log_who.is_empty() { who_name } else { log_who },
+            &seed.items,
+            crate::chat_restart::RESTART_NOTE.to_string(),
+            prelude,
+            first_prompt,
+            window,
+            cx,
+        );
+    }
+
+    /// Replaces the chat program in `id` with `command`, seeding the new pane's conversation with `items` and `note`, preserving the
+    /// composer state of the old view, and either arming `prelude` for the next user message or sending `first_prompt` once the new
+    /// session is ready. Shared by `switch_agent_in_pane` and `restart_pane_from`.
+    #[allow(clippy::too_many_arguments)]
+    fn replace_chat_in_pane(
+        &mut self,
+        id: PaneId,
+        command: &str,
+        cwd: Option<PathBuf>,
+        who: String,
+        items: &[chat::Item],
+        note: String,
+        prelude: Option<String>,
+        first_prompt: Option<(String, Vec<String>, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let carry = self
+            .panes
+            .get(&id)
+            .and_then(|pane| pane.chat.as_ref().map(|chat| chat.read(cx).carry_over(cx)));
+        let log_cwd = cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let Some(new_pane) = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx) else {
+            return;
+        };
+        if let Some(pane) = self.panes.get(&new_pane) {
+            pane.terminal.update(cx, |terminal, cx| {
+                terminal.seed_chat_meta(who, log_cwd, cx);
+                for item in items {
+                    terminal.chat_put(item.clone(), cx);
+                }
+                terminal.chat_put(chat::Item::Note { text: note, bad: false }, cx);
+            });
+        }
+        self.chat_changed(new_pane, window, cx);
+        if let Some(chat) = self.panes.get(&new_pane).and_then(|pane| pane.chat.clone()) {
+            let carry = carry.unwrap_or_else(|| (String::new(), None, Vec::new(), crate::chat_ui::Recall::default()));
+            chat.update(cx, |chat, cx| chat.restore_after_restart(carry, prelude, window, cx));
+        }
+        if let Some((prompt, files, unsent)) = first_prompt {
+            self.say_files_when_up(new_pane, prompt, files, unsent, window, cx);
         }
     }
 
@@ -466,6 +600,18 @@ impl Workspace {
     /// Says `text` to the conversation in `pane` as soon as the agent there is up, which is waited for a minute and a half at most:
     /// a message said before it is ready would be lost, and the first prompt of a hand-off or a task is not to be.
     pub(super) fn say_when_up(&mut self, pane: PaneId, text: String, unsent: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.say_files_when_up(pane, text, Vec::new(), unsent, window, cx);
+    }
+
+    pub(super) fn say_files_when_up(
+        &mut self,
+        pane: PaneId,
+        text: String,
+        files: Vec<String>,
+        unsent: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let began = Instant::now();
             loop {
@@ -479,7 +625,7 @@ impl Workspace {
                         match terminal.chat() {
                             Some(log) if log.over => (true, None),
                             Some(log) if log.ready => {
-                                let ok = terminal.send_chat(&chat::Input::Say { text: text.clone(), files: Vec::new() });
+                                let ok = terminal.send_chat(&chat::Input::Say { text: text.clone(), files: files.clone() });
                                 (false, Some(ok))
                             }
                             _ => (false, None),
