@@ -2503,4 +2503,246 @@ fn message_strip_has_one_copy_button_and_no_copy_more_caret(cx: &mut TestAppCont
     .unwrap();
 }
 
+/// What `settings_row` (`src/chat_ui.rs:3036-3098`) puts in `left` (`chips`: mode + non-model/effort) and `right`
+/// (`picks`: model + effort) for a list of `chat::Setting`: `(probe_id, words, caret)`.
+fn footer_groups_of(items: &[chat::Setting]) -> (Vec<(String, String, bool)>, Vec<(String, String, bool)>) {
+    let at_of = |cat: &str| items.iter().position(|s| s.category == cat || s.id == cat);
+    let (mode, model, effort) = (at_of("mode"), at_of("model"), at_of("thought_level"));
+    let mut left = Vec::new();
+    for (at, s) in items.iter().enumerate() {
+        if Some(at) == model || Some(at) == effort {
+            continue;
+        }
+        if Some(at) == mode {
+            left.push((format!("chat-setting-{}", s.id), short(s.current_name(), 24), true));
+        } else {
+            left.push((format!("chat-setting-{}", s.id), chip_label(s), true));
+        }
+    }
+    let mut right = Vec::new();
+    if let Some(at) = model {
+        let s = &items[at];
+        right.push((format!("chat-setting-{}", s.id), model_chip_label(s.current_name()), effort.is_none()));
+    }
+    if let Some(at) = effort {
+        let s = &items[at];
+        right.push((format!("chat-setting-{}", s.id), short(s.current_name(), 20), true));
+    }
+    (left, right)
+}
+
+#[gpui_kit::test]
+fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAppContext) {
+    // Each entry is `(agent_label, who, settings_after_learn_settings, expected_left_chips, expected_right_picks)`.
+    // Note: in `ChatView::render` (`src/chat_ui.rs:4103, 4192-4193`), `let (chips, picks) = self.settings_row(cx)`
+    // renders `.children(clip).children(picks).children(chips)`, so on screen `right` (`picks`) stands to the left of `left` (`chips`).
+    let cases: Vec<(&str, &str, Vec<chat::Setting>, Vec<(&str, &str, bool)>, Vec<(&str, &str, bool)>)> = vec![
+        (
+            "omp (DeepSeek-V4.1-Flash, non-reasoning)",
+            "omp",
+            vec![
+                setting("mode", "Mode", "mode", "default", "Default"),
+                setting("model", "Model", "model", "llm-router/deepseek", "DeepSeek-V4.1-Flash (auto, off-peak)"),
+                setting("thinking", "Thinking", "thought_level", "off", "Off"),
+            ],
+            vec![("chat-setting-mode", "Default", true)],
+            vec![
+                ("chat-setting-model", "DeepSeek-V4.1-Flash", false),
+                ("chat-setting-thinking", "Off", true),
+            ],
+        ),
+        (
+            "omp (GLM-5.3-FlashX, reasoning)",
+            "omp",
+            vec![
+                setting("mode", "Mode", "mode", "default", "Default"),
+                setting("model", "Model", "model", "llm-router/glm-5.3-flashx", "GLM-5.3-FlashX (llm-router)"),
+                setting("thinking", "Thinking", "thought_level", "high", "high"),
+            ],
+            vec![("chat-setting-mode", "Default", true)],
+            vec![
+                ("chat-setting-model", "GLM-5.3-FlashX", false),
+                ("chat-setting-thinking", "high", true),
+            ],
+        ),
+        (
+            "Claude Code (claude-agent-acp)",
+            "Claude",
+            vec![
+                setting("mode", "Mode", "mode", "default", "Default"),
+                setting("model", "Model", "model", "default", "Default (recommended)"),
+                setting("effort", "Effort", "thought_level", "default", "Default"),
+            ],
+            vec![("chat-setting-mode", "Default", true)],
+            vec![
+                ("chat-setting-model", "Default (recommended)", false),
+                ("chat-setting-effort", "Default", true),
+            ],
+        ),
+        (
+            "Codex (codex-acp)",
+            "Codex",
+            vec![
+                setting("mode", "Approval Preset", "mode", "auto", "Default"),
+                setting("model", "Model", "model", "gpt-5.4", "gpt-5.4"),
+                setting("reasoning_effort", "Reasoning Effort", "thought_level", "medium", "Medium"),
+            ],
+            vec![("chat-setting-mode", "Default", true)],
+            vec![
+                ("chat-setting-model", "gpt-5.4", false),
+                ("chat-setting-reasoning_effort", "Medium", true),
+            ],
+        ),
+        (
+            "Cursor Agent (parameterized select effort)",
+            "Cursor",
+            vec![
+                setting("mode", "Mode", "mode", "agent", "Agent"),
+                setting("model", "Model", "model", "claude-4.5-sonnet", "Claude 4.5 Sonnet"),
+                setting("effort", "Effort", "thought_level", "high", "High"),
+            ],
+            vec![("chat-setting-mode", "Agent", true)],
+            vec![
+                ("chat-setting-model", "Claude 4.5 Sonnet", false),
+                ("chat-setting-effort", "High", true),
+            ],
+        ),
+        (
+            "OpenCode (opencode acp)",
+            "OpenCode",
+            vec![
+                setting("mode", "Session Mode", "mode", "build", "build"),
+                setting("model", "Model", "model", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5"),
+                setting("effort", "Thinking", "thought_level", "default", "Default"),
+            ],
+            vec![("chat-setting-mode", "build", true)],
+            vec![
+                ("chat-setting-model", "Claude Sonnet 4.5", false),
+                ("chat-setting-effort", "Default", true),
+            ],
+        ),
+        (
+            "Pi (pi-acp after learn_settings mode synthesis)",
+            "Pi",
+            vec![
+                setting("mode", "Mode", "mode", "medium", "Thinking: medium"),
+                setting("model", "Model", "model", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5"),
+                setting("thought_level", "Thinking", "thought_level", "medium", "Thinking: medium"),
+            ],
+            vec![("chat-setting-mode", "Thinking: medium", true)],
+            vec![
+                ("chat-setting-model", "Claude Sonnet 4.5", false),
+                ("chat-setting-thought_level", "Thinking: medium", true),
+            ],
+        ),
+        (
+            "dsh (@deepseek-ai/dsh-acp after flattened groups)",
+            "dsh",
+            vec![
+                setting("mode", "Mode", "mode", "agent", "Agent"),
+                setting("model", "Model", "model", "deepseek/deepseek-chat", "DeepSeek V3"),
+                setting("reasoning_effort", "Thinking", "thought_level", "", "Provider default"),
+            ],
+            vec![("chat-setting-mode", "Agent", true)],
+            vec![
+                ("chat-setting-model", "DeepSeek V3", false),
+                ("chat-setting-reasoning_effort", "Provider default", true),
+            ],
+        ),
+    ];
+
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        for (agent, who, items, exp_left, exp_right) in cases {
+            terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) },
+                        Event::Settings { items: items.clone() },
+                    ],
+                    cx,
+                );
+            });
+            let (left_elems, right_elems) = view.update(cx, |view, cx| {
+                cx.notify();
+                view.settings_row(cx).expect("settings_row returns Some for non-empty settings")
+            });
+            assert_eq!(left_elems.len(), exp_left.len(), "{agent}: left (chips) count");
+            assert_eq!(right_elems.len(), exp_right.len(), "{agent}: right (picks) count");
+
+            let (left_desc, right_desc) = footer_groups_of(&items);
+            let left_ref: Vec<(&str, &str, bool)> = left_desc.iter().map(|(id, w, c)| (id.as_str(), w.as_str(), *c)).collect();
+            let right_ref: Vec<(&str, &str, bool)> = right_desc.iter().map(|(id, w, c)| (id.as_str(), w.as_str(), *c)).collect();
+            assert_eq!(left_ref, exp_left, "{agent}: left (chips) words");
+            assert_eq!(right_ref, exp_right, "{agent}: right (picks) words");
+
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            let boxes = boxes_drawn();
+            // On screen (`src/chat_ui.rs:4192-4193`), `picks` (`right`) are drawn before `chips` (`left`).
+            for (r_id, _, _) in &exp_right {
+                assert!(boxes.contains_key(*r_id), "{agent}: missing right chip {r_id} in {boxes:?}");
+            }
+            for (l_id, _, _) in &exp_left {
+                assert!(boxes.contains_key(*l_id), "{agent}: missing left chip {l_id} in {boxes:?}");
+            }
+            if let (Some((last_pick, _, _)), Some((first_chip, _, _))) = (exp_right.last(), exp_left.first()) {
+                let pick_box = boxes[*last_pick];
+                let chip_box = boxes[*first_chip];
+                assert!(
+                    pick_box.0 + pick_box.2 <= chip_box.0 + 1.0,
+                    "{agent}: picks ({last_pick} {pick_box:?}) should stand to the left of chips ({first_chip} {chip_box:?})"
+                );
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+#[ignore = "today learn_settings (src/acp/engine/session.rs:520-539) synthesizes a Mode setting from pi-acp's legacy modes, so settings_row draws 'Thinking: medium' on both left (mode) and right (effort)"]
+fn pi_footer_does_not_duplicate_thinking_level_as_a_mode_chip(cx: &mut TestAppContext) {
+    let items = vec![
+        setting("model", "Model", "model", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5"),
+        setting("thought_level", "Thinking", "thought_level", "medium", "Thinking: medium"),
+        setting("mode", "Mode", "mode", "medium", "Thinking: medium"),
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items: items.clone() }]);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let (left, right) = footer_groups_of(&items);
+        assert!(
+            left.iter().all(|(_, words, _)| !words.starts_with("Thinking:")),
+            "mode chip should not duplicate a thinking level: left={left:?} right={right:?}"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+#[ignore = "today settings_row (src/chat_ui.rs:3073, 3088) strips the caret from the model chip when effort is present and renders effort as bare current_name() ('Off', 'Default', 'Provider default') without naming Thinking/Effort"]
+fn footer_effort_chip_is_self_identifying_and_model_chip_keeps_its_caret(cx: &mut TestAppContext) {
+    let items = vec![
+        setting("mode", "Mode", "mode", "default", "Default"),
+        setting("model", "Model", "model", "llm-router/deepseek", "DeepSeek-V4.1-Flash (auto, off-peak)"),
+        setting("thinking", "Thinking", "thought_level", "off", "Off"),
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items: items.clone() }]);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let (_left, right) = footer_groups_of(&items);
+        let (_, _, model_caret) = &right[0];
+        let (_, effort_words, _) = &right[1];
+        assert!(*model_caret, "model chip should keep its dropdown caret even when effort is present");
+        assert!(
+            effort_words.to_ascii_lowercase().contains("thinking") || effort_words.to_ascii_lowercase().contains("effort"),
+            "effort chip should identify itself instead of showing bare {effort_words:?}"
+        );
+    })
+    .unwrap();
+}
+
 
