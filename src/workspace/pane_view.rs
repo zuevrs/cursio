@@ -483,7 +483,7 @@ impl Workspace {
         let has_chat = pane.chat.is_some();
         // The form it would be switched to, when the agent in the pane has both.
         let switch_to = self.form_to_switch_to(id, cx);
-        let (heading, dir, exited, lost, reconnecting, status, process) = {
+        let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
                 terminal.heading(),
@@ -493,6 +493,9 @@ impl Workspace {
                 terminal.reconnecting,
                 terminal.status.clone(),
                 terminal.process.clone(),
+                // A card that asks, over the field of the chat, is the one place that says the agent waits for the person: the chip and
+                // the line of the header leave it to the card (the tab and the rail still say it with their dots).
+                shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some()),
             )
         };
         // An agent that does not say how it is, and why.
@@ -517,7 +520,8 @@ impl Workspace {
                 None => None,
             },
         };
-        let said_message = status.as_ref().and_then(|status| status.message.clone());
+        let said = said.filter(|_| !asking);
+        let said_message = status.as_ref().and_then(|status| status.message.clone()).filter(|_| !asking);
         // The branch of the project it is in.
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
         // The helpers it has at work (its subagents).

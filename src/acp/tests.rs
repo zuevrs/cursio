@@ -4851,6 +4851,33 @@ fn claude_code_and_codex_subagent_session_id_routing_terminal_delta_notice_descr
 }
 
 #[test]
+fn a_question_of_cursor_has_the_row_for_words_of_the_users_own_and_what_is_written_goes_as_freeform_text() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.hears(cursor_asks(60, json!([{"id": "name", "prompt": "What to call it?", "options": [{"id": "a", "label": "Alpha"}, {"id": "b", "label": "Beta"}]}])));
+    let events = talk.heard();
+    let (ask, shape) = events
+        .iter()
+        .find_map(|ev| match ev {
+            chat::Event::Ask { id, what: chat::AskKind::Question, shape, .. } => Some((*id, shape.clone())),
+            _ => None,
+        })
+        .expect("the question");
+    assert_eq!(shape.free.as_deref(), Some("Other"), "a window shows the row, as Cursor's questions have it");
+    // What is written in its place is the answer, and the agent is told it as the words they are.
+    talk.says(chat::Input::Reply { ask, text: "  Gamma  ".into() });
+    let events = talk.heard();
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::Answered { id, label: Some(l), ok: true } if *id == ask && l == "Gamma")),
+        "{events:?}"
+    );
+    let reply = talk.sent.last().unwrap();
+    assert_eq!(reply["id"], 60);
+    assert_eq!(reply["result"]["outcome"]["answers"], json!([{"questionId": "name", "selectedOptionIds": [], "freeformText": "Gamma"}]));
+}
+
+#[test]
 fn cursor_ask_question_supports_multi_select_title_step_and_todo_merge_and_raw_output_summaries() {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
     talk.up();

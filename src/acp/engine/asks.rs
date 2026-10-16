@@ -111,6 +111,9 @@ impl Engine {
             head: query.title.clone(),
             multi: query.multi,
             step: (queries.len() > 1).then_some((at, queries.len())),
+            // Every question has the row for words of the user's own, as Cursor's has: what is written goes as `freeformText`
+            // (`settle_questions_pick`).
+            free: Some("Other".to_string()),
             ..chat::Shape::default()
         };
         let chat_id = self.next_ask();
