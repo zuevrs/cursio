@@ -7,11 +7,15 @@
 //! - `@file` mention completion against the pane's working directory,
 //! - shell history search and recall (`↑` / `↓`).
 
+use crate::controls::{self, FieldState};
+use crate::design::{self, Surface as _, Tone};
 use crate::history;
 use crate::probe;
 use crate::scale::px;
 use crate::terminal::Terminal;
 use crate::theme::Theme;
+use crate::widgets;
+use crate::workspace::glyph;
 use gpui_kit::component::input::{Escape, InputEvent, MoveDown, MoveUp, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -39,10 +43,27 @@ impl PromptMode {
         }
     }
 
+    /// What the mode is called, with its mark: the words of the tooltip of the mark at the start of the line.
     pub fn badge(self) -> &'static str {
         match self {
             PromptMode::Shell => "$ Shell",
             PromptMode::Agent => "@ Agent",
+        }
+    }
+
+    /// The mark at the start of the line.
+    pub fn glyph(self) -> &'static str {
+        match self {
+            PromptMode::Shell => "$",
+            PromptMode::Agent => "@",
+        }
+    }
+
+    /// What clicking the mark does, and what the keys of the line are: the second line of its tooltip.
+    pub fn switch_hint(self) -> &'static str {
+        match self {
+            PromptMode::Shell => "Click to ask the agent \u{b7} \u{2191}\u{2193} history \u{b7} @ a file",
+            PromptMode::Agent => "Click to run in the shell \u{b7} \u{2191}\u{2193} history \u{b7} @ a file",
         }
     }
 
@@ -53,10 +74,11 @@ impl PromptMode {
         }
     }
 
+    /// What the empty line says: what it is for, in as few words as there are.
     pub fn placeholder(self) -> &'static str {
         match self {
-            PromptMode::Shell => "Run command in shell (@file to mention, ↑/↓ history)",
-            PromptMode::Agent => "Ask agent (@file to mention, ↑/↓ history)",
+            PromptMode::Shell => "Run a command",
+            PromptMode::Agent => "Ask the agent",
         }
     }
 }
@@ -415,31 +437,26 @@ fn collect_shallow_files(root: &Path, limit: usize) -> Vec<String> {
 }
 
 impl Render for PromptBar {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let mode = self.mode;
-        let mode_color = match mode {
-            PromptMode::Shell => theme.accent,
-            PromptMode::Agent => theme.warn,
-        };
+        let focused = self.has_focus(window, cx);
+        let typed = !self.editor.read(cx).value().trim().is_empty();
 
         let completions_row = (!self.completions.is_empty()).then(|| {
             let selected = self.selected_completion;
+            let (rest, lit) = (design::selected(&theme, Tone::Raised), design::hover(&theme, Tone::Raised));
             let chips = self.completions.iter().enumerate().map(|(ix, path)| {
                 let label = format!("@{path}");
                 div()
                     .id(("prompt-bar-mention", ix))
-                    .px(px(7.0))
+                    .px(px(design::SM))
                     .py(px(2.0))
-                    .rounded(px(5.0))
+                    .rounded(px(design::R_SMALL))
                     .cursor_pointer()
                     .text_size(px(11.5))
-                    .when(ix == selected, |d| d.bg(theme.pill_active).text_color(theme.text))
-                    .when(ix != selected, |d| {
-                        d.bg(theme.chip)
-                            .text_color(theme.text_dim)
-                            .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
-                    })
+                    .when(ix == selected, |d| d.bg(rest).text_color(theme.text))
+                    .when(ix != selected, |d| d.text_color(theme.text_dim).hover(move |s| s.bg(lit).text_color(theme.text)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -459,62 +476,65 @@ impl Render for PromptBar {
                 .children(chips)
         });
 
+        // The mode is a mark at the start of the line, `$` or `@`: what it is called, and what the keys of the line are, are said
+        // when it is rested on (it is the one control of the line that is a picture and has no words of its own).
         let mode_btn = probe::named(
             div()
                 .id("term-prompt-mode")
                 .flex_none()
-                .h(px(24.0))
-                .px(px(8.0))
+                .size(px(20.0))
                 .flex()
                 .items_center()
-                .rounded(px(6.0))
+                .justify_center()
+                .rounded(px(design::R_SMALL))
                 .cursor_pointer()
-                .bg(mode_color.opacity(0.16))
-                .border_1()
-                .border_color(mode_color.opacity(0.4))
-                .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(mode_color)
-                .hover(|s| s.bg(mode_color.opacity(0.24)))
+                .text_size(px(13.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if focused { theme.text } else { theme.text_dim })
+                .hover_tone(&theme, Tone::Sunken)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.toggle_mode(window, cx);
                 }))
-                .child(SharedString::from(mode.badge())),
+                .tooltip(widgets::tip(mode.badge(), Some(mode.switch_hint()), None, theme))
+                .child(mode.glyph()),
             || "term-prompt-mode".to_string(),
         );
 
-        let submit_btn = div()
-            .id("term-prompt-submit")
-            .flex_none()
-            .h(px(24.0))
-            .px(px(9.0))
-            .flex()
-            .items_center()
-            .rounded(px(6.0))
-            .cursor_pointer()
-            .bg(theme.pill_active)
-            .text_size(px(11.5))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme.text)
-            .hover(|s| s.bg(theme.pill_hover))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                this.submit(window, cx);
-            }))
-            .child(SharedString::from(mode.action_label()));
+        // What runs the line stands there only once there is a line: the next thing to do, in the one fill that says so.
+        let primary = design::primary(&theme);
+        let submit_btn = typed.then(|| {
+            probe::named(
+                div()
+                    .id("term-prompt-submit")
+                    .flex_none()
+                    .size(px(24.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .bg(primary.fill)
+                    .hover(move |s| s.bg(primary.hover))
+                    .active(move |s| s.bg(primary.pressed))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.submit(window, cx);
+                    }))
+                    .tooltip(widgets::tip(mode.action_label(), None, Some("\u{23ce}".to_string()), theme))
+                    .child(glyph(crate::assets::SEND, controls::ICON, primary.ink)),
+                || "term-prompt-submit".to_string(),
+            )
+        });
 
         let bar = div()
             .id("term-prompt-bar")
             .flex_none()
             .w_full()
-            .px(px(10.0))
-            .py(px(6.0))
+            .px(px(12.0))
+            .pb(px(10.0))
             .flex()
             .flex_col()
-            .border_t_1()
-            .border_color(theme.card_border)
-            .bg(theme.overlay)
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
                 if this.recall_history(true, window, cx) {
                     cx.stop_propagation();
@@ -547,30 +567,20 @@ impl Render for PromptBar {
                 }
             }))
             .when_some(completions_row, |d, row| d.child(row))
+            // The line: one well, as tall as a field, with the mode at its start and the keyboard's ring when it has it.
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
+                controls::field_well(&theme, if focused { FieldState::Focused } else { FieldState::Rest })
+                    .h_auto()
+                    .min_h(px(controls::CONTROL))
+                    .py(px(2.0))
                     .child(mode_btn)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .px(px(6.0))
-                            .py(px(2.0))
-                            .rounded(px(6.0))
-                            .bg(theme.chip)
-                            .border_1()
-                            .border_color(theme.card_border)
-                            .child(
-                                Textarea::new(&self.editor)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .text_size(px(12.5)),
-                            ),
+                            .child(Textarea::new(&self.editor).appearance(false).bordered(false).text_size(px(12.5))),
                     )
-                    .child(submit_btn),
+                    .children(submit_btn),
             );
 
         probe::named(bar, || "term-prompt-bar".to_string())
