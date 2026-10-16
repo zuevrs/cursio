@@ -643,6 +643,7 @@ impl Workspace {
         };
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
+            self.touch(cx);
             return;
         }
         let along = match drag.axis {
@@ -655,6 +656,7 @@ impl Workspace {
             tab.root.set_ratio(&path, ratio);
             let (axis, parent) = (drag.axis, drag.parent);
             self.tmux_dragged(&path, axis, parent, ratio, cx);
+            self.touch(cx);
             cx.notify();
         }
     }
