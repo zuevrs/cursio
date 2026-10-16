@@ -122,7 +122,7 @@ impl Snapshot {
 /// What each field of a form asks for, by the kind of thing the form makes.
 fn hints(kind: store::Kind) -> [&'static str; 3] {
     match kind {
-        store::Kind::Prompt => ["Name, like fix-bug", "The text, with {{variables}} (\\n is a new line)", "A line about it, if you like"],
+        store::Kind::Prompt => ["Name, like fix-bug", "The text, with {{variables}} (\\n is a new line)", "A line about it"],
         store::Kind::Skill => ["Name, like review", "A folder with a SKILL.md, like ~/skills/review", "Or its instructions, in a line"],
         store::Kind::Server => ["Name, like files", "A program and its words, or an address (https://...)", "NAME=VALUE for its environment or headers, if any"],
     }
