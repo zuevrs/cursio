@@ -5404,15 +5404,26 @@ fn pi_acp_session_new_synthesizes_a_mode_setting_from_legacy_thinking_modes() {
         .iter()
         .map(|s| (s.id.as_str(), s.category.as_str(), s.current.as_str(), s.current_name()))
         .collect();
-    // learn_settings (src/acp/engine/session.rs:520-539) synthesizes a third "mode" setting from said["modes"]
-    // because configOptions has no "mode", duplicating the thinking level as both "thought_level" and "mode".
+    // learn_settings (src/acp/engine/session.rs:520-539) skips synthesizing a "mode" setting from said["modes"]
+    // when modes_repeat_thinking sees that modes merely repeat the agent's own thought_level values.
     assert_eq!(
         summary,
         vec![
-            ("mode", "mode", "medium", "Thinking: medium"),
             ("model", "model", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5"),
             ("thought_level", "thought_level", "medium", "Thinking: medium"),
         ]
     );
+
+    // current_mode_update for Pi is a no-op when there is no mode setting.
+    talk.heard();
+    talk.update(json!({"sessionUpdate": "current_mode_update", "currentModeId": "high"}));
+    assert!(!talk.heard().iter().any(|ev| matches!(ev, chat::Event::Settings { .. })));
+
+    // Changing Pi's level through thought_level still reaches the window and asks the agent.
+    talk.says(chat::Input::Set { id: "thought_level".into(), value: "high".into() });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!(asked["method"], "session/set_config_option");
+    assert_eq!(asked["params"], json!({"sessionId": "pi-s1", "configId": "thought_level", "value": "high"}));
+    assert_eq!(picked(&talk.heard(), "thought_level"), "high");
 }
 

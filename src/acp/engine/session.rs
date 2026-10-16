@@ -524,7 +524,12 @@ impl Engine {
                     .and_then(Value::as_array)
                     .map(|modes| modes.iter().filter_map(|mode| choose_of(mode, "id", "name")).collect::<Vec<_>>())
                     .unwrap_or_default();
-                if let (Some(current), false) = (text(modes, "currentModeId"), choices.is_empty()) {
+                let thinking = settings.iter().find(|s| s.category == "thought_level" || s.id == "thought_level");
+                if let (Some(current), false, false) = (
+                    text(modes, "currentModeId"),
+                    choices.is_empty(),
+                    crate::chat_options::modes_repeat_thinking(&choices, thinking),
+                ) {
                     settings.insert(
                         0,
                         chat::Setting {

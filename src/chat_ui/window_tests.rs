@@ -2599,10 +2599,10 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
             ],
         ),
         (
-            "Pi (pi-acp after learn_settings mode synthesis)",
+            "Pi (pi-acp without duplicate thinking mode)",
             "Pi",
             fixtures::learned(&fixtures::pi()),
-            vec![("chat-setting-mode", "Thinking: medium", true)],
+            vec![],
             vec![
                 ("chat-setting-model", "Claude Sonnet 4.5", false),
                 ("chat-setting-thought_level", "Thinking: medium", true),
@@ -2672,13 +2672,8 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-#[ignore = "today learn_settings (src/acp/engine/session.rs:520-539) synthesizes a Mode setting from pi-acp's legacy modes, so settings_row draws 'Thinking: medium' on both left (mode) and right (effort)"]
 fn pi_footer_does_not_duplicate_thinking_level_as_a_mode_chip(cx: &mut TestAppContext) {
-    let items = vec![
-        setting("model", "Model", "model", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5"),
-        setting("thought_level", "Thinking", "thought_level", "medium", "Thinking: medium"),
-        setting("mode", "Mode", "mode", "medium", "Thinking: medium"),
-    ];
+    let items = crate::chat_options::fixtures::learned(&crate::chat_options::fixtures::pi());
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items: items.clone() }]);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
