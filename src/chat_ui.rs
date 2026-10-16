@@ -496,6 +496,8 @@ pub struct ChatView {
     /// What opens and shuts, as each was when it was last looked at: a change that is seen as it comes is a move, and moves for a moment
     /// (see `motion::Disclosures`). A cell, as the rows look at it while they are built and have the view by `&`.
     moves: RefCell<motion::Disclosures>,
+    /// The lines of the queue as they were at the last draw of the strip, and those that left since (see `motion::Queue`).
+    queue_moves: RefCell<motion::Queue>,
     /// The lines of work that the user opened or shut, by the place of their first row: what they chose, which is what stays when the
     /// turn is over and the work would be shut (see `Slot::shut`).
     folds: HashMap<usize, bool>,
@@ -806,6 +808,7 @@ impl ChatView {
             told,
             flipped: HashSet::new(),
             moves: RefCell::default(),
+            queue_moves: RefCell::default(),
             folds: HashMap::new(),
             stamps: HashMap::new(),
             arrived: HashMap::new(),
@@ -3558,62 +3561,73 @@ impl ChatView {
                 }
             })
             .unwrap_or_default();
-        if rows.is_empty() {
+        let summaries: Vec<String> = rows.iter().map(|(_, text, files)| queued_summary(text, files.len())).collect();
+        let mut gone = self.queue_moves.borrow_mut().look(&summaries, Instant::now(), widgets::moves()).to_vec();
+        if rows.is_empty() && gone.is_empty() {
             return None;
         }
         let total = rows.len();
-        Some(
-            div()
-                .id("chat-queued-strip")
-                .w_full()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .when(rounded_top, |this| this.rounded_t(px(ROUND)))
-                .bg(field_ground(theme))
-                .border_x_1()
-                .border_t_1()
-                .border_color(theme.card_border)
-                .children(rows.into_iter().enumerate().map(|(n, (place, text, files))| {
-                    let file_count = files.len();
-                    let summary = if !text.trim().is_empty() {
-                        text.lines().next().unwrap_or_default().trim().to_string()
-                    } else {
-                        format!("{file_count} attached {}", if file_count == 1 { "file" } else { "files" })
-                    };
-                    let group: SharedString = format!("queued-{n}").into();
-                    let menu = queue_menu(n, place, total, text.clone(), files, &view);
-                    // The one next thing, and a menu for the rest, show when the pointer is on the row: at rest a row is the words that wait.
-                    let ways = div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(S1))
-                        .opacity(0.0)
-                        .group_hover(group.clone(), |style| style.opacity(1.0))
-                        .child(send_now_button(("queue-send-now", n), place, text, theme, &view))
-                        .child(named(
-                            div().flex_none().child(more_button(("queue-more", n), theme, cx).dropdown_menu_with_anchor(Anchor::BottomRight, menu)),
-                            move || format!("queue-more-{n}"),
-                        ));
-                    div()
-                        .id(("queued-row", n))
-                        .group(group)
-                        .w_full()
-                        .h(px(28.0))
-                        .px(px(S3))
-                        .flex()
-                        .items_center()
-                        .gap(px(S2))
-                        .text_size(px(META))
-                        .text_color(dim)
-                        .hover(move |style| style.bg(theme.pill_hover))
-                        .child(glyph(assets::STEER, 12.0, theme.text_faint))
-                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(summary)))
-                        .child(ways)
-                }))
-                .into_any_element(),
-        )
+        let all_gone = rows.is_empty();
+        let mut entries: Vec<AnyElement> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(n, (place, text, files))| {
+                let summary = queued_summary(&text, files.len());
+                let group: SharedString = format!("queued-{n}").into();
+                let menu = queue_menu(n, place, total, text.clone(), files, &view);
+                // The one next thing, and a menu for the rest, show when the pointer is on the row: at rest a row is the words that wait.
+                let ways = div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .opacity(0.0)
+                    .group_hover(group.clone(), |style| style.opacity(1.0))
+                    .child(send_now_button(("queue-send-now", n), place, text, theme, &view))
+                    .child(named(
+                        div().flex_none().child(more_button(("queue-more", n), theme, cx).dropdown_menu_with_anchor(Anchor::BottomRight, menu)),
+                        move || format!("queue-more-{n}"),
+                    ));
+                div()
+                    .id(("queued-row", n))
+                    .group(group)
+                    .w_full()
+                    .h(px(QUEUED_ROW))
+                    .px(px(S3))
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .hover(move |style| style.bg(theme.pill_hover))
+                    .child(glyph(assets::STEER, 12.0, theme.text_faint))
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(summary)))
+                    .child(ways)
+                    .into_any_element()
+            })
+            .collect();
+        // A line that left is put back where it stood, to shrink and clear away there while the lines under it come up.
+        gone.sort_by_key(|line| line.at);
+        for line in &gone {
+            let row = motion::gone_row(line, theme);
+            entries.insert(line.at.min(entries.len()), row);
+        }
+        let strip = div()
+            .id("chat-queued-strip")
+            .w_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .when(rounded_top, |this| this.rounded_t(px(ROUND)))
+            .bg(field_ground(theme))
+            .border_x_1()
+            .border_t_1()
+            .border_color(theme.card_border)
+            .children(entries);
+        // When the last line has left there is nothing for the strip to hold: it clears with it.
+        Some(widgets::eased(all_gone, strip, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |strip, done| {
+            strip.opacity(1.0 - widgets::Tempo::LEAVE.curve.at(done))
+        }))
     }
 
     /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (for how long, and how to stop it), it
@@ -3691,7 +3705,7 @@ impl ChatView {
         // that it is at work.
         let verb = working.doing.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty());
         let label = if widgets::moves() && verb.is_none() {
-            ShimmerText::new("Working").id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
+            ShimmerText::new("Working").id("chat-working").duration(widgets::Dur::SHIMMER).font_weight(FontWeight::MEDIUM).into_any_element()
         } else {
             div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
         };
@@ -3700,7 +3714,7 @@ impl ChatView {
                 .child(label)
                 .when_some(verb, |this, (verb, rest)| {
                     let verb: AnyElement = if widgets::moves() {
-                        ShimmerText::new(verb.to_string()).id("chat-doing").into_any_element()
+                        ShimmerText::new(verb.to_string()).id("chat-doing").duration(widgets::Dur::SHIMMER).into_any_element()
                     } else {
                         SharedString::from(verb.to_string()).into_any_element()
                     };
@@ -5476,6 +5490,18 @@ fn signatures_from_with_tree(log: &chat::ChatLog, slots: &[Slot], from: usize, t
             hasher.finish()
         })
         .collect()
+}
+
+/// How high a line of the queue of messages is.
+const QUEUED_ROW: f32 = 28.0;
+
+/// What a queued message says in its line: the first line of its words, or how many files it carries when it has no words.
+fn queued_summary(text: &str, files: usize) -> String {
+    if !text.trim().is_empty() {
+        text.lines().next().unwrap_or_default().trim().to_string()
+    } else {
+        format!("{files} attached {}", if files == 1 { "file" } else { "files" })
+    }
 }
 
 /// How many of the last rows are messages that wait for their turn: only those can be taken back.
@@ -7590,7 +7616,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
     let toggle = view.clone();
     let words = thought_words(thinking, took, turn::thought_title(text).as_deref());
     let label: AnyElement = if thinking && widgets::moves() {
-        ShimmerText::new(words).id(("thought-shimmer", ix)).into_any_element()
+        ShimmerText::new(words).id(("thought-shimmer", ix)).duration(widgets::Dur::SHIMMER).into_any_element()
     } else {
         SharedString::from(words).into_any_element()
     };
