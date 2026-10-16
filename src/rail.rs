@@ -50,16 +50,11 @@ impl Look {
         crate::activity::state_word(self.state())
     }
 
-    /// Lower is more pressing: what asks, then what failed, then what
-    /// finished, and then what carries on.
+    /// Lower is more pressing: what asks, then what failed, then what finished (the rail keeps what finished until it is seen, so it is
+    /// unread), and then what carries on. It is the one order of every list of agents (`activity::rank`): the Board, the dots of the
+    /// tabs, the Sessions panel, the notifications and the jump key say it the same way.
     pub fn urgency(self) -> u8 {
-        match self {
-            Look::Waiting => 0,
-            Look::Error => 1,
-            Look::Done => 2,
-            Look::Working => 3,
-            Look::Idle => 4,
-        }
+        crate::activity::rank(self.state(), self == Look::Done)
     }
 }
 
@@ -768,7 +763,7 @@ pub fn slot_rank(agent: &Agent) -> (u8, u8) {
 /// How the rail puts its slots in order. The person picks it in the head of a card (`rail-sort-mode`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SortMode {
-    /// What wants the user first, as `Look::urgency` says: what asks, what failed, what is ready to be looked at, what is
+    /// What wants the user first, as `activity::rank` says: what asks, what failed, what is ready to be looked at, what is
     /// at work, and what rests.
     #[default]
     Priority,

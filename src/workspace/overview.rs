@@ -295,17 +295,24 @@ impl Column {
     }
 }
 
+/// How a tab stands in the one order of agents (`activity::Stand`): as the pane of it that most wants a look does. A pane that rang or
+/// finished while nobody looked (`attention`) is unread, whatever its agent says.
+pub(super) fn stand_of(looks: &[rail::Look], attention: bool) -> crate::activity::Stand {
+    use crate::activity::Stand;
+    let stand = looks.iter().map(|look| Stand::of(look.state(), false)).min().unwrap_or(Stand::Draft);
+    if attention { stand.min(Stand::Unread) } else { stand }
+}
+
 /// Places a tab into one of the four Kanban columns from its panes' agent looks, whether any pane asks for attention,
-/// and how many uncommitted files its project has.
+/// and how many uncommitted files its project has: what wants a look (it asks, it failed, it ended unseen) is in the first
+/// column, then what runs, and then what rests, which is for review while its folder has changes.
 pub(super) fn classify_tab(looks: &[rail::Look], attention: bool, dirty_files: usize) -> Column {
-    if attention || looks.iter().any(|look| matches!(look, rail::Look::Waiting | rail::Look::Error)) {
-        Column::NeedsInput
-    } else if looks.contains(&rail::Look::Working) {
-        Column::Working
-    } else if dirty_files > 0 {
-        Column::ReviewReady
-    } else {
-        Column::IdleDone
+    use crate::activity::Stand;
+    match stand_of(looks, attention) {
+        stand if stand.wants_a_look() => Column::NeedsInput,
+        Stand::Running => Column::Working,
+        _ if dirty_files > 0 => Column::ReviewReady,
+        _ => Column::IdleDone,
     }
 }
 
@@ -736,17 +743,23 @@ impl Workspace {
         Some(art_from_terminal(terminal, pane.shows_chat(), rect, self.theme))
     }
 
-    /// Which Kanban column the tab at `ix` belongs to.
-    fn tab_column(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> Column {
-        let Some(tab) = self.tabs.get(ix) else {
-            return Column::IdleDone;
-        };
+    /// What the panes of the tab at `ix` look like and whether one of them wants a look that its agent does not say (it rang, or its
+    /// screen shows a question): what the one order of agents (`stand_of`) is made of.
+    fn tab_looks(&self, ix: usize, agents: &[rail::Agent]) -> Option<(Vec<rail::Look>, bool)> {
+        let tab = self.tabs.get(ix)?;
         let leaves = tab.root.leaves();
-        let badges = self.badges(&leaves, agents);
-        let looks: Vec<rail::Look> = badges.iter().map(|b| b.look).collect();
+        let looks: Vec<rail::Look> = self.badges(&leaves, agents).iter().map(|b| b.look).collect();
         let attention = leaves.iter().any(|id| {
             self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
         });
+        Some((looks, attention))
+    }
+
+    /// Which Kanban column the tab at `ix` belongs to.
+    fn tab_column(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> Column {
+        let Some((looks, attention)) = self.tab_looks(ix, agents) else {
+            return Column::IdleDone;
+        };
         let found = self.tab_facts(ix, cx);
         let mut dirty = found.branch.as_ref().map_or(0, |b| b.dirty as usize);
         if dirty == 0
@@ -781,6 +794,9 @@ impl Workspace {
             };
             by_col[slot].push(ix);
         }
+        // What asks comes before what failed and before what ended unseen, in the first column, as everywhere (`activity::Stand`); the
+        // cards of the others stay in the order of the tabs, so that they do not move while their agents work.
+        by_col[0].sort_by_key(|&ix| self.tab_looks(ix, agents).map_or(crate::activity::Stand::Draft, |(looks, attention)| stand_of(&looks, attention)));
         by_col
     }
 
@@ -949,12 +965,12 @@ impl Workspace {
         let tab = &self.tabs[ix];
         let mut badges = self.badges(&tab.root.leaves(), agents);
         badges.sort_by_key(|badge| badge.pane != tab.focused);
-        // What it asks, then what failed, then what is at work, as the list of tabs puts them.
+        // What it asks, then what failed, then what is at work, as every list of agents puts them (`activity::rank`); of two alike the
+        // pane in front, which the badges begin with.
         let stands = badges
             .iter()
-            .find(|badge| badge.look == rail::Look::Waiting)
-            .or_else(|| badges.iter().find(|badge| badge.look == rail::Look::Error))
-            .or_else(|| badges.iter().find(|badge| badge.look == rail::Look::Working))
+            .filter(|badge| matches!(badge.look, rail::Look::Waiting | rail::Look::Error | rail::Look::Working))
+            .min_by_key(|badge| badge.look.urgency())
             .map(|badge| (badge.look, badge.pane));
         let look = stands.map(|(look, _)| look);
         let chip = look.map(|look| match look {
@@ -1492,6 +1508,19 @@ mod tests {
         assert_eq!(visible_rows(0.0, 500.0, row, 0), (0, 0));
         // Always at least the row it is at.
         assert_eq!(visible_rows(0.0, 0.0, row, 3), (0, 1));
+    }
+
+    #[test]
+    fn a_tab_stands_as_the_pane_that_most_wants_a_look_does_in_the_one_order_of_agents() {
+        use crate::activity::Stand;
+        assert_eq!(stand_of(&[rail::Look::Working, rail::Look::Waiting, rail::Look::Error], false), Stand::NeedsYou);
+        assert_eq!(stand_of(&[rail::Look::Working, rail::Look::Error], false), Stand::Failed);
+        assert_eq!(stand_of(&[rail::Look::Working, rail::Look::Idle], true), Stand::Unread);
+        assert_eq!(stand_of(&[rail::Look::Waiting], true), Stand::NeedsYou, "a ring does not outrank a question");
+        assert_eq!(stand_of(&[rail::Look::Working, rail::Look::Done], false), Stand::Running);
+        assert_eq!(stand_of(&[rail::Look::Idle, rail::Look::Done], false), Stand::Draft);
+        assert_eq!(stand_of(&[rail::Look::Done], false), Stand::Done);
+        assert_eq!(stand_of(&[], false), Stand::Draft);
     }
 
     #[test]

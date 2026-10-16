@@ -414,18 +414,19 @@ impl Workspace {
 
     /// What a pane wants of the user, if anything: lower is more pressing. An
     /// agent that waits comes first, then one that failed, then whatever
-    /// else rang or finished and has not been looked at.
+    /// else rang or finished and has not been looked at: the one order of
+    /// agents (`activity::Stand`), of which this takes what wants a look.
     fn urgency(&self, id: PaneId, cx: &gpui_kit::App) -> Option<u8> {
         let pane = self.panes.get(&id)?;
-        match pane.terminal.read(cx).status.as_ref().map(|status| status.state) {
-            Some(AgentState::Waiting) => Some(0),
-            Some(AgentState::Error) => Some(1),
-            _ => pane.attention.then_some(2),
-        }
+        let state = pane.terminal.read(cx).status.as_ref().map(|status| status.state);
+        let stand = crate::activity::Stand::of(state, pane.attention);
+        stand.wants_a_look().then(|| stand.rank())
     }
 
     /// Goes to the next pane that wants a look, the most pressing first and
-    /// the nearest after the tab in front among equals.
+    /// the nearest after the tab in front among equals: the one place where
+    /// the order of agents (`activity::rank`) gives way to where the person
+    /// is, since a key that goes round has a front and a list has none.
     pub fn next_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.tabs.len();
         if count == 0 {
