@@ -69,6 +69,8 @@ pub(super) struct FactsState {
 /// The last thing a pane's agent said, and the state of the pane it was read at.
 struct Said {
     key: u64,
+    /// A number that is another when the agent took a step (`act_key`).
+    act: u64,
     /// The first sentence, and who said it.
     text: Option<(String, String)>,
     /// When this window saw it change; none for what was there to begin with.
@@ -93,6 +95,23 @@ fn last_key(terminal: &Terminal) -> u64 {
     match terminal.chat() {
         Some(log) => log.told << 1 | 1,
         None => terminal.status.as_ref().map_or(0, |status| status.serial << 1),
+    }
+}
+
+/// A number that is another when the agent in a pane began or ended a step, which is not what it said: what a chat was told, or how
+/// many times the agent in the terminal changed what is shown of it.
+fn act_key(terminal: &Terminal) -> u64 {
+    match terminal.chat() {
+        Some(log) => log.told << 1 | 1,
+        None => terminal.status_told() << 1,
+    }
+}
+
+/// The step an agent is at or was last at, in the words every place says it with (`activity`).
+fn last_act(terminal: &Terminal) -> Option<String> {
+    match terminal.chat() {
+        Some(log) => log.doing().act_words(),
+        None => terminal.status.as_ref()?.doing.as_ref()?.act_words(),
     }
 }
 
@@ -213,9 +232,9 @@ impl Workspace {
         self.facts.steps.retain(|id, _| panes.contains_key(id));
         for (id, pane) in panes {
             let terminal = pane.terminal.read(cx);
-            let key = last_key(terminal);
+            let (key, act) = (last_key(terminal), act_key(terminal));
             let before = self.facts.said.get(id);
-            if before.is_some_and(|said| said.key == key) {
+            if before.is_some_and(|said| said.key == key && said.act == act) {
                 continue;
             }
             let text = last_text(terminal);
@@ -227,12 +246,18 @@ impl Workspace {
             };
             changed |= before.is_some_and(|before| before.text != text);
             // What was said since this window looked is a step; what was there to begin with has no time to say.
-            if before.is_some()
+            if before.is_some_and(|before| before.key != key)
                 && let Some((said, _)) = &text
             {
                 self.facts.steps.entry(*id).or_default().note(said, Instant::now());
             }
-            self.facts.said.insert(*id, Said { key, text, at });
+            // A step it took is a step too, in the words of the rail (`activity`): the ring is of what it did and said.
+            if before.is_some_and(|before| before.act != act)
+                && let Some(step) = last_act(terminal)
+            {
+                self.facts.steps.entry(*id).or_default().note(&step, Instant::now());
+            }
+            self.facts.said.insert(*id, Said { key, act, text, at });
         }
         if changed {
             cx.notify();

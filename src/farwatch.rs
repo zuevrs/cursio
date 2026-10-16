@@ -395,10 +395,8 @@ impl Watch {
 
 /// What the system is told of an ask: who it is from (the computer first, as for a pane that is open), and what it says.
 pub fn note_of(machine: &str, ask: &Ask) -> crate::notify::Note {
-    let what = ask.message.clone().unwrap_or_else(|| match ask.kind {
-        Kind::Failed => "Stopped with an error".to_string(),
-        _ => "Waiting for you".to_string(),
-    });
+    let state = if ask.kind == Kind::Failed { AgentState::Error } else { AgentState::Waiting };
+    let what = crate::activity::say(state, ask.message.as_deref());
     crate::notify::Note {
         machine: Some(machine.to_string()),
         pane: ask.pane,
@@ -744,12 +742,12 @@ mod tests {
         };
         let note = note_of(DEVBOX, &ask);
         assert_eq!(note.title, "devbox \u{b7} Claude Code");
-        assert_eq!(note.body, "Run rm -rf build? \u{b7} api");
+        assert_eq!(note.body, "Needs you: Run rm -rf build? \u{b7} api");
         assert_eq!((note.machine.as_deref(), note.pane, note.kind), (Some(DEVBOX), 4, Kind::Waiting));
         // Clicking it goes to that pane of that computer, as for a pane of an open one.
         assert_eq!(crate::notify::untag(&note.tag()), Some((Some(DEVBOX.to_string()), 4)));
         let bare = note_of(DEVBOX, &Ask { kind: Kind::Failed, message: None, place: None, ..ask });
-        assert_eq!((bare.body.as_str(), bare.kind), ("Stopped with an error", Kind::Failed));
+        assert_eq!((bare.body.as_str(), bare.kind), ("Failed", Kind::Failed));
     }
 
     #[test]

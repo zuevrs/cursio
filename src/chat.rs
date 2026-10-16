@@ -890,6 +890,8 @@ pub struct ChatLog {
     pub editor_prefill: Option<(u64, String)>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
+    /// What `doing` found out at the count `told` was at, so that every frame does not read the last turn again.
+    pub(crate) doing_memo: std::cell::RefCell<Option<(u64, crate::activity::Doing)>>,
     /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
     /// `Event::Forkable`). It stays false for an agent that does not say so.
     pub can_fork: bool,
@@ -906,6 +908,20 @@ pub struct ChatLog {
 }
 
 impl ChatLog {
+    /// What the conversation is doing and what its last turn has done, in the model's words (`activity::of_items`): read from the
+    /// items again only when something was told since.
+    pub fn doing(&self) -> crate::activity::Doing {
+        let mut memo = self.doing_memo.borrow_mut();
+        match &*memo {
+            Some((told, doing)) if *told == self.told => doing.clone(),
+            _ => {
+                let doing = crate::activity::of_items(&self.items, self.working.is_some());
+                *memo = Some((self.told, doing.clone()));
+                doing
+            }
+        }
+    }
+
     /// Notes that the ask with this number was answered from somewhere else than the chat (the rail), before the program says that it
     /// was answered: the item that it becomes says where from. Noted once.
     pub fn answered_elsewhere(&mut self, ask: u64, from: &str) {
