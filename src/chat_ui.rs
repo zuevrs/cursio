@@ -21,6 +21,7 @@ use crate::assets;
 use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
 use crate::chat_msgs::{self, Action};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
+use crate::chat_options;
 use crate::chat_states::{self, States, Way};
 use crate::chat_tools;
 use crate::design::{self, Surface as _, Tone};
@@ -3026,9 +3027,10 @@ impl ChatView {
 
     // ---- what can be changed
 
-    /// The chips of the settings, in the two groups that the row under the field has: how freely the agent acts, and any setting that
-    /// is neither the model nor how much it thinks, go on the left after the way to attach; the model, with how much it thinks beside
-    /// it, goes on the right of them, before the voice and the send. A chip opens the menu of its setting.
+    /// The chips of the settings, as `(chips, picks)`; the row draws `picks` first, after the way to attach (see `render`). `picks` are
+    /// the model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 · High`) and one menu for both, and how freely
+    /// the agent acts, which is there only when the agent has modes; `chips` are any other setting, one chip each. What there is to show
+    /// and in what words is `chat_options::footer`'s to say: this draws it. A chip opens the menu of its setting.
     fn settings_row(&self, cx: &mut Context<Self>) -> Option<(Vec<AnyElement>, Vec<AnyElement>)> {
         let log = self.terminal.read(cx).chat()?;
         if !log.ready || log.over {
@@ -3036,80 +3038,70 @@ impl ChatView {
         }
         let theme = self.theme;
         let (who, settings) = (log.who.clone(), log.settings.clone());
-        let at_of = |category: &str| settings.iter().position(|setting| setting.category == category);
-        let (mode, model, effort) = (at_of("mode"), at_of("model"), at_of("thought_level"));
+        let footer = chat_options::footer(&who, &settings);
+        let view = cx.entity().downgrade();
         let bare = theme.pill_hover.opacity(0.0);
-        let mut left = Vec::new();
-        for (at, setting) in settings.iter().enumerate() {
-            if Some(at) == model || Some(at) == effort {
-                continue;
-            }
-            if Some(at) == mode {
-                // The tone of the mode says what kind it is (see `ModeTone`): a quiet mode is grey and calm, and one that leaves the agent to
-                // do what it likes is in the colour of a warning, filled, so that it is not missed.
-                let (ink, fill, hover) = mode_chip_look(mode_tone_of(&setting.current, setting.current_name()), theme);
-                let parts = vec![
-                    glyph(SHIELD, 13.0, ink).into_any_element(),
-                    chip_words(short(setting.current_name(), CHIP_WORDS)).text_color(ink).into_any_element(),
-                ];
-                left.push(self.setting_chip(cx, at, setting, &who, parts, true, fill, hover));
-            } else {
-                let parts = vec![chip_words(chip_label(setting)).into_any_element()];
-                left.push(self.setting_chip(cx, at, setting, &who, parts, true, bare, theme.pill_hover));
-            }
-        }
-        let mut right = Vec::new();
-        if let Some(at) = model {
-            let setting = &settings[at];
-            let whose = model_mark(&who, setting);
-            let parts = vec![
-                widgets::disc(14.0, crate::mark::auto_rgb(whose), agent_face(whose), None, theme).into_any_element(),
-                chip_words(model_chip_label(setting.current_name())).text_color(theme.text).into_any_element(),
+        // What a chip is known by to the window is the place of its setting among the others, told by the id that the agent gave it.
+        let at_of = |id: &str| settings.iter().position(|setting| setting.id == id).unwrap_or(settings.len());
+        let mut picks = Vec::new();
+        if let Some(control) = &footer.model {
+            // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
+            let id = if control.id.is_empty() { "model" } else { control.id.as_str() };
+            let name = chip_words(control.chip.clone()).text_color(theme.text);
+            let mut parts = vec![
+                widgets::disc(14.0, crate::mark::auto_rgb(&control.mark), agent_face(&control.mark), None, theme).into_any_element(),
+                named(name, || "chat-model-name".to_string()).into_any_element(),
             ];
-            right.push(self.setting_chip(cx, at, setting, &who, parts, effort.is_none(), bare, theme.pill_hover));
-        } else if !who.is_empty() {
-            let synth = chat::Setting {
-                id: "model".to_string(),
-                name: "Model & Agent".to_string(),
-                category: "model".to_string(),
-                current: who.clone(),
-                choices: Vec::new(),
-            };
-            let parts = vec![
-                widgets::disc(14.0, crate::mark::auto_rgb(&who), agent_face(&who), None, theme).into_any_element(),
-                chip_words(model_chip_label(&who)).text_color(theme.text).into_any_element(),
-            ];
-            right.push(self.setting_chip(cx, settings.len(), &synth, &who, parts, effort.is_none(), bare, theme.pill_hover));
+            if let Some(level) = level_words(control) {
+                // Where the chip is wider than its row it is the name that is cut, never how much the model thinks.
+                let level = div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {level}")));
+                parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
+            }
+            let menu = model_menu(control, &settings, &who, theme, &view);
+            let chip = self.setting_chip(cx, at_of(&control.id), id, parts, bare, theme.pill_hover, menu);
+            // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
+            // calls its settings.
+            picks.push(named(chip, || "chat-model-picker".to_string()).into_any_element());
         }
-        if let Some(at) = effort {
-            // How much it thinks is said in the muted words that follow the model, and is a menu of its own.
-            let setting = &settings[at];
-            let parts = vec![chip_words(short(setting.current_name(), 20)).text_color(theme.text_faint).into_any_element()];
-            right.push(self.setting_chip(cx, at, setting, &who, parts, true, bare, theme.pill_hover));
+        if let Some(control) = &footer.mode
+            && let Some(setting) = settings.iter().find(|setting| setting.id == control.id)
+        {
+            // The tone of the mode says what kind it is (see `ModeTone`): a quiet mode is grey and calm, and one that leaves the agent to
+            // do what it likes is in the colour of a warning, filled, so that it is not missed.
+            let (ink, fill, hover) = mode_chip_look(mode_tone_of(&setting.current, setting.current_name()), theme);
+            let parts = vec![glyph(SHIELD, 13.0, ink).into_any_element(), chip_words(control.chip.clone()).text_color(ink).into_any_element()];
+            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, setting_menu(setting, theme, &view));
+            // And the mode is the option of the mode.
+            picks.push(named(chip, || "chat-opt-mode".to_string()).into_any_element());
         }
-        if left.is_empty() && right.is_empty() {
+        let mut chips = Vec::new();
+        for setting in &footer.others {
+            let parts = vec![chip_words(chip_label(setting)).into_any_element()];
+            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, bare, theme.pill_hover, setting_menu(setting, theme, &view));
+            chips.push(chip.into_any_element());
+        }
+        if chips.is_empty() && picks.is_empty() {
             return None;
         }
-        Some((left, right))
+        Some((chips, picks))
     }
 
-    /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens the menu
-    /// of the setting. No tip on it: it would be drawn over the menu, which has the name of the setting at its head. The chip is as wide
-    /// as what it shows, whatever the pane: it is never made narrower to fit (a lint of the layout reads a chip that is narrower than its
-    /// words as squeezed), and the row it is in wraps instead. Only a chip that is wider than the whole row is cut, with an ellipsis
-    /// (`chip_words`), so that it cannot push the send out of the card.
+    /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens `menu` and is
+    /// known as `chat-setting-{id}`. It has a caret always: that is what says it is a menu. No tip on it: it would be drawn over the menu,
+    /// which has the name of the setting at its head. The chip is as wide as what it shows, whatever the pane: it is never made narrower
+    /// to fit (a lint of the layout reads a chip that is narrower than its words as squeezed), and the row it is in wraps instead. Only a
+    /// chip that is wider than the whole row is cut, with an ellipsis (`chip_words`), so that it cannot push the send out of the card.
     #[allow(clippy::too_many_arguments)]
     fn setting_chip(
         &self,
         cx: &mut Context<Self>,
         at: usize,
-        setting: &chat::Setting,
-        who: &str,
+        id: &str,
         parts: Vec<AnyElement>,
-        caret: bool,
         fill: gpui_kit::Hsla,
         hover: gpui_kit::Hsla,
-    ) -> AnyElement {
+        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> Div {
         let theme = self.theme;
         let look = ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(theme.pill_active);
         let button = Button::new(("setting", at))
@@ -3120,19 +3112,12 @@ impl ChatView {
             .px(px(S2))
             .rounded(px(CHIP / 2.0))
             .text_size(px(META))
-            .dropdown_caret(caret)
+            .dropdown_caret(true)
             .tab_stop(false)
             .children(parts);
-        let id = setting.id.clone();
-        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, who, theme, &cx.entity().downgrade()));
-        let chip = named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"));
-        // The model is also the picker of the model, and the mode the option of the mode: the names that the card's controls have in words
-        // that do not depend on how an agent calls its settings.
-        match setting.category.as_str() {
-            "model" => named(chip, || "chat-model-picker".to_string()).into_any_element(),
-            "mode" => named(chip, || "chat-opt-mode".to_string()).into_any_element(),
-            _ => chip.into_any_element(),
-        }
+        let id = id.to_string();
+        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu);
+        named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"))
     }
 
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
@@ -3974,9 +3959,15 @@ impl Render for ChatView {
         forget_named("chat-edit-");
         forget_named("chat-edits-more-");
         forget_named("offer-");
+        // The values of a setting are rows of its menu, named by the id that the agent gave it: how much the model thinks is in the menu of
+        // the model, and its id is whatever the agent calls it (`effort`, `thinking`, `reasoning_effort`).
+        if let Some(log) = self.terminal.read(cx).chat() {
+            for setting in &log.settings {
+                forget_named(&format!("chat-setting-{}-", setting.id));
+            }
+        }
         forget_named("chat-setting-model-");
         forget_named("chat-setting-mode-");
-        forget_named("chat-setting-effort-");
         forget_named("chat-setting-agent-");
         forget_named("chat-reconnecting-line");
         forget_named("chat-new-line");
@@ -4598,17 +4589,22 @@ fn chip_words(text: impl Into<SharedString>) -> Div {
     div().min_w_0().truncate().child(text.into())
 }
 
-pub(crate) use crate::chat_options::model_chip_label;
-
-/// What a chip says of a setting that has no chip of its own: its value, with what it is when that is not plain from the value.
+/// What a chip says of a setting that has no chip of its own (the model and the mode have theirs, and how much it thinks is in the chip
+/// of the model): what it is, then its value.
 fn chip_label(setting: &chat::Setting) -> String {
-    let value = short(setting.current_name(), CHIP_WORDS);
-    match setting.category.as_str() {
-        "model" => value,
-        "thought_level" => format!("Thinking: {value}"),
-        "mode" => format!("Mode: {value}"),
-        _ => format!("{}: {value}", setting.name),
+    format!("{}: {}", setting.name, short(setting.current_name(), CHIP_WORDS))
+}
+
+/// How much the model thinks, as the chip of the model says it after the model's name: the agent's own word for the level with a
+/// capital, and nothing where the menu says there is no level to choose (an omp model that is not marked as reasoning has an Off and an
+/// Auto and no more: the chip must not say `Thinking off` of a model that does not think).
+fn level_words(control: &chat_options::ModelControl) -> Option<String> {
+    if control.levels_note.is_some() {
+        return None;
     }
+    let mut level = control.level.as_deref()?.chars();
+    let first = level.next()?;
+    Some(first.to_uppercase().chain(level).collect())
 }
 
 /// How freely the agent acts in a mode, as the chip of the mode says it.
@@ -4789,13 +4785,6 @@ fn hint_words(commands: bool, files: bool) -> String {
     words
 }
 
-/// Whose mark the chip of the model wears: the model's own, when it is a model that has a mark (`deepseek-official` is DeepSeek's, whatever
-/// agent runs it), else the agent's, which is right for the models that have none (`Opus` of Claude Code, `Default`). The words that tell
-/// are the name that the person reads and the value that the agent says.
-fn model_mark<'a>(who: &'a str, model: &'a chat::Setting) -> &'a str {
-    [model.current_name(), model.current.as_str()].into_iter().find(|words| crate::mark::auto_logo(words).is_some()).unwrap_or(who)
-}
-
 /// The face of an agent: its logo when it is a program that is known, else its letters.
 fn agent_face(who: &str) -> widgets::Face {
     match crate::mark::auto_logo(who) {
@@ -4805,118 +4794,167 @@ fn agent_face(who: &str) -> widgets::Face {
 }
 
 /// The menu of a setting: its name at the head, then its values, the one that is in use checked. A value is named
-/// `chat-setting-{id}-{value}` for a script to choose it by. When the setting is the model (`category == "model"`), the menu also lists
-/// the agent products (`Claude`, `Codex`, `Omp`, `Cursor`, `OpenCode`) so the user can switch agent mid-session in-place.
+/// `chat-setting-{id}-{value}` for a script to choose it by. (The model has a menu of its own, which has how much it thinks too: `model_menu`.)
 fn setting_menu(
     setting: &chat::Setting,
-    who: &str,
     theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let (id, name, category, current, choices) = (
-        setting.id.clone(),
-        setting.name.clone(),
-        setting.category.clone(),
-        setting.current.clone(),
-        setting.choices.clone(),
-    );
-    let current_product = crate::sessions::Product::named(who);
+    let setting = setting.clone();
     let view = view.clone();
     move |mut menu, _, _| {
         menu = menu.min_w(px(260.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
-        if !choices.is_empty() {
-            menu = menu.item(PopupMenuItem::label(SharedString::from(name.clone())));
-            for choice in &choices {
-                let (view, id, value) = (view.clone(), id.clone(), choice.value.clone());
-                let (title, note) = (choice.name.clone(), choice.note.clone());
-                let key = format!("chat-setting-{}-{}", id, crate::probe::slug(&choice.value, || "value".to_string()));
+        if !setting.choices.is_empty() {
+            menu = menu.item(PopupMenuItem::label(SharedString::from(setting.name.clone())));
+            for choice in &setting.choices {
                 // The values of a mode are each given the colour of their kind, as a dot before the words (see `ModeTone`); a quiet one has
                 // a dot too, in the faint colour, so that the words of every value begin at one place.
-                let tone = (category == "mode").then(|| mode_tone_of(&choice.value, &choice.name).hue(theme).unwrap_or(theme.text_faint));
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
-                        // A note is one line, cut short where it is long: it never runs against the edge of the menu.
-                        let column = div()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.0))
-                            .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
-                            .when(!note.is_empty() && note != title, |this| {
-                                this.child(div().w_full().min_w_0().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(short(&note, MENU_NOTE_WORDS))))
-                            });
-                        let row = match tone {
-                            Some(hue) => div().w_full().flex().items_center().gap(px(S2)).child(widgets::dot(hue, 6.0)).child(div().flex_1().min_w_0().child(column)),
-                            None => column,
-                        };
-                        named(row, {
-                            let key = key.clone();
-                            move || key.clone()
-                        })
-                    })
-                    .checked(choice.value == current)
-                    .on_click(move |_, _, cx| {
-                        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
-                    }),
-                );
-            }
-        }
-        if category == "model" || id == "model" {
-            if !choices.is_empty() {
-                menu = menu.item(PopupMenuItem::separator());
-            }
-            menu = menu.item(PopupMenuItem::label("Switch agent"));
-            for product in [
-                crate::sessions::Product::Claude,
-                crate::sessions::Product::Codex,
-                crate::sessions::Product::Omp,
-                crate::sessions::Product::Cursor,
-                crate::sessions::Product::OpenCode,
-            ] {
-                let view = view.clone();
-                let is_current = current_product == Some(product);
-                let label = product.name().to_string();
-                let slug = crate::probe::slug(product.key(), || "agent".to_string());
-                let key = format!("chat-setting-agent-{slug}");
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
-                        // The agent's own mark leads its name, as the chip of the model has it, so that the agents are told apart at a glance.
-                        named(
-                            div()
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(S2))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(S2))
-                                        .child(widgets::disc(16.0, crate::mark::auto_rgb(&label), agent_face(&label), None, theme))
-                                        .child(div().min_w_0().text_size(px(12.5)).truncate().child(SharedString::from(label.clone()))),
-                                )
-                                .when(!is_current, |this| {
-                                    this.child(div().flex_none().text_size(px(11.0)).opacity(0.55).child("Hand off"))
-                                }),
-                            {
-                                let key = key.clone();
-                                move || key.clone()
-                            },
-                        )
-                    })
-                    .checked(is_current)
-                    .on_click(move |_, _, cx| {
-                        if !is_current {
-                            view.update(cx, |this, cx| this.switch_agent(product, cx)).ok();
-                        }
-                    }),
-                );
+                let tone = (setting.category == "mode").then(|| mode_tone_of(&choice.value, &choice.name).hue(theme).unwrap_or(theme.text_faint));
+                menu = menu.item(value_item(&view, &setting.id, &choice.value, &choice.name, &choice.note, choice.value == setting.current, tone));
             }
         }
         menu
     }
+}
+
+/// The menu of the chip of the model, which is the menu of how much it thinks as well: the models, then, set apart, the levels (and the
+/// agent's note where there is none to choose), then the agents that the conversation can be handed to. A part that the agent has
+/// nothing for is not there. A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting.
+fn model_menu(
+    control: &chat_options::ModelControl,
+    settings: &[chat::Setting],
+    who: &str,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let control = control.clone();
+    let title = settings.iter().find(|setting| setting.id == control.id).map_or_else(|| "Model".to_string(), |setting| setting.name.clone());
+    let current_product = crate::sessions::Product::named(who);
+    let view = view.clone();
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(260.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
+        if !control.rows.is_empty() {
+            menu = menu.item(PopupMenuItem::label(SharedString::from(title.clone())));
+            for row in &control.rows {
+                menu = menu.item(value_item(&view, &control.id, &row.value, &row.title, row.tip.as_deref().unwrap_or_default(), row.current, None));
+            }
+        }
+        let levels_id = control.levels_id.as_deref().filter(|_| !control.levels.is_empty());
+        if let Some(id) = levels_id {
+            if !control.rows.is_empty() {
+                menu = menu.item(PopupMenuItem::separator());
+            }
+            menu = menu.item(PopupMenuItem::label("Thinking"));
+            for level in &control.levels {
+                menu = menu.item(value_item(&view, id, &level.value, &level.label, level.tip.as_deref().unwrap_or_default(), level.current, None));
+            }
+            if let Some(note) = &control.levels_note {
+                menu = menu.item(note_item(note, theme));
+            }
+        }
+        if levels_id.is_some() || !control.rows.is_empty() {
+            menu = menu.item(PopupMenuItem::separator());
+        }
+        switch_agent_items(menu, current_product, theme, &view)
+    }
+}
+
+/// A value in the menu of a setting: its words, and in small print under them what the agent says it means (one line, cut short where it
+/// is long: it never runs against the edge of the menu), a check where it is the one in use, and `chat-setting-{id}-{value}` for a script
+/// to choose it by. A click asks the agent to change the setting `id` to it. `tone` is the dot before the words, for the values of a mode.
+fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool, tone: Option<gpui_kit::Hsla>) -> PopupMenuItem {
+    let key = format!("chat-setting-{}-{}", id, crate::probe::slug(value, || "value".to_string()));
+    let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
+    let (title, note) = (title.to_string(), note.to_string());
+    PopupMenuItem::element(move |_, _| {
+        let column = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
+            .when(!note.is_empty() && note != title, |this| {
+                this.child(div().w_full().min_w_0().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(short(&note, MENU_NOTE_WORDS))))
+            });
+        let row = match tone {
+            Some(hue) => div().w_full().flex().items_center().gap(px(S2)).child(widgets::dot(hue, 6.0)).child(div().flex_1().min_w_0().child(column)),
+            None => column,
+        };
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .checked(current)
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+    })
+}
+
+/// A line of small print among the values of a menu that is not one of them and cannot be chosen: what the agent does not say, in
+/// Cursio's words. It is as long as it is, on as many lines.
+fn note_item(note: &str, theme: Theme) -> PopupMenuItem {
+    let note = note.to_string();
+    PopupMenuItem::element(move |_, _| {
+        let words = div().w_full().min_w_0().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(note.clone()));
+        named(words, || "chat-model-levels-note".to_string())
+    })
+    .disabled(true)
+}
+
+/// What ends the menu of the model: the agents that the conversation can be handed to (`Claude`, `Codex`, `Omp`, `Cursor`, `OpenCode`),
+/// so that the user can switch agent mid-session in place.
+fn switch_agent_items(mut menu: PopupMenu, current_product: Option<crate::sessions::Product>, theme: Theme, view: &WeakEntity<ChatView>) -> PopupMenu {
+    menu = menu.item(PopupMenuItem::label("Switch agent"));
+    for product in [
+        crate::sessions::Product::Claude,
+        crate::sessions::Product::Codex,
+        crate::sessions::Product::Omp,
+        crate::sessions::Product::Cursor,
+        crate::sessions::Product::OpenCode,
+    ] {
+        let view = view.clone();
+        let is_current = current_product == Some(product);
+        let label = product.name().to_string();
+        let slug = crate::probe::slug(product.key(), || "agent".to_string());
+        let key = format!("chat-setting-agent-{slug}");
+        menu = menu.item(
+            PopupMenuItem::element(move |_, _| {
+                // The agent's own mark leads its name, as the chip of the model has it, so that the agents are told apart at a glance.
+                named(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(S2))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(S2))
+                                .child(widgets::disc(16.0, crate::mark::auto_rgb(&label), agent_face(&label), None, theme))
+                                .child(div().min_w_0().text_size(px(12.5)).truncate().child(SharedString::from(label.clone()))),
+                        )
+                        .when(!is_current, |this| {
+                            this.child(div().flex_none().text_size(px(11.0)).opacity(0.55).child("Hand off"))
+                        }),
+                    {
+                        let key = key.clone();
+                        move || key.clone()
+                    },
+                )
+            })
+            .checked(is_current)
+            .on_click(move |_, _, cx| {
+                if !is_current {
+                    view.update(cx, |this, cx| this.switch_agent(product, cx)).ok();
+                }
+            }),
+        );
+    }
+    menu
 }
 
 // ---- how the rows are set among each other --------------------------------------------------
@@ -5844,26 +5882,24 @@ fn turn_error_line(
     if again {
         match spec.action {
             Some(chat_states::ErrorAction::PickModel) => {
-                let setting = model_setting.unwrap_or_else(|| chat::Setting {
-                    id: "model".to_string(),
-                    name: "Model & Agent".to_string(),
-                    category: "model".to_string(),
-                    current: who.to_string(),
-                    choices: Vec::new(),
-                });
-                let chip = Button::new(("chat-error-model", ix))
-                    .label("Switch model")
-                    .custom(look)
-                    .compact()
-                    .with_size(Size::XSmall)
-                    .h(px(PILL - 2.0))
-                    .px(px(S3))
-                    .rounded(px(crate::design::R_SMALL))
-                    .text_size(px(META))
-                    .dropdown_caret(true)
-                    .tab_stop(false)
-                    .dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(&setting, who, theme, view));
-                action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
+                // The menu is the one of the chip of the model: the models that the agent has and the agents to switch to, without how
+                // much it thinks (the agent that has no model to choose has the agents only).
+                let settings: Vec<chat::Setting> = model_setting.into_iter().collect();
+                if let Some(control) = chat_options::footer(who, &settings).model {
+                    let chip = Button::new(("chat-error-model", ix))
+                        .label("Switch model")
+                        .custom(look)
+                        .compact()
+                        .with_size(Size::XSmall)
+                        .h(px(PILL - 2.0))
+                        .px(px(S3))
+                        .rounded(px(crate::design::R_SMALL))
+                        .text_size(px(META))
+                        .dropdown_caret(true)
+                        .tab_stop(false)
+                        .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, &settings, who, theme, view));
+                    action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
+                }
             }
             Some(chat_states::ErrorAction::SwitchAccount { profile }) => {
                 let view = view.clone();
@@ -9119,6 +9155,11 @@ mod tests {
         }
     }
 
+    /// Whose mark the chip of the model wears, as `chat_options::footer` says it.
+    fn model_mark(who: &str, model: &chat::Setting) -> String {
+        chat_options::footer(who, std::slice::from_ref(model)).model.expect("a model").mark
+    }
+
     #[test]
     fn the_chip_of_the_model_wears_the_mark_of_the_model_and_the_agents_where_the_model_has_none() {
         // The model has a mark of its own, whichever agent runs it, whether it is its name or its value that says so.
@@ -9131,8 +9172,31 @@ mod tests {
             assert_eq!(model_mark("Claude Code", &model_setting(value, name)), "Claude Code", "{value} / {name}");
         }
         // So the face of the chip is the model's logo for a model that has one, and for the others the agent's.
-        assert_eq!(crate::mark::auto_logo(model_mark("Claude Code", &model_setting("deepseek-official", "deepseek-official"))), Some("cursio/logo-deepseek.svg"));
-        assert_eq!(crate::mark::auto_logo(model_mark("Claude Code", &model_setting("opus", "Opus"))), Some("cursio/logo-claude.svg"));
+        assert_eq!(crate::mark::auto_logo(&model_mark("Claude Code", &model_setting("deepseek-official", "deepseek-official"))), Some("cursio/logo-deepseek.svg"));
+        assert_eq!(crate::mark::auto_logo(&model_mark("Claude Code", &model_setting("opus", "Opus"))), Some("cursio/logo-claude.svg"));
+    }
+
+    #[test]
+    fn the_chip_of_the_model_says_how_much_it_thinks_in_the_words_of_the_agent_and_nothing_where_there_is_no_level_to_choose() {
+        use crate::chat_options::fixtures;
+        let level = |who: &str, said: &serde_json::Value| level_words(&chat_options::footer(who, &fixtures::learned(said)).model.expect("a chip of the model"));
+        // The agent's own word for the level, with a capital.
+        assert_eq!(level("omp", &fixtures::omp_reasoning()).as_deref(), Some("High"));
+        assert_eq!(level("Codex", &fixtures::codex()).as_deref(), Some("Medium"));
+        assert_eq!(level("Cursor", &fixtures::cursor_select()).as_deref(), Some("High"));
+        assert_eq!(level("Pi", &fixtures::pi()).as_deref(), Some("Medium"));
+        // Where what the agent does is its default, there is nothing to say.
+        for (who, said) in [("Claude", fixtures::claude_code()), ("OpenCode", fixtures::opencode()), ("dsh", fixtures::dsh())] {
+            assert_eq!(level(who, &said), None, "{who}");
+        }
+        // A level that was chosen is said: Claude's `Low` is one.
+        let mut low = fixtures::learned(&fixtures::claude_code());
+        low.iter_mut().find(|setting| setting.id == "effort").expect("Claude Code has an effort").current = "low".into();
+        assert_eq!(level_words(&chat_options::footer("Claude", &low).model.expect("a chip of the model")).as_deref(), Some("Low"));
+        // omp's model that is marked as one that does not reason has an Off and an Auto, and its chip does not say `Thinking off` of it.
+        assert_eq!(level("omp", &fixtures::omp_non_reasoning()), None);
+        // A switch is on or it is off, and says so.
+        assert_eq!(level("Cursor", &fixtures::cursor_boolean()).as_deref(), Some("Thinking on"));
     }
 
     #[test]
