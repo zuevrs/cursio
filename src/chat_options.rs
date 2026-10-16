@@ -1,6 +1,25 @@
 //! What the chat composer footer shows of an agent's session settings, and the pure
 //! rules that reconcile ACP `configOptions` with legacy `modes` and `models`.
 
+use crate::chat;
+
+/// Whether a legacy `modes` list merely repeats the values of the agent's own `thought_level`
+/// option (`pi-acp 0.0.25` `dist/index.js:2735-2791` puts thinking levels in `modes` while also
+/// advertising `thought_level` in `configOptions`).
+pub fn modes_repeat_thinking(modes: &[chat::Choose], thinking: Option<&chat::Setting>) -> bool {
+    let Some(thinking) = thinking else {
+        return false;
+    };
+    !modes.is_empty()
+        && !thinking.choices.is_empty()
+        && modes.iter().all(|mode| {
+            thinking
+                .choices
+                .iter()
+                .any(|choice| choice.value.eq_ignore_ascii_case(&mode.value))
+        })
+}
+
 #[cfg(test)]
 pub(crate) mod fixtures {
     use crate::chat;
@@ -487,5 +506,24 @@ mod tests {
             let got: Vec<(&str, &str, &str)> = items.iter().map(|s| (s.id.as_str(), s.category.as_str(), s.current_name())).collect();
             assert_eq!(got, expected, "{label}");
         }
+    }
+
+    #[test]
+    fn pi_modes_repeat_thinking_is_skipped_while_legacy_modes_stay() {
+        let items = fixtures::learned(&fixtures::pi());
+        let ids: Vec<&str> = items.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["model", "thought_level"], "Pi should not synthesize a duplicate mode setting");
+
+        let legacy = fixtures::learned(&serde_json::json!({
+            "modes": {
+                "currentModeId": "ask",
+                "availableModes": [
+                    {"id": "ask", "name": "Ask"},
+                    {"id": "code", "name": "Code"}
+                ]
+            }
+        }));
+        assert_eq!(legacy.len(), 1);
+        assert_eq!((legacy[0].id.as_str(), legacy[0].current.as_str()), ("mode", "ask"));
     }
 }
