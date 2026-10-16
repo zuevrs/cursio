@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 
 /// How many sessions are read of a project, and of all folders (the newest ones): more than the list shows at first, so that
 /// a pin or a filter has something to work on.
-pub(super) const READ_PROJECT: usize = 60;
-pub(super) const READ_ALL: usize = 120;
+pub(super) const READ_PROJECT: usize = 200;
+pub(super) const READ_ALL: usize = 240;
 /// How many of the rows under the days show before "More sessions": a filter looks through all that were read.
 const SHOWN: usize = 12;
 /// How many of them are read for what they used and how they ended: the newest ones, which are the ones that are seen.

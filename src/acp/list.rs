@@ -9,7 +9,7 @@ use super::*;
 // the reason is on the error output. Everything that decides is in `Lister`, which has no process and no clock.
 
 /// How many sessions are kept, at the most.
-const MOST: usize = 100;
+const MOST: usize = 200;
 /// How many pages are asked for, at the most: an agent that does not keep to the folder it is asked about may have far
 /// more sessions than the project has.
 const MOST_PAGES: usize = 30;
@@ -689,7 +689,7 @@ mod tests {
             let sessions: Vec<Value> = (0..40).map(|n| session(&format!("s{pages}-{n}"), "/work/app", None, None)).collect();
             asked = said_to_agent(lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "result": {"sessions": sessions, "nextCursor": format!("p{}", pages + 1)}}))));
         }
-        assert_eq!(pages, 3, "two pages of 40 and a third that fills it up");
+        assert_eq!(pages, 5, "five pages of 40 fill it up");
         assert_eq!(lister.finish().0.len(), MOST);
 
         let mut lister = Lister::new(Path::new("/work/app"));
@@ -851,5 +851,49 @@ mod tests {
             let error = parse_args(&args(&words), false, false, 80).expect_err("an error");
             assert!(error.contains("--list"), "{error}");
         }
+    }
+
+    #[test]
+    fn cursor_agent_opencode_and_pi_session_list_shapes_and_two_hundred_session_pagination_work() {
+        // Cursor Agent and OpenCode advertise `loadSession: true` + `sessionCapabilities: { list: {}, resume: {} }`
+        // and paginate with `nextCursor` (base64-encoded JSON in OpenCode). Verify 200 sessions across 4 pages of 50.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        let mut asked = up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": {}, "resume": {}}}));
+        let mut pages = 0;
+        while !lister.over() {
+            pages += 1;
+            let id = asked[0]["id"].as_u64().unwrap();
+            let sessions: Vec<Value> = (0..50)
+                .map(|n| {
+                    session(
+                        &format!("ses_{pages}_{n:02}"),
+                        "/work/app",
+                        Some(&format!("Task {pages}-{n}")),
+                        Some("2026-10-16T01:00:00.000Z"),
+                    )
+                })
+                .collect();
+            let cursor = if pages < 6 { Some(format!("eyJwYWdlIjole319_{pages}")) } else { None };
+            asked = said_to_agent(lister.hear(heard(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "sessions": sessions, "nextCursor": cursor }
+            }))));
+        }
+        assert_eq!(pages, 4, "four pages of 50 fill the 200-session cap");
+        let (listed, why) = lister.finish();
+        assert!(why.is_none());
+        assert_eq!(listed.len(), 200);
+        assert_eq!(listed[0].session_id, "ses_1_00");
+        assert_eq!(listed[0].resume, "session/load");
+        assert_eq!(listed[199].session_id, "ses_4_49");
+
+        // Pi (`pi-acp`) advertises `loadSession: true` without `sessionCapabilities.list` and is cleanly reported as not listing via ACP.
+        let mut pi_lister = Lister::new(Path::new("/work/app"));
+        assert!(up(&mut pi_lister, json!({"loadSession": true, "mcpCapabilities": {"http": false, "sse": false}})).is_empty());
+        assert!(pi_lister.over());
+        let (pi_sessions, pi_why) = pi_lister.finish();
+        assert!(pi_sessions.is_empty());
+        assert!(pi_why.expect("pi reason").contains("does not list"));
     }
 }
