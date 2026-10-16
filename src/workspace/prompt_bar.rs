@@ -194,6 +194,7 @@ pub struct PromptBar {
     project_files: Vec<String>,
     completions: Vec<String>,
     selected_completion: usize,
+    draft_task: Option<gpui_kit::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -211,10 +212,10 @@ impl PromptBar {
                 .auto_grow(1, 5)
                 .placeholder(mode.placeholder())
         });
-        let sub = cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.on_editor_changed(cx);
-            }
+        let sub = cx.subscribe(&editor, |this, _, event: &InputEvent, cx| match event {
+            InputEvent::Change => this.on_editor_changed(cx),
+            InputEvent::Blur => this.draft_save_now(cx),
+            _ => {}
         });
         let mut bar = PromptBar {
             terminal,
@@ -229,9 +230,11 @@ impl PromptBar {
             project_files: Vec::new(),
             completions: Vec::new(),
             selected_completion: 0,
+            draft_task: None,
             _subscriptions: vec![sub],
         };
         bar.refresh_project_files(cx);
+        bar.draft_restore(window, cx);
         bar.focus(window, cx);
         bar
     }
@@ -263,10 +266,56 @@ impl PromptBar {
         let updated = format!("{current}{text}");
         self.editor
             .update(cx, |editor, cx| editor.set_value(updated, window, cx));
+        self.draft_save_now(cx);
         self.on_editor_changed(cx);
     }
 
+    fn draft_keys(&self, cx: &App) -> Vec<String> {
+        let term = self.terminal.read(cx);
+        let mut keys = vec![format!("prompt-pane:{}", term.pane_id())];
+        if let Some(old) = term.revive {
+            keys.push(format!("prompt-pane:{old}"));
+        }
+        if let Some(cwd) = &term.cwd {
+            keys.push(format!("prompt-cwd:{}", cwd.display()));
+        }
+        keys
+    }
+
+    fn draft_save_now(&mut self, cx: &App) {
+        let keys = self.draft_keys(cx);
+        let value = self.editor.read(cx).value().to_string();
+        let _ = crate::scrollsave::write_draft_in(&crate::config::data_dir(), &keys, &value);
+    }
+
+    fn draft_touch(&mut self, cx: &mut Context<Self>) {
+        if self.draft_task.is_some() {
+            return;
+        }
+        self.draft_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(300))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.draft_task = None;
+                this.draft_save_now(cx);
+            });
+        }));
+    }
+
+    fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editor.read(cx).value().trim().is_empty() {
+            return;
+        }
+        let keys = self.draft_keys(cx);
+        if let Some(saved) = crate::scrollsave::read_draft_in(&crate::config::data_dir(), &keys) {
+            self.editor
+                .update(cx, |editor, cx| editor.set_value(saved, window, cx));
+        }
+    }
+
     fn on_editor_changed(&mut self, cx: &mut Context<Self>) {
+        self.draft_touch(cx);
         let value = self.editor.read(cx).value().to_string();
         if let Some((_, query)) = extract_at_mention(&value) {
             self.refresh_project_files(cx);
@@ -374,6 +423,8 @@ impl PromptBar {
         self.history_index = None;
         self.draft_before_history.clear();
         self.completions.clear();
+        self.draft_task = None;
+        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &self.draft_keys(cx));
         self.editor
             .update(cx, |editor, cx| editor.set_value("", window, cx));
         match self.mode {

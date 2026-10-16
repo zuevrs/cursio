@@ -434,6 +434,11 @@ impl Terminal {
         self.session.request(&Request::Close { pane: self.id });
     }
 
+    /// The pane's identifier on the session server.
+    pub fn pane_id(&self) -> u32 {
+        self.id
+    }
+
     fn handle_events(&mut self, events: Vec<Incoming>, cx: &mut Context<Self>) {
         for event in events {
             match event {

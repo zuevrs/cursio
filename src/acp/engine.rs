@@ -665,6 +665,8 @@ pub struct Engine {
     fork_fallback_note: Option<String>,
     /// Messages that were promoted (`steer` / `promote_queued_message`) during the current turn in `omp_rpc` mode.
     pub(super) steered: Vec<String>,
+    /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
+    queue_paused: bool,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -740,6 +742,7 @@ impl Engine {
             forked: None,
             fork_fallback_note: None,
             steered: Vec::new(),
+            queue_paused: false,
         }
     }
 
@@ -1079,6 +1082,7 @@ impl Engine {
             chat::Input::QueueMove { from, to } => {
                 if from != to && from < self.queue.len() && to < self.queue.len() {
                     self.queue.swap(from, to);
+                    self.save_queue();
                     self.window(out, chat::Event::QueueMoved { from, to });
                 }
             }
@@ -1145,6 +1149,10 @@ impl Engine {
             out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
         }
         self.hurry.taken_back(place);
+        if self.queue.is_empty() {
+            self.queue_paused = false;
+        }
+        self.save_queue();
         self.window(out, chat::Event::Unqueued { at: place });
     }
 
@@ -1175,7 +1183,62 @@ impl Engine {
             dropped += 1;
         }
         self.hurry.emptied();
+        self.queue_paused = false;
+        self.save_queue();
         dropped
+    }
+
+    pub(super) fn queue_keys(&self) -> Vec<String> {
+        let mut keys = Vec::new();
+        if let Some(session) = self.session.as_deref().or(self.opts.resume.as_deref()).filter(|s| !s.is_empty()) {
+            keys.push(format!("queue-session:{}:{session}", self.opts.cwd.display()));
+        }
+        keys
+    }
+
+    pub(super) fn save_queue(&self) {
+        if !self.chat.on {
+            return;
+        }
+        let keys = self.queue_keys();
+        if keys.is_empty() {
+            return;
+        }
+        let items: Vec<crate::scrollsave::QueuedLine> = self
+            .queue
+            .iter()
+            .map(|item| crate::scrollsave::QueuedLine {
+                text: item.text.clone(),
+                files: item.files.clone(),
+            })
+            .collect();
+        let _ = crate::scrollsave::write_queue_in(&crate::config::data_dir(), &keys, &items);
+    }
+
+    pub(super) fn restore_queue(&mut self, out: &mut Vec<Out>) {
+        if !self.chat.on || self.opts.resume.is_none() || !self.queue.is_empty() {
+            return;
+        }
+        let keys = self.queue_keys();
+        let saved = crate::scrollsave::read_queue_in(&crate::config::data_dir(), &keys);
+        if saved.is_empty() {
+            return;
+        }
+        self.queue_paused = true;
+        for item in saved {
+            self.window(
+                out,
+                chat::Event::User {
+                    text: item.text.clone(),
+                    queued: true,
+                    files: item.files.clone(),
+                },
+            );
+            self.queue.push_back(Saying {
+                text: item.text,
+                files: item.files,
+            });
+        }
     }
 }
 

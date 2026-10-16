@@ -28,6 +28,7 @@ fn chat_window(
     said: Vec<Event>,
 ) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _ = std::fs::remove_dir_all(crate::scrollsave::drafts_folder(&crate::config::data_dir()));
     let session = Session::connect(false).expect("a server inside the test");
     if !up {
         session.close();
@@ -2289,3 +2290,62 @@ fn a_picture_for_an_agent_that_takes_none_is_offered_as_its_path_and_a_large_fil
     .unwrap();
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[gpui_kit::test]
+fn composer_draft_persists_across_chat_view_reopen_with_caret_at_end_and_clears_on_send(cx: &mut TestAppContext) {
+    let sess_id = format!("s-draft-restore-{}", std::process::id());
+    let (_guard, handle, terminal, view) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-draft".into(),
+            ready: true,
+            session: Some(sess_id.clone()),
+        }],
+    );
+
+    // 1. Type a draft in the first ChatView and save on blur/type.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.type_text("half-typed prompt\nsecond line", window, cx);
+            assert_eq!(view.draft(cx), "half-typed prompt\nsecond line");
+        });
+    })
+    .unwrap();
+
+    // 2. Open a fresh ChatView over the same session/terminal (as after a window crash and reopen):
+    //    the draft is restored into the composer with the caret at the end.
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view2.update(cx, |view2, cx| {
+            assert_eq!(view2.draft(cx), "half-typed prompt\nsecond line");
+            let cursor = view2.composer.read(cx).cursor();
+            assert_eq!(
+                cursor,
+                "half-typed prompt\nsecond line".len(),
+                "caret is placed at the end of the restored draft"
+            );
+            // 3. Sending the message clears the draft both in the composer and on disk.
+            view2.send(window, cx);
+            assert_eq!(view2.draft(cx), "");
+        });
+    })
+    .unwrap();
+
+    // 4. Reopening a third ChatView now starts with an empty composer.
+    let view3 = cx
+        .update_window(handle, |_, window, cx| {
+            cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view3.read(cx).draft(cx), "");
+    });
+}
+

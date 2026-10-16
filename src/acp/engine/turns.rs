@@ -8,8 +8,11 @@ impl Engine {
         if let Some(prompt) = self.opts.prompt.take() {
             return self.begin_turn(Saying::words(prompt), true, true, out);
         }
-        // What waited was told of when it was said.
-        if let Some(prompt) = self.queue.pop_front() {
+        // What waited was told of when it was said; a queue that came back on `session/load` waits for the person to press send.
+        if !self.queue_paused
+            && let Some(prompt) = self.queue.pop_front()
+        {
+            self.save_queue();
             return self.begin_turn(prompt, true, false, out);
         }
         if self.input_ended && !self.opts.interactive {
@@ -301,6 +304,8 @@ impl Engine {
     /// is what goes next, which is how this is no queue of its own.
     pub(super) fn send_now(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
         let Some(place) = self.queued_at(at, text) else { return };
+        // The person pressed it: a queue that was brought back from the disk and waits for them goes on.
+        self.queue_paused = false;
         if matches!(self.phase, Phase::Turn(_)) && self.steer_in_agent(place, out) {
             return;
         }
@@ -309,6 +314,7 @@ impl Engine {
             self.queue.swap(i, i - 1);
             self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
         }
+        self.save_queue();
         match self.phase {
             Phase::Turn(_) if stop && self.cancelling.is_some() => {
                 // It was asked to stop and has not: it is asked again.
@@ -341,6 +347,7 @@ impl Engine {
             self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
         }
         let Some(saying) = self.queue.pop_front() else { return false };
+        self.save_queue();
         if !saying.text.trim().is_empty() {
             self.steered.push(saying.text.clone());
             out.push(Out::Agent(notice("omp/promote_queued_message", json!({"message": saying.text}))));
@@ -449,7 +456,7 @@ impl Engine {
             return;
         }
         // A window is told of it as it is said: what has to wait is shown waiting.
-        let waits = self.phase != Phase::Idle;
+        let waits = self.phase != Phase::Idle || !self.queue.is_empty();
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
         let message = Saying { text: line, files };
         if !waits {
@@ -459,6 +466,11 @@ impl Engine {
                 out.push(Out::Agent(notice("omp/follow_up", json!({"message": message.text}))));
             }
             self.queue.push_back(message);
+            self.save_queue();
+            if self.phase == Phase::Idle && self.queue_paused {
+                self.queue_paused = false;
+                self.next(out);
+            }
         }
     }
 
@@ -834,5 +846,57 @@ mod tests {
             Some("pane 902 (worker-a): Allow bash tool?")
         );
         crate::asked::clear_subagent_asks_for(901);
+    }
+
+    #[test]
+    fn persisted_chat_queue_restores_on_session_load_without_auto_sending_until_user_sends() {
+        let cwd = std::env::temp_dir().join(format!("cursio-qrestore-{}", std::process::id()));
+        let session_id = format!("s-qrestore-{}", std::process::id());
+
+        // 1. First run: turn is active and two follow-ups are queued -> saved to disk.
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        opts.cwd = cwd.clone();
+        let mut engine = Engine::new(opts);
+        engine.session = Some(session_id.clone());
+        engine.enter(Phase::Turn(1));
+        let mut out = Vec::new();
+        engine.said("queued one".into(), Vec::new(), &mut out);
+        engine.said("queued two".into(), vec!["/tmp/file.rs".into()], &mut out);
+        assert_eq!(engine.queue.len(), 2);
+
+        // 2. Simulate crash and restart with `--resume <session_id>`.
+        let mut resumed_opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        resumed_opts.chat = true;
+        resumed_opts.cwd = cwd;
+        resumed_opts.resume = Some(session_id.clone());
+        let mut engine2 = Engine::new(resumed_opts);
+        out.clear();
+        engine2.session_ready(json!({"sessionId": session_id}), &mut out);
+
+        // Queue is restored and announced to the window as queued User events, but NOT sent automatically.
+        assert_eq!(engine2.phase, Phase::Idle);
+        assert_eq!(engine2.queue.len(), 2);
+        assert!(engine2.queue_paused, "restored queue must wait for the user to press send");
+        assert!(!out.iter().any(|o| matches!(o, Out::Agent(line) if line.contains("session/prompt"))));
+        let announced: Vec<(&str, bool)> = out
+            .iter()
+            .filter_map(|o| match o {
+                Out::Chat(chat::Event::User { text, queued, .. }) => Some((text.as_str(), *queued)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(announced, vec![("queued one", true), ("queued two", true)]);
+
+        // 3. User triggers send (`steer(0)` / `QueueMove { from: 0, to: 0 }`) -> front queued item starts a turn.
+        out.clear();
+        engine2.steer(0, &mut out);
+        assert!(!engine2.queue_paused);
+        assert_eq!(engine2.queue.len(), 1);
+        assert!(matches!(engine2.phase, Phase::Turn(_)));
+        assert!(out.iter().any(|o| matches!(o, Out::Agent(line) if line.contains("queued one"))));
+
+        // Clean up persisted queue files.
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine2.queue_keys());
     }
 }
