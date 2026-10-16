@@ -13,6 +13,8 @@ use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Div, Pixels, fill, qua
 
 /// The cards of the Board: their facts, their buttons, and what is read for them.
 mod board;
+/// What a button of a card does: the card of a tab on the strip, which asks for the person, has the two of the Board's.
+pub(super) use board::Act;
 /// How the trays move: a card growing under the pointer, flying to another tray, and how a tray stacks its cards.
 mod motion;
 /// The last steps of an agent, and the words of time on a card.
