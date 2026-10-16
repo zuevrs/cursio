@@ -160,6 +160,9 @@ pub(super) struct Spans {
     asked: bool,
     /// Every row that was drawn, as the item it is and the height it reaches from and to.
     rows: Vec<(usize, f32, f32)>,
+    /// The last list row of each item whose final block was drawn on this frame, so `end_of` knows whether the bottom of a split
+    /// message is in sight and how tall its last block is.
+    ends: Vec<(usize, f32, f32)>,
 }
 
 impl Spans {
@@ -170,12 +173,26 @@ impl Spans {
         self.first = None;
         self.asked = false;
         self.rows.clear();
+        self.ends.clear();
     }
 
     /// The row `ix` was drawn from `top` to `bottom`. Whether one more frame is wanted: the row is the first that reaches below the top of
     /// the list, and it is not the one that the card on show was made for.
+    #[cfg(test)]
     fn note(&mut self, ix: usize, top: f32, bottom: f32) -> bool {
-        self.rows.push((ix, top, bottom));
+        self.note_part(ix, top, bottom, true)
+    }
+
+    fn note_part(&mut self, ix: usize, top: f32, bottom: f32, is_end: bool) -> bool {
+        if let Some((_, prev_top, prev_bottom)) = self.rows.last_mut().filter(|(at, ..)| *at == ix) {
+            *prev_top = prev_top.min(top);
+            *prev_bottom = prev_bottom.max(bottom);
+        } else {
+            self.rows.push((ix, top, bottom));
+        }
+        if is_end {
+            self.ends.push((ix, top, bottom));
+        }
         if self.first.is_some() || bottom <= self.top + 1.0 {
             return false;
         }
@@ -189,7 +206,7 @@ impl Spans {
     /// (`last` is the last item): `None` when the last row was not drawn, which is when it is further away than the rows that are built
     /// round the screen reach. What is above the bottom is no distance (0).
     pub(super) fn end_of(&self, last: usize) -> Option<(f32, f32)> {
-        self.rows.iter().find(|(ix, ..)| *ix == last).map(|(_, top, bottom)| ((bottom - self.bottom).max(0.0), bottom - top))
+        self.ends.iter().rfind(|(ix, ..)| *ix == last).map(|(_, top, bottom)| ((bottom - self.bottom).max(0.0), bottom - top))
     }
 
     /// The item whose row was drawn over this height of the window, as the last frame drew the list.
@@ -220,6 +237,10 @@ pub(super) fn top_of_list(seen: &Seen) -> AnyElement {
 
 /// A row of the list that says where it is drawn, and asks for one more frame when it is the first in sight and the card is not made of it.
 pub(super) fn recorded(row: AnyElement, ix: usize, seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
+    recorded_part(row, ix, true, seen, view)
+}
+
+pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
     let (seen, view) = (seen.clone(), view.clone());
     div()
         .relative()
@@ -228,7 +249,7 @@ pub(super) fn recorded(row: AnyElement, ix: usize, seen: &Seen, view: &WeakEntit
         .child(
             gpui_kit::canvas(
                 move |bounds, _, cx| {
-                    if seen.borrow_mut().note(ix, f32::from(bounds.top()), f32::from(bounds.bottom())) {
+                    if seen.borrow_mut().note_part(ix, f32::from(bounds.top()), f32::from(bounds.bottom()), is_end) {
                         let view = view.clone();
                         cx.defer(move |cx| {
                             view.update(cx, |this, cx| {
@@ -749,8 +770,8 @@ fn usage_ring(
     Some(named(named(chip, || "chat-usage".to_string()), || "chat-context-ring".to_string()).into_any_element())
 }
 
-/// Estimates the share of context used by messages, tool calls/outputs, and system/MCP instructions (summing to 100%).
-pub(super) fn context_breakdown(items: &[Item]) -> (u64, u64, u64) {
+/// Counts the message and tool characters in `items`.
+pub(super) fn context_chars(items: &[Item]) -> (u64, u64) {
     let mut msg_chars: u64 = 0;
     let mut tool_chars: u64 = 0;
     for item in items {
@@ -769,12 +790,24 @@ pub(super) fn context_breakdown(items: &[Item]) -> (u64, u64, u64) {
             _ => {}
         }
     }
+    (msg_chars, tool_chars)
+}
+
+pub(super) fn context_breakdown_with_prefix(tail: &[Item], prefix: (u64, u64)) -> (u64, u64, u64) {
+    let (tail_msg, tail_tool) = context_chars(tail);
+    let msg_chars = prefix.0 + tail_msg;
+    let tool_chars = prefix.1 + tail_tool;
     let sys_chars = 6000_u64;
     let total = (msg_chars + tool_chars + sys_chars).max(1);
     let msg_pct = ((msg_chars * 100) / total).clamp(10, 80);
     let tool_pct = ((tool_chars * 100) / total).min(90 - msg_pct);
     let sys_pct = 100_u64.saturating_sub(msg_pct + tool_pct);
     (msg_pct, tool_pct, sys_pct)
+}
+
+/// Estimates the share of context used by messages, tool calls/outputs, and system/MCP instructions (summing to 100%).
+pub(super) fn context_breakdown(items: &[Item]) -> (u64, u64, u64) {
+    context_breakdown_with_prefix(items, (0, 0))
 }
 
 /// Finds the latest localhost / 127.0.0.1 URL mentioned in tool outputs or assistant messages so the user can open it in the built-in Browser in 1 click.
@@ -1397,5 +1430,18 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn split_rows_merge_their_span_and_only_report_end_when_the_final_block_is_drawn() {
+        let mut spans = Spans::default();
+        spans.begin(100.0, 500.0);
+        spans.note_part(1, 120.0, 220.0, false);
+        spans.note_part(1, 230.0, 340.0, false);
+        assert_eq!(spans.row_at(225.0), Some(1), "merged span covers the gap between blocks of the same item");
+        assert_eq!(spans.end_of(1), None, "end_of is None when the final block of a split item is below the viewport");
+
+        spans.note_part(1, 350.0, 480.0, true);
+        assert_eq!(spans.end_of(1), Some((0.0, 130.0)), "end_of uses the final block's bounds once drawn");
     }
 }
