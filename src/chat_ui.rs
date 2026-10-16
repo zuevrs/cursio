@@ -3025,8 +3025,14 @@ impl ChatView {
                 let level = div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {level}")));
                 parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
             }
-            let menu = model_menu(control, theme, &view);
-            let chip = self.setting_chip(cx, at_of(&control.id), id, parts, bare, theme.pill_hover, menu);
+            let chip = if control.rows.is_empty() && control.levels.is_empty() {
+                // Nothing to choose from: the name of the agent is a label, with no caret and no menu (to go on with another agent is the
+                // door at its name in the head).
+                self.badge_chip(cx, at_of(&control.id), id, parts)
+            } else {
+                let menu = model_menu(control, theme, &view);
+                self.setting_chip(cx, at_of(&control.id), id, parts, bare, theme.pill_hover, menu)
+            };
             // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
             // calls its settings.
             picks.push(named(chip, || "chat-model-picker".to_string()).into_any_element());
@@ -3086,6 +3092,26 @@ impl ChatView {
         let id = id.to_string();
         let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu);
         named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"))
+    }
+
+    /// What the chip of the model is for an agent that has no model to choose and no levels: the same chip, as high and as wide as its
+    /// words, but a label: no caret, no fill, nothing under the pointer and no menu, so that it does not promise what it cannot do.
+    fn badge_chip(&self, cx: &mut Context<Self>, at: usize, id: &str, parts: Vec<AnyElement>) -> Div {
+        let theme = self.theme;
+        let bare = theme.pill_hover.opacity(0.0);
+        let look = ButtonCustomVariant::new(cx).color(bare).foreground(dim(theme)).hover(bare).active(bare);
+        let badge = Button::new(("setting", at))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(CHIP))
+            .px(px(S2))
+            .rounded(px(CHIP / 2.0))
+            .text_size(px(META))
+            .tab_stop(false)
+            .children(parts);
+        let id = id.to_string();
+        named(div().flex_none().max_w_full().child(badge), move || format!("chat-setting-{id}"))
     }
 
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
