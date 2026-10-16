@@ -153,7 +153,7 @@ impl Workspace {
                     .selected(only)
                     .tooltip(widgets::tip(
                         "Changed since the last commit",
-                        Some(if only { "Click to see all the files again" } else { "Click to see only these files" }),
+                        Some(if only { "Show all the files again" } else { "Show only these files" }),
                         None,
                         theme,
                     ))

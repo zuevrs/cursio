@@ -802,8 +802,8 @@ impl SortMode {
     /// What the tooltip of the toggle says: how the rail is ordered now, and what a click does.
     pub fn about(self) -> &'static str {
         match self {
-            SortMode::Priority => "What needs you comes first. Click to keep the order of the panes instead",
-            SortMode::Order => "The order of the panes. Click to put what needs you first instead",
+            SortMode::Priority => "Keep the order of the panes",
+            SortMode::Order => "Put what needs you first",
         }
     }
 

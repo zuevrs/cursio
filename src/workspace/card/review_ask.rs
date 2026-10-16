@@ -76,7 +76,7 @@ fn review_request(scope: ReviewScope, project: &str, branch: Option<&str>, files
         None => format!("`{}`", plain(project)),
     };
     let mut text = format!(
-        "Please review {what} in {place}: {} file{}{total}.\n\nFiles:\n",
+        "Review {what} in {place}: {} file{}{total}.\n\nFiles:\n",
         files.len(),
         if files.len() == 1 { "" } else { "s" },
     );
@@ -219,7 +219,7 @@ mod tests {
         ];
         let text = review_request(ReviewScope::Uncommitted, "cursio", Some("par/r10"), &files);
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "Please review the changes that are not committed yet, staged or not in `cursio` (branch `par/r10`): 3 files, +110 -2.");
+        assert_eq!(lines[0], "Review the changes that are not committed yet, staged or not in `cursio` (branch `par/r10`): 3 files, +110 -2.");
         assert_eq!(lines[1], "");
         assert_eq!(lines[2], "Files:");
         assert_eq!(lines[3], "- M src/a.rs (+10 -2)");

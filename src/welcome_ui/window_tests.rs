@@ -286,7 +286,7 @@ fn the_agents_step_offers_one_button_for_every_agent_that_is_here_and_has_hooks_
     let said = describe(cx, &view);
     assert!(said.contains("  all found agents: 2 agents can be set up [Set up all found agents]\n"), "{said}");
     // The buttons of each agent are as they were.
-    assert!(said.contains("  Claude Code: ready, can be set up [Set up hooks]\n"), "{said}");
+    assert!(said.contains("  Claude Code: ready, can be set up [Set up status]\n"), "{said}");
     assert!(drawn(cx, handle).iter().any(|name| name == "welcome-setup-all"));
 
     // Where nothing can be set up there is no banner.
