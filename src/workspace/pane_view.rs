@@ -697,6 +697,9 @@ impl Workspace {
                 shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some()),
             )
         };
+        // The tile that the tab has for this pane (an agent's own, as the tab draws it, and a program's picture for a pane that has no
+        // agent). It is made for the pane alone, so an agent has its logo here whatever the tab shows when it has more panes.
+        let tile = mark::head_tile(self.badges(&[id], &self.agents(cx)).first(), process.as_deref());
         // An agent that does not say how it is, and why.
         let silence = self
             .silence_of(process.as_deref(), status.is_some(), pane.seen.is_some())
@@ -881,40 +884,56 @@ impl Workspace {
                     this.open_pane_menu(id, event.position, window, cx);
                 }),
             )
-            // What the pane is called is what it is picked up by: carried to another tab, or against another pane.
+            // The tile the tab has for the pane, before its name: an agent's own, or the picture of the program that runs in it.
             .child(probe::named(
-                div()
-                    .id(("pane-drag", id))
-                    .min_w_0()
-                    .max_w(px(fit.heading_max))
-                    .flex()
-                    .items_center()
-                    .cursor_grab()
-                    .on_drag(DraggedPane { id, label: drag_label }, {
-                        let this = cx.entity().downgrade();
-                        move |carried, _, _, cx| {
-                            let id = carried.id;
-                            this.update(cx, |this, cx| {
-                                this.carrying = Some(id);
-                                cx.notify();
-                            })
-                            .ok();
-                            cx.new(|_| TabGhost::new(carried.label.clone(), theme))
-                        }
-                    })
-                    .child(
-                        div()
-                            .min_w_0()
-                            .max_w(px((fit.heading_max - 7.0).max(20.0)))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(13.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(if focused { theme.text } else { theme.text_dim })
-                            .child(SharedString::from(heading)),
-                    ),
-                move || format!("pane-drag-{id}"),
+                div().id(("pane-head-tile", id)).flex_none().child(mark::tile(
+                    tabs::DISC,
+                    tile.tint,
+                    tile.face,
+                    None,
+                    theme,
+                    ("pane-head-mark", id),
+                )),
+                move || format!("pane-head-tile-{id}"),
+            ))
+            // What the pane is called is what it is picked up by: carried to another tab, or against another pane. It is one element,
+            // known to scripts as `pane-drag-N` and as `pane-head-name-N` (what a click on the name will do is the second one's).
+            .child(probe::named(
+                probe::named(
+                    div()
+                        .id(("pane-drag", id))
+                        .min_w_0()
+                        .max_w(px(fit.heading_max))
+                        .flex()
+                        .items_center()
+                        .cursor_grab()
+                        .on_drag(DraggedPane { id, label: drag_label }, {
+                            let this = cx.entity().downgrade();
+                            move |carried, _, _, cx| {
+                                let id = carried.id;
+                                this.update(cx, |this, cx| {
+                                    this.carrying = Some(id);
+                                    cx.notify();
+                                })
+                                .ok();
+                                cx.new(|_| TabGhost::new(carried.label.clone(), theme))
+                            }
+                        })
+                        .child(
+                            div()
+                                .min_w_0()
+                                .max_w(px((fit.heading_max - 7.0).max(20.0)))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(px(13.0))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(if focused { theme.text } else { theme.text_dim })
+                                .child(SharedString::from(heading)),
+                        ),
+                    move || format!("pane-drag-{id}"),
+                ),
+                move || format!("pane-head-name-{id}"),
             ))
             // Said quietly, and a click puts the panes back.
             .when(zoom == Some(true) && fit.zoomed != ChipFit::Hidden, |this| {
