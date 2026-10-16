@@ -265,7 +265,8 @@ impl Workspace {
             };
             let mut entry = Entry::tab(index, &heading, detail.as_deref());
             // A tab is found by what is in it too: the agents, its folder and project, what its screen last said.
-            let mut words: Vec<String> = badges.iter().map(|badge| badge.said.clone()).collect();
+            // What it says of what it does now, and the word of how it stands, which a tab that works has no more in the first.
+            let mut words: Vec<String> = badges.iter().flat_map(|badge| [badge.said.clone(), badge.look.word().to_string()]).collect();
             if let Some(cwd) = terminal.cwd.as_deref() {
                 words.push(cwd.to_string_lossy().into_owned());
                 entry = entry.copying(&cwd.to_string_lossy());
