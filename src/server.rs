@@ -516,7 +516,6 @@ pub(crate) fn merge_child_reports(reports: &[ChildReport], mut dropped: usize) -
 }
 
 /// Fallback `[cursio]` report text for a `SubagentWake` whose `report` field was omitted.
-#[allow(dead_code)]
 pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
     if let Some(report) = &wake.report {
         return report.clone();

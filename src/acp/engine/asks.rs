@@ -660,6 +660,7 @@ impl Engine {
         if self.asks.is_empty() {
             let doing = self.doing.clone();
             self.tell(Told { state: Some(AgentState::Working), activity: doing, ..Told::default() }, out);
+            self.flush_held_wakes(out);
         } else {
             self.draw_ask(out);
         }
