@@ -138,6 +138,8 @@ pub fn matches(items: &[Item], query: &str) -> Vec<usize> {
 fn words(item: &Item) -> String {
     let mut out = String::new();
     match item {
+        // A message that waits for its turn has no row to look at: the line over the field is where it is, and is not part of the search.
+        Item::User { queued: true, .. } => {}
         Item::User { text, files, .. } => {
             out.push_str(text);
             for file in files {
@@ -272,6 +274,14 @@ mod tests {
         assert!(matches(&items, "done").is_empty(), "how a turn ended is not in anyone's words");
         assert_eq!(matches(&items, "parser"), [0, 2, 3, 7]);
         assert_eq!(matches(&items, "parser "), [0, 3], "a space that is typed is part of the words: not `parser::empty` nor `parser.rs`");
+    }
+
+    #[test]
+    fn a_message_that_waits_for_its_turn_is_not_found_since_it_has_no_row() {
+        let items = vec![user("fix the parser"), Item::User { text: "then the parser docs".into(), queued: true, files: vec!["/tmp/parser.md".into()] }];
+        assert_eq!(matches(&items, "parser"), [0]);
+        assert_eq!(matches(&items, "docs"), Vec::<usize>::new());
+        assert_eq!(matches(&items, "parser.md"), Vec::<usize>::new(), "nor the files that go along with it");
     }
 
     #[test]

@@ -70,6 +70,8 @@ mod visual;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod queue_tests;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -1080,7 +1082,10 @@ impl ChatView {
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
         // The rows are those of the items from `from` on, so that the ones that came are the items from here.
         if widgets::moves() {
-            note_arrivals(&mut self.arrived, before.len(), &sigs, Instant::now());
+            let now = Instant::now();
+            note_arrivals(&mut self.arrived, before.len(), &sigs, now);
+            // A message that waited and was taken has a row now, where it has no more than the line over the field before.
+            note_taken(&mut self.arrived, &log.items, &self.slots, &slots, from, &sigs, now);
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
         // user says (the time of day in the pill that shows over it while it is pointed at).
@@ -1117,7 +1122,8 @@ impl ChatView {
             Some(new) if new.iter().any(|item| matches!(item, Item::User { queued: false, .. })) => motion::Came::You,
             _ => motion::Came::Agent,
         };
-        let end = log.items.len().checked_sub(1).and_then(|last| self.spans.borrow().end_of(last));
+        // The end that the reader is at is the end of what is drawn: the messages that wait, at the end of the items, have no row.
+        let end = last_drawn(&slots).and_then(|last| self.spans.borrow().end_of(last));
         let goes = motion::goes_to_end(came, end);
         self.told = told;
         let scrolled_up = self.list.read(cx).is_scrolled_up();
@@ -3574,6 +3580,7 @@ impl ChatView {
             .enumerate()
             .map(|(n, (place, text, files))| {
                 let summary = queued_summary(&text, files.len());
+                let carried = queued_files(&text, files.len());
                 let group: SharedString = format!("queued-{n}").into();
                 let menu = queue_menu(n, place, total, text.clone(), files, &view);
                 // The one next thing, and a menu for the rest, show when the pointer is on the row: at rest a row is the words that wait.
@@ -3603,6 +3610,7 @@ impl ChatView {
                     .hover(move |style| style.bg(theme.pill_hover))
                     .child(glyph(assets::STEER, 12.0, theme.text_faint))
                     .child(div().flex_1().min_w_0().truncate().child(SharedString::from(summary)))
+                    .children(carried.map(|words| div().flex_none().text_color(theme.text_faint).child(SharedString::from(words))))
                     .child(ways)
                     .into_any_element()
             })
@@ -4777,6 +4785,21 @@ fn waits(items: &[Item], at: usize) -> bool {
     matches!(items.get(at), Some(Item::Ask(ask)) if ask.answer.is_none())
 }
 
+/// Whether the item at `at` is a message that waits for its turn: it has no row in the conversation, since the line over the field is where
+/// it is shown (`queued_strip`), once; its row comes when the agent takes it (`Event::Started`), at the end of what has been said.
+fn parked(items: &[Item], at: usize) -> bool {
+    items.get(at).is_some_and(is_parked)
+}
+
+fn is_parked(item: &Item) -> bool {
+    matches!(item, Item::User { queued: true, .. })
+}
+
+/// The last item that has a row: where the conversation ends for the eye, since the messages that wait at the end of the items have none.
+fn last_drawn(slots: &[Slot]) -> Option<usize> {
+    slots.iter().rposition(|slot| !matches!(slot.shown, Shown::Hidden))
+}
+
 /// Whether the item at `at` is of the work of a turn, which is folded into one line: a thought, or a tool (whatever came of it) that no
 /// question stands for. What the agent says, plans or asks is not work: it is read, and stays where it is (but for what it said while
 /// it worked in a turn that is over, which the fold takes in: see `turn::folded_narration`).
@@ -4805,7 +4828,8 @@ fn gap_above(before: Option<Kind>, kind: Kind, starts: bool) -> f32 {
 /// How each item is set: the work of a turn is a run, one line (a thought, tools: whatever the agent did between what it said), the
 /// head of the agent where one is wanted (`heads`: the rows from which the agent's first turn has one, because the agent was
 /// another before, or the conversation was there before), and the room above each row. A row that has no place of its own (a tool in a
-/// shut run, or one that a question stands for) takes none, and does not change what the ones around it are set by.
+/// shut run, one that a question stands for, a message that waits for its turn) takes none, and does not change what the ones around it
+/// are set by.
 #[cfg(test)]
 fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
     let tree = chat_tools::Tree::of(items);
@@ -4848,7 +4872,7 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
         let mut offset = 0;
         while offset < tail_len {
             let at = from + offset;
-            if paired(items, at) || nested[offset] {
+            if paired(items, at) || nested[offset] || parked(items, at) {
                 shown[offset] = Shown::Hidden;
             }
             let mut end = offset;
@@ -4943,7 +4967,7 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
-        if paired(items, at) || nested[at] || waits(items, at) {
+        if paired(items, at) || nested[at] || waits(items, at) || parked(items, at) {
             shown[at] = Shown::Hidden;
         }
         let mut end = at;
@@ -5457,6 +5481,12 @@ fn queued_summary(text: &str, files: usize) -> String {
     } else {
         format!("{files} attached {}", if files == 1 { "file" } else { "files" })
     }
+}
+
+/// What the line of a queued message says of the files that go along with its words: the message had them in its card of the conversation,
+/// which it has no more while it waits. A message of files alone says how many in its summary.
+fn queued_files(text: &str, files: usize) -> Option<String> {
+    (files > 0 && !text.trim().is_empty()).then(|| format!("{files} {}", if files == 1 { "file" } else { "files" }))
 }
 
 /// How many of the last rows are messages that wait for their turn: only those can be taken back.
@@ -6244,16 +6274,14 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
         Shown::Inside(_) => !run_is_open && moving.is_none(),
         _ => false,
     };
-    if hidden {
+    // A message that waits for its turn is the line over the field and no row of the conversation, whatever the slot says of it.
+    if hidden || is_parked(item) {
         return div().into_any_element();
     }
     let open_run = matches!(slot.shown, Shown::Run(_)) && run_is_open;
     let own = |cx: &mut App| -> AnyElement {
         match item {
-            Item::User { text, queued, files } => {
-                let place = queued.then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(0, |log| log.queue_place(ix))).unwrap_or(0));
-                user_row(text, files, place, ix, theme, view)
-            }
+            Item::User { text, files, .. } => user_row(text, files, ix, theme),
             Item::Said(text) => {
                 // What the agent is saying now, as the last thing of a turn that goes on, may end in a block that is not closed: it is shown as written.
                 let writing = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len())).unwrap_or(false);
@@ -6327,9 +6355,10 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .children(strip)
             .children(lit),
     );
-    // What the agent ends a turn with, and what it asks, come up from a little below as they clear (see `motion::arrive`); the rest fades in.
+    // What the agent ends a turn with, what it asks, and what the user said come up from a little below as they clear (see `motion::arrive`;
+    // a message that the agent took from the queue comes up from the line over the field as that line goes); the rest fades in.
     let come = match item {
-        Item::Footer { .. } | Item::Ask(_) => motion::arrive(outer, arrival),
+        Item::Footer { .. } | Item::Ask(_) | Item::User { .. } => motion::arrive(outer, arrival),
         _ => fade_in(outer, arrival),
     };
     // The line of a run is as it is when the run opens: it is the rows under it that come, each as the line of the run opens or shuts them.
@@ -6370,6 +6399,18 @@ fn note_arrivals(arrived: &mut HashMap<usize, (u64, Instant)>, before: usize, si
     arrived.retain(|_, (_, at)| now.saturating_duration_since(*at) < ARRIVED);
     for (at, sig) in sigs.iter().enumerate().skip(before) {
         arrived.insert(at, (*sig, now));
+    }
+}
+
+/// Notes the rows of messages that waited for their turn and were taken by the agent: they had no row (see `parked`) at the last look, and
+/// have one now (`was` are the slots as they were, `slots` as they are). Each comes as a row that came, in its place among the rows that
+/// are built, which begin at `from` (`sigs` are of those), as the line of it in the queue goes.
+fn note_taken(arrived: &mut HashMap<usize, (u64, Instant)>, items: &[Item], was: &[Slot], slots: &[Slot], from: usize, sigs: &[u64], now: Instant) {
+    for (at, (old, new)) in was.iter().zip(slots).enumerate().skip(from) {
+        let taken = matches!(old.shown, Shown::Hidden) && !matches!(new.shown, Shown::Hidden) && matches!(items.get(at), Some(Item::User { queued: false, .. }));
+        if let Some(sig) = sigs.get(at - from).filter(|_| taken) {
+            arrived.insert(at - from, (*sig, now));
+        }
     }
 }
 
@@ -7490,12 +7531,9 @@ fn bytes_shown(bytes: u64) -> String {
     }
 }
 
-/// What the user said, in a quiet card of its own that is no wider than three quarters of the column, at its right edge. `queued` is the
-/// place of a message that waits for its turn among those that wait: it says that it waits, over a card that is muted, and with the
-/// pointer on it offers to be said now ("Send now") or taken back.
-fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
-    // What a message that waits offers is drawn while the pointer is on any of it: its words as much as the line over them.
-    let group: SharedString = format!("waiting-{ix}").into();
+/// What the user said, in a quiet card of its own that is no wider than three quarters of the column, at its right edge, with what went
+/// along above it. A message that waits for its turn has no card: it is the line over the field until the agent takes it (see `parked`).
+fn user_row(text: &str, files: &[String], ix: usize, theme: Theme) -> AnyElement {
     // One lit step over the pane, and no frame.
     let bubble = div()
         .max_w(relative(BUBBLE))
@@ -7505,7 +7543,7 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .bg(card_ground(theme))
         .text_size(px(PROSE))
         .line_height(relative(PROSE_LINE))
-        .text_color(if queued.is_some() { dim(theme) } else { theme.text })
+        .text_color(theme.text)
         .whitespace_normal()
         .child(SharedString::from(text.to_string()));
     // What went along is above the words, at the same edge.
@@ -7516,37 +7554,8 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .flex_col()
         .items_end()
         .gap(px(S2))
-        .group(group.clone())
         .when(!files.is_empty(), |this| this.child(div().max_w(relative(BUBBLE)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
-        .when_some(queued, |this, place| {
-            let (view, said) = (view.clone(), text.to_string());
-            let ways = div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(S1))
-                .opacity(0.0)
-                .group_hover(group.clone(), |style| style.opacity(1.0))
-                .child(send_now_button(("chat-send-now", ix), place, said.clone(), theme, &view))
-                .child(named(
-                    round_button(("chat-unqueue", ix), assets::CLOSE, theme, 20.0).on_click(move |_: &ClickEvent, _, cx| {
-                        view.update(cx, |this, cx| this.unqueue(place, said.clone(), cx)).ok();
-                    }),
-                    move || format!("chat-unqueue-{ix}"),
-                ));
-            this.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .text_size(px(META))
-                    .text_color(dim(theme))
-                    .child(glyph(assets::STEER, 12.0, theme.text_faint))
-                    .child("Queued")
-                    .child(ways),
-            )
-        })
-        .when(!text.trim().is_empty() || queued.is_some(), |this| this.child(bubble))
+        .when(!text.trim().is_empty(), |this| this.child(bubble))
         .into_any_element()
 }
 
@@ -8635,7 +8644,7 @@ mod tests {
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut at = 0;
         while at < count {
-            if paired(items, at) || waits(items, at) {
+            if paired(items, at) || waits(items, at) || parked(items, at) {
                 shown[at] = Shown::Hidden;
             }
             let mut end = at;
@@ -8894,6 +8903,84 @@ mod tests {
         assert_ne!(fade_key(3, 7), fade_key(3, 8));
         assert_eq!(fade_key(3, 7), fade_key(3, 7));
         assert!(ARRIVED > widgets::Tempo::COME.time && ARRIVED > widgets::Tempo::OPEN.time, "the moves are over before the row is looked at as an ordinary one");
+    }
+
+    fn waiting(text: &str) -> Item {
+        Item::User { text: text.into(), queued: true, files: Vec::new() }
+    }
+
+    #[test]
+    fn the_line_of_a_message_that_waits_says_its_words_and_how_many_files_go_along_with_them() {
+        assert_eq!((queued_summary("fix the build\nthen the docs", 0), queued_files("fix the build", 0)), ("fix the build".to_string(), None));
+        assert_eq!((queued_summary("fix the build", 2), queued_files("fix the build", 2)), ("fix the build".to_string(), Some("2 files".to_string())));
+        assert_eq!(queued_files("see this", 1).as_deref(), Some("1 file"));
+        // Files alone are said once: in the summary, and not again beside it.
+        assert_eq!((queued_summary("  ", 3), queued_files("  ", 3)), ("3 attached files".to_string(), None));
+    }
+
+    #[test]
+    fn a_message_that_waits_for_its_turn_has_no_row_and_what_is_around_it_is_set_as_without_it() {
+        let said = vec![user("a"), tool("1", "Read", "read", ToolState::Done), Item::Said("x".into()), footer()];
+        let mut at_the_end = said.clone();
+        at_the_end.extend([waiting("later"), waiting("and then")]);
+        let (with, without) = (slots(&at_the_end, &[]), slots(&said, &[]));
+        assert_eq!(&with[..said.len()], &without[..], "what was said is set as it was said");
+        for slot in &with[said.len()..] {
+            assert_eq!(*slot, Slot { shown: Shown::Hidden, turn: slot.turn, ..Slot::ALONE }, "no row, and no room above it");
+        }
+        // In the middle of what the agent does it is no row either, and the row after it has what it would have had.
+        let in_the_middle = slots(&[user("a"), Item::Said("x".into()), waiting("later"), Item::Said("y".into())], &[]);
+        let plain = slots(&[user("a"), Item::Said("x".into()), Item::Said("y".into())], &[]);
+        assert_eq!((in_the_middle[0], in_the_middle[1], in_the_middle[3]), (plain[0], plain[1], plain[2]));
+        assert_eq!(in_the_middle[2].shown, Shown::Hidden);
+        assert_eq!(in_the_middle[2].turn, in_the_middle[1].turn, "a message that waits does not begin a turn");
+    }
+
+    #[test]
+    fn the_slots_made_from_the_last_turn_on_leave_a_message_that_waits_without_a_row_as_the_slots_of_all_do() {
+        let trees = |items: &[Item]| chat_tools::Tree::of(items);
+        let first = vec![user("a"), Item::Said("x".into()), footer()];
+        let base = slots_with_tree(&first, &[], &trees(&first));
+        let mut items = first.clone();
+        items.extend([user("b"), Item::Said("y".into()), waiting("later"), waiting("and then")]);
+        let from_the_turn = slots_from(&items, &[], &trees(&items), first.len(), &base);
+        assert_eq!(from_the_turn, slots_with_tree(&items, &[], &trees(&items)));
+        assert!(matches!((from_the_turn[5].shown, from_the_turn[6].shown), (Shown::Hidden, Shown::Hidden)));
+    }
+
+    #[test]
+    fn the_end_that_is_looked_at_is_the_last_row_that_is_drawn() {
+        let items = vec![user("a"), Item::Said("x".into()), waiting("later"), waiting("and then")];
+        assert_eq!(last_drawn(&slots(&items, &[])), Some(1), "the messages that wait at the end have no row to be the end");
+        assert_eq!(last_drawn(&slots(&items[..2], &[])), Some(1));
+        assert_eq!(last_drawn(&[]), None);
+    }
+
+    #[test]
+    fn a_message_that_was_taken_from_the_queue_comes_as_a_row_that_came_and_nothing_else_does() {
+        let (at, sigs): (Instant, Vec<u64>) = (Instant::now(), (100..110).collect());
+        let queue = vec![user("a"), Item::Said("x".into()), footer(), waiting("later"), waiting("and then")];
+        let was = slots(&queue, &[]);
+        let mut taken = queue.clone();
+        taken[3] = user("later");
+        let now = slots(&taken, &[]);
+        let mut arrived = HashMap::new();
+        note_taken(&mut arrived, &taken, &was, &now, 0, &sigs, at);
+        assert_eq!(arrived.keys().copied().collect::<Vec<_>>(), [3], "the message that was taken, and not the one that still waits");
+        assert_eq!(arrived[&3].0, 103, "with what it is, as the others that came");
+        // The rows that are built begin at `from`: its place is among them.
+        let mut built = HashMap::new();
+        note_taken(&mut built, &taken, &was, &now, 2, &sigs[2..], at);
+        assert_eq!(built.keys().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(built[&1].0, 103);
+        // A row that had none for another reason (a question that waited and was answered) is not a message that was taken.
+        let (asked, answered) = (vec![user("a"), permission("Edit", false)], vec![user("a"), permission("Edit", true)]);
+        let mut none = HashMap::new();
+        note_taken(&mut none, &answered, &slots(&asked, &[]), &slots(&answered, &[]), 0, &sigs, at);
+        assert!(none.is_empty());
+        // A message that goes on waiting comes to nothing.
+        note_taken(&mut none, &queue, &was, &was, 0, &sigs, at);
+        assert!(none.is_empty());
     }
 
     #[test]
