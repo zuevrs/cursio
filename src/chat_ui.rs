@@ -209,8 +209,8 @@ const MOST_RECALLED: usize = 40;
 /// The messages that were sent in this chat, oldest first, and which of them the field holds because the arrows brought it
 /// back. It lives as long as the conversation is shown, and is kept apart from what the agent was told: a message that was
 /// taken back out of the queue was sent all the same, and comes back to be written again.
-#[derive(Default)]
-struct Recall {
+#[derive(Default, Clone)]
+pub(crate) struct Recall {
     said: Vec<String>,
     at: Option<usize>,
 }
@@ -459,6 +459,9 @@ pub enum ChatEvent {
     OpenBrowser(String),
     /// The path on a row of a tool (a file that was read or changed) was pressed: show that file in the window's Files.
     OpenFile(PathBuf),
+    /// Restart the conversation in-place as a fresh session of the same agent, seeded with the turns before `keep` (`say` is `None`
+    /// for the arrow, which puts the message in the field, and `Some((words, files))` for an inline edit's Send).
+    RestartFrom { keep: usize, say: Option<(String, Vec<String>)> },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -645,6 +648,14 @@ pub struct ChatView {
     draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
     draft_edited: bool,
+    /// Waiting brief prelude to prepend once to the next user message sent after an arrow revert (`ChatEvent::RestartFrom { say: None }`).
+    restart_prelude: Option<String>,
+    /// Whether this view was just created by an in-place restart/switch and is waiting for the new `cursio acp` session to report `ready`.
+    restarting: bool,
+    /// Message sent by the user while `restarting` before `Hello { ready: true }` arrived.
+    pending_restart_say: Option<(String, Vec<String>)>,
+    /// What was in the composer right before `revert_to_here` replaced it, so the new view's composer keeps `cmd-z` undo history.
+    prior_draft: Option<String>,
     pub(super) render_summary: RenderSummary,
     _subscriptions: Vec<Subscription>,
     /// Where the reader last watched the end of this conversation, or last spoke: news at or after this item gets the `"New"` line.
@@ -982,6 +993,10 @@ impl ChatView {
             draft_task: None,
             draft_keys: Vec::new(),
             draft_edited: false,
+            restart_prelude: None,
+            restarting: false,
+            pending_restart_say: None,
+            prior_draft: None,
             render_summary,
             _subscriptions: subscriptions,
             read_mark,
@@ -1189,6 +1204,12 @@ impl ChatView {
         let Some(log) = self.terminal.read(cx).chat() else {
             return;
         };
+        if log.ready && !log.over {
+            self.restarting = false;
+            if let Some((text, files)) = self.pending_restart_say.take() {
+                let _ = self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
+            }
+        }
         if log.told == self.told {
             return;
         }
@@ -1419,7 +1440,8 @@ impl ChatView {
     /// has its own field for an answer in words (see `ask_dock`).
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value().trim().to_string();
-        if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
+        let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
+        if (!ready && !self.restarting) || over {
             return;
         }
         // What a mention names is still being read: the message waits for it, as it is not to go without what it names.
@@ -1457,13 +1479,27 @@ impl ChatView {
             .chat()
             .is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
         let sent = {
-            let files = self.files.iter().map(|file| file.path.clone()).collect();
-            let sent = self.tell(&chat::Input::Say { text: text.clone(), files }, cx);
+            let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+            let saved_prelude = self.restart_prelude.clone();
+            let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
+            let sent = if !ready && self.restarting {
+                if chat::too_long_to_say(&chat::Input::Say { text: outbound.clone(), files: files.clone() }) {
+                    self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+                    false
+                } else {
+                    self.pending_restart_say = Some((outbound, files));
+                    true
+                }
+            } else {
+                self.tell(&chat::Input::Say { text: outbound, files }, cx)
+            };
             if sent {
                 self.files.clear();
                 self.path_offers.clear();
                 self.spoke = true;
                 self.recall.push(&text);
+            } else {
+                self.restart_prelude = saved_prelude;
             }
             sent
         };
@@ -1724,6 +1760,47 @@ impl ChatView {
         self.revert_confirm = None;
         self.revert_ask = None;
         Some(keep)
+    }
+
+    /// What is carried over when the pane's chat session is replaced in-place (`switch_agent_in_pane` / `restart_pane_from`).
+    pub(crate) fn carry_over(&self, cx: &App) -> (String, Option<String>, Vec<PathBuf>, Recall) {
+        (
+            self.draft(cx),
+            self.prior_draft.clone(),
+            self.files.iter().map(|f| PathBuf::from(&f.path)).collect(),
+            self.recall.clone(),
+        )
+    }
+
+    pub(crate) fn restore_after_restart(
+        &mut self,
+        carry: (String, Option<String>, Vec<PathBuf>, Recall),
+        prelude: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (draft, prior_draft, files, recall) = carry;
+        self.restarting = true;
+        self.restart_prelude = prelude;
+        self.prior_draft = prior_draft.clone();
+        self.draft_edited = true;
+        self.recall = recall;
+        if !files.is_empty() {
+            self.attach(&files, cx);
+        }
+        self.composer.update(cx, |input, cx| {
+            if let Some(prior) = prior_draft {
+                input.set_value(prior, window, cx);
+                input.replace_all(draft.clone(), window, cx);
+            } else {
+                input.set_value(draft.clone(), window, cx);
+            }
+            input.set_cursor_position(end_of(&draft), window, cx);
+        });
+        self.empty = draft.trim().is_empty();
+        self.sync(cx);
+        window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     /// The second half: the list is cut before the item `keep` in the window at once, as the program is told to cut its own (the
@@ -2486,8 +2563,9 @@ impl ChatView {
             (composer.value().to_string(), composer.cursor())
         };
         // A question that waits is answered in the field, and the message is not what is written.
+        let restarting = self.restarting;
         let (commands, usable, who) = match self.terminal.read(cx).chat() {
-            Some(log) if log.ready && !log.over && log.asked().is_none() => (log.commands.clone(), true, log.who.clone()),
+            Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (log.commands.clone(), true, log.who.clone()),
             _ => (Vec::new(), false, String::new()),
         };
         let root = self.agent_root(cx);
@@ -4231,6 +4309,7 @@ impl Render for ChatView {
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
         let (covered, hides) = (self.states.read(cx).covers(cx), self.states.read(cx).hides_the_list(cx));
+        let restarting = self.restarting;
         let (who, cwd, usable, nothing, starting, working, hints) = terminal
             .read(cx)
             .chat()
@@ -4238,7 +4317,7 @@ impl Render for ChatView {
                 (
                     log.who.clone(),
                     log.cwd.clone(),
-                    log.ready && !log.over,
+                    (log.ready || restarting) && !log.over,
                     log.ready && !log.over && log.items.is_empty(),
                     !log.ready && !log.over && log.items.is_empty() && log.asked().is_none(),
                     log.working.is_some(),

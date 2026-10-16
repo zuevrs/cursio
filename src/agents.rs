@@ -249,6 +249,30 @@ pub fn with_chat_tools(command: &str, level: ChatTools) -> String {
     format!("{} --tools {}{}", &command[..at], level.word(), &command[at..])
 }
 
+/// A command that starts a chat, with any `--resume` or `--fork` among Cursio's own words (before the `--`) taken out so that
+/// running it again starts a fresh session of the same agent.
+pub fn fresh_chat_command(command: &str) -> Option<String> {
+    let command = command.trim();
+    acp_command_of(command)?;
+    let at = command.find(" -- ")?;
+    let mut head = command[..at].to_string();
+    let tail = &command[at..];
+    for flag in [" --resume ", " --fork "] {
+        while let Some(pos) = head.find(flag) {
+            let after_flag = &head[pos + flag.len()..];
+            let arg_len = if let Some(rest) = after_flag.strip_prefix('"') {
+                rest.find('"').map_or(after_flag.len(), |end| end + 2)
+            } else if let Some(rest) = after_flag.strip_prefix('\'') {
+                rest.find('\'').map_or(after_flag.len(), |end| end + 2)
+            } else {
+                after_flag.find(char::is_whitespace).unwrap_or(after_flag.len())
+            };
+            head.replace_range(pos..pos + flag.len() + arg_len, "");
+        }
+    }
+    Some(format!("{head}{tail}"))
+}
+
 /// What has to be installed for a command to start: `claude --resume` needs
 /// `claude`, and `cursio acp --approve read -- gemini --experimental-acp`
 /// needs `gemini`.
@@ -1209,5 +1233,18 @@ mod tests {
         assert_eq!(first_words_flag("droid"), Some(""));
         assert_eq!(first_words_flag("gemini"), Some("-i "));
         assert_eq!(first_words_flag("aider"), None);
+    }
+
+    #[test]
+    fn fresh_chat_command_strips_resume_and_fork_flags_before_the_separator() {
+        assert_eq!(
+            fresh_chat_command("\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume \"sess-1\" -- npx -y @agentclientprotocol/claude-agent-acp\r"),
+            Some("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp".to_string())
+        );
+        assert_eq!(
+            fresh_chat_command("/tmp/cursio acp --fork sess-2 --name \"omp\" -- omp acp --resume keep-agent-flag"),
+            Some("/tmp/cursio acp --name \"omp\" -- omp acp --resume keep-agent-flag".to_string())
+        );
+        assert_eq!(fresh_chat_command("claude --resume sess-1\r"), None);
     }
 }

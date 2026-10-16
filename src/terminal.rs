@@ -245,6 +245,8 @@ pub struct Terminal {
     /// The session that the agent in the pane was started to go back to: known before the agent has said anything (its
     /// hooks speak with the first thing that is asked). Gone with the program.
     resumed_from: Option<String>,
+    /// The command that starts a fresh conversation of the agent in this pane, when the pane was started as a chat.
+    chat_command: Option<String>,
     /// The conversation here began anew where the one it was switched from could not be found (see `begins_anew`). Gone with the
     /// program.
     began_anew: bool,
@@ -286,6 +288,7 @@ impl Terminal {
         let initial = cwd.clone();
         let mut this = Terminal::build(session, id, 80, 24, scrollback, palette, cx);
         this.cwd = initial;
+        this.chat_command = input.as_deref().and_then(crate::agents::fresh_chat_command);
         this.link = Link::Waiting { cwd, input };
         // A pane on screen learns its size within a frame. One that is never
         // painted (a tab in the background, a window that is hidden) must not
@@ -420,6 +423,7 @@ impl Terminal {
             settled: 0,
             agent_session: None,
             resumed_from: None,
+            chat_command: None,
             began_anew: false,
             running_since: None,
             activity: Activity::default(),
@@ -595,12 +599,50 @@ impl Terminal {
         }
     }
 
+    /// The command that starts a fresh conversation of the agent in this pane, when the pane was started as a chat.
+    pub fn chat_command(&self) -> Option<&str> {
+        self.chat_command.as_deref()
+    }
+
+    /// The grid and cell dimensions of the terminal, to carry them over when a pane is replaced in place.
+    pub fn dimensions(&self) -> (u16, u16, f32, f32) {
+        (self.cols, self.rows, self.cell_w, self.cell_h)
+    }
+
+    pub fn copy_dimensions(&mut self, (cols, rows, cell_w, cell_h): (u16, u16, f32, f32)) {
+        self.cols = cols;
+        self.rows = rows;
+        self.cell_w = cell_w;
+        self.cell_h = cell_h;
+    }
+
+    /// Seeds the agent name and folder on a conversation that is being replaced in place, before the new `cursio acp` process has
+    /// said its first `Hello`.
+    pub fn seed_chat_meta(&mut self, who: String, cwd: String, cx: &mut Context<Self>) {
+        let begins = self.chat.is_none();
+        let log = self.chat.get_or_insert_with(ChatLog::default);
+        if log.who.is_empty() {
+            log.who = who;
+        }
+        if log.cwd.is_empty() {
+            log.cwd = cwd;
+        }
+        if begins {
+            self.launch();
+            cx.emit(TerminalEvent::Chat);
+        }
+        cx.notify();
+    }
+
     /// A row that the window makes for the conversation (what an undo of a turn did), which the program that tells it knows nothing of.
     pub fn chat_put(&mut self, item: chat::Item, cx: &mut Context<Self>) {
-        if let Some(log) = self.chat.as_mut() {
-            log.put(item);
-            cx.notify();
+        let begins = self.chat.is_none();
+        self.chat.get_or_insert_with(ChatLog::default).put(item);
+        if begins {
+            self.launch();
+            cx.emit(TerminalEvent::Chat);
         }
+        cx.notify();
     }
 
     /// The way back that the row at `at` of what an undo did had is taken: it has none now.
