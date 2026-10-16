@@ -6711,7 +6711,7 @@ fn blocks(text: &str) -> Vec<Block> {
 /// smaller than the words round it. The library's own typography changed in 0.7.3; what is not chosen here is put back as it was
 /// (a code block the library still sets, a table's cell), so that taking a newer library does not restyle the chat. What no hook
 /// reaches (the markers and the gaps of a list, how a table shares its width) is the library's now.
-fn prose_style(theme: Theme) -> TextViewStyle {
+pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
     TextViewStyle::default()
         .paragraph_gap(rems(10.0 / 16.0))
         .heading_font_size(|level, _| px(heading_size(level)))
@@ -6823,7 +6823,7 @@ fn prose_view(id: (&'static str, usize), words: String, theme: Theme) -> AnyElem
 /// the gap that the library leaves between paragraphs. Words no longer than a piece are the one view that they always were. The
 /// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
 /// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
-fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
+pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
     let parts = pieces(words);
     if let [only] = parts[..] {
         return view(id.into(), only.to_string()).into_any_element();

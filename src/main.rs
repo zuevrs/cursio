@@ -120,6 +120,8 @@ mod compose;
 #[cfg(feature = "gui")]
 mod controls;
 #[cfg(feature = "gui")]
+mod tsp_view;
+#[cfg(feature = "gui")]
 mod design;
 #[cfg(feature = "gui")]
 mod assets;

@@ -963,6 +963,8 @@ impl Workspace {
                     .px(px(12.0))
                     .pb(px(10.0))
                     .when(!shows_chat, |this| this.child(pane.view.clone()))
+                    // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.
+                    .when(!shows_chat && pane.tsp.read(cx).shows(cx), |this| this.child(pane.tsp.clone()))
                     .when_some(pane.chat.clone().filter(|_| shows_chat), |this, chat| this.child(chat))
                     // Outside the terminal's own view, so that its keys (paste,
                     // select all) are not the find field's.

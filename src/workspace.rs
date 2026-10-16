@@ -213,6 +213,9 @@ struct Pane {
     /// Whether it is the conversation that is shown, when there is one.
     chat_shown: bool,
     terminal: Entity<Terminal>,
+    /// The document of a program that speaks the Tern Surface Protocol, drawn over the screen while it has one open
+    /// (`TspView::shows`), for a window that was told it (`tsp_native`).
+    tsp: Entity<crate::tsp_view::TspView>,
     started: Instant,
     /// A bell rang while nobody was looking: an agent finished, a build broke.
     attention: bool,

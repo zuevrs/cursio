@@ -91,6 +91,7 @@ impl Workspace {
         let theme = self.theme;
         for pane in self.panes.values() {
             pane.view.update(cx, |view, cx| view.set_theme(theme, cx));
+            pane.tsp.update(cx, |tsp, cx| tsp.set_theme(theme, cx));
             if let Some(chat) = &pane.chat {
                 chat.update(cx, |chat, cx| chat.set_theme(theme, cx));
             }
