@@ -12,6 +12,21 @@ use std::rc::Rc;
 /// The controls of a window are known to one registry for the whole process: one window at a time reads it.
 static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+struct WindowGuard {
+    _mutex: std::sync::MutexGuard<'static, ()>,
+    _file: Option<std::fs::File>,
+}
+
+fn lock_window() -> WindowGuard {
+    let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
+    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).ok();
+    if let Some(ref f) = file {
+        unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(f), libc::LOCK_EX) };
+    }
+    let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    WindowGuard { _mutex: mutex, _file: file }
+}
+
 fn row(agent: Agent, here: bool, hooks: Standing) -> Row {
     Row {
         agent,
@@ -43,8 +58,8 @@ fn welcome_window(
     cx: &mut TestAppContext,
     config: &Config,
     facts: Facts,
-) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<WelcomeView>) {
-    let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+) -> (WindowGuard, AnyWindowHandle, Entity<WelcomeView>) {
+    let guard = lock_window();
     let theme = Theme::new(Appearance::Dark);
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);

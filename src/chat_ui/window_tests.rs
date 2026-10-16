@@ -19,6 +19,21 @@ fn a_file(name: &str) -> PathBuf {
 
 static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+struct WindowGuard {
+    _mutex: std::sync::MutexGuard<'static, ()>,
+    _file: Option<std::fs::File>,
+}
+
+fn lock_window() -> WindowGuard {
+    let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
+    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).ok();
+    if let Some(ref f) = file {
+        unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(f), libc::LOCK_EX) };
+    }
+    let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    WindowGuard { _mutex: mutex, _file: file }
+}
+
 /// A chat window over the pane of an agent that is ready and has said `said` (the conversation is told from its beginning). The
 /// session is one of this process; when `up` is false it is let go of at once, so that it is down as a far computer's is when its link
 /// drops, and what is said to it goes nowhere.
@@ -26,9 +41,16 @@ fn chat_window(
     cx: &mut TestAppContext,
     up: bool,
     said: Vec<Event>,
-) -> (std::sync::MutexGuard<'static, ()>, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
-    let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let guard = lock_window();
     let _ = std::fs::remove_dir_all(crate::scrollsave::drafts_folder(&crate::config::data_dir()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let ctx_dir = crate::chat::context_dir();
+        let _ = std::fs::create_dir_all(&ctx_dir);
+        let _ = std::fs::set_permissions(&ctx_dir, std::fs::Permissions::from_mode(0o700));
+    }
     let session = Session::connect(false).expect("a server inside the test");
     if !up {
         session.close();
@@ -55,7 +77,15 @@ fn chat_window(
         events.extend(said);
         terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
         let (handle, view) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx))
+            cx.new(|cx| {
+                let mut view = ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx);
+                view.draft_task = None;
+                if !view.draft(cx).is_empty() {
+                    view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+                }
+                view.mentions = Default::default();
+                view
+            })
         })
         .expect("a window");
         (guard, handle, terminal, view)
@@ -1739,6 +1769,7 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
     let skill = dir.join("ship.md");
     std::fs::write(&skill, "Ship it").unwrap();
     view.update(cx, |view, _| {
+        view.mentions.skilling = false;
         view.mentions.skills = Some(Arc::new(vec![
             chat_offer::Skill { name: "ship".into(), about: "Ship it".into(), badge: "Cursor".into(), path: skill.clone(), foreign: true },
             chat_offer::Skill { name: "review".into(), about: "Review a change".into(), badge: "Claude".into(), path: dir.join("review.md"), foreign: false },
@@ -1748,10 +1779,17 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         assert_eq!(view.read(cx).offers().unwrap().0, ["/ship", "/review"]);
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
-        assert!(crate::probe::all().contains("offer-0:"), "the rows are drawn");
+        let mut drawn = false;
+        for _ in 0..4 {
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            if crate::probe::all().contains("offer-0:") {
+                drawn = true;
+                break;
+            }
+        }
+        assert!(drawn, "the rows are drawn");
         // The one of another agent's goes along as its file; the one of this agent's is only a word.
         view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
         assert_eq!(view.read(cx).draft(cx), "/ship ");
@@ -1849,7 +1887,14 @@ fn the_strip_under_the_field_has_the_checkpoints_of_a_project_on_a_branch_and_a_
 
 /// A click on the control that a script knows by this name, through the window's real input path.
 fn click_on(window: &mut Window, cx: &mut App, name: &str) {
-    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    let (x, y) = (0..4)
+        .find_map(|_| {
+            crate::probe::centre(name).or_else(|| {
+                window.render_frame(cx);
+                crate::probe::centre(name)
+            })
+        })
+        .unwrap_or_else(|| panic!("{name} is drawn"));
     let position = gpui_kit::point(px(x), px(y));
     window.dispatch_event(
         gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {

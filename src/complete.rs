@@ -2031,7 +2031,9 @@ mod tests {
             return;
         }
         let _one = one_at_a_time();
+        clear_in_band_cache();
         let home = std::env::temp_dir().join(format!("cursio-complete-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
         let work = home.join("work");
         std::fs::create_dir_all(work.join("beta")).unwrap();
         std::fs::write(work.join("alpha.txt"), "").unwrap();
@@ -2168,7 +2170,9 @@ mod tests {
             return;
         }
         let _one = one_at_a_time();
+        clear_in_band_cache();
         let home = std::env::temp_dir().join(format!("cursio-aliases-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
         let work = home.join("work");
         std::fs::create_dir_all(work.join("beta")).unwrap();
         std::fs::write(work.join("alpha.txt"), "").unwrap();

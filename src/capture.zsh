@@ -312,9 +312,19 @@ wait_for() { # marker, how many seconds at most
 }
 
 if wait_for ready 600; then
-  # A key that no tty takes for itself (not ^T, ^Y, ^V, ...).
-  zpty -w -n cz $'\C-x\C-a'
-  wait_for end 600
+  # Wait until the child zsh has returned from `source $init` to ZLE (its prompt is empty, so its cursor is at column 1 via `\r` / `\e[...`),
+  # and re-send the completion key if `^X^A` arrived before ZLE entered `zleread`.
+  local sent_at=-1
+  local limit=$(( SECONDS + 600 ))
+  until has_line end; do
+    drain
+    if (( SECONDS - sent_at >= 0.05 )) && ! has_line begin; then
+      zpty -w -n cz $'\C-x\C-a' 2>/dev/null
+      sent_at=$SECONDS
+    fi
+    nap
+    (( SECONDS > limit )) && break
+  done
 fi
 
 zpty -d cz 2>/dev/null

@@ -14,6 +14,21 @@ use std::path::PathBuf;
 /// The controls of a window are known to one registry for the whole process: one window at a time reads it.
 static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+struct WindowGuard {
+    _mutex: std::sync::MutexGuard<'static, ()>,
+    _file: Option<std::fs::File>,
+}
+
+fn lock_window() -> WindowGuard {
+    let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
+    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).ok();
+    if let Some(ref f) = file {
+        unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(f), libc::LOCK_EX) };
+    }
+    let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    WindowGuard { _mutex: mutex, _file: file }
+}
+
 /// A folder of this run's own where a repository is on `branch`: its HEAD file is all that is read of it.
 fn repository(branch: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-room-{}-{}", std::process::id(), branch.replace('/', "-")));
@@ -54,7 +69,7 @@ impl Render for Frame {
 
 /// A window with the room in it, and what it is over.
 struct Room {
-    _guard: std::sync::MutexGuard<'static, ()>,
+    _guard: WindowGuard,
     handle: AnyWindowHandle,
     terminal: Entity<Terminal>,
     states: Entity<States>,
@@ -64,7 +79,7 @@ struct Room {
 /// The room of a conversation that is up in `cwd` and has told `told`, with Cursio's tools at `tools`. The session is one of this
 /// process; when `up` is false it is let go of at once, so that it is down as a far computer's is when its link drops.
 fn room(cx: &mut TestAppContext, up: bool, cwd: &str, told: Vec<Event>, tools: ChatTools) -> Room {
-    let guard = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let guard = lock_window();
     let session = Session::connect(false).expect("a server inside the test");
     if !up {
         session.close();
@@ -128,25 +143,37 @@ impl Room {
 
 /// A frame is drawn twice, and the controls it drew are read: where each is, as its left and top edge, its width and its height.
 fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    crate::probe::all()
-        .lines()
-        .filter_map(|line| {
-            let (name, rest) = line.split_once(": ")?;
-            let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
-            Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
-        })
-        .collect()
+    for _ in 0..4 {
+        let all = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                crate::probe::forget();
+                window.render_frame(cx);
+                crate::probe::all()
+            })
+            .expect("the window is open");
+        let map: BTreeMap<String, [f32; 4]> = all
+            .lines()
+            .filter_map(|line| {
+                let (name, rest) = line.split_once(": ")?;
+                let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+                Some((name.to_string(), <[f32; 4]>::try_from(at).ok()?))
+            })
+            .collect();
+        if !map.is_empty() {
+            return map;
+        }
+    }
+    BTreeMap::new()
 }
 
 fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) {
-    spots(cx, handle);
-    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    let (x, y) = (0..4)
+        .find_map(|_| {
+            spots(cx, handle);
+            crate::probe::centre(name)
+        })
+        .unwrap_or_else(|| panic!("{name} is not drawn"));
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_event(
