@@ -660,6 +660,17 @@ pub fn codex_has_no_daemon() -> bool {
     answer
 }
 
+/// The flag (with its trailing space, or `""` for a positional argument) with which an agent's own
+/// terminal program takes its first prompt on the command line, or `None` when it has none.
+pub fn first_words_flag(program: &str) -> Option<&'static str> {
+    match program {
+        "claude" | "codex" | "cursor-agent" | "droid" | "omp" | "pi" => Some(""),
+        "opencode" => Some("--prompt "),
+        "gemini" => Some("-i "),
+        _ => None,
+    }
+}
+
 /// Only the lines that carry the marker count: a shell may print anything
 /// else when it starts.
 fn parse_answer(text: &str) -> HashSet<String> {
@@ -1187,5 +1198,16 @@ mod tests {
             found,
             HashSet::from(["claude".to_string(), "codex".to_string()])
         );
+    }
+
+    #[test]
+    fn first_words_flag_covers_every_product_and_terminal_agent_that_takes_a_prompt() {
+        for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Cursor, Product::OpenCode] {
+            let expected = if product == Product::OpenCode { Some("--prompt ") } else { Some("") };
+            assert_eq!(first_words_flag(product.key()), expected, "{product:?}");
+        }
+        assert_eq!(first_words_flag("droid"), Some(""));
+        assert_eq!(first_words_flag("gemini"), Some("-i "));
+        assert_eq!(first_words_flag("aider"), None);
     }
 }

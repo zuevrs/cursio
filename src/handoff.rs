@@ -652,11 +652,8 @@ pub fn shell_word(word: &str) -> String {
 /// agent takes it as its first message when it starts, so nothing is typed into its screen before its prompt is there.
 pub fn terminal_with_prompt(product: Product, command: &str, prompt: &str) -> String {
     let word = shell_word(prompt);
-    match product {
-        Product::Claude | Product::Codex | Product::Omp | Product::Pi | Product::Cursor => format!("{command} {word}"),
-        // OpenCode's screen takes the first message as a flag.
-        Product::OpenCode => format!("{command} --prompt {word}"),
-    }
+    let flag = crate::agents::first_words_flag(product.key()).unwrap_or_default();
+    format!("{command} {flag}{word}")
 }
 
 /// The branch that the folder is on, read from the repository's HEAD file where it is (a worktree has a `.git` file that says where
