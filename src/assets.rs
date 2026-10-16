@@ -39,6 +39,7 @@ pub const SPLIT_DOWN: &str = "cursio/split-down.svg";
 pub const LAPTOP: &str = "cursio/laptop.svg";
 pub const PROMPT: &str = "cursio/prompt.svg";
 pub const SEARCH: &str = "cursio/search.svg";
+pub const COMMAND: &str = "cursio/command.svg";
 pub const BOT: &str = "icons/bot.svg";
 pub const ZAP: &str = "cursio/zap.svg";
 pub const CHEVRON_UP: &str = "icons/chevron-up.svg";
@@ -195,6 +196,10 @@ const ICONS: &[(&str, &str)] = &[
     ),
     icon!("prompt", r#"<path d="m5 8 5 4-5 4"/><path d="M13 17h6"/>"#),
     icon!("search", r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"#),
+    icon!(
+        "command",
+        r#"<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>"#
+    ),
     icon!(
         "zap",
         r#"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"#
