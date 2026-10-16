@@ -67,7 +67,6 @@ mod motion;
 mod rich;
 mod turn;
 mod undo;
-#[allow(dead_code)]
 mod unread;
 mod visual;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -621,6 +620,8 @@ pub struct ChatView {
     draft_edited: bool,
     pub(super) render_summary: RenderSummary,
     _subscriptions: Vec<Subscription>,
+    /// Where the reader last watched the end of this conversation, or last spoke: news at or after this item gets the `"New"` line.
+    read_mark: Option<usize>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -791,6 +792,11 @@ impl ChatView {
         let find_field = cx.new(|cx| Field::new("Find in this chat", theme, 13.0, window, cx));
         let (ask, ask_typing) = ask_dock::AskState::new(theme, window, cx);
         let told_at_first = terminal.read(cx).chat().map_or(0, |log| log.told);
+        let read_mark = terminal
+            .read(cx)
+            .chat()
+            .filter(|log| log.ready || !log.items.is_empty())
+            .map(|log| log.items.len());
         let subscriptions = vec![
             ask_typing,
             cx.subscribe(&states, |_, _, way: &Way, cx| {
@@ -924,6 +930,7 @@ impl ChatView {
             draft_edited: false,
             render_summary,
             _subscriptions: subscriptions,
+            read_mark,
         };
         view.address(window, cx);
         if let Some(log) = view.terminal.read(cx).chat() {
@@ -1130,7 +1137,7 @@ impl ChatView {
             0
         };
         self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
-        let slots = slots_from(&log.items, &self.heads, &self.tree, turn_cut, &self.slots);
+        let mut slots = slots_from(&log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
         let prev_last_plan = self.render_summary.last_plan;
         let prev_last_footer = self.render_summary.last_footer;
         self.render_summary = RenderSummary::compute_from(log, &self.tree, turn_cut, &self.render_summary);
@@ -1203,6 +1210,19 @@ impl ChatView {
         } else {
             motion::unread_after(self.unread, arrived, scrolled_up && !goes)
         };
+        let at_end = !scrolled_up;
+        let window_active = cx.active_window().is_some() || std::env::var_os("CURSIO_SCRIPT").is_some();
+        let mark = if shrank && !taken_back {
+            log.items.len()
+        } else {
+            let prev = self.read_mark.unwrap_or(log.items.len()).min(log.items.len());
+            if log.items.len() != seen || came == motion::Came::You {
+                unread::mark_after(prev, log.items.len(), at_end, window_active, came)
+            } else {
+                prev
+            }
+        };
+        self.read_mark = Some(mark);
         let began = shrank && !taken_back || (before.is_empty() && from == 0 && log.items.len() > chat_msgs::FIRST);
         // The rows that are left out are looked for again when it began again, and when the conversation has grown to twice what is
         // built while the reader is at its end and has not asked for more: the top is let go, as it is far from sight (see `window`).
@@ -1210,6 +1230,24 @@ impl ChatView {
         // The reader is at the end (or has not looked yet: the list that has not been laid out is not following anything, and is not
         // scrolled up either).
         let moves_on = !began && target.is_some_and(|target| target > from) && !self.list.read(cx).is_scrolled_up();
+        let view_from = target.filter(|_| began || moves_on).unwrap_or(from);
+        let fresh_at = unread::first_unread(&log.items, mark).map(|first| unread::carrier(&log.items, &slots, first).max(view_from));
+        let again = log.retry().map(|retry| retry.row);
+        for at in 0..slots.len() {
+            let wanted = fresh_at == Some(at);
+            if slots[at].fresh != wanted {
+                slots[at].fresh = wanted;
+                if at >= from
+                    && let Some(sig) = self.sigs.get_mut(at - from)
+                {
+                    *sig = signature_at(log, &slots, &self.tree, at, &log.items[at], again, now_last_plan);
+                }
+            }
+        }
+        let cut_fresh_same = self
+            .slots
+            .get(..turn_cut)
+            .is_some_and(|old| old.iter().zip(&slots[..turn_cut]).all(|(a, b)| a.fresh == b.fresh));
         let rebuilt = target.filter(|_| began || moves_on).map(|target| (target, signatures_from_with_tree(log, &slots, target, &self.tree)));
         self.slots = slots;
         // The row that is the way to the earlier ones is the first of the list while rows are left out.
@@ -1241,7 +1279,7 @@ impl ChatView {
             self.list.update(cx, |list, cx| list.reset(count, cx));
             return;
         }
-        let now_rows = if can_incremental_from_cut {
+        let now_rows = if can_incremental_from_cut && cut_fresh_same {
             let keep_rows = self.rows.partition_point(|entry| entry.ix < turn_cut);
             let mut out = Vec::with_capacity(keep_rows + (log.items.len() - turn_cut));
             out.extend_from_slice(&self.rows[..keep_rows]);
@@ -1365,7 +1403,12 @@ impl ChatView {
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
         self.draft_edited = false;
         // What was said straight into the conversation is at the end of it; what waits in the strip above the field leaves a
-        // scrolled-up reader where they are.
+        // scrolled-up reader where they are. Either way, whatever was above has been seen enough to reply to.
+        if let Some(len) = self.terminal.read(cx).chat().map(|log| log.items.len()) {
+            let prev = self.read_mark.unwrap_or(len).min(len);
+            self.read_mark = Some(unread::mark_after(prev, len, true, true, motion::Came::You));
+        }
+        self.sync(cx);
         if !waits {
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         }
@@ -1770,12 +1813,36 @@ impl ChatView {
             return;
         }
         let Some(log) = self.terminal.read(cx).chat() else { return };
+        let fresh_at = self
+            .read_mark
+            .and_then(|mark| unread::first_unread(&log.items, mark))
+            .map(|first| unread::carrier(&log.items, &self.slots, first).max(to));
+        let mut fresh_moved = false;
+        for (at, slot) in self.slots.iter_mut().enumerate() {
+            let wanted = fresh_at == Some(at);
+            if slot.fresh != wanted {
+                slot.fresh = wanted;
+                fresh_moved = true;
+            }
+        }
         let sigs = signatures_from_with_tree(log, &self.slots, to, &self.tree);
         let added_rows = build_rows_range(log, &self.slots, &sigs, to, to..old, self.render_summary.last_footer, &self.said_blocks);
         let added_count = added_rows.len();
-        let mut rows = added_rows;
-        rows.append(&mut self.rows);
-        self.rows = rows;
+        self.rows = if fresh_moved {
+            build_rows_range(
+                log,
+                &self.slots,
+                &sigs,
+                to,
+                to..log.items.len(),
+                self.render_summary.last_footer,
+                &self.said_blocks,
+            )
+        } else {
+            let mut rows = added_rows;
+            rows.append(&mut self.rows);
+            rows
+        };
         self.sigs = sigs;
         self.from = to;
         self.widened = true;
@@ -3911,6 +3978,7 @@ impl Render for ChatView {
         forget_named("chat-setting-effort-");
         forget_named("chat-setting-agent-");
         forget_named("chat-reconnecting-line");
+        forget_named("chat-new-line");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -4884,11 +4952,13 @@ struct Slot {
     /// The turn the row is of: the row after the message that the user said which began it. The rows of a turn have the pointer in
     /// common.
     turn: usize,
+    /// Whether the `"New"` line stands above this row (`unread::carrier`).
+    fresh: bool,
 }
 
 impl Slot {
     /// A row by itself, as when nothing is known of the ones around it.
-    const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain, shut: false, worked: None, turn: 0 };
+    const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain, shut: false, worked: None, turn: 0, fresh: false };
 }
 
 fn kind_of(item: &Item) -> Kind {
@@ -4968,12 +5038,12 @@ fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
 }
 
 fn slots_with_tree(items: &[Item], heads: &[usize], tree: &chat_tools::Tree) -> Vec<Slot> {
-    slots_from(items, heads, tree, 0, &[])
+    slots_from(items, heads, tree, 0, &[], None)
 }
 
 /// Recomputes `slots` from `from` onward when earlier turns are unchanged.
 /// `from` must be the start of a turn (a non-queued `Item::User` or `0`).
-fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: usize, prev: &[Slot]) -> Vec<Slot> {
+fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: usize, prev: &[Slot], read_mark: Option<usize>) -> Vec<Slot> {
     let count = items.len();
     if from > 0
         && from <= prev.len()
@@ -5071,9 +5141,18 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
                     }
                     let gap = gap_above(before, kind, starts);
                     before = Some(kind);
-                    Slot { gap, head, shown, shut: shut[offset], worked: worked[offset], turn: turns[offset] }
+                    Slot { gap, head, shown, shut: shut[offset], worked: worked[offset], turn: turns[offset], fresh: false }
                 }
             });
+        }
+        for slot in &mut out[..from] {
+            slot.fresh = false;
+        }
+        if let Some(first) = read_mark.and_then(|mark| unread::first_unread(items, mark)) {
+            let at = unread::carrier(items, &out, first);
+            if let Some(slot) = out.get_mut(at) {
+                slot.fresh = true;
+            }
         }
         return out;
     }
@@ -5162,9 +5241,15 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
                 }
                 let gap = gap_above(before, kind, starts);
                 before = Some(kind);
-                Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at] }
+                Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false }
             }
         });
+    }
+    if let Some(first) = read_mark.and_then(|mark| unread::first_unread(items, mark)) {
+        let at = unread::carrier(items, &slots, first);
+        if let Some(slot) = slots.get_mut(at) {
+            slot.fresh = true;
+        }
     }
     slots
 }
@@ -5576,7 +5661,7 @@ fn signature_at(
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
     signature(item).hash(&mut hasher);
-    slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
+    slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh)).hash(&mut hasher);
     // The card of what a turn changed is part of the row that ends the turn.
     if matches!(item, Item::Footer { .. }) {
         turn_counts(&log.items, at).hash(&mut hasher);
@@ -6412,12 +6497,13 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     let group: SharedString = format!("msg-{ix}").into();
     // The words that a fold has taken in have no buttons on the line of the fold.
     let strip = if matches!(item, Item::User { .. } | Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
+    let top_gap = if slot.fresh { 0.0 } else { slot.gap };
     // A row that says what Command-F looks for is lit (see `find_light`).
-    let lit = view.read_with(cx, |this, _| this.find.hit(ix)).ok().flatten().map(|hit| find_light(hit, slot.gap, ix, theme));
+    let lit = view.read_with(cx, |this, _| this.find.hit(ix)).ok().flatten().map(|hit| find_light(hit, top_gap, ix, theme));
     let outer = in_column(
         div()
             .relative()
-            .pt(px(slot.gap))
+            .pt(px(top_gap))
             .group(group)
             .flex()
             .flex_col()
@@ -6435,10 +6521,52 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
         _ => fade_in(outer, arrival),
     };
     // The line of a run is as it is when the run opens: it is the rows under it that come, each as the line of the run opens or shuts them.
-    match slot.shown {
+    let row = match slot.shown {
         Shown::Inside(_) => motion::reveal(come, ("chat-fold-row", ix), moving, widgets::Tempo::OPEN),
         _ => come,
+    };
+    with_new_line(row, slot.fresh, slot.gap, inside, theme)
+}
+
+/// How high the `"New"` divider line is above the first unread item.
+const NEW_LINE_ROW: f32 = 28.0;
+
+/// The `"New"` line above the first unread item (or the fold of its shut run): 28 points high, the word `"New"` in the accent at
+/// the reading edge, and a quiet rule of tone only (`design::divider`, no border) on its side, with no motion.
+fn new_line_row(theme: Theme) -> AnyElement {
+    named(
+        div()
+            .w_full()
+            .h(px(NEW_LINE_ROW))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .child(
+                div()
+                    .text_size(px(META))
+                    .font_weight(FontWeight::MEDIUM)
+                    .line_height(relative(1.0))
+                    .text_color(theme.accent)
+                    .child("New"),
+            )
+            .child(div().flex_1().min_w_0().child(design::divider(&theme, Tone::Raised))),
+        || "chat-new-line".to_string(),
+    )
+    .into_any_element()
+}
+
+fn with_new_line(row: AnyElement, fresh: bool, gap: f32, inside: bool, theme: Theme) -> AnyElement {
+    if !fresh {
+        return row;
     }
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .pt(px(gap))
+        .child(in_column(div().w_full().when(inside, |this| this.pl(px(S4))).child(new_line_row(theme))))
+        .child(row)
+        .into_any_element()
 }
 
 /// What lights the row of an item that says the words that Command-F looks for: a faint wash of the accent on each, and on the one that is
@@ -7046,7 +7174,7 @@ fn build_rows_range(
                     let mut hasher = DefaultHasher::new();
                     block_sig.hash(&mut hasher);
                     if is_first {
-                        (slot.head, slot.gap.to_bits(), slot.shown).hash(&mut hasher);
+                        (slot.head, slot.gap.to_bits(), slot.shown, slot.fresh).hash(&mut hasher);
                     }
                     if is_last {
                         (writing && cached.ends_open, closes_last, log.working.is_some()).hash(&mut hasher);
@@ -7502,7 +7630,12 @@ fn said_part_row(
     let strip = (part + 1 == parts_len)
         .then(|| message_strip(ix, &Item::Said(String::new()), theme, view, group.clone(), cx))
         .flatten();
-    let top_gap = if part == 0 { slot.gap } else { 10.0 };
+    let fresh = part == 0 && slot.fresh;
+    let top_gap = if part == 0 {
+        if fresh { 0.0 } else { slot.gap }
+    } else {
+        10.0
+    };
     let lit = hit.map(|hit| find_light(hit, top_gap, ix, theme));
     let outer = in_column(
         div()
@@ -7517,7 +7650,7 @@ fn said_part_row(
             .children(strip)
             .children(lit),
     );
-    fade_in(outer, arrival)
+    with_new_line(fade_in(outer, arrival), fresh, slot.gap, false, theme)
 }
 
 /// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.
@@ -9115,7 +9248,7 @@ mod tests {
                     }
                     let gap = gap_above(before, kind, starts);
                     before = Some(kind);
-                    Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at] }
+                    Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false }
                 }
             });
         }
@@ -9139,7 +9272,7 @@ mod tests {
             .map(|(at, item)| {
                 let mut hasher = DefaultHasher::new();
                 signature(item).hash(&mut hasher);
-                slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
+                slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh)).hash(&mut hasher);
                 if matches!(item, Item::Footer { .. }) {
                     turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
                     // The background tasks that the turn saw through, counted back from its end to the message that began it.
@@ -9368,7 +9501,7 @@ mod tests {
         let base = slots_with_tree(&first, &[], &trees(&first));
         let mut items = first.clone();
         items.extend([user("b"), Item::Said("y".into()), waiting("later"), waiting("and then")]);
-        let from_the_turn = slots_from(&items, &[], &trees(&items), first.len(), &base);
+        let from_the_turn = slots_from(&items, &[], &trees(&items), first.len(), &base, None);
         assert_eq!(from_the_turn, slots_with_tree(&items, &[], &trees(&items)));
         assert!(matches!((from_the_turn[5].shown, from_the_turn[6].shown), (Shown::Hidden, Shown::Hidden)));
     }
@@ -10354,7 +10487,7 @@ mod tests {
             assert_eq!(inc_tree.state(&log.items, at), full_tree.state(&log.items, at), "state at {at}");
         }
 
-        let inc_slots = slots_from(&log.items, &heads, &inc_tree, turn_cut, &base_slots);
+        let inc_slots = slots_from(&log.items, &heads, &inc_tree, turn_cut, &base_slots, None);
         let full_slots = slots_with_tree(&log.items, &heads, &full_tree);
         assert_eq!(inc_slots, full_slots);
 
@@ -10607,6 +10740,43 @@ Final paragraph";
         assert_eq!(after_call.derived_suggestions, whole.derived_suggestions);
         assert_eq!(after_call.context_breakdown, whole.context_breakdown);
         assert_eq!(after_call.prefix_cut, 0, "a whole pass keeps no prefix");
+    }
+
+    #[test]
+    fn slots_from_and_signatures_mark_the_carrier_slot_fresh_in_both_full_and_incremental_paths() {
+        let mut log = chat::ChatLog::default();
+        log.items.push(user("first"));
+        log.items.push(Item::Said("first answer".into()));
+        log.items.push(footer());
+        let first_len = log.items.len();
+        let base_tree = chat_tools::Tree::of(&log.items);
+        let base_slots = slots_from(&log.items, &[], &base_tree, 0, &[], Some(first_len));
+        assert!(base_slots.iter().all(|slot| !slot.fresh), "nothing is unread at first_len");
+
+        // Second turn arrives with a shut run (`Thought` at 4, `Tool` at 5) followed by `Said` at 6 and `Footer` at 7.
+        log.items.push(user("second"));
+        log.items.push(Item::Thought("looking".into()));
+        log.items.push(tool("t1", "Read a.rs", "read", ToolState::Done));
+        log.items.push(Item::Said("second answer".into()));
+        log.items.push(footer());
+        let tree = chat_tools::Tree::of(&log.items);
+
+        // Mark at `first_len` (before the second turn's `User`) or at `5` (inside the shut run `4..6`): both carry the line on slot `4`.
+        for mark in [first_len, 5] {
+            let full = slots_from(&log.items, &[], &tree, 0, &[], Some(mark));
+            let inc = slots_from(&log.items, &[], &tree, first_len, &base_slots, Some(mark));
+            assert_eq!(inc, full, "incremental tail and full path agree for mark {mark}");
+            assert!(full[4].fresh, "carrier slot 4 (shut run head) is fresh for mark {mark}");
+            assert_eq!(full.iter().filter(|slot| slot.fresh).count(), 1);
+        }
+
+        // Signature at slot 4 changes when `fresh` flips from true to false (so the list remeasures the row).
+        let marked = slots_from(&log.items, &[], &tree, first_len, &base_slots, Some(first_len));
+        let cleared = slots_from(&log.items, &[], &tree, first_len, &marked, Some(log.items.len()));
+        assert!(cleared.iter().all(|slot| !slot.fresh), "moving the mark to the end clears fresh");
+        let sigs_marked = signatures_from_with_tree(&log, &marked, 0, &tree);
+        let sigs_cleared = signatures_from_with_tree(&log, &cleared, 0, &tree);
+        assert_ne!(sigs_marked[4], sigs_cleared[4], "slot.fresh is part of signature_at");
     }
 }
 
