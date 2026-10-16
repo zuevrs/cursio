@@ -210,6 +210,7 @@ impl Engine {
             self.leave(if good { 0 } else { 1 }, out);
             return;
         }
+        self.flush_held_wakes(out);
         self.next(out);
     }
 
@@ -387,6 +388,7 @@ impl Engine {
             self.look.dim(&format!("  {note}"))
         };
         self.note(out, &shown);
+        let report = crate::server::format_wake_fallback(&wake);
         if wake.state == AgentState::Waiting && self.phase == Phase::Idle {
             self.tell(
                 Told {
@@ -396,6 +398,35 @@ impl Engine {
                 },
                 out,
             );
+        }
+        self.deliver_wake_report(report, out);
+    }
+
+    pub(super) fn deliver_wake_report(&mut self, report: String, out: &mut Vec<Out>) {
+        if !self.asks.is_empty() {
+            if self.held_wakes.len() >= 16 {
+                self.held_wakes.pop_front();
+            }
+            self.held_wakes.push_back(report);
+            return;
+        }
+        if self.phase == Phase::Idle && self.queue.is_empty() && !self.queue_paused {
+            self.begin_turn(Saying::words(report), true, true, out);
+        } else {
+            // Queue behind the current turn without steering (`omp/follow_up` or `session/cancel`):
+            // a child report must never interrupt a parent turn mid-tool-call.
+            self.window(out, chat::Event::User { text: report.clone(), queued: true, files: Vec::new() });
+            self.queue.push_back(Saying::words(report));
+            self.save_queue();
+        }
+    }
+
+    pub(super) fn flush_held_wakes(&mut self, out: &mut Vec<Out>) {
+        if !self.asks.is_empty() {
+            return;
+        }
+        while let Some(report) = self.held_wakes.pop_front() {
+            self.deliver_wake_report(report, out);
         }
     }
 
@@ -899,5 +930,117 @@ mod tests {
 
         // Clean up persisted queue files.
         crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine2.queue_keys());
+    }
+
+    #[test]
+    fn chat_parent_wake_starts_turn_when_idle_queues_without_steering_when_busy_and_holds_during_ask() {
+        let mut opts = parse_args(&["claude".to_string()], true, false, 80).unwrap();
+        opts.chat = true;
+        opts.omp_rpc = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-chat-parent".into());
+        engine.enter(Phase::Idle);
+
+        // 1. Idle -> begins a turn with the `[cursio]` report and announces `Event::User { queued: false }`.
+        let mut out = Vec::new();
+        let report1 = "[cursio] pane 7 (codex) finished in 12s. Its last answer: \"Done 1\" (read all of it: cursio read 7)";
+        engine.on_subagent_wake(
+            crate::wire::SubagentWake {
+                parent_pane: 1,
+                child_pane: 7,
+                child_name: Some("codex".into()),
+                state: AgentState::Done,
+                message: Some("Done 1".into()),
+                ask: None,
+                report: Some(report1.into()),
+            },
+            &mut out,
+        );
+        assert!(matches!(engine.phase, Phase::Turn(_)), "should start a turn when idle");
+        assert!(out.iter().any(|o| matches!(
+            o,
+            Out::Chat(chat::Event::User { text, queued: false, .. }) if text == report1
+        )));
+        assert!(out.iter().any(|o| matches!(
+            o,
+            Out::Agent(line) if line.contains("session/prompt") && line.contains("pane 7 (codex) finished in 12s")
+        )));
+
+        // 2. Turn running (even with omp_rpc = true) -> queues behind the current turn WITHOUT steering.
+        out.clear();
+        let report2 = "[cursio] pane 8 (claude) finished in 20s. Its last answer: \"Done 2\" (read all of it: cursio read 8)";
+        engine.on_subagent_wake(
+            crate::wire::SubagentWake {
+                parent_pane: 1,
+                child_pane: 8,
+                child_name: Some("claude".into()),
+                state: AgentState::Done,
+                message: Some("Done 2".into()),
+                ask: None,
+                report: Some(report2.into()),
+            },
+            &mut out,
+        );
+        assert_eq!(engine.queue.len(), 1);
+        assert_eq!(engine.queue[0].text, report2);
+        assert!(out.iter().any(|o| matches!(
+            o,
+            Out::Chat(chat::Event::User { text, queued: true, .. }) if text == report2
+        )));
+        assert!(
+            !out.iter().any(|o| matches!(
+                o,
+                Out::Agent(line) if line.contains("omp/follow_up")
+                    || line.contains("omp/promote_queued_message")
+                    || line.contains("session/cancel")
+            )),
+            "must never steer or cancel an active parent turn: {out:?}"
+        );
+
+        // 3. Pending Ask (`!self.asks.is_empty()`) -> held in `held_wakes` until the Ask is answered.
+        out.clear();
+        engine.permission(
+            json!(99),
+            &json!({
+                "toolCall": {"toolCallId": "tc-1", "title": "Run git status"},
+                "options": [
+                    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "deny", "name": "Deny", "kind": "reject_once"}
+                ]
+            }),
+            &mut out,
+        );
+        assert_eq!(engine.asks.len(), 1);
+
+        out.clear();
+        let report3 = "[cursio] pane 9 (pi) failed in 5s: \"exit 1\" (read all of it: cursio read 9)";
+        engine.on_subagent_wake(
+            crate::wire::SubagentWake {
+                parent_pane: 1,
+                child_pane: 9,
+                child_name: Some("pi".into()),
+                state: AgentState::Error,
+                message: Some("exit 1".into()),
+                ask: None,
+                report: Some(report3.into()),
+            },
+            &mut out,
+        );
+        // Note is still emitted immediately, but the user-role message is held in `held_wakes`.
+        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Note { bad: true, .. }))));
+        assert_eq!(engine.held_wakes.len(), 1);
+        assert_eq!(engine.queue.len(), 1, "report3 must not enter queue while Ask is open");
+
+        // Answering the Ask flushes `held_wakes` into the queue behind the running turn.
+        out.clear();
+        engine.key(Key::Enter, &mut out);
+        assert!(engine.asks.is_empty());
+        assert!(engine.held_wakes.is_empty());
+        assert_eq!(engine.queue.len(), 2);
+        assert_eq!(engine.queue[1].text, report3);
+        assert!(out.iter().any(|o| matches!(
+            o,
+            Out::Chat(chat::Event::User { text, queued: true, .. }) if text == report3
+        )));
     }
 }

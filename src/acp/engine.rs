@@ -685,6 +685,8 @@ pub struct Engine {
     pub(super) steered: Vec<String>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
+    /// Child `[cursio]` reports held while an Ask is open (`!self.asks.is_empty()`), flushed when the last Ask is answered.
+    pub(super) held_wakes: VecDeque<String>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -761,6 +763,7 @@ impl Engine {
             fork_fallback_note: None,
             steered: Vec::new(),
             queue_paused: false,
+            held_wakes: VecDeque::new(),
         }
     }
 
