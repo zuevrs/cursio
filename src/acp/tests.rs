@@ -4199,8 +4199,10 @@ struct Repo {
 
 impl Repo {
     fn new(name: &str) -> Option<Repo> {
+        static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let git = crate::disk::git()?;
-        let dir = std::env::temp_dir().join(format!("cursio-acp-keep-{name}-{}", std::process::id()));
+        let n = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("cursio-acp-keep-{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
@@ -4293,7 +4295,9 @@ fn a_chat_that_is_not_asked_to_keeps_nothing_and_says_nothing_of_it() {
 
 #[test]
 fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_goes_on() {
-    let dir = std::env::temp_dir().join(format!("cursio-acp-keep-nogit-{}", std::process::id()));
+    static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("cursio-acp-keep-nogit-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // A folder that git knows nothing of, in a temp folder that is no repository either (unless the machine made it one).
     let mut talk = Talk::new(Options { cwd: dir.clone(), checkpoints: checkpoints_on(), ..chatty() });
