@@ -9,7 +9,7 @@
 //! `A` to `Z` and `1` to `9` pick a row; one that appears while something is written, or while the keyboard is anywhere else, does not take
 //! it (a half-typed message, or a terminal in another pane, is never taken). It is reached by a click, or by Tab.
 
-use super::ask_card::{self, Act, Always, Draft, Foot, Look, Press, Reply, Spec};
+use super::ask_card::{self, Act, Always, Draft, Foot, Look, On, Press, Reply, Spec};
 use super::*;
 use gpui_kit::KeyDownEvent;
 use std::rc::Rc;
@@ -128,7 +128,7 @@ impl ChatView {
         // A card whose conversation was changed before `ask_sync` came to it is drawn from nothing.
         let draft = if self.ask.of == Some(ask.id) { self.ask.draft.clone() } else { Draft::default() };
         let view = cx.entity().downgrade();
-        let on: Rc<dyn Fn(Act, &mut Window, &mut App)> = Rc::new(move |act, window, cx| {
+        let on: On = Rc::new(move |act, window, cx| {
             view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
         });
         let words = self.ask.field.read(cx).text().to_string();
