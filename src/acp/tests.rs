@@ -2356,6 +2356,156 @@ fn a_window_stops_the_agent_and_what_was_asked_is_let_go_of() {
     assert!(matches!(talk.heard().last(), Some(chat::Event::Done { how: chat::How::Stopped, .. })));
 }
 
+/// The asks among what a window was told, in the order they were told.
+fn asks_told(told: &[chat::Event]) -> Vec<(u64, String, chat::Shape)> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Ask { id, title, shape, .. } => Some((*id, title.clone(), shape.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn parser_question(id: u64) -> Value {
+    elicits(id, "Which parser?", json!({"parser": {"type": "string", "title": "Which parser?", "oneOf": [
+        {"const": "hand", "title": "Hand-written"}, {"const": "pest", "title": "pest"}]}}))
+}
+
+#[test]
+fn what_was_answered_stays_in_what_a_window_is_told_again() {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    talk.hears(parser_question(70));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Answered { id: ask, label: Some("Hand-written".into()), ok: true }), "{told:?}");
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"parser": "hand"}}));
+    // A window that comes late, or that asks again after its link was cut, is told the question and then its answer: what was answered
+    // is a line of the conversation that it does not lose.
+    talk.later(Duration::from_secs(5));
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    assert_eq!(told[0], chat::Event::Reset);
+    let asked = told.iter().position(|event| matches!(event, chat::Event::Ask { id, .. } if *id == ask)).expect("the question");
+    let answered = told
+        .iter()
+        .position(|event| matches!(event, chat::Event::Answered { id, label: Some(label), ok: true } if *id == ask && label == "Hand-written"))
+        .expect("the answer");
+    assert!(asked < answered, "{told:?}");
+    // It is told once: a window that reads it twice does not have two lines.
+    assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::Ask { id, .. } if *id == ask)).count(), 1, "{told:?}");
+}
+
+#[test]
+fn an_ask_that_was_let_go_of_says_skipped_and_one_that_was_stopped_says_nothing() {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    // A question let go of is Skipped, and the agent is told it was not answered.
+    talk.hears(parser_question(71));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: None });
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Answered { id: ask, label: Some(chat::SKIPPED.into()), ok: false }), "{told:?}");
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "cancel"}));
+    // A permission let go of is refused where the agent offers a refusal, and says Skipped where it offers none.
+    talk.update(call("t1", "Run it", "execute", "in_progress"));
+    talk.hears(permission_request(72, "t1", &ALLOW_OR_NOT));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: None });
+    assert!(talk.heard().contains(&chat::Event::Answered { id: ask, label: Some("Reject".into()), ok: false }));
+    talk.hears(permission_request(73, "t1", &[("once", "Allow once", "allow_once")]));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: None });
+    assert!(talk.heard().contains(&chat::Event::Answered { id: ask, label: Some(chat::SKIPPED.into()), ok: false }));
+    // What was stopped with the turn was not answered by anybody: it says nothing, and the window words it "Not answered".
+    talk.hears(permission_request(74, "t1", &ALLOW_OR_NOT));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Cancel);
+    assert!(talk.heard().contains(&chat::Event::Answered { id: ask, label: None, ok: false }));
+}
+
+#[test]
+fn a_second_ask_waits_behind_the_first_and_never_takes_its_place() {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.update(call("t1", "Run a", "execute", "in_progress"));
+    talk.update(call("t2", "Run b", "execute", "in_progress"));
+    talk.heard();
+    talk.hears(permission_request(42, "t1", &ALLOW_OR_NOT));
+    let told = talk.heard();
+    let asks = asks_told(&told);
+    assert_eq!(asks.len(), 1, "{told:?}");
+    let first = asks[0].0;
+    // What the window needs to word each offer is told with it, so that it does not guess from the names.
+    assert_eq!(asks[0].2.ways, ["allow_once", "allow_always", "reject_once"]);
+    assert_eq!(asks[0].2.behind, 0);
+    // A second request while the first is open: the first is told again with how many wait behind it, and the second is not asked yet.
+    talk.hears(permission_request(43, "t2", &ALLOW_OR_NOT));
+    let told = talk.heard();
+    let asks = asks_told(&told);
+    assert_eq!(asks.len(), 1, "{told:?}");
+    assert_eq!((asks[0].0, asks[0].2.behind), (first, 1));
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "nobody has answered yet");
+    // Answered, the first goes to its own request, and the second is asked with nobody behind it.
+    talk.says(chat::Input::Answer { ask: first, choice: Some(0) });
+    let sent = talk.sent.last().unwrap();
+    assert_eq!((sent["id"].clone(), sent["result"]["outcome"]["optionId"].clone()), (json!(42), json!("once")));
+    let told = talk.heard();
+    let (second, ..) = ask_of(&told);
+    assert_ne!(second, first);
+    assert_eq!(asks_told(&told).last().unwrap().2.behind, 0);
+    talk.says(chat::Input::Answer { ask: second, choice: Some(2) });
+    let sent = talk.sent.last().unwrap();
+    assert_eq!((sent["id"].clone(), sent["result"]["outcome"]["optionId"].clone()), (json!(43), json!("no")));
+    assert!(talk.asks_is_empty());
+    // A window that comes late is told the first once, with the answer it got, and not the first twice.
+    talk.later(Duration::from_secs(5));
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    let asks = asks_told(&told);
+    assert_eq!(asks.iter().map(|(id, ..)| *id).collect::<Vec<_>>(), [first, second], "{told:?}");
+}
+
+#[test]
+fn the_questions_of_one_form_are_asked_in_order_and_answered_in_order() {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    talk.hears(elicits(
+        80,
+        "Answer 3 questions",
+        json!({
+            "q0": {"type": "string", "title": "Which parser?", "oneOf": [{"const": "hand", "title": "Hand-written"}, {"const": "pest", "title": "pest"}]},
+            "q1": {"type": "array", "title": "Which checks?", "items": {"anyOf": [{"const": "fmt", "title": "Format"}, {"const": "lint", "title": "Lint"}]}},
+            "q2": {"type": "string", "title": "Which branch?", "oneOf": [{"const": "main", "title": "main"}, {"const": "dev", "title": "dev"}]},
+        }),
+    ));
+    let told = talk.heard();
+    let asks = asks_told(&told);
+    assert_eq!((asks.len(), asks[0].1.as_str(), asks[0].2.step), (1, "Which parser?", Some((0, 3))), "{told:?}");
+    talk.says(chat::Input::Answer { ask: asks[0].0, choice: Some(1) });
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Answered { id: asks[0].0, label: Some("pest".into()), ok: true }), "{told:?}");
+    let asks_two = asks_told(&told);
+    assert_eq!((asks_two.len(), asks_two[0].1.as_str(), asks_two[0].2.step, asks_two[0].2.multi), (1, "Which checks?", Some((1, 3)), true), "{told:?}");
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "the agent is told when the last one is answered, not before");
+    talk.says(chat::Input::Pick { ask: asks_two[0].0, chosen: vec![1, 0], text: None });
+    let told = talk.heard();
+    let asks_three = asks_told(&told);
+    assert_eq!((asks_three.len(), asks_three[0].1.as_str(), asks_three[0].2.step), (1, "Which branch?", Some((2, 3))), "{told:?}");
+    // The first of them does not come back, and the three ids are three.
+    assert!(asks[0].0 < asks_two[0].0 && asks_two[0].0 < asks_three[0].0);
+    talk.says(chat::Input::Answer { ask: asks_three[0].0, choice: Some(1) });
+    assert_eq!(
+        talk.sent.last().unwrap()["result"],
+        json!({"action": "accept", "content": {"q0": "pest", "q1": ["lint", "fmt"], "q2": "dev"}})
+    );
+    assert!(talk.asks_is_empty());
+}
+
 #[test]
 fn a_window_that_comes_late_is_told_it_all_again() {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });

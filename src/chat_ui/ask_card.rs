@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::controls::{self, FieldState};
+use crate::theme::{HOVER_STEP, PRESSED_STEP, SELECTED_STEP};
 use crate::design::{self, R_CONTROL, R_PANEL, Surface as _, Tone};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::ElementId;
@@ -30,6 +31,19 @@ const CODE_LINES: usize = 6;
 
 /// How tall a row of the card is.
 const ROW_HEIGHT: f32 = controls::ROW;
+/// How many rows a card shows before its list scrolls.
+const ROWS_SHOWN: usize = 7;
+
+/// What the card is filled with: the fill of the field under it, so that the two are of one family, a lit surface on the pane. (Raised is
+/// the pane itself in a dark scheme: a card of it would not stand off.)
+pub(super) fn ground(theme: Theme) -> gpui_kit::Hsla {
+    field_ground(theme)
+}
+
+/// What a thing on the card is filled with in a state: a step of the text's colour over the card's own ground.
+pub(super) fn lit(theme: Theme, step: f32) -> gpui_kit::Hsla {
+    mix(ground(theme), theme.text, step)
+}
 
 // ---- what the card is told ------------------------------------------------------------------
 
@@ -534,7 +548,7 @@ enum Weight {
     Ghost,
 }
 
-fn foot_button(id: ElementId, name: String, label: String, weight: Weight, tip: Option<String>, off: bool, theme: Theme, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+fn foot_button(id: ElementId, name: String, label: String, weight: Weight, tip: Option<String>, off: bool, theme: Theme, cx: &mut App, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     let button = gpui_kit::component::button::Button::new(id)
         .label(SharedString::from(label))
         .with_size(Size::Small)
@@ -543,11 +557,25 @@ fn foot_button(id: ElementId, name: String, label: String, weight: Weight, tip: 
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .rounded(px(R_CONTROL))
+        .tab_stop(false)
         .disabled(off)
         .map(|button| match weight {
             Weight::Primary => button.primary(),
-            Weight::Quiet => button.secondary(),
-            Weight::Ghost => button.secondary().bg(gpui_kit::transparent_black()).text_color(dim(theme)),
+            // A button that is a step lit over the card, and one that is a word until it is pointed at.
+            Weight::Quiet => button.custom(
+                ButtonCustomVariant::new(cx)
+                    .color(lit(theme, SELECTED_STEP))
+                    .foreground(theme.text)
+                    .hover(lit(theme, PRESSED_STEP))
+                    .active(lit(theme, 0.20)),
+            ),
+            Weight::Ghost => button.custom(
+                ButtonCustomVariant::new(cx)
+                    .color(gpui_kit::transparent_black())
+                    .foreground(dim(theme))
+                    .hover(lit(theme, HOVER_STEP))
+                    .active(lit(theme, SELECTED_STEP)),
+            ),
         })
         .when_some(tip, |button, tip| button.tooltip(tip))
         .on_click(move |_: &ClickEvent, window, cx| on(window, cx));
@@ -619,14 +647,14 @@ fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Loo
         .py(px(5.0))
         .rounded(px(R_CONTROL))
         .text_size(px(ROW))
-        .when(!off, |this| this.cursor_pointer().hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised))
-        .when(picked, |this| this.selected_tone(&theme, Tone::Raised))
+        .when(!off, |this| this.cursor_pointer().hover(move |style| style.bg(lit(theme, HOVER_STEP))).active(move |style| style.bg(lit(theme, PRESSED_STEP))))
+        .when(picked, |this| this.bg(lit(theme, SELECTED_STEP)))
         .when(cursor, |this| this.shadow(design::focus_ring(&theme)))
         .child(
             div().h(px(ROW_HEIGHT - 10.0)).flex_none().flex().items_center().child(controls::key_cap_over(
                 badge_of(at),
                 theme.text_faint,
-                design::hover(&theme, Tone::Raised),
+                lit(theme, if picked { PRESSED_STEP } else { HOVER_STEP }),
             )),
         )
         .child(
@@ -674,7 +702,7 @@ fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
     let writes = spec.rows.is_empty();
     let field = look.field.take();
     let badge = (!writes).then(|| {
-        div().h(px(ROW_HEIGHT - 10.0)).flex_none().flex().items_center().child(controls::key_cap_over(badge_of(at), theme.text_faint, design::hover(&theme, Tone::Raised)))
+        div().h(px(ROW_HEIGHT - 10.0)).flex_none().flex().items_center().child(controls::key_cap_over(badge_of(at), theme.text_faint, lit(theme, if picked { PRESSED_STEP } else { HOVER_STEP })))
     });
     let words = spec.other.clone().unwrap_or_default();
     let label = if writes { None } else { Some(format!("{}\u{2026}", words.trim_end_matches(['\u{2026}', '.']).trim())) };
@@ -689,8 +717,10 @@ fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
         .py(px(if picked || writes { 1.0 } else { 5.0 }))
         .rounded(px(R_CONTROL))
         .text_size(px(ROW))
-        .when(!picked && !writes && !draft.sent, |this| this.cursor_pointer().hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised))
-        .when(picked && !writes, |this| this.selected_tone(&theme, Tone::Raised))
+        .when(!picked && !writes && !draft.sent, |this| {
+            this.cursor_pointer().hover(move |style| style.bg(lit(theme, HOVER_STEP))).active(move |style| style.bg(lit(theme, PRESSED_STEP)))
+        })
+        .when(picked && !writes, |this| this.bg(lit(theme, SELECTED_STEP)))
         .when(cursor && !picked, |this| this.shadow(design::focus_ring(&theme)))
         .children(badge)
         .child(match (picked || writes, field) {
@@ -735,7 +765,7 @@ fn shut_button(id: u64, theme: Theme, on: Rc<dyn Fn(Act, &mut Window, &mut App)>
         .justify_center()
         .rounded(px(R_CONTROL))
         .cursor_pointer()
-        .hover_tone(&theme, Tone::Raised)
+        .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
         .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(true), window, cx));
     named(button, move || format!("chat-ask-{id}-shut")).into_any_element()
@@ -755,8 +785,8 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
         .items_center()
         .gap(px(design::SM))
         .rounded(px(R_PANEL))
-        .tone(&theme, Tone::Raised)
-        .hover_tone(&theme, Tone::Raised)
+        .bg(ground(theme))
+        .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
         .cursor_pointer()
         .text_size(px(12.5))
         .text_color(theme.text)
@@ -767,7 +797,7 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
 }
 
 /// The card.
-pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) -> AnyElement {
+pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, cx: &mut App) -> AnyElement {
     let theme = look.theme;
     let id = spec.id;
     let on = look.on.clone();
@@ -860,7 +890,18 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) 
     if spec.other.is_some() {
         rows.push(other_row(spec, draft, &mut look));
     }
-    let list = (!rows.is_empty()).then(|| div().w_full().flex().flex_col().gap(px(2.0)).children(rows));
+    // More rows than a card should be tall for scroll in their own box, with the edge of the last one showing that there are more.
+    let scrolls = rows.len() > ROWS_SHOWN;
+    let list = (!rows.is_empty()).then(|| {
+        div()
+            .id(("ask-rows", id as usize))
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .when(scrolls, |this| this.max_h(px(ROW_HEIGHT * ROWS_SHOWN as f32 + 2.0 * (ROWS_SHOWN as f32 - 1.0) + ROW_HEIGHT / 2.0)).overflow_y_scroll())
+            .children(rows)
+    });
     // The foot: where in a set it is, what is said once if the answer could not go, and the buttons.
     let note = draft.failed.map(|why| div().text_size(px(META)).text_color(red(theme)).child(why));
     let steps = spec.step.map(|(at, of)| {
@@ -885,6 +926,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) 
                     None,
                     off,
                     theme,
+                    cx,
                     move |window, cx| skip(Act::Skip, window, cx),
                 ),
                 foot_button(
@@ -895,6 +937,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) 
                     None,
                     off || !sendable,
                     theme,
+                    cx,
                     move |window, cx| send(Act::Send, window, cx),
                 ),
             ]
@@ -907,7 +950,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) 
                     None => format!("chat-ask-session-{id}"),
                 };
                 let tap = on.clone();
-                buttons.push(foot_button(("ask-always", id as usize).into(), name, "Always allow".to_string(), Weight::Ghost, Some(always.scope.clone()), off, theme, move |window, cx| {
+                buttons.push(foot_button(("ask-always", id as usize).into(), name, "Always allow".to_string(), Weight::Ghost, Some(always.scope.clone()), off, theme, cx, move |window, cx| {
                     tap(Act::Always, window, cx)
                 }));
             }
@@ -921,6 +964,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) 
                     None,
                     off,
                     theme,
+                    cx,
                     move |window, cx| tap(Act::Reject, window, cx),
                 ));
             }
@@ -933,6 +977,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) 
                 None,
                 off,
                 theme,
+                cx,
                 move |window, cx| tap(Act::Allow, window, cx),
             ));
             buttons
@@ -953,7 +998,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str) 
         .gap(px(design::MD))
         .p(px(controls::CARD_PAD))
         .rounded(px(R_PANEL))
-        .tone(&theme, if look.focused { Tone::Floating } else { Tone::Raised })
+        .bg(ground(theme))
         .child(head)
         .children(code)
         .children(list)

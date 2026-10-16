@@ -116,13 +116,25 @@ fn what_is_sent_leaves_the_field_with_its_files(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_stop_a_pick_and_a_message_said_again_that_did_not_go_say_so_and_the_picks_are_kept(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![Event::Working { doing: Some("thinking".into()), secs: 0 }]);
-    cx.update_window(handle, |_, _, cx| {
+fn a_stop_an_answer_and_a_message_said_again_that_did_not_go_say_so_and_the_picks_are_kept(cx: &mut TestAppContext) {
+    let ask = Event::Ask {
+        id: 7,
+        what: AskKind::Question,
+        title: "Which parts?".into(),
+        details: vec![],
+        offers: vec!["Docs".into(), "Tests".into(), "Lint".into()],
+        shape: chat::Shape { multi: true, ..chat::Shape::default() },
+    };
+    let (_guard, handle, terminal, view) = chat_window(cx, false, vec![Event::Working { doing: Some("thinking".into()), secs: 0 }, ask]);
+    cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.picks.insert(7, vec![0, 2]);
-            assert!(!view.submit_pick(7, None, cx));
-            assert_eq!(view.picks_of(7), [0, 2], "what was picked is still picked");
+            view.ask_sync(window, cx);
+            view.ask_act(ask_card::Act::Row(0), window, cx);
+            view.ask_act(ask_card::Act::Row(2), window, cx);
+            view.ask_act(ask_card::Act::Send, window, cx);
+            assert_eq!(view.ask.draft.picks, [0, 2], "what was picked is still picked");
+            assert!(!view.ask.draft.sent, "an answer that did not go is not waited for");
+            assert_eq!(view.ask.draft.failed, Some("Not sent: reconnecting"));
             view.say_again("once more".into(), Vec::new(), cx);
             assert!(!view.spoke);
             view.stop(cx);

@@ -8677,7 +8677,7 @@ mod tests {
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut at = 0;
         while at < count {
-            if paired(items, at) {
+            if paired(items, at) || waits(items, at) {
                 shown[at] = Shown::Hidden;
             }
             let mut end = at;
@@ -9193,12 +9193,7 @@ mod tests {
     fn a_colour_that_carries_words_is_deepened_only_as_far_as_its_ground_asks() {
         for appearance in [Appearance::Dark, Appearance::Light] {
             let theme = Theme::new(appearance);
-            // What stands behind the head of a card that asks, the tag of one of its choices, the field, and the pane.
-            for tone in [theme.accent, theme.warn] {
-                let (card, tag) = (ask_ground(tone, theme), tag_ground(tone, theme));
-                assert!(contrast(legible_on(tone, card, theme), card) >= READABLE, "{appearance:?}: the head of a card");
-                assert!(contrast(legible_on(tone, tag, theme), tag) >= READABLE, "{appearance:?}: the tag of a choice");
-            }
+            // What stands behind the field, and the pane.
             for ink in [theme.danger, theme.ok, theme.warn] {
                 let field = field_ground(theme);
                 assert!(contrast(legible_on(ink, field, theme), field) >= READABLE, "{appearance:?}: on the field");
@@ -9210,7 +9205,8 @@ mod tests {
         let dark = Theme::new(Appearance::Dark);
         assert_eq!(legible_on(dark.accent, pane(dark), dark), dark.accent);
         let light = Theme::new(Appearance::Light);
-        let tag = tag_ground(light.accent, light);
+        // A tag that is the accent a little, over a card that is the accent a little, over the pane: as the cards of a question once were.
+        let tag = over(light.accent.opacity(0.16), over(light.chip, over(light.accent.opacity(CARD_TINT), pane(light))));
         assert!(contrast(light.accent, tag) < READABLE, "the accent on a tinted tag is what the light theme gets wrong");
         let moved = legible_on(light.accent, tag, light);
         assert_ne!(moved, light.accent);
@@ -9503,12 +9499,15 @@ mod tests {
             let field = over(field_fill(theme), ground);
             check("text on the field", theme.text, field, READABLE);
             check("quiet words on the field", dim(theme), field, READABLE);
-            // What is written on the card of a question and on the tag of one of its choices, and on the chips under the field.
-            for tone in [theme.accent, theme.warn] {
-                let (card, tag) = (ask_ground(tone, theme), tag_ground(tone, theme));
-                check("the head of a card that asks", legible_on(tone, card, theme), card, READABLE);
-                check("the tag of a choice", legible_on(tone, tag, theme), tag, READABLE);
-            }
+            // What is written on the card of a question, on a row of it that is picked, and on the key that is its letter; and on the
+            // chips under the field.
+            let card = over(ask_card::ground(theme), ground);
+            let picked = over(ask_card::lit(theme, crate::theme::SELECTED_STEP), ground);
+            check("text on the card that asks", theme.text, card, READABLE);
+            check("quiet words on the card that asks", dim(theme), card, READABLE);
+            check("text on a picked row of the card", theme.text, picked, READABLE);
+            check("quiet words on a picked row of the card", dim(theme), picked, READABLE);
+            check("the letter of a row", theme.text_faint, over(ask_card::lit(theme, crate::theme::HOVER_STEP), ground), 3.0);
             let chip = over(mix(theme.chip, theme.text, 0.07), ground);
             check("quiet words on a chip", dim(theme), chip, READABLE);
             // The send button: what is drawn on the accent, a picture and so only 3 to 1.

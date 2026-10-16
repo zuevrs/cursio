@@ -1358,6 +1358,9 @@ impl ChatLog {
                         if let Some((at, of)) = ask.shape.step {
                             offers.push_str(&format!(" ({}/{of})", at + 1));
                         }
+                        if ask.shape.behind > 0 {
+                            offers.push_str(&format!(" +{} waiting", ask.shape.behind));
+                        }
                         offers
                     },
                     match &ask.answer {
@@ -1936,6 +1939,8 @@ mod tests {
                     multi: true,
                     free: Some("Other (type your own)".into()),
                     step: Some((1, 2)),
+                    ways: vec!["allow_once".into(), "reject_once".into()],
+                    behind: 2,
                 },
             },
             Event::Over,
