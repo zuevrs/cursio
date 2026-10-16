@@ -699,9 +699,9 @@ impl Workspace {
     }
 
     /// What the bar keeps for the person's own flows, next to the search: a new task (a worktree of its own, and an agent started in
-    /// it), and the Board of what the agents are doing, with the number of what waits for the person said on it in words and in the
-    /// colour of what it is, and no fill. The browser, the checkpoints, the schedules and the rest are in the bar's one menu
-    /// (`bar_menu.rs`).
+    /// it), every tab as a card (the key `Show All Tabs` has), and the Board of what the agents are doing, with the number of what
+    /// waits for the person said on it in words and in the colour of what it is, and no fill. The browser, the checkpoints, the
+    /// schedules and the rest are in the bar's one menu (`bar_menu.rs`).
     fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let remote = self.machine.is_some();
@@ -757,6 +757,16 @@ impl Workspace {
             .items_center()
             .gap(px(controls::XS))
             .child(probe::named(new_task, || "bar-new-task".to_string()))
+            // Every tab as a card of its own, which the key (and the palette) had and the bar did not. It is lit while the cards are
+            // up, as the Board's button is, and the same click puts them away.
+            .child(probe::named(
+                controls::icon_button("bar-all-tabs", ALL_TABS_ICON, theme)
+                    .on(Tone::Ground)
+                    .selected(self.overview.is_some())
+                    .tooltip(widgets::tip("Show all tabs", None, Command::ShowAllTabs.shortcut().map(str::to_string), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::ShowAllTabs, window, cx))),
+                || "bar-all-tabs".to_string(),
+            ))
             .child(board)
     }
 
@@ -1079,6 +1089,8 @@ impl Workspace {
 const BOARD_ICON: &str = assets::KANBAN;
 /// A new task is written to an agent: the pen on a square. The branch is the picture of a branch.
 const NEW_TASK_ICON: &str = assets::SQUARE_PEN;
+/// Every tab as a card: four equal squares, the kit's own, for the grid of miniatures that Show All Tabs opens.
+const ALL_TABS_ICON: &str = "icons/layout-grid.svg";
 
 /// What the Board button says when it is rested on: what waits for the person, or else what the Board is.
 fn board_hint(alerts: Alerts) -> String {
@@ -1173,7 +1185,7 @@ mod tests {
 
     #[test]
     fn the_cockpit_buttons_have_their_pictures_in_the_kits_set() {
-        let icons = [BOARD_ICON, NEW_TASK_ICON];
+        let icons = [BOARD_ICON, NEW_TASK_ICON, ALL_TABS_ICON];
         for path in icons {
             let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
             let svg = std::str::from_utf8(&svg).unwrap();
