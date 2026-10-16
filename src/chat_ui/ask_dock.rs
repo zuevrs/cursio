@@ -219,7 +219,8 @@ impl ChatView {
         let words = self.ask.field.read(cx).text().to_string();
         let Some(reply) = self.ask.draft.reply(spec, &words) else { return };
         let input = match reply {
-            Reply::One(at) => chat::Input::Answer { ask: ask.id, choice: Some(at) },
+            // A row sends the offer it stands for (the select of an extension leaves its cancelling offer out of the rows).
+            Reply::One(at) => chat::Input::Answer { ask: ask.id, choice: Some(spec.rows.get(at).map_or(at, |row| row.offer)) },
             Reply::Words(text) => chat::Input::Reply { ask: ask.id, text },
             Reply::Many(chosen, text) => chat::Input::Pick { ask: ask.id, chosen, text },
         };

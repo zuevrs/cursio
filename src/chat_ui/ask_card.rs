@@ -15,7 +15,7 @@
 use super::*;
 use crate::controls::{self, FieldState};
 use crate::theme::{HOVER_STEP, PRESSED_STEP, SELECTED_STEP};
-use crate::design::{self, R_CONTROL, R_PANEL, Surface as _, Tone};
+use crate::design::{self, R_CONTROL, R_PANEL, Tone};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::ElementId;
 use std::rc::Rc;
@@ -55,6 +55,9 @@ pub(crate) struct Choice {
     pub note: Option<String>,
     /// The agent recommends it.
     pub best: bool,
+    /// Which offer of the agent it sends. A row is not always the offer at its place: the select of an extension leaves out the offer
+    /// that cancels it, which is the card's own `Skip`.
+    pub offer: usize,
 }
 
 /// One button of a permission: what it says and which offer of the agent it sends.
@@ -427,6 +430,13 @@ pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
     }
     let at = ask.offers.iter().position(|offer| offer == label);
     let way = at.and_then(|at| ask.shape.ways.get(at)).map(String::as_str);
+    // The select of an extension is a question: what was chosen is said as it was, and the offer that cancels it was a skip.
+    if ask.shape.head.is_some() {
+        return match way {
+            Some("reject_once" | "reject_always") => "Skipped".to_string(),
+            _ => label.to_string(),
+        };
+    }
     match way {
         Some("allow_once") => "Allowed".to_string(),
         Some("allow_always") => "Always allowed".to_string(),
@@ -437,9 +447,18 @@ pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
     }
 }
 
+/// What the line says of an answer, and where it was answered from when that was not here (the rail).
+pub(crate) fn line_words(said: &str, from: Option<String>) -> String {
+    match from {
+        Some(from) => format!("{said} \u{b7} answered from {from}"),
+        None => said.to_string(),
+    }
+}
+
 /// The question as the line says it (the same words the card asked in).
 pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {
     match ask.what {
+        AskKind::Permission if ask.shape.head.is_some() => cut_to(first_line(&question_of(&ask.title).0), 100),
         AskKind::Permission => permission_question(kind, &ask.title, govern::command_of(&ask.details)),
         AskKind::Plan => format!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&ask.title), 70)),
         AskKind::Question => cut_to(first_line(&question_of(&ask.title).0), 100),
@@ -464,25 +483,27 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         behind: shape.behind,
         foot: Foot::Pick,
     };
-    let rows_of = |spec: &mut Spec| {
+    let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
             .offers
             .iter()
             .enumerate()
+            .filter(|(at, _)| Some(*at) != leave)
             .map(|(at, offer)| Choice {
                 label: offer.clone(),
                 note: shape.notes.get(at).filter(|note| !note.is_empty()).cloned(),
                 best: shape.pick == Some(at),
+                offer: at,
             })
             .collect();
     };
     match ask.what {
         AskKind::Permission => {
-            spec.question = permission_question(kind, &ask.title, command);
             spec.code = ask.details.clone();
             let plan = plan_of(&ask.offers, &shape.ways);
             match plan.allow {
                 Some(allow) if !plan.strays => {
+                    spec.question = permission_question(kind, &ask.title, command);
                     spec.foot = Foot::Permit {
                         allow: Verb { label: "Allow".to_string(), offer: allow },
                         reject: plan.reject.map(|offer| Verb { label: "Reject".to_string(), offer }),
@@ -491,8 +512,22 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                     // A permission has no rows, and no words of its own to write.
                     spec.other = None;
                 }
+                // The select of an extension (`pi-acp` asks it as a permission whose offers are its choices, and one that cancels) is a
+                // question in the words of its title, headed as the engine heads it. Its offer that cancels is the card's `Skip`.
+                _ if shape.head.is_some() => {
+                    let (question, mut notes) = question_of(&ask.title);
+                    spec.question = question;
+                    if let Some(head) = shape.head.clone().filter(|head| !head.is_empty()) {
+                        notes.insert(0, head);
+                    }
+                    spec.notes = notes;
+                    rows_of(&mut spec, plan.reject);
+                }
                 // What the card cannot tell as a button is a list, so that nothing that was offered is lost.
-                _ => rows_of(&mut spec),
+                _ => {
+                    spec.question = permission_question(kind, &ask.title, command);
+                    rows_of(&mut spec, None);
+                }
             }
         }
         AskKind::Plan => {
@@ -509,7 +544,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                     };
                     spec.other = None;
                 }
-                _ => rows_of(&mut spec),
+                _ => rows_of(&mut spec, None),
             }
         }
         AskKind::Question => {
@@ -520,7 +555,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             }
             spec.notes = notes;
             spec.code = ask.details.clone();
-            rows_of(&mut spec);
+            rows_of(&mut spec, None);
         }
     }
     spec
@@ -1005,11 +1040,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
 /// the number of the ask.
 pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, theme: Theme) -> AnyElement {
     let id = ask.id;
-    let said = answer_words(ask, answer);
-    let said = match from {
-        Some(from) => format!("{said} \u{b7} from {from}"),
-        None => said,
-    };
+    let said = line_words(&answer_words(ask, answer), from);
     let question = line_question(ask, kind);
     named(
         div()
@@ -1039,7 +1070,7 @@ mod tests {
             question: "Which parser?".to_string(),
             notes: Vec::new(),
             code: Vec::new(),
-            rows: rows.iter().map(|label| Choice { label: label.to_string(), note: None, best: false }).collect(),
+            rows: rows.iter().enumerate().map(|(at, label)| Choice { label: label.to_string(), note: None, best: false, offer: at }).collect(),
             multi,
             other: other.then(|| "Other (type your own)".to_string()),
             step: None,
@@ -1292,13 +1323,64 @@ mod tests {
         };
         let spec = spec_of(&question, "", Some("Subagent".into()), None);
         assert_eq!((spec.rows.len(), spec.reach(), spec.other_row()), (2, 3, Some(2)));
-        assert_eq!(spec.rows[0], Choice { label: "Hand-written".into(), note: Some("fast".into()), best: true });
+        assert_eq!(spec.rows[0], Choice { label: "Hand-written".into(), note: Some("fast".into()), best: true, offer: 0 });
         assert_eq!(spec.rows[1].note, None);
         assert_eq!((spec.notes.as_slice(), spec.step), (&["The notes are quiet.".to_string()][..], Some((0, 2))));
         assert_eq!(spec.badge.as_deref(), Some("Subagent"));
         // A set of one is not steps.
         let alone = Ask { shape: chat::Shape { step: Some((0, 1)), ..question.shape.clone() }, ..question };
         assert_eq!(spec_of(&alone, "", None, None).step, None);
+    }
+
+    #[test]
+    fn the_select_of_an_extension_is_a_question_and_its_cancel_is_the_skip() {
+        let ask = Ask {
+            id: 12,
+            what: AskKind::Permission,
+            title: "Pick a theme".into(),
+            details: vec![],
+            offers: strings(&["Dark", "Light", "Cancel"]),
+            shape: chat::Shape { head: Some("Extension UI".into()), ways: strings(&["allow_once", "allow_once", "reject_once"]), ..chat::Shape::default() },
+            answer: None,
+        };
+        let spec = spec_of(&ask, "other", None, None);
+        assert_eq!((spec.question.as_str(), spec.notes.as_slice()), ("Pick a theme", &["Extension UI".to_string()][..]));
+        assert_eq!(spec.foot, Foot::Pick);
+        // The offer that cancels is no row: the card's `Skip` sends it (the engine answers a dismissal with the refusal).
+        assert_eq!(spec.rows.iter().map(|row| (row.label.as_str(), row.offer)).collect::<Vec<_>>(), [("Dark", 0), ("Light", 1)]);
+        assert_eq!((spec.reach(), spec.other), (2, None));
+        // What was chosen is said as it was, and the cancel is a skip; the line asks in the words of the title.
+        assert_eq!(answer_words(&ask, &chat::Answer { label: Some("Light".into()), ok: true }), "Light");
+        assert_eq!(answer_words(&ask, &chat::Answer { label: Some("Cancel".into()), ok: false }), "Skipped");
+        assert_eq!(line_question(&ask, "other"), "Pick a theme");
+        // A row sends the offer it stands for, wherever the cancel is among them.
+        let first = Ask {
+            offers: strings(&["Cancel", "Dark", "Light"]),
+            shape: chat::Shape { ways: strings(&["reject_once", "allow_once", "allow_once"]), ..ask.shape.clone() },
+            ..ask.clone()
+        };
+        let spec = spec_of(&first, "other", None, None);
+        assert_eq!(spec.rows.iter().map(|row| row.offer).collect::<Vec<_>>(), [1, 2]);
+        // A permission that says yes more than once and has no head is still a list with every offer in it.
+        let plain = Ask { shape: chat::Shape { head: None, ..ask.shape.clone() }, ..ask };
+        assert_eq!(spec_of(&plain, "other", None, None).rows.len(), 3);
+    }
+
+    #[test]
+    fn the_line_of_an_ask_that_was_answered_elsewhere_says_where() {
+        let ask = Ask {
+            id: 13,
+            what: AskKind::Permission,
+            title: "Run cargo test".into(),
+            details: vec![],
+            offers: strings(&["Allow once", "Reject"]),
+            shape: chat::Shape { ways: strings(&["allow_once", "reject_once"]), ..chat::Shape::default() },
+            answer: None,
+        };
+        let answer = chat::Answer { label: Some("Allow once".into()), ok: true };
+        assert_eq!(answer_words(&ask, &answer), "Allowed");
+        assert_eq!(line_words(&answer_words(&ask, &answer), Some("the rail".into())), "Allowed \u{b7} answered from the rail");
+        assert_eq!(line_words("Allowed", None), "Allowed");
     }
 
     #[test]
