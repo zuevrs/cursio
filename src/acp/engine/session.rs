@@ -582,6 +582,37 @@ impl Engine {
         let items = self.settings.clone();
         self.window(out, chat::Event::Settings { items });
     }
+}
+
+#[cfg(test)]
+pub(crate) fn learned_settings(said: &Value) -> Vec<chat::Setting> {
+    let mut engine = Engine::new(Options {
+        command: vec!["/opt/fake/agent".into(), "--acp".into()],
+        cwd: PathBuf::from("/work/project"),
+        approve: Approve::Ask,
+        prompt: None,
+        once: false,
+        auth: None,
+        name: None,
+        thoughts: false,
+        interactive: true,
+        color: false,
+        width: 80,
+        chat: true,
+        resume: None,
+        fork: None,
+        list: false,
+        tools: crate::config::ChatTools::None,
+        mcp_servers: Vec::new(),
+        checkpoints: None,
+        omp_rpc: false,
+    });
+    let mut out = Vec::new();
+    engine.learn_settings(said, &mut out);
+    engine.settings
+}
+
+impl Engine {
 
     /// The commands of its own that the agent says it has (`/compact`, `/review`): a window offers them when a
     /// message begins with `/`. They are said again whenever they change, and told to the window when they do.

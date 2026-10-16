@@ -5390,55 +5390,7 @@ fn pi_acp_session_new_synthesizes_a_mode_setting_from_legacy_thinking_modes() {
     talk.hears(json!({
         "jsonrpc": "2.0",
         "id": 2,
-        "result": {
-            "sessionId": "pi-s1",
-            "configOptions": [
-                {
-                    "type": "select",
-                    "id": "model",
-                    "category": "model",
-                    "name": "Model",
-                    "description": "Select the model for this session",
-                    "currentValue": "anthropic/claude-sonnet-4-5",
-                    "options": [
-                        {"value": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "description": null}
-                    ]
-                },
-                {
-                    "type": "select",
-                    "id": "thought_level",
-                    "category": "thought_level",
-                    "name": "Thinking",
-                    "description": "Set the reasoning effort for this session",
-                    "currentValue": "medium",
-                    "options": [
-                        {"value": "off", "name": "Thinking: off", "description": null},
-                        {"value": "minimal", "name": "Thinking: minimal", "description": null},
-                        {"value": "low", "name": "Thinking: low", "description": null},
-                        {"value": "medium", "name": "Thinking: medium", "description": null},
-                        {"value": "high", "name": "Thinking: high", "description": null},
-                        {"value": "xhigh", "name": "Thinking: xhigh", "description": null}
-                    ]
-                }
-            ],
-            "models": {
-                "currentModelId": "anthropic/claude-sonnet-4-5",
-                "availableModels": [
-                    {"modelId": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "description": null}
-                ]
-            },
-            "modes": {
-                "currentModeId": "medium",
-                "availableModes": [
-                    {"id": "off", "name": "Thinking: off", "description": null},
-                    {"id": "minimal", "name": "Thinking: minimal", "description": null},
-                    {"id": "low", "name": "Thinking: low", "description": null},
-                    {"id": "medium", "name": "Thinking: medium", "description": null},
-                    {"id": "high", "name": "Thinking: high", "description": null},
-                    {"id": "xhigh", "name": "Thinking: xhigh", "description": null}
-                ]
-            }
-        }
+        "result": crate::chat_options::fixtures::pi()
     }));
     let items = talk
         .heard()

@@ -2536,15 +2536,12 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
     // Each entry is `(agent_label, who, settings_after_learn_settings, expected_left_chips, expected_right_picks)`.
     // Note: in `ChatView::render` (`src/chat_ui.rs:4103, 4192-4193`), `let (chips, picks) = self.settings_row(cx)`
     // renders `.children(clip).children(picks).children(chips)`, so on screen `right` (`picks`) stands to the left of `left` (`chips`).
+    use crate::chat_options::fixtures;
     let cases: Vec<(&str, &str, Vec<chat::Setting>, Vec<(&str, &str, bool)>, Vec<(&str, &str, bool)>)> = vec![
         (
             "omp (DeepSeek-V4.1-Flash, non-reasoning)",
             "omp",
-            vec![
-                setting("mode", "Mode", "mode", "default", "Default"),
-                setting("model", "Model", "model", "llm-router/deepseek", "DeepSeek-V4.1-Flash (auto, off-peak)"),
-                setting("thinking", "Thinking", "thought_level", "off", "Off"),
-            ],
+            fixtures::learned(&fixtures::omp_non_reasoning()),
             vec![("chat-setting-mode", "Default", true)],
             vec![
                 ("chat-setting-model", "DeepSeek-V4.1-Flash", false),
@@ -2554,11 +2551,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
         (
             "omp (GLM-5.3-FlashX, reasoning)",
             "omp",
-            vec![
-                setting("mode", "Mode", "mode", "default", "Default"),
-                setting("model", "Model", "model", "llm-router/glm-5.3-flashx", "GLM-5.3-FlashX (llm-router)"),
-                setting("thinking", "Thinking", "thought_level", "high", "high"),
-            ],
+            fixtures::learned(&fixtures::omp_reasoning()),
             vec![("chat-setting-mode", "Default", true)],
             vec![
                 ("chat-setting-model", "GLM-5.3-FlashX", false),
@@ -2568,11 +2561,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
         (
             "Claude Code (claude-agent-acp)",
             "Claude",
-            vec![
-                setting("mode", "Mode", "mode", "default", "Default"),
-                setting("model", "Model", "model", "default", "Default (recommended)"),
-                setting("effort", "Effort", "thought_level", "default", "Default"),
-            ],
+            fixtures::learned(&fixtures::claude_code()),
             vec![("chat-setting-mode", "Default", true)],
             vec![
                 ("chat-setting-model", "Default (recommended)", false),
@@ -2582,11 +2571,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
         (
             "Codex (codex-acp)",
             "Codex",
-            vec![
-                setting("mode", "Approval Preset", "mode", "auto", "Default"),
-                setting("model", "Model", "model", "gpt-5.4", "gpt-5.4"),
-                setting("reasoning_effort", "Reasoning Effort", "thought_level", "medium", "Medium"),
-            ],
+            fixtures::learned(&fixtures::codex()),
             vec![("chat-setting-mode", "Default", true)],
             vec![
                 ("chat-setting-model", "gpt-5.4", false),
@@ -2596,11 +2581,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
         (
             "Cursor Agent (parameterized select effort)",
             "Cursor",
-            vec![
-                setting("mode", "Mode", "mode", "agent", "Agent"),
-                setting("model", "Model", "model", "claude-4.5-sonnet", "Claude 4.5 Sonnet"),
-                setting("effort", "Effort", "thought_level", "high", "High"),
-            ],
+            fixtures::learned(&fixtures::cursor_select()),
             vec![("chat-setting-mode", "Agent", true)],
             vec![
                 ("chat-setting-model", "Claude 4.5 Sonnet", false),
@@ -2610,11 +2591,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
         (
             "OpenCode (opencode acp)",
             "OpenCode",
-            vec![
-                setting("mode", "Session Mode", "mode", "build", "build"),
-                setting("model", "Model", "model", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5"),
-                setting("effort", "Thinking", "thought_level", "default", "Default"),
-            ],
+            fixtures::learned(&fixtures::opencode()),
             vec![("chat-setting-mode", "build", true)],
             vec![
                 ("chat-setting-model", "Claude Sonnet 4.5", false),
@@ -2624,11 +2601,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
         (
             "Pi (pi-acp after learn_settings mode synthesis)",
             "Pi",
-            vec![
-                setting("mode", "Mode", "mode", "medium", "Thinking: medium"),
-                setting("model", "Model", "model", "anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5"),
-                setting("thought_level", "Thinking", "thought_level", "medium", "Thinking: medium"),
-            ],
+            fixtures::learned(&fixtures::pi()),
             vec![("chat-setting-mode", "Thinking: medium", true)],
             vec![
                 ("chat-setting-model", "Claude Sonnet 4.5", false),
@@ -2638,11 +2611,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
         (
             "dsh (@deepseek-ai/dsh-acp after flattened groups)",
             "dsh",
-            vec![
-                setting("mode", "Mode", "mode", "agent", "Agent"),
-                setting("model", "Model", "model", "deepseek/deepseek-chat", "DeepSeek V3"),
-                setting("reasoning_effort", "Thinking", "thought_level", "", "Provider default"),
-            ],
+            fixtures::learned(&fixtures::dsh()),
             vec![("chat-setting-mode", "Agent", true)],
             vec![
                 ("chat-setting-model", "DeepSeek V3", false),
