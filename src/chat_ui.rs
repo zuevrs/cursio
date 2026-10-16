@@ -3884,7 +3884,6 @@ impl Render for ChatView {
         forget_named("chat-ask-");
         forget_named("chat-answered-");
         forget_named("chat-drift-");
-        forget_named("chat-handoff-");
         forget_named("chat-suggest-");
         forget_named("chat-stop-spinner");
         forget_named("chat-sticky-");
@@ -4197,7 +4196,6 @@ impl Render for ChatView {
         let status = self.edge(cx);
         let footer = self.footer_bar(usable && !working, cx);
         let above = self.pills_above(working, cx).filter(|_| calm);
-        let handoff = self.handoff_bar(cx).filter(|_| calm);
         let goal = self.goal_line(cx).filter(|_| calm);
         let strip = self.plan_strip(cx).filter(|_| calm);
         let queued = self.queued_strip(strip.is_none(), cx);
@@ -4301,7 +4299,6 @@ impl Render for ChatView {
                 .flex_col()
                 .children(asking)
                 .children(above)
-                .children(handoff)
                 .children(goal)
                 .children(subagents)
                 // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends

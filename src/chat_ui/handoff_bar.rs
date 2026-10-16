@@ -1,10 +1,10 @@
 //! How much of the conversation goes along when it is handed to another agent or forked into a tab of its own (`handoff::HandoffMode`).
 //!
-//! The choice is made in a bar over the field that a chip in the strip under it opens, and it is kept for the rest of the chat: what the
-//! window does for a hand-off, a fork from a message and a switch of agent reads it (`ChatView::handoff_choice`) when it makes the brief.
-//! Full Context is what a hand-off always was, so a chat whose bar is never opened hands off as before. The changes that Summary + Git Diff
-//! carries are read when that mode is chosen, and again when a turn has ended since, away from the keys: the window's hand-off is
-//! synchronous and git is not to be waited for there.
+//! The mode is set by the hand-off door of the workspace (`ChatView::set_handoff_mode`), and it is kept for the rest of the chat: what the
+//! window does for a hand-off and a fork from a message reads it (`ChatView::handoff_choice`) when it makes the brief.
+//! Full Context is what a hand-off always was, so a chat whose mode was never changed hands off as before. The changes that Summary + Git Diff
+//! carries are read when that mode is chosen or when the door is about to open (`ChatView::prepare_handoff`), and again when a turn has
+//! ended since, away from the keys: the window's hand-off is synchronous and git is not to be waited for there.
 
 use super::*;
 use crate::gitops::{self, Scope};
@@ -20,16 +20,12 @@ struct Changes {
     after: Option<usize>,
     /// Where git could not say (it is not a clone, or it is not there) there is none.
     patch: Option<String>,
-    /// How many files, added lines and removed lines it has.
-    counts: (usize, usize, usize),
 }
 
 /// What a chat keeps of the choice.
 #[derive(Default)]
 pub(super) struct State {
     pub mode: HandoffMode,
-    /// Whether the bar is open.
-    pub open: bool,
     changes: Option<Changes>,
     /// Where the changes are being read.
     reading: Option<PathBuf>,
@@ -40,15 +36,6 @@ fn read_changes(root: &Path) -> Option<String> {
     let staged = gitops::diff_all(root, None, Scope::Staged).ok()?;
     let loose = gitops::diff_all(root, None, Scope::Unstaged).ok()?;
     Some(format!("{staged}{loose}").chars().take(MOST_KEPT).collect())
-}
-
-/// The mode in the few words of the chip.
-fn short(mode: HandoffMode) -> &'static str {
-    match mode {
-        HandoffMode::Full => "Full",
-        HandoffMode::SummaryAndDiff => "Summary + diff",
-        HandoffMode::PlanOnly => "Plan only",
-    }
 }
 
 impl ChatView {
@@ -66,7 +53,7 @@ impl ChatView {
         (mode, Extras { diff, todos })
     }
 
-    /// A pill of the bar was chosen: the mode is this from now on, and its changes are read where it has some.
+    /// A level of the hand-off door was chosen: the mode is this from now on, and its changes are read where it has some.
     pub(crate) fn set_handoff_mode(&mut self, mode: HandoffMode, cx: &mut Context<Self>) {
         self.handoff.mode = mode;
         if mode.carries_diff() {
@@ -75,21 +62,12 @@ impl ChatView {
         cx.notify();
     }
 
-    /// What a window does when it is about to show the choice, in the bar or in its door of a hand-off: the changes of the folder are read
+    /// What a window does when it is about to show the choice in its door of a hand-off: the changes of the folder are read
     /// if the mode that is chosen carries them, so they are there when the choice is made.
     pub(crate) fn prepare_handoff(&mut self, cx: &mut Context<Self>) {
         if self.handoff.mode.carries_diff() {
             self.read_handoff_changes(cx);
         }
-    }
-
-    /// The chip was clicked: the bar opens, or shuts.
-    pub(super) fn toggle_handoff_bar(&mut self, cx: &mut Context<Self>) {
-        self.handoff.open = !self.handoff.open;
-        if self.handoff.open {
-            self.prepare_handoff(cx);
-        }
-        cx.notify();
     }
 
     /// The footer that ended the last turn: what tells that another turn has ended since the changes were read.
@@ -122,163 +100,19 @@ impl ChatView {
             let folder = root.clone();
             let patch = cx.background_executor().spawn(async move { read_changes(&folder) }).await;
             this.update(cx, |this, cx| {
-                let counts = patch.as_deref().map_or((0, 0, 0), context::diff_counts);
                 this.handoff.reading = None;
-                this.handoff.changes = Some(Changes { root, after, patch, counts });
+                this.handoff.changes = Some(Changes { root, after, patch });
                 cx.notify();
             })
             .ok();
         })
         .detach();
     }
-
-    /// The chip in the strip under the field: how much a hand-off carries, and a way to the bar that changes it. It is there once there is
-    /// something to hand off, and tinted when what goes along is not the whole of it. Nothing before then.
-    pub(super) fn handoff_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let handing = self.terminal.read(cx).chat().is_some_and(|log| !log.over && log.items.iter().any(|item| matches!(item, Item::User { queued: false, .. })));
-        if !handing {
-            return None;
-        }
-        let theme = self.theme;
-        let mode = self.handoff.mode;
-        let lean = mode != HandoffMode::Full;
-        let ink = if lean { legible(theme.accent, theme) } else { dim(theme) };
-        let view = cx.entity().downgrade();
-        Some(named(
-            div()
-                .id("chat-footer-handoff-pill")
-                .flex_none()
-                .h(px(CHIP))
-                .px(px(S2))
-                .flex()
-                .items_center()
-                .gap(px(S1))
-                .rounded(px(CHIP / 2.0))
-                .bg(if lean { theme.accent.opacity(0.12) } else { theme.chip })
-                .text_size(px(META))
-                .text_color(ink)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip_with("What a hand-off carries".to_string(), mode.note().to_string(), theme))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    view.update(cx, |this, cx| this.toggle_handoff_bar(cx)).ok();
-                })
-                .child(glyph(assets::SWAP, 11.0, ink))
-                .child(SharedString::from(format!("Hand-off: {}", short(mode)))),
-            || "chat-footer-handoff".to_string(),
-        )
-        .into_any_element())
-    }
-
-    /// The bar over the field while it is open: the three modes as pills, what the chosen one carries, and where it has changes how many.
-    pub(super) fn handoff_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.handoff.open {
-            return None;
-        }
-        let theme = self.theme;
-        let dim = dim(theme);
-        let mode = self.handoff.mode;
-        let view = cx.entity().downgrade();
-        let pills = HandoffMode::ALL.map(|pill| {
-            let chosen = pill == mode;
-            let pick = view.clone();
-            named(
-                div()
-                    .id(("chat-handoff-pill", pill as usize))
-                    .flex_none()
-                    .h(px(PILL))
-                    .px(px(S3))
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .rounded(px(PILL / 2.0))
-                    .border_1()
-                    .border_color(if chosen { theme.accent.opacity(0.7) } else { theme.card_border })
-                    .bg(if chosen { theme.accent.opacity(0.16) } else { theme.chip })
-                    .text_size(px(META))
-                    .font_weight(if chosen { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                    .text_color(if chosen { theme.text } else { dim })
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .tooltip(widgets::tip_with(pill.label().to_string(), pill.note().to_string(), theme))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        pick.update(cx, |this, cx| this.set_handoff_mode(pill, cx)).ok();
-                    })
-                    .when(chosen, |this| this.child(glyph(assets::CHECK, 11.0, legible(theme.accent, theme))))
-                    .child(pill.label()),
-                move || format!("chat-handoff-mode-{}", pill.key()),
-            )
-        });
-        let now = match (mode.carries_diff(), &self.handoff.changes, self.handoff.reading.is_some()) {
-            (false, _, _) => mode.note().to_string(),
-            (true, _, _) if !self.local => "The changes cannot be read for an agent on another computer: the brief will say so".to_string(),
-            (true, _, true) => "Reading the uncommitted changes".to_string(),
-            (true, Some(Changes { patch: Some(patch), counts, .. }), false) if !patch.trim().is_empty() => {
-                format!("{} \u{b7} {}", mode.note(), context::diff_label(counts.0, counts.1, counts.2, false))
-            }
-            (true, Some(Changes { patch: Some(_), .. }), false) => "Nothing is uncommitted in the folder: the brief will say so".to_string(),
-            (true, _, false) => "The changes could not be read: the brief will say so".to_string(),
-        };
-        let close = view.clone();
-        Some(named(
-            div()
-                .w_full()
-                .min_w_0()
-                .mb(px(S2))
-                .px(px(S3))
-                .py(px(S2))
-                .flex()
-                .flex_col()
-                .gap(px(S2))
-                .rounded(px(CARD))
-                .bg(theme.chip)
-                .border_1()
-                .border_color(theme.card_border)
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(S2))
-                        .child(glyph(assets::SWAP, 13.0, dim))
-                        .child(div().flex_1().min_w_0().truncate().text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("What a hand-off carries"))
-                        .child(named(
-                            div()
-                                .id("chat-handoff-close-box")
-                                .size(px(22.0))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(S1))
-                                .cursor_pointer()
-                                .hover(|style| style.bg(theme.pill_hover))
-                                .tooltip(widgets::tip_with("Close".to_string(), "Keep the choice and put the bar away".to_string(), theme))
-                                .on_click(move |_: &ClickEvent, _, cx| {
-                                    close.update(cx, |this, cx| this.toggle_handoff_bar(cx)).ok();
-                                })
-                                .child(glyph(assets::CLOSE, 11.0, theme.text_faint)),
-                            || "chat-handoff-close".to_string(),
-                        )),
-                )
-                .child(div().w_full().flex().flex_wrap().gap(px(S2)).children(pills))
-                .child(div().w_full().text_size(px(META)).line_height(relative(1.45)).text_color(dim).child(SharedString::from(format!(
-                    "{now}. It applies to Fork from here, to Switch agent and to Hand off."
-                )))),
-            || "chat-handoff-bar".to_string(),
-        )
-        .into_any_element())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_chip_says_the_mode_in_few_words() {
-        assert_eq!(HandoffMode::ALL.map(short), ["Full", "Summary + diff", "Plan only"]);
-    }
 
     #[test]
     fn the_changes_are_read_from_a_clone_the_staged_ones_first_and_no_more_than_the_window_keeps() {

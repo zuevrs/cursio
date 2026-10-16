@@ -1159,8 +1159,6 @@ impl ChatView {
                 }
             }
         }
-        // Kept until `handoff_pill_out` removes the two `handoff_chip` lines and `composer_footer_row` moves `usage_ring` into the card.
-        let handoff_chip = self.handoff_chip(cx);
         let (usage, breakdown) = {
             let term = self.terminal.read(cx);
             let log = term.chat();
@@ -1177,7 +1175,7 @@ impl ChatView {
             (u, b)
         };
         let ring = usage_ring(usage.as_ref(), breakdown, theme, &view, can_compact, cx);
-        if chips.is_empty() && handoff_chip.is_none() && ring.is_none() {
+        if chips.is_empty() && ring.is_none() {
             forget_named("chat-footer-bar");
             return None;
         }
@@ -1199,8 +1197,7 @@ impl ChatView {
                             .flex()
                             .items_center()
                             .gap(px(S1))
-                            .children(chips)
-                            .children(handoff_chip),
+                            .children(chips),
                     )
                     .children(ring),
                 || "chat-footer-bar".to_string(),
