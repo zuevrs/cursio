@@ -4,6 +4,9 @@ mod turns;
 mod updates;
 mod keep;
 
+#[cfg(test)]
+pub(crate) use self::session::learned_settings;
+
 use super::*;
 
 // ---- the conversation -------------------------------------------------------------------

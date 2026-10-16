@@ -23,6 +23,7 @@ mod ask;
 mod asked;
 mod browser;
 mod chat;
+mod chat_options;
 mod checkpoint;
 mod cmdblocks;
 mod codex_bridge;
