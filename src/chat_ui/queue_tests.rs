@@ -61,7 +61,7 @@ fn a_message_that_waits_is_drawn_once_over_the_field_and_has_its_row_when_the_ag
             assert!(matches!(&log.items[2], Item::User { text, queued: false, .. } if text == "First queued"), "{:?}", log.items);
             assert!(matches!(&log.items[3], Item::User { queued: true, .. }) && matches!(&log.items[4], Item::User { queued: true, .. }));
         }
-        assert!(all.contains("msg-copy-2:") && all.contains("msg-quote-2:"), "the message that was taken has its row, numbered as its item, in:\n{all}");
+        assert!(all.contains("msg-copy-2:") && !all.contains("msg-quote-2:"), "the message that was taken has its row (Copy only: Quote is the bar over a selection), numbered as its item, in:\n{all}");
         for ix in [3, 4] {
             assert!(!all.contains(&format!("msg-copy-{ix}:")), "the item {ix} still waits in:\n{all}");
             assert_eq!(height_of(&view, ix, cx), Some(0.0), "and has no room");

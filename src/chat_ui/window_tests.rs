@@ -4726,7 +4726,9 @@ fn the_ring_round_the_box_is_drawn_while_the_keyboard_is_in_its_words_and_not_af
 #[gpui_kit::test]
 fn revert_to_here_and_edit_send_emit_restart_from_when_local_and_not_when_remote(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(false));
-    let restarts: std::rc::Rc<std::cell::RefCell<Vec<(usize, Option<(String, Vec<String>)>)>>> = Default::default();
+    // What each `RestartFrom` carried: how many items are kept and what is said again (words and files), if anything.
+    type Said = Option<(String, Vec<String>)>;
+    let restarts: std::rc::Rc<std::cell::RefCell<Vec<(usize, Said)>>> = Default::default();
     let recorded = restarts.clone();
     cx.update(|cx| {
         cx.subscribe(&view, move |_, event: &ChatEvent, _| {

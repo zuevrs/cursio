@@ -432,7 +432,7 @@ impl ChatView {
     /// Escape, while the bar is up, takes it away and is nothing else (it is not the stop of the agent). Whether it was up: a selection
     /// that has no words yet has no bar, and Escape is then the field's.
     pub(super) fn close_selection_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.picked.as_ref().is_some_and(|picked| !picked.text.is_empty()) {
+        if self.picked.as_ref().is_none_or(|picked| picked.text.is_empty()) {
             return false;
         }
         self.let_go_of_selection(window, cx);
