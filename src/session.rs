@@ -2316,6 +2316,7 @@ sleep 30
             state: wire::AgentState::Waiting,
             message: Some("Needs approval".into()),
             ask: Some("Allow file write?".into()),
+            report: None,
         };
         server.say(&Reply::SubagentWake(wake.clone()));
 

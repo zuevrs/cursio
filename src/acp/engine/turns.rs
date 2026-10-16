@@ -829,6 +829,7 @@ mod tests {
                 state: AgentState::Waiting,
                 message: Some("Needs approval".into()),
                 ask: Some("Allow bash tool?".into()),
+                report: None,
             },
             &mut out,
         );

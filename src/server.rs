@@ -196,6 +196,8 @@ struct PaneInner {
     /// When the pane's agent status was last updated, and by which signal (`"hook"`, `"osc"`, `"screen"`).
     last_status_at: Option<Instant>,
     last_status_source: Option<&'static str>,
+    /// When the pane or its latest turn started, for reporting elapsed duration to its parent.
+    turn_started_at: Instant,
 }
 
 /// How many steps of an agent's turn are kept to be shown.
@@ -385,6 +387,156 @@ pub(crate) fn check_orchestration_caps(
         ));
     }
     Ok(())
+}
+
+/// Maximum character length of a child's answer, ask, or error reason in a parent report.
+pub(crate) const REPORT_MAX_CHARS: usize = 1200;
+
+/// Window within which multiple finishing children are merged into one `[cursio] N agents finished: ...` report.
+pub(crate) const REPORT_MERGE_WINDOW: Duration = Duration::from_secs(2);
+
+/// Formats a child turn duration for a parent report (e.g. `4m12s` or `12s`).
+pub(crate) fn format_report_duration(d: Duration) -> String {
+    let secs = d.as_secs();
+    let mins = secs / 60;
+    let rem = secs % 60;
+    if mins > 0 {
+        format!("{mins}m{rem:02}s")
+    } else {
+        format!("{rem}s")
+    }
+}
+
+/// Redacts secrets (`crate::report::redact`) and cuts at `REPORT_MAX_CHARS` (1,200 characters)
+/// on a line boundary when the text spans multiple lines.
+pub(crate) fn clean_report_excerpt(raw: &str) -> String {
+    let redacted = crate::report::redact(raw.trim());
+    if redacted.chars().count() <= REPORT_MAX_CHARS {
+        return redacted;
+    }
+    let byte_limit = redacted
+        .char_indices()
+        .nth(REPORT_MAX_CHARS)
+        .map_or(redacted.len(), |(idx, _)| idx);
+    let prefix = &redacted[..byte_limit];
+    if let Some(nl) = prefix.rfind('\n')
+        && nl > 0
+    {
+        return prefix[..nl].trim_end().to_string();
+    }
+    let cut_limit = redacted
+        .char_indices()
+        .nth(REPORT_MAX_CHARS.saturating_sub(1))
+        .map_or(redacted.len(), |(idx, _)| idx);
+    format!("{}\u{2026}", redacted[..cut_limit].trim_end())
+}
+
+/// Structured child transition event to be formatted into a `[cursio]` parent report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ChildReport {
+    pub child_pane: u32,
+    pub child_name: String,
+    pub state: AgentState,
+    pub duration: Duration,
+    pub detail: String,
+    pub at: Instant,
+}
+
+fn append_dropped_notice(base: String, dropped: usize) -> String {
+    if dropped == 0 {
+        base
+    } else if dropped == 1 {
+        format!("{base} (+1 earlier report dropped)")
+    } else {
+        format!("{base} (+{dropped} earlier reports dropped)")
+    }
+}
+
+fn format_child_clause(r: &ChildReport) -> String {
+    let who = if r.child_name.trim().is_empty() { "agent" } else { r.child_name.trim() };
+    let pane = r.child_pane;
+    let dur = format_report_duration(r.duration);
+    let detail = clean_report_excerpt(&r.detail);
+    match r.state {
+        AgentState::Done => format!(
+            "pane {pane} ({who}) finished in {dur}. Its last answer: \"{detail}\" (read all of it: cursio read {pane})"
+        ),
+        AgentState::Waiting => format!(
+            "pane {pane} ({who}) is waiting for the person: \"{detail}\". Do not answer it yourself; tell the user."
+        ),
+        AgentState::Error => format!(
+            "pane {pane} ({who}) failed in {dur}: \"{detail}\" (read all of it: cursio read {pane})"
+        ),
+        AgentState::Working => format!("pane {pane} ({who}) is working: \"{detail}\""),
+    }
+}
+
+/// Composes the `[cursio]` report text for a single child transition.
+pub(crate) fn format_single_child_report(r: &ChildReport, dropped: usize) -> String {
+    let base = format!("[cursio] {}", format_child_clause(r));
+    append_dropped_notice(base, dropped)
+}
+
+/// Composes a single `[cursio]` message from one or more child transitions that were merged within 2 s.
+pub(crate) fn format_merged_child_reports(reports: &[ChildReport], dropped: usize) -> String {
+    if reports.len() == 1 {
+        return format_single_child_report(&reports[0], dropped);
+    }
+    let count = reports.len();
+    let clauses: Vec<String> = reports.iter().map(format_child_clause).collect();
+    let base = format!("[cursio] {count} agents finished: {}", clauses.join("; "));
+    append_dropped_notice(base, dropped)
+}
+
+/// Merges child reports whose timestamps fall within `REPORT_MERGE_WINDOW` (2 s) of the first report in a batch.
+pub(crate) fn merge_child_reports(reports: &[ChildReport], mut dropped: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < reports.len() {
+        let first = &reports[i];
+        let mut end = i + 1;
+        if matches!(first.state, AgentState::Done | AgentState::Error) {
+            while end < reports.len()
+                && matches!(reports[end].state, AgentState::Done | AgentState::Error)
+                && reports[end].at.saturating_duration_since(first.at) <= REPORT_MERGE_WINDOW
+            {
+                end += 1;
+            }
+        }
+        out.push(format_merged_child_reports(&reports[i..end], dropped));
+        dropped = 0;
+        i = end;
+    }
+    out
+}
+
+/// Fallback `[cursio]` report text for a `SubagentWake` whose `report` field was omitted.
+#[allow(dead_code)]
+pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
+    if let Some(report) = &wake.report {
+        return report.clone();
+    }
+    let detail = match wake.state {
+        AgentState::Waiting => wake
+            .ask
+            .as_deref()
+            .or(wake.message.as_deref())
+            .unwrap_or("Needs input"),
+        AgentState::Done => wake.message.as_deref().unwrap_or("Done"),
+        AgentState::Error => wake.message.as_deref().unwrap_or("Failed"),
+        AgentState::Working => wake.message.as_deref().unwrap_or("Working"),
+    };
+    format_single_child_report(
+        &ChildReport {
+            child_pane: wake.child_pane,
+            child_name: wake.child_name.clone().unwrap_or_else(|| "agent".to_string()),
+            state: wake.state,
+            duration: Duration::ZERO,
+            detail: detail.to_string(),
+            at: Instant::now(),
+        },
+        0,
+    )
 }
 
 impl Pane {
@@ -690,6 +842,7 @@ impl Server {
                 unsaved: false,
                 last_status_at: None,
                 last_status_source: None,
+                turn_started_at: Instant::now(),
             }),
             master: spawned.master,
             input: Mutex::new(input_tx),
@@ -921,6 +1074,12 @@ impl Server {
             return;
         }
         if !repeat {
+            if said.state == Some(AgentState::Working)
+                && (said.task.is_some()
+                    || inner.status.as_ref().is_none_or(|before| before.state != AgentState::Working))
+            {
+                inner.turn_started_at = Instant::now();
+            }
             inner.status = status;
             inner.last_status_at = Some(Instant::now());
             if inner.last_status_source.is_none() {
@@ -990,6 +1149,24 @@ impl Server {
             },
             done: matches!(state, AgentState::Done | AgentState::Error),
         };
+        let now = Instant::now();
+        let duration = now.saturating_duration_since(child_inner.turn_started_at);
+        let detail = match state {
+            AgentState::Waiting => ask.as_deref().or(message.as_deref()).unwrap_or("Needs input"),
+            AgentState::Done => message.as_deref().or(status.activity.as_deref()).unwrap_or("Done"),
+            AgentState::Error => message.as_deref().or(status.activity.as_deref()).unwrap_or("Failed"),
+            AgentState::Working => message.as_deref().unwrap_or("Working"),
+        };
+        let child_report = ChildReport {
+            child_pane: child.id,
+            child_name: child_name.clone().unwrap_or_else(|| "agent".to_string()),
+            state,
+            duration,
+            detail: detail.to_string(),
+            at: now,
+        };
+        let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
+            .then(|| format_single_child_report(&child_report, 0));
         let wake = wire::SubagentWake {
             parent_pane: parent_id,
             child_pane: child.id,
@@ -997,6 +1174,7 @@ impl Server {
             state,
             message,
             ask,
+            report: report_text,
         };
         crate::asked::record_subagent_wake(&wake);
         if let Some(parent) = self.pane(parent_id) {
@@ -2028,6 +2206,7 @@ impl tmuxsrv::Host for Server {
                 unsaved: false,
                 last_status_at: None,
                 last_status_source: None,
+                turn_started_at: Instant::now(),
             }),
             master,
             input: Mutex::new(input_tx),
@@ -4250,6 +4429,7 @@ sleep 6
                 unsaved: false,
                 last_status_at: None,
                 last_status_source: None,
+                turn_started_at: Instant::now(),
             }),
             master: File::open("/dev/null").unwrap(),
             input: Mutex::new(input_tx),
@@ -4727,5 +4907,122 @@ sleep 6
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parent_report_text_redacts_secrets_cuts_on_line_boundary_and_merges_within_2s() {
+        let now = Instant::now();
+
+        // Single Done, Waiting, Error formats match the exact specification.
+        let done_report = format_single_child_report(
+            &ChildReport {
+                child_pane: 7,
+                child_name: "codex".into(),
+                state: AgentState::Done,
+                duration: Duration::from_secs(4 * 60 + 12),
+                detail: "All tests pass.".into(),
+                at: now,
+            },
+            0,
+        );
+        assert_eq!(
+            done_report,
+            "[cursio] pane 7 (codex) finished in 4m12s. Its last answer: \"All tests pass.\" (read all of it: cursio read 7)"
+        );
+
+        let waiting_report = format_single_child_report(
+            &ChildReport {
+                child_pane: 7,
+                child_name: "codex".into(),
+                state: AgentState::Waiting,
+                duration: Duration::from_secs(15),
+                detail: "Allow git push?".into(),
+                at: now,
+            },
+            0,
+        );
+        assert_eq!(
+            waiting_report,
+            "[cursio] pane 7 (codex) is waiting for the person: \"Allow git push?\". Do not answer it yourself; tell the user."
+        );
+
+        let error_report = format_single_child_report(
+            &ChildReport {
+                child_pane: 7,
+                child_name: "codex".into(),
+                state: AgentState::Error,
+                duration: Duration::from_secs(4 * 60 + 12),
+                detail: "process exited with code 1".into(),
+                at: now,
+            },
+            0,
+        );
+        assert_eq!(
+            error_report,
+            "[cursio] pane 7 (codex) failed in 4m12s: \"process exited with code 1\" (read all of it: cursio read 7)"
+        );
+
+        // Secret-shaped strings are redacted via crate::report::redact.
+        let fake_sk = format!("sk-{}", "a".repeat(28));
+        let fake_ghp = format!("ghp_{}", "B".repeat(36));
+        let redacted = clean_report_excerpt(&format!("token={fake_sk} and github={fake_ghp}"));
+        assert!(!redacted.contains(&fake_sk), "secret not redacted: {redacted}");
+        assert!(!redacted.contains(&fake_ghp), "github token not redacted: {redacted}");
+        assert_eq!(redacted, "token=<removed> and github=<removed>");
+
+        // Over 1,200 chars with newlines cuts on a line boundary <= 1,200 chars.
+        let mut lines = Vec::new();
+        for idx in 0..30 {
+            lines.push(format!("line {idx:02}: {}", "x".repeat(45)));
+        }
+        let multi = lines.join("\n");
+        assert!(multi.chars().count() > REPORT_MAX_CHARS);
+        let cut_multi = clean_report_excerpt(&multi);
+        assert!(cut_multi.chars().count() <= REPORT_MAX_CHARS);
+        assert!(cut_multi.lines().all(|l| l.len() == "line 00: ".len() + 45), "expected clean line cut: {cut_multi}");
+
+        // Single unbroken line over 1,200 chars is capped at 1,200 chars with ellipsis.
+        let single_long = "z".repeat(1500);
+        let cut_single = clean_report_excerpt(&single_long);
+        assert_eq!(cut_single.chars().count(), REPORT_MAX_CHARS);
+        assert!(cut_single.ends_with('\u{2026}'));
+
+        // Multiple children finishing within 2 s merge into `[cursio] N agents finished: ...`,
+        // while a child finishing > 2 s later becomes a separate message.
+        let batch = vec![
+            ChildReport {
+                child_pane: 7,
+                child_name: "codex".into(),
+                state: AgentState::Done,
+                duration: Duration::from_secs(12),
+                detail: "first done".into(),
+                at: now,
+            },
+            ChildReport {
+                child_pane: 8,
+                child_name: "claude".into(),
+                state: AgentState::Error,
+                duration: Duration::from_secs(18),
+                detail: "second failed".into(),
+                at: now + Duration::from_millis(1500),
+            },
+            ChildReport {
+                child_pane: 9,
+                child_name: "pi".into(),
+                state: AgentState::Done,
+                duration: Duration::from_secs(30),
+                detail: "third later".into(),
+                at: now + Duration::from_millis(2500),
+            },
+        ];
+        let merged = merge_child_reports(&batch, 2);
+        assert_eq!(merged.len(), 2);
+        assert!(merged[0].starts_with("[cursio] 2 agents finished: pane 7 (codex) finished in 12s."));
+        assert!(merged[0].contains("pane 8 (claude) failed in 18s:"));
+        assert!(merged[0].ends_with("(+2 earlier reports dropped)"));
+        assert_eq!(
+            merged[1],
+            "[cursio] pane 9 (pi) finished in 30s. Its last answer: \"third later\" (read all of it: cursio read 9)"
+        );
     }
 }
