@@ -3209,6 +3209,9 @@ fn a_press_on_his_message_opens_the_box_that_edits_it_in_its_own_place_and_what_
         let edit = open["msg-edit-box-3"];
         assert!((edit.0 - card.0).abs() <= 1.5 && (edit.2 - card.2).abs() <= 1.5, "as wide as the card was, and where it stood: {edit:?} for {card:?}");
         assert!((edit.1 - card.1).abs() <= 1.5, "it begins at the top that the card had: {edit:?} for {card:?}");
+        // The words stand where they stood: the box is the card and one row of buttons more, for the text area's own padding is let out over
+        // the box's (else the words would drop by it, and a box of one line would be sixteen points higher).
+        assert!(((edit.3 - card.3) - (PILL + S2)).abs() <= 3.0, "the box is the card and the row of buttons under its words: {edit:?} for {card:?}");
         let (send, cancel) = (open["msg-edit-send-3"], open["msg-edit-cancel-3"]);
         for button in [send, cancel] {
             assert!(
