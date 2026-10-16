@@ -213,7 +213,7 @@ impl SettingsView {
             let name = used.file_name().map_or_else(|| used.display().to_string(), |name| name.to_string_lossy().to_string());
             chips.insert(0, (name, true));
         }
-        let found = div().flex().flex_wrap().justify_end().gap(px(6.0)).children(chips.iter().map(|(name, chosen)| {
+        let found = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(chips.iter().map(|(name, chosen)| {
             let id = probe::slug(name, || "browser".to_string());
             let id = format!("settings-browser-found-{id}");
             named(widgets::chip(SharedString::from(id.clone()), SharedString::from(name.clone()), *chosen, theme), move || id)
@@ -221,7 +221,7 @@ impl SettingsView {
         let found_detail = if chips.is_empty() {
             "No Chromium browser was found: install Chrome, Brave, Edge or Chromium, or name one in CURSIO_BROWSER"
         } else {
-            "Agents run the one that is lit, in a profile of its own, apart from yours"
+            "Agents run the one that is lit"
         };
 
         let reset_detail = match (&browser.said, browser.sure) {
@@ -229,15 +229,11 @@ impl SettingsView {
             (None, true) => (SharedString::from("Press again to sign the agents' browser out of everything"), theme.danger),
             (None, false) => (SharedString::from("Signs the agents' browser out of everything, and starts it fresh"), theme.text_dim),
         };
+        // Reset signs the agents' browser out of everything: it asks first, and is filled only in its second press.
         let reset = named(
-            widgets::button(
-                "settings-browser-reset",
-                if browser.sure { "Sure? Reset it" } else { "Reset browser profile" },
-                if browser.sure { Kind::Primary } else { Kind::Secondary },
-                theme,
-            )
-            .when(browser.busy, |button| button.opacity(0.5))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset_browser(cx))),
+            controls::destructive_button("settings-browser-reset", if browser.sure { "Sure? Reset it" } else { "Reset" }, browser.sure, theme)
+                .disabled(browser.busy)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset_browser(cx))),
             || "settings-browser-reset".to_string(),
         );
 
@@ -246,7 +242,7 @@ impl SettingsView {
             Item::About("The browser that agents use is a Chromium with a profile of its own: what an agent signs in to there is not in yours."),
             self.row(
                 "Open browser panel",
-                "Auto shows the panel by itself when an agent opens a page; Manual leaves it to you",
+                "Auto opens it when an agent opens a page",
                 "browser panel auto manual open show agent page web chromium",
                 panel,
             ),
@@ -257,7 +253,7 @@ impl SettingsView {
                 found,
             ),
             self.row_told(
-                "Reset browser profile",
+                "Browser profile",
                 Some(reset_detail),
                 "browser reset profile cookies logins sign out clear forget cache stop",
                 reset,

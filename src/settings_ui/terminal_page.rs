@@ -26,11 +26,8 @@ impl SettingsView {
                 self.theme,
             ))
         };
-        let glass_detail = if glass_here {
-            "The desktop shows through the panes and bar, blurred"
-        } else {
-            "The macOS app blurs the desktop behind it; this build keeps the choice"
-        };
+        // The words are there only where the build cannot blur: the label says what the switch does where it can.
+        let glass_detail = (!glass_here).then(|| "The macOS app blurs the desktop behind it; this build keeps the choice");
         let agent_icons = self.segments(
             "agent-icons",
             &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
@@ -64,7 +61,7 @@ impl SettingsView {
         let font = self.choices("font", fonts, config.font.family.clone(), Pick::FontFamily, cx);
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
-        let details = div().flex().items_center().gap(px(18.0)).children(
+        let details = div().flex().items_center().gap(px(controls::LG)).children(
             [("branch", "Branch", crate::facts::Fact::Branch), ("ports", "Ports", crate::facts::Fact::Ports), ("last", "Last message", crate::facts::Fact::Last)]
                 .into_iter()
                 .enumerate()
@@ -72,7 +69,7 @@ impl SettingsView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(px(controls::SM))
                         .child(div().text_size(px(12.5)).text_color(self.theme.text_dim).child(label))
                         .child(self.switch_for(("tab-facts", at), format!("tab-facts-{word}"), shown.has(fact), move |on| Pick::TabFacts(shown.with(fact, on)), cx))
                 })
@@ -80,78 +77,77 @@ impl SettingsView {
         );
         let scheme = div().flex().items_center().gap(px(controls::MD)).child(self.scheme_swatches()).child(scheme);
         vec![
-            Item::Heading("Look"),
             self.row_tall(
                 "Theme",
-                "Dark, light, or follow your Mac",
+                "Auto follows your Mac",
                 "dark light colours appearance auto system mode follows when Cursio opens",
                 self.theme_presets(cx),
             ),
             self.row(
                 "Color scheme",
-                "Colours of the panes and the window",
+                "",
                 "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu swatches enter keeps it previews each as you move",
                 scheme,
             ),
             self.row_told(
                 "Translucent window",
-                Some((SharedString::from(glass_detail), self.theme.text_dim)),
+                glass_detail.map(|detail| (SharedString::from(detail), self.theme.text_dim)),
                 "glass blur transparent translucent frosted vibrancy desktop see through contrast text",
                 glass,
             ),
             self.row_tall(
                 "Tabs",
-                "Tabs along the top, or a list down the side",
+                "",
                 "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is",
                 self.tabs_presets(cx),
             ),
             Item::Heading("Size and text"),
             self.row(
                 "Interface size",
-                "Bars, lists and panels, 85% to 140%; \u{2325}\u{2318}0 resets",
+                "",
                 "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                 ui_scale,
             ),
             self.row(
                 "Density",
-                "Compact lowers the rows of lists and these settings",
+                "",
                 "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
                 density,
             ),
-            self.row("Text size", "The panes\u{2019} text; \u{2318}0 resets", "font zoom bigger smaller what every pane uses", text_size),
+            self.row("Pane text size", "", "text size font zoom bigger smaller what every pane uses", text_size),
             self.row(
-                "Font",
-                "The panes\u{2019} typeface; more under Terminal",
+                "Pane font",
+                "",
                 "font family typeface monospace menlo monaco mono jetbrains fira courier line height ligatures at once",
                 font,
             ),
             Item::Heading("Tabs and menu bar"),
             self.row(
                 "Agent icons",
-                "How agents are told apart: plain, brand or coloured logos",
+                "",
                 "agent icons logo marks plain brand colour color disc tile multicolour quiet calm a colour or picture chosen for a tab",
                 agent_icons,
             ),
             self.row(
                 "Menu bar icon",
-                "Cursio\u{2019}s icon in the menu bar; \u{2325}-click shows or hides the window",
+                "\u{2325}-click shows or hides the window",
                 "tray status bar menu list",
                 menu_bar,
             ),
             self.row(
                 "Tab details",
-                "What each tab says of itself",
+                "",
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                 details,
             ),
-            // An action more than a setting: a card of its own, last.
+            // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(
-                "Import",
-                "Take your font and colours from another terminal",
+                "Import from another terminal",
+                "",
                 "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
                 named(
-                    widgets::button("import-terminal", "Import from another terminal\u{2026}", Kind::Secondary, self.theme)
+                    widgets::button("import-terminal", "Import\u{2026}", Kind::Secondary, self.theme)
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Import))),
                     || "import-terminal".to_string(),
                 ),
@@ -178,37 +174,37 @@ impl SettingsView {
             cx,
         );
         vec![
-            self.row("Copy on select", "Selected text is copied as soon as you let go", "clipboard mouse", copy),
-            self.row("Option as Meta", "Option sends Escape-prefixed keys, as shells expect", "alt escape keyboard", meta),
-            self.row("Visual bell", "The pane flashes when a program rings the bell", "flash beep sound", bell),
+            self.row("Copy on select", "", "clipboard mouse selected text is copied as soon as you let go", copy),
+            self.row("Option as Meta", "Option sends Escape-prefixed keys", "alt escape keyboard shells expect", meta),
+            self.row("Visual bell", "", "flash beep sound the pane flashes when a program rings the bell", bell),
             self.row(
-                "Scrollback",
-                "Lines each pane keeps, from the next start. More lines use more memory",
-                "history lines buffer scroll back memory output",
+                "Scrollback lines",
+                "From the next start",
+                "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                 scrollback,
             ),
             Item::Heading("Commands"),
             self.row(
                 "Show the rest of a command",
-                "Grey suggestion from your history; \u{2192} takes it, \u{2325}\u{2192} one word",
+                "\u{2192} takes it, \u{2325}\u{2192} one word",
                 "suggest autosuggest complete history inline grey continue warp fish",
                 suggest,
             ),
             self.row(
                 "Tab menu",
-                "Tab at a prompt lists completions and what each is for (zsh, fish)",
+                "Tab at a prompt lists completions (zsh, fish)",
                 "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                 tab_menu,
             ),
             self.row(
                 "Save each command at once",
-                "zsh writes history as each command runs, in new panes",
+                "zsh, in new panes",
                 "history zsh inc_append_history write save file",
                 at_once,
             ),
             self.row(
                 "Tell me when a long command ends",
-                "A notice when a command over ten seconds ends in the background",
+                "Over ten seconds, while Cursio is in the background",
                 "notify notification finished done exit status long command block osc 133 background shells",
                 notify_commands,
             ),
@@ -229,7 +225,7 @@ impl SettingsView {
             Item::Heading("History on disk"),
             self.row(
                 "Keep each pane\u{2019}s history on disk",
-                "Restores each pane\u{2019}s last 5,000 lines after a restart; off deletes them",
+                "Restores the last 5,000 lines after a restart; off deletes them",
                 "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                 kept,
             ),
@@ -343,26 +339,26 @@ impl SettingsView {
             Item::Heading("Terminal font"),
             self.row(
                 "Family",
-                "Monospace families on this Mac; every pane changes as you pick",
+                "",
                 "font family typeface monospace menlo monaco mono jetbrains fira courier terminal every pane",
                 picker,
             ),
-            self.row("Size", "What every pane uses; \u{2318}0 resets", "font size zoom bigger smaller terminal text", size_stepper),
+            self.row("Size", "", "font size zoom bigger smaller terminal text what every pane uses", size_stepper),
             self.row(
                 "Line height",
-                "Space between lines; 1.00 is the default and box lines still join",
+                "1.00 is the default; box lines still join",
                 "font line height spacing leading gap rows terminal one line to the next",
                 line_stepper,
             ),
             self.row(
                 "Ligatures",
-                "Joins -> => != and the like, where the font has them",
+                "Joins -> => != where the font has them",
                 "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                 ligatures,
             ),
             self.row(
                 "Weight",
-                "A family that has no face of that weight is drawn regular",
+                "A family without that weight is drawn regular",
                 "font weight light medium regular thin heavy terminal",
                 weight,
             ),
@@ -381,15 +377,15 @@ impl SettingsView {
         let installed = self.installed_names();
         let typed = self.fallback.read(cx).text().to_string();
         let marks = crate::termfont::checked(&typed, &installed).into_iter().enumerate().map(|(ix, (name, there))| {
-            let (mark, color) = if there { ("\u{2713}", theme.ok) } else { ("\u{2717}", theme.text_dim) };
+            let (mark, color) = if there { (assets::CHECK, theme.ok) } else { (assets::CLOSE, theme.text_dim) };
             let slug = probe::slug(&name, || ix.to_string());
             named(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(px(controls::XS))
                     .text_size(px(12.0))
-                    .child(div().text_color(color).child(mark))
+                    .child(glyph(mark, controls::ICON, color))
                     .child(div().text_color(if there { theme.text } else { theme.text_dim }).child(SharedString::from(if there { name } else { format!("{name} (not installed)") }))),
                 move || format!("font-fallback-{}-{slug}", if there { "yes" } else { "no" }),
             )
@@ -399,30 +395,29 @@ impl SettingsView {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(controls::SM))
             .child(self.block_title(
-                "Fonts for what the font lacks",
-                "Drawn in place of a glyph the font lacks, such as the Nerd Font symbols of a prompt. Names that are not installed are \
-                 skipped.",
+                "Fallback fonts",
+                "Drawn in place of a glyph the font lacks, such as Nerd Font symbols. Names that are not installed are skipped.",
             ))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(controls::SM))
                     .child(field)
                     .child(named(
-                        widgets::button("font-fallback-use", "Use", Kind::Primary, theme)
+                        widgets::button("font-fallback-use", "Use", Kind::Secondary, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_fallback(window, cx))),
                         || "font-fallback-use".to_string(),
                     ))
                     .child(named(
-                        widgets::button("font-fallback-reset", "Reset", Kind::Secondary, theme)
+                        widgets::button("font-fallback-reset", "Reset", Kind::Quiet, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_fallback(window, cx))),
                         || "font-fallback-reset".to_string(),
                     )),
             )
-            .child(div().flex().flex_wrap().gap_x(px(14.0)).gap_y(px(2.0)).children(marks))
+            .child(div().flex().flex_wrap().gap_x(px(controls::LG)).gap_y(px(controls::XS)).px(px(controls::MD)).children(marks))
     }
 
     /// The families that were typed are the ones that fill in.
@@ -468,8 +463,8 @@ impl SettingsView {
             .flex_none()
             .flex()
             .flex_col()
-            .p(px(12.0))
-            .rounded(px(controls::RADIUS))
+            .p(px(controls::MD))
+            .rounded(px(controls::RADIUS_CARD))
             .bg(crate::theme::to_hsla(theme.term.bg))
             .text_color(crate::theme::to_hsla(theme.term.fg))
             .font_family(SharedString::from(font.family.clone()))
@@ -500,7 +495,7 @@ impl SettingsView {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(controls::SM))
             .child(self.block_title("Preview", ""))
             .child(named(body, || "font-preview".to_string()))
     }
@@ -530,29 +525,29 @@ impl SettingsView {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(controls::SM))
             .child(self.block_title(
-                "Where the commands are read from",
+                "History file",
                 "Command History (\u{2318}R) reads your shell\u{2019}s history. Cursio finds it itself; say where it is if yours is elsewhere.",
             ))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(controls::SM))
                     .child(field)
                     .child(named(
-                        widgets::button("history-file-use", "Use", Kind::Primary, theme)
+                        widgets::button("history-file-use", "Use", Kind::Secondary, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_history_file(window, cx))),
                         || "history-file-use".to_string(),
                     ))
                     .child(named(
-                        widgets::button("history-file-clear", "Reset", Kind::Secondary, theme)
+                        widgets::button("history-file-clear", "Reset", Kind::Quiet, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_history_file(window, cx))),
                         || "history-file-clear".to_string(),
                     )),
             )
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(reading)))
+            .child(div().px(px(controls::MD)).text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(reading)))
     }
 
     /// The file that was typed is the one the commands are read from.

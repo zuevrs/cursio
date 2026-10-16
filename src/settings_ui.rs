@@ -9,6 +9,7 @@ use crate::assets;
 use crate::config::{self, Config, MachineConfig, RailShow, RailSide, ThemeChoice};
 use crate::config_edit::{Pick, Shortcut};
 use crate::controls;
+use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::hotkey;
 use crate::mcp_setup;
@@ -21,10 +22,9 @@ use crate::theme::{Theme, schemes};
 use crate::welcome;
 use crate::widgets::{self, Kind};
 use crate::workspace::glyph;
-use gpui_kit::component::sidebar::{SidebarItem as _, SidebarMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
@@ -197,7 +197,8 @@ impl Page {
         Page::Schedules,
     ];
 
-    /// The word the list puts over the page, and the pages next to it that share it.
+    /// The group a page is listed in: the pages of a group are side by side, and the list leaves room between one group and the
+    /// next. (The group has no word of its own: the name of a page says what it is, and the room says which belong together.)
     fn group(self) -> &'static str {
         match self {
             Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
@@ -221,23 +222,6 @@ impl Page {
             Page::Computers => "Computers",
             Page::Library => "Library",
             Page::Schedules => "Schedules",
-        }
-    }
-
-    /// What the page is for, under its title.
-    fn about(self) -> &'static str {
-        match self {
-            Page::Appearance => "How Cursio looks.",
-            Page::Terminal => "How the panes behave.",
-            Page::Projects => "Where your projects live, so that they are listed before you have worked in them.",
-            Page::Shortcuts => "Keys that work from anywhere, in any app.",
-            Page::Dictation => "Talk, and the words are typed where you are.",
-            Page::Notifications => "When Cursio tells you something while you are elsewhere.",
-            Page::Agents => "The coding agents Cursio follows, and the rail that shows them.",
-            Page::Tools => "What you can show an agent, and what Cursio lets an agent do.",
-            Page::Computers => "Other computers, whose terminals open as tabs here: over ssh, with your own keys.",
-            Page::Library => "Prompts, skills and MCP servers, kept once, for every agent to use.",
-            Page::Schedules => "What starts by itself: when, how it last went, and a way to run it now.",
         }
     }
 
@@ -339,20 +323,21 @@ fn flip_advanced(open: &mut HashSet<&'static str>, id: &'static str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Laid {
     Nothing,
-    /// A word over a card: the card is close under it.
+    /// A word over a group of rows: the rows are close under it.
     Heading,
-    /// A card of rows, or a block that stands as one.
+    /// A group of rows, or a block that stands as one.
     Card,
 }
 
-/// The room over a thing on a page, from what is over it: none at the top, little under a heading, and a card's worth between
-/// one card and the next (more before a heading, which is then the start of another group).
+/// The room over a thing on a page, from what is over it: none at the top, a little under a heading, and a step of the scale
+/// between one group and the next (a wide one before a heading, which starts another section). Room is all that keeps them apart:
+/// a group has no box and no line round it.
 fn room_over(before: Laid, next: Laid) -> f32 {
     match (before, next) {
         (Laid::Nothing, _) => 0.0,
-        (Laid::Heading, _) => controls::SM,
-        (Laid::Card, Laid::Heading) => controls::CARD_GAP + controls::SM,
-        (Laid::Card, _) => controls::CARD_GAP,
+        (Laid::Heading, _) => controls::XS,
+        (Laid::Card, Laid::Heading) => controls::XL,
+        (Laid::Card, _) => controls::LG,
     }
 }
 
@@ -810,13 +795,15 @@ impl SettingsView {
                 .w_full()
                 .flex_none()
                 .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
-                .px(px(controls::CARD_PAD))
+                .px(px(controls::MD))
                 .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
                 .flex()
                 .items_center()
                 .gap(px(controls::XL))
+                .rounded(px(controls::RADIUS_CARD))
                 .cursor_pointer()
-                .hover(|style| style.bg(controls::hover_fill(&theme)))
+                .hover_tone(&theme, Tone::Raised)
+                .pressed_tone(&theme, Tone::Raised)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
                 .child(
                     div()
@@ -1879,10 +1866,10 @@ impl SettingsView {
             .child(button(1, assets::PLUS, up, cx))
     }
 
-    /// A setting: its name, what it does in words that can be read, and the
-    /// control that changes it.
+    /// A setting: its name, what it does in words that can be read, and the control that changes it. The words are there only
+    /// where the name is not enough: pass none (`""`) and the row is one line (a search still finds it by `words`).
     fn row(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement) -> Item {
-        let told = Some((SharedString::from(detail), self.theme.text_dim));
+        let told = (!detail.is_empty()).then(|| (SharedString::from(detail), self.theme.text_dim));
         self.row_told(title, told, words, control)
     }
 
@@ -1900,27 +1887,22 @@ impl SettingsView {
 
     /// A row whose control is taller than a line: cards with a picture on each. Its words are in the middle of it.
     fn row_tall(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement) -> Item {
-        let told = Some((SharedString::from(detail), self.theme.text_dim));
+        let told = (!detail.is_empty()).then(|| (SharedString::from(detail), self.theme.text_dim));
         match self.row_told(title, told, words, control) {
             Item::Row(row) => Item::Row(Row { tall: true, ..row }),
             other => other,
         }
     }
 
-    /// The wash that says which row a search went to: it fades where motion is wanted, and stays while the row is lit where it
-    /// is not. `bleed` is how far it goes beyond what it is behind, and `radius` how round its corners are.
+    /// The wash that says which row a search went to: the tone of what is pressed on the page, which fades away where motion is
+    /// wanted and stays while the row is lit where it is not. `bleed` is how far it goes beyond what it is behind, and `radius`
+    /// how round its corners are.
     fn wash(&self, bleed: f32, radius: f32) -> AnyElement {
         let epoch = self.flash.as_ref().map_or(self.flash_epoch, |flash| flash.epoch);
-        let wash = div()
-            .absolute()
-            .top(px(-bleed))
-            .bottom(px(-bleed))
-            .left(px(-bleed))
-            .right(px(-bleed))
-            .rounded(px(radius))
-            .bg(self.theme.accent.opacity(0.16));
-        widgets::eased(widgets::moves(), wash, ("settings-flash", epoch), FLASH, |wash: Div, done| {
-            wash.opacity(widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW))
+        let tone = design::pressed(&self.theme, Tone::Raised);
+        let wash = div().absolute().top(px(-bleed)).bottom(px(-bleed)).left(px(-bleed)).right(px(-bleed)).rounded(px(radius)).bg(tone);
+        widgets::eased(widgets::moves(), wash, ("settings-flash", epoch), FLASH, move |wash: Div, done| {
+            wash.bg(design::fade(tone, widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW)))
         })
         .into_any_element()
     }
@@ -1935,7 +1917,7 @@ impl SettingsView {
         true
     }
 
-    /// One setting, laid out as a row of a card: its name and what it does at the left, its control at the right.
+    /// One setting, laid out as a row of its group: its name and what it does at the left, its control at the right.
     fn row_line(&self, row: Row, lit: bool) -> Div {
         let theme = self.theme;
         // With words under the title the control stands on the title's line, whatever the words come to;
@@ -1945,9 +1927,9 @@ impl SettingsView {
             .w_full()
             .flex_none()
             .relative()
-            .when(lit, |line| line.child(self.wash(0.0, 0.0)))
+            .when(lit, |line| line.child(self.wash(0.0, controls::RADIUS_CARD)))
             .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
-            .px(px(controls::CARD_PAD))
+            .px(px(controls::MD))
             .py(px(if row.tall { controls::MD } else { crate::scale::row_pad(crate::scale::Row::Setting) }))
             .flex()
             .when(told, |line| line.items_start())
@@ -1975,57 +1957,52 @@ impl SettingsView {
             .child(div().flex_none().flex().items_center().when(told, |control| control.h(px(TITLE_LINE))).child(row.control))
     }
 
-    /// The rows of a card, in the order they are said, a line between one and the next. `lit_in` is where the page is to be
-    /// scrolled to if the search went to one of them.
+    /// The rows of a group, in the order they are said, with nothing between one and the next but the room a row has of its own.
+    /// `lit_in` is where the page is to be scrolled to if the search went to one of them.
     fn fill_card(&self, card: Div, items: Vec<Item>, lit_in: usize) -> Div {
-        let theme = self.theme;
         let mut card = card;
-        let mut first = true;
         for item in items {
             let piece = match item {
                 Item::Row(row) => {
                     let lit = self.lit_at(row.title, lit_in);
                     self.row_line(row, lit).into_any_element()
                 }
-                // A form or a list inside a card has the room of a row round it.
+                // A form or a list inside a group has the room of a row over it and under it. Its wells and its words are laid
+                // out as the rows' are: a well's edge is where a lit row's is, and the words in it are where a row's words are.
                 Item::Block { label, body, .. } => {
                     let lit = self.lit_at(label, lit_in);
                     div()
                         .w_full()
                         .flex_none()
                         .relative()
-                        .px(px(controls::CARD_PAD))
                         .py(px(controls::MD))
-                        .when(lit, |block| block.child(self.wash(0.0, 0.0)))
+                        .when(lit, |block| block.child(self.wash(0.0, controls::RADIUS_CARD)))
                         .child(body)
                         .into_any_element()
                 }
                 _ => continue,
             };
-            if !std::mem::replace(&mut first, false) {
-                card = card.child(controls::settings_divider(&theme));
-            }
             card = card.child(piece);
         }
         card
     }
 
-    /// What is on a page, as it is laid out: the rows that follow one another are one card with a line between them, a
-    /// heading is a word over the card that follows it, and a block or a group of advanced settings stands as a card of its
-    /// own. Between one thing and the next there is the room `room_over` gives.
+    /// What is on a page, as it is laid out: the rows that follow one another are one group, a heading is a word over the group
+    /// that follows it, and a block or a group of advanced settings stands as a group of its own. Between one thing and the next
+    /// there is the room `room_over` gives, and nothing else: no box and no line.
     fn lay_out(&self, items: Vec<Item>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut laid: Vec<AnyElement> = Vec::new();
         let mut last = Laid::Nothing;
-        // The rows of the card that is being filled.
+        // The rows of the group that is being filled.
         let mut rows: Vec<Item> = Vec::new();
         let mut items = items.into_iter().peekable();
         loop {
             let next = items.next();
-            // A card is closed by whatever is not a row: it is laid out when it is known to be whole.
+            // A group is closed by whatever is not a row: it is laid out when it is known to be whole.
             if !matches!(next, Some(Item::Row(_))) && !rows.is_empty() {
                 let at = laid.len();
-                let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card)));
+                let card = controls::settings_group().mt(px(room_over(last, Laid::Card)));
                 laid.push(self.fill_card(card, std::mem::take(&mut rows), at).into_any_element());
                 last = Laid::Card;
             }
@@ -2083,9 +2060,9 @@ impl SettingsView {
                 }
                 Item::Advanced(group) => {
                     let at = laid.len();
-                    let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card))).child(group.header);
+                    let card = controls::settings_group().mt(px(room_over(last, Laid::Card))).child(group.header);
                     let card = if group.open {
-                        card.child(controls::settings_divider(&theme)).child(self.fill_card(div().w_full().flex().flex_col(), group.items, at))
+                        card.child(self.fill_card(div().w_full().flex().flex_col(), group.items, at))
                     } else {
                         card
                     };
@@ -2110,26 +2087,18 @@ impl SettingsView {
         let theme = self.theme;
         let focus = field.read(cx).focus.clone();
         let focused = focus.is_focused(window);
+        let state = if refused {
+            controls::FieldState::Refused
+        } else if focused {
+            controls::FieldState::Focused
+        } else {
+            controls::FieldState::Rest
+        };
         named(
-            div()
+            controls::field_well(&theme, state)
                 .id(id)
                 .relative()
                 .min_w_0()
-                .h(px(controls::CONTROL))
-                .px(px(controls::SM + 2.0))
-                .flex()
-                .items_center()
-                .rounded(px(controls::RADIUS))
-                .bg(theme.chip)
-                .border_1()
-                .border_color(if refused {
-                    theme.danger
-                } else if focused {
-                    theme.accent
-                } else {
-                    gpui_kit::transparent_black()
-                })
-                .when(focused && !refused, |boxed| boxed.shadow(controls::focus_ring(&theme)))
                 .cursor_text()
                 .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
                     window.focus(&focus, cx);
@@ -2155,7 +2124,7 @@ impl SettingsView {
     fn caption(&self, title: impl AsRef<str>) -> Div {
         div()
             .flex_none()
-            .px(px(controls::XS))
+            .px(px(controls::MD))
             .text_size(px(13.0))
             .line_height(px(18.0))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
@@ -2165,7 +2134,7 @@ impl SettingsView {
 
     /// What a section is for, in words that are read once.
     fn lead(&self, about: &'static str) -> Div {
-        div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(about)
+        div().flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(about)
     }
 
     /// What a block says of itself, over its form: the word over it, and what it is for.
@@ -2173,23 +2142,24 @@ impl SettingsView {
         controls::settings_section_header(title, about, &self.theme)
     }
 
-    /// What was added, as a list: one card, a line between one and the next. The lists of
+    /// What was added, as a list: one group, the rows one under the other with the room a row has of its own. The lists of
     /// computers, of folders, of programs and of agents are all this.
     fn list_card(&self, rows: Vec<Div>) -> Div {
-        let theme = self.theme;
-        controls::settings_card(&theme).children(
-            rows.into_iter().enumerate().map(|(ix, row)| row.when(ix > 0, |row| row.border_t_1().border_color(theme.card_border))),
-        )
+        controls::settings_group().children(rows)
     }
 
-    /// One line of such a list: room to read it, and what can be done with it at the right.
+    /// One line of such a list: room to read it, and what can be done with it at the right. Its corners are round for the wash
+    /// of a search that went to it.
     fn list_row(&self) -> Div {
         div()
             .flex_none()
             .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
-            .px(px(controls::CARD_PAD))
+            .px(px(controls::MD))
             .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
-            .flex().items_center().gap(px(12.0))
+            .rounded(px(controls::RADIUS_CARD))
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
     }
 
     /// The agents that can be given Cursio's tools: which have them, and a
@@ -2231,7 +2201,7 @@ impl SettingsView {
             let give = give.map(|label| {
                 let slug = slug.clone();
                 named(
-                    widgets::button(("tools-give", ix), label, Kind::Primary, theme)
+                    widgets::button(("tools-give", ix), label, Kind::Secondary, theme)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tools(agent, false, cx))),
                     move || format!("tools-give-{slug}"),
                 )
@@ -2250,11 +2220,7 @@ impl SettingsView {
                 None => widgets::Face::Initials(crate::rail::monogram(agent.title())),
             };
             self.list_row()
-                .child(
-                    div()
-                        .when(dim, |this| this.opacity(0.5))
-                        .child(widgets::disc(28.0, crate::mark::auto_rgb(agent.title()), face, None, theme)),
-                )
+                .child(widgets::disc(28.0, crate::mark::auto_rgb(agent.title()), face, None, theme))
                 .child(
                     div()
                         .flex_1()
@@ -2302,7 +2268,7 @@ impl SettingsView {
                     .items_center()
                     .gap(px(4.0))
                     .rounded(px(controls::RADIUS))
-                    .bg(theme.chip)
+                    .tone(&theme, Tone::Sunken)
                     .text_size(px(12.5))
                     .text_color(theme.text)
                     .child(SharedString::from(program.clone()))
@@ -2323,13 +2289,12 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Programs that are agents",
-                "Cursio follows the coding agents it knows by name. A program added here is followed too, in \
-                 the rail and in notifications. Cursio also offers to track a program that looks like an agent.",
+                "Cursio follows the coding agents it knows by name; a program added here is followed too, in the rail and in notifications.",
             ))
             .when(!listed.is_empty(), |column| column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips)))
             .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
-                widgets::button("add-program", "Add", Kind::Primary, theme)
-                    .when(!ready, |button| button.opacity(0.5))
+                widgets::button("add-program", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                    .disabled(!ready)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_program(window, cx))),
                 || "add-program".to_string(),
             )))
@@ -2401,8 +2366,8 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "How they start",
-                "These agents run as a chat that Cursio draws, or on their own screen, as in any terminal. On: Enter in the \
-                 palette starts the chat and Alt-Enter the screen; off: the other way round. Only agents found here are listed.",
+                "On: Enter in the palette starts a chat, Alt-Enter the agent's own screen. Off: the other way round. Only agents found \
+                 here are listed.",
             ))
             .when(none, |column| {
                 column.child(self.list_card(vec![div().child(
@@ -2468,13 +2433,12 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Programs for the palette",
-                "What the command palette (\u{2318}P) starts in a new tab, besides the agents Cursio knows. \
-                 What starts it is typed as you would type it in a terminal.",
+                "What the palette (\u{2318}P) starts in a new tab, besides the agents Cursio knows: typed as you would type it in a terminal.",
             ))
             .when(!listed.is_empty(), |column| column.child(self.list_card(listed)))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
-                widgets::button("add-agent", "Add", Kind::Primary, theme)
-                    .when(!ready, |button| button.opacity(0.5))
+                widgets::button("add-agent", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                    .disabled(!ready)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_agent(window, cx))),
                 || "add-agent".to_string(),
             )))
@@ -2508,25 +2472,22 @@ impl SettingsView {
             .items_center()
             .gap(px(6.0))
             .child(named(
-                div()
-                    .id(("shortcut", id))
-                    .h(px(30.0))
-                    .min_w(px(112.0))
-                    .px(px(12.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(controls::RADIUS))
-                    .cursor_pointer()
-                    .bg(theme.chip)
-                    .border_1()
-                    .border_color(if recording {
-                        theme.accent
+                // A well, as a field is: it has the ring while the keys that are pressed are for it, and the red of a refusal when
+                // the keys it holds are not a shortcut.
+                controls::field_well(
+                    &theme,
+                    if recording {
+                        controls::FieldState::Focused
                     } else if on && !valid {
-                        theme.danger
+                        controls::FieldState::Refused
                     } else {
-                        gpui_kit::transparent_black()
-                    })
+                        controls::FieldState::Rest
+                    },
+                )
+                    .id(("shortcut", id))
+                    .min_w(px(112.0))
+                    .justify_center()
+                    .cursor_pointer()
                     .text_size(px(13.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if recording {
@@ -2536,8 +2497,7 @@ impl SettingsView {
                     } else {
                         theme.text
                     })
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .active(|style| style.bg(theme.pill_active))
+                    .when(!recording && !(on && !valid), |well| well.hover_tone(&theme, Tone::Sunken).pressed_tone(&theme, Tone::Sunken))
                     .child(SharedString::from(shown))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
                 move || format!("shortcut-{id}"),
@@ -2578,9 +2538,9 @@ impl SettingsView {
 
     /// The words under the title of a shortcut's row: what it does, or while
     /// it is recorded, what to press, or why that cannot be.
-    fn shortcut_detail(&self, which: Shortcut, does: &'static str) -> (SharedString, Hsla) {
+    fn shortcut_detail(&self, which: Shortcut, does: &'static str) -> Option<(SharedString, Hsla)> {
         if self.recording == Some(which) {
-            return match &self.refused {
+            return Some(match &self.refused {
                 Some(why) => (SharedString::from(why.clone()), self.theme.danger),
                 None => (
                     SharedString::from(
@@ -2588,9 +2548,10 @@ impl SettingsView {
                     ),
                     self.theme.accent,
                 ),
-            };
+            });
         }
-        (SharedString::from(does), self.theme.text_dim)
+        // A row whose title says it all has no words under it, until its key is being recorded.
+        (!does.is_empty()).then(|| (SharedString::from(does), self.theme.text_dim))
     }
 
     // ---- the pages ------------------------------------------------------------
@@ -2808,9 +2769,8 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "Folders to look in",
-                "Cursio lists the projects you have worked in. Name the folders that hold your projects, and the folders \
-                 in them that have a git repository are listed too (the project chip in the bar, \u{2318}O), before you \
-                 have worked in them.",
+                "Cursio lists the projects you have worked in. Folders named here are searched for git repositories too (\u{2318}O), \
+                 before you have worked in them.",
             ))
             .child(self.list_card(if rows.is_empty() {
                 vec![div().child(
@@ -2837,8 +2797,8 @@ impl SettingsView {
                 )
             })
             .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
-                widgets::button("add-root", "Add", Kind::Primary, theme)
-                    .when(!ready, |button| button.opacity(0.5))
+                // Pressed with nothing typed it says what a folder looks like, so it is quiet until there is one and not off.
+                widgets::button("add-root", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_root(window, cx))),
                 || "add-root".to_string(),
             )))
@@ -2849,10 +2809,7 @@ impl SettingsView {
     fn region_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![self.row_told(
             "Point at the screen",
-            Some(self.shortcut_detail(
-                Shortcut::Region,
-                "Draw a frame round something on the screen: its picture goes on the line, for the agent to see",
-            )),
+            self.shortcut_detail(Shortcut::Region, "Draw a frame on the screen; its picture goes on the line for the agent"),
             "hotkey global region screenshot picture capture frame",
             self.shortcut(Shortcut::Region, cx),
         )];
@@ -2887,7 +2844,7 @@ impl SettingsView {
         items.extend(self.region_items(cx));
         items.push(self.row(
             "Try it now",
-            "Draws the frame as the key does: the picture goes to the pane you were in",
+            "As the key does: the picture goes to the pane you were in",
             "point screen frame picture region screenshot show agent button",
             named(
                 widgets::button("region-now", "Point at the screen", Kind::Secondary, theme)
@@ -2953,9 +2910,8 @@ impl SettingsView {
                 body: self
                     .block_title(
                         "How an agent knows",
-                        "An agent finds the tools when it starts, so one that is already running needs a restart. Its own \
-                         browser or screen stays; Cursio\u{2019}s are named cursio. To check, ask it: \u{201c}What can you do \
-                         with the cursio tools?\u{201d}",
+                        "An agent finds the tools when it starts: restart one that is running. Cursio\u{2019}s are named cursio; to check, \
+                         ask \u{201c}What can you do with the cursio tools?\u{201d}",
                     )
                     .into_any_element(),
             },
@@ -2967,19 +2923,13 @@ impl SettingsView {
         let mut items = vec![
             self.row_told(
                 "Show Cursio",
-                Some(self.shortcut_detail(
-                    Shortcut::Window,
-                    "Brings the window up from anywhere, and sends it away again",
-                )),
+                self.shortcut_detail(Shortcut::Window, "From anywhere; again, to send it away"),
                 "hotkey global summon window",
                 self.shortcut(Shortcut::Window, cx),
             ),
             self.row_told(
                 "Answer agents",
-                Some(self.shortcut_detail(
-                    Shortcut::Agents,
-                    "Opens the card of the agent that waits for you most",
-                )),
+                self.shortcut_detail(Shortcut::Agents, "Opens the card of the agent that waits most"),
                 "hotkey global rail inbox card waiting",
                 self.shortcut(Shortcut::Agents, cx),
             ),
@@ -2987,16 +2937,13 @@ impl SettingsView {
         items.extend(self.region_items(cx));
         items.push(self.row_told(
             "Dictation key",
-            Some(self.shortcut_detail(Shortcut::Dictation, "Works from anywhere, in any app")),
+            self.shortcut_detail(Shortcut::Dictation, ""),
             "hotkey global voice talk microphone speech",
             self.shortcut(Shortcut::Dictation, cx),
         ));
         items.push(self.row_told(
             "Next agent that waits",
-            Some(self.shortcut_detail(
-                Shortcut::NextWaiting,
-                "Goes to the agent that has waited for you longest; again, to the next",
-            )),
+            self.shortcut_detail(Shortcut::NextWaiting, "Goes to the agent that has waited longest; again, to the next"),
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             self.shortcut(Shortcut::NextWaiting, cx),
         ));
@@ -3034,7 +2981,7 @@ impl SettingsView {
             };
             items.push(self.row_told(
                 "Dictation key",
-                Some(self.shortcut_detail(Shortcut::Dictation, "Works from anywhere, in any app")),
+                self.shortcut_detail(Shortcut::Dictation, ""),
                 "hotkey global voice talk microphone speech",
                 self.shortcut(Shortcut::Dictation, cx),
             ));
@@ -3043,13 +2990,13 @@ impl SettingsView {
             items.extend([
                 self.row(
                     "The key works as",
-                    "Hold it while you talk, or press it once to start and once to stop",
+                    "Hold while you talk, or press once to start and again to stop",
                     "hold toggle push to talk",
                     voice_mode,
                 ),
                 self.row(
                     "Press Return after",
-                    "Sends what you said, as if you had typed it",
+                    "",
                     "enter send submit",
                     voice_send,
                 ),
@@ -3061,7 +3008,7 @@ impl SettingsView {
                 ),
                 self.row(
                     "Language",
-                    "Which one you speak. Any other is a code in config.toml, like de-DE",
+                    "Any other is a code in config.toml, like de-DE",
                     "speech english russian",
                     languages,
                 ),
@@ -3079,7 +3026,7 @@ impl SettingsView {
             self.row("Notifications", "Tell you when an agent waits for you, or a command ends", "alerts banner", notifications),
             self.row(
                 "Dock badge",
-                "How many agents wait for you, on the Dock icon while Cursio is behind",
+                "How many agents wait, while Cursio is behind",
                 "badge dock icon count number red asks waiting not in front",
                 dock,
             ),
@@ -3164,10 +3111,10 @@ impl SettingsView {
                 "edge pill strip notch smart auto always never off point at it to open it in front too",
                 show,
             ),
-            self.row("Rail side", "Which screen edge it sits on; drag it to move it", "left right edge drag move across", side),
+            self.row("Rail side", "Or drag it to move it", "left right edge drag move across", side),
             self.row(
                 "Rail position",
-                "Where along the edge it sits; the button puts it in the middle",
+                "",
                 "middle center drag move reset along the edge to the other one",
                 middle,
             ),
@@ -3358,37 +3305,21 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The side of the card: what is looked for, the pages, and the file. When the window is narrow it is a strip over the
-    /// page instead, with the pages as chips that wrap.
+    /// The side of the card: what is looked for, the pages, and the file. It stands on the Ground, and the page that is open is
+    /// lit on it; a group of pages is told from the next by room, not by a word. When the window is narrow it is a strip over
+    /// the page instead, with the pages as chips that wrap.
     fn sidebar(&self, narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let mono = SharedString::from(self.config.font.family.clone());
-        // A picture taken for the golden comparison names the file the same in every run: a throwaway folder is named at random.
-        #[cfg(feature = "offscreen")]
-        let place = if widgets::deterministic_clock() {
-            "~/.config/cursio/config.toml".to_string()
-        } else {
-            crate::install::shown(&config::config_path())
-        };
-        #[cfg(not(feature = "offscreen"))]
-        let place = crate::install::shown(&config::config_path());
         let searching = !self.search.read(cx).text().is_empty();
         let focused = self.search.read(cx).focus.is_focused(window);
         let focus = self.search.read(cx).focus.clone();
+        // The card is a sheet that nothing shows through, whatever the window is: the Ground here is the whole of its colour.
+        let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) };
+        let state = if focused { controls::FieldState::Focused } else { controls::FieldState::Rest };
         let search = named(
-            div()
+            controls::field_well(&theme, state)
                 .id("search")
-                .h(px(controls::CONTROL))
-                .px(px(controls::SM + 2.0))
                 .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(controls::SM))
-                .rounded(px(controls::RADIUS))
-                .bg(theme.chip)
-                .border_1()
-                .border_color(if focused { theme.accent } else { gpui_kit::transparent_black() })
-                .when(focused, |boxed| boxed.shadow(controls::focus_ring(&theme)))
                 .cursor_text()
                 .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
                     window.focus(&focus, cx);
@@ -3398,7 +3329,7 @@ impl SettingsView {
                 .child(div().flex_1().min_w_0().child(self.search.clone()))
                 .when(searching, |row| {
                     row.child(named(
-                        controls::small_button("search-clear", assets::CLOSE, theme).on_click(cx.listener(
+                        controls::small_button("search-clear", assets::CLOSE, theme).on(Tone::Sunken).on_click(cx.listener(
                             |this, _: &ClickEvent, window, cx| {
                                 this.search.update(cx, |field, cx| field.clear(window, cx));
                                 window.focus(&this.focus, cx);
@@ -3411,7 +3342,7 @@ impl SettingsView {
         );
         let search = named(search, || "settings-search".to_string());
         let open_config = named(
-            widgets::button("open-config", "Open config.toml", Kind::Secondary, theme)
+            widgets::button("open-config", "Open config.toml", Kind::Quiet, theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
             || "open-config".to_string(),
         );
@@ -3423,9 +3354,7 @@ impl SettingsView {
                 .flex_col()
                 .gap(px(controls::SM))
                 .p(px(controls::MD))
-                .bg(theme.sidebar)
-                .border_b_1()
-                .border_color(theme.card_border)
+                .bg(ground)
                 .child(search)
                 .child(
                     div()
@@ -3441,95 +3370,96 @@ impl SettingsView {
                                     if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
                                     theme,
                                 )
-                                    .selected(page == self.page && !searching)
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                        this.go(page, window, cx);
-                                        window.focus(&this.focus, cx);
-                                    })),
+                                .on(Tone::Ground)
+                                .selected(page == self.page && !searching)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    this.go(page, window, cx);
+                                    window.focus(&this.focus, cx);
+                                })),
                                 move || format!("page-{}", page.name()),
                             )
                         }))
                         .child(open_config),
                 );
         }
+        // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
+        // While a search runs each says how many of its settings were found, and a page with none is the faintest.
+        let pages = Page::ALL.into_iter().enumerate().flat_map(|(ix, page)| {
+            let active = page == self.page && !searching;
+            let count = self.counts[ix];
+            let none = searching && count == 0;
+            let room = (ix > 0 && Page::ALL[ix - 1].group() != page.group())
+                .then(|| div().h(px(controls::SM)).flex_none().into_any_element());
+            let line = named(
+                div()
+                    .id(("page-item", ix))
+                    .relative()
+                    .w_full()
+                    .h(px(32.0))
+                    .flex_none()
+                    .px(px(controls::MD))
+                    .flex()
+                    .items_center()
+                    .rounded(px(controls::RADIUS_CARD))
+                    .cursor_pointer()
+                    .text_size(px(13.0))
+                    .text_color(if active {
+                        theme.text
+                    } else if none {
+                        theme.text_faint
+                    } else {
+                        theme.text_dim
+                    })
+                    .when(active, |row| row.selected_tone(&theme, Tone::Ground))
+                    .when(!active, |row| row.hover_tone(&theme, Tone::Ground).pressed_tone(&theme, Tone::Ground))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.go(page, window, cx);
+                        window.focus(&this.focus, cx);
+                    }))
+                    .child(page.title())
+                    .when(searching, |row| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .right(px(controls::MD))
+                                .flex()
+                                .items_center()
+                                .text_size(px(11.5))
+                                .text_color(if count > 0 { theme.accent } else { theme.text_faint })
+                                .child(SharedString::from(count.to_string())),
+                        )
+                    }),
+                move || format!("page-{}", page.name()),
+            )
+            .into_any_element();
+            room.into_iter().chain(std::iter::once(line))
+        });
         div()
             .w(px(SIDEBAR))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(2.0))
-            .p(px(12.0))
-            .bg(theme.sidebar)
-            .border_r_1()
-            .border_color(theme.card_border)
+            .gap(px(controls::XS))
+            .p(px(controls::MD))
+            .bg(ground)
             .child(search)
-            .child(div().h(px(8.0)).flex_none())
-            // The pages are the library's menu items: it draws the one that is open and the one that is pointed at,
-            // and says which is which to what reads the screen aloud. They scroll when the window is too low for them
-            // and the groups, so that the file below them is never pushed out.
-            .child(div().id("settings-pages").flex_1().min_h_0().flex().flex_col().gap(px(2.0)).overflow_y_scroll().children(Page::ALL.into_iter().enumerate().flat_map(|(ix, page)| {
-                let active = page == self.page && !searching;
-                let count = self.counts[ix];
-                // The pages of a group are listed under a quiet word of its own, the first of them after some room.
-                let eyebrow = (ix == 0 || Page::ALL[ix - 1].group() != page.group()).then(|| {
-                    named(
-                        div()
-                            .w_full()
-                            .flex_none()
-                            .pt(px(if ix == 0 { 0.0 } else { controls::SM }))
-                            .pb(px(controls::XS))
-                            .child(controls::eyebrow(page.group(), &theme)),
-                        move || format!("settings-group-{}", page.group().to_lowercase()),
-                    )
-                    .into_any_element()
-                });
-                let item = SidebarMenuItem::new(page.title())
-                    .active(active)
-                    .text_size(px(13.0))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.go(page, window, cx);
-                        window.focus(&this.focus, cx);
-                    }))
-                    .render(SharedString::from(format!("page-item-{}", page.name())), window, cx);
-                let line = named(
-                    div()
-                        .relative()
-                        .w_full()
-                        .flex_none()
-                        .when(searching && count == 0, |row| row.opacity(0.5))
-                        .child(item)
-                        .when(searching, |row| {
-                            row.child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .bottom_0()
-                                    .right(px(controls::MD))
-                                    .flex()
-                                    .items_center()
-                                    .text_size(px(11.5))
-                                    .text_color(if count > 0 { theme.accent } else { theme.text_faint })
-                                    .child(SharedString::from(count.to_string())),
-                            )
-                        }),
-                    move || format!("page-{}", page.name()),
-                )
-                .into_any_element();
-                eyebrow.into_iter().chain(std::iter::once(line))
-            })))
-            .child(open_config)
+            .child(div().h(px(controls::XS)).flex_none())
+            // They scroll when the window is too low for them, so that the file below them is never pushed out.
             .child(
                 div()
-                    .pt(px(6.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .font_family(mono)
-                    .text_size(px(10.5))
-                    .text_color(theme.text_faint)
-                    .child(SharedString::from(place)),
+                    .id("settings-pages")
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::XS))
+                    .overflow_y_scroll()
+                    .children(pages),
             )
+            .child(open_config)
     }
 }
 
@@ -3586,16 +3516,16 @@ impl Render for SettingsView {
         self.counts = Page::ALL.map(|page| found.iter().filter(|hit| hit.page == page).count());
         let items = if searching { Vec::new() } else { self.items(self.page, window, cx) };
         let none_found = searching && found.is_empty();
+        // The head says which page this is, and while a search runs how much it found: nothing more. (What was looked for is in
+        // the field, and a search that found nothing says so below, where the results would be.)
         let (title, about) = if searching {
-            let about = if found.is_empty() {
-                format!("Nothing found for \u{201c}{query}\u{201d}.")
-            } else {
-                format!("{} found for \u{201c}{query}\u{201d}. Up and down to move, Return to go to the setting.", found.len())
-            };
+            let about = if found.is_empty() { String::new() } else { format!("{} found", found.len()) };
             ("Search", about)
         } else {
-            (self.page.title(), self.page.about().to_string())
+            (self.page.title(), String::new())
         };
+        // The sheet is not see-through, whatever the window is: the page is the whole of its Raised.
+        let raised = Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) };
 
         let narrow = f32::from(viewport.width) < NARROW;
         let sidebar = self.sidebar(narrow, window, cx);
@@ -3606,9 +3536,9 @@ impl Render for SettingsView {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .px(px(28.0))
-                .pt(px(18.0))
-                .pb(px(24.0))
+                .px(px(controls::XL))
+                .pt(px(controls::MD))
+                .pb(px(controls::XL))
                 .flex()
                 .flex_col()
                 .children(if searching { self.result_rows(&found, cx) } else { self.lay_out(items) })
@@ -3685,40 +3615,43 @@ impl Render for SettingsView {
                             .when(!narrow, |column| column.h_full())
                             .flex()
                             .flex_col()
+                            .bg(raised)
                             .child(
                                 div()
-                                    .h(px(72.0))
+                                    .h(px(56.0))
                                     .flex_none()
-                                    .pl(px(28.0))
-                                    .pr(px(14.0))
+                                    .pl(px(controls::XL + controls::MD))
+                                    .pr(px(controls::MD))
                                     .flex()
                                     .items_center()
-                                    .gap(px(10.0))
-                                    .border_b_1()
-                                    .border_color(theme.card_border)
+                                    .gap(px(controls::SM))
                                     .child(
                                         div()
                                             .flex_1()
                                             .min_w_0()
                                             .flex()
-                                            .flex_col()
-                                            .gap(px(2.0))
+                                            .items_center()
+                                            .gap(px(controls::SM))
                                             .child(
                                                 div()
+                                                    .flex_none()
                                                     .text_size(px(18.0))
                                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                                     .text_color(theme.text)
                                                     .child(title),
                                             )
-                                            .child(
-                                                div()
-                                                    .overflow_hidden()
-                                                    .whitespace_nowrap()
-                                                    .text_ellipsis()
-                                                    .text_size(px(12.5))
-                                                    .text_color(theme.text_dim)
-                                                    .child(SharedString::from(about)),
-                                            ),
+                                            .when(!about.is_empty(), |head| {
+                                                head.child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .overflow_hidden()
+                                                        .whitespace_nowrap()
+                                                        .text_ellipsis()
+                                                        .text_size(px(12.5))
+                                                        .text_color(theme.text_dim)
+                                                        .child(SharedString::from(about)),
+                                                )
+                                            }),
                                     )
                                     .child(named(
                                         controls::icon_button("settings-close", assets::CLOSE, theme)
@@ -3728,15 +3661,18 @@ impl Render for SettingsView {
                             )
                             .child(widgets::scrolling(body, &self.scroll))
                             .when_some(self.problem.clone(), |column, problem| {
+                                // What went wrong takes the red of a refused field, as a strip at the foot of the page.
                                 column.child(
                                     div()
                                         .flex_none()
-                                        .px(px(28.0))
-                                        .py(px(8.0))
+                                        .mx(px(controls::XL))
+                                        .mb(px(controls::MD))
+                                        .px(px(controls::MD))
+                                        .py(px(controls::SM))
                                         .max_h(px(90.0))
                                         .overflow_hidden()
-                                        .border_t_1()
-                                        .border_color(theme.card_border)
+                                        .rounded(px(controls::RADIUS_CARD))
+                                        .bg(design::refused(&theme))
                                         .text_size(px(12.0))
                                         .text_color(theme.danger)
                                         .child(SharedString::from(problem)),
@@ -3850,15 +3786,21 @@ mod tests {
     }
 
     #[test]
-    fn a_card_has_room_over_it_by_what_is_over_it() {
-        // Nothing over the first thing of a page, a little under a word, a card's worth between two cards.
+    fn a_group_has_room_over_it_by_what_is_over_it_and_the_room_is_a_step_of_the_scale() {
+        // Nothing over the first thing of a page, a little under a word, a step between two groups.
         assert_eq!(room_over(Laid::Nothing, Laid::Heading), 0.0);
         assert_eq!(room_over(Laid::Nothing, Laid::Card), 0.0);
-        assert_eq!(room_over(Laid::Heading, Laid::Card), controls::SM);
-        assert_eq!(room_over(Laid::Card, Laid::Card), controls::CARD_GAP);
-        assert_eq!(controls::CARD_GAP, 14.0);
-        // A word that starts another group has more room over it than a card has, so that it belongs to what is under it.
+        assert_eq!(room_over(Laid::Heading, Laid::Card), controls::XS);
+        assert_eq!(room_over(Laid::Card, Laid::Card), controls::LG);
+        // A word that starts another section has more room over it than a group has, so that it belongs to what is under it.
         assert!(room_over(Laid::Card, Laid::Heading) > room_over(Laid::Card, Laid::Card));
+        // Every room there is, is a step of the 4, 8, 12, 16, 24 scale.
+        let steps = [controls::XS, controls::SM, controls::MD, controls::LG, controls::XL, 0.0];
+        for before in [Laid::Nothing, Laid::Heading, Laid::Card] {
+            for next in [Laid::Heading, Laid::Card] {
+                assert!(steps.contains(&room_over(before, next)), "{before:?} then {next:?}");
+            }
+        }
     }
 
     #[test]

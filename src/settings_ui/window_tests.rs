@@ -272,7 +272,7 @@ fn what_a_person_set_is_open_behind_its_advanced_line_from_the_first_frame(cx: &
 }
 
 #[gpui_kit::test]
-fn the_pages_are_down_the_side_in_groups_each_under_its_word_and_the_file_is_below_them(cx: &mut TestAppContext) {
+fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_below_them(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
     let page = |page: Page| boxes.at(&format!("page-{}", page.name()));
@@ -283,20 +283,19 @@ fn the_pages_are_down_the_side_in_groups_each_under_its_word_and_the_file_is_bel
         seen
     });
     assert_eq!(words.len(), 5, "{words:?}");
+    // The groups have no word over them: the room between the last page of one and the first of the next is more than the room
+    // between two pages of a group, and that is all that tells them apart.
+    let (mut within, mut between) = (Vec::<f32>::new(), Vec::<f32>::new());
     for pair in Page::ALL.windows(2) {
         assert!(page(pair[0]).bottom() <= page(pair[1]).y + 0.5, "{:?} is not over {:?}", pair[0], pair[1]);
         assert!(same(page(pair[0]).x, page(pair[1]).x), "the pages are one column");
+        let room = page(pair[1]).y - page(pair[0]).bottom();
+        if pair[0].group() == pair[1].group() { within.push(room) } else { between.push(room) }
     }
-    for (at, one) in Page::ALL.iter().enumerate() {
-        if at > 0 && Page::ALL[at - 1].group() == one.group() {
-            continue;
-        }
-        let word = boxes.at(&format!("settings-group-{}", one.group().to_lowercase()));
-        assert!(word.bottom() <= page(*one).y + 0.5, "the word of {} is not over its first page", one.group());
-        if at > 0 {
-            assert!(word.y >= page(Page::ALL[at - 1]).bottom() - 0.5, "the word of {} is not under the page before it", one.group());
-        }
-    }
+    let (most_within, least_between) =
+        (within.iter().cloned().fold(f32::MIN, f32::max), between.iter().cloned().fold(f32::MAX, f32::min));
+    assert!(most_within < least_between, "within a group {most_within}, between groups {least_between}");
+    assert!(!boxes.0.keys().any(|name| name.starts_with("settings-group-")), "a group has no word over it");
     assert!(page(*Page::ALL.last().unwrap()).bottom() <= boxes.at("open-config").y, "the list runs into the file under it");
 }
 
