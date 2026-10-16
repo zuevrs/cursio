@@ -741,29 +741,22 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx))),
             || "bar-board".to_string(),
         );
+        let new_task = controls::icon_button("bar-new-task", NEW_TASK_ICON, theme)
+            .on(Tone::Ground)
+            // The click says why when it is on another computer: a task is made on this Mac.
+            .disabled(remote)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx)));
+        let new_task = if remote {
+            new_task.tooltip(widgets::tip("New task", Some("Tasks are made on this Mac"), None, theme))
+        } else {
+            new_task.tooltip(widgets::tip_for_icon("New task", None, theme))
+        };
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(controls::XS))
-            .child(probe::named(
-                controls::icon_button("bar-new-task", NEW_TASK_ICON, theme)
-                    .on(Tone::Ground)
-                    // The click says why when it is on another computer: a task is made on this Mac.
-                    .disabled(remote)
-                    .tooltip(widgets::tip(
-                        "New task",
-                        Some(if remote {
-                            "A task is made on this Mac, from a tab of this Mac"
-                        } else {
-                            "An agent in a copy of the project"
-                        }),
-                        None,
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx))),
-                || "bar-new-task".to_string(),
-            ))
+            .child(probe::named(new_task, || "bar-new-task".to_string()))
             .child(board)
     }
 
@@ -1082,9 +1075,10 @@ impl Workspace {
 }
 
 /// The picture of the Board button: columns of cards in a frame (the kit embeds only its default set, which has no kanban glyph, so
-/// it is drawn in `assets`). A new task has the branch, for a task is a branch of its own.
+/// it is drawn in `assets`).
 const BOARD_ICON: &str = assets::KANBAN;
-const NEW_TASK_ICON: &str = assets::GIT_BRANCH;
+/// A new task is written to an agent: the pen on a square. The branch is the picture of a branch.
+const NEW_TASK_ICON: &str = assets::SQUARE_PEN;
 
 /// What the Board button says when it is rested on: what waits for the person, or else what the Board is.
 fn board_hint(alerts: Alerts) -> String {
@@ -1186,6 +1180,7 @@ mod tests {
             assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{path}");
         }
         assert_eq!(BOARD_ICON, assets::KANBAN, "the Board has its own glyph, not the kit's four panels");
+        assert_eq!(NEW_TASK_ICON, assets::SQUARE_PEN, "a new task has the pen on a square, not the branch");
         let distinct: HashSet<&str> = icons.into_iter().collect();
         assert_eq!(distinct.len(), icons.len(), "no two of the buttons share a picture");
     }
