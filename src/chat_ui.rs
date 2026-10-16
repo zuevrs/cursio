@@ -1652,7 +1652,7 @@ impl ChatView {
     /// The place where the list is cut (`keep`) once the files are done, and the questions are let go of; none where a question was put,
     /// or where there is no conversation.
     fn revert_files(&mut self, ix: usize, force_overwrite: bool, cx: &mut Context<Self>) -> Option<usize> {
-        let Some((cwd, keep, checkpoints, patch_hunks)) = self.terminal.read(cx).chat().map(|log| {
+        let (cwd, keep, checkpoints, patch_hunks) = self.terminal.read(cx).chat().map(|log| {
             let cwd = if log.cwd.is_empty() {
                 self.terminal.read(cx).cwd.clone().unwrap_or_default()
             } else {
@@ -1676,9 +1676,7 @@ impl ChatView {
                 }
             }
             (cwd, keep, checkpoints, patch_hunks)
-        }) else {
-            return None;
-        };
+        })?;
 
         if self.local {
             if !checkpoints.is_empty() {
@@ -1953,6 +1951,7 @@ impl ChatView {
     /// box is gone, and the words are sent as the next message of the same session. No frame comes between them, so none shows the old
     /// message again before what replaces it. Whether it went: where the words cannot be said (too long, or the link to the program is down)
     /// nothing is cut, the box stays as it is, and the chat says why.
+    #[allow(clippy::too_many_arguments)]
     fn edit_commit(&mut self, ix: usize, words: String, files: Vec<String>, put_back: bool, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let say = chat::Input::Say { text: words.clone(), files };
         if chat::too_long_to_say(&say) {
