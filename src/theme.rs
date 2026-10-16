@@ -542,6 +542,50 @@ pub fn apply_component_theme(ours: &Theme, cx: &mut gpui_kit::App) {
     ComponentTheme::update(cx, |theme| {
         paint_component_theme(theme, ours);
     });
+    sync_scrollbar_motion(cx);
+}
+
+/// What a scrollbar's fade and hover durations are for the given mode and motion setting: when the app was asked
+/// for less motion (`cx.reduce_motion()`), the fade in, fade out, and thumb hover expansion are instant (`0 ms`)
+/// and the hover entrance does not slide, while the idle hold (`2 s`) stays so a scrolled bar remains visible;
+/// otherwise the kit's own defaults are used.
+pub fn scrollbar_motion(
+    mode: gpui_kit::base::ScrollbarMode,
+    reduce_motion: bool,
+) -> gpui_kit::base::ScrollbarMotion {
+    use gpui_kit::base::{ScrollbarEntrance, ScrollbarMode, ScrollbarMotion};
+    use std::time::Duration;
+
+    if reduce_motion {
+        ScrollbarMotion::default()
+            .with_idle(Duration::from_secs(2))
+            .with_enter(Duration::ZERO)
+            .with_exit(Duration::ZERO)
+            .with_expand(Duration::ZERO)
+            .with_entrance(ScrollbarEntrance::Fade)
+            .with_thumb_hover_entrance(ScrollbarEntrance::Fade)
+    } else {
+        let thumb_hover = match mode {
+            ScrollbarMode::Scrolling | ScrollbarMode::Always => ScrollbarEntrance::Fade,
+            ScrollbarMode::Hover => ScrollbarEntrance::SlideAndFade,
+        };
+        ScrollbarMotion::default()
+            .with_idle(Duration::from_secs(2))
+            .with_enter(Duration::from_millis(300))
+            .with_exit(Duration::from_millis(500))
+            .with_expand(Duration::from_millis(300))
+            .with_entrance(ScrollbarEntrance::Fade)
+            .with_thumb_hover_entrance(thumb_hover)
+    }
+}
+
+/// Keeps `gpui_kit::base::Theme::global(cx).scrollbar` aligned with `cx.reduce_motion()`, including after
+/// `ComponentTheme::update` rewrites the base theme on a scheme or light/dark change.
+pub fn sync_scrollbar_motion(cx: &mut gpui_kit::App) {
+    let reduce_motion = cx.reduce_motion();
+    let theme = gpui_kit::base::Theme::global_mut(cx);
+    let mode = theme.scrollbar.mode();
+    theme.scrollbar = theme.scrollbar.clone().with_motion(scrollbar_motion(mode, reduce_motion));
 }
 
 /// What the library paints with, said in the colours of Cursio's theme: the text and its dimmer kinds, the tones of the Calm
@@ -962,5 +1006,69 @@ mod tests {
         let each = began.elapsed() / (rounds * count);
         eprintln!("one scheme worked out, with the glass: {each:?} ({colours} colours)");
         assert!(each < Duration::from_millis(2), "{each:?}");
+    }
+
+    #[test]
+    fn scrollbar_motion_is_still_when_asked_for_less_and_keeps_kit_fades_otherwise() {
+        use gpui_kit::base::{ScrollbarEntrance, ScrollbarMode};
+
+        for mode in [ScrollbarMode::Scrolling, ScrollbarMode::Hover, ScrollbarMode::Always] {
+            let still = scrollbar_motion(mode, true);
+            assert_eq!(still.idle(), Duration::from_secs(2));
+            assert_eq!(still.enter(), Duration::ZERO);
+            assert_eq!(still.exit(), Duration::ZERO);
+            assert_eq!(still.expand(), Duration::ZERO);
+            assert_eq!(still.entrance(), ScrollbarEntrance::Fade);
+            assert_eq!(still.thumb_hover_entrance(), ScrollbarEntrance::Fade);
+
+            let moving = scrollbar_motion(mode, false);
+            assert_eq!(moving.idle(), Duration::from_secs(2));
+            assert_eq!(moving.enter(), Duration::from_millis(300));
+            assert_eq!(moving.exit(), Duration::from_millis(500));
+            assert_eq!(moving.expand(), Duration::from_millis(300));
+            assert_eq!(moving.entrance(), ScrollbarEntrance::Fade);
+            let wanted_hover = match mode {
+                ScrollbarMode::Hover => ScrollbarEntrance::SlideAndFade,
+                ScrollbarMode::Scrolling | ScrollbarMode::Always => ScrollbarEntrance::Fade,
+            };
+            assert_eq!(moving.thumb_hover_entrance(), wanted_hover);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn scrollbar_motion_follows_reduce_motion_and_survives_scheme_changes(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(false);
+            apply_component_theme(&Theme::dark(), cx);
+            crate::controls::tune(cx);
+            sync_scrollbar_motion(cx);
+
+            let moving = gpui_kit::base::Theme::global(cx).scrollbar.motion();
+            assert_eq!(moving.idle(), Duration::from_secs(2));
+            assert_eq!(moving.enter(), Duration::from_millis(300));
+            assert_eq!(moving.exit(), Duration::from_millis(500));
+            assert_eq!(moving.expand(), Duration::from_millis(300));
+
+            cx.set_reduce_motion(true);
+            sync_scrollbar_motion(cx);
+            let still = gpui_kit::base::Theme::global(cx).scrollbar.motion();
+            assert_eq!(still.idle(), Duration::from_secs(2));
+            assert_eq!(still.enter(), Duration::ZERO);
+            assert_eq!(still.exit(), Duration::ZERO);
+            assert_eq!(still.expand(), Duration::ZERO);
+
+            for scheme in schemes::all() {
+                let theme = Theme::from_scheme(scheme);
+                apply_component_theme(&theme, cx);
+                crate::controls::tune(cx);
+                sync_scrollbar_motion(cx);
+                let after = gpui_kit::base::Theme::global(cx).scrollbar.motion();
+                assert_eq!(after.idle(), Duration::from_secs(2), "{}: idle hold stays", scheme.name);
+                assert_eq!(after.enter(), Duration::ZERO, "{}: scheme change must not bring enter fade back", scheme.name);
+                assert_eq!(after.exit(), Duration::ZERO, "{}: scheme change must not bring exit fade back", scheme.name);
+                assert_eq!(after.expand(), Duration::ZERO, "{}: scheme change must not bring expand back", scheme.name);
+            }
+        });
     }
 }

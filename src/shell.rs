@@ -1860,6 +1860,11 @@ impl Shell {
     /// and is meant to leave then, it leaves.
     pub fn activation_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if window.is_window_active() {
+            // "Reduce motion" can be switched while Cursio is away, and macOS tells no one: it is read each time.
+            if !self.scripted {
+                gpui_kit::base::apply_system_reduce_motion(cx);
+                widgets::follow_the_system(cx);
+            }
             // The system may have brought the window back itself, from the
             // Dock or with ⌘-Tab: it is shown then, as far as the rest of
             // this goes.
