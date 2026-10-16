@@ -69,11 +69,6 @@ impl Found {
         self.copy.as_deref().unwrap_or(&self.root)
     }
 
-    /// The short name of the copy when the pane is in a copy.
-    pub fn copy_name(&self) -> Option<String> {
-        self.copy.as_deref().map(name_of)
-    }
-
     pub fn project(&self) -> Project {
         Project {
             name: name_of(&self.root),
@@ -467,7 +462,7 @@ mod tests {
         assert_eq!(found.root, dir.join("main"));
         assert_eq!(found.copy, Some(dir.join("side")));
         assert_eq!(found.worktree(), dir.join("side"));
-        assert_eq!(found.copy_name().as_deref(), Some("side"));
+        assert_eq!(found.copy.as_deref().map(name_of).as_deref(), Some("side"));
         assert_eq!(found.branch.as_deref(), Some("0123456"));
         let _ = fs::remove_dir_all(&dir);
     }

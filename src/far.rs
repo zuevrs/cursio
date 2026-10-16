@@ -1340,8 +1340,10 @@ mod tests {
         assert_eq!(told.root.as_deref(), Some(app.as_str()));
         assert_eq!(told.branch.as_deref(), Some("far-branch"));
         assert!(told.home.is_some());
+        // The project is told as the disk spells it: a temp folder on a Mac is under a link (`/var` is `/private/var`).
         let told = answer(&Question::Project { dir: src });
-        assert_eq!(told.root.as_deref(), Some(app.as_str()));
+        let real = text_of(&fs::canonicalize(dir.join("app")).unwrap());
+        assert_eq!(told.root.as_deref(), Some(real.as_str()));
         // A folder in no project has none, for the header; for the files it is the root itself.
         fs::create_dir_all(dir.join("plain")).unwrap();
         let plain = text_of(&dir.join("plain"));
