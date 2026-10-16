@@ -513,13 +513,17 @@ struct Told {
 }
 
 fn give(library: &Library, folders: &Folders, opts: &Opts, remove: bool, said: &mut Said) -> Done {
-    let kind = kind_of(opts, 1)?;
+    let (kind, mut names): (Kind, Vec<String>) = match opts.words.get(1).map(String::as_str) {
+        Some(word) if Kind::parse(word).is_none() && crate::library::is_builtin_skill(word) => {
+            (Kind::Skill, opts.words.iter().skip(1).cloned().collect())
+        }
+        _ => (kind_of(opts, 1)?, opts.words.iter().skip(2).cloned().collect()),
+    };
     if kind == Kind::Prompt {
         return usage("a prompt is not installed in an agent: insert it from the palette (Insert Prompt...)");
     }
     let dry = opts.has("--dry-run");
     let explicit = !opts.all("--agent").is_empty();
-    let mut names: Vec<String> = opts.words.iter().skip(2).cloned().collect();
     if names.is_empty() {
         names = match kind {
             Kind::Skill => library.skills().items.into_iter().map(|skill| skill.name).collect(),
