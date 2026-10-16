@@ -1285,8 +1285,9 @@ pub fn next_urgent(agents: &[Agent], not: &Key) -> Option<Key> {
 
 /// What an agent that waits for the user is waiting with, in the order the jump key takes them: what asks first (it
 /// holds up the work of the agent that asks), then what finished and was not looked at, then what failed. (That is not
-/// the rail's own order, which puts a failure before a finish: this key is for working through what waits, longest
-/// first, and the person who asked for it chose the order.) What is at work or idle waits for nobody.
+/// the order of every list of agents, `activity::rank`, which puts a failure before a finish: this key is for working
+/// through what waits, longest first, and the person who asked for it chose the order. It is the one place where the
+/// order is another one on purpose.) What is at work or idle waits for nobody.
 fn waits(look: Look) -> Option<u8> {
     match look {
         Look::Waiting => Some(0),
