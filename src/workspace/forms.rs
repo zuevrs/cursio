@@ -31,10 +31,6 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);
                 }
-                ChatEvent::SwitchAgent(product) => {
-                    this.note_focus(id, cx);
-                    this.switch_agent_in_pane(id, *product, window, cx);
-                }
                 // The card at the end of a turn that changed files asks for the list of changes, of the project of this pane.
                 ChatEvent::Review => {
                     this.note_focus(id, cx);
