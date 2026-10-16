@@ -658,7 +658,7 @@ impl Ctx<'_> {
             Shape::Ansi => self.ansi_block(node, on),
             Shape::Pairs => self.pairs(node),
             Shape::Badge => self.badge(node, on),
-            Shape::Keys => self.keys(node),
+            Shape::Keys => self.keys(node, on),
             Shape::Icon => self.icon(node),
             Shape::Spinner => self.spinner(id, node),
             Shape::Elapsed => {
@@ -953,10 +953,13 @@ impl Ctx<'_> {
             .into_any_element()
     }
 
-    fn keys(&self, node: &tsp::SurfaceNode) -> AnyElement {
+    /// Key caps, each a small tone of its own on what it stands on, as lit as the neutral badge is. The library's cap is made for a
+    /// menu, where it stands on what floats; on the page of a light window it is a tone away from the page and cannot be seen.
+    fn keys(&self, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
         let theme = self.theme;
+        let fill = design::selected(&theme, on);
         let caps = node.props.get("keys").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(key_name);
-        div().flex_none().flex().items_center().gap(px(2.0)).children(caps.map(|cap| controls::key_cap(cap, &theme))).into_any_element()
+        div().flex_none().flex().items_center().gap(px(2.0)).children(caps.map(|cap| controls::key_cap_over(cap, theme.text_dim, fill))).into_any_element()
     }
 
     /// A picture of our own set when the name is one of it, else a quiet dot in its place.
