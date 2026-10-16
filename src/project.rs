@@ -735,9 +735,26 @@ pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
             .map(|args| crate::procinfo::friendly_name(&args, &fallback))
             .unwrap_or(fallback);
         let rss_bytes = info.pti_resident_size;
-        let cpu_ms = info.pti_total_user.saturating_add(info.pti_total_system) / 1_000_000;
+        let cpu_ms = cpu_ms_of(info.pti_total_user.saturating_add(info.pti_total_system));
         Some(ProcStat { pid, ppid, name, rss_bytes, cpu_ms })
     }
+}
+
+/// The CPU time that `libproc` reports (`pti_total_user` and `pti_total_system`) in milliseconds. They are ticks of the kernel's
+/// clock, which are a nanosecond on an Intel Mac and 125/3 of one on Apple Silicon (`mach_timebase_info`): read as nanoseconds
+/// there, a process that burns a whole core was reported to use 2 per cent of one. (`libc` says to use the `mach2` crate for
+/// the timebase, which is not a dependency of this one: one call is not worth it.)
+#[cfg(target_os = "macos")]
+#[allow(deprecated)]
+fn cpu_ms_of(ticks: u64) -> u64 {
+    static TIMEBASE: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+    let (numer, denom) = *TIMEBASE.get_or_init(|| {
+        let mut info = libc::mach_timebase_info_data_t { numer: 0, denom: 0 };
+        // SAFETY: `info` is a plain pair of integers that `mach_timebase_info` fills in.
+        let said = unsafe { libc::mach_timebase_info(&raw mut info) } == 0 && info.denom != 0;
+        if said { (info.numer, info.denom) } else { (1, 1) }
+    });
+    (u128::from(ticks) * u128::from(numer) / u128::from(denom) / 1_000_000) as u64
 }
 
 /// Reads the live [`ProcStat`] for a single `pid` via `/proc/<pid>` on Linux.
@@ -1274,5 +1291,22 @@ mod tests {
         assert!(stop_child_process(me, me).unwrap_err().contains("own shell"));
         assert!(stop_child_process(0, 123).is_err());
         assert!( pane_process_stats(0).is_empty());
+    }
+
+    /// A process that burns a core for a third of a second has used about that much CPU time in the numbers of `proc_stat_of`:
+    /// in the kernel's own ticks (125/3 of a nanosecond on Apple Silicon) it would have used a fortieth of it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn cpu_time_of_a_process_is_in_milliseconds_and_not_in_ticks_of_the_kernel() {
+        let me = std::process::id();
+        let before = proc_stat_of(me, 1).expect("current process stat must be readable").cpu_ms;
+        let began = std::time::Instant::now();
+        let mut sum = 0u64;
+        while began.elapsed() < std::time::Duration::from_millis(330) {
+            sum = sum.wrapping_add(std::hint::black_box(began.elapsed().subsec_nanos() as u64));
+        }
+        std::hint::black_box(sum);
+        let used = proc_stat_of(me, 1).expect("current process stat must be readable").cpu_ms - before;
+        assert!(used >= 250, "a third of a second of work was {used} ms of CPU");
     }
 }
