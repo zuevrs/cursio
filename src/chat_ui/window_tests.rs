@@ -2768,6 +2768,46 @@ fn pi_footer_does_not_duplicate_thinking_level_as_a_mode_chip(cx: &mut TestAppCo
     .unwrap();
 }
 
+/// What the probe knows is what is drawn: a level that the chip stops saying (the agent is back at its own Default) and the chip of a mode that
+/// the agent stops having (the next agent has none) are not found where they were. The tests above clear the probe before they look; a scripted
+/// run does not, and found `chat-model-level` still there after the level had gone.
+#[gpui_kit::test]
+fn a_level_or_a_mode_that_the_footer_no_longer_has_is_not_known_to_the_probe_any_more(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    let mut low = fixtures::learned(&fixtures::claude_code());
+    low.iter_mut().find(|setting| setting.id == "effort").expect("Claude Code has an effort").current = "low".into();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![Event::Settings { items: low }]);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(boxes.contains_key("chat-model-level") && boxes.contains_key("chat-opt-mode"), "Claude Code at Low has a level and a mode: {boxes:?}");
+        // The agent goes back to its own Default: nothing is said after the name, and nothing says it is still there.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }], cx));
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(!boxes.contains_key("chat-model-level"), "a level that is not said any more is not known: {boxes:?}");
+        assert!(boxes.contains_key("chat-model-name") && boxes.contains_key("chat-opt-mode"), "the name and the mode stay: {boxes:?}");
+        // The next agent is Pi, which has no mode: its chip and its setting are gone, and its level is in the chip of the model.
+        terminal.update(cx, |terminal, cx| {
+            let hello = Event::Hello { who: "Pi".into(), cwd: "/w".into(), ready: true, session: Some("s2".into()) };
+            terminal.hears(&[hello, Event::Settings { items: fixtures::learned(&fixtures::pi()) }], cx);
+        });
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode"), "a mode that the agent has no more is not known: {boxes:?}");
+        assert!(!boxes.contains_key("chat-setting-effort-default"), "the rows of a menu that is not open are not known: {boxes:?}");
+        assert!(boxes.contains_key("chat-model-level"), "Pi has its level in the chip of the model: {boxes:?}");
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_its_name_and_never_how_much_it_thinks(cx: &mut TestAppContext) {
     // The longest names that agents have: an omp model with its notes, and one of forty characters; each with a level that the agent says.
