@@ -2064,6 +2064,98 @@ fn a_selection_of_what_the_agent_said_has_a_menu_over_the_pointer_whose_ways_quo
     .unwrap();
 }
 
+/// What `Spans` says of a row is where the row is: the release of a drag is judged by it (`look_at_selection`), and his one line of words is
+/// no more than one row high. (The mark that records a row was an absolute child with no inset, which stands where it would have stood in the
+/// flow: under the row, one row's height too low.)
+#[gpui_kit::test]
+fn a_row_is_recorded_where_it_is_drawn(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let boxes = frames_of(window, cx);
+        for (item, name) in [(0, "msg-box-0"), (1, "chat-said-1"), (3, "msg-box-3"), (4, "chat-said-4")] {
+            let (top, bottom) = view.read(cx).spans.borrow().span_of(item).unwrap_or_else(|| panic!("the row of item {item} was drawn"));
+            let drawn = boxes[name];
+            assert!(top <= drawn.1 + 1.0 && drawn.1 + drawn.3 <= bottom + 1.0, "{name} is in the row of its item {item}: {drawn:?} in {top}..{bottom}");
+            let middle = drawn.1 + drawn.3 / 2.0;
+            assert_eq!(view.read(cx).spans.borrow().row_at(middle), Some(item), "the row at the height of {name}");
+        }
+    })
+    .unwrap();
+}
+
+/// A conversation of sixteen turns with a bar of the selection up over the answer of the one that was scrolled to: where the list is when
+/// the bar comes up, and the point (over the answer's row) that it floats at.
+fn a_bar_over_a_long_conversation(view: &Entity<ChatView>, window: &mut Window, cx: &mut App) -> gpui_kit::Point<gpui_kit::Pixels> {
+    let _ = frames_of(window, cx);
+    let row = view.read(cx).list_row_of(31).expect("a row");
+    view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(row, cx)));
+    let _ = frames_of(window, cx);
+    let (top, bottom) = view.read(cx).spans.borrow().span_of(31).expect("the answer is in sight");
+    let at = gpui_kit::point(px(400.0), px((top + bottom) / 2.0));
+    view.update(cx, |view, cx| {
+        view.picked = Some(cursor::Picked { text: "Paragraph 10".into(), at, seen: false });
+        cx.notify();
+    });
+    let boxes = frames_of(window, cx);
+    assert!(boxes.contains_key("chat-selection-menu"), "the bar is up over the answer: {:?}", boxes.keys().collect::<Vec<_>>());
+    at
+}
+
+fn sixteen_turns() -> Vec<Event> {
+    let mut said = Vec::new();
+    for n in 0..16 {
+        said.push(Event::User { text: format!("Question {n}"), queued: false, files: Vec::new() });
+        said.push(Event::Said { text: format!("Paragraph {n}: {}", "word ".repeat(30)), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    said
+}
+
+#[gpui_kit::test]
+fn the_bar_over_a_selection_goes_when_the_list_scrolls_under_it(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, sixteen_turns());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(640.0)));
+        window.bounds_changed(cx);
+        let _ = a_bar_over_a_long_conversation(&view, window, cx);
+        // At rest it stays: nothing moved, so the words are where the bar was put.
+        let _ = frames_of(window, cx);
+        assert!(view.read(cx).picked.is_some(), "the bar stays while the list is still");
+        // The list is scrolled by a row: the words are somewhere else, and the bar over a point of the window says nothing of them.
+        let row = view.read(cx).list_row_of(33).expect("a row");
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(row, cx)));
+        let boxes = frames_of(window, cx);
+        assert!(view.read(cx).picked.is_none(), "the list scrolled and the bar is let go of");
+        assert!(!boxes.contains_key("chat-selection-menu"), "and it is not drawn: {:?}", boxes.keys().collect::<Vec<_>>());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn escape_takes_the_bar_away_and_is_not_the_stop_of_the_agent_until_it_is_gone(cx: &mut TestAppContext) {
+    let mut said = sixteen_turns();
+    said.extend([Event::Started, Event::Working { doing: Some("Inspecting".into()), secs: 2 }]);
+    // The server is down, so that a stop that is told is a note that says it did not go (see `notes`).
+    let (_guard, handle, terminal, view) = chat_window(cx, false, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(640.0)));
+        window.bounds_changed(cx);
+        let _ = a_bar_over_a_long_conversation(&view, window, cx);
+        view.update(cx, |view, cx| window.focus(&view.focus, cx));
+        window.press("escape", cx);
+        assert!(view.read(cx).picked.is_none(), "Escape takes the bar away");
+        assert!(notes(&terminal, cx).is_empty(), "and it did not stop the agent: {:?}", notes(&terminal, cx));
+        let boxes = frames_of(window, cx);
+        assert!(!boxes.contains_key("chat-selection-menu"), "the bar is gone");
+        // With no bar it is the stop, as it was.
+        window.press("escape", cx);
+        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "the next Escape stops the agent");
+    })
+    .unwrap();
+}
+
 /// A project folder of this run's own, with a source file that has one function in it.
 fn a_project(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-chat-{name}-{}", std::process::id()));
@@ -3249,6 +3341,70 @@ fn a_drag_over_his_words_opens_no_box_and_a_press_after_it_still_does(cx: &mut T
         assert_eq!(the_edit_of(&view, cx), None, "a drag is not a press: it opens no box");
         click_named(window, cx, "msg-box-3");
         assert_eq!(the_edit_of(&view, cx).map(|edit| edit.0), Some(3), "and a press, after it, still opens the box");
+    })
+    .unwrap();
+}
+
+/// His words are selected as the agent's are: a drag along them leaves a selection and the bar over it, which quotes them, and the drag is
+/// no press, so it opens no box (see `edit_box::is_a_click`).
+#[gpui_kit::test]
+fn a_drag_over_his_words_selects_them_and_brings_the_bar_that_quotes_them(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let card = frames_of(window, cx)["msg-box-3"];
+        let y = card.1 + card.3 / 2.0;
+        // From inside his words to past their end, along their line.
+        window.drag(gpui_kit::point(px(card.0 + 18.0), px(y)), gpui_kit::point(px(card.0 + 200.0), px(y)), cx);
+        assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "his words took the selection");
+    })
+    .unwrap();
+    // The bar is looked for once the release has had its say: in the next turn of the window.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let words = view.read(cx).picked.as_ref().map(|picked| picked.text.clone()).expect("the bar is up over his words");
+        assert!(!words.trim().is_empty() && "second".contains(words.trim()), "it holds his words and no others: {words:?}");
+        assert_eq!(the_edit_of(&view, cx), None, "a drag is not a press: it opens no box");
+        let boxes = frames_of(window, cx);
+        assert!(boxes.contains_key("chat-selection-menu"), "the bar is drawn");
+        click_named(window, cx, "chat-selection-quote");
+        assert!(view.read(cx).draft(cx).starts_with("> "), "the quote is in the field: {:?}", view.read(cx).draft(cx));
+        assert!(view.read(cx).picked.is_none(), "and the bar is gone");
+    })
+    .unwrap();
+}
+
+/// A drag over several rows is judged where it is let go (the row under the pointer, `Spans::row_at`): over a tool's row there is no bar,
+/// whatever was selected on the way.
+#[gpui_kit::test]
+fn a_drag_that_is_let_go_over_a_tool_row_brings_no_bar(cx: &mut TestAppContext) {
+    let began = |id: &str, title: &str| Event::ToolBegan { id: id.into(), title: title.into(), kind: "execute".into(), parent: None, agent: None, args: None };
+    let said = vec![
+        Event::User { text: "run the checks".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "I will run them now, and then I will tell you what they say.".into(), fresh: true },
+        began("t1", "Run cargo check"),
+        Event::ToolEnded { id: "t1".into(), title: "Run cargo check".into(), ok: true, details: vec![Detail::Output("fine\n".into())], stopped: false },
+        Event::Said { text: "They pass.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(700.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        let tool = view.read(cx).spans.borrow().span_of(2).expect("the tool was drawn");
+        let (_, said) = crate::probe::centre("chat-said-1").expect("the answer is drawn");
+        let from = gpui_kit::point(px(100.0), px(said));
+        let to = gpui_kit::point(px(300.0), px((tool.0 + tool.1) / 2.0));
+        window.drag(from, to, cx);
+        assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "the words of the answer are selected on the way");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).picked.is_none(), "let go over a tool's row, the drag brings no bar");
+        assert!(!frames_of(window, cx).contains_key("chat-selection-menu"));
     })
     .unwrap();
 }
