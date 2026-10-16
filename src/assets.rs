@@ -78,6 +78,7 @@ pub const SQUARE: &str = "cursio/square.svg";
 /// The panels' own: a play (go back to a session), a branch, and the looks of the files by what they are.
 pub const PLAY: &str = "cursio/play.svg";
 pub const GIT_BRANCH: &str = "cursio/git-branch.svg";
+pub const SQUARE_PEN: &str = "cursio/square-pen.svg";
 pub const FILE_CODE: &str = "cursio/file-code.svg";
 pub const FILE_TEXT: &str = "cursio/file-text.svg";
 pub const FILE_IMAGE: &str = "cursio/file-image.svg";
@@ -327,6 +328,11 @@ const ICONS: &[(&str, &str)] = &[
     // and panel-right).
     icon!("panel-left", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M9.5 3v18"/>"#),
     icon!("panel-right", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M14.5 3v18"/>"#),
+    // A pen on a square (Lucide's square-pen): a new task in the bar.
+    icon!(
+        "square-pen",
+        r#"<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>"#
+    ),
 ];
 
 /// What the programs that agents are look like, to tell them apart by.
@@ -481,6 +487,24 @@ mod tests {
         // Three columns of cards in a frame: what a kanban is.
         assert!(svg.contains("<rect") && svg.matches("<path d=\"M").count() == 3, "{svg}");
         assert_ne!(Assets.load(KANBAN).unwrap(), Assets.load("icons/layout-dashboard.svg").unwrap());
+    }
+
+    #[test]
+    fn the_new_task_pen_on_a_square_is_drawn_here_and_is_not_the_pencil() {
+        // The kit's default set has no square-pen glyph, so it is drawn here.
+        assert!(SQUARE_PEN.starts_with("cursio/"), "{SQUARE_PEN} is drawn here, not the kit's");
+        let svg = Assets.load(SQUARE_PEN).unwrap().unwrap_or_else(|| panic!("{SQUARE_PEN} is not drawn"));
+        let svg = std::str::from_utf8(&svg).unwrap();
+        assert!(
+            svg.contains("fill=\"none\"")
+                && svg.contains("stroke=\"currentColor\"")
+                && svg.contains("stroke-width=\"2\"")
+                && svg.contains("viewBox=\"0 0 24 24\""),
+            "{svg}"
+        );
+        // A square with an open corner and a pen across it: two paths, and not the bare pencil.
+        assert_eq!(svg.matches("<path d=\"M").count(), 2, "{svg}");
+        assert_ne!(Assets.load(SQUARE_PEN).unwrap(), Assets.load(PENCIL).unwrap());
     }
 
     #[test]
