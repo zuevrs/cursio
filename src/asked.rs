@@ -1569,6 +1569,7 @@ mod tests {
             state: AgentState::Waiting,
             message: Some("Permission: Run npm test".into()),
             ask: Some("Allow `npm test`?".into()),
+            report: None,
         };
         store.record(&wake_ask, 100);
         let surfaced = store.ask_for_parent(10).expect("child ask surfaced on parent");
@@ -1583,6 +1584,7 @@ mod tests {
             state: AgentState::Done,
             message: Some("All tests passed".into()),
             ask: None,
+            report: None,
         };
         store.record(&wake_done, 110);
         assert!(store.ask_for_parent(10).is_none());
