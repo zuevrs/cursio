@@ -506,19 +506,34 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         // Unblock an unfixed blocking open after 300 ms so a failing test run does not hang.
         let fifo_for_thread = fifo_skill.clone();
+        let unblocked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let unblocked_for_thread = unblocked.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(300));
-            let _ = std::fs::OpenOptions::new()
+            if std::fs::OpenOptions::new()
                 .write(true)
                 .custom_flags(libc::O_NONBLOCK)
-                .open(&fifo_for_thread);
+                .open(&fifo_for_thread)
+                .is_ok()
+            {
+                unblocked_for_thread.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
         });
         put(&home.join(".claude/skills/huge/SKILL.md"), &format!("---\nname: huge\n---\n{}", "x".repeat(library::MAX_SKILL_BYTES as usize + 10)));
         put(&home.join(".claude/commands/big-prompt.md"), &"y".repeat(library::MAX_PROMPT + 10));
 
-        let started = std::time::Instant::now();
-        let offer = scan(Agent::Claude, &folders, &library);
-        assert!(started.elapsed() < std::time::Duration::from_millis(250), "scan blocked on FIFO: {:?}", started.elapsed());
+        let mut offer = None;
+        let best = (0..3)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                offer = Some(scan(Agent::Claude, &folders, &library));
+                started.elapsed()
+            })
+            .min()
+            .unwrap();
+        let offer = offer.unwrap();
+        assert!(!unblocked.load(std::sync::atomic::Ordering::SeqCst), "scan blocked on FIFO");
+        assert!(best < std::time::Duration::from_millis(250), "scan blocked on FIFO: {best:?}");
         assert!(offer.skills.is_empty(), "{:?}", offer.skills);
         assert!(offer.prompts.is_empty(), "{:?}", offer.prompts);
         assert!(offer.notes.iter().any(|note| note.contains("piped") && note.contains("regular file")), "{:?}", offer.notes);
