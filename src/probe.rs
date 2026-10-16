@@ -83,6 +83,15 @@ pub fn forget_named(prefix: &str) {
     let _ = prefix;
 }
 
+/// The control of exactly this name is not drawn now: it is not where it was. (`forget_named` takes every name that begins with
+/// its argument, and `pane-proc-1` is the beginning of `pane-proc-10`.)
+pub fn forget_exact(name: &str) {
+    #[cfg(feature = "offscreen")]
+    SEEN.lock().unwrap().remove(name);
+    #[cfg(not(feature = "offscreen"))]
+    let _ = name;
+}
+
 /// The controls of the tabs (`tab-3`, `tab-disc-3-0`): a tab that is gone must not be
 /// found where it was. Other names that begin with `tab-` are not theirs.
 pub fn forget_tabs() {

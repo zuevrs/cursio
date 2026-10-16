@@ -754,6 +754,19 @@ impl Workspace {
         let mut overlays: Vec<gpui_kit::AnyElement> = Vec::new();
         // The views of the panes are drawn after this: a failed block says "Fix with agent" at rest only when there is an agent.
         crate::view::set_agent_around(self.agent_around(cx));
+        // A list that is not open is not where it was (see `render_pane_header_hud`): the names of its controls go with it.
+        let popover = pane_hud_popover().filter(|_| !dead);
+        let services_open = popover == Some(PaneHudPopover::Services(id)) && !shows_chat;
+        let procs_open = popover == Some(PaneHudPopover::Processes(id));
+        if !services_open {
+            probe::forget_exact(&format!("pane-services-popover-{id}"));
+            probe::forget_named(&format!("pane-service-run-{id}-"));
+            probe::forget_named(&format!("pane-service-tab-{id}-"));
+        }
+        if !procs_open {
+            probe::forget_exact(&format!("pane-proc-popover-{id}"));
+            probe::forget_named(&format!("pane-proc-stop-{id}-"));
+        }
         if dead {
             return overlays;
         }
@@ -761,18 +774,12 @@ impl Workspace {
             return overlays;
         };
 
-        match pane_hud_popover() {
-            Some(PaneHudPopover::Services(open_id)) if open_id == id && !shows_chat => {
-                if let Some(pop) = self.render_services_popover(id, pane, cx) {
-                    overlays.push(pop);
-                }
+        if services_open {
+            if let Some(pop) = self.render_services_popover(id, pane, cx) {
+                overlays.push(pop);
             }
-            Some(PaneHudPopover::Processes(open_id)) if open_id == id => {
-                if let Some(pop) = self.render_processes_popover(id, cx) {
-                    overlays.push(pop);
-                }
-            }
-            _ => {}
+        } else if procs_open && let Some(pop) = self.render_processes_popover(id, cx) {
+            overlays.push(pop);
         }
 
         // Only how many rows are selected is asked for, with every frame: the text of a selection is built when a button is clicked.
@@ -873,6 +880,7 @@ impl Workspace {
                                 .text_color(theme.text)
                                 .child(SharedString::from(svc.name.clone())),
                         )
+                        // The command, when it says more than the name does (`cargo test` says it all).
                         .child(
                             div()
                                 .flex_1()
@@ -880,7 +888,7 @@ impl Workspace {
                                 .truncate()
                                 .text_size(px(11.5))
                                 .text_color(theme.text_faint)
-                                .child(SharedString::from(svc.command.clone())),
+                                .children((svc.command != svc.name).then(|| SharedString::from(svc.command.clone()))),
                         )
                         .child(probe::named(
                             controls::icon_button(("pane-service-tab-btn", key), assets::PLUS, theme)

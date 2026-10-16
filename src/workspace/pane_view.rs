@@ -415,7 +415,7 @@ impl Workspace {
         } else {
             (format!("pane-proc-{id}"), format!("pane-services-{id}"))
         };
-        probe::forget_named(&other);
+        probe::forget_exact(&other);
         probe::named(
             div()
                 .id(("pane-running", id))
@@ -588,13 +588,14 @@ impl Workspace {
         let quiet = design::quiet(&theme);
         // What runs in the pane besides its shell: the second dot of the state chip.
         let running = self.pane_running(id, rect.w, shows_chat, dead, cx);
-        if running.is_none() {
-            probe::forget_named(&format!("pane-services-{id}"));
-            probe::forget_named(&format!("pane-proc-{id}"));
-        }
         // The one chip of the header: how the pane stands, where it is, whether something heavy runs in it (the pane's menu lists
         // what runs however light it is).
         let dotted = running.as_ref().filter(|running| running.loud);
+        if dotted.is_none() {
+            // A dot that is not drawn is not where it was: a script that looks for it by its name finds nothing.
+            probe::forget_exact(&format!("pane-services-{id}"));
+            probe::forget_exact(&format!("pane-proc-{id}"));
+        }
         let state = state_chip(active_said.map(|(word, _)| word), dead, branch.as_deref(), dotted.is_some());
         let fit = header_fit(
             rect.w,
