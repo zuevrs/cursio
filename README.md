@@ -13,7 +13,7 @@ agents themselves can drive what the window shows.
 
 - A terminal (the emulator is `alacritty_terminal`), with tabs, splits, a command palette, search, history, a sessions panel,
   a files tree and a changes list beside the panes.
-- A cockpit for agents: a rail that shows every agent's state, a card to answer one without going to its tab, a chat view for
+- A cockpit for agents: a rail that shows every agent's state, a card to answer one without going to its tab, a thread view for
   agents that speak ACP, one library of prompts, skills and MCP servers for all of them, and tools (panes, browser, screen) that
   agents can use through MCP.
 - Computers other than this one: the panes of a Mac mini or a Linux box are in the same window, over plain `ssh`.
@@ -30,7 +30,7 @@ in them. A picture that is only a frame and a cross has not been drawn yet.
 
 ![The window: tabs, panes, and the rail](docs/img/window.png)
 
-![A chat with an agent that speaks ACP](docs/img/chat.png)
+![A thread with an agent that speaks ACP](docs/img/chat.png)
 
 ![The rail: every agent and how it stands](docs/img/rail.png)
 
@@ -61,7 +61,7 @@ The crate builds three ways, and each has its own cache, so give each its own `-
 | Shape | Command | What it is |
 | --- | --- | --- |
 | default (`gui`) | `cargo build --locked --release` | the app |
-| headless | `cargo build --locked --release --no-default-features` | only the session server, which a window on another computer talks to; runs on remote Linux machines |
+| headless | `cargo build --locked --release --no-default-features` | only the session server, which a window on another computer talks to; runs on remote Linux computers |
 | offscreen | `cargo build --locked --release --features offscreen` | the app plus PNG rendering and test support; scripts run on this one |
 
 Always `--locked --release`: the dependencies are only worth building optimised.
@@ -71,7 +71,7 @@ Always `--locked --release`: the dependencies are only worth building optimised.
 The first time, a welcome opens over the window with three steps, each of which can be skipped:
 
 1. **Your agents.** The coding agents found on this Mac, how each one stands (found, needs sign-in, ready) and one button each:
-   Install shows the command and copies it (Cursio never runs an installer), Sign in goes to a tab of its own, Set up hooks shows
+   Install shows the command and copies it (Cursio never runs an installer), Sign in goes to a tab of its own, Set up status shows
    what would change in the agent's settings and changes it only when you agree. Take out puts it back.
 2. **Your first tab.** A folder and an agent to start in it.
 3. **From anywhere.** The keys that work whatever you are doing (show the window, answer an agent, dictation, point at the
@@ -91,7 +91,7 @@ An agent says how it is in one of three ways, and Cursio guesses from the silenc
 | Way | Which agents | How |
 | --- | --- | --- |
 | Hooks | Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi, OpenCode | `cursio hooks install [AGENT]` puts a few lines in the agent's own settings, keeping what was there and a copy beside it |
-| ACP | any agent that speaks the Agent Client Protocol | `cursio acp -- AGENT...` is a conversation in a pane, with its tab and its place on the rail |
+| ACP | any agent that speaks the Agent Client Protocol | `cursio acp -- AGENT...` is a thread in a pane, with its tab and its place on the rail |
 | Itself | omp | it says how it is by itself, nothing to install; with `tsp_agents` it can also describe its screen (the Tern Surface Protocol, off by default) |
 
 [docs/agents.md](docs/agents.md) has each one: what is changed, what is read, and how to take it back.
@@ -111,10 +111,10 @@ completions of the whole command line where your shell looks.
 | `cursio browser` | a browser of its own for agents |
 | `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol |
 | `cursio screen` | look at windows and use the mouse and keyboard, as a person would, where macOS has been told to allow it |
-| `cursio git` | what a person does with git before the work leaves the machine, and the pull request of the branch through gh |
+| `cursio git` | what a person does with git before the work leaves this computer, and the pull request of the branch through gh |
 | `cursio project` | the folders and files of the project that a pane is in, and the text of one |
 | `cursio checkpoint` | the files of a project as they were at the start and the end of each turn of an agent, what a turn changed, and a turn's edits taken back |
-| `cursio schedule` | runs that start by themselves, on a time or an event, kept by the session server |
+| `cursio schedule` | automations: runs that start by themselves, on a time or an event, kept by the session server |
 | `cursio tmux` | a session of tmux as tabs, one for each of its windows; closing the tabs lets go of the session, which goes on where it is |
 | `cursio library` | one library of prompts, skills and MCP servers for every agent |
 | `cursio sessions` | the sessions that agents had before, a project's or all of Codex's, newest first |
@@ -178,7 +178,7 @@ more than once (`[[machine]]`):
 | `[[forward]]` | `machine`, `local`, `remote`, `label` | A port of that computer made a port of this one (over its own ssh, which is ended with the computer's tab), so that http://localhost:3000 here is what listens on 3000 there |
 | `[[rig]]` | `name`, `cwd` | Rigs: agents that are started together with `cursio rig up review`, and ended together with `cursio rig down review` |
 | `[[rig.seat]]` | `name`, `run`, `prompt`, `worktree` | One agent of a rig (a `[[rig]]` has as many as it needs) |
-| `[[schedule]]` | `name`, `when`, `rig`, `prompt`, `on_overlap`, `max_minutes`, `enabled` | Schedules: a rig that starts by itself, on a time or on an event |
+| `[[schedule]]` | `name`, `when`, `rig`, `prompt`, `on_overlap`, `max_minutes`, `enabled` | Automations: a rig that starts by itself, on a time or on an event |
 
 ## Shortcuts
 
@@ -260,7 +260,7 @@ has how to add one (Settings, Computers, or `[[machine]]` in the config), how "I
 
 `cursio mcp` is a Model Context Protocol server: the panes, the browser and (when macOS lets it) the screen as tools for any
 agent that speaks MCP. `cursio mcp install` adds it to the agents' own lists, `cursio mcp tools` lists the tools, and
-`--read-only` leaves out every tool that types into a pane. A chat in the window can be given the same tools with `chat_tools`
+`--read-only` leaves out every tool that types into a pane. A thread in the window can be given the same tools with `chat_tools`
 in `[tools]`. What an agent may do through them is the same as what the command line does, and the tools that would type into,
 answer or end the agent's own pane are refused.
 
@@ -301,7 +301,7 @@ One crate, about 135,000 lines, that is also its own command line (`fn main` is 
 - `src/workspace.rs` and `src/workspace/`: the window's model, the rail, bars, panes, palette, the two panels beside the panes
   (`card`), tabs, settings, the sidebar, the overview, the looks.
 - `src/shell.rs`: the window, hosting the settings, the welcome and the import dialog over it.
-- `src/chat_ui.rs`, `src/chat_states.rs`: the chat view; `src/acp.rs` and `src/acp/`: the Agent Client Protocol client.
+- `src/chat_ui.rs`, `src/chat_states.rs`: the thread view; `src/acp.rs` and `src/acp/`: the Agent Client Protocol client.
 - `src/settings_ui.rs`, `src/welcome_ui.rs`, `src/import_ui.rs`, `src/controls.rs`: the settings window, the welcome, the import
   dialog and the controls they share.
 - `src/server.rs`, `src/session.rs`, `src/remote.rs`, `src/stdio.rs`: the session server that keeps the programs, the client of
