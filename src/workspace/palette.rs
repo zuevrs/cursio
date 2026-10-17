@@ -480,6 +480,8 @@ impl Workspace {
             entries.push(Entry::teach(&program));
         }
         entries.extend(self.family_entries(cx));
+        // What the plugins that are running offer, among the commands.
+        entries.extend(self.plugin_rows());
         let machines = self.machines.read(cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             if ix != machines.active {
@@ -628,6 +630,7 @@ impl Workspace {
             Choice::Tmux(name) => self.tmux_pick(name, cx),
             Choice::TmuxSocket => self.tmux_ask_socket(window, cx),
             Choice::TmuxDetach => self.tmux_detach(),
+            Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
         }
     }
 

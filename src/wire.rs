@@ -536,6 +536,22 @@ pub enum Request {
     },
 }
 
+impl Request {
+    /// Whether this is a request about plugins. A server from before plugins cannot read one and hangs up, so the window's
+    /// session sends none unless the server said in its welcome that it hosts them (`Reply::Welcome::plugins`). A plugin
+    /// request that a later slice adds is named here too.
+    pub fn is_plugin(&self) -> bool {
+        matches!(
+            self,
+            Request::PluginList
+                | Request::PluginSetEnabled { .. }
+                | Request::PluginReload { .. }
+                | Request::PluginRunCommand { .. }
+                | Request::PluginSetting { .. }
+        )
+    }
+}
+
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct PaneExplain {
@@ -689,6 +705,11 @@ pub enum Reply {
         /// Active `(child_pane, parent_pane)` relationships known to the server at greeting time.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         parent_panes: Vec<(u32, u32)>,
+        /// The server hosts plugins: it reads every `Plugin...` request and says `Plugins` and `PluginToast`. A server from
+        /// before them does not say so, and it hangs up on a request it cannot read, so a window sends no plugin request
+        /// (and shows no plugin) unless this is true.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        plugins: bool,
     },
     Panes(Vec<PaneInfo>),
     Info {
@@ -1130,8 +1151,20 @@ mod tests {
             Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None }
         );
         let old = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[]}}"#;
-        let Reply::Welcome { chat_tokens, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
+        let Reply::Welcome { chat_tokens, plugins, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
         assert!(!chat_tokens, "a server from before the keys does not give them");
+        assert!(!plugins, "a server from before plugins does not host them, and says nothing of it");
+        // The word is said only by a server that hosts them: what a server of this build says is read back, and what it does
+        // not say is not in the bytes.
+        let hosting = |plugins: bool| {
+            control(&Reply::Welcome { version: 2, server_id: 7, pid: 1, panes: Vec::new(), chat_tokens: true, parent_panes: Vec::new(), plugins })
+        };
+        assert!(String::from_utf8_lossy(&hosting(true)).contains(r#""plugins":true"#));
+        assert!(!String::from_utf8_lossy(&hosting(false)).contains("plugins"));
+        let Outgoing::Reply(Reply::Welcome { plugins, .. }) = read_raw(&mut &hosting(true)[..]).unwrap().into_outgoing().unwrap() else {
+            panic!("not a welcome");
+        };
+        assert!(plugins);
         // The key of a chat pane goes in a reply as the word it is, and what a reply says that is no key does not break the reading.
         let key = crate::chat::Token::parse("00112233445566778899aabbccddeeff");
         let said = control(&Reply::Info {
@@ -1627,7 +1660,10 @@ mod tests {
                 panic!("not a request");
             };
             assert_eq!(decoded, req);
+            // Every request that names a plugin is held back from a server that does not host them.
+            assert!(req.is_plugin(), "{req:?}");
         }
+        assert!(!Request::List.is_plugin() && !Request::Shutdown.is_plugin());
 
         let summary = crate::plugin_proto::PluginSummary {
             id: "git-pulse".into(),

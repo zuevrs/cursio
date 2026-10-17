@@ -39,6 +39,7 @@ mod computers;
 pub use computers::Computing;
 mod checkpoints_page;
 mod library_page;
+pub(crate) mod plugins_page;
 mod schedules;
 mod schedule_form;
 mod browser_card;
@@ -87,6 +88,8 @@ pub enum SettingsEvent {
     TypeInNewTab(String),
     /// The dialog that brings another terminal's settings along is asked for, over the settings.
     Import,
+    /// Something is to be done to a plugin, or a plugin asked for: the window does it (the chat of New plugin... puts the settings away).
+    Plugin(plugins_page::PluginDo),
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -180,11 +183,12 @@ pub enum Page {
     Computers,
     Library,
     Schedules,
+    Plugins,
 }
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 11] = [
+    const ALL: [Page; 12] = [
         Page::Appearance,
         Page::Notifications,
         Page::Shortcuts,
@@ -196,6 +200,7 @@ impl Page {
         Page::Tools,
         Page::Computers,
         Page::Schedules,
+        Page::Plugins,
     ];
 
     /// The group a page is listed in: the pages of a group are side by side, and the list leaves room between one group and the
@@ -206,7 +211,7 @@ impl Page {
             Page::Projects | Page::Terminal => "Work",
             Page::Agents | Page::Library => "Agents",
             Page::Tools | Page::Computers => "Integrations",
-            Page::Schedules => "Automation",
+            Page::Schedules | Page::Plugins => "Automation",
         }
     }
 
@@ -223,6 +228,7 @@ impl Page {
             Page::Computers => "Computers",
             Page::Library => "Library",
             Page::Schedules => "Schedules",
+            Page::Plugins => "Plugins",
         }
     }
 
@@ -557,6 +563,8 @@ pub struct SettingsView {
     expanded_advanced: HashSet<&'static str>,
     /// The Library page: what the library holds, its form, and the change that is being looked at.
     library: library_page::LibraryPage,
+    /// The Plugins page: what the window last said of the plugins, which cards are open, and the card that asks before one is turned on.
+    plugins: plugins_page::PluginsPage,
     /// The Chat agents list of the Agents page: how each agent stands, and the form of one of your own.
     catalogue: catalogue_page::CataloguePage,
     /// Teach my agents about Cursio, on the Agents page: which agents are ticked, and what the last run said.
@@ -653,6 +661,7 @@ impl SettingsView {
             library,
             catalogue,
             teach: Default::default(),
+            plugins: Default::default(),
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1001,6 +1010,7 @@ impl SettingsView {
             + &self.describe_quick_entry()
             + &self.describe_computers()
             + &self.library_describe()
+            + &self.plugins_describe()
             + &self.describe_schedules(cx)
             + &self.describe_browser()
             + &self.catalogue_describe(cx)
@@ -2570,6 +2580,7 @@ impl SettingsView {
             Page::Computers => self.computers_items(window, cx),
             Page::Library => self.library_items(window, cx),
             Page::Schedules => self.schedule_items(window, cx),
+            Page::Plugins => self.plugins_items(window, cx),
         }
     }
 
@@ -3525,6 +3536,7 @@ impl Render for SettingsView {
             self.look_for_monospace(cx);
         }
 
+        self.plugins_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
         let found = if searching { self.found_rows(&query, window, cx) } else { Vec::new() };

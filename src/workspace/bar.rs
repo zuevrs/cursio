@@ -653,6 +653,9 @@ impl Workspace {
                     )
                 })
             })
+            // The chips of the plugins that are running stand at the right end of the strip, before the project: they are the first
+            // thing to fold away behind one chip when the window is narrow.
+            .children(self.render_plugin_chips(f32::from(crate::scale::viewport(window).width), cx))
             // With the sessions beside the panes, the project is told there, at the head of their panel.
             .when(!self.dock_drawn(files_panel::Side::Left, window), |this| this.child(self.render_project_chip(cx)))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,

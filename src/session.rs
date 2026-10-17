@@ -128,6 +128,22 @@ pub enum News {
     /// The server said who started a pane, or that nobody did (`Reply::Parent`: a start, or a pane that was put under another by
     /// hand): the family drawn from it is drawn again.
     Parent(u32),
+    /// The plugins of the server, all of them as they are now (`Reply::Plugins`): none when the server is one that hosts none.
+    Plugins(Vec<crate::plugin_proto::PluginSummary>),
+    /// A message from a plugin, to be shown by the window (`Reply::PluginToast`).
+    PluginToast { plugin: String, level: String, title: String, sub: Option<String> },
+    /// What went wrong with a request about a plugin, as the server worded it (`Reply::Error`): the window says it in plain words.
+    PluginProblem(String),
+}
+
+/// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
+/// begin as the host's own sentences do. Such an error is for the window to word, and is not put in a pane.
+pub fn is_plugin_error(message: &str) -> bool {
+    const CODES: [&str; 7] = ["refused", "busy_typing", "cap_reached", "unknown_method", "bad_params", "timeout", "not_yours"];
+    message.split_once(':').is_some_and(|(code, _)| CODES.contains(&code.trim()))
+        || message.starts_with("no plugin is called")
+        || (message.starts_with("plugin `") && message.contains("is not running"))
+        || message.starts_with("plugin host ")
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -522,6 +538,11 @@ struct Shared {
     shell_pids: Mutex<HashMap<u32, u32>>,
     /// Subagent wake notifications received from the server.
     subagent_wakes: Mutex<Vec<crate::wire::SubagentWake>>,
+    /// Whether the server said in its welcome that it hosts plugins (`Reply::Welcome::plugins`): a plugin request goes only to one
+    /// that did, for an older server hangs up on a request that it cannot read.
+    plugins: AtomicBool,
+    /// The plugins as the server last said they are: said again to what starts listening late.
+    plugin_list: Mutex<Vec<crate::plugin_proto::PluginSummary>>,
 }
 
 /// A connection that has been greeted.
@@ -535,6 +556,8 @@ struct Open {
     chat_tokens: bool,
     /// Active `(child_pane, parent_pane)` relationships reported at greeting time.
     parent_panes: Vec<(u32, u32)>,
+    /// What the server said of plugins (`Reply::Welcome::plugins`).
+    plugins: bool,
 }
 
 /// Says hello and waits for the welcome, and starts the thread that writes.
@@ -553,10 +576,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         outside: true,
         native: cfg!(feature = "gui") && crate::config::Config::load().0.tsp_native,
     }))?;
-    let (server_id, panes, chat_tokens, parent_panes) = match wire::read_raw(&mut reader)?.into_outgoing()? {
+    let (server_id, panes, chat_tokens, parent_panes, plugins) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, chat_tokens, parent_panes, ..
-        }) => (server_id, panes, chat_tokens, parent_panes),
+            server_id, panes, chat_tokens, parent_panes, plugins, ..
+        }) => (server_id, panes, chat_tokens, parent_panes, plugins),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -582,6 +605,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         panes,
         chat_tokens,
         parent_panes,
+        plugins,
     })
 }
 
@@ -672,6 +696,8 @@ impl Session {
             feeds: Mutex::new(HashMap::new()),
             shell_pids: Mutex::new(HashMap::new()),
             subagent_wakes: Mutex::new(Vec::new()),
+            plugins: AtomicBool::new(open.plugins),
+            plugin_list: Mutex::new(Vec::new()),
         });
         Session::listen(&shared, open.reader)?;
         // The managers that were there already: what their panes did is asked for, and told as it goes on from then.
@@ -722,8 +748,25 @@ impl Session {
         if condition != Condition::Up {
             let _ = tx.unbounded_send(News::Link(condition));
         }
+        // And the plugins, which a server that hosts them says right after its welcome.
+        let plugins = lock(&self.shared.plugin_list).clone();
+        if !plugins.is_empty() {
+            let _ = tx.unbounded_send(News::Plugins(plugins));
+        }
         *lock(&self.shared.news) = Some(tx);
         rx
+    }
+
+    /// Whether the server said that it hosts plugins. This is the one question that every plugin feature of the window asks before
+    /// it sends or shows anything: an older server (one that was left running by an older app) hangs up on a request that it cannot
+    /// read, and a window that then asked again on its reconnect would loop.
+    pub fn speaks_plugins(&self) -> bool {
+        self.shared.plugins.load(Ordering::Acquire)
+    }
+
+    /// The plugins as the server last said they are (none from a server that hosts none).
+    pub fn plugins(&self) -> Vec<crate::plugin_proto::PluginSummary> {
+        lock(&self.shared.plugin_list).clone()
     }
 
     /// How the conversation stands now.
@@ -757,6 +800,10 @@ impl Session {
     }
 
     pub fn request(&self, request: &Request) {
+        // A plugin request is for a server that said it hosts plugins; an older one would hang up on it (see `speaks_plugins`).
+        if request.is_plugin() && !self.speaks_plugins() {
+            return;
+        }
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
             // A mark is small, and said again does no harm: it waits for a link that is being mended.
@@ -900,6 +947,7 @@ impl Session {
         };
         self.shared.server_id.store(open.server_id, Ordering::Release);
         self.shared.chat_tokens.store(open.chat_tokens, Ordering::Release);
+        self.shared.plugins.store(open.plugins, Ordering::Release);
         *lock(&self.shared.stream) = Some(open.stream);
         if let Some(colors) = lock(&self.shared.palette).clone() {
             let _ = open.writer.send(wire::control(&Request::Palette { colors }));
@@ -1138,9 +1186,15 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         chat_tokens,
         panes,
         parent_panes,
+        plugins,
     } = open;
     let same = shared.server_id.swap(server_id, Ordering::AcqRel) == server_id;
     shared.chat_tokens.store(chat_tokens, Ordering::Release);
+    shared.plugins.store(plugins, Ordering::Release);
+    // What a server that hosts no plugins (an older one came up in the place of the one that went) has to show of them is nothing.
+    if !plugins && !std::mem::take(&mut *lock(&shared.plugin_list)).is_empty() {
+        bring_news(shared, News::Plugins(Vec::new()));
+    }
     {
         let mut map = lock(&shared.parent_panes);
         if !same {
@@ -1202,6 +1256,10 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     }
     if has_tmux {
         let _ = writer.send(wire::control(&Request::TmuxSync));
+    }
+    // The plugins are asked after again, on a server that hosts them: what it said while the window was away is not known here.
+    if plugins {
+        let _ = writer.send(wire::control(&Request::PluginList));
     }
     // Panes may have been started, from the command line, while nobody was
     // listening: this is how the window comes to hear of them.
@@ -1376,6 +1434,13 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 }
             }
             Outgoing::Reply(Reply::Runs(runs)) => bring_news(shared, News::Runs(runs)),
+            Outgoing::Reply(Reply::Plugins { plugins }) => {
+                *lock(&shared.plugin_list) = plugins.clone();
+                bring_news(shared, News::Plugins(plugins));
+            }
+            Outgoing::Reply(Reply::PluginToast { plugin, level, title, sub }) => {
+                bring_news(shared, News::PluginToast { plugin, level, title, sub });
+            }
             Outgoing::Reply(Reply::Elsewhere(list)) => {
                 *lock(&shared.elsewhere) = list.clone();
                 bring_news(shared, News::Elsewhere(list));
@@ -1391,6 +1456,10 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                         bring_news(shared, News::Appeared(Box::new(info)));
                     }
                 }
+            }
+            // What went wrong with a plugin's command is for the window to word: it names whose it is.
+            Outgoing::Reply(Reply::Error { message, .. }) if is_plugin_error(&message) => {
+                bring_news(shared, News::PluginProblem(message))
             }
             Outgoing::Reply(Reply::Error {
                 pane: Some(pane),
@@ -1448,6 +1517,9 @@ mod tests {
         /// It says in its welcome that it gives chats keys, as a server of this build does; a test that clears it has the
         /// welcome of an older one.
         tokens: Arc<AtomicBool>,
+        /// It says in its welcome that it hosts plugins, as a server of this build does; a test that clears it has the welcome
+        /// of an older one.
+        plugins: Arc<AtomicBool>,
     }
 
     fn fake(id: u64) -> Fake {
@@ -1458,10 +1530,11 @@ mod tests {
         let panes: Arc<Mutex<Vec<PaneInfo>>> = Arc::default();
         let silent = Arc::new(AtomicBool::new(false));
         let tokens = Arc::new(AtomicBool::new(true));
+        let plugins = Arc::new(AtomicBool::new(true));
         let count = Arc::new(AtomicUsize::new(0));
         let connect: Connector = {
             let (id, up, ends, panes, silent) = (id.clone(), up.clone(), ends.clone(), panes.clone(), silent.clone());
-            let tokens = tokens.clone();
+            let (tokens, plugins) = (tokens.clone(), plugins.clone());
             Arc::new(move || {
                 if !up.load(Ordering::SeqCst) {
                     return Err(std::io::ErrorKind::ConnectionRefused.into());
@@ -1471,7 +1544,7 @@ mod tests {
                 lock(&ends).push(server.try_clone()?);
                 let heard = heard_tx.clone();
                 let id = id.load(Ordering::SeqCst);
-                let (panes, silent, tokens) = (panes.clone(), silent.clone(), tokens.clone());
+                let (panes, silent, tokens, plugins) = (panes.clone(), silent.clone(), tokens.clone(), plugins.clone());
                 std::thread::spawn(move || {
                     let mut write = server.try_clone().unwrap();
                     let mut read = BufReader::new(server);
@@ -1486,6 +1559,7 @@ mod tests {
                         panes: lock(&panes).clone(),
                         chat_tokens: tokens.load(Ordering::SeqCst),
                         parent_panes: Vec::new(),
+                        plugins: plugins.load(Ordering::SeqCst),
                     };
                     let _ = write.write_all(&wire::control(&welcome));
                     while let Ok(raw) = wire::read_raw(&mut read) {
@@ -1507,7 +1581,7 @@ mod tests {
                 Ok(window)
             })
         };
-        Fake { connect, heard, id, up, ends, panes, silent, tokens }
+        Fake { connect, heard, id, up, ends, panes, silent, tokens, plugins }
     }
 
     fn info(id: u32, name: Option<&str>) -> PaneInfo {
@@ -2296,6 +2370,104 @@ mod tests {
         let (plain, mut plain_rx) = looked_at(&fresh, 3);
         plain.feed(&printed(HELLO));
         assert_eq!(passed_on(&mut plain_rx), (vec![], vec![]));
+    }
+
+    /// Every request that names a plugin, as a window would send them.
+    fn plugin_requests() -> Vec<Request> {
+        vec![
+            Request::PluginList,
+            Request::PluginSetEnabled { id: "stand".into(), enabled: true, from_pane: false },
+            Request::PluginReload { id: "stand".into() },
+            Request::PluginRunCommand { id: "stand".into(), command: "hello".into(), pane: Some(1) },
+            Request::PluginSetting { id: "stand".into(), key: "n".into(), value: serde_json::json!(3) },
+        ]
+    }
+
+    fn a_plugin() -> crate::plugin_proto::PluginSummary {
+        crate::plugin_proto::PluginSummary { id: "stand".into(), name: "Stand".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn the_errors_of_the_plugin_host_are_told_from_the_others() {
+        for message in [
+            "refused: the pane is not yours to type in",
+            "busy_typing: someone is typing",
+            "timeout: command `review` timed out",
+            "no plugin is called `gone`",
+            "plugin `reviewer` is not running (status: off)",
+            "plugin host is not running",
+        ] {
+            assert!(is_plugin_error(message), "{message}");
+        }
+        for message in ["pane 7 is gone", "tmux: no server running", "cannot start: no such program"] {
+            assert!(!is_plugin_error(message), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_window_sends_no_plugin_request_to_a_server_that_did_not_say_it_hosts_plugins() {
+        let server = fake(6);
+        // What a server that an older app left running says: a welcome with no word of plugins (what `Fake` sends with this off).
+        server.plugins.store(false, Ordering::SeqCst);
+        let session = server.session(Duration::from_secs(2));
+        assert!(!session.speaks_plugins());
+        for request in plugin_requests() {
+            session.request(&request);
+        }
+        // The question that every server has understood is asked after them: it is heard, and no plugin request is, so the older
+        // server has nothing to hang up on and the window has nothing to reconnect from.
+        session.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(600));
+        assert!(heard.contains(&Heard::Request(0, Request::List)), "{heard:?}");
+        assert!(!heard.iter().any(|one| matches!(one, Heard::Request(_, request) if request.is_plugin())), "{heard:?}");
+        assert!(session.plugins().is_empty());
+
+        // A server of this build is asked: by the window, and again by itself when the conversation is picked up.
+        server.plugins.store(true, Ordering::SeqCst);
+        let hosting = server.session(Duration::from_secs(2));
+        assert!(hosting.speaks_plugins());
+        hosting.request(&Request::PluginList);
+        let heard = server.heard_within(Duration::from_millis(600));
+        assert!(heard.contains(&Heard::Request(1, Request::PluginList)), "{heard:?}");
+        hosting.sever();
+        let heard = server.heard_within(Duration::from_secs(3));
+        assert!(heard.contains(&Heard::Request(2, Request::PluginList)), "the list is asked for again by itself: {heard:?}");
+
+        // An older server comes up where the one that hosted them was: its plugins are none, and no request goes to it.
+        let mut news = hosting.news();
+        server.say(&Reply::Plugins { plugins: vec![a_plugin()] });
+        assert!(matches!(news_within(&mut news, 1).as_slice(), [News::Plugins(list)] if list.len() == 1));
+        server.plugins.store(false, Ordering::SeqCst);
+        hosting.sever();
+        let told = news_within(&mut news, 3);
+        assert!(told.iter().any(|one| matches!(one, News::Plugins(list) if list.is_empty())), "{told:?}");
+        assert!(!hosting.speaks_plugins() && hosting.plugins().is_empty());
+        for request in plugin_requests() {
+            hosting.request(&request);
+        }
+        hosting.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(600));
+        assert!(!heard.iter().any(|one| matches!(one, Heard::Request(_, request) if request.is_plugin())), "{heard:?}");
+    }
+
+    #[test]
+    fn what_a_server_says_of_its_plugins_and_what_they_say_reaches_the_window_and_a_late_listener() {
+        let server = fake(7);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        server.say(&Reply::Plugins { plugins: vec![a_plugin()] });
+        server.say(&Reply::PluginToast { plugin: "stand".into(), level: "ok".into(), title: "Hello".into(), sub: Some("from stand".into()) });
+        let told = news_within(&mut news, 2);
+        assert!(matches!(&told[0], News::Plugins(list) if list[0].id == "stand"), "{told:?}");
+        assert!(
+            matches!(&told[1], News::PluginToast { plugin, level, title, sub }
+                if plugin == "stand" && level == "ok" && title == "Hello" && sub.as_deref() == Some("from stand")),
+            "{told:?}"
+        );
+        // What starts listening late is told what the server said before: the window listens after its welcome.
+        let mut late = session.news();
+        assert!(matches!(news_within(&mut late, 1).as_slice(), [News::Plugins(list)] if list.len() == 1));
+        assert_eq!(session.plugins().len(), 1);
     }
 
     /// A shell script that is run in a pane, in a folder of the test's own.

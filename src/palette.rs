@@ -224,6 +224,8 @@ pub enum Command {
     /// Words that tell a manager how to lead (where to read it, which teams there are) put on its line, for the person to send; the
     /// typing guard of the server decides when they are typed (shown only for a manager).
     BriefManager,
+    /// The settings, at the Plugins page: where plugins are turned on and off, and what each of them is doing.
+    OpenPlugins,
 }
 
 impl Command {
@@ -326,6 +328,7 @@ impl Command {
         Command::MakeManager,
         Command::UnmakeManager,
         Command::BriefManager,
+        Command::OpenPlugins,
     ];
 
     pub fn title(self) -> &'static str {
@@ -428,6 +431,7 @@ impl Command {
             Command::MakeManager => "Make This Agent a Manager",
             Command::UnmakeManager => "Unmark This Manager",
             Command::BriefManager => "Brief This Manager",
+            Command::OpenPlugins => "Settings: Open Plugins Page",
         }
     }
 
@@ -529,6 +533,7 @@ impl Command {
             | Command::MakeManager
             | Command::UnmakeManager
             | Command::BriefManager
+            | Command::OpenPlugins
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -670,6 +675,7 @@ impl Command {
             Command::MakeManager => "manager lead orchestrator boss mark agent family children panes started feed team coordinate badge",
             Command::UnmakeManager => "manager lead unmark remove ordinary agent family children panes started feed badge",
             Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
+            Command::OpenPlugins => "plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page",
         }
     }
 }
@@ -770,6 +776,8 @@ pub enum Choice {
     /// Go along the family of the pane in front to the pane `to`: the pane that began it (`started` is false), or the one of the panes it
     /// began that wants the person most (`started`).
     Family { to: u32, started: bool },
+    /// A command that a running plugin declares: asking the plugin to run it, with the pane in front.
+    PluginCommand { plugin: String, command: String },
 }
 
 impl Choice {
@@ -777,7 +785,13 @@ impl Choice {
     fn kind(&self) -> Option<Kind> {
         Some(match self {
             Choice::Agent(_) | Choice::Switch { .. } => Kind::Agent,
-            Choice::Command(_) | Choice::Teach(_) | Choice::Tmux(_) | Choice::TmuxSocket | Choice::TmuxDetach | Choice::Family { .. } => Kind::Command,
+            Choice::Command(_)
+            | Choice::Teach(_)
+            | Choice::Tmux(_)
+            | Choice::TmuxSocket
+            | Choice::TmuxDetach
+            | Choice::Family { .. }
+            | Choice::PluginCommand { .. } => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
             Choice::Setup(_) | Choice::Rig { .. } => Kind::Setup,
@@ -799,6 +813,7 @@ impl Choice {
             Choice::File(path) => format!("file:{}", path.display()),
             Choice::History(command) => format!("history:{command}"),
             Choice::Project(root) => format!("project:{}", root.display()),
+            Choice::PluginCommand { plugin, command } => format!("plugin:{plugin}:{command}"),
             _ => return None,
         })
     }
@@ -1024,6 +1039,22 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(named),
+        }
+    }
+
+    /// A command that a plugin that is running declares: found among the commands, with the name of the plugin under it. What it
+    /// is for, in the plugin's words, and the words that it names it by, find it too. It has no text to copy.
+    pub fn plugin_command(plugin: &str, name: &str, spec: &crate::plugin_proto::PluginCommandSpec) -> Entry {
+        let about = spec.description.as_deref().unwrap_or_default();
+        Entry {
+            choice: Choice::PluginCommand { plugin: plugin.to_string(), command: spec.id.clone() },
+            title: spec.title.clone(),
+            detail: Some(format!("Plugin \u{b7} {name}")),
+            keywords: format!("plugin {plugin} {name} {} {about}", spec.keywords.join(" ")),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
         }
     }
 
@@ -2085,6 +2116,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         // `ctl palette-family-parent`: they are not counted among the commands either.
         Choice::Family { started: false, .. } => return "palette-family-parent".to_string(),
         Choice::Family { started: true, .. } => return "palette-family-started".to_string(),
+        // `ctl palette-plugin-stand-hello`: a plugin's commands are not counted among the commands either.
+        Choice::PluginCommand { plugin, command } => return format!("palette-plugin-{plugin}-{command}"),
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -2281,6 +2314,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Schedule(_) => assets::PLAY,
         Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Family { .. } => assets::GIT_BRANCH,
+        Choice::PluginCommand { .. } => assets::ZAP,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
         Choice::Project(_) => assets::FOLDER,

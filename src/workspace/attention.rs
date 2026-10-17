@@ -290,6 +290,7 @@ impl Workspace {
             }
         }));
         self.start_asking_for_runs(window, cx);
+        self.plugins_ask();
     }
 
     /// Something happened to the panes that this window did not do: the
@@ -337,6 +338,9 @@ impl Workspace {
                 self.adoption_heard(pane, cx);
                 cx.notify();
             }
+            News::Plugins(list) => self.set_plugins(list, cx),
+            News::PluginToast { plugin, level, title, sub } => self.plugin_toast(&plugin, &level, &title, sub.as_deref(), window, cx),
+            News::PluginProblem(message) => self.plugin_problem(&message, window, cx),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

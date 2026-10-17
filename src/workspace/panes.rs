@@ -160,6 +160,8 @@ impl Workspace {
             browser: browser_view::Browser::new(cx),
             carrying: None,
             _subscriptions: subscriptions,
+            plugins: Vec::new(),
+            plugin_state: super::plugins::State::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
