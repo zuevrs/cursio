@@ -233,7 +233,8 @@ pub fn local_wake_info() -> Option<WakeInfo> {
                 let sll = ifa.ifa_addr as *const libc::sockaddr_ll;
                 if (*sll).sll_halen == 6 {
                     let mut mac = [0u8; 6];
-                    mac.copy_from_slice(&(*sll).sll_addr[..6]);
+                    let data_ptr = std::ptr::addr_of!((*sll).sll_addr) as *const u8;
+                    std::ptr::copy_nonoverlapping(data_ptr, mac.as_mut_ptr(), 6);
                     if mac != [0u8; 6] {
                         entry.mac = Some(mac);
                     }
