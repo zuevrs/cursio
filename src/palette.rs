@@ -738,6 +738,9 @@ pub enum Choice {
     TmuxSocket,
     /// Let go of the session of tmux that the tab in front is of; it goes on where it is.
     TmuxDetach,
+    /// Go along the family of the pane in front to the pane `to`: the pane that began it (`started` is false), or the one of the panes it
+    /// began that wants the person most (`started`).
+    Family { to: u32, started: bool },
 }
 
 impl Choice {
@@ -745,7 +748,7 @@ impl Choice {
     fn kind(&self) -> Option<Kind> {
         Some(match self {
             Choice::Agent(_) | Choice::Switch { .. } => Kind::Agent,
-            Choice::Command(_) | Choice::Teach(_) | Choice::Tmux(_) | Choice::TmuxSocket | Choice::TmuxDetach => Kind::Command,
+            Choice::Command(_) | Choice::Teach(_) | Choice::Tmux(_) | Choice::TmuxSocket | Choice::TmuxDetach | Choice::Family { .. } => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
             Choice::Setup(_) | Choice::Rig { .. } => Kind::Setup,
@@ -963,6 +966,35 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+        }
+    }
+
+    /// Goes to the pane that began the pane in front: the detail says which it is.
+    pub fn go_to_parent(name: &str, pane: u32) -> Entry {
+        Entry {
+            choice: Choice::Family { to: pane, started: false },
+            title: "Go to Parent Agent".to_string(),
+            detail: Some(name.to_string()),
+            keywords: "go to parent agent started by began family branch up".to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: Some(name.to_string()),
+        }
+    }
+
+    /// Goes to the panes that the pane in front began, the one that wants the person most first (`pane`): the detail lists them all.
+    pub fn go_to_started(names: &[String], pane: u32) -> Entry {
+        let named = names.join(", ");
+        Entry {
+            choice: Choice::Family { to: pane, started: true },
+            title: "Go to Agents It Started".to_string(),
+            detail: Some(named.clone()),
+            keywords: "go to agents started children child subagents family branch down".to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: Some(named),
         }
     }
 
@@ -2021,6 +2053,9 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         }
         Choice::TmuxSocket => return "tmux-socket".to_string(),
         Choice::TmuxDetach => return "tmux-detach".to_string(),
+        // `ctl palette-family-parent`: they are not counted among the commands either.
+        Choice::Family { started: false, .. } => return "palette-family-parent".to_string(),
+        Choice::Family { started: true, .. } => return "palette-family-started".to_string(),
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -2216,6 +2251,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Machine(_) | Choice::SshHost(_) | Choice::Tmux(_) | Choice::TmuxSocket | Choice::TmuxDetach => assets::SERVER,
         Choice::Schedule(_) => assets::PLAY,
         Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
+        Choice::Family { .. } => assets::GIT_BRANCH,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
         Choice::Project(_) => assets::FOLDER,
@@ -2686,7 +2722,7 @@ impl Palette {
             return vec![(ENTER, "run")];
         };
         let mut keys = match &row.entry.choice {
-            Choice::Tab(_) => vec![(ENTER, "go to")],
+            Choice::Tab(_) | Choice::Family { .. } => vec![(ENTER, "go to")],
             Choice::Closed(_) => vec![(ENTER, "reopen")],
             Choice::Session(_) => vec![(ENTER, "resume"), (WITH_COMMAND, "split")],
             Choice::File(_) => vec![(ENTER, "mention")],
@@ -3373,16 +3409,41 @@ mod tests {
             Choice::Rig { name: "r".into(), down: false },
             Choice::Project(PathBuf::from("/p")),
             Choice::SshHost("h".into()),
+            Choice::Family { to: 7, started: false },
         ];
         let names: Vec<&str> = kinds.iter().map(|choice| choice.kind().map_or("", Kind::heading)).collect();
         assert_eq!(
             names,
-            ["Agents", "Agents", "Commands", "Commands", "Tabs", "Computers", "Setup and rigs", "Setup and rigs", "Projects", "Computers"]
+            ["Agents", "Agents", "Commands", "Commands", "Tabs", "Computers", "Setup and rigs", "Setup and rigs", "Projects", "Computers", "Commands"]
         );
         // What the one search looks through has its groups too; a scheme is in none.
         assert_eq!(Choice::History("ls".into()).kind().map(Kind::heading), Some("History"));
         assert_eq!(Choice::File(PathBuf::from("/f")).kind().map(Kind::heading), Some("Files"));
         assert_eq!(Choice::Scheme("cursio-dark").kind(), None);
+    }
+
+    #[test]
+    fn the_two_ways_along_a_family_are_rows_that_go_to_a_pane_and_have_a_name_to_copy() {
+        let up = Entry::go_to_parent("builder", 12);
+        assert_eq!((up.title.as_str(), up.detail.as_deref(), up.copy.as_deref()), ("Go to Parent Agent", Some("builder"), Some("builder")));
+        assert_eq!(up.choice, Choice::Family { to: 12, started: false });
+        let down = Entry::go_to_started(&["reviewer".to_string(), "builder".to_string()], 14);
+        assert_eq!(
+            (down.title.as_str(), down.detail.as_deref(), down.copy.as_deref()),
+            ("Go to Agents It Started", Some("reviewer, builder"), Some("reviewer, builder"))
+        );
+        assert_eq!(down.choice, Choice::Family { to: 14, started: true });
+        // They are found by what they say and by the words of a family; the scripts call them by a name of their own, which the commands'
+        // places do not count.
+        for entry in [&up, &down] {
+            assert_eq!(entry.choice.kind().map(Kind::heading), Some("Commands"));
+            assert_eq!(icon_for(&entry.choice), assets::GIT_BRANCH);
+            assert!(entry.keywords.contains("family"));
+        }
+        let mut counts = HashMap::new();
+        assert_eq!(probe_name(&up.choice, &mut counts), "palette-family-parent");
+        assert_eq!(probe_name(&down.choice, &mut counts), "palette-family-started");
+        assert!(counts.is_empty());
     }
 
     // ---- the forms of an agent ----

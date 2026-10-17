@@ -238,6 +238,14 @@ pub fn end_words(kids: usize) -> String {
     }
 }
 
+/// The two ways along the family from the pane in front: the pane that began it (when that pane is among `panes`), and the panes of `panes`
+/// that it began, in the order they are given. `parent_of` is what the window knows of who began whom. A pane is never kin of itself.
+pub fn ways_from(front: u32, panes: &[u32], parent_of: impl Fn(u32) -> Option<u32>) -> (Option<u32>, Vec<u32>) {
+    let up = parent_of(front).filter(|parent| *parent != front && panes.contains(parent));
+    let down = panes.iter().copied().filter(|pane| *pane != front && parent_of(*pane) == Some(front)).collect();
+    (up, down)
+}
+
 /// The number that follows `label` in a refusal of the server (`max_depth = 1`, `already started 6 agents`), if any.
 fn number_after(message: &str, label: &str) -> Option<u32> {
     let rest = message.split(label).nth(1)?;
@@ -287,6 +295,29 @@ mod tests {
 
     fn kid(at: usize) -> Kid {
         Kid { at, via: None }
+    }
+
+    #[test]
+    fn the_ways_along_a_family_go_up_to_the_pane_that_began_one_and_down_to_the_panes_it_began() {
+        let parents = |pane: u32| match pane {
+            11 | 12 => Some(1),
+            21 => Some(11),
+            // Two panes that say each other began them, and a pane that says it began itself: kin of nobody.
+            31 => Some(32),
+            32 => Some(31),
+            41 => Some(41),
+            _ => None,
+        };
+        let panes = [1, 11, 12, 21, 31, 32, 41, 99];
+        assert_eq!(ways_from(1, &panes, parents), (None, vec![11, 12]));
+        assert_eq!(ways_from(11, &panes, parents), (Some(1), vec![21]));
+        // A pane that began none has the way up only, and one that nobody began has the way down only.
+        assert_eq!(ways_from(12, &panes, parents), (Some(1), vec![]));
+        assert_eq!(ways_from(99, &panes, parents), (None, vec![]));
+        assert_eq!(ways_from(41, &panes, parents), (None, vec![]));
+        assert_eq!(ways_from(31, &panes, parents), (Some(32), vec![32]));
+        // A parent that is not among the panes (it was closed) is no way up.
+        assert_eq!(ways_from(12, &[12], parents), (None, vec![]));
     }
 
     #[test]
