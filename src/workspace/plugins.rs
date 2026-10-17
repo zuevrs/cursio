@@ -295,8 +295,6 @@ pub(crate) struct State {
     /// The commands that were asked of plugins a moment ago (plugin, command, when): the answer is an error that names neither, so
     /// the window remembers what it asked to say whose the error is.
     asked: VecDeque<(String, String, Instant)>,
-    /// The page of the settings is waiting for the person to say yes to turning this plugin on.
-    pub turning_on: Option<String>,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -355,6 +353,32 @@ impl Workspace {
         cx.notify();
     }
 
+    /// What the window shows of plugins, as text for a script: the plugins and how each stands, the chips that are drawn, the commands
+    /// the one search lists, and the messages that are up. Nothing while there are none of them.
+    pub(super) fn plugins_report(&self) -> String {
+        let mut out = String::new();
+        for plugin in &self.plugins {
+            out.push_str(&format!("plugin {}: {}\n", plugin.id, standing(&plugin.status).0));
+        }
+        for chip in chips_of(&self.plugins) {
+            out.push_str(&format!(
+                "plugin chip {}: \"{}\" short \"{}\" look {:?}{}\n",
+                chip.probe(),
+                chip.label,
+                chip.short,
+                chip.look,
+                chip.command.as_ref().map(|command| format!(" runs {command}")).unwrap_or_default()
+            ));
+        }
+        for row in self.plugin_rows() {
+            out.push_str(&format!("plugin command: {} ({})\n", row.title, row.detail.as_deref().unwrap_or_default()));
+        }
+        for toast in self.plugin_state.toasts.shown() {
+            out.push_str(&format!("plugin toast: {:?} {} | {}{}\n", toast.level, toast.name, toast.title, toast.sub.as_ref().map(|sub| format!(" | {sub}")).unwrap_or_default()));
+        }
+        out
+    }
+
     /// The commands of the plugins that are running, as the one search has them.
     pub(super) fn plugin_rows(&self) -> Vec<Entry> {
         command_entries(&self.plugins)
@@ -390,7 +414,6 @@ impl Workspace {
             }
             PluginDo::Setting { id, key, value } => self.session.request(&Request::PluginSetting { id, key, value }),
             PluginDo::Logs(id) => self.show_plugin_log(&id, cx),
-            PluginDo::Command { plugin, command } => self.run_plugin_command(&plugin, &command),
             PluginDo::New => self.new_plugin_chat(window, cx),
         }
     }

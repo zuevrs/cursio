@@ -21,8 +21,6 @@ pub enum PluginDo {
     Setting { id: String, key: String, value: Value },
     /// Show its log.
     Logs(String),
-    /// Run a command of a plugin.
-    Command { plugin: String, command: String },
     /// A chat is opened, with the start of the plugin the agent is to write on its line, not sent.
     New,
 }

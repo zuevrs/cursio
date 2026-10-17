@@ -764,7 +764,9 @@ impl Session {
         self.shared.plugins.load(Ordering::Acquire)
     }
 
-    /// The plugins as the server last said they are (none from a server that hosts none).
+    /// The plugins as the server last said they are (none from a server that hosts none): what a test looks at; the window is told
+    /// them as news.
+    #[cfg(test)]
     pub fn plugins(&self) -> Vec<crate::plugin_proto::PluginSummary> {
         lock(&self.shared.plugin_list).clone()
     }
