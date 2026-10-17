@@ -571,6 +571,8 @@ pub fn count_tool(tally: &mut Tally, tool: &Tool) {
             let paths = edit_paths(tool);
             tally.edit(&paths.iter().map(String::as_str).collect::<Vec<_>>(), edit_size(tool));
         }
+        // Codex words each step of a child's life as a call of its own; what is sent to a child and its end are not more children.
+        Verb::Agent if crate::acp::stage_of(&tool.title).is_some_and(|(stage, _)| stage != crate::acp::Stage::Started) => {}
         verb => tally.note(verb),
     }
 }
@@ -1485,5 +1487,19 @@ mod tests {
         // A far server that is older says the state and a message: the same head, the message for the rest.
         let old = View { state: Some(AgentState::Waiting), doing: None, message: Some("Allow Bash(git push --force)?"), quiet: Duration::from_secs(90) };
         assert_eq!(old.line(), view.line());
+    }
+
+    #[test]
+    fn what_codex_does_to_a_child_after_it_started_is_not_another_child_in_the_count() {
+        let done = |id: &str, title: &str| tool(id, "subagent", title, ToolState::Done);
+        // One child: started, sent a word, finished. It was one subagent, and it is said once.
+        let one = [user(), done("1", "Start subagent codex"), done("2", "Interact with subagent codex"), done("3", "Complete subagent codex")];
+        assert_eq!(of_items(&one, false).tally.words(), "Started 1 subagent");
+        // Two children, and the end of the first.
+        let two = [user(), done("1", "Start subagent a"), done("2", "Start subagent b"), done("3", "Interrupt subagent a"), done("4", "Complete subagent b")];
+        assert_eq!(of_items(&two, false).tally.words(), "Started 2 subagents");
+        // How the others word a child is as it was: every call that starts one is counted.
+        let others = [user(), done("1", "Task"), done("2", "Delegating audit")];
+        assert_eq!(of_items(&others, false).tally.words(), "Started 2 subagents");
     }
 }
