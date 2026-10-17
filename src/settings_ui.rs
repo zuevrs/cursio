@@ -48,6 +48,7 @@ mod catalogue_page;
 pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
+mod editor_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 
@@ -2569,11 +2570,14 @@ impl SettingsView {
         match page {
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
-            Page::Projects => vec![Item::Block {
-                label: "Project folders",
-                words: "projects folders roots where code repos repositories git look find known directory list palette",
-                body: self.roots_block(window, cx).into_any_element(),
-            }],
+            Page::Projects => vec![
+                self.editor_item(cx),
+                Item::Block {
+                    label: "Project folders",
+                    words: "projects folders roots where code repos repositories git look find known directory list palette",
+                    body: self.roots_block(window, cx).into_any_element(),
+                },
+            ],
             Page::Shortcuts => self.shortcut_items(cx),
             Page::Dictation => self.dictation_items(cx),
             Page::Notifications => self.notification_items(cx),
