@@ -3124,6 +3124,7 @@ impl Handle {
     }
 
     /// Asks the host to re-scan `plugins_dir` and `config.toml`.
+    #[allow(dead_code)]
     pub fn resync(&self) {
         let _ = self.tx.send(ControlMsg::Resync);
     }

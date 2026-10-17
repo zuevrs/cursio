@@ -59,11 +59,11 @@ pub struct InstallOptions {
 }
 
 impl InstallOptions {
-    pub fn from_env_and_config(_cfg: &Config, from_pane: bool) -> Self {
+    pub fn from_env_and_config(cfg: &Config, from_pane: bool) -> Self {
         InstallOptions {
             plugins_dir: config::plugins_dir(),
             data_dir: config::data_dir(),
-            catalogs: Vec::new(),
+            catalogs: cfg.plugins.catalogs.clone(),
             from_pane,
             max_total_bytes: MAX_TOTAL_BYTES,
             max_file_bytes: MAX_SINGLE_FILE_BYTES,
@@ -73,8 +73,128 @@ impl InstallOptions {
     }
 }
 
+#[cfg(feature = "gui")]
+use crate::palette::goto::{Cand as RankCand, rank as rank_cands};
+
+#[cfg(not(feature = "gui"))]
+#[path = "."]
+mod headless_rank {
+    fn lower(ch: char) -> char {
+        ch.to_lowercase().next().unwrap_or(ch)
+    }
+
+    fn boundary(ch: char) -> bool {
+        !ch.is_alphanumeric()
+    }
+
+    pub fn firm(title: &str, matched: &[usize]) -> bool {
+        let chars: Vec<char> = title.chars().collect();
+        let run = matched.windows(2).all(|pair| pair[1] == pair[0] + 1);
+        if run && matched.len() >= 3 {
+            return true;
+        }
+        matched.iter().enumerate().all(|(at, &place)| {
+            place == 0
+                || boundary(chars[place - 1])
+                || (at > 0 && matched[at - 1] + 1 == place)
+        })
+    }
+
+    pub fn loose(query: &str, text: &str) -> Option<i32> {
+        let wanted: String = query
+            .chars()
+            .filter(|ch| !ch.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect();
+        if wanted.is_empty() {
+            return Some(0);
+        }
+        let text = text.to_lowercase();
+        if text
+            .split(|ch: char| !ch.is_alphanumeric())
+            .any(|word| word.starts_with(&wanted))
+        {
+            return Some(10);
+        }
+        (wanted.chars().count() >= 3 && text.contains(&wanted)).then_some(4)
+    }
+
+    pub fn fuzzy(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
+        let wanted: Vec<char> = query
+            .chars()
+            .filter(|ch| !ch.is_whitespace())
+            .map(lower)
+            .collect();
+        if wanted.is_empty() {
+            return Some((0, Vec::new()));
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let folded: Vec<char> = chars.iter().copied().map(lower).collect();
+        if folded.len() < wanted.len() {
+            return None;
+        }
+        let mut best: Option<(i32, Vec<usize>)> = None;
+        for start in 0..folded.len() {
+            if folded[start] != wanted[0] {
+                continue;
+            }
+            let mut positions = vec![start];
+            let mut from = start + 1;
+            let mut complete = true;
+            for &letter in &wanted[1..] {
+                match folded[from.min(folded.len())..].iter().position(|&ch| ch == letter) {
+                    Some(offset) => {
+                        positions.push(from + offset);
+                        from += offset + 1;
+                    }
+                    None => {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+            if !complete {
+                break;
+            }
+            let mut score = 0;
+            let mut previous: Option<usize> = None;
+            for &at in &positions {
+                score += 2;
+                if at == 0 {
+                    score += 9;
+                } else if boundary(chars[at - 1]) {
+                    score += 7;
+                }
+                if let Some(before) = previous {
+                    if at == before + 1 {
+                        score += 6;
+                    } else {
+                        score -= ((at - before - 1) as i32).min(4);
+                    }
+                }
+                previous = Some(at);
+            }
+            if positions[0] == 0 {
+                score += 4;
+            }
+            score -= (chars.len() as i32) / 10;
+            if best.as_ref().is_none_or(|(top, _)| score > *top) {
+                best = Some((score, positions));
+            }
+        }
+        best
+    }
+
+    #[path = "palette/goto.rs"]
+    pub mod goto;
+}
+
+#[cfg(not(feature = "gui"))]
+use headless_rank::goto::{Cand as RankCand, rank as rank_cands};
+
 /// Result of a completed `install_plugin` operation.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct InstallOutcome {
     pub id: String,
     pub manifest: PluginManifest,
@@ -890,6 +1010,7 @@ pub struct OutdatedEntry {
 
 /// Result of a completed `update_plugin` operation.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct UpdateOutcome {
     pub id: String,
     pub old_rev: String,
@@ -1565,6 +1686,48 @@ fn load_one_catalog(
     parse_catalog_index(&raw, s)
 }
 
+/// Ranks catalog entries against `query` using `src/palette/goto.rs`'s `rank`.
+pub fn rank_catalog_entries(query: &str, entries: &[CatalogEntry]) -> Vec<CatalogEntry> {
+    let q = query.trim();
+    if q.is_empty() || entries.is_empty() {
+        return entries.to_vec();
+    }
+    let prepared: Vec<(String, String, String)> = entries
+        .iter()
+        .map(|e| {
+            let title = format!("{} ({})", e.name, e.id);
+            let detail = e.description.clone();
+            let keywords = format!("{} {} {}", e.id, e.tags.join(" "), e.source);
+            (title, detail, keywords)
+        })
+        .collect();
+    let ranked = rank_cands(
+        q,
+        prepared.iter().map(|(t, d, k)| RankCand {
+            title: t,
+            detail: d,
+            keywords: k,
+        }),
+        entries.len(),
+    );
+    ranked
+        .best
+        .into_iter()
+        .filter_map(|m| entries.get(m.at).cloned())
+        .collect()
+}
+
+/// Loads all configured catalogs and ranks their entries against `query` (`cursio plugin search`).
+pub fn search_catalogs(
+    query: &str,
+    opts: &InstallOptions,
+    refresh: bool,
+) -> (Vec<CatalogEntry>, Vec<String>) {
+    let (entries, warnings) = load_all_catalogs(opts, refresh);
+    let ranked = rank_catalog_entries(query, &entries);
+    (ranked, warnings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1970,6 +2133,81 @@ title = "New Command"
         let src_after_manifest = read_source_record(&opts.data_dir, "guard-plug").unwrap();
         assert_eq!(src_after_manifest.rev, upd3.new_rev);
         assert!(src_after_manifest.rolled_back.is_none());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn catalog_parsing_search_ranking_and_install_by_bare_name_and_duplicate_refusal() {
+        let root = make_temp_dir("catalogs");
+        let (prs_repo, _) = make_bare_plugin_repo(&root, "open-prs", |wt| {
+            fs::write(wt.join("plugin.toml"), valid_manifest_toml("open-prs", "Open Pull Requests")).unwrap();
+            fs::write(wt.join("run.sh"), "#!/bin/sh\nexit 0\n").unwrap();
+        });
+        let (ci_repo, _) = make_bare_plugin_repo(&root, "ci-watch", |wt| {
+            fs::write(wt.join("plugin.toml"), valid_manifest_toml("ci-watch", "CI Watcher")).unwrap();
+            fs::write(wt.join("run.sh"), "#!/bin/sh\nexit 0\n").unwrap();
+        });
+
+        let cat1 = root.join("catalog-one");
+        fs::create_dir_all(&cat1).unwrap();
+        let index1 = format!(
+            r#"[[plugin]]
+id = "open-prs"
+name = "Open Pull Requests"
+description = "GitHub pull requests on the right panel"
+source = "{}"
+tags = ["git", "github", "pr"]
+
+[[plugin]]
+id = "ci-watch"
+name = "CI Watcher"
+description = "Live workflow status on the rail"
+source = "{}"
+tags = ["ci", "actions"]
+"#,
+            prs_repo.display(),
+            ci_repo.display()
+        );
+        fs::write(cat1.join("index.toml"), index1).unwrap();
+
+        let mut opts = test_opts(&root);
+        opts.catalogs = vec![cat1.to_string_lossy().into_owned()];
+
+        // 1. Search ranks matching entries first via `palette::goto::rank`.
+        let (results, warnings) = search_catalogs("ci", &opts, false);
+        assert!(warnings.is_empty());
+        assert_eq!(results[0].id, "ci-watch");
+
+        let (results_pr, _) = search_catalogs("pull", &opts, false);
+        assert_eq!(results_pr[0].id, "open-prs");
+
+        // 2. Install by bare name from catalog.
+        let installed = install_plugin("open-prs", None, false, &opts).unwrap();
+        assert_eq!(installed.id, "open-prs");
+
+        // 3. Two catalogs offering the same `id` -> bare name install refuses and names both catalogs.
+        let cat2 = root.join("catalog-two");
+        fs::create_dir_all(&cat2).unwrap();
+        let index2 = format!(
+            r#"[[plugin]]
+id = "ci-watch"
+name = "CI Watcher Fork"
+description = "Another CI watcher"
+source = "{}"
+"#,
+            ci_repo.display()
+        );
+        fs::write(cat2.join("index.toml"), index2).unwrap();
+        opts.catalogs.push(cat2.to_string_lossy().into_owned());
+
+        let dup_err = install_plugin("ci-watch", None, false, &opts).unwrap_err();
+        assert!(
+            dup_err.contains("both")
+                && dup_err.contains("catalog-one")
+                && dup_err.contains("catalog-two"),
+            "got: {dup_err}"
+        );
 
         let _ = fs::remove_dir_all(&root);
     }
