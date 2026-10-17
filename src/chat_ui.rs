@@ -11932,12 +11932,12 @@ Final paragraph";
 
         log.items.push(user("second"));
         log.items.push(Item::Ask(chat::Ask {
-            id: "a1".into(),
+            id: 1,
             what: AskKind::Permission,
             title: "Run rm".into(),
             details: Vec::new(),
-            options: Vec::new(),
-            questions: Vec::new(),
+            offers: Vec::new(),
+            shape: Default::default(),
             answer: None,
         }));
         let tree = chat_tools::Tree::of(&log.items);

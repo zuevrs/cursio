@@ -618,6 +618,7 @@ impl Engine {
                     category: "model_config".into(),
                     current,
                     choices,
+                    note: String::new(),
                 });
             }
             if omp_cfg.presets.len() >= 2 || !omp_cfg.roles.is_empty() {

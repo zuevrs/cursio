@@ -930,11 +930,6 @@ impl Workspace {
         classify_tab(looks, attention, dirty)
     }
 
-    /// Whether the Board is on the screen: the bar's button for it stays lit while it is.
-    pub(super) fn board_is_open(&self) -> bool {
-        self.overview.as_ref().is_some_and(|overview| overview.closing.is_none() && overview.mode.inbox())
-    }
-
     /// What waits for the person among the tabs, counted as the Board's cards lie: the number on the bar's button.
     pub(super) fn board_alerts(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Alerts {
         Alerts::of(&self.board_layout(agents, cx))
