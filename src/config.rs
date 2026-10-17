@@ -1418,6 +1418,8 @@ pub struct Config {
     pub plugin: std::collections::BTreeMap<String, PluginEntryConfig>,
     /// Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server.
     pub resume_agents: bool,
+    /// Whether Cursio's `SessionStart` hook tells an agent that starts inside a Cursio pane where it is and what it can do.
+    pub tell_agents: bool,
 }
 
 #[allow(clippy::derivable_impls)]
@@ -1476,6 +1478,7 @@ impl Default for Config {
             plugins: PluginsConfig::default(),
             plugin: std::collections::BTreeMap::new(),
             resume_agents: true,
+            tell_agents: false,
         }
     }
 }
@@ -1651,6 +1654,11 @@ impl Config {
             *id = id.trim().to_string();
             crate::plugin_host::is_valid_plugin_id(id) && enabled_plugins.insert(id.clone())
         });
+        if let Ok(table) = toml::from_str::<toml::Value>(text)
+            && let Some(on) = table.get("orchestration").and_then(|o| o.get("tell_agents")).and_then(toml::Value::as_bool)
+        {
+            config.tell_agents |= on;
+        }
         Ok(config)
     }
 
@@ -2154,6 +2162,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # enabled = true
 # max_depth = 1
 # max_children = 6
+
+# Whether Cursio's start-of-session hook tells an agent in a Cursio pane where it
+# is and what it can do. Off until "Teach my agents about Cursio" is pressed.
+# tell_agents = false
 
 # Plugins: extensions in ~/.config/cursio/plugins/<id>/plugin.toml. Each plugin
 # runs in its own supervised process and stays off until you enable and approve

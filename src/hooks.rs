@@ -1247,7 +1247,9 @@ pub fn hook_command(args: &[String]) -> i32 {
     {
         eprintln!("cursio: hook: {error}");
     }
-    if let Some(reply) = reply_of(agent, report.as_ref()) {
+    if let Some(reply) = session_start_reply(agent, report.as_ref(), target.is_some(), || config::Config::load().0.tell_agents)
+        .or_else(|| reply_of(agent, report.as_ref()).map(str::to_string))
+    {
         println!("{reply}");
     }
     0
@@ -1297,7 +1299,7 @@ pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claud
 /// tool is done, it is about to ask the user (`PermissionRequest`, at once; the
 /// `Notification` comes after a few seconds, and is for the rest of what it
 /// needs), the session ends, and a helper (a subagent) starts and stops.
-pub const CLAUDE_EVENTS: [&str; 8] = [
+pub const CLAUDE_EVENTS: [&str; 9] = [
     "UserPromptSubmit",
     "PostToolUse",
     "PermissionRequest",
@@ -1306,6 +1308,7 @@ pub const CLAUDE_EVENTS: [&str; 8] = [
     "SessionEnd",
     "SubagentStart",
     "SubagentStop",
+    "SessionStart",
 ];
 
 /// The part of Claude Code's `~/.claude/settings.json` that tells Cursio.
@@ -1459,6 +1462,61 @@ pub fn grok_settings() -> String {
     pretty_json(&serde_json::json!({ "hooks": hooks }))
 }
 
+/// Whether a report is a `SessionStart` (`sessionStart` for Cursor Agent) where the session just started,
+/// resumed, or had its context dropped (`clear`, `compact`, `fork`, or no `source` field).
+fn is_session_start_for_hint(agent: &str, report: &Value) -> bool {
+    if report.get("hookEventName").is_some() {
+        return false;
+    }
+    let event = text(report, "hook_event_name");
+    let is_start = match agent {
+        "cursor" => matches!(event, Some("sessionStart" | "SessionStart")),
+        "claude" | "codex" | "gemini" => matches!(event, Some("SessionStart")),
+        _ => false,
+    };
+    if !is_start {
+        return false;
+    }
+    matches!(text(report, "source"), None | Some("startup" | "resume" | "clear" | "compact" | "fork"))
+}
+
+/// What `cursio hook <agent>` prints on `SessionStart` when running inside a Cursio pane (`in_pane`) and
+/// `tell_agents` is on; `None` when the usual `reply_of` applies instead.
+pub fn session_start_reply(
+    agent: &str,
+    report: Option<&Value>,
+    in_pane: bool,
+    tell_agents: impl FnOnce() -> bool,
+) -> Option<String> {
+    if !in_pane {
+        return None;
+    }
+    let report = report?;
+    if !is_session_start_for_hint(agent, report) || !tell_agents() {
+        return None;
+    }
+    let hint = crate::hint::TEXT;
+    match agent {
+        "claude" | "gemini" => Some(
+            serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "SessionStart",
+                    "additionalContext": hint,
+                }
+            })
+            .to_string(),
+        ),
+        "codex" => Some(hint.to_string()),
+        "cursor" => Some(
+            serde_json::json!({
+                "additional_context": hint,
+            })
+            .to_string(),
+        ),
+        _ => None,
+    }
+}
+
 /// What Cursor and Gemini CLI want on standard output after a hook of Cursio's
 /// ran: a JSON object, and for the events of Cursor that can hold something
 /// back, that nothing is held back.
@@ -1474,10 +1532,31 @@ fn reply_of(agent: &str, report: Option<&Value>) -> Option<&'static str> {
     }
 }
 
+fn piped_hook_report() -> Option<String> {
+    use std::io::IsTerminal as _;
+    if std::io::stdin().is_terminal() {
+        return None;
+    }
+    let mut pfd = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
+    if unsafe { libc::poll(&mut pfd, 1, 20) } <= 0 {
+        return None;
+    }
+    let mut text = String::new();
+    let _ = std::io::stdin().take(1 << 20).read_to_string(&mut text);
+    text.trim_start().starts_with('{').then_some(text)
+}
+
 /// `cursio hooks`: how to set the agents up.
 pub fn hooks_command(args: &[String]) -> i32 {
     if let Some(verb @ ("install" | "uninstall" | "status")) = args.first().map(String::as_str) {
         return crate::install::command(verb, &args[1..]);
+    }
+    if args.len() == 1
+        && matches!(args[0].as_str(), "claude" | "codex" | "gemini" | "cursor" | "cursor-agent" | "grok" | "warp" | "dsh")
+        && let Some(report) = piped_hook_report()
+    {
+        let agent = if args[0] == "cursor-agent" { "cursor".to_string() } else { args[0].clone() };
+        return hook_command(&[agent, report]);
     }
     // How each agent stands here, a line each, for a window on another computer
     // to read (it changes nothing). The agents that are named after it are
@@ -2981,5 +3060,53 @@ mod tests {
         // A hook tells it with the words of it.
         let words = said(json!({"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "x.rs"}}));
         assert!(matches!(words, Verdict::Say(Told { act: None, .. })), "the adapters make the words and the note is made where the word is told");
+    }
+
+    #[test]
+    fn session_start_replies_carry_the_hint_only_in_a_pane_when_told_and_in_each_agents_format() {
+        for source in [Some("startup"), Some("resume"), Some("clear"), Some("compact"), None] {
+            let report = match source {
+                Some(s) => json!({"hook_event_name": "SessionStart", "source": s}),
+                None => json!({"hook_event_name": "SessionStart"}),
+            };
+            // Claude and Gemini print JSON hookSpecificOutput.additionalContext.
+            for agent in ["claude", "gemini"] {
+                let out = session_start_reply(agent, Some(&report), true, || true).expect("reply");
+                let parsed: Value = serde_json::from_str(&out).expect("valid json");
+                assert_eq!(parsed["hookSpecificOutput"]["hookEventName"], "SessionStart");
+                assert_eq!(parsed["hookSpecificOutput"]["additionalContext"], crate::hint::TEXT);
+            }
+            // Codex prints the plain lines.
+            let codex_out = session_start_reply("codex", Some(&report), true, || true).expect("codex reply");
+            assert_eq!(codex_out, crate::hint::TEXT);
+
+            // Cursor accepts SessionStart or sessionStart and prints additional_context.
+            let cursor_report = match source {
+                Some(s) => json!({"hook_event_name": "sessionStart", "source": s}),
+                None => json!({"hook_event_name": "sessionStart"}),
+            };
+            let cursor_out = session_start_reply("cursor", Some(&cursor_report), true, || true).expect("cursor reply");
+            let cursor_json: Value = serde_json::from_str(&cursor_out).expect("valid json");
+            assert_eq!(cursor_json["additional_context"], crate::hint::TEXT);
+
+            // Grok (and pi/opencode/omp) prints nothing extra.
+            for other in ["grok", "pi", "opencode", "omp"] {
+                assert_eq!(session_start_reply(other, Some(&report), true, || true), None);
+            }
+
+            // Outside a pane or with tell_agents off, none of them prints the hint.
+            for agent in ["claude", "gemini", "codex", "cursor"] {
+                assert_eq!(session_start_reply(agent, Some(&report), false, || true), None);
+                assert_eq!(session_start_reply(agent, Some(&report), true, || false), None);
+            }
+        }
+
+        // Other events or non-hint SessionStart sources do not print the hint.
+        let non_hint_source = json!({"hook_event_name": "SessionStart", "source": "mcp"});
+        let stop_event = json!({"hook_event_name": "Stop"});
+        for agent in ["claude", "gemini", "codex", "cursor"] {
+            assert_eq!(session_start_reply(agent, Some(&non_hint_source), true, || true), None);
+            assert_eq!(session_start_reply(agent, Some(&stop_event), true, || true), None);
+        }
     }
 }

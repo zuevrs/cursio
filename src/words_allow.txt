@@ -7,3 +7,4 @@
 # Advanced details or in the command line. A line that matches nothing fails the test, so an entry goes when its string does.
 # Search keywords (a person types "worktree" and finds Copy), element names, key contexts, commands and file names are not read as
 # words and need no entry.
+src/settings_ui/teach_page.rs	It also adds a small hook to each agent's own settings	Say plainly what Teach adds to each agent's settings

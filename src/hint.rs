@@ -1,0 +1,147 @@
+//! The one short start-of-session hint that tells an agent it is running inside Cursio, where it is, and how to act.
+//!
+//! Kept once here so that the start-of-session hook (`src/hooks.rs`), the MCP server's `instructions` (`src/mcp.rs`),
+//! the built-in `cursio` skill (`src/library.rs`), and `cursio hint` all say the same thing without drifting.
+
+#[macro_export]
+macro_rules! cursio_hint_where_line {
+    () => {
+        "You are running inside Cursio, in pane $CURSIO_PANE of a tab with other panes; other agents may run in them."
+    };
+}
+
+#[macro_export]
+macro_rules! cursio_hint_act_line {
+    () => {
+        "Only start or message other agents when the user asks you to: check where you are and remaining caps with `cursio whoami`, inspect panes with `cursio ps` and `cursio read -n 80 PANE`, and run `cursio agent start|prompt` with `cursio wait`."
+    };
+}
+
+#[macro_export]
+macro_rules! cursio_hint_plugins_line {
+    () => {
+        "Cursio plugins are small Rust programs: `cursio plugin new NAME`; `cursio --skill` has the whole guide."
+    };
+}
+
+#[macro_export]
+macro_rules! cursio_hint_text {
+    () => {
+        concat!(
+            $crate::cursio_hint_where_line!(),
+            "\n",
+            $crate::cursio_hint_act_line!(),
+            "\n",
+            $crate::cursio_hint_plugins_line!(),
+        )
+    };
+}
+
+/// Line 1: where the agent is.
+pub const WHERE_LINE: &str = crate::cursio_hint_where_line!();
+
+/// Line 2: when and how to inspect or start other agents.
+pub const ACT_LINE: &str = crate::cursio_hint_act_line!();
+
+/// Line 3: how to build a Cursio plugin and where the full guide lives.
+pub const PLUGINS_LINE: &str = crate::cursio_hint_plugins_line!();
+
+/// The three lines together, under 700 characters.
+pub const TEXT: &str = crate::cursio_hint_text!();
+
+/// The three lines as a slice.
+pub const LINES: [&str; 3] = [WHERE_LINE, ACT_LINE, PLUGINS_LINE];
+
+const USAGE: &str = "\
+usage: cursio hint [--json]
+
+Prints the short start-of-session hint when run inside a Cursio pane
+(where CURSIO_PANE is set); prints nothing and exits 0 outside Cursio.
+";
+
+/// The pane number from `CURSIO_PANE`, when this process was started inside a Cursio pane.
+pub fn pane_from_env() -> Option<u32> {
+    std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
+}
+
+/// What `cursio hint` prints for `pane` (`None` outside a Cursio pane).
+pub fn output_for(pane: Option<u32>, json: bool) -> Option<String> {
+    let pane = pane?;
+    if json {
+        Some(
+            serde_json::json!({
+                "pane": pane,
+                "hint": TEXT,
+                "lines": LINES,
+            })
+            .to_string(),
+        )
+    } else {
+        Some(TEXT.to_string())
+    }
+}
+
+/// `cursio hint [--json]`.
+pub fn command(args: &[String]) -> i32 {
+    let mut json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => json = true,
+            "-h" | "--help" | "help" => {
+                print!("{USAGE}");
+                return 0;
+            }
+            other => {
+                eprintln!("cursio hint: unknown argument `{other}`\n{USAGE}");
+                return 2;
+            }
+        }
+    }
+    if let Some(out) = output_for(pane_from_env(), json) {
+        println!("{out}");
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hint_is_three_short_lines_under_seven_hundred_characters() {
+        assert!(TEXT.len() <= 700, "len = {}: {TEXT}", TEXT.len());
+        let lines: Vec<&str> = TEXT.lines().collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines.as_slice(), &LINES);
+        for needle in [
+            "$CURSIO_PANE",
+            "when the user asks",
+            "cursio whoami",
+            "cursio ps",
+            "cursio read -n 80",
+            "cursio agent",
+            "cursio wait",
+            "cursio plugin new",
+            "cursio --skill",
+        ] {
+            assert!(TEXT.contains(needle), "missing {needle:?} in {TEXT:?}");
+        }
+    }
+
+    #[test]
+    fn outside_a_pane_hint_prints_nothing_and_inside_it_prints_text_or_json() {
+        assert_eq!(output_for(None, false), None);
+        assert_eq!(output_for(None, true), None);
+
+        let text = output_for(Some(4), false).expect("in pane 4");
+        assert_eq!(text, TEXT);
+
+        let json = output_for(Some(4), true).expect("in pane 4 json");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        assert_eq!(parsed["pane"], 4);
+        assert_eq!(parsed["hint"], TEXT);
+        assert_eq!(parsed["lines"][0], WHERE_LINE);
+        assert_eq!(parsed["lines"][1], ACT_LINE);
+        assert_eq!(parsed["lines"][2], PLUGINS_LINE);
+    }
+}

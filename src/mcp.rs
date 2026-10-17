@@ -2395,7 +2395,7 @@ impl Server {
     }
 
     fn instructions(&self) -> String {
-        let mut words = String::new();
+        let mut words = format!("{}\n", crate::hint::TEXT);
         let has = |group: Group| self.tools.iter().any(|tool| tool.group == group);
         if has(Group::Panes) {
             words.push_str(

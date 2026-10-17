@@ -772,8 +772,12 @@ fn json_command(
 
 /// What the verb comes to for Claude Code: its settings are one file.
 fn claude_command(verb: &str, dry: bool) -> Told {
+    claude_command_at(&claude_path(), verb, dry)
+}
+
+fn claude_command_at(path: &Path, verb: &str, dry: bool) -> Told {
     json_command(
-        &claude_path(),
+        path,
         verb,
         dry,
         |path| status_json(path, "claude", &CLAUDE_EVENTS.len(), claude_has),
@@ -852,13 +856,17 @@ fn words_of(verb: &str) -> (&'static str, &'static str) {
 fn codex_command(verb: &str, dry: bool, trust: bool) -> Told {
     let hooks = codex_hooks::hooks_path();
     let config = codex_path();
+    codex_command_at(&hooks, &config, verb, dry, trust)
+}
+
+fn codex_command_at(hooks: &Path, config: &Path, verb: &str, dry: bool, trust: bool) -> Told {
     match verb {
-        "status" => match status_codex(&hooks, &config) {
+        "status" => match status_codex(hooks, config) {
             Ok(text) => (vec![text], None),
             Err(problem) => (Vec::new(), Some(problem)),
         },
-        "install" => codex_install(&hooks, &config, dry, trust),
-        _ => codex_uninstall(&hooks, &config, dry),
+        "install" => codex_install(hooks, config, dry, trust),
+        _ => codex_uninstall(hooks, config, dry),
     }
 }
 
@@ -964,6 +972,29 @@ pub fn hooked(agent: &str) -> (Hooked, String) {
         _ => codex_folder(),
     };
     hooked_in(agent, &folder)
+}
+
+/// How `agent` stands with Cursio's hooks inside `folder`, without changing anything.
+#[cfg(any(feature = "gui", test))]
+pub fn hooked_in_folder(agent: &str, folder: &Path) -> (Hooked, String) {
+    if agent == "dsh" {
+        return dsh_hooked_in(folder);
+    }
+    hooked_in(agent, folder)
+}
+
+/// Installs or uninstalls Cursio's hooks for `agent` inside `folder`, backing up any existing settings file.
+#[cfg(any(feature = "gui", test))]
+pub fn change_in_folder(verb: &str, agent: &str, folder: &Path) -> (Vec<String>, Option<String>) {
+    match agent {
+        "claude" => claude_command_at(&folder.join("settings.json"), verb, false),
+        "codex" => codex_command_at(&folder.join("hooks.json"), &folder.join("config.toml"), verb, false, true),
+        "gemini" => gemini_command_at(&folder.join("settings.json"), verb, false),
+        "cursor" | "cursor-agent" => cursor_command_at(&folder.join("hooks.json"), verb, false),
+        "grok" => grok_command_at(&folder.join("hooks").join("cursio.json"), verb, false),
+        "dsh" => dsh_command_in(folder, verb, false),
+        other => (Vec::new(), Some(format!("{other} has nothing to {verb}"))),
+    }
 }
 
 /// What tells which of the hooks of Cursio's are in the text of a file (none

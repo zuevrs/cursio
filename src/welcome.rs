@@ -94,6 +94,19 @@ impl Agent {
         self != Agent::Cursor
     }
 
+    /// Which library agent this is, if it reads skills and can be taught.
+    #[cfg(any(feature = "gui", test))]
+    pub fn library_agent(self) -> Option<crate::library::Agent> {
+        match self {
+            Agent::Claude => Some(crate::library::Agent::Claude),
+            Agent::Codex => Some(crate::library::Agent::Codex),
+            Agent::Cursor => Some(crate::library::Agent::Cursor),
+            Agent::Pi => Some(crate::library::Agent::Pi),
+            Agent::Omp => Some(crate::library::Agent::Omp),
+            Agent::Gemini | Agent::Grok | Agent::OpenCode | Agent::Dsh => None,
+        }
+    }
+
     /// Whether its folder is not enough to say it is here: Cursor's is the
     /// editor's, which people have without the agent.
     fn needs_its_program(self) -> bool {
@@ -309,6 +322,26 @@ fn mark_seen_in(folder: &Path) {
     let _ = std::fs::write(marker_in(folder), "1\n");
 }
 
+/// The file whose presence says that the user chose "not now" when asked to
+/// let agents know they are in Cursio.
+#[cfg(any(feature = "gui", test))]
+fn teach_dismissed_marker_in(folder: &Path) -> PathBuf {
+    folder.join("teach-dismissed")
+}
+
+/// Whether the user chose "not now" on the welcome teach offer.
+#[cfg(any(feature = "gui", test))]
+pub fn teach_dismissed_in(folder: &Path) -> bool {
+    teach_dismissed_marker_in(folder).exists()
+}
+
+/// Remembers that the user chose "not now" on the welcome teach offer.
+#[cfg(any(feature = "gui", test))]
+pub fn dismiss_teach_in(folder: &Path) {
+    let _ = std::fs::create_dir_all(folder);
+    let _ = std::fs::write(teach_dismissed_marker_in(folder), "1\n");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,6 +410,9 @@ mod tests {
         // Saying it twice is no harm.
         mark_seen_in(&dir);
         assert!(seen_in(&dir));
+        assert!(!teach_dismissed_in(&dir));
+        dismiss_teach_in(&dir);
+        assert!(teach_dismissed_in(&dir), "the not-now choice is remembered");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
