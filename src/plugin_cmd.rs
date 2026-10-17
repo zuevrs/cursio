@@ -31,6 +31,12 @@ usage: cursio plugin list [--json]
            watch src/, Cargo.toml and plugin.toml, rebuild on change and reload when on
        cursio plugin install SOURCE [--ref REF] [--build]
            install a plugin from a git URL, owner/repo, folder, or catalog name (always OFF)
+       cursio plugin update ID | --all
+           snapshot, fetch, rebuild and reload a plugin (rolls back on build or 20s startup failure)
+       cursio plugin rollback ID
+           restore the newest snapshot of a plugin
+       cursio plugin outdated [--json]
+           check each installed plugin with a source.json against its remote
        cursio plugin --skill
            print the plugin authoring guide for coding agents
        cursio plugin run ID NAME [ARGS...] [--json]
@@ -59,6 +65,9 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("dev", dev_plugin),
     ("run", run),
     ("install", install_plugin_cmd),
+    ("update", update_plugin_cmd),
+    ("rollback", rollback_plugin_cmd),
+    ("outdated", outdated_plugin_cmd),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -676,6 +685,139 @@ fn install_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--all"], &[])?;
+    let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
+    let (cfg, _) = Config::load();
+    let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, from_pane);
+
+    if args.flag(&["--all"]) {
+        if !args.words.is_empty() {
+            return Err("`cursio plugin update --all` takes no plugin ID".to_string());
+        }
+        let outcomes = crate::plugin_install::update_all_plugins(&opts);
+        if outcomes.is_empty() {
+            println!("no installed plugins with a source.json to update");
+            return Ok(0);
+        }
+        let mut any_err = false;
+        for (id, res) in outcomes {
+            match res {
+                Ok(out) => {
+                    println!(
+                        "{}: updated {} -> {}{}",
+                        out.id,
+                        &out.old_rev[..out.old_rev.len().min(7)],
+                        &out.new_rev[..out.new_rev.len().min(7)],
+                        if out.manifest_changed {
+                            " (plugin.toml changed; needs approval)"
+                        } else {
+                            ""
+                        }
+                    );
+                    if let Ok(mut line) = Line::open(false) {
+                        let _ = line.call(&Request::PluginReload { id });
+                    }
+                }
+                Err(err) => {
+                    eprintln!("cursio: {id}: {err}");
+                    any_err = true;
+                }
+            }
+        }
+        return Ok(if any_err { 1 } else { 0 });
+    }
+
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin update ID | --all`".to_string());
+    };
+    let out = crate::plugin_install::update_plugin(id, &opts)?;
+    println!(
+        "{}: updated {} -> {}{}",
+        out.id,
+        &out.old_rev[..out.old_rev.len().min(7)],
+        &out.new_rev[..out.new_rev.len().min(7)],
+        if out.manifest_changed {
+            " (plugin.toml changed; needs approval)"
+        } else {
+            ""
+        }
+    );
+    if let Ok(mut line) = Line::open(false) {
+        let _ = line.call(&Request::PluginReload { id: id.clone() });
+    }
+    Ok(0)
+}
+
+fn rollback_plugin_cmd(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &[], &[])?;
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin rollback ID`".to_string());
+    };
+    let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
+    let (cfg, _) = Config::load();
+    let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, from_pane);
+    let src = crate::plugin_install::rollback_plugin(id, &opts)?;
+    println!(
+        "{}: rolled back to {}",
+        id,
+        &src.rev[..src.rev.len().min(7)]
+    );
+    if let Ok(mut line) = Line::open(false) {
+        let _ = line.call(&Request::PluginReload { id: id.clone() });
+    }
+    Ok(0)
+}
+
+fn outdated_plugin_cmd(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
+    let (cfg, _) = Config::load();
+    let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, from_pane);
+    let entries = crate::plugin_install::outdated_plugins(&opts);
+    if let Ok(mut line) = Line::open(false) {
+        let _ = line.call(&Request::PluginList);
+    }
+    if args.flag(&["--json"]) {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?
+        );
+        return Ok(0);
+    }
+    if entries.is_empty() {
+        println!("no installed plugins with a source.json");
+        return Ok(0);
+    }
+    let mut rows = vec![vec![
+        "ID".to_string(),
+        "CURRENT".to_string(),
+        "REMOTE".to_string(),
+        "STATUS".to_string(),
+    ]];
+    for e in &entries {
+        let status = if let Some(ref err) = e.error {
+            format!("error: {err}")
+        } else if e.behind {
+            "behind".to_string()
+        } else {
+            "up to date".to_string()
+        };
+        rows.push(vec![
+            e.id.clone(),
+            e.current_rev[..e.current_rev.len().min(7)].to_string(),
+            if e.remote_rev.is_empty() {
+                "-".to_string()
+            } else {
+                e.remote_rev[..e.remote_rev.len().min(7)].to_string()
+            },
+            status,
+        ]);
+    }
+    print!("{}", table(&rows));
+    Ok(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,7 +832,8 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                "list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install"
+                "list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install",
+                "update", "rollback", "outdated"
             ]
         );
 
