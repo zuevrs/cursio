@@ -802,7 +802,7 @@ pub fn package_error_for_agent(
     out.push_str(&format!("- Command: {}\n", format_inline_code(cmd_display)));
     out.push_str(&format!("- Exit code: {exit_code}\n"));
     if let Some(dir) = cwd.map(str::trim).filter(|d| !d.is_empty()) {
-        out.push_str(&format!("- Working directory: {}\n", format_inline_code(dir)));
+        out.push_str(&format!("- Folder: {}\n", format_inline_code(dir)));
     }
     if let Some(raw) = output {
         let tail = tail_lines(raw.trim_end(), ERROR_TAIL_LINES);
@@ -849,7 +849,7 @@ pub fn format_diagnostic_for_agent(
     let cmd_display = if cmd.is_empty() { "(unknown)" } else { cmd };
     out.push_str(&format!("- Command: {}\n", format_inline_code(cmd_display)));
     if let Some(dir) = cwd.map(str::trim).filter(|d| !d.is_empty()) {
-        out.push_str(&format!("- Working directory: {}\n", format_inline_code(dir)));
+        out.push_str(&format!("- Folder: {}\n", format_inline_code(dir)));
     }
     out.push_str(&format!("- Exit code: {exit_code}\n"));
     if let Some(raw) = output {
@@ -1987,7 +1987,7 @@ mod tests {
             Some("error snippet:\n```rust\npanic!();\n```\ndone"),
         );
         assert!(fenced.contains("- Command: `` echo `uname` ``\n"), "{fenced}");
-        assert!(fenced.contains("- Working directory: ``/tmp/dir`with`tick``\n"), "{fenced}");
+        assert!(fenced.contains("- Folder: ``/tmp/dir`with`tick``\n"), "{fenced}");
         assert!(fenced.contains("\n````\nerror snippet:\n```rust\npanic!();\n```\ndone\n````"), "{fenced}");
 
         // Transient prompt without prompt branch token does not read `.git/HEAD` from disk.
@@ -2155,7 +2155,7 @@ mod tests {
         }
         let diag = format_diagnostic_for_agent("cargo test", 101, Some("/Users/dev/proj"), Some(&lines_80));
         assert!(diag.contains("- Command: `cargo test`\n"));
-        assert!(diag.contains("- Working directory: `/Users/dev/proj`\n"));
+        assert!(diag.contains("- Folder: `/Users/dev/proj`\n"));
         assert!(diag.contains("- Exit code: 101\n"));
         assert!(!diag.contains("\nline 20\n"));
         assert!(diag.contains("\nline 21\n"));

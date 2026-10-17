@@ -1410,12 +1410,12 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
 /// as a server of an older Cursio does. `host` is what the computer is called to ssh, empty for the server on this Mac.
 fn keys_missing(host: &str) -> String {
     if host.is_empty() {
-        "This chat is not heard: the session server here is from an older Cursio and gives chats no key. End it with \
-         `cursio --kill-server` (the programs it runs end with it), and start the chat again."
+        "This thread is not heard: the session server here is from an older Cursio and gives threads no key. End it with \
+         `cursio --kill-server` (the programs it runs end with it), and start the thread again."
             .to_string()
     } else {
         format!(
-            "This chat is not heard: the session server on {host} is from an older Cursio and gives chats no key. \
+            "This thread is not heard: the session server on {host} is from an older Cursio and gives threads no key. \
              Update Cursio on {host} (Settings, Computers, Update there), and end the old server with \
              `ssh {host} cursio --kill-server`: the programs it runs end with it."
         )

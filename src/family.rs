@@ -152,8 +152,8 @@ pub fn lines(panes: &[Pane]) -> Vec<Line> {
 /// What the bar over a chat's field says of the panes that the chat started.
 pub fn chat_words(count: usize) -> String {
     match count {
-        1 => "1 agent started from this chat".to_string(),
-        count => format!("{count} agents started from this chat"),
+        1 => "1 agent started from this thread".to_string(),
+        count => format!("{count} agents started from this thread"),
     }
 }
 
@@ -507,8 +507,8 @@ mod tests {
 
     #[test]
     fn the_bar_of_a_chat_says_how_many_agents_it_started() {
-        assert_eq!(chat_words(1), "1 agent started from this chat");
-        assert_eq!(chat_words(2), "2 agents started from this chat");
+        assert_eq!(chat_words(1), "1 agent started from this thread");
+        assert_eq!(chat_words(2), "2 agents started from this thread");
     }
 
     #[test]
@@ -591,10 +591,10 @@ mod tests {
     fn the_roster_of_a_chat_has_what_asks_first_and_says_how_many_were_started_and_what_wants_the_person() {
         let bar = Bar::new(vec![kin(7, Look::Working, None), kin(8, Look::Waiting, Some("Run it?")), kin(9, Look::Done, None)], None);
         assert_eq!(bar.kids.iter().map(|kin| kin.pane).collect::<Vec<_>>(), vec![8, 9, 7], "asking, then done (unread), then at work");
-        assert_eq!(bar.head(), "3 agents started from this chat \u{b7} 1 needs you");
+        assert_eq!(bar.head(), "3 agents started from this thread \u{b7} 1 needs you");
         assert_eq!(bar.asking(), 1);
         let one = Bar::new(vec![kin(7, Look::Working, None)], None);
-        assert_eq!(one.head(), "1 agent started from this chat");
+        assert_eq!(one.head(), "1 agent started from this thread");
         assert_eq!(one.asking(), 0);
     }
 
@@ -606,7 +606,7 @@ mod tests {
         assert_eq!(refused.head(), "refused: 6 agents already; Settings, Agents");
         // With panes started, the head counts them: the refusal is a line of its own under it.
         let both = Bar::new(vec![kin(7, Look::Working, None)], refused.refused.clone());
-        assert_eq!(both.head(), "1 agent started from this chat");
+        assert_eq!(both.head(), "1 agent started from this thread");
     }
 
     #[test]

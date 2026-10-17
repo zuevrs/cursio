@@ -71,10 +71,10 @@ impl Workspace {
         let text = owned.as_str();
         if let Some(log) = terminal.read(cx).chat() {
             if log.over {
-                return Err("That chat has ended".to_string());
+                return Err("That thread has ended".to_string());
             }
             if !log.ready {
-                return Err("That chat is not ready for a message yet".to_string());
+                return Err("That thread is not ready for a message yet".to_string());
             }
             let files = carry.attach.iter().map(|path| path.to_string_lossy().into_owned()).collect();
             let input = crate::chat::Input::Say { text: text.to_string(), files };
@@ -141,10 +141,10 @@ impl Workspace {
         let before = self.tabs.len();
         self.new_chat(window, cx);
         if self.tabs.len() == before {
-            return Err("No chat agent found: Settings, Agents says where to get one".to_string());
+            return Err("No thread agent found: Settings, Agents says where to get one".to_string());
         }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
-            return Err("The chat could not be opened".to_string());
+            return Err("The thread could not be opened".to_string());
         };
         let words = text.trim().to_string();
         cx.spawn(async move |this, cx| {
@@ -169,7 +169,7 @@ impl Workspace {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                this.say_for(id, format!("The chat did not start in time. Your words: {words}"), true, TROUBLED, cx);
+                this.say_for(id, format!("The thread did not start in time. Your words: {words}"), true, TROUBLED, cx);
             });
         })
         .detach();
@@ -313,12 +313,12 @@ impl Workspace {
                     if let Some(chat) = self.panes.get(&tab.focused).and_then(|p| p.chat.clone()) {
                         chat.update(cx, |chat, cx| chat.add_text(&prompt, window, cx));
                     }
-                    self.say_for(tab.focused, "Error copied to clipboard for the new chat".to_string(), false, SETTLED, cx);
+                    self.say_for(tab.focused, "Error copied to clipboard for the new thread".to_string(), false, SETTLED, cx);
                 }
                 return;
             }
         }
-        self.say_for(from_pane, "Error packaged for chat and copied to clipboard".to_string(), false, SETTLED, cx);
+        self.say_for(from_pane, "Error packaged for a thread and copied to clipboard".to_string(), false, SETTLED, cx);
     }
 
     /// Copies a packaged prompt to the system clipboard before announcing that it was copied.

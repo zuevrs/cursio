@@ -103,7 +103,7 @@ impl Workspace {
         if is_multiline(text) && !self.keeps_pastes(id, cx) {
             self.say_here(
                 "This prompt has more than one line, and the program in this pane would run each line as it came. Put the keyboard in a \
-                 chat, or in a program that takes a paste as one piece."
+                 thread, or in a program that takes a paste as one piece."
                     .to_string(),
                 true,
                 cx,

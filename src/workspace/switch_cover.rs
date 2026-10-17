@@ -69,7 +69,7 @@ impl Switching {
     pub(super) fn words(&self) -> String {
         match self.to {
             Form::Terminal => format!("Opening {} in its own screen...", self.agent),
-            Form::Chat => "Opening the chat...".to_string(),
+            Form::Chat => "Opening the thread...".to_string(),
         }
     }
 
@@ -77,7 +77,7 @@ impl Switching {
     fn failure(&self) -> String {
         match self.to {
             Form::Terminal => format!("{} could not open its own screen: the pane ended first.", self.agent),
-            Form::Chat => format!("{} could not open the chat: the pane ended first.", self.agent),
+            Form::Chat => format!("{} could not open the thread: the pane ended first.", self.agent),
         }
     }
 
@@ -86,14 +86,14 @@ impl Switching {
         let secs = GIVES_UP_AFTER.as_secs();
         match self.to {
             Form::Terminal => format!("{} has not opened its own screen in {secs} seconds. This is the pane as it is.", self.agent),
-            Form::Chat => format!("The chat has not opened in {secs} seconds. This is the pane as it is."),
+            Form::Chat => format!("The thread has not opened in {secs} seconds. This is the pane as it is."),
         }
     }
 
     /// What the button says that opens the form it came from.
     pub(super) fn way_back_label(&self) -> &'static str {
         match self.to {
-            Form::Terminal => "Back to the chat",
+            Form::Terminal => "Back to the thread",
             Form::Chat => "Back to its own screen",
         }
     }
@@ -436,7 +436,7 @@ mod tests {
         let to_screen = held(Form::Terminal, began);
         assert_eq!(switch_cover(Some(&to_screen), false, false, began), Cover::Card { words: "Opening omp in its own screen...".to_string() });
         let to_chat = held(Form::Chat, began);
-        assert_eq!(switch_cover(Some(&to_chat), false, false, began), Cover::Card { words: "Opening the chat...".to_string() });
+        assert_eq!(switch_cover(Some(&to_chat), false, false, began), Cover::Card { words: "Opening the thread...".to_string() });
         // And it stays while the form takes its time, up to the last moment before it gives up.
         let late = began + GIVES_UP_AFTER - Duration::from_millis(1);
         assert!(matches!(switch_cover(Some(&to_screen), false, false, late), Cover::Card { .. }));
@@ -466,7 +466,7 @@ mod tests {
         }
         let chat = held(Form::Chat, began);
         match switch_cover(Some(&chat), false, false, began + GIVES_UP_AFTER + Duration::from_secs(3)) {
-            Cover::GaveUp { note } => assert_eq!(note, "The chat has not opened in 6 seconds. This is the pane as it is."),
+            Cover::GaveUp { note } => assert_eq!(note, "The thread has not opened in 6 seconds. This is the pane as it is."),
             other => panic!("{other:?}"),
         }
         // A form that drew in time says nothing of the wait, however late the window looks.
@@ -483,7 +483,7 @@ mod tests {
         );
         // It stays what it is, with no giving up: the person is to choose.
         assert!(matches!(switch_cover(Some(&screen), false, true, began + Duration::from_secs(60)), Cover::Failed { .. }));
-        assert_eq!(screen.way_back_label(), "Back to the chat");
+        assert_eq!(screen.way_back_label(), "Back to the thread");
         assert_eq!(held(Form::Chat, began).way_back_label(), "Back to its own screen");
     }
 
