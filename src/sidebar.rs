@@ -10,8 +10,8 @@ pub const WIDTH: f32 = 240.0;
 pub const LEAST: f32 = 200.0;
 pub const MOST: f32 = 380.0;
 
-/// A window narrower than this has no room for the sidebar and a panel of the project (the sessions at the left, the files
-/// and changes at the right) at once: the panel is given the room.
+/// A window narrower than this has no room for the sidebar and the files and changes at the right at once: the panel is given the
+/// room (see `crowded`; the sessions are a section of the sidebar and ask for none).
 pub const NARROW: f32 = 960.0;
 
 /// What the heading of the tabs that are in no project says, and what the local machine is called in it.
@@ -26,9 +26,17 @@ pub fn clamp_width(width: f32) -> f32 {
 }
 
 /// Whether the sidebar is drawn in a window of this width: always, except that a panel takes its room while one is
-/// open in a window that is narrow.
+/// open in a window that is narrow (`panel_open` is what `crowded` says of the panels that are open).
 pub fn drawn(window_width: f32, panel_open: bool) -> bool {
     !(panel_open && window_width < NARROW)
+}
+
+/// Whether the panels that are open take the sidebar's room in a narrow window: the `panel_open` that `drawn` is asked with.
+/// The files and changes at the right do. The sessions do only as a panel of their own at the left of the panes, which they are
+/// with the tabs along the top: with the tabs in the sidebar they are a section of its column and take none of the room beside
+/// the panes, so a window of 900 points draws the column with them open.
+pub fn crowded(files_open: bool, sessions_open: bool, tabs_vertical: bool) -> bool {
+    files_open || (sessions_open && !tabs_vertical)
 }
 
 /// How much of the column is left clear on each side of a row, and how round a row is when it is lit (the one in front,
@@ -584,6 +592,31 @@ mod tests {
         assert!(!drawn(NARROW - 1.0, true));
         assert!(drawn(NARROW, true));
         assert!(drawn(1400.0, true));
+    }
+
+    #[test]
+    fn only_the_files_crowd_the_column_while_the_sessions_are_a_section_of_it() {
+        // (files open, sessions open, tabs vertical) -> whether a narrow window gives the column's room to a panel.
+        let table = [
+            ((false, false, true), false),
+            ((true, false, true), true),
+            // The sessions are in the column: they have no panel beside the panes to take its room.
+            ((false, true, true), false),
+            ((true, true, true), true),
+            // Tabs along the top have no column to crowd, and the sessions are a panel there as they always were.
+            ((false, true, false), true),
+            ((true, false, false), true),
+            ((false, false, false), false),
+        ];
+        for ((files, sessions, vertical), want) in table {
+            assert_eq!(crowded(files, sessions, vertical), want, "files {files}, sessions {sessions}, vertical {vertical}");
+        }
+        // At 900 points the column is drawn with the sessions open; with the files open it gives way as before; wide enough, it stays.
+        assert!(drawn(900.0, crowded(false, true, true)));
+        assert!(!drawn(900.0, crowded(true, false, true)));
+        assert!(!drawn(900.0, crowded(true, true, true)));
+        assert!(drawn(NARROW, crowded(true, true, true)));
+        assert!(drawn(NARROW - 1.0, crowded(false, false, true)));
     }
 
     #[test]

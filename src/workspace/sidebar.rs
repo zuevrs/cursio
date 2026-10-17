@@ -299,9 +299,11 @@ impl Workspace {
     }
 
     /// How wide the sidebar is in a window this wide: nothing where there is none, which is when the tabs are along the
-    /// top, and when a panel has the room (a window that is narrow, with either panel open).
+    /// top, and when a panel has the room (a window that is narrow, with the files and changes open: the sessions are a
+    /// section of the column, and take none of it).
     pub(super) fn side_width(&self, window_width: f32) -> f32 {
-        if !self.vertical() || !model::drawn(window_width, self.card_shown()) {
+        let vertical = self.vertical();
+        if !vertical || !model::drawn(window_width, model::crowded(self.files.open, self.files.sessions.open, vertical)) {
             return 0.0;
         }
         let most = (window_width * 0.5).max(model::LEAST);
