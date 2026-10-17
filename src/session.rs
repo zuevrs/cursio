@@ -144,6 +144,8 @@ pub fn is_plugin_error(message: &str) -> bool {
         || message.starts_with("no plugin is called")
         || (message.starts_with("plugin `") && message.contains("is not running"))
         || message.starts_with("plugin host ")
+        // What a command is answered with when the plugin's process ended while it ran.
+        || message == "plugin stopped"
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -2398,6 +2400,7 @@ mod tests {
             "no plugin is called `gone`",
             "plugin `reviewer` is not running (status: off)",
             "plugin host is not running",
+            "plugin stopped",
         ] {
             assert!(is_plugin_error(message), "{message}");
         }

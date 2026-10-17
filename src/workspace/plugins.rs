@@ -82,6 +82,7 @@ pub(crate) fn failure_words(plugin: &str, command: &str, message: &str) -> Strin
         "not_yours" => format!("{plugin} may not touch that pane: it belongs to someone else."),
         "cap_reached" => format!("{plugin} has done as much as it may for now. Try again in a minute."),
         "unknown_method" | "bad_params" => format!("{plugin} asked in a way that Cursio does not understand."),
+        _ if message == "plugin stopped" => format!("{plugin} stopped while it was doing it."),
         _ if message.starts_with("no plugin is called") => "That plugin is not there any more.".to_string(),
         _ if message.contains("is not running") => format!("{plugin} is not running. Turn it on in Settings, Plugins."),
         _ => {
@@ -436,17 +437,19 @@ impl Workspace {
             files::open(&path, files::Open::Show);
         } else {
             let name = self.plugins.iter().find(|plugin| plugin.id == id).map_or(id.to_string(), |plugin| shown_name(plugin).to_string());
-            self.plugin_say(id, &name, Level::Info, "No log to show yet", Some("It is written when the plugin has something to say."), None, cx);
+            self.plugin_say((id, &name), Level::Info, "No log to show yet", Some("It is written when the plugin has something to say."), None, cx);
         }
     }
 
     /// A message from a plugin: put up as a pill, and said by the system when the window is away.
     pub(super) fn plugin_toast(&mut self, plugin: &str, level: &str, title: &str, sub: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.to_string(), |known| shown_name(known).to_string());
-        self.plugin_say(plugin, &name, Level::of(level), title, sub, Some(window), cx);
+        self.plugin_say((plugin, &name), Level::of(level), title, sub, Some(window), cx);
     }
 
-    fn plugin_say(&mut self, plugin: &str, name: &str, level: Level, title: &str, sub: Option<&str>, window: Option<&mut Window>, cx: &mut Context<Self>) {
+    /// A message in the window's name for a plugin: `whose` is the plugin's id and the name it is shown by.
+    fn plugin_say(&mut self, whose: (&str, &str), level: Level, title: &str, sub: Option<&str>, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        let (plugin, name) = whose;
         let now = Instant::now();
         let Some(id) = self.plugin_state.toasts.offer(plugin, name, level, title, sub, now) else {
             eprintln!("cursio: plugin {plugin} said more than {TOASTS_PER_PLUGIN} messages in {} s: the rest are dropped", RATE_SPAN.as_secs());
@@ -505,7 +508,7 @@ impl Workspace {
             .and_then(|known| known.commands.iter().find(|spec| spec.id == command))
             .map_or(command.clone(), |spec| spec.title.clone());
         let words = failure_words(if name.is_empty() { "The plugin" } else { &name }, &title, message);
-        self.plugin_say(&plugin, &name, Level::Error, &words, None, Some(window), cx);
+        self.plugin_say((&plugin, &name), Level::Error, &words, None, Some(window), cx);
     }
 
     /// A message is clicked: it goes.
@@ -758,6 +761,8 @@ mod tests {
         assert!(again > info);
         assert!(toasts.dismiss(again) && !toasts.dismiss(again));
         assert_eq!([Level::of("ok"), Level::of("warn"), Level::of("error"), Level::of("info"), Level::of("whatever")], [Level::Ok, Level::Warn, Level::Error, Level::Info, Level::Info]);
+        // The host's own words for a message are its tones (`good`, `bad`, `accent` ...): they are told apart as well.
+        assert_eq!([Level::of("good"), Level::of("bad"), Level::of("accent"), Level::of("neutral")], [Level::Ok, Level::Error, Level::Info, Level::Info]);
     }
 
     #[test]
@@ -769,6 +774,7 @@ mod tests {
             ("not_yours: pane 3", "belongs to someone else"),
             ("no plugin is called `gone`", "not there any more"),
             ("plugin `reviewer` is not running (status: Off)", "is not running"),
+            ("plugin stopped", "stopped while it was doing it"),
         ] {
             let words = failure_words("Reviewer", "Review", message);
             assert!(words.starts_with("\u{201c}Review\u{201d} did not run. "), "{words}");
