@@ -137,6 +137,11 @@ impl Workspace {
             if !attached.is_empty() {
                 out.push_str(&format!("attached: {attached:?}\n"));
             }
+            // The strip over the field of a manager's chat: how its panes stand and what they did (`feed_bar`).
+            for line in chat.read(cx).feed_describe(cx) {
+                out.push_str(&line);
+                out.push('\n');
+            }
             if let Some((rows, at)) = chat.read(cx).offers() {
                 out.push_str(&format!("offers: {rows:?} chosen {at}\n"));
             }
@@ -268,6 +273,9 @@ impl Workspace {
                                 link.push_str(&format!(" | {helpers} subagent{}", if helpers == 1 { "" } else { "s" }));
                             }
                             link.push(']');
+                        }
+                        if self.session.is_manager(id) {
+                            link.push_str(" [manager]");
                         }
                         if self.suggestion(id).is_some() {
                             link.push_str(" [looks like an agent]");

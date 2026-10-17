@@ -2244,6 +2244,9 @@ impl Workspace {
                         if let Some(refused) = asked::refusal_of(line.agent.key.1) {
                             out.push_str(&format!("sessions note: pane {} {}\n", line.agent.key.1, family::refusal_note(&refused)));
                         }
+                        if line.agent.key.0 == self.machine {
+                            self.feed_describe(line.agent.key.1, out, cx);
+                        }
                     }
                 }
                 // What the agents have told of their limits: a line each, as the foot of the sessions has it.

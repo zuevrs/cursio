@@ -234,6 +234,16 @@ impl Workspace {
         Kin::Head(self.family_count(&panes, agents).words())
     }
 
+    /// How the card of the tab at `ix` stands in its family, in words for a script (`describe`): `alone`, `head, 2 working, 1 needs you`,
+    /// or `kid of card 0`.
+    pub(in crate::workspace) fn kin_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> String {
+        match self.card_kin(ix, laid, agents) {
+            Kin::Alone => "alone".to_string(),
+            Kin::Head(count) => format!("head, {count}"),
+            Kin::Kid => format!("kid of card {}", laid.under[ix].map(|head| head.to_string()).unwrap_or_default()),
+        }
+    }
+
     /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it.
     fn inbox_face(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
         let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));

@@ -1303,6 +1303,12 @@ impl Workspace {
             overview.painted.get().as_secs_f64() * 1000.0,
         ));
         let agents = self.agents(cx);
+        // How the Board and the List lie: the tabs of each tray in the order they are drawn, a family together, its head first.
+        let laid = overview.mode.inbox().then(|| self.board_layout(&agents, cx));
+        if let Some(laid) = &laid {
+            let trays: Vec<String> = Column::ALL.iter().zip(&laid.by_col).map(|(column, tray)| format!("{} {tray:?}", column.label())).collect();
+            out.push_str(&format!("overview trays: {}\n", trays.join(" | ")));
+        }
         for (ix, tab) in self.tabs.iter().enumerate() {
             let badges = self.badges(&tab.root.leaves(), &agents);
             let word = [rail::Look::Waiting, rail::Look::Error, rail::Look::Working]
@@ -1327,6 +1333,9 @@ impl Workspace {
                 let column = self.tab_column(ix, &agents, cx);
                 let glance = self.board_glance(ix, column, &self.card_stand(ix, &agents), &agents, overview, cx);
                 out.push_str(&format!("      board: {}\n", glance.describe(column)));
+                if let Some(laid) = &laid {
+                    out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
+                }
             }
         }
         out.push_str(&format!("  {} card +\n", if overview.cursor >= self.tabs.len() { ">" } else { " " }));
