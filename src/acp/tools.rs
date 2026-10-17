@@ -21,6 +21,7 @@ pub enum ScopeGroup {
     Git,
     Screen,
     Publish,
+    Plugins,
 }
 
 impl ScopeGroup {
@@ -32,6 +33,7 @@ impl ScopeGroup {
             ScopeGroup::Git => "--git",
             ScopeGroup::Screen => "--screen",
             ScopeGroup::Publish => "--publish",
+            ScopeGroup::Plugins => "--plugins",
         }
     }
 }
@@ -79,6 +81,7 @@ impl ToolScope {
                     ScopeGroup::Git,
                     ScopeGroup::Screen,
                     ScopeGroup::Publish,
+                    ScopeGroup::Plugins,
                 ],
                 legacy: Some(ChatTools::All),
             },
@@ -121,6 +124,9 @@ impl ToolScope {
                 "publish" => {
                     chosen.insert(ScopeGroup::Publish);
                 }
+                "plugins" => {
+                    chosen.insert(ScopeGroup::Plugins);
+                }
                 "all" => all = true,
                 _ => {
                     return Err(format!("`{spec}` is not one of none, read, panes, all (or browser, git)"));
@@ -134,7 +140,14 @@ impl ToolScope {
             return Ok(Self::none());
         }
         let groups: Vec<ScopeGroup> = if all {
-            vec![ScopeGroup::Panes, ScopeGroup::Browser, ScopeGroup::Git, ScopeGroup::Screen, ScopeGroup::Publish]
+            vec![
+                ScopeGroup::Panes,
+                ScopeGroup::Browser,
+                ScopeGroup::Git,
+                ScopeGroup::Screen,
+                ScopeGroup::Publish,
+                ScopeGroup::Plugins,
+            ]
         } else {
             chosen.into_iter().collect()
         };
@@ -781,13 +794,23 @@ mod tests {
             (
                 "read",
                 vec!["mcp", "--read-only"],
-                vec![crate::mcp::Group::Panes, crate::mcp::Group::Browser, crate::mcp::Group::Project],
+                vec![
+                    crate::mcp::Group::Panes,
+                    crate::mcp::Group::Browser,
+                    crate::mcp::Group::Project,
+                    crate::mcp::Group::Plugins,
+                ],
                 true,
             ),
             (
                 "panes",
                 vec!["mcp"],
-                vec![crate::mcp::Group::Panes, crate::mcp::Group::Browser, crate::mcp::Group::Project],
+                vec![
+                    crate::mcp::Group::Panes,
+                    crate::mcp::Group::Browser,
+                    crate::mcp::Group::Project,
+                    crate::mcp::Group::Plugins,
+                ],
                 false,
             ),
             ("browser", vec!["mcp", "--browser"], vec![crate::mcp::Group::Browser], false),

@@ -2768,7 +2768,10 @@ mod tests {
         assert_eq!(Config::default().tools.set, ToolsSet::Panes);
         assert!(words("").is_empty(), "the panes and the browser are what `cursio mcp` does with no word");
         assert_eq!(words("[tools]\nset = \"look\""), ["--read-only"]);
-        assert_eq!(words("[tools]\nset = \"screen\""), ["--panes", "--browser", "--screen", "--project", "--publish"]);
+        assert_eq!(
+            words("[tools]\nset = \"screen\""),
+            ["--panes", "--browser", "--screen", "--project", "--publish", "--plugins"]
+        );
         assert!(Config::parse("[tools]\nset = \"everything\"").is_err());
     }
 

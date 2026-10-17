@@ -74,10 +74,19 @@ pub enum Group {
     Project,
     /// What puts work in the history and on the remote: commit, push, pull request and its checks.
     Publish,
+    /// MCP tools (`[[tools]]`) declared by enabled, `Running` plugins (`plugin_<id>_<name>`).
+    Plugins,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [Group::Panes, Group::Browser, Group::Screen, Group::Project, Group::Publish];
+    pub const ALL: [Group; 6] = [
+        Group::Panes,
+        Group::Browser,
+        Group::Screen,
+        Group::Project,
+        Group::Publish,
+        Group::Plugins,
+    ];
 
     fn option(self) -> &'static str {
         match self {
@@ -86,12 +95,13 @@ impl Group {
             Group::Screen => "--screen",
             Group::Project => "--project",
             Group::Publish => "--publish",
+            Group::Plugins => "--plugins",
         }
     }
 
     /// Whether `cursio mcp` gives these tools when it is not told which: the screen and the publishing are asked for.
     fn usual(self) -> bool {
-        matches!(self, Group::Panes | Group::Browser | Group::Project)
+        matches!(self, Group::Panes | Group::Browser | Group::Project | Group::Plugins)
     }
 }
 
@@ -106,7 +116,12 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { groups: vec![Group::Panes, Group::Browser, Group::Project], read_only: false, profile: None, screen_only: Vec::new() }
+        Options {
+            groups: vec![Group::Panes, Group::Browser, Group::Project, Group::Plugins],
+            read_only: false,
+            profile: None,
+            screen_only: Vec::new(),
+        }
     }
 }
 
@@ -127,6 +142,7 @@ impl Options {
                 "--screen" => chosen.push(Group::Screen),
                 "--project" | "--git" => chosen.push(Group::Project),
                 "--publish" => chosen.push(Group::Publish),
+                "--plugins" => chosen.push(Group::Plugins),
                 "--all" => chosen.extend(Group::ALL),
                 "--scope" | "--tools" => {
                     let value = match inline {
@@ -205,10 +221,11 @@ impl Options {
                 "git" | "project" => chosen.push(Group::Project),
                 "screen" => chosen.push(Group::Screen),
                 "publish" => chosen.push(Group::Publish),
+                "plugins" => chosen.push(Group::Plugins),
                 "all" => saw_all = true,
                 _ => {
                     return Err(format!(
-                        "`{part}` is not one of none, read, panes, all (or browser, git, project, screen, publish)"
+                        "`{part}` is not one of none, read, panes, all (or browser, git, project, screen, publish, plugins)"
                     ));
                 }
             }
@@ -255,23 +272,26 @@ impl Options {
         let mut things: Vec<String> = self
             .groups
             .iter()
-            .map(|group| match (group, self.read_only) {
-                (Group::Panes, false) => "run agents in Cursio's panes".to_string(),
-                (Group::Panes, true) => "read Cursio's panes".to_string(),
-                (Group::Browser, false) => "use Cursio's browser".to_string(),
-                (Group::Browser, true) => "look at what Cursio's browser shows".to_string(),
-                (Group::Project, false) => "read the project's files and git state, and start and archive tasks".to_string(),
-                (Group::Project, true) => "read the project's files and git state".to_string(),
-                (Group::Publish, false) => "commit, push and open pull requests".to_string(),
-                (Group::Publish, true) => "see what the checks of a pull request say".to_string(),
+            .filter_map(|group| match (group, self.read_only) {
+                (Group::Panes, false) => Some("run agents in Cursio's panes".to_string()),
+                (Group::Panes, true) => Some("read Cursio's panes".to_string()),
+                (Group::Browser, false) => Some("use Cursio's browser".to_string()),
+                (Group::Browser, true) => Some("look at what Cursio's browser shows".to_string()),
+                (Group::Project, false) => Some("read the project's files and git state, and start and archive tasks".to_string()),
+                (Group::Project, true) => Some("read the project's files and git state".to_string()),
+                (Group::Publish, false) => Some("commit, push and open pull requests".to_string()),
+                (Group::Publish, true) => Some("see what the checks of a pull request say".to_string()),
                 (Group::Screen, read_only) => {
                     let reach = if self.screen_only.is_empty() {
                         "any window".to_string()
                     } else {
                         format!("the windows of {}", self.screen_only.join(", "))
                     };
-                    if read_only { format!("see {reach}") } else { format!("see and work {reach}") }
+                    Some(if read_only { format!("see {reach}") } else { format!("see and work {reach}") })
                 }
+                (Group::Plugins, false) if self.groups == [Group::Plugins] => Some("use plugin tools".to_string()),
+                (Group::Plugins, true) if self.groups == [Group::Plugins] => Some("use read-only plugin tools".to_string()),
+                (Group::Plugins, _) => None,
             })
             .collect();
         match things.pop() {
@@ -1965,6 +1985,39 @@ pub type Cancel = Arc<AtomicBool>;
 
 pub trait Runner: Send + Sync {
     fn run(&self, call: &Call, cancel: &Cancel) -> Outcome;
+
+    /// Queries the session server for the active MCP tools (`[[tools]]`) exported by enabled, `Running` plugins.
+    fn plugin_tools(&self) -> Vec<crate::plugin_proto::PluginListedTool> {
+        match crate::server::Line::open(false) {
+            Ok(mut line) => match line.call(&crate::wire::Request::PluginListTools) {
+                Ok(crate::wire::Reply::PluginTools { tools }) => tools,
+                _ => Vec::new(),
+            },
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// Invokes a plugin tool (`plugin_<id>_<name>`) through the session server.
+    fn call_plugin_tool(
+        &self,
+        full_name: &str,
+        arguments: Value,
+    ) -> Result<crate::plugin_proto::ToolCallResult, String> {
+        let mut line = crate::server::Line::open(false)
+            .map_err(|err| format!("cannot connect to Cursio session server: {err}"))?;
+        match line.call(&crate::wire::Request::PluginTool {
+            id: String::new(),
+            tool: full_name.to_string(),
+            arguments,
+        }) {
+            Ok(crate::wire::Reply::PluginToolResult { content, is_error }) => {
+                Ok(crate::plugin_proto::ToolCallResult { content, is_error })
+            }
+            Ok(crate::wire::Reply::Error { message, .. }) => Err(message),
+            Ok(other) => Err(format!("unexpected server reply: {other:?}")),
+            Err(err) => Err(format!("session server error: {err}")),
+        }
+    }
 }
 
 /// Runs the commands as processes of `cursio` itself.
@@ -2210,6 +2263,12 @@ pub struct Server {
     /// that type into a pane, press keys in one, answer one or end one never work this one, for that is an agent
     /// talking to itself (and a chat that ends its own pane has ended itself).
     pane: Option<u32>,
+    /// Whether this server exposes plugin tools (`Group::Plugins`).
+    plugins_enabled: bool,
+    /// Whether this server is in read-only mode (`--read-only`).
+    read_only: bool,
+    /// The set of active plugin tool names from the most recent `tools/list` or check, used to emit `notifications/tools/list_changed`.
+    last_plugin_tools: Mutex<Option<Vec<String>>>,
 }
 
 /// The pane the environment says this program runs in.
@@ -2270,6 +2329,9 @@ impl Server {
             withheld,
             runner,
             pane: own_pane(),
+            plugins_enabled: options.groups.contains(&Group::Plugins),
+            read_only: options.read_only,
+            last_plugin_tools: Mutex::new(None),
         }
     }
 
@@ -2383,10 +2445,69 @@ impl Server {
         let version = asked.filter(|asked| VERSIONS.contains(asked)).unwrap_or(VERSIONS[1]);
         json!({
             "protocolVersion": version,
-            "capabilities": { "tools": { "listChanged": false } },
+            "capabilities": { "tools": { "listChanged": true } },
             "serverInfo": { "name": "cursio", "title": "Cursio", "version": env!("CARGO_PKG_VERSION") },
             "instructions": self.instructions(),
         })
+    }
+
+    /// Returns the active plugin tools filtered by `plugins_enabled` and `read_only`.
+    fn active_plugin_tools(&self) -> Vec<crate::plugin_proto::PluginListedTool> {
+        if !self.plugins_enabled {
+            return Vec::new();
+        }
+        self.runner
+            .plugin_tools()
+            .into_iter()
+            .filter(|t| !self.read_only || t.readonly)
+            .collect()
+    }
+
+    /// Formats a `PluginListedTool` as an MCP `tools/list` entry.
+    fn listed_plugin_tool(t: &crate::plugin_proto::PluginListedTool) -> Value {
+        let display_name = if t.plugin_name.is_empty() {
+            &t.plugin_id
+        } else {
+            &t.plugin_name
+        };
+        let description = format!("[Plugin: {display_name}] {}", t.description);
+        json!({
+            "name": t.mcp_name,
+            "title": t.tool_name,
+            "description": description,
+            "inputSchema": t.input_schema,
+            "annotations": {
+                "title": t.tool_name,
+                "readOnlyHint": t.readonly,
+                "destructiveHint": !t.readonly,
+                "idempotentHint": t.readonly,
+                "openWorldHint": false,
+            },
+        })
+    }
+
+    /// Checks whether the set of active plugin tools has changed since the last check (after an initial baseline has been recorded).
+    pub fn check_plugin_tools_changed(&self) -> bool {
+        if !self.plugins_enabled {
+            return false;
+        }
+        let current: Vec<String> = self
+            .active_plugin_tools()
+            .into_iter()
+            .map(|t| t.mcp_name)
+            .collect();
+        let mut last = locked(&self.last_plugin_tools);
+        match last.as_ref() {
+            Some(prev) if *prev != current => {
+                *last = Some(current);
+                true
+            }
+            None => {
+                *last = Some(current);
+                false
+            }
+            _ => false,
+        }
     }
 
     /// The answer to one message; none for what is not to be answered.
@@ -2398,7 +2519,14 @@ impl Server {
             (Some(method), Some(id)) => Some(match method {
                 "initialize" => reply(id, self.initialize(&params)),
                 "ping" | "logging/setLevel" => reply(id, json!({})),
-                "tools/list" => reply(id, json!({ "tools": self.tools.iter().map(Tool::listed).collect::<Vec<_>>() })),
+                "tools/list" => {
+                    let mut list: Vec<Value> = self.tools.iter().map(Tool::listed).collect();
+                    let plugin_tools = self.active_plugin_tools();
+                    let names: Vec<String> = plugin_tools.iter().map(|t| t.mcp_name.clone()).collect();
+                    *locked(&self.last_plugin_tools) = Some(names);
+                    list.extend(plugin_tools.iter().map(Self::listed_plugin_tool));
+                    reply(id, json!({ "tools": list }))
+                }
                 "tools/call" => match self.call(&params, cancel) {
                     Ok(Some(result)) => reply(id, result),
                     Ok(None) => return None,
@@ -2417,8 +2545,46 @@ impl Server {
         }
     }
 
+    fn call_plugin(&self, name: &str, given: Value) -> Result<Option<Value>, String> {
+        if !self.plugins_enabled {
+            return Err(format!(
+                "{name} is not one of this server's tools: this server was started without that group of tools (`cursio mcp --help`)"
+            ));
+        }
+        if self.read_only {
+            let all = self.runner.plugin_tools();
+            if let Some(found) = all.iter().find(|t| t.mcp_name == name)
+                && !found.readonly
+            {
+                return Err(format!(
+                    "{name} is not one of this server's tools: it was started to look and not to touch (read-only)"
+                ));
+            }
+        }
+        match self.runner.call_plugin_tool(name, given) {
+            Ok(res) => {
+                let mut res = res;
+                res.truncate_to(crate::plugin_proto::MAX_LINE_BYTES);
+                let content: Vec<Value> = if res.content.is_empty() {
+                    vec![json!({ "type": "text", "text": "done" })]
+                } else {
+                    res.content
+                        .into_iter()
+                        .map(|b| json!({ "type": b.kind, "text": b.text }))
+                        .collect()
+                };
+                Ok(Some(json!({ "content": content, "isError": res.is_error })))
+            }
+            Err(message) => Ok(Some(said(&format!("{name}: {message}"), true))),
+        }
+    }
+
     fn call(&self, params: &Value, cancel: &Cancel) -> Result<Option<Value>, String> {
         let name = params.get("name").and_then(Value::as_str).ok_or("a tool call needs the name of the tool")?;
+        if name.starts_with("plugin_") {
+            let given = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            return self.call_plugin(name, given);
+        }
         let Some(tool) = self.tools.iter().find(|tool| tool.name == name) else {
             // A tool that exists and is not given says why; one that does not exist is only not there.
             return Err(self.withheld.iter().find(|(left, _)| *left == name).map_or_else(|| format!("no tool {name}"), |(_, why)| why.clone()));
@@ -2543,6 +2709,9 @@ pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Writ
     let working = Arc::new(Working::default());
     let mut bytes = Vec::new();
     loop {
+        if server.check_plugin_tools_changed() {
+            out.say(&json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }));
+        }
         match crate::far::read_line_capped(&mut input, &mut bytes, MOST_LINE) {
             Ok(crate::far::LineRead::End) | Err(_) => break,
             // What is past the bound is let go of as it is read: a client that never ends a line does not fill the memory.
@@ -2627,6 +2796,18 @@ pub fn command(args: &[String]) -> i32 {
                 for tool in server.tools() {
                     println!("{:<20} {:<6} {}", tool.name, tool.level(), tool.about);
                 }
+                for ptool in server.active_plugin_tools() {
+                    let level = if ptool.readonly { "read" } else { "panes" };
+                    let display_name = if ptool.plugin_name.is_empty() {
+                        &ptool.plugin_id
+                    } else {
+                        &ptool.plugin_name
+                    };
+                    println!(
+                        "{:<20} {:<6} [Plugin: {display_name}] {}",
+                        ptool.mcp_name, level, ptool.description
+                    );
+                }
                 0
             }
             Err(message) => {
@@ -2704,6 +2885,10 @@ mod tests {
             locked(&self.seen).push(call.clone());
             (self.give)(call)
         }
+
+        fn plugin_tools(&self) -> Vec<crate::plugin_proto::PluginListedTool> {
+            Vec::new()
+        }
     }
 
     fn outcome(code: i32, out: &str, err: &str) -> Outcome {
@@ -2736,7 +2921,10 @@ mod tests {
     #[test]
     fn the_options_are_read_from_the_command_line_and_can_be_said_again() {
         assert_eq!(Options::parse(&[]).unwrap(), Options::default());
-        assert_eq!(Options::default().groups, vec![Group::Panes, Group::Browser, Group::Project]);
+        assert_eq!(
+            Options::default().groups,
+            vec![Group::Panes, Group::Browser, Group::Project, Group::Plugins]
+        );
         assert!(Options::default().words().is_empty());
 
         let screen = Options::parse(&words(&["--screen"])).unwrap();
@@ -2744,9 +2932,27 @@ mod tests {
         assert_eq!(screen.words(), words(&["--screen"]));
 
         let all = Options::parse(&words(&["--all"])).unwrap();
-        assert_eq!(all.groups, vec![Group::Panes, Group::Browser, Group::Screen, Group::Project, Group::Publish]);
+        assert_eq!(
+            all.groups,
+            vec![
+                Group::Panes,
+                Group::Browser,
+                Group::Screen,
+                Group::Project,
+                Group::Publish,
+                Group::Plugins
+            ]
+        );
         // Naming them in another order is the same.
-        let named = Options::parse(&words(&["--publish", "--screen", "--project", "--panes", "--browser"])).unwrap();
+        let named = Options::parse(&words(&[
+            "--plugins",
+            "--publish",
+            "--screen",
+            "--project",
+            "--panes",
+            "--browser"
+        ]))
+        .unwrap();
         assert_eq!(named, all);
         // The project's tools and the publishing ones are groups to name, as the others are.
         let project = Options::parse(&words(&["--project"])).unwrap();
@@ -2815,6 +3021,7 @@ mod tests {
                 Group::Screen => tool.name.starts_with("screen_"),
                 Group::Project => ["worktree_", "git_", "project_"].iter().any(|prefix| tool.name.starts_with(prefix)),
                 Group::Publish => ["git_", "pr_", "checks"].iter().any(|prefix| tool.name.starts_with(prefix)),
+                Group::Plugins => tool.name.starts_with("plugin_"),
             };
             assert!(prefix, "{} is not named for its group", tool.name);
             assert!(!tool.title.is_empty() && tool.about.ends_with('.') && tool.about.len() <= 700, "{}", tool.name);
@@ -3808,5 +4015,129 @@ mod tests {
 
         let cleared = Options::parse(&words(&["--browser", "--scope", "none"])).unwrap();
         assert!(cleared.groups.is_empty());
+    }
+
+    #[test]
+    fn plugin_tools_are_listed_with_annotations_respect_read_only_and_emit_list_changed() {
+        struct PluginRunner {
+            tools: Mutex<Vec<crate::plugin_proto::PluginListedTool>>,
+        }
+        impl Runner for PluginRunner {
+            fn run(&self, _: &Call, _: &Cancel) -> Outcome {
+                outcome(0, "", "")
+            }
+            fn plugin_tools(&self) -> Vec<crate::plugin_proto::PluginListedTool> {
+                locked(&self.tools).clone()
+            }
+            fn call_plugin_tool(
+                &self,
+                full_name: &str,
+                arguments: Value,
+            ) -> Result<crate::plugin_proto::ToolCallResult, String> {
+                let list = locked(&self.tools).clone();
+                let Some(found) = list.iter().find(|t| t.mcp_name == full_name) else {
+                    return Err(format!("plugin demo is not running"));
+                };
+                if arguments.get("fail").and_then(Value::as_bool).unwrap_or(false) {
+                    return Ok(crate::plugin_proto::ToolCallResult::text("something broke", true));
+                }
+                Ok(crate::plugin_proto::ToolCallResult::text(
+                    format!("ran {} with {}", found.tool_name, arguments),
+                    false,
+                ))
+            }
+        }
+
+        let sample_tools = vec![
+            crate::plugin_proto::PluginListedTool {
+                plugin_id: "demo".to_string(),
+                plugin_name: "Demo Plugin".to_string(),
+                tool_name: "greet".to_string(),
+                mcp_name: "plugin_demo_greet".to_string(),
+                description: "Greet a user.".to_string(),
+                input_schema: json!({"type": "object", "properties": {"who": {"type": "string"}}}),
+                readonly: true,
+                timeout_ms: 5000,
+            },
+            crate::plugin_proto::PluginListedTool {
+                plugin_id: "demo".to_string(),
+                plugin_name: "Demo Plugin".to_string(),
+                tool_name: "mutate".to_string(),
+                mcp_name: "plugin_demo_mutate".to_string(),
+                description: "Mutate state.".to_string(),
+                input_schema: json!({"type": "object", "properties": {}}),
+                readonly: false,
+                timeout_ms: 5000,
+            },
+        ];
+
+        let runner = Arc::new(PluginRunner {
+            tools: Mutex::new(sample_tools.clone()),
+        });
+        struct ArcPluginRunner(Arc<PluginRunner>);
+        impl Runner for ArcPluginRunner {
+            fn run(&self, c: &Call, cancel: &Cancel) -> Outcome {
+                self.0.run(c, cancel)
+            }
+            fn plugin_tools(&self) -> Vec<crate::plugin_proto::PluginListedTool> {
+                self.0.plugin_tools()
+            }
+            fn call_plugin_tool(
+                &self,
+                full_name: &str,
+                arguments: Value,
+            ) -> Result<crate::plugin_proto::ToolCallResult, String> {
+                self.0.call_plugin_tool(full_name, arguments)
+            }
+        }
+
+        let srv = Server::new(&Options::default(), Box::new(ArcPluginRunner(Arc::clone(&runner)))).in_pane(None);
+        let init = ask(
+            &srv,
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+        )
+        .unwrap();
+        assert_eq!(init["result"]["capabilities"]["tools"]["listChanged"], true);
+
+        let listed = ask(&srv, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
+        let tools = listed["result"]["tools"].as_array().unwrap();
+        let greet = tools.iter().find(|t| t["name"] == "plugin_demo_greet").expect("greet listed");
+        assert_eq!(greet["description"], "[Plugin: Demo Plugin] Greet a user.");
+        assert_eq!(greet["annotations"]["readOnlyHint"], true);
+        assert_eq!(greet["annotations"]["destructiveHint"], false);
+        let mutate = tools.iter().find(|t| t["name"] == "plugin_demo_mutate").expect("mutate listed");
+        assert_eq!(mutate["annotations"]["readOnlyHint"], false);
+        assert_eq!(mutate["annotations"]["destructiveHint"], true);
+
+        // Calling plugin tool succeeds and returns content + isError: false
+        let res = call_tool(&srv, "plugin_demo_greet", json!({"who": "Ada"}));
+        assert_eq!(res["result"]["isError"], false);
+        assert_eq!(text_of(&res), "ran greet with {\"who\":\"Ada\"}");
+
+        // Error result from plugin tool sets isError: true
+        let err_res = call_tool(&srv, "plugin_demo_greet", json!({"fail": true}));
+        assert_eq!(err_res["result"]["isError"], true);
+        assert_eq!(text_of(&err_res), "something broke");
+
+        // Read-only server lists and allows only readonly = true plugin tools
+        let ro_opts = Options::parse(&words(&["--read-only"])).unwrap();
+        let ro_srv = Server::new(&ro_opts, Box::new(ArcPluginRunner(Arc::clone(&runner)))).in_pane(None);
+        let ro_listed = ask(&ro_srv, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})).unwrap();
+        let ro_tools = ro_listed["result"]["tools"].as_array().unwrap();
+        assert!(ro_tools.iter().any(|t| t["name"] == "plugin_demo_greet"));
+        assert!(!ro_tools.iter().any(|t| t["name"] == "plugin_demo_mutate"));
+        let denied = ask(
+            &ro_srv,
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "plugin_demo_mutate", "arguments": {}}}),
+        )
+        .unwrap();
+        assert_eq!(denied["error"]["code"], -32602);
+        assert!(denied["error"]["message"].as_str().unwrap().contains("read-only"));
+
+        // When active plugin tools change, check_plugin_tools_changed returns true once
+        assert!(!srv.check_plugin_tools_changed());
+        locked(&runner.tools).pop();
+        assert!(srv.check_plugin_tools_changed());
+        assert!(!srv.check_plugin_tools_changed());
     }
 }

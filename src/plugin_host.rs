@@ -1593,6 +1593,7 @@ impl Engine {
                 }
                 out.push(PluginListedTool {
                     plugin_id: slot.id.clone(),
+                    plugin_name: m.name.clone(),
                     tool_name: tool.name.clone(),
                     mcp_name: plugin_tool_name(&slot.id, &tool.name),
                     description: tool.description.clone(),

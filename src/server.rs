@@ -3211,6 +3211,29 @@ impl Server {
                     Err(message) => client.reply(&Reply::Error { pane: None, message }),
                 };
             }
+            Request::PluginListTools => {
+                let tools = self.plugin_host().list_tools();
+                client.reply(&Reply::PluginTools { tools });
+            }
+            Request::PluginTool { id, tool, arguments } => {
+                match self.plugin_host().call_tool(&id, &tool, arguments) {
+                    Ok(res) => client.reply(&Reply::PluginToolResult {
+                        content: res.content,
+                        is_error: res.is_error,
+                    }),
+                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
+                };
+            }
+            Request::PluginCli { id, name, args } => {
+                match self.plugin_host().run_cli(&id, &name, args) {
+                    Ok(res) => client.reply(&Reply::PluginCliResult {
+                        stdout: res.stdout,
+                        stderr: res.stderr,
+                        code: res.code,
+                    }),
+                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
+                };
+            }
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -4183,6 +4206,9 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::Read { .. }, Reply::Text { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
             | (Request::PluginRunCommand { .. }, Reply::Text { .. })
+            | (Request::PluginListTools, Reply::PluginTools { .. })
+            | (Request::PluginTool { .. }, Reply::PluginToolResult { .. })
+            | (Request::PluginCli { .. }, Reply::PluginCliResult { .. })
             | (
                 Request::PluginList
                     | Request::PluginSetEnabled { .. }
