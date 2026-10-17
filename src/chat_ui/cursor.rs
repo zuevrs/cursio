@@ -136,8 +136,11 @@ pub(super) fn sticky_for(items: &[Item], first: usize) -> Option<usize> {
     }
     let at = first.min(items.len() - 1);
     let user = items[..=at].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
+    if user >= at {
+        return None;
+    }
     let ended_before = items[user + 1..at].iter().any(|item| matches!(item, Item::Footer { .. }));
-    (user < at && !ended_before).then_some(user)
+    (!ended_before).then_some(user)
 }
 
 /// The last item of the turn that begins at `user`: its `Item::Footer` when the turn has ended,
