@@ -137,8 +137,9 @@ completions of the whole command line where your shell looks.
 | `cursio close` | end a pane |
 | `cursio agent` | start an agent in a new pane and give it work (`start`), or give work to the agent in a pane (`prompt`) |
 | `cursio rig` | agents started together (the [[rig]] tables of the config file) |
+| `cursio plugin` | plugins kept by the session server: list, enable, disable, reload, logs and doctor |
 
-And the flags that are not verbs: `cursio --list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`,
+And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`,
 `--build` and `--voice`. `cursio --help` has everything, with each verb's options.
 
 ## Settings

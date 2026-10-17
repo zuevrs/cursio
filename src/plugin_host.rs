@@ -485,6 +485,7 @@ pub fn plugins_dir_for(config_path: &Path) -> PathBuf {
 }
 
 /// Default plugins folder (`~/.config/cursio/plugins`).
+#[allow(dead_code)]
 pub fn plugins_dir() -> PathBuf {
     plugins_dir_for(&crate::config::config_path())
 }
@@ -584,6 +585,7 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
 // ---- Scrubbed environment ---------------------------------------------------
 
 /// Returns true if an environment variable name matches a sensitive credential pattern.
+#[allow(dead_code)]
 pub fn is_secret_env_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     upper.ends_with("_API_KEY")
@@ -701,6 +703,7 @@ impl ApprovalStore {
         );
     }
 
+    #[allow(dead_code)]
     pub fn revoke(&mut self, id: &str) {
         self.plugins.remove(id);
     }
@@ -1889,6 +1892,10 @@ pub fn read_bounded_line<R: BufRead>(reader: &mut R, max_line_bytes: usize) -> s
 pub trait HostBackend: Send + Sync + 'static {
     /// Executes a reverse RPC call (`panes.*`, `agents.*`) on the session server.
     fn handle_call(&self, plugin_id: &str, call: HostCall) -> Result<Value, (String, String)>;
+    /// Returns ancestor pane IDs (parent, grandparent, ...) of `pane` for `panes.close` ownership checks.
+    fn pane_ancestors(&self, _pane: u32) -> Vec<u32> {
+        Vec::new()
+    }
     /// Broadcasts `Reply::Plugins` to connected windows whenever the plugin list or status changes.
     fn broadcast_plugins(&self, plugins: Vec<PluginSummary>);
     /// Broadcasts `Reply::PluginToast` to connected windows.
@@ -1938,6 +1945,7 @@ enum ControlMsg {
         reply: Sender<Result<Vec<PluginSummary>, String>>,
     },
     NotifyEvent(PluginEvent),
+    #[allow(dead_code)]
     Resync,
     StdoutLine {
         id: String,
@@ -2044,6 +2052,7 @@ impl Handle {
     }
 
     /// Asks the host to re-scan `plugins_dir` and `config.toml`.
+    #[allow(dead_code)]
     pub fn resync(&self) {
         let _ = self.tx.send(ControlMsg::Resync);
     }
@@ -2054,11 +2063,19 @@ impl Handle {
     }
 }
 
+static SAFE_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Enables or disables process-wide plugin safe mode (`--safe`).
+pub fn set_safe_mode(on: bool) {
+    SAFE_MODE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Returns whether safe mode (`--safe` or `CURSIO_SAFE=1`) is active for this process.
 pub fn is_safe_mode() -> bool {
-    std::env::var("CURSIO_SAFE")
-        .ok()
-        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes"))
+    SAFE_MODE.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var("CURSIO_SAFE")
+            .ok()
+            .is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes"))
 }
 
 /// Current unix timestamp in milliseconds.
@@ -2198,6 +2215,16 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 let _ = reply.send(Ok(engine.summaries()));
             }
             Ok(ControlMsg::Reload { id, reply }) => {
+                let sync_effects = resync_all(&mut engine, &approvals, &setup, now);
+                apply_effects(
+                    sync_effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
                 let disc = discover_one(&id, &setup.plugins_dir.join(&id));
                 match engine.reload(&id, disc, &approvals, now) {
                     Ok(effects) => {
@@ -2415,6 +2442,15 @@ fn dispatch_server_call(
     call: HostCall,
     now: Instant,
 ) -> Result<Value, (String, String)> {
+    if let HostCall::PanesClose { pane, .. } = &call {
+        let ancestors = setup.backend.pane_ancestors(*pane);
+        if !engine.owns_pane(plugin_id, *pane, &ancestors) {
+            return Err((
+                ERR_NOT_YOURS.to_string(),
+                format!("pane {pane} was not started by plugin `{plugin_id}`"),
+            ));
+        }
+    }
     if matches!(call, HostCall::PanesSpawn { .. } | HostCall::AgentsStart { .. })
         && let Err(msg) = engine.check_and_note_spawn(plugin_id, now)
     {

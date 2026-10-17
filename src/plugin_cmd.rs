@@ -1,0 +1,420 @@
+//! `cursio plugin`: inspect, approve, enable, disable, reload, and diagnose plugins kept by
+//! the session server. With `--machine NAME` it runs on another computer (`main.rs` routes it).
+
+use crate::config::{self, Config};
+use crate::config_edit;
+use crate::control::{self, Args};
+use crate::plugin_host::{self, ApprovalStore, Budgets, Engine};
+use crate::plugin_proto::{PluginStatus, PluginSummary};
+use crate::server::Line;
+use crate::wire::{Reply, Request};
+use std::io::{BufRead, IsTerminal, Write};
+
+const USAGE: &str = "\
+usage: cursio plugin list [--json]
+           the plugins in ~/.config/cursio/plugins, and how each stands
+       cursio plugin enable ID
+           approve and turn a plugin on (only a person in a terminal outside an agent pane)
+       cursio plugin disable ID
+           turn a plugin off
+       cursio plugin reload ID
+           restart a plugin that is on and approved
+       cursio plugin logs ID [-n COUNT]
+           the last lines of a plugin's log (the last 50 by default)
+       cursio plugin doctor [--json]
+           what is wrong with each plugin that is not running
+       any of them: --machine NAME, on another computer
+
+A plugin is a folder in ~/.config/cursio/plugins/<id> with a plugin.toml and a
+program that speaks Cursio's plugin protocol over standard input and output.
+Only a person can turn a plugin on (`cursio plugin enable` in your own terminal
+or Settings -> Plugins in the window): turn on only plugins you wrote or trust.
+";
+
+pub type Subcommand = fn(&[String]) -> Result<i32, String>;
+
+/// Subcommand dispatch table. Subsequent plugin slices (`new`, `build`, `dev`, `run`,
+/// `install`, `update`, `rollback`) append entries here without editing existing arms.
+pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
+    ("list", list),
+    ("enable", enable),
+    ("disable", disable),
+    ("reload", reload),
+    ("logs", logs),
+    ("doctor", doctor),
+];
+
+pub fn command(args: &[String]) -> i32 {
+    let Some(first) = args.first().map(String::as_str) else {
+        eprint!("{USAGE}");
+        return 2;
+    };
+    if matches!(first, "--help" | "-h" | "help") {
+        print!("{USAGE}");
+        return 0;
+    }
+    let result = match SUBCOMMANDS.iter().find(|(name, _)| *name == first) {
+        Some((_, handler)) => handler(&args[1..]),
+        None => Err(format!("`{first}` is not a `cursio plugin` command\n\n{USAGE}")),
+    };
+    match result {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("cursio: {message}");
+            1
+        }
+    }
+}
+
+/// Lines in columns: every cell but the last of a row is as wide as the widest of its column, and two spaces more.
+fn table(rows: &[Vec<String>]) -> String {
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let widths: Vec<usize> = (0..columns)
+        .map(|column| {
+            rows.iter()
+                .filter_map(|row| row.get(column))
+                .map(|cell| cell.chars().count())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let mut out = String::new();
+    for row in rows {
+        let mut line = String::new();
+        for (column, cell) in row.iter().enumerate() {
+            line.push_str(cell);
+            if column + 1 < row.len() {
+                line.push_str(&" ".repeat(widths[column] - cell.chars().count() + 2));
+            }
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+/// Computes plugin summaries directly from disk when the session server is not reachable.
+pub fn local_summaries() -> Vec<PluginSummary> {
+    let plugins_dir = config::plugins_dir();
+    let data_dir = config::data_dir();
+    let (cfg, _) = Config::load();
+    let discovered = plugin_host::discover_plugins(&plugins_dir);
+    let approvals = ApprovalStore::load(&data_dir);
+    let enabled = cfg.enabled_plugins_set();
+    let user_configs = cfg.plugin_user_configs();
+    let mut engine = Engine::new(
+        Budgets::default(),
+        data_dir,
+        None,
+        plugin_host::is_safe_mode(),
+    );
+    let _ = engine.sync(discovered, &enabled, &approvals, &user_configs, std::time::Instant::now());
+    engine.summaries()
+}
+
+/// Queries the session server for the current plugin list, falling back to local discovery if no server can be reached.
+pub fn summaries_now(start_server: bool) -> Vec<PluginSummary> {
+    if let Ok(mut line) = Line::open(start_server)
+        && let Ok(Reply::Plugins { plugins }) = line.call(&Request::PluginList)
+    {
+        return plugins;
+    }
+    local_summaries()
+}
+
+fn status_text(status: &PluginStatus) -> String {
+    match status {
+        PluginStatus::Off => "off".to_string(),
+        PluginStatus::Running => "running".to_string(),
+        PluginStatus::Building => "building".to_string(),
+        PluginStatus::NeedsApproval => "needs approval".to_string(),
+        PluginStatus::SafeMode => "safe mode".to_string(),
+        PluginStatus::Failed(reason) => format!("failed: {reason}"),
+        PluginStatus::Invalid(reason) => format!("invalid: {reason}"),
+    }
+}
+
+/// Formats `PluginSummary` items as a pretty JSON string for `cursio plugin list --json`.
+pub fn format_list_json(plugins: &[PluginSummary]) -> Result<String, String> {
+    serde_json::to_string_pretty(plugins).map_err(|e| e.to_string())
+}
+
+fn list(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let plugins = summaries_now(false);
+    if args.flag(&["--json"]) {
+        println!("{}", format_list_json(&plugins)?);
+        return Ok(0);
+    }
+    if plugins.is_empty() {
+        println!(
+            "no plugins in {} (see `cursio plugin --help`)",
+            config::plugins_dir().display()
+        );
+        return Ok(0);
+    }
+    let mut rows = vec![vec![
+        "ID".to_string(),
+        "VERSION".into(),
+        "STATUS".into(),
+        "DESCRIPTION".into(),
+    ]];
+    for p in &plugins {
+        rows.push(vec![
+            p.id.clone(),
+            if p.version.is_empty() {
+                "-".to_string()
+            } else {
+                p.version.clone()
+            },
+            status_text(&p.status),
+            if p.description.is_empty() {
+                "-".to_string()
+            } else {
+                p.description.clone()
+            },
+        ]);
+    }
+    print!("{}", table(&rows));
+    Ok(0)
+}
+
+fn stdin_is_interactive() -> bool {
+    std::io::stdin().is_terminal()
+        || (std::env::var_os("CURSIO_TEST_TTY").is_some()
+            && std::env::var_os("CURSIO_PANE").is_none())
+}
+
+fn enable(rest: &[String]) -> Result<i32, String> {
+    if control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some() {
+        return Err("only a person outside an agent pane may turn a plugin on".to_string());
+    }
+    for word in rest {
+        if word == "--yes" || word == "-y" {
+            return Err(
+                "`cursio plugin enable` has no --yes: a person must confirm by typing the plugin id"
+                    .to_string(),
+            );
+        }
+    }
+    let args = Args::read(rest, &[], &[])?;
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin enable ID`".to_string());
+    };
+    let dir = config::plugins_dir().join(id);
+    if !dir.is_dir() {
+        return Err(format!("no plugin is called `{id}`"));
+    }
+    let disc = plugin_host::discover_one(id, &dir);
+    let manifest = match &disc.manifest {
+        Ok(m) => m,
+        Err(reason) => {
+            return Err(format!("plugin `{id}` has an invalid manifest ({reason})"));
+        }
+    };
+    if !stdin_is_interactive() {
+        return Err(
+            "`cursio plugin enable` requires a terminal on standard input (only a person may turn a plugin on)"
+                .to_string(),
+        );
+    }
+
+    let (cfg, _) = Config::load();
+    let granted_env = cfg
+        .plugin
+        .get(id)
+        .map(|entry| entry.env.clone())
+        .unwrap_or_default();
+    let env_display = if granted_env.is_empty() {
+        "none".to_string()
+    } else {
+        granted_env.join(", ")
+    };
+
+    println!("Plugin:  {} ({} {})", manifest.id, manifest.name, manifest.version);
+    println!("Folder:  {}", dir.display());
+    println!("Run:     {}", manifest.run.join(" "));
+    println!("Env:     {env_display}");
+    println!();
+    println!(
+        "Enabling {id} runs its code on THIS MACHINE with your user account's access whenever Cursio is open. Turn on only plugins you wrote or trust."
+    );
+    print!("Type `{id}` to enable: ");
+    let _ = std::io::stdout().flush();
+
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .read_line(&mut typed)
+        .map_err(|e| format!("failed to read confirmation: {e}"))?;
+    if typed.trim() != id {
+        return Err("confirmation did not match: plugin was not enabled".to_string());
+    }
+
+    match Line::open(true) {
+        Ok(mut line) => match line
+            .call(&Request::PluginSetEnabled {
+                id: id.clone(),
+                enabled: true,
+                from_pane: false,
+            })
+            .map_err(|e| e.to_string())?
+        {
+            Reply::Plugins { .. } => {
+                println!("{id}: enabled");
+                Ok(0)
+            }
+            Reply::Error { message, .. } => Err(message),
+            _ => Err("the session server answered something else".to_string()),
+        },
+        Err(_) => {
+            // When no session server can be started (e.g. headless offline setup), write approval and config directly.
+            if let Some(sha) = &disc.manifest_sha256 {
+                let data_dir = config::data_dir();
+                let mut approvals = ApprovalStore::load(&data_dir);
+                approvals.approve(id, sha, "cli", plugin_host::now_ms() / 1000);
+                approvals.save(&data_dir).map_err(|e| e.to_string())?;
+            }
+            config_edit::set_plugin_enabled(id, true)?;
+            println!("{id}: enabled");
+            Ok(0)
+        }
+    }
+}
+
+fn disable(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &[], &[])?;
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin disable ID`".to_string());
+    };
+    let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
+    match Line::open(false) {
+        Ok(mut line) => match line
+            .call(&Request::PluginSetEnabled {
+                id: id.clone(),
+                enabled: false,
+                from_pane,
+            })
+            .map_err(|e| e.to_string())?
+        {
+            Reply::Plugins { .. } => {
+                println!("{id}: disabled");
+                Ok(0)
+            }
+            Reply::Error { message, .. } => Err(message),
+            _ => Err("the session server answered something else".to_string()),
+        },
+        Err(_) => {
+            config_edit::set_plugin_enabled(id, false)?;
+            println!("{id}: disabled");
+            Ok(0)
+        }
+    }
+}
+
+fn reload(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &[], &[])?;
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin reload ID`".to_string());
+    };
+    let mut line =
+        Line::open(true).map_err(|e| format!("no session server to reload `{id}` ({e})"))?;
+    match line
+        .call(&Request::PluginReload { id: id.clone() })
+        .map_err(|e| e.to_string())?
+    {
+        Reply::Plugins { .. } => {
+            println!("{id}: reloaded");
+            Ok(0)
+        }
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the session server answered something else".to_string()),
+    }
+}
+
+fn logs(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &[], &["-n"])?;
+    let count = match args.option(&["-n"]) {
+        Some(text) => text
+            .parse::<usize>()
+            .map_err(|_| format!("-n wants a number, not {text}"))?,
+        None => 50,
+    };
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin logs ID [-n COUNT]`".to_string());
+    };
+    let lines = plugin_host::read_plugin_log(&config::data_dir(), id, count);
+    if lines.trim().is_empty() {
+        println!("no log lines for {id}");
+        return Ok(0);
+    }
+    print!("{lines}");
+    if !lines.ends_with('\n') {
+        println!();
+    }
+    Ok(0)
+}
+
+fn diagnose_plugin(p: &PluginSummary) -> (bool, String) {
+    match &p.status {
+        PluginStatus::Running => (true, "running".to_string()),
+        PluginStatus::Off => (
+            true,
+            format!("off (run `cursio plugin enable {}` to turn it on)", p.id),
+        ),
+        PluginStatus::Building => (true, "building".to_string()),
+        PluginStatus::NeedsApproval => (
+            false,
+            format!(
+                "needs approval: plugin.toml is not approved or changed since approval (run `cursio plugin enable {}` in your terminal)",
+                p.id
+            ),
+        ),
+        PluginStatus::Invalid(reason) => (false, format!("invalid manifest: {reason}")),
+        PluginStatus::Failed(reason) => (
+            false,
+            format!(
+                "stopped after repeated failures ({reason}); check `cursio plugin logs {}` and run `cursio plugin reload {}`",
+                p.id, p.id
+            ),
+        ),
+        PluginStatus::SafeMode => (
+            false,
+            "safe mode is on (`--safe` or `CURSIO_SAFE=1`): plugins are not started".to_string(),
+        ),
+    }
+}
+
+fn doctor(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let plugins = summaries_now(false);
+    let mut json_items = Vec::with_capacity(plugins.len());
+    let mut rows = vec![vec!["ID".to_string(), "STATUS".into(), "DIAGNOSIS".into()]];
+    for p in &plugins {
+        let (ok, diagnosis) = diagnose_plugin(p);
+        rows.push(vec![p.id.clone(), status_text(&p.status), diagnosis.clone()]);
+        json_items.push(serde_json::json!({
+            "id": p.id,
+            "status": p.status,
+            "ok": ok,
+            "diagnosis": diagnosis,
+            "dir": p.dir,
+        }));
+    }
+    if args.flag(&["--json"]) {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json_items).map_err(|e| e.to_string())?
+        );
+        return Ok(0);
+    }
+    if plugins.is_empty() {
+        println!(
+            "no plugins installed in {}",
+            config::plugins_dir().display()
+        );
+        return Ok(0);
+    }
+    print!("{}", table(&rows));
+    Ok(0)
+}

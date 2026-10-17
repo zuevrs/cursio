@@ -62,9 +62,8 @@ mod mcp_setup;
 mod menu;
 mod osc;
 mod outside;
-#[allow(dead_code)]
+mod plugin_cmd;
 mod plugin_host;
-#[allow(dead_code)]
 mod plugin_proto;
 mod plugins;
 mod procinfo;
@@ -258,6 +257,7 @@ const HELP_HEAD: &str = "\
 cursio: a terminal workspace
 
 usage: cursio                 open the window
+       cursio --safe          open the window or run the server with all plugins off
        cursio --list          list the panes the session server is running
        cursio --kill-server   end the session server and everything it runs
        cursio --daemon        run the session server in this terminal
@@ -389,8 +389,25 @@ fn help() -> String {
     format!("{HELP_HEAD}{}{}\n{}\n{HELP_TAIL}", worktree::USAGE, control::USAGE, control::NOTES)
 }
 
+fn cli_args() -> Vec<String> {
+    let mut out = Vec::new();
+    let mut after_dashdash = false;
+    for arg in std::env::args().skip(1) {
+        if !after_dashdash && arg == "--" {
+            after_dashdash = true;
+            out.push(arg);
+        } else if !after_dashdash && arg == "--safe" {
+            plugin_host::set_safe_mode(true);
+        } else {
+            out.push(arg);
+        }
+    }
+    out
+}
+
 fn main() {
-    match std::env::args().nth(1).as_deref() {
+    let args = cli_args();
+    match args.first().map(String::as_str) {
         Some("--daemon") => {
             if let Err(error) = server::run_daemon() {
                 eprintln!("cursio: session server: {error}");
@@ -448,6 +465,9 @@ fn main() {
         Some("schedule") => {
             std::process::exit(on_machine("schedule", &rest()).unwrap_or_else(|| schedule_cmd::command(&rest())))
         }
+        Some("plugin") => {
+            std::process::exit(on_machine("plugin", &rest()).unwrap_or_else(|| plugin_cmd::command(&rest())))
+        }
         Some("tmux") => std::process::exit(on_machine("tmux", &rest()).unwrap_or_else(|| tmux_cmd::command(&rest()))),
         Some("library") => std::process::exit(library_cmd::command(&rest())),
         Some("sessions") => {
@@ -489,7 +509,7 @@ fn voice_report() {
 
 /// What follows the command on the command line.
 fn rest() -> Vec<String> {
-    std::env::args().skip(2).collect()
+    cli_args().into_iter().skip(1).collect()
 }
 
 /// A command that is about the computer it is run on, with `--machine NAME`:

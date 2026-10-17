@@ -50,6 +50,7 @@ const fn verb(
 
 /// Every verb the usage text names, in the order it names them.
 pub const VERBS: &[Verb] = &[
+    verb("--safe", "open the window or run the server with all plugins off", &[], &[], More::Nothing),
     verb("--list", "list the panes the session server is running", &[], &[], More::Nothing),
     verb("--kill-server", "end the session server and everything it runs", &[], &[], More::Nothing),
     verb("--daemon", "run the session server in this terminal", &[], &[], More::Nothing),
@@ -200,6 +201,13 @@ pub const VERBS: &[Verb] = &[
         More::Paths,
     ),
     verb("rig", "agents started together", &["up", "down", "ps"], &[], More::Nothing),
+    verb(
+        "plugin",
+        "plugins kept by the session server",
+        &["list", "enable", "disable", "reload", "logs", "doctor"],
+        &["--json", "--machine", "--help"],
+        More::Nothing,
+    ),
     verb(
         "completions",
         "a completion script for zsh, bash or fish, or put in place",
