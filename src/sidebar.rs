@@ -99,6 +99,14 @@ pub struct Row {
     pub pinned: bool,
     /// What the pane that began a pane of it is called, when another pane began one (`cursio agent start`): the row has a branch for it.
     pub started_by: Option<String>,
+    /// How many programs its card lists (`facts::programs`: its panes that are no shell at a prompt, and the panes those began): from
+    /// two the mark is a pile.
+    pub programs: usize,
+}
+
+/// Whether the mark of a row is drawn as a pile: its tab has more than one program in it, or under it.
+pub fn is_stacked(row: &Row) -> bool {
+    row.programs >= 2
 }
 
 /// A while as the corner of a row says it: `now` for less than a minute, then `3m`, `2h`, `4d`.
@@ -273,7 +281,17 @@ mod tests {
             facts: Default::default(),
             pinned: false,
             started_by: None,
+            programs: 0,
         }
+    }
+
+    #[test]
+    fn a_mark_is_a_pile_from_two_programs() {
+        let with = |programs| Row { programs, ..row(1, None, None, Look::Idle, 0) };
+        assert!(!is_stacked(&with(0)));
+        assert!(!is_stacked(&with(1)));
+        assert!(is_stacked(&with(2)));
+        assert!(is_stacked(&with(9)));
     }
 
     /// Each machine's name with its groups: the name of the project and the places of its rows.

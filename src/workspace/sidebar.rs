@@ -21,6 +21,29 @@ const EDGE: f32 = 6.0;
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// The size of the branch that a tab has before its title when another pane began it.
 const KID_GLYPH: f32 = 11.0;
+/// How much higher the second square stands behind the mark of a tab with more than one program, and how far it is drawn in from the
+/// sides of the mark: its top edge is what shows.
+const STACK_RISE: f32 = 3.0;
+const STACK_INSET: f32 = 2.5;
+
+/// The mark of a row: the tile of the pane that speaks for its tab, and with more than one program in the tab another rounded square
+/// behind it, which shows over it as the edge of a pile does. Nothing else of the row changes: the pile is drawn in the room the tile has.
+/// The edge is the colour of a quiet tile taken a step towards the text, so that it stands out of the row's own ground, picked or not.
+fn side_mark(row: &Row, status: Option<mark::Status>, theme: Theme) -> gpui_kit::AnyElement {
+    let tile = mark::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab));
+    if !model::is_stacked(row) {
+        return tile.into_any_element();
+    }
+    let behind = div()
+        .absolute()
+        .top(px(-STACK_RISE))
+        .left(px(STACK_INSET))
+        .w(px(tabs::DISC - 2.0 * STACK_INSET))
+        .h(px(tabs::DISC))
+        .rounded(px(design::R_SMALL))
+        .bg(crate::theme::mix(widgets::quiet_tile(theme), gpui_kit::Hsla { a: 1.0, ..theme.text }, 0.24));
+    div().relative().flex_none().size(px(tabs::DISC)).child(behind).child(tile).into_any_element()
+}
 
 /// The menu of a tab, open where it was asked for; or, with no tab, the list of the tabs that were closed lately (a right click on
 /// a `+`), which is no tab's and so does not go when a tab does.
@@ -437,6 +460,7 @@ impl Workspace {
                     facts: self.tab_facts(ix, cx),
                     pinned: tab.pinned,
                     started_by: self.tab_started_by(ix, cx),
+                    programs: crate::facts::programs(&self.program_lines(ix, &agents, cx)).len(),
                     title,
                 }
             })
@@ -658,7 +682,7 @@ impl Workspace {
             }))
             .when(layout::keep_zoom(self.tabs[ix].zoomed, &self.tabs[ix].root).is_some(), |this| this.child(self.zoom_dot(ix)))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
-            .child(mark::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", id)))
+            .child(side_mark(row, status, theme))
             .child(words)
             .child(slot);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
