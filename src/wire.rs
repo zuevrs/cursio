@@ -504,24 +504,34 @@ pub enum Request {
     PluginList,
     /// Enables or disables a plugin. Enabling from an agent pane (`from_pane = true`) is refused.
     PluginSetEnabled {
+        #[serde(default)]
         id: String,
+        #[serde(default)]
         enabled: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         from_pane: bool,
     },
     /// Reloads an enabled, approved plugin. Answered with `Plugins` or `Error`.
-    PluginReload { id: String },
+    PluginReload {
+        #[serde(default)]
+        id: String,
+    },
     /// Invokes a command declared by a running plugin. Answered with `Text` or `Error`.
     PluginRunCommand {
+        #[serde(default)]
         id: String,
+        #[serde(default)]
         command: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane: Option<u32>,
     },
     /// Sets a key in `[plugin.<id>]` and reloads or notifies the plugin. Answered with `Plugins` or `Error`.
     PluginSetting {
+        #[serde(default)]
         id: String,
+        #[serde(default)]
         key: String,
+        #[serde(default)]
         value: serde_json::Value,
     },
 }
@@ -754,12 +764,16 @@ pub enum Reply {
     Feed { pane: u32, events: Vec<FeedEvent> },
     /// The discovered plugins and their current state: sent after `Welcome`, on every change, and on `PluginList`.
     Plugins {
+        #[serde(default)]
         plugins: Vec<crate::plugin_proto::PluginSummary>,
     },
     /// A toast notification emitted by a running plugin (`ui.toast`).
     PluginToast {
+        #[serde(default)]
         plugin: String,
+        #[serde(default)]
         level: String,
+        #[serde(default)]
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sub: Option<String>,
@@ -1625,19 +1639,19 @@ mod tests {
             approved: true,
             status: crate::plugin_proto::PluginStatus::Running,
             pid: Some(4242),
-            rss_bytes: Some(4_194_304),
-            restarts: 0,
-            commands: vec![crate::plugin_proto::CommandSpec {
+            failures: 0,
+            commands: vec![crate::plugin_proto::PluginCommandSpec {
                 id: "refresh".into(),
                 title: "Refresh Git".into(),
+                description: None,
                 keywords: vec!["git".into()],
             }],
             rail_chips: vec![],
             panels: vec![],
             fences: vec![],
-            settings_schema: vec![],
-            settings_values: std::collections::BTreeMap::new(),
-            env_vars: vec!["GITHUB_TOKEN".into()],
+            settings: vec![],
+            last_build: None,
+            unknown: vec![],
             ignored_note: None,
         };
         let replies = [
@@ -1657,6 +1671,38 @@ mod tests {
                 panic!("not a reply");
             };
             assert_eq!(decoded, rep);
+        }
+
+        // Older JSON payloads omitting `#[serde(default)]` fields still parse cleanly.
+        let older_set_enabled: Request =
+            serde_json::from_str(r#"{"PluginSetEnabled":{"id":"git-pulse"}}"#).unwrap();
+        assert_eq!(
+            older_set_enabled,
+            Request::PluginSetEnabled {
+                id: "git-pulse".into(),
+                enabled: false,
+                from_pane: false,
+            }
+        );
+        let older_run_cmd: Request =
+            serde_json::from_str(r#"{"PluginRunCommand":{"id":"git-pulse","command":"refresh"}}"#)
+                .unwrap();
+        assert_eq!(
+            older_run_cmd,
+            Request::PluginRunCommand {
+                id: "git-pulse".into(),
+                command: "refresh".into(),
+                pane: None,
+            }
+        );
+        let older_summary: Reply =
+            serde_json::from_str(r#"{"Plugins":{"plugins":[{"id":"git-pulse"}]}}"#).unwrap();
+        if let Reply::Plugins { plugins } = older_summary {
+            assert_eq!(plugins.len(), 1);
+            assert_eq!(plugins[0].id, "git-pulse");
+            assert_eq!(plugins[0].status, crate::plugin_proto::PluginStatus::Off);
+        } else {
+            panic!("expected Reply::Plugins");
         }
     }
 }

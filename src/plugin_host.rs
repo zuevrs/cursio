@@ -2968,4 +2968,314 @@ pattern = "*.linear"
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn safe_mode_marks_enabled_plugins_as_safe_mode_and_starts_nothing() {
+        let t0 = Instant::now();
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-safe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let mut engine = Engine::new(Budgets::default(), tmp.clone(), None, true);
+        let manifest = parse_manifest(
+            "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\"]\n",
+            "demo",
+        )
+        .unwrap();
+        let disc = DiscoveredPlugin {
+            id: "demo".to_string(),
+            dir: tmp.clone(),
+            manifest_sha256: Some("sha1".to_string()),
+            manifest: Ok(manifest),
+        };
+        let mut approvals = ApprovalStore::default();
+        approvals.approve("demo", "sha1", "cli", 1);
+        let enabled = HashSet::from(["demo".to_string()]);
+        let effects = engine.sync(vec![disc.clone()], &enabled, &approvals, &BTreeMap::new(), t0);
+
+        assert!(!effects.iter().any(|e| matches!(e, EngineEffect::Spawn { .. })));
+        assert_eq!(engine.slots["demo"].status, PluginStatus::SafeMode);
+        assert!(engine.reload("demo", disc, &approvals, t0).is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn kv_store_persists_across_reloads_and_enforces_1mib_cap() {
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-kv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let mut kv = load_plugin_kv(&tmp, "demo");
+        kv.insert("cursor".into(), json!("abc-123"));
+        kv.insert("count".into(), json!(42));
+        save_plugin_kv(&tmp, "demo", &kv).unwrap();
+
+        let reloaded = load_plugin_kv(&tmp, "demo");
+        assert_eq!(reloaded.get("cursor"), Some(&json!("abc-123")));
+        assert_eq!(reloaded.get("count"), Some(&json!(42)));
+
+        let mut huge_kv = reloaded.clone();
+        huge_kv.insert("huge".into(), json!("x".repeat(MAX_KV_BYTES + 1024)));
+        let (code, err) = save_plugin_kv(&tmp, "demo", &huge_kv).unwrap_err();
+        assert_eq!(code, ERR_CAP_REACHED);
+        assert!(err.contains("exceeds 1 MiB cap"), "got: {err}");
+        // Previous keys are still intact on disk.
+        assert_eq!(load_plugin_kv(&tmp, "demo").get("count"), Some(&json!(42)));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn oversized_stdout_line_and_three_non_json_lines_fail_plugin() {
+        let t0 = Instant::now();
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-badline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let budgets = Budgets {
+            max_line_bytes: 128,
+            ..Budgets::default()
+        };
+        let mut engine = Engine::new(budgets, tmp.clone(), None, false);
+        let manifest = parse_manifest(
+            "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\"]\n",
+            "demo",
+        )
+        .unwrap();
+        let disc = DiscoveredPlugin {
+            id: "demo".to_string(),
+            dir: tmp.clone(),
+            manifest_sha256: Some("sha1".to_string()),
+            manifest: Ok(manifest),
+        };
+        let mut approvals = ApprovalStore::default();
+        approvals.approve("demo", "sha1", "cli", 1);
+        let enabled = HashSet::from(["demo".to_string()]);
+        engine.sync(vec![disc.clone()], &enabled, &approvals, &BTreeMap::new(), t0);
+
+        // 1. Line exceeding max_line_bytes (128 bytes) fails the plugin immediately.
+        let big_line = "x".repeat(200);
+        let (effects, _) = engine.on_stdout_line("demo", 1, &big_line, t0);
+        assert!(effects.iter().any(|e| matches!(e, EngineEffect::Kill { id, run_id: 1, .. } if id == "demo")));
+        assert!(matches!(&engine.slots["demo"].status, PluginStatus::Failed(r) if r.contains("exceeded budget")));
+
+        // Reload and test 3 consecutive non-JSON lines.
+        engine.reload("demo", disc, &approvals, t0 + Duration::from_secs(1)).unwrap();
+        let (eff1, _) = engine.on_stdout_line("demo", 2, "not json 1", t0);
+        assert!(!eff1.iter().any(|e| matches!(e, EngineEffect::Kill { .. })));
+        let (eff2, _) = engine.on_stdout_line("demo", 2, "not json 2", t0);
+        assert!(!eff2.iter().any(|e| matches!(e, EngineEffect::Kill { .. })));
+        let (eff3, _) = engine.on_stdout_line("demo", 2, "not json 3", t0);
+        assert!(eff3.iter().any(|e| matches!(e, EngineEffect::Kill { id, run_id: 2, .. } if id == "demo")));
+        assert!(matches!(&engine.slots["demo"].status, PluginStatus::Failed(r) if r.contains("non-JSON")));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    struct TestBackend {
+        enabled: Arc<Mutex<HashSet<String>>>,
+        user_configs: Arc<Mutex<BTreeMap<String, PluginUserConfig>>>,
+    }
+
+    impl HostBackend for TestBackend {
+        fn handle_call(&self, _plugin_id: &str, _call: HostCall) -> Result<Value, (String, String)> {
+            Ok(json!({"ok": true}))
+        }
+        fn broadcast_plugins(&self, _plugins: Vec<PluginSummary>) {}
+        fn broadcast_toast(&self, _plugin: String, _level: String, _title: String, _sub: Option<String>) {}
+        fn load_config(&self) -> (HashSet<String>, BTreeMap<String, PluginUserConfig>) {
+            (
+                self.enabled.lock().unwrap().clone(),
+                self.user_configs.lock().unwrap().clone(),
+            )
+        }
+        fn set_enabled_in_config(&self, id: &str, on: bool) -> Result<(), String> {
+            let mut g = self.enabled.lock().unwrap();
+            if on {
+                g.insert(id.to_string());
+            } else {
+                g.remove(id);
+            }
+            Ok(())
+        }
+        fn set_setting_in_config(&self, id: &str, key: &str, value: &Value) -> Result<(), String> {
+            let mut g = self.user_configs.lock().unwrap();
+            g.entry(id.to_string())
+                .or_default()
+                .settings
+                .insert(key.to_string(), value.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn live_gate_and_sh_standin_init_command_event_scrubbed_env_and_stuck_timeout() {
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let plugins_dir = tmp.join("plugins");
+        let data_dir = tmp.join("data");
+        std::fs::create_dir_all(&plugins_dir).unwrap();
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        // 1. Create a stand-in `sh` plugin that dumps its environment to `env_dump.txt`,
+        // answers `init` (subscribing to `agent_state`), sets a rail chip on `agent_state`,
+        // and answers `command`.
+        let demo_dir = plugins_dir.join("demo");
+        std::fs::create_dir_all(&demo_dir).unwrap();
+        let env_out = tmp.join("env_dump.txt");
+        let script_path = demo_dir.join("run.sh");
+        let script = format!(
+            "#!/bin/sh\nexport -p > '{}'\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *'\"method\":\"init\"'*)\n      printf '{{\"id\":1,\"result\":{{\"protocol\":1,\"events\":[\"agent_state\"],\"rail\":[{{\"id\":\"st\",\"title\":\"Status\"}}]}}}}\\n'\n      ;;\n    *'\"method\":\"command\"'*)\n      printf '{{\"id\":2,\"result\":{{\"ok\":true,\"message\":\"ran-sync\"}}}}\\n'\n      ;;\n    *'\"method\":\"event\"'*)\n      printf '{{\"method\":\"ui.rail.set\",\"params\":{{\"id\":\"st\",\"label\":\"working-now\",\"tone\":\"accent\"}}}}\\n'\n      ;;\n    *'\"method\":\"shutdown\"'*)\n      exit 0\n      ;;\n  esac\ndone\n",
+            env_out.display()
+        );
+        std::fs::write(&script_path, script).unwrap();
+        let manifest_path = demo_dir.join("plugin.toml");
+        let manifest_toml = r#"id = "demo"
+name = "Demo Plugin"
+version = "0.1.0"
+description = "Test stand-in"
+protocol = 1
+run = ["sh", "run.sh"]
+
+[[commands]]
+id = "sync"
+title = "Sync"
+"#;
+        std::fs::write(&manifest_path, manifest_toml).unwrap();
+
+        // Also create a `stuck` plugin that never replies to `init`.
+        let stuck_dir = plugins_dir.join("stuck");
+        std::fs::create_dir_all(&stuck_dir).unwrap();
+        std::fs::write(
+            stuck_dir.join("plugin.toml"),
+            "id = \"stuck\"\nname = \"Stuck\"\nversion = \"0.1.0\"\nrun = [\"sh\", \"-c\", \"sleep 5\"]\n",
+        )
+        .unwrap();
+
+        // Start with `demo` enabled in config, but NOT approved in ApprovalStore -> NeedsApproval!
+        let enabled = Arc::new(Mutex::new(HashSet::from(["demo".to_string()])));
+        let mut user_cfg = BTreeMap::new();
+        user_cfg.insert(
+            "demo".to_string(),
+            PluginUserConfig {
+                env: vec!["HOME".to_string()],
+                settings: BTreeMap::new(),
+            },
+        );
+        let user_configs = Arc::new(Mutex::new(user_cfg));
+
+        let budgets = Budgets {
+            call_timeout: Duration::from_millis(120),
+            pipe_timeout: Duration::from_millis(200),
+            backoff_first: Duration::from_millis(60),
+            backoff_second: Duration::from_millis(100),
+            failure_window: Duration::from_secs(10),
+            max_failures: 3,
+            kill_grace: Duration::from_millis(20),
+            ..Budgets::default()
+        };
+
+        let host = start(Setup {
+            plugins_dir: plugins_dir.clone(),
+            data_dir: data_dir.clone(),
+            sock_path: tmp.join("cursio.sock"),
+            machine: None,
+            safe_mode: false,
+            budgets,
+            backend: Box::new(TestBackend {
+                enabled: Arc::clone(&enabled),
+                user_configs: Arc::clone(&user_configs),
+            }),
+        });
+
+        // Enabled in config without approval -> NeedsApproval and does NOT run.
+        let list0 = host.list();
+        let demo0 = list0.iter().find(|p| p.id == "demo").unwrap();
+        assert_eq!(demo0.status, PluginStatus::NeedsApproval);
+        assert!(!env_out.exists(), "unapproved plugin must not start");
+
+        // Request from a pane (`from_pane: true`) is refused and writes no approval.
+        let refused = host.set_enabled("demo", true, true, "cli").unwrap_err();
+        assert!(refused.contains("only a person outside an agent pane"), "got: {refused}");
+        assert!(!ApprovalStore::load(&data_dir).plugins.contains_key("demo"));
+
+        // Person enables `demo` (`from_pane: false`) -> writes approval and starts plugin.
+        let list1 = host.set_enabled("demo", true, false, "cli").unwrap();
+        let demo1 = list1.iter().find(|p| p.id == "demo").unwrap();
+        assert_eq!(demo1.status, PluginStatus::Running);
+        assert_eq!(
+            ApprovalStore::load(&data_dir).plugins["demo"].via,
+            "cli"
+        );
+
+        // Wait up to 400ms for `init` handshake and `env_dump.txt`.
+        for _ in 0..40 {
+            if env_out.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let dumped = std::fs::read_to_string(&env_out).expect("stand-in wrote env_dump.txt");
+        assert!(dumped.contains("CURSIO_PLUGIN") && dumped.contains("demo"));
+        assert!(!dumped.contains("CURSIO_PANE="));
+
+        // Wait for `init` response to be processed, then run `sync` command and send `agent_state` event.
+        std::thread::sleep(Duration::from_millis(40));
+        let cmd_res = host.run_command("demo", "sync", Some(1)).expect("command round-trip");
+        assert!(cmd_res.ok);
+        assert_eq!(cmd_res.message.as_deref(), Some("ran-sync"));
+
+        host.notify_event(PluginEvent::AgentState {
+            pane: 1,
+            ts: 100,
+            state: "working".into(),
+            agent: Some("claude".into()),
+            message: None,
+            task: None,
+            activity: None,
+        });
+        let mut saw_chip = false;
+        for _ in 0..40 {
+            let list = host.list();
+            let d = list.iter().find(|p| p.id == "demo").unwrap();
+            if d.rail_chips.iter().any(|c| c.label == "working-now") {
+                saw_chip = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        assert!(saw_chip, "expected rail chip updated by event");
+
+        // Modify `plugin.toml` on disk -> manifest hash changes -> NeedsApproval and process stopped!
+        std::fs::write(
+            &manifest_path,
+            format!("{manifest_toml}\n[[commands]]\nid = \"extra\"\ntitle = \"Extra\"\n"),
+        )
+        .unwrap();
+        let reload_err = host.reload("demo").unwrap_err();
+        assert!(reload_err.contains("needs approval"), "got: {reload_err}");
+        let list2 = host.list();
+        assert_eq!(
+            list2.iter().find(|p| p.id == "demo").unwrap().status,
+            PluginStatus::NeedsApproval
+        );
+
+        // Enable `stuck` plugin -> killed at its 120ms init budget and trips circuit breaker after 3 failures.
+        host.set_enabled("stuck", true, false, "cli").unwrap();
+        let mut stuck_failed = false;
+        for _ in 0..60 {
+            let list = host.list();
+            let s = list.iter().find(|p| p.id == "stuck").unwrap();
+            if matches!(&s.status, PluginStatus::Failed(r) if r.contains("timed out")) && s.pid.is_none() {
+                stuck_failed = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(stuck_failed, "stuck plugin should be killed at its init budget");
+
+        host.shutdown();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

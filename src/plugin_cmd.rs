@@ -418,3 +418,73 @@ fn doctor(rest: &[String]) -> Result<i32, String> {
     print!("{}", table(&rows));
     Ok(0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin_proto::{
+        PluginCommandSpec, PluginSettingSummary, PluginStatus, PluginSummary, RailChip, SettingKind,
+        Tone,
+    };
+
+    #[test]
+    fn plugin_list_json_shape_and_subcommand_table_have_expected_entries() {
+        let names: Vec<&str> = SUBCOMMANDS.iter().map(|(n, _)| *n).collect();
+        assert_eq!(
+            names,
+            vec!["list", "enable", "disable", "reload", "logs", "doctor"]
+        );
+
+        let sample = vec![PluginSummary {
+            id: "linear-tasks".into(),
+            name: "Linear Tasks".into(),
+            version: "0.1.0".into(),
+            description: "Linear issues on the rail".into(),
+            status: PluginStatus::Running,
+            enabled: true,
+            approved: true,
+            commands: vec![PluginCommandSpec {
+                id: "sync".into(),
+                title: "Sync".into(),
+                description: None,
+                keywords: vec!["linear".into()],
+            }],
+            rail_chips: vec![RailChip {
+                id: "issue".into(),
+                label: "ENG-42".into(),
+                tone: Some(Tone::Accent),
+                command: Some("sync".into()),
+            }],
+            panels: vec![],
+            fences: vec![],
+            settings: vec![PluginSettingSummary {
+                key: "team".into(),
+                kind: SettingKind::Text,
+                title: "Team".into(),
+                description: None,
+                default: serde_json::json!("ENG"),
+                value: serde_json::json!("CORE"),
+                choices: vec![],
+                min: None,
+                max: None,
+            }],
+            last_build: None,
+            dir: "/Users/test/.config/cursio/plugins/linear-tasks".into(),
+            unknown: vec![],
+            ignored_note: None,
+            pid: Some(1234),
+            failures: 0,
+        }];
+        let json_str = format_list_json(&sample).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+        let arr = parsed.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["id"], "linear-tasks");
+        assert_eq!(arr[0]["status"]["state"], "running");
+        assert_eq!(arr[0]["enabled"], true);
+        assert_eq!(arr[0]["approved"], true);
+        assert_eq!(arr[0]["rail_chips"][0]["label"], "ENG-42");
+        assert_eq!(arr[0]["settings"][0]["value"], "CORE");
+        assert_eq!(arr[0]["dir"], "/Users/test/.config/cursio/plugins/linear-tasks");
+    }
+}
