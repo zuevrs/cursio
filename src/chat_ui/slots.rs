@@ -48,6 +48,9 @@ pub(super) enum Slot {
     Voice,
     /// Send, which is Stop while the agent works.
     Send,
+    /// An option that is as it is by default, by its place among the agent's others: the bar says nothing of it, so it is never in the
+    /// bar and always a menu in the list behind the overflow. (At the end of the list: it does not stand anywhere.)
+    Menu(usize),
 }
 
 impl Slot {
@@ -69,6 +72,8 @@ impl Slot {
             Slot::Voice => 4,
             Slot::Ring => 5,
             Slot::Other(place) => 6 + place,
+            // Never in the bar: where it would be kept makes no difference.
+            Slot::Menu(place) => usize::MAX / 2 + place,
         }
     }
 }
@@ -114,11 +119,14 @@ pub(super) fn height(rows: usize) -> f32 {
 /// What of `items` stands in a bar that is `width` wide, and what goes behind the overflow. The send and the model are always there, the
 /// model cut with an ellipsis when it is wider than what is left (never its level, which is the chip's `chat-model-level` and has its
 /// own place); the rest are kept in the order of `Slot::keeping`, as many as fit, and the others stand in the list of the overflow, whose
-/// own room is counted only when it is needed. A control that is kept is kept in a wider bar too.
+/// own room is counted only when it is needed. A control that is kept is kept in a wider bar too. What is only a menu (`Slot::Menu`) is
+/// behind the overflow at every width, and the overflow is there for it.
 pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
     let of = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
     let (send, model, more) = (of(Slot::Send).unwrap_or(0.0), of(Slot::Model), of(Slot::More).unwrap_or(MORE));
-    let mut rest: Vec<Item> = items.iter().filter(|item| !matches!(item.slot, Slot::Send | Slot::Model | Slot::More)).copied().collect();
+    let menus: Vec<Slot> = items.iter().map(|item| item.slot).filter(|slot| matches!(slot, Slot::Menu(_))).collect();
+    let mut rest: Vec<Item> =
+        items.iter().filter(|item| !matches!(item.slot, Slot::Send | Slot::Model | Slot::More | Slot::Menu(_))).copied().collect();
     rest.sort_by_key(|item| item.slot.keeping());
     let in_order = |mut slots: Vec<Slot>| {
         slots.sort();
@@ -128,18 +136,19 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
     if rows(width, model.is_some()) == 2 {
         // The last resort: the model has the first row to itself and the second is the overflow and the send.
         let mut second = vec![Slot::Send];
-        if !rest.is_empty() {
+        if !rest.is_empty() || !menus.is_empty() {
             second.insert(0, Slot::More);
         }
         let cut = model.filter(|&model| model > width + EPS).map(|_| width.max(0.0));
-        return Plan { rows: vec![vec![Slot::Model], second], behind: in_order(rest.iter().map(|item| item.slot).collect()), model: cut };
+        let behind = in_order(rest.iter().map(|item| item.slot).chain(menus.iter().copied()).collect());
+        return Plan { rows: vec![vec![Slot::Model], second], behind, model: cut };
     }
 
     let model_width = model.unwrap_or(0.0);
     // How wide the send, the model and the first `kept` of the others are with the room between them, and the overflow where there are
     // others behind it.
     let held = |kept: usize| {
-        let behind = kept < rest.len();
+        let behind = kept < rest.len() || !menus.is_empty();
         let count = 1 + usize::from(model.is_some()) + kept + usize::from(behind);
         let words: f32 = rest[..kept].iter().map(|item| item.width).sum();
         send + model_width + words + if behind { more } else { 0.0 } + GAP * (count - 1) as f32
@@ -151,7 +160,7 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
     let mut shown: Vec<Slot> = rest[..kept].iter().map(|item| item.slot).collect();
     shown.push(Slot::Send);
     shown.extend(model.map(|_| Slot::Model));
-    let behind = in_order(rest[kept..].iter().map(|item| item.slot).collect());
+    let behind = in_order(rest[kept..].iter().map(|item| item.slot).chain(menus.iter().copied()).collect());
     if !behind.is_empty() {
         shown.push(Slot::More);
     }
@@ -615,5 +624,36 @@ mod tests {
         assert_eq!(plan.model, None);
         let send = [Item { slot: Slot::Send, width: 28.0 }, Item { slot: Slot::More, width: MORE }];
         assert_eq!(super::plan(bar_in(140.0), &send).rows, vec![vec![Slot::Send]], "and the send alone is a bar");
+    }
+
+    #[test]
+    fn an_option_that_is_as_it_is_by_default_is_never_in_the_bar_and_always_a_menu_behind_the_overflow() {
+        // Codex with its Collaboration mode on Default and its Fast mode off: nothing of them in the bar, and no width has them there.
+        let mut items: Vec<Item> = five_settings().into_iter().filter(|item| !matches!(item.slot, Slot::Other(_))).collect();
+        items.extend([Item { slot: Slot::Menu(0), width: 0.0 }, Item { slot: Slot::Menu(1), width: 0.0 }]);
+        let of = |slot: Slot| items.iter().find(|item| item.slot == slot).unwrap().width;
+        for pane in 140..1000 {
+            let width = bar_in(pane as f32);
+            let plan = plan(width, &items);
+            let shown = plan.shown();
+            assert_eq!(plan.behind.iter().filter(|slot| matches!(slot, Slot::Menu(_))).count(), 2, "both are behind the overflow at {pane}: {plan:?}");
+            assert!(!shown.iter().any(|slot| matches!(slot, Slot::Menu(_))), "and neither is in the bar at {pane}: {plan:?}");
+            assert!(shown.contains(&Slot::More), "the overflow is there for them at {pane}: {plan:?}");
+            assert!(shown.contains(&Slot::Send) && shown.contains(&Slot::Model), "the send and the model at {pane}: {plan:?}");
+            for row in &plan.rows {
+                let used: f32 = row.iter().map(|&slot| if slot == Slot::Model { plan.model.unwrap_or(of(slot)) } else { of(slot) }).sum::<f32>() + GAP * (row.len() - 1) as f32;
+                assert!(used <= width + 0.02, "a row of {used} in a bar of {width} at {pane}: {plan:?}");
+            }
+        }
+        // Where there is room for all the rest, the overflow is what stands for them, between the mode and the ring, and nothing else is behind it.
+        let wide = plan(bar_in(860.0), &items);
+        assert_eq!(wide.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Mode, Slot::More, Slot::Ring, Slot::Voice, Slot::Send]]);
+        assert_eq!(wide.behind, vec![Slot::Menu(0), Slot::Menu(1)]);
+        // An option that is shown and one that is not: the shown one is kept as before, the other is behind.
+        let mut some = items.clone();
+        some.push(Item { slot: Slot::Other(2), width: 60.0 });
+        let plan = plan(bar_in(860.0), &some);
+        assert_eq!(plan.behind, vec![Slot::Menu(0), Slot::Menu(1)]);
+        assert!(plan.shown().contains(&Slot::Other(2)));
     }
 }

@@ -17,7 +17,47 @@ pub const OMP_DEFAULT_MODE_NOTE: &str = "Full tool access to edit files and run 
 pub struct Footer {
     pub model: Option<ModelControl>,
     pub mode: Option<ModeControl>,
-    pub others: Vec<chat::Setting>,
+    pub others: Vec<OtherControl>,
+}
+
+/// How an option besides the model, the mode and the thinking level is chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OtherKind {
+    /// A plain on/off (a boolean option, or a select of an On and an Off): one row with a switch, in the option's own words. A click on the
+    /// row sends the other of the two values.
+    Switch { on: bool, on_value: String, off_value: String },
+    /// One value among several, each a row of the menu.
+    Values,
+}
+
+/// A value of an option that is chosen among values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValueRow {
+    pub value: String,
+    pub title: String,
+    /// The agent's own words for this value, only where they are its own: not the option's note, not the value's name, and not the words of
+    /// another row (see `notes_of`).
+    pub note: Option<String>,
+    pub current: bool,
+}
+
+/// An option of the agent that is neither its model, its mode nor how much it thinks: Codex's Fast mode and Collaboration mode, a sandbox,
+/// how it asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OtherControl {
+    pub id: String,
+    /// What the agent calls it.
+    pub name: String,
+    pub kind: OtherKind,
+    /// What the option is for, in the agent's words: its menu says it once, at its head.
+    pub note: Option<String>,
+    /// The values to choose among; none for a switch, which is one row.
+    pub rows: Vec<ValueRow>,
+    /// What the bar says of it, in short words: none while the option is at its usual value (an off switch, a `Default`), when the bar says
+    /// nothing of it and the list behind the three dots has it all the same. The bar tells what differs from the usual, not everything.
+    pub chip: Option<String>,
+    /// The chip is of an option that is on: it wears the small marker that says so.
+    pub marked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,6 +204,110 @@ fn model_thinks(choice: &chat::Choose, is_current: bool, has_multi_levels: bool)
         .any(|kw| lower.contains(kw))
 }
 
+/// What a chip says of an option that has no chip of its own (the model and the mode have theirs, and how much it thinks is in the chip of
+/// the model): what it is, then its value.
+pub fn chip_label(setting: &chat::Setting) -> String {
+    format!("{}: {}", setting.name, short(setting.current_name(), CHIP_WORDS))
+}
+
+/// Whether these words are the agent's own way of saying "nothing chosen": the value an option has before anyone has touched it.
+fn is_usual(words: &str) -> bool {
+    let lower = words.trim().to_lowercase();
+    lower.is_empty() || lower == "default" || lower == "provider default" || lower.starts_with("default (")
+}
+
+/// Which of two values is on and which is off, where an option is a plain on/off: two values that say it by their value or their name
+/// (`true`/`false`, `on`/`off`, `enabled`/`disabled`). Returns `(on, off)`.
+fn switch_of(setting: &chat::Setting) -> Option<(&str, &str)> {
+    let [first, second] = setting.choices.as_slice() else { return None };
+    let says = |choice: &chat::Choose| -> Option<bool> {
+        let words = [choice.value.trim().to_lowercase(), choice.name.trim().to_lowercase()];
+        let any = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+        if any(&["true", "on", "enabled", "yes"]) {
+            Some(true)
+        } else if any(&["false", "off", "disabled", "no"]) {
+            Some(false)
+        } else {
+            None
+        }
+    };
+    match (says(first)?, says(second)?) {
+        (true, false) => Some((&first.value, &second.value)),
+        (false, true) => Some((&second.value, &first.value)),
+        _ => None,
+    }
+}
+
+/// What a switch that is on says in the bar: the option's name without a closing "mode" (`Fast mode` is `Fast`), which its marker says.
+fn switch_words(name: &str) -> String {
+    let name = name.trim();
+    let own = name
+        .len()
+        .checked_sub(" mode".len())
+        .filter(|&cut| cut > 0 && name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case(" mode"))
+        .map_or(name, |cut| name[..cut].trim_end());
+    short(own, CHIP_WORDS)
+}
+
+/// What the notes of an option's values say, said once: the head (the option's own note, which its menu has under its name) and, for each
+/// value, its note where that is its own. A value keeps a note only if it has words, they are not the head's, not the value's own name or
+/// id, and no other row has the same: an agent that puts one sentence on every value and none on the option has said what the option is,
+/// and the sentence becomes the head.
+pub fn notes_of(option_note: &str, choices: &[chat::Choose]) -> (Option<String>, Vec<Option<String>>) {
+    let clean = |text: &str| Some(text.trim()).filter(|text| !text.is_empty()).map(str::to_string);
+    let mut head = clean(option_note);
+    let notes: Vec<Option<String>> = choices
+        .iter()
+        .map(|choice| clean(&choice.note).filter(|note| note != choice.name.trim() && note != choice.value.trim()))
+        .collect();
+    let times = |note: &String| notes.iter().flatten().filter(|other| *other == note).count();
+    if head.is_none() {
+        head = notes.iter().flatten().find(|note| times(note) > 1).cloned();
+    }
+    let kept = notes.iter().map(|note| note.clone().filter(|note| head.as_ref() != Some(note) && times(note) == 1)).collect();
+    (head, kept)
+}
+
+/// The control of one option of the footer that is neither the model, the mode nor how much it thinks.
+fn other_of(setting: &chat::Setting) -> OtherControl {
+    let name = if setting.name.trim().is_empty() { setting.id.clone() } else { setting.name.trim().to_string() };
+    if let Some((on_value, off_value)) = switch_of(setting) {
+        let on = setting.current == on_value;
+        // A switch is one row, the option's words and, under them, what the option is for. An agent that says it only on the value that is on
+        // has said what the option is.
+        let note = Some(setting.note.trim())
+            .filter(|note| !note.is_empty())
+            .or_else(|| setting.choices.iter().find(|choice| choice.value == on_value).map(|choice| choice.note.trim()).filter(|note| !note.is_empty()))
+            .map(str::to_string);
+        return OtherControl {
+            id: setting.id.clone(),
+            chip: on.then(|| switch_words(&name)),
+            marked: on,
+            kind: OtherKind::Switch { on, on_value: on_value.to_string(), off_value: off_value.to_string() },
+            note,
+            rows: Vec::new(),
+            name,
+        };
+    }
+    let (note, notes) = notes_of(&setting.note, &setting.choices);
+    let rows = setting
+        .choices
+        .iter()
+        .zip(notes)
+        .map(|(choice, note)| ValueRow { value: choice.value.clone(), title: choice.name.clone(), note, current: choice.value == setting.current })
+        .collect();
+    let usual = is_usual(&setting.current) || is_usual(setting.current_name());
+    OtherControl {
+        id: setting.id.clone(),
+        chip: (!usual).then(|| chip_label(setting)),
+        marked: false,
+        kind: OtherKind::Values,
+        note,
+        rows,
+        name,
+    }
+}
+
 /// Builds the pure model of the composer footer controls from the agent's name (`who`) and session `settings`.
 pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     let at_of = |cat: &str| settings.iter().position(|s| s.category == cat || s.id == cat);
@@ -252,23 +396,24 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
 
     let mode = mode_at.map(|at| {
         let setting = &settings[at];
-        let rows = setting
+        // omp words its `default` by its protocol, and a note says nothing that repeats a name or another row's note (`notes_of`).
+        let said: Vec<chat::Choose> = setting
             .choices
             .iter()
             .map(|choice| {
-                let note = if choice.note == "Standard ACP headless mode" {
-                    OMP_DEFAULT_MODE_NOTE.to_string()
-                } else if choice.note == choice.name {
-                    String::new()
-                } else {
-                    choice.note.clone()
-                };
-                ModeRow {
-                    value: choice.value.clone(),
-                    title: choice.name.clone(),
-                    note,
-                    current: choice.value == setting.current,
-                }
+                let note = if choice.note == "Standard ACP headless mode" { OMP_DEFAULT_MODE_NOTE.to_string() } else { choice.note.clone() };
+                chat::Choose { note, ..choice.clone() }
+            })
+            .collect();
+        let (_, notes) = notes_of(&setting.note, &said);
+        let rows = said
+            .iter()
+            .zip(notes)
+            .map(|(choice, note)| ModeRow {
+                value: choice.value.clone(),
+                title: choice.name.clone(),
+                note: note.unwrap_or_default(),
+                current: choice.value == setting.current,
             })
             .collect();
         ModeControl {
@@ -288,7 +433,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
                 && !matches!(s.category.as_str(), "mode" | "model" | "thought_level")
                 && !matches!(s.id.as_str(), "mode" | "model" | "thought_level")
         })
-        .map(|(_, s)| s.clone())
+        .map(|(_, s)| other_of(s))
         .collect();
 
     Footer { model, mode, others }
@@ -774,6 +919,104 @@ pub(crate) mod fixtures {
             ]
         })
     }
+
+    /// `@agentclientprotocol/codex-acp` 2.2.2 as a client that says it takes boolean options is told it (`createSessionConfigOptions`):
+    /// `AgentMode.toConfigOption` (the Mode, whose default is `Auto review`), `createCollaborationModeConfigOption`,
+    /// `createModelConfigOption` (`formatModelDisplayName` makes `gpt-6.1-sol` of `6.1 Sol`), `createReasoningEffortConfigOption` (names are
+    /// the capitalised effort: `Xhigh`) and `createFastModeConfigOption` as a boolean. The words are the adapter's own; the models and their
+    /// descriptions are what its app server lists.
+    pub(crate) fn codex_new() -> Value {
+        json!({
+            "sessionId": "codex-s2",
+            "configOptions": [
+                {
+                    "id": "mode",
+                    "name": "Mode",
+                    "description": "Approval and sandboxing preset for the session",
+                    "category": "mode",
+                    "type": "select",
+                    "currentValue": "agent",
+                    "options": [
+                        {"value": "read-only", "name": "Read-only", "description": "Requires approval to edit files and access the internet."},
+                        {"value": "workspace-write", "name": "Workspace access", "description": "Edit workspace files; ask before writing outside the workspace or accessing the network."},
+                        {"value": "agent", "name": "Auto review", "description": "Only ask for actions detected as potentially unsafe"},
+                        {"value": "agent-full-access", "name": "Full access", "description": "Unrestricted access to the internet and any file on your computer"}
+                    ]
+                },
+                {
+                    "id": "collaboration_mode",
+                    "name": "Collaboration mode",
+                    "description": "How Codex collaborates for subsequent turns",
+                    "category": "collaboration_mode",
+                    "type": "select",
+                    "currentValue": "default",
+                    "options": [
+                        {"value": "default", "name": "Default"},
+                        {"value": "plan", "name": "Plan", "description": "Plan before making changes"}
+                    ]
+                },
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "description": "Model Codex uses for the session",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "gpt-6.1-sol",
+                    "options": [
+                        {"value": "gpt-6.1-sol", "name": "6.1 Sol", "description": "Latest frontier agentic coding model"},
+                        {"value": "gpt-6.1-mini", "name": "6.1 Mini", "description": "Faster frontier coding model"}
+                    ]
+                },
+                {
+                    "id": "reasoning_effort",
+                    "name": "Reasoning effort",
+                    "description": "How much reasoning effort the model should use",
+                    "category": "thought_level",
+                    "type": "select",
+                    "currentValue": "xhigh",
+                    "options": [
+                        {"value": "low", "name": "Low", "description": "Fast responses with lighter reasoning"},
+                        {"value": "medium", "name": "Medium", "description": "Balances speed and reasoning depth for everyday tasks"},
+                        {"value": "high", "name": "High", "description": "Greater reasoning depth for complex problems"},
+                        {"value": "xhigh", "name": "Xhigh", "description": "Extra high reasoning depth for complex problems"}
+                    ]
+                },
+                {
+                    "id": "fast-mode",
+                    "name": "Fast mode",
+                    "description": "1.5x speed, increased usage",
+                    "category": "model_config",
+                    "type": "boolean",
+                    "currentValue": false
+                }
+            ]
+        })
+    }
+
+    /// `gemini --experimental-acp` (`packages/cli/src/acp/acpUtils.ts`, `buildAvailableModes` and `buildAvailableModels`, and
+    /// `acpSessionManager.ts` `newSession`): no `configOptions` at all, the older `modes` (with `Plan` where plan mode is on) and `models`.
+    pub(crate) fn gemini() -> Value {
+        json!({
+            "sessionId": "gemini-s1",
+            "modes": {
+                "availableModes": [
+                    {"id": "default", "name": "Default", "description": "Prompts for approval"},
+                    {"id": "autoEdit", "name": "Auto Edit", "description": "Auto-approves edit tools"},
+                    {"id": "yolo", "name": "YOLO", "description": "Auto-approves all tools"},
+                    {"id": "plan", "name": "Plan", "description": "Read-only mode"}
+                ],
+                "currentModeId": "default"
+            },
+            "models": {
+                "availableModels": [
+                    {"modelId": "auto-gemini-3", "name": "Auto (Gemini 3)", "description": "Let Gemini CLI decide the best model for the task: gemini-3-pro, gemini-3-flash"},
+                    {"modelId": "gemini-3-pro-preview", "name": "gemini-3-pro-preview"},
+                    {"modelId": "gemini-3-flash-preview", "name": "gemini-3-flash-preview"}
+                ],
+                "currentModelId": "auto-gemini-3"
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1064,10 +1307,220 @@ mod tests {
             category: "model".into(),
             current: "m1".into(),
             choices: nine_choices,
+            note: String::new(),
         };
         assert!(footer("omp", std::slice::from_ref(&nine)).model.unwrap().searchable);
         let mut eight = nine;
         eight.choices.pop();
         assert!(!footer("omp", &[eight]).model.unwrap().searchable);
+    }
+
+    // ---- the footer of one family (chat_footer_codex)
+
+    /// What the bar says of each option besides the model, the mode and the thinking level: `(id, chip, marked)`; no chip where the option
+    /// is at its usual value.
+    fn others_said(footer: &super::Footer) -> Vec<(String, Option<String>, bool)> {
+        footer.others.iter().map(|other| (other.id.clone(), other.chip.clone(), other.marked)).collect()
+    }
+
+    /// The same payload, with the option `id` set to `value`.
+    fn with(payload: &serde_json::Value, id: &str, value: &str) -> Vec<crate::chat::Setting> {
+        let mut items = fixtures::learned(payload);
+        items.iter_mut().find(|setting| setting.id == id).unwrap_or_else(|| panic!("no option {id}")).current = value.to_string();
+        items
+    }
+
+    #[test]
+    fn a_plain_on_off_option_keeps_what_it_is_for_on_the_option_and_none_on_its_rows() {
+        let codex = fixtures::learned(&fixtures::codex_new());
+        let fast = codex.iter().find(|setting| setting.id == "fast-mode").expect("Codex has Fast mode");
+        assert_eq!(fast.name, "Fast mode");
+        assert_eq!(fast.note, "1.5x speed, increased usage", "what the option is for is the option's own words");
+        assert_eq!(
+            fast.choices.iter().map(|choice| (choice.value.as_str(), choice.note.as_str())).collect::<Vec<_>>(),
+            vec![("true", ""), ("false", "")],
+            "the On and the Off do not each say it again"
+        );
+        let cursor = fixtures::learned(&fixtures::cursor_boolean());
+        let fast = cursor.iter().find(|setting| setting.id == "fast_mode").expect("Cursor has Fast Mode");
+        assert_eq!(fast.note, "", "an option the agent says nothing of has no note");
+        // A select option keeps its description as well, and its values theirs.
+        let collaboration = codex.iter().find(|setting| setting.id == "collaboration_mode").unwrap();
+        assert_eq!(collaboration.note, "How Codex collaborates for subsequent turns");
+        assert_eq!(collaboration.choices.iter().map(|choice| choice.note.as_str()).collect::<Vec<_>>(), vec!["", "Plan before making changes"]);
+    }
+
+    #[test]
+    fn codex_2_2_2_is_read_from_the_adapters_own_payload() {
+        use super::*;
+        let items = fixtures::learned(&fixtures::codex_new());
+        assert_eq!(
+            items.iter().map(|s| (s.id.as_str(), s.category.as_str(), s.current_name())).collect::<Vec<_>>(),
+            vec![
+                ("mode", "mode", "Auto review"),
+                ("collaboration_mode", "collaboration_mode", "Default"),
+                ("model", "model", "6.1 Sol"),
+                ("reasoning_effort", "thought_level", "Xhigh"),
+                ("fast-mode", "model_config", "Off"),
+            ]
+        );
+        let said = footer("Codex", &items);
+        let model = said.model.expect("a model");
+        assert_eq!((model.chip.as_str(), model.level.as_deref()), ("6.1 Sol", Some("xhigh")), "the level lives in the model's chip");
+        assert_eq!(model.levels.iter().map(|level| level.label.as_str()).collect::<Vec<_>>(), vec!["Low", "Medium", "High", "Xhigh"]);
+        let mode = said.mode.expect("a mode");
+        assert_eq!(mode.chip, "Auto review");
+        assert_eq!(
+            mode.rows.iter().map(|row| (row.title.as_str(), !row.note.is_empty())).collect::<Vec<_>>(),
+            vec![("Read-only", true), ("Workspace access", true), ("Auto review", true), ("Full access", true)]
+        );
+        let fast = said.others.iter().find(|other| other.id == "fast-mode").expect("Fast mode is an option of its own");
+        assert_eq!(fast.kind, OtherKind::Switch { on: false, on_value: "true".into(), off_value: "false".into() });
+        assert_eq!(fast.note.as_deref(), Some("1.5x speed, increased usage"), "said once, at the head of its menu");
+        assert!(fast.rows.is_empty(), "a switch is one row, not an On and an Off");
+        let collaboration = said.others.iter().find(|other| other.id == "collaboration_mode").expect("Collaboration mode");
+        assert_eq!(collaboration.kind, OtherKind::Values);
+        assert_eq!(collaboration.note.as_deref(), Some("How Codex collaborates for subsequent turns"));
+        assert_eq!(
+            collaboration.rows.iter().map(|row| (row.title.as_str(), row.note.as_deref(), row.current)).collect::<Vec<_>>(),
+            vec![("Default", None, true), ("Plan", Some("Plan before making changes"), false)]
+        );
+    }
+
+    #[test]
+    fn gemini_tells_only_its_older_modes_and_models_and_they_read_like_the_others() {
+        use super::*;
+        let items = fixtures::learned(&fixtures::gemini());
+        assert_eq!(
+            items.iter().map(|s| (s.id.as_str(), s.category.as_str(), s.current_name())).collect::<Vec<_>>(),
+            vec![("mode", "mode", "Default"), ("model", "model", "Auto (Gemini 3)")]
+        );
+        let said = footer("Gemini", &items);
+        assert_eq!(said.mode.as_ref().map(|mode| mode.chip.as_str()), Some("Default"));
+        assert_eq!(
+            said.mode.unwrap().rows.iter().map(|row| (row.title.as_str(), row.note.as_str())).collect::<Vec<_>>(),
+            vec![
+                ("Default", "Prompts for approval"),
+                ("Auto Edit", "Auto-approves edit tools"),
+                ("YOLO", "Auto-approves all tools"),
+                ("Plan", "Read-only mode")
+            ]
+        );
+        assert_eq!(said.model.unwrap().chip, "Auto (Gemini 3)");
+        assert!(said.others.is_empty());
+    }
+
+    #[test]
+    fn the_footer_says_only_what_differs_for_each_agent() {
+        use super::*;
+        // (who, payload, the words of the mode chip, what the bar says of the options besides the model, the mode and the level). Nothing is
+        // said of an option at its usual value: it is a row of the list behind the three dots.
+        let off = |id: &str| (id.to_string(), None, false);
+        let cases = [
+            ("omp", "omp (not reasoning)", fixtures::omp_non_reasoning(), Some("Default"), vec![]),
+            ("omp", "omp (reasoning)", fixtures::omp_reasoning(), Some("Default"), vec![]),
+            ("Claude", "Claude Code", fixtures::claude_code(), Some("Default"), vec![]),
+            ("Codex", "Codex (the older payload)", fixtures::codex(), Some("Default"), vec![]),
+            ("Codex", "Codex 2.2.2", fixtures::codex_new(), Some("Auto review"), vec![off("collaboration_mode"), off("fast-mode")]),
+            ("Cursor Agent", "Cursor (select)", fixtures::cursor_select(), Some("Agent"), vec![]),
+            ("Cursor Agent", "Cursor (boolean)", fixtures::cursor_boolean(), Some("Agent"), vec![off("fast_mode")]),
+            ("OpenCode", "OpenCode", fixtures::opencode(), Some("build"), vec![]),
+            ("Pi", "Pi", fixtures::pi(), None, vec![]),
+            ("dsh", "dsh", fixtures::dsh(), Some("Agent"), vec![]),
+            ("Gemini", "Gemini", fixtures::gemini(), Some("Default"), vec![]),
+        ];
+        for (who, label, payload, mode, others) in cases {
+            let said = footer(who, &fixtures::learned(&payload));
+            assert_eq!(said.mode.as_ref().map(|mode| mode.chip.as_str()), mode, "{label}: the mode");
+            assert_eq!(others_said(&said), others, "{label}: the options at their usual values are not in the bar");
+        }
+
+        // What is not usual is said, in short words: a switch that is on is its name, marked, and a value that is not the agent's own is
+        // the option's name and the value.
+        let fast_on = footer("Codex", &with(&fixtures::codex_new(), "fast-mode", "true"));
+        assert_eq!(others_said(&fast_on), vec![off("collaboration_mode"), ("fast-mode".into(), Some("Fast".into()), true)]);
+        let plan = footer("Codex", &with(&fixtures::codex_new(), "collaboration_mode", "plan"));
+        assert_eq!(others_said(&plan), vec![("collaboration_mode".into(), Some("Collaboration mode: Plan".into()), false), off("fast-mode")]);
+        let cursor_on = footer("Cursor Agent", &with(&fixtures::cursor_boolean(), "fast_mode", "true"));
+        assert_eq!(others_said(&cursor_on), vec![("fast_mode".into(), Some("Fast".into()), true)], "`Fast Mode` is `Fast`, and it is marked");
+        assert!(
+            footer("Codex", &with(&fixtures::codex_new(), "fast-mode", "true")).mode.is_some_and(|mode| mode.chip == "Auto review"),
+            "the other chips do not change"
+        );
+    }
+
+    #[test]
+    fn a_menu_never_says_one_note_on_two_rows() {
+        use super::*;
+        let pick = |value: &str, name: &str, note: &str| chat::Choose { value: value.into(), name: name.into(), note: note.into(), group: String::new() };
+        // One sentence on every value and none on the option: the sentence is what the option is, said once, and no row has it.
+        let same = [pick("a", "A", "Same words"), pick("b", "B", "Same words")];
+        assert_eq!(notes_of("", &same), (Some("Same words".into()), vec![None, None]));
+        // The option's words are the head, and the row that has them again has none.
+        let (head, rows) = notes_of("What it is", &[pick("a", "A", "What it is"), pick("b", "B", "Its own words")]);
+        assert_eq!((head.as_deref(), rows), (Some("What it is"), vec![None, Some("Its own words".into())]));
+        // A note that is only the value's name or id says nothing.
+        let (_, rows) = notes_of("", &[pick("fast", "Fast", "Fast"), pick("slow", "Slow", "slow"), pick("mid", "Middle", "In between")]);
+        assert_eq!(rows, vec![None, None, Some("In between".into())]);
+        // The same words on two rows, under another head, are on neither.
+        let (head, rows) = notes_of("Head", &[pick("a", "A", "Twice"), pick("b", "B", "Twice"), pick("c", "C", "Once")]);
+        assert_eq!((head.as_deref(), rows), (Some("Head"), vec![None, None, Some("Once".into())]));
+
+        // And whatever the agent, no menu that the footer makes has a note twice or the head again on a row.
+        for (label, payload) in [
+            ("omp", fixtures::omp_non_reasoning()),
+            ("Claude Code", fixtures::claude_code()),
+            ("Codex", fixtures::codex()),
+            ("Codex 2.2.2", fixtures::codex_new()),
+            ("Cursor", fixtures::cursor_boolean()),
+            ("OpenCode", fixtures::opencode()),
+            ("dsh", fixtures::dsh()),
+            ("Gemini", fixtures::gemini()),
+        ] {
+            let said = footer(label, &fixtures::learned(&payload));
+            let mut menus: Vec<(String, Option<String>, Vec<String>)> = said
+                .others
+                .iter()
+                .map(|other| (other.id.clone(), other.note.clone(), other.rows.iter().filter_map(|row| row.note.clone()).collect()))
+                .collect();
+            if let Some(mode) = &said.mode {
+                menus.push((mode.id.clone(), None, mode.rows.iter().map(|row| row.note.clone()).filter(|note| !note.is_empty()).collect()));
+            }
+            for (id, head, notes) in menus {
+                let mut seen = std::collections::BTreeSet::new();
+                for note in &notes {
+                    assert!(seen.insert(note.clone()), "{label}: the menu of {id} says {note:?} on two rows");
+                    assert_ne!(head.as_ref(), Some(note), "{label}: the menu of {id} says its head again on a row");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_switch_that_is_on_is_said_in_the_options_name_without_its_closing_mode() {
+        use super::*;
+        for (name, words) in [("Fast mode", "Fast"), ("Fast Mode", "Fast"), ("Web search", "Web search"), ("Mode", "Mode"), ("Thinking mode on", "Thinking mode on")] {
+            assert_eq!(switch_words(name), words, "{name}");
+        }
+        // A select of an On and an Off is a switch as a boolean is, whichever of the two the agent lists first.
+        let select = |current: &str| chat::Setting {
+            id: "fast-mode".into(),
+            name: "Fast mode".into(),
+            category: "model_config".into(),
+            current: current.into(),
+            choices: vec![
+                chat::Choose { value: "off".into(), name: "Off".into(), note: "Default speed, normal usage".into(), group: String::new() },
+                chat::Choose { value: "on".into(), name: "On".into(), note: "1.5x speed, increased usage".into(), group: String::new() },
+            ],
+            note: "1.5x speed, increased usage".into(),
+        };
+        let off = other_of(&select("off"));
+        assert_eq!((off.kind.clone(), off.chip.clone()), (OtherKind::Switch { on: false, on_value: "on".into(), off_value: "off".into() }, None));
+        let on = other_of(&select("on"));
+        assert_eq!((on.chip.as_deref(), on.marked, on.note.as_deref()), (Some("Fast"), true, Some("1.5x speed, increased usage")));
+        // Three values are not a switch, whatever they are called.
+        let mut three = select("off");
+        three.choices.push(chat::Choose { value: "max".into(), name: "Max".into(), note: String::new(), group: String::new() });
+        assert_eq!(other_of(&three).kind, OtherKind::Values);
     }
 }

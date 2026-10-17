@@ -113,9 +113,6 @@ const PILL: f32 = 24.0;
 const CHIP: f32 = 26.0;
 /// The widest the name of the computer is in the chip of the strip under the field: a longer name is cut, and the menu has all of it.
 const COMPUTER_MAX: f32 = 140.0;
-/// How many characters a chip shows of what it says (`short` cuts the rest with an ellipsis): a few chips make a row, and a long name
-/// of a model or a mode would take the room of the others.
-const CHIP_WORDS: usize = 22;
 /// How many characters of the note under a value the menu of a setting shows: it is one line in a menu that is 320 points wide at most.
 /// (The menus of the model and of the mode do not cut a note: they wrap it or have it as a tooltip.)
 const MENU_NOTE_WORDS: usize = 42;
@@ -141,6 +138,18 @@ const MENU_ROW_AROUND: f32 = 44.0;
 /// The dot of a mode, and how wide its note may be: what is left of the menu when the padding, the dot and its gap are taken.
 const MODE_DOT: f32 = 6.0;
 const MODE_NOTE_MAX: f32 = MODE_MENU_MAX - MENU_ROW_AROUND - MODE_DOT - S2;
+/// The marker of a chip of an option that is on, or of a mode that edits without asking: the size of the dot of a mode in its menu.
+const CHIP_MARK: f32 = MODE_DOT;
+/// How many characters of the command that failed its suggestion shows (the one line it begins with), and the most that a chip of a
+/// suggestion is wide: a longer one is cut in its words, and the cross at its end is never pushed out.
+const SUGGESTION_COMMAND: usize = 26;
+const SUGGESTION_MAX: f32 = 380.0;
+/// The switch of a row of a menu, as wide and as high as the small switch that Settings draws, and how far its thumb is from its edge.
+const SWITCH_W: f32 = 28.0;
+const SWITCH_H: f32 = 16.0;
+const SWITCH_INSET: f32 = 2.0;
+/// How wide a menu of an option is at the most: what it says of the option, under its name, is as wide as that leaves.
+const OTHER_MENU_MAX: f32 = 320.0;
 /// The brain that follows the name of a model that thinks (one of the pictures a mark can have, as the shield is), and how big it is.
 const BRAIN: &str = "cursio/mark-brain.svg";
 const BRAIN_SIZE: f32 = 13.0;
@@ -3132,6 +3141,18 @@ impl ChatView {
         self.add_text(&format!("Fix `{cmd}` (exit {code})"), window, cx);
     }
 
+    /// Turns a suggestion away without taking it (the cross of its chip): `key` is the path of a file, or `err:{command}:{exit}` for the
+    /// failed command. It stays away as one that was taken does, until the files that are suggested are set again.
+    pub(crate) fn dismiss_suggestion(&mut self, key: String, cx: &mut Context<Self>) {
+        if key.starts_with("err:") {
+            self.suggested_error = None;
+        } else {
+            self.suggested_files.retain(|item| item != &key);
+        }
+        self.dismissed_suggestions.insert(key);
+        cx.notify();
+    }
+
     /// The tone of the active composer mode: what its chip is tinted with. The field itself has no tint of the mode.
     pub(crate) fn active_mode_tone(&self, cx: &App) -> ModeTone {
         let Some(log) = self.terminal.read(cx).chat() else {
@@ -3162,8 +3183,6 @@ impl ChatView {
         }
         let theme = self.theme;
         let dim = dim(theme);
-        let accent = legible(theme.accent, theme);
-        let warn = legible(theme.warn, theme);
         let view = cx.entity().downgrade();
         let cards = self.files.iter().enumerate().map(|(at, file)| {
             let view = view.clone();
@@ -3212,66 +3231,32 @@ impl ChatView {
             .into_any_element()
         });
         let file_suggestions = suggested_files.into_iter().enumerate().map(|(ix, path)| {
-            let view = view.clone();
+            let (accept_view, dismiss_view) = (view.clone(), view.clone());
             let label = Path::new(&path)
                 .file_name()
                 .and_then(|name| name.to_str())
                 .filter(|name| !name.is_empty())
                 .unwrap_or(&path)
                 .to_string();
-            let tip_path = path.clone();
-            let click_path = path.clone();
-            let group_name = SharedString::from(format!("suggest-file-{ix}"));
-            let pill = div()
-                .id(("chat-suggest-file", ix))
-                .group(group_name.clone())
-                .flex_none()
-                .h(px(24.0))
-                .px(px(S2))
-                .max_w(px(200.0))
-                .flex()
-                .items_center()
-                .gap(px(S1))
-                .rounded(px(6.0))
-                .border_1()
-                .border_dashed()
-                .border_color(theme.card_border)
-                .cursor_pointer()
-                .hover(move |s| s.bg(theme.pill_hover).border_color(theme.accent.opacity(0.55)))
-                .tooltip(widgets::tip_with("Attach suggested file".to_string(), tip_path, theme))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    view.update(cx, |this, cx| this.accept_suggested_file(click_path.clone(), cx)).ok();
-                })
-                .child(
-                    div()
-                        .relative()
-                        .size(px(12.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .visible()
-                                .group_hover(group_name.clone(), |s| s.invisible())
-                                .child(glyph(assets::FILE_TEXT, 12.0, dim)),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .invisible()
-                                .group_hover(group_name, |s| s.visible())
-                                .child(glyph(assets::PLUS, 12.0, accent)),
-                        ),
-                )
-                .child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label)));
-            named(div().flex_none().child(pill), move || format!("chat-suggest-file-{ix}")).into_any_element()
+            let (tip_path, click_path, key) = (path.clone(), path.clone(), path);
+            let parts = vec![
+                glyph(assets::FILE_TEXT, 12.0, dim).into_any_element(),
+                div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label)).into_any_element(),
+            ];
+            suggestion_chip(
+                ("chat-suggest-file", ix),
+                format!("chat-suggest-file-{ix}"),
+                parts,
+                "Attach suggested file",
+                tip_path,
+                move |_: &ClickEvent, _, cx| {
+                    accept_view.update(cx, |this, cx| this.accept_suggested_file(click_path.clone(), cx)).ok();
+                },
+                move |_: &ClickEvent, _, cx| {
+                    dismiss_view.update(cx, |this, cx| this.dismiss_suggestion(key.clone(), cx)).ok();
+                },
+                theme,
+            )
         });
         // A picture that was not attached, offered as its path: a pill with no fill at rest and a tone under the pointer, which puts the path in the words.
         let path_offers = self.path_offers.iter().enumerate().map(|(ix, path)| {
@@ -3300,61 +3285,33 @@ impl ChatView {
             )
             .into_any_element()
         });
+        // A command that failed, as a chip of the quiet kind: what it adds in short words, the command cut to the one line that it begins with
+        // (a heredoc is many) in mono, and the exit code as a dim suffix. The command is all of it in the tip and in what a click adds.
         let error_suggestion = suggested_error.map(|(cmd, code)| {
-            let view = view.clone();
-            let label = format!("{} (exit {code})", short(&cmd, 24));
-            let tip_cmd = format!("{cmd} exited with {code}");
-            let group_name = SharedString::from("suggest-error");
-            let pill = div()
-                .id("chat-suggest-error")
-                .group(group_name.clone())
-                .flex_none()
-                .h(px(24.0))
-                .px(px(S2))
-                .max_w(px(230.0))
-                .flex()
-                .items_center()
-                .gap(px(S1))
-                .rounded(px(6.0))
-                .border_1()
-                .border_dashed()
-                .border_color(theme.warn.opacity(0.55))
-                .cursor_pointer()
-                .hover(move |s| s.bg(theme.pill_hover).border_color(theme.warn))
-                .tooltip(widgets::tip_with("Add failed command context".to_string(), tip_cmd, theme))
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    view.update(cx, |this, cx| this.accept_suggested_error(cmd.clone(), code, window, cx)).ok();
-                })
-                .child(
-                    div()
-                        .relative()
-                        .size(px(12.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .visible()
-                                .group_hover(group_name.clone(), |s| s.invisible())
-                                .child(glyph(assets::PROMPT, 12.0, warn)),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .invisible()
-                                .group_hover(group_name, |s| s.visible())
-                                .child(glyph(assets::PLUS, 12.0, warn)),
-                        ),
-                )
-                .child(div().min_w_0().truncate().text_size(px(META)).text_color(warn).child(SharedString::from(label)));
-            named(div().flex_none().child(pill), || "chat-suggest-error".to_string()).into_any_element()
+            let (accept_view, dismiss_view) = (view.clone(), view.clone());
+            let (accept_cmd, key) = (cmd.clone(), format!("err:{cmd}:{code}"));
+            let line = suggestion_command(&cmd);
+            let command = div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(META)).text_color(dim).child(SharedString::from(line));
+            let parts = vec![
+                glyph(assets::PROMPT, 12.0, dim).into_any_element(),
+                div().flex_none().text_size(px(META)).text_color(dim).child("Add the error of").into_any_element(),
+                named(command, || "chat-suggest-error-command".to_string()).into_any_element(),
+                div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(format!("exit {code}"))).into_any_element(),
+            ];
+            suggestion_chip(
+                "chat-suggest-error",
+                "chat-suggest-error".to_string(),
+                parts,
+                "Add failed command context",
+                format!("{cmd} exited with {code}"),
+                move |_: &ClickEvent, window, cx| {
+                    accept_view.update(cx, |this, cx| this.accept_suggested_error(accept_cmd.clone(), code, window, cx)).ok();
+                },
+                move |_: &ClickEvent, _, cx| {
+                    dismiss_view.update(cx, |this, cx| this.dismiss_suggestion(key.clone(), cx)).ok();
+                },
+                theme,
+            )
         });
         Some(
             div()
@@ -3388,9 +3345,11 @@ impl ChatView {
 
     /// The chips of the settings, as the controls of the bar under the field (see `slots`), in the order that the bar draws them: the
     /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 · High`) and one menu for both, how freely the
-    /// agent acts, which is there only when the agent has modes, and then any other setting, one chip each. What there is to show and in
-    /// what words is `chat_options::footer`'s to say: this draws it. A chip opens the menu of its setting, and where the bar has no
-    /// room for the chip, the overflow lists that same menu (the model is never left out, so it has no listing).
+    /// agent acts, which is there only when the agent has modes, and then any other setting that is not as it is by default, one chip each:
+    /// the bar tells what differs, not everything, and the rest are only in the list behind the three dots. All chips are one family
+    /// (`setting_chip`). What there is to show and in what words is `chat_options::footer`'s to say: this draws it. A chip opens the menu
+    /// of its setting, and where the bar has no room for the chip, the overflow lists that same menu (the model is never left out, so it
+    /// has no listing).
     fn settings_row(&self, cx: &mut Context<Self>) -> Option<Vec<slots::Entry>> {
         let log = self.terminal.read(cx).chat()?;
         if !log.ready || log.over {
@@ -3432,10 +3391,18 @@ impl ChatView {
         if let Some(control) = &footer.mode
             && let Some(setting) = settings.iter().find(|setting| setting.id == control.id)
         {
-            // The tone of the mode says what kind it is (see `ModeTone`): a quiet mode is grey and calm, and one that leaves the agent to
-            // do what it likes is in the colour of a warning, filled, so that it is not missed.
-            let (ink, fill, hover) = mode_chip_look(mode_tone_of(&setting.current, setting.current_name()), theme);
-            let parts = vec![glyph(SHIELD, 13.0, ink).into_any_element(), chip_words(control.chip.clone()).text_color(ink).into_any_element()];
+            // A chip like the others, whatever the mode: plain words. What it says besides its words is how freely the agent acts there
+            // (`mode_lead`): a mode that edits without asking has a small quiet marker before them, and one that does what it likes has the
+            // colour of a warning and its shield, so that it is not missed.
+            let tone = mode_tone_of(&setting.current, setting.current_name());
+            let (ink, fill, hover) = mode_chip_look(tone, theme);
+            let mut parts = Vec::new();
+            match mode_lead(&setting.current, setting.current_name()) {
+                ModeLead::Shield => parts.push(glyph(SHIELD, 13.0, ink).into_any_element()),
+                ModeLead::Mark => parts.push(chip_mark(&setting.id, theme).into_any_element()),
+                ModeLead::Nothing => {}
+            }
+            parts.push(chip_words(control.chip.clone()).text_color(ink).into_any_element());
             let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, mode_menu(control, theme, &view));
             // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.
             let rows = mode_menu(control, theme, &view);
@@ -3445,10 +3412,20 @@ impl ChatView {
             // And the mode is the option of the mode.
             entries.push(slots::Entry::new(slots::Slot::Mode, named(chip, || "chat-opt-mode".to_string()).into_any_element()).listed(listed));
         }
-        for (place, setting) in footer.others.iter().enumerate() {
-            let parts = vec![chip_words(chip_label(setting)).into_any_element()];
-            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, bare, theme.pill_hover, setting_menu(setting, &view));
-            entries.push(slots::Entry::new(slots::Slot::Other(place), chip.into_any_element()).listed(setting_menu(setting, &view)));
+        for (place, control) in footer.others.iter().enumerate() {
+            let Some(words) = &control.chip else {
+                // The option is as it is by default: the bar says nothing of it, and the list behind the three dots has it all the same, in
+                // the agent's order among the others that are shown.
+                entries.push(slots::Entry::new(slots::Slot::Menu(place), div().into_any_element()).listed(other_menu(control, theme, &view)));
+                continue;
+            };
+            let mut parts = Vec::new();
+            if control.marked {
+                parts.push(chip_mark(&control.id, theme).into_any_element());
+            }
+            parts.push(chip_words(words.clone()).into_any_element());
+            let chip = self.setting_chip(cx, at_of(&control.id), &control.id, parts, bare, theme.pill_hover, other_menu(control, theme, &view));
+            entries.push(slots::Entry::new(slots::Slot::Other(place), chip.into_any_element()).listed(other_menu(control, theme, &view)));
         }
         if entries.is_empty() {
             return None;
@@ -4984,10 +4961,100 @@ fn chip_words(text: impl Into<SharedString>) -> Div {
     div().min_w_0().truncate().child(text.into())
 }
 
-/// What a chip says of a setting that has no chip of its own (the model and the mode have theirs, and how much it thinks is in the chip
-/// of the model): what it is, then its value.
-fn chip_label(setting: &chat::Setting) -> String {
-    format!("{}: {}", setting.name, short(setting.current_name(), CHIP_WORDS))
+/// The command of a failed run as the chip of its suggestion says it: the one line that it begins with (a heredoc is many), cut at
+/// `SUGGESTION_COMMAND` characters, and an ellipsis where there was more than that line.
+fn suggestion_command(cmd: &str) -> String {
+    let cmd = cmd.trim();
+    let first = cmd.lines().next().unwrap_or_default().trim();
+    let cut = short(first, SUGGESTION_COMMAND);
+    if cut.ends_with('\u{2026}') || cmd.lines().count() < 2 { cut } else { format!("{cut}\u{2026}") }
+}
+
+/// A suggestion above the field, as a quiet chip of the family of the bar: no outline and no colour of its own, a tone under the pointer,
+/// what it would add in short words (`parts`), and at its end a cross to turn it away. Two parts side by side and not one in the other, so
+/// that a click on the cross is not also a click on the chip: the body takes the suggestion (`id`, which is the id a script clicks) and
+/// the cross turns it away (`dismiss`, known as `{name}-dismiss`). The whole chip is known as `name`.
+#[allow(clippy::too_many_arguments)]
+fn suggestion_chip(
+    id: impl Into<gpui_kit::ElementId>,
+    name: String,
+    parts: Vec<AnyElement>,
+    title: &str,
+    tip: String,
+    accept: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    dismiss: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    theme: Theme,
+) -> AnyElement {
+    let id: gpui_kit::ElementId = id.into();
+    let body = div()
+        .id(id.clone())
+        .min_w_0()
+        .h_full()
+        .flex()
+        .items_center()
+        .gap(px(S1))
+        .pl(px(S2))
+        .cursor_pointer()
+        .tooltip(widgets::tip_with(title.to_string(), tip, theme))
+        .on_click(accept)
+        .children(parts);
+    let cross = named(
+        div()
+            .id((id.clone(), "dismiss"))
+            .flex_none()
+            .size(px(PILL))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.0))
+            .cursor_pointer()
+            .hover_tone(&theme, Tone::Raised)
+            .on_click(dismiss)
+            .child(glyph(assets::CLOSE, 10.0, theme.text_faint)),
+        {
+            let name = name.clone();
+            move || format!("{name}-dismiss")
+        },
+    );
+    let chip = div()
+        .id((id, "chip"))
+        .flex_none()
+        .h(px(PILL))
+        .max_w(px(SUGGESTION_MAX))
+        .flex()
+        .items_center()
+        .rounded(px(6.0))
+        .hover_tone(&theme, Tone::Sunken)
+        .child(body)
+        .child(cross);
+    named(div().flex_none().child(chip), move || name.clone()).into_any_element()
+}
+
+/// The small marker that says of a chip that what it names is on, or that the mode edits without asking: a quiet dot before the words, in
+/// the colour of the words under it, and no fill of another colour. Named `chat-opt-{id}-mark`.
+fn chip_mark(id: &str, theme: Theme) -> Div {
+    let id = id.to_string();
+    named(widgets::dot(theme.text_dim, CHIP_MARK), move || format!("chat-opt-{id}-mark"))
+}
+
+/// What stands before the words of the chip of the mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModeLead {
+    /// Nothing: a mode that asks before it changes anything, or cannot, is plain words like any other chip.
+    Nothing,
+    /// The small quiet marker: it makes the edits that are asked of it without asking about each.
+    Mark,
+    /// The shield, with the colour of a warning on the chip (`mode_chip_look`): it does what it likes.
+    Shield,
+}
+
+/// What the chip of the mode with this value and this name wears before its words, by how freely the agent acts in it (`risk_of`).
+fn mode_lead(value: &str, name: &str) -> ModeLead {
+    match risk_of(value, name) {
+        Risk::Careful => ModeLead::Nothing,
+        Risk::Edits => ModeLead::Mark,
+        Risk::Free => ModeLead::Shield,
+    }
 }
 
 /// How much the model thinks, as the chip of the model says it after the model's name: the agent's own word for the level with a
@@ -5030,20 +5097,21 @@ fn risk_of(value: &str, name: &str) -> Risk {
     }
 }
 
-/// The tint of the chip of the active mode setting of the composer.
+/// What kind the active mode setting of the composer is, by its words. Only one kind has a colour on its chip, the one that says risk
+/// (`Free`); every other is the one neutral look of the chips of the bar (`mode_chip_look`), and `mode_lead` says what else a chip wears.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModeTone {
-    /// A mode that none of the others names (`Default`): no colour, the chip is quiet.
+    /// A mode that none of the others names (`Default`).
     Quiet,
-    /// Asking, chatting, reading: green.
+    /// Asking, chatting, reading.
     Ask,
-    /// Planning, or an architect: yellow.
+    /// Planning, or an architect.
     Plan,
-    /// Writing a spec: cyan.
+    /// Writing a spec.
     Spec,
-    /// Debugging: red.
+    /// Debugging.
     Debug,
-    /// Editing, or the agent that does what it is asked: the accent.
+    /// Editing, or the agent that does what it is asked.
     Edit,
     /// Leave to do what it likes without asking (see `Risk::Free`): the colour of a warning, filled, so that it is not missed.
     Free,
@@ -5054,19 +5122,13 @@ impl ModeTone {
     #[cfg(test)]
     const ALL: [ModeTone; 7] = [ModeTone::Quiet, ModeTone::Ask, ModeTone::Plan, ModeTone::Spec, ModeTone::Debug, ModeTone::Edit, ModeTone::Free];
 
-    /// The colour of the tone, which its chip is tinted with; none for a quiet mode. Cursor tells its modes
-    /// apart by colour (Ask green, Plan yellow, Spec cyan, Debug red, Agent in the accent): the green, red and accent are the
-    /// scheme's own, and the yellow and the cyan are the yellow and the cyan of its terminal, which every scheme has.
+    /// The colour of the tone, which its chip is tinted with: the colour of a warning for the mode that does what it likes, and none for
+    /// every other, which are plain words like any chip of the bar (the hues that told the kinds apart, Ask green, Plan yellow, Spec cyan,
+    /// Debug red and Edit in the accent, were five colours on one chip for what the words say already).
     fn hue(self, theme: Theme) -> Option<gpui_kit::Hsla> {
-        let ansi = |at: usize| crate::theme::to_hsla(theme.term.ansi[at]);
         match self {
-            ModeTone::Quiet => None,
-            ModeTone::Ask => Some(theme.ok),
-            ModeTone::Plan => Some(ansi(3)),
-            ModeTone::Spec => Some(ansi(6)),
-            ModeTone::Debug => Some(theme.danger),
-            ModeTone::Edit => Some(theme.accent),
             ModeTone::Free => Some(theme.warn),
+            ModeTone::Quiet | ModeTone::Ask | ModeTone::Plan | ModeTone::Spec | ModeTone::Debug | ModeTone::Edit => None,
         }
     }
 }
@@ -5095,16 +5157,15 @@ pub(crate) fn mode_tone_of(value: &str, name: &str) -> ModeTone {
     }
 }
 
-/// How the chip of a mode looks: the ink of its words, its fill, and its fill when it is pointed at. The words are fitted to the
-/// stronger of the two fills that can lie under them (`legible_on`), so that they are read in every scheme, at rest and when pointed at.
+/// How the chip of a mode looks: the ink of its words, its fill, and its fill when it is pointed at. It is the look of every chip of the
+/// bar (no fill, the same ink and the same hover) except the mode that does what it likes, which has the colour of a warning. The words
+/// are fitted to the stronger of the two fills that can lie under them (`legible_on`), so that they are read in every scheme, at rest and
+/// when pointed at.
 fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
     let ground = field_ground(theme);
     match tone.hue(theme) {
         None => (dim(theme), theme.pill_hover.opacity(0.0), theme.pill_hover),
-        Some(hue) => {
-            let (fill, hover) = if tone == ModeTone::Free { (0.14, 0.24) } else { (0.12, 0.20) };
-            (legible_on(hue, over(hue.opacity(hover), ground), theme), hue.opacity(fill), hue.opacity(hover))
-        }
+        Some(hue) => (legible_on(hue, over(hue.opacity(0.24), ground), theme), hue.opacity(0.14), hue.opacity(0.24)),
     }
 }
 
@@ -5188,25 +5249,117 @@ fn agent_face(who: &str) -> widgets::Face {
     }
 }
 
-/// The menu of a setting that has none of its own (the sandbox, how the agent asks, what an agent adds): its name at the head, then its
-/// values, the one that is in use checked, each with what the agent says it means in small print under it, on one line and cut short
-/// where it is long. A value is named `chat-setting-{id}-{value}` for a script to choose it by. (The model has a menu of its own with how
-/// much it thinks in it, `model_menu`, and the mode has the one of its kind, `mode_menu`.)
-fn setting_menu(
-    setting: &chat::Setting,
+/// The menu of an option that has none of its own (the sandbox, how the agent asks, Fast mode, what an agent adds), which says each thing
+/// once. A choice among values has its name at the head and, under it, what the option is for in the agent's words (`OtherControl::note`,
+/// the one head note); then its values, the one that is in use checked, each with a note of its own only where the agent gave it one that
+/// is not the option's and not another row's (`chat_options::notes_of`), on one line and cut short where it is long. A plain on/off is one
+/// row, a switch with the option's own words and what it is for under them. A value is named `chat-setting-{id}-{value}` for a script to
+/// choose it by, and the row of a switch `chat-setting-{id}-switch`. (The model has a menu of its own with how much it thinks in it,
+/// `model_menu`, and the mode has the one of its kind, `mode_menu`.)
+fn other_menu(
+    control: &chat_options::OtherControl,
+    theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let setting = setting.clone();
+    let control = control.clone();
     let view = view.clone();
     move |mut menu, _, _| {
-        menu = menu.min_w(px(260.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
-        if !setting.choices.is_empty() {
-            menu = menu.item(PopupMenuItem::label(SharedString::from(setting.name.clone())));
-            for choice in &setting.choices {
-                menu = menu.item(value_item(&view, &setting.id, &choice.value, &choice.name, &choice.note, choice.value == setting.current));
+        menu = menu.min_w(px(260.0)).max_w(px(OTHER_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        match &control.kind {
+            chat_options::OtherKind::Switch { on, on_value, off_value } => {
+                let next = if *on { off_value } else { on_value };
+                menu = menu.item(switch_item(&view, &control, *on, next, theme));
             }
+            chat_options::OtherKind::Values if !control.rows.is_empty() => {
+                menu = menu.item(PopupMenuItem::label(SharedString::from(control.name.clone())));
+                if let Some(note) = &control.note {
+                    menu = menu.item(head_note(&control.id, note, theme));
+                }
+                for row in &control.rows {
+                    menu = menu.item(value_item(&view, &control.id, &row.value, &row.title, row.note.as_deref().unwrap_or(""), row.current));
+                }
+            }
+            chat_options::OtherKind::Values => {}
         }
         menu
+    }
+}
+
+/// What an option is for, under its name at the head of its menu: small, in the faint colour, as long as it is on as many lines, and no
+/// row (it cannot be chosen). It is told how wide it may be, as the notes of the other menus are (`note_item`). Named
+/// `chat-menu-{id}-note`.
+fn head_note(id: &str, note: &str, theme: Theme) -> PopupMenuItem {
+    let (key, note) = (format!("chat-menu-{id}-note"), SharedString::from(note.to_string()));
+    PopupMenuItem::element(move |_, _| {
+        let words = div()
+            .w_full()
+            .min_w_0()
+            .max_w(px(OTHER_MENU_MAX - MENU_ROW_AROUND))
+            .text_size(px(META))
+            .line_height(px(MENU_SMALL_LINE))
+            .text_color(theme.text_faint)
+            .child(note.clone());
+        named(words, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .disabled(true)
+}
+
+/// The row of an option that is a plain on/off: its name on one line and, under it, what it is for in the agent's words (said here once,
+/// and not again by an On and an Off), and at the right a switch that shows how it is now. A click on the row sends the other value
+/// (`next`) and shuts the menu, as a click on any row does. Named `chat-setting-{id}-switch`, its parts `chat-menu-{id}-switch-title`,
+/// `-note` and `-track`.
+fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::OtherControl, on: bool, next: &str, theme: Theme) -> PopupMenuItem {
+    let key = format!("chat-setting-{}-switch", control.id);
+    let stem = format!("chat-menu-{}-switch", control.id);
+    let (view, id, next) = (view.clone(), control.id.clone(), next.to_string());
+    let (title, note) = (SharedString::from(control.name.clone()), control.note.clone().map(SharedString::from));
+    PopupMenuItem::element(move |_, _| {
+        let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).child(title.clone()), {
+            let stem = stem.clone();
+            move || format!("{stem}-title")
+        });
+        let note = note.clone().map(|note| {
+            let stem = stem.clone();
+            named(
+                div().max_w(px(OTHER_MENU_MAX - MENU_ROW_AROUND - SWITCH_W - S2)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note),
+                move || format!("{stem}-note"),
+            )
+        });
+        let track = named(switch_look(on, theme).mt(px((MENU_WORDS_LINE - SWITCH_H) / 2.0)), {
+            let stem = stem.clone();
+            move || format!("{stem}-track")
+        });
+        let row = div()
+            .w_full()
+            .min_h(px(MENU_ROW))
+            .py(px(S1))
+            .flex()
+            .items_start()
+            .gap(px(S2))
+            .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(note))
+            .child(track);
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.set(id.clone(), next.clone(), cx)).ok();
+    })
+}
+
+/// A switch as Settings draws the small one, for a row that is clicked as a whole: a well with a lit thumb at its left where it is off, the
+/// deep accent with a white thumb at its right where it is on (`design` and `theme::library_colors`: what is on is the accent made deep).
+fn switch_look(on: bool, theme: Theme) -> Div {
+    let thumb = SWITCH_H - 2.0 * SWITCH_INSET;
+    let track = div().flex_none().w(px(SWITCH_W)).h(px(SWITCH_H)).rounded_full().p(px(SWITCH_INSET)).flex().items_center();
+    if on {
+        track.bg(theme.pick).justify_end().child(widgets::dot(theme.on_pick, thumb))
+    } else {
+        track.bg(theme.sunken).child(widgets::dot(theme.text_faint, thumb))
     }
 }
 
@@ -5280,6 +5433,17 @@ fn mode_menu(
     }
 }
 
+/// The colour of the dot before a mode in its menu: what the chip of the mode says by its lead (`mode_lead`). A mode that asks has a dot
+/// that is not seen (its place is kept, so that the names stand in one line), one that edits without asking has the quiet marker of its
+/// chip, and one that does what it likes the colour of a warning.
+fn mode_dot(value: &str, name: &str, theme: Theme) -> gpui_kit::Hsla {
+    match mode_lead(value, name) {
+        ModeLead::Nothing => gpui_kit::transparent_black(),
+        ModeLead::Mark => theme.text_dim,
+        ModeLead::Shield => theme.warn,
+    }
+}
+
 /// A value of the mode: a dot before its name, which is one line, and under the name what it means. The dot is in the middle of the line
 /// of the name, not of the row; the note begins where the name does and is as wide as the menu lets it be (it is told how wide, as the
 /// note under the levels is: see `note_item`). The parts are `chat-menu-{id}-{value}-dot`, `-title` and `-note`: under `chat-menu-`, which the
@@ -5287,7 +5451,7 @@ fn mode_menu(
 /// rows' (a script counts the rows of a menu by that beginning).
 fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow, theme: Theme) -> PopupMenuItem {
     let slug = crate::probe::slug(&row.value, || "value".to_string());
-    let hue = mode_tone_of(&row.value, &row.title).hue(theme).unwrap_or(theme.text_faint);
+    let hue = mode_dot(&row.value, &row.title, theme);
     let key = format!("chat-setting-{id}-{slug}");
     let stem = format!("chat-menu-{id}-{slug}");
     let (view, id, value) = (view.clone(), id.to_string(), row.value.clone());
@@ -9900,6 +10064,7 @@ mod tests {
             category: "model".to_string(),
             current: current.to_string(),
             choices: vec![choice("other", "Another one"), choice(current, name)],
+            note: String::new(),
         }
     }
 
@@ -11230,13 +11395,15 @@ mod tests {
             category: "other".into(),
             current: "a".into(),
             choices: vec![chat::Choose { value: "a".into(), name: long.into(), note: String::new(), group: String::new() }],
+            note: String::new(),
         };
-        let label = chip_label(&setting);
-        assert_eq!(label, format!("Sandbox: {}", short(long, CHIP_WORDS)));
-        assert_eq!(label.chars().count(), "Sandbox: ".len() + CHIP_WORDS);
+        let label = chat_options::chip_label(&setting);
+        let most = chat_options::CHIP_WORDS;
+        assert_eq!(label, format!("Sandbox: {}", short(long, most)));
+        assert_eq!(label.chars().count(), "Sandbox: ".len() + most);
         assert!(label.ends_with('\u{2026}'));
-        assert_eq!(CHIP_WORDS, 22);
-        assert_eq!(short("Opus 4.5", CHIP_WORDS), "Opus 4.5", "a short name is as it is");
+        assert_eq!(most, 22);
+        assert_eq!(short("Opus 4.5", most), "Opus 4.5", "a short name is as it is");
     }
 
     #[test]
@@ -11612,6 +11779,65 @@ Final paragraph";
         let sigs_marked = signatures_from_with_tree(&log, &marked, 0, &tree);
         let sigs_cleared = signatures_from_with_tree(&log, &cleared, 0, &tree);
         assert_ne!(sigs_marked[4], sigs_cleared[4], "slot.fresh is part of signature_at");
+    }
+
+    // ---- the chips of the bar are one family (chat_footer_codex)
+
+    #[test]
+    fn every_mode_chip_has_the_one_neutral_look_of_the_chips_of_the_bar_but_the_one_that_says_risk() {
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let neutral = mode_chip_look(ModeTone::Quiet, theme);
+            assert_eq!(neutral.1.a, 0.0, "{}: a plain mode has no fill", scheme.id);
+            for tone in ModeTone::ALL {
+                let look = mode_chip_look(tone, theme);
+                if tone == ModeTone::Free {
+                    assert!(look.1.a > 0.0 && look.1.h == theme.warn.h, "{}: the mode that does what it likes is filled with the colour of a warning", scheme.id);
+                } else {
+                    assert_eq!(look, neutral, "{}: {tone:?} is the one neutral look, not a colour of its own", scheme.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_mode_chip_has_a_marker_only_where_the_agent_edits_without_asking_and_the_shield_only_where_it_does_what_it_likes() {
+        for (value, name, lead) in [
+            ("default", "Default", ModeLead::Nothing),
+            ("plan", "Plan Mode", ModeLead::Nothing),
+            ("read-only", "Read-only", ModeLead::Nothing),
+            ("ask", "Ask", ModeLead::Nothing),
+            ("something-new", "Something new", ModeLead::Nothing),
+            ("workspace-write", "Workspace access", ModeLead::Mark),
+            ("agent", "Auto review", ModeLead::Mark),
+            ("acceptEdits", "Accept Edits", ModeLead::Mark),
+            ("autoEdit", "Auto Edit", ModeLead::Mark),
+            ("agent-full-access", "Full access", ModeLead::Shield),
+            ("bypassPermissions", "Bypass Permissions", ModeLead::Shield),
+            ("yolo", "YOLO", ModeLead::Shield),
+        ] {
+            assert_eq!(mode_lead(value, name), lead, "{value} / {name}");
+        }
+        // The menu says what the chip says: a dot that is not seen, the quiet dot, the warning colour.
+        let theme = Theme::new(Appearance::Dark);
+        assert_eq!(mode_dot("read-only", "Read-only", theme).a, 0.0);
+        assert_eq!(mode_dot("agent", "Auto review", theme), theme.text_dim);
+        assert_eq!(mode_dot("agent-full-access", "Full access", theme), theme.warn);
+    }
+
+    #[test]
+    fn the_command_of_a_failed_run_is_one_line_of_the_chip_whatever_it_was() {
+        assert_eq!(suggestion_command("cargo test --locked"), "cargo test --locked", "a short command is as it is");
+        assert_eq!(suggestion_command("  cargo test --locked \n"), "cargo test --locked", "and is not given an ellipsis for the line that ends it");
+        assert_eq!(
+            suggestion_command("python3 - <<'PY'\nimport os\nprint(os.getcwd())\nPY"),
+            "python3 - <<'PY'\u{2026}",
+            "a heredoc is the line that opens it and an ellipsis, never its lines"
+        );
+        let long = suggestion_command("cargo test --locked --release --features offscreen chat_options chat_ui card");
+        assert_eq!(long.chars().count(), SUGGESTION_COMMAND, "{long}");
+        assert!(long.ends_with('\u{2026}') && !long.contains('\n'));
+        assert_eq!(suggestion_command(""), "");
     }
 }
 
