@@ -18,8 +18,9 @@ use crate::controls;
 use crate::theme::{HOVER_STEP, PRESSED_STEP, SELECTED_STEP};
 use crate::design::{self, R_CONTROL, R_PANEL, Tone};
 use gpui_kit::component::Disableable as _;
-use gpui_kit::ElementId;
+use gpui_kit::{ElementId, Stateful};
 use std::rc::Rc;
+use widgets::Tempo;
 
 /// The rows of a card that the keys reach by their own letter: `A` to `Z`, as the questionnaire of Cursor has them. The digits `1` to
 /// `9` reach the same rows.
@@ -833,6 +834,23 @@ fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
     row_of(frame, inside)
 }
 
+/// How much of the rows of a question shows `since` the pager came to it: none at the start and all of them from the end of
+/// `Tempo::COME` (100 ms, outCubic) on, to the last bit. The rows of the question that it left are gone in the frame that it moves, as an
+/// ask row is when it is answered (the recording shows no more), so what moves is the new rows coming and nothing slides.
+pub(crate) fn pager_mix(since: Duration) -> f32 {
+    Tempo::COME.curve.at(since.as_secs_f32() / Tempo::COME.time.as_secs_f32())
+}
+
+/// The rows of a question that the pager came to (the second of a set and on), coming as `pager_mix` says. The first question of a set
+/// comes with its card in one frame, as every card does, and where motion is not wanted none moves. The state of the move is
+/// kept by the id of the question: a new question is a new move, and the same one drawn again goes on with its own.
+fn paged(rows: Stateful<Div>, spec: &Spec) -> AnyElement {
+    let next = spec.step.is_some_and(|(at, _)| at > 0);
+    widgets::eased(next && widgets::moves(), rows, ("ask-page", spec.id as usize), Tempo::COME.time, |rows, done| {
+        rows.opacity(pager_mix(Tempo::COME.time.mul_f32(done)))
+    })
+}
+
 /// A quiet word that is a button of the head: the chevron that shuts the card to its pill.
 fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
     let button = div()
@@ -986,6 +1004,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             .when(scrolls, |this| this.max_h(px(ROW_HEIGHT * ROWS_SHOWN as f32 + 2.0 * (ROWS_SHOWN as f32 - 1.0) + ROW_HEIGHT / 2.0)).overflow_y_scroll())
             .children(rows)
     });
+    let list = list.map(|list| paged(list, spec));
     // The foot: where in a set it is, what is said once if the answer could not go, and the buttons.
     let note = draft.failed.map(|why| div().text_size(px(META)).text_color(red(theme)).child(why));
     // Where it is in a set of questions is said in words. The engine asks them one at a time, so there is nothing to go back to: no arrows.
@@ -1491,5 +1510,40 @@ mod tests {
         assert_eq!(field_words(&spec), "Type the name\u{2026}");
         spec.other = None;
         assert_eq!(field_words(&spec), "");
+    }
+
+    #[test]
+    fn what_the_pager_shows_of_the_next_rows_is_a_function_of_the_time_alone_from_none_to_all_in_100_ms() {
+        let ms = Duration::from_millis;
+        assert_eq!(pager_mix(ms(0)), 0.0);
+        // At the end of its time all of the rows are there, to the last bit, and they stay.
+        assert_eq!(pager_mix(ms(100)), 1.0);
+        assert_eq!(pager_mix(ms(101)), 1.0);
+        assert_eq!(pager_mix(Duration::from_secs(5)), 1.0);
+        let mix: Vec<f32> = (0..=100).map(|t| pager_mix(ms(t))).collect();
+        assert!(mix.iter().all(|share| (0.0..=1.0).contains(share)), "{mix:?}");
+        assert!(mix.windows(2).all(|pair| pair[0] <= pair[1]), "it only rises: {mix:?}");
+        // It is an ease-out: more than half of the rows are there at half of the time.
+        assert!(pager_mix(ms(50)) > 0.5, "{}", pager_mix(ms(50)));
+        // Nothing but the time is read: the same time is the same share, however often it is asked.
+        assert_eq!(pager_mix(ms(37)), pager_mix(ms(37)));
+        // And its time is the table's `COME`: a fade of 100 ms.
+        assert_eq!(Tempo::COME.time, ms(100));
+    }
+
+    #[test]
+    fn only_the_rows_of_a_question_that_the_pager_came_to_are_given_a_move() {
+        // Where motion is wanted, which a test run is (it is not scripted and asks for nothing less), the rows that are `paged` are
+        // wrapped to be eased; the others are the plain element.
+        let animates = |mut element: AnyElement| element.downcast_mut::<widgets::Eased<Stateful<Div>>>().is_some();
+        let rows = || div().id(("ask-rows", 7usize));
+        let mut asked = spec(&["a", "b"], false, false);
+        assert!(!animates(paged(rows(), &asked)), "a question that is alone comes with its card");
+        asked.step = Some((0, 3));
+        assert!(!animates(paged(rows(), &asked)), "the first question of a set comes with its card");
+        asked.step = Some((1, 3));
+        assert!(animates(paged(rows(), &asked)), "the second question of a set is paged to");
+        asked.step = Some((2, 3));
+        assert!(animates(paged(rows(), &asked)), "so is the third");
     }
 }
