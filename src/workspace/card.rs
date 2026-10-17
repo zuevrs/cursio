@@ -1917,15 +1917,22 @@ impl Workspace {
             if naming { family_rows::Second { element: None, taller: 0.0 } } else { self.running_second(ix, &title, line, cx) };
         let words = match field {
             Some(field) => field,
-            None => div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(13.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(SharedString::from(title))
-                .into_any_element(),
+            None => {
+                let name = div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(13.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(SharedString::from(title));
+                // A manager has its crown before its name, whether or not it began anything (not while it is being named).
+                if agent.key.0 == self.machine && self.session.is_manager(pane) {
+                    div().flex_1().min_w_0().flex().items_center().gap(px(4.0)).child(self.session_crown(ix)).child(name).into_any_element()
+                } else {
+                    name.into_any_element()
+                }
+            }
         };
         let meta = div()
             .flex()

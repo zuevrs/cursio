@@ -301,7 +301,28 @@ impl Workspace {
         )
         .into_any_element()
     }
+
+    /// The crown before the name of a manager's row in the Sessions panel, as big as the other glyph of a row and in the colour of the
+    /// crowns of the Board. It says what the row is whether or not the manager began anything: the family line and the feed under the row
+    /// say what it began. A script clicks it by `session-manager-crown` (and `session-manager-crown-N` for the row N).
+    pub(super) fn session_crown(&self, ix: usize) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let crown = div()
+            .id(("session-manager-crown", ix))
+            .flex_none()
+            .w(px(ROW_CROWN))
+            .flex()
+            .items_center()
+            .justify_center()
+            .tooltip(widgets::tip_for_icon("Manager", None, theme))
+            .child(glyph(assets::CROWN, ROW_CROWN, theme.text_faint));
+        let crown = probe::named(crown, move || format!("session-manager-crown-{ix}"));
+        probe::named(crown, || "session-manager-crown".to_string()).into_any_element()
+    }
 }
+
+/// The crown of a manager's row in the Sessions panel is as big as the glyph that stands before the tile of a pane that another one began.
+const ROW_CROWN: f32 = 11.0;
 
 #[cfg(test)]
 mod tests {
