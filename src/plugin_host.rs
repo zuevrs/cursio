@@ -92,6 +92,36 @@
 //!   `fence { lang, code }` (a request: the plugin answers `{ doc }`, a document as above, or an error) and passes the answer
 //!   to the window that asked. The host waits for one second; the window gives up sooner.
 //!
+//! ## Buttons and openers (what a plugin puts in Cursio's own controls)
+//!
+//! Three manifest tables, all of them read when the plugin is discovered and shown only while it is running (a plugin that is off
+//! or failed has none). Cursio draws the controls in its own style; the plugin gives a title and the name of a picture.
+//!
+//! - `[[pane_actions]]` (`id`, `title`, `icon`, `when = "any" | "chat" | "terminal" | "agent"`, at most 4 for a plugin): a button in
+//!   the head of a pane, and a row (with the plugin's name beside it) in the head's `...` menu where the head is too narrow. `chat`
+//!   is a pane that shows a chat, `terminal` one that shows a screen, `agent` one with an agent in it (in either form).
+//! - `[[composer_actions]]` (`id`, `title`, `icon`, at most 4): a small button at the end of the left group of a chat's composer
+//!   footer, in the footer's overflow where it is narrow.
+//! - `[[openers]]` (`id`, `title`, `glob = ["*.sqlite", "*.db"]`, at most 8, at most 8 globs each): `Open with <plugin>` in the menu of
+//!   a file in the Files panel, for the files whose name a glob names (the case of letters does not matter). It never becomes the
+//!   way a file is opened when it is clicked.
+//! - Not more than 12 pane buttons, 12 composer buttons and 12 openers are shown of all the plugins together (the first 12 in the
+//!   order of the plugin list); the rest are still the plugin's commands.
+//! - A click on a pane or composer button is the request `command { id, pane }` for the command that has the action's `id`: the
+//!   plugin declares that command as it does any other (`[[commands]]`), and what a command does has no other form. A plugin
+//!   that answers with an error is told to the person in plain words, as an error of any command is.
+//! - What the plugin answers with is what it can already say: `ui.toast`, `ui.rail.set`, `ui.panel.set`, and now
+//!   `ui.compose.insert { pane, text }` (a notification): `text` goes to the composer line of the chat in `pane`, on a new line
+//!   after what the person wrote there, and is NEVER sent: the person reads it and sends it, or does not (no plugin can press
+//!   send). Text is cut at 16 KiB, and a pane with no chat in it takes none.
+//! - `open { id, path, pane? }` (a request, 2 s): the person chose `Open with` for the opener `id` on the file at `path`. The plugin
+//!   answers `{ doc }`, a document as for a panel (`tsp::panel::news`: at most 10,000 nodes and 1 MiB), or an error. The request never
+//!   carries the file: the plugin gets the PATH and reads the file itself, as a program with the person's own rights, however big it is
+//!   (Cursio reads nothing in the plugin's name, and the peek's own `Source` side keeps its bounds). The document is drawn in the
+//!   peek beside the Files panel, with a `Preview | Source` switch; it is a still picture of the file (it has no way back to the
+//!   plugin). A plugin that does not answer in time leaves the peek as it was, with one quiet line. The host also refuses an
+//!   `open` for an opener the plugin did not declare, or for a file that none of the opener's globs names.
+//!
 //! ## 4. Budgets & Supervision (`Budgets`)
 //!
 //! - `init` or `command` reply: 2000 ms (`call_timeout`).
@@ -133,6 +163,9 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "rail",
     "panels",
     "fences",
+    "pane_actions",
+    "composer_actions",
+    "openers",
     "settings",
     "plugin",
     "tools",
@@ -276,6 +309,15 @@ fn line_of(raw: &str, needle: &str) -> usize {
     1
 }
 
+/// The first `most` bytes of `text`, or fewer so that no letter is cut in two.
+fn cut_at(text: &str, most: usize) -> &str {
+    let mut end = most.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// Converts a byte offset into a 1-based line number in `raw`.
 fn line_at_offset(raw: &str, offset: usize) -> usize {
     let clamped = offset.min(raw.len());
@@ -284,8 +326,8 @@ fn line_at_offset(raw: &str, offset: usize) -> usize {
 
 /// Parses and validates a `plugin.toml` string for a plugin living in folder `folder_name`.
 ///
-/// Unknown top-level tables (`[[tools]]`, `[[cli]]`, `[[pane_actions]]`, `[[composer_actions]]`, `[[openers]]`, etc.)
-/// are recorded in `manifest.unknown` and ignored so an older Cursio never refuses a newer manifest.
+/// Unknown top-level tables (`[[tools]]`, `[[cli]]`, etc.) are recorded in `manifest.unknown` and ignored so an older Cursio never
+/// refuses a newer manifest.
 /// Any syntax or validation problem returns `Err("line N: ...")` suitable for `PluginStatus::Invalid`.
 pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, String> {
     if raw.len() > MAX_MANIFEST_BYTES {
@@ -453,6 +495,77 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
         if !seen_fences.insert(fence.lang.as_str()) {
             let line = line_of(raw, &fence.lang);
             return Err(format!("line {line}: duplicate fence lang `{}`", fence.lang));
+        }
+    }
+
+    // Buttons and openers: the words of a title are what the person sees, so none may be empty; the ids are what a click runs.
+    if manifest.pane_actions.len() > MAX_PANE_ACTIONS {
+        let line = line_of(raw, "[[pane_actions]]");
+        return Err(format!(
+            "line {line}: plugin declares {} pane actions (at most {MAX_PANE_ACTIONS} allowed)",
+            manifest.pane_actions.len()
+        ));
+    }
+    let mut seen_pane_actions = HashSet::new();
+    for action in &manifest.pane_actions {
+        if action.id.trim().is_empty() || action.title.trim().is_empty() {
+            let line = line_of(raw, "[[pane_actions]]");
+            return Err(format!("line {line}: pane action `id` and `title` cannot be empty"));
+        }
+        if !seen_pane_actions.insert(action.id.as_str()) {
+            let line = line_of(raw, &action.id);
+            return Err(format!("line {line}: duplicate pane action id `{}`", action.id));
+        }
+    }
+    if manifest.composer_actions.len() > MAX_COMPOSER_ACTIONS {
+        let line = line_of(raw, "[[composer_actions]]");
+        return Err(format!(
+            "line {line}: plugin declares {} composer actions (at most {MAX_COMPOSER_ACTIONS} allowed)",
+            manifest.composer_actions.len()
+        ));
+    }
+    let mut seen_composer_actions = HashSet::new();
+    for action in &manifest.composer_actions {
+        if action.id.trim().is_empty() || action.title.trim().is_empty() {
+            let line = line_of(raw, "[[composer_actions]]");
+            return Err(format!("line {line}: composer action `id` and `title` cannot be empty"));
+        }
+        if !seen_composer_actions.insert(action.id.as_str()) {
+            let line = line_of(raw, &action.id);
+            return Err(format!("line {line}: duplicate composer action id `{}`", action.id));
+        }
+    }
+    if manifest.openers.len() > MAX_OPENERS {
+        let line = line_of(raw, "[[openers]]");
+        return Err(format!(
+            "line {line}: plugin declares {} openers (at most {MAX_OPENERS} allowed)",
+            manifest.openers.len()
+        ));
+    }
+    let mut seen_openers = HashSet::new();
+    for opener in &manifest.openers {
+        if opener.id.trim().is_empty() || opener.title.trim().is_empty() {
+            let line = line_of(raw, "[[openers]]");
+            return Err(format!("line {line}: opener `id` and `title` cannot be empty"));
+        }
+        if !seen_openers.insert(opener.id.as_str()) {
+            let line = line_of(raw, &opener.id);
+            return Err(format!("line {line}: duplicate opener id `{}`", opener.id));
+        }
+        if opener.glob.is_empty() || opener.glob.len() > MAX_OPENER_GLOBS {
+            let line = line_of(raw, &opener.id);
+            return Err(format!(
+                "line {line}: opener `{}` needs 1 to {MAX_OPENER_GLOBS} globs in `glob`, like [\"*.sqlite\"]",
+                opener.id
+            ));
+        }
+        if let Some(bad) = opener.glob.iter().find(|glob| glob.trim().is_empty() || glob.len() > MAX_GLOB_BYTES || glob.chars().any(char::is_control)) {
+            let line = line_of(raw, &opener.id);
+            return Err(format!(
+                "line {line}: opener `{}` has a glob that is empty, longer than {MAX_GLOB_BYTES} bytes or holds a control character: `{}`",
+                opener.id,
+                bad.escape_debug()
+            ));
         }
     }
 
@@ -1027,10 +1140,25 @@ pub enum EngineEffect {
         token: u64,
         result: Result<tsp::Native, String>,
     },
+    /// The answer to an `open` that a window asked for (`token` is what the window's request was given): the document that the
+    /// plugin drew of the file, or why there is none.
+    OpenDone {
+        token: u64,
+        result: Result<tsp::Native, String>,
+    },
+    /// A plugin put words on the composer line of the chat in a pane (`ui.compose.insert`): every window is told, and the one that
+    /// has that chat takes them, after what the person wrote and unsent.
+    ComposeInsert {
+        plugin: String,
+        pane: u32,
+        text: String,
+    },
 }
 
 /// How long the host waits for a plugin to draw a fence.
 pub const FENCE_WAIT: Duration = Duration::from_secs(1);
+/// How long the host waits for a plugin to open a file (`open`): the window gives up at the same time.
+pub const OPEN_WAIT: Duration = Duration::from_secs(2);
 /// How seldom the window is told, by a toast, that a panel's document was not taken.
 const PANEL_TOAST_EVERY: Duration = Duration::from_secs(5);
 
@@ -1089,6 +1217,8 @@ pub struct PluginSlot {
     pub fences: BTreeMap<u64, (u64, Instant)>,
     pub source_info: Option<PluginSource>,
     pub update_watch: Option<UpdateWatch>,
+    /// `rpc_id -> (token, deadline)` of the `open` requests that wait for this plugin's answer.
+    pub opens: BTreeMap<u64, (u64, Instant)>,
 }
 
 /// Active 20-second post-update health watch on a restarted plugin.
@@ -1143,6 +1273,7 @@ impl PluginSlot {
             fences: BTreeMap::new(),
             source_info: None,
             update_watch: None,
+            opens: BTreeMap::new(),
         }
     }
 
@@ -1234,6 +1365,12 @@ impl PluginSlot {
                 effects.push(EngineEffect::FenceDone { token, result: Err("the plugin did not answer in time".to_string()) });
             }
         }
+        let slow: Vec<u64> = self.opens.iter().filter(|(_, (_, deadline))| now >= *deadline).map(|(rpc, _)| *rpc).collect();
+        for rpc in slow {
+            if let Some((token, _)) = self.opens.remove(&rpc) {
+                effects.push(EngineEffect::OpenDone { token, result: Err(format!("{ERR_TIMEOUT}: the plugin did not answer in time")) });
+            }
+        }
     }
 
     /// Resolved settings map combining `[[settings]]` defaults with `[plugin.<id>]` overrides.
@@ -1306,6 +1443,9 @@ impl PluginSlot {
                     source: self.source_info.as_ref().map(PluginSource::summary_label),
                     behind: self.source_info.as_ref().is_some_and(|s| s.behind),
                     rolled_back: self.source_info.as_ref().and_then(|s| s.rolled_back.clone()),
+                    pane_actions: m.pane_actions.clone(),
+                    composer_actions: m.composer_actions.clone(),
+                    openers: m.openers.clone(),
                 }
             }
             Err(reason) => PluginSummary {
@@ -1330,6 +1470,9 @@ impl PluginSlot {
                 source: self.source_info.as_ref().map(PluginSource::summary_label),
                 behind: self.source_info.as_ref().is_some_and(|s| s.behind),
                 rolled_back: self.source_info.as_ref().and_then(|s| s.rolled_back.clone()),
+                pane_actions: Vec::new(),
+                composer_actions: Vec::new(),
+                openers: Vec::new(),
             },
         }
     }
@@ -1523,6 +1666,9 @@ impl Engine {
         }
         for (_, (token, _)) in std::mem::take(&mut slot.fences) {
             effects.push(EngineEffect::FenceDone { token, result: Err("plugin stopped".to_string()) });
+        }
+        for (_, (token, _)) in std::mem::take(&mut slot.opens) {
+            effects.push(EngineEffect::OpenDone { token, result: Err("plugin stopped".to_string()) });
         }
         let pending = std::mem::take(&mut slot.pending_commands);
         for (_, (req_token, _, _)) in pending {
@@ -1980,6 +2126,29 @@ impl Engine {
         Ok(vec![EngineEffect::SendLine { id: id.to_string(), run_id, line }])
     }
 
+    /// Asks a running plugin to open a file that one of its openers names: `open { id, path, pane? }`, answered with `{ doc }`. Only
+    /// the path goes (see `OpenParams`). The answer comes back as `EngineEffect::OpenDone { token }`, and so does every way that it
+    /// cannot: an opener that the plugin does not have, and a file that none of its globs names, are refused here.
+    pub fn open(&mut self, id: &str, opener: &str, path: &str, pane: Option<u32>, token: u64, now: Instant) -> Result<Vec<EngineEffect>, String> {
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Err(format!("no plugin is called `{id}`"));
+        };
+        let Some(run_id) = slot.run_id else {
+            return Err(format!("`{id}` is not running"));
+        };
+        let Some(spec) = slot.manifest.as_ref().ok().and_then(|manifest| manifest.openers.iter().find(|spec| spec.id == opener)) else {
+            return Err(format!("`{id}` has no way to open files called `{opener}`"));
+        };
+        if !spec.opens(path) {
+            return Err(format!("`{id}` does not open that kind of file"));
+        }
+        let rpc_id = slot.next_rpc_id;
+        slot.next_rpc_id += 1;
+        slot.opens.insert(rpc_id, (token, now + OPEN_WAIT));
+        let line = RpcFrame::Request(RpcRequest::call(rpc_id, "open", OpenParams { id: opener.to_string(), path: path.to_string(), pane })).to_line();
+        Ok(vec![EngineEffect::SendLine { id: id.to_string(), run_id, line }])
+    }
+
     /// Records a failure for `(id, run_id)`, kills the process, and either schedules a 1s/2s backoff
     /// restart or trips the 3-failures-in-60s circuit breaker (`PluginStatus::Failed`).
     pub fn fail_plugin(&mut self, id: &str, run_id: u64, reason: impl Into<String>, permanent: bool, now: Instant) -> Vec<EngineEffect> {
@@ -2215,6 +2384,19 @@ impl Engine {
                         }
                     };
                     effects.push(EngineEffect::FenceDone { token, result });
+                } else if let Some(rpc_id) = resp.id.as_u64()
+                    && let Some((token, _)) = slot.opens.remove(&rpc_id)
+                {
+                    // The same shape as a fence's answer, and as little a reason to fail the plugin: a file that it could not open is
+                    // a message to the person.
+                    let result = match resp.error {
+                        Some(err) => Err(format!("{}: {}", err.code, err.message)),
+                        None => {
+                            let answer = resp.result.unwrap_or(Value::Null);
+                            tsp::panel::news(answer.get("doc").unwrap_or(&answer)).map_err(|refused| refused.message().to_string())
+                        }
+                    };
+                    effects.push(EngineEffect::OpenDone { token, result });
                 }
                 (effects, None)
             }
@@ -2382,6 +2564,14 @@ impl Engine {
             }
             HostCall::UiPanelClose { id: panel_id } => {
                 slot.close_panel(panel_id, effects);
+                Some(respond_ok(req_id, json!({ "ok": true })))
+            }
+            HostCall::UiComposeInsert { pane, text } => {
+                // Words for a person to read and send: bounded, and never sent from here. An empty one is nothing to put.
+                let text = cut_at(text, MAX_COMPOSE_BYTES);
+                if !text.trim().is_empty() {
+                    effects.push(EngineEffect::ComposeInsert { plugin: id.to_string(), pane: *pane, text: text.to_string() });
+                }
                 Some(respond_ok(req_id, json!({ "ok": true })))
             }
             HostCall::UiOpen { path_or_url } => {
@@ -2910,6 +3100,10 @@ pub trait HostBackend: Send + Sync + 'static {
     fn close_panel(&self, _plugin: String, _panel: String) {}
     /// Passes the answer to a fence to the window that asked (`token` is what the request was given).
     fn fence_done(&self, _token: u64, _result: Result<tsp::Native, String>) {}
+    /// Passes the answer to an `open` to the window that asked (`token` is what the request was given).
+    fn open_done(&self, _token: u64, _result: Result<tsp::Native, String>) {}
+    /// Tells every window that a plugin put words on the composer line of the chat in `pane`.
+    fn compose_insert(&self, _plugin: String, _pane: u32, _text: String) {}
 }
 
 /// Configuration for starting a live plugin host supervisor thread.
@@ -2988,6 +3182,13 @@ enum ControlMsg {
         id: String,
         lang: String,
         code: String,
+        token: u64,
+    },
+    Open {
+        id: String,
+        opener: String,
+        path: String,
+        pane: Option<u32>,
         token: u64,
     },
 }
@@ -3160,6 +3361,12 @@ impl Handle {
     /// host is not running, which is the one case where nothing will be said.
     pub fn fence(&self, id: &str, lang: &str, code: &str, token: u64) -> bool {
         self.tx.send(ControlMsg::Fence { id: id.to_string(), lang: lang.to_string(), code: code.to_string(), token }).is_ok()
+    }
+
+    /// Asks a plugin to open a file by one of its openers; the answer, or why there is none, is `HostBackend::open_done(token, ..)`.
+    /// False when the host is not running, which is the one case where nothing will be said.
+    pub fn open(&self, id: &str, opener: &str, path: &str, pane: Option<u32>, token: u64) -> bool {
+        self.tx.send(ControlMsg::Open { id: id.to_string(), opener: opener.to_string(), path: path.to_string(), pane, token }).is_ok()
     }
 }
 
@@ -3586,6 +3793,12 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     .unwrap_or_else(|why| vec![EngineEffect::FenceDone { token, result: Err(why) }]);
                 apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
             }
+            Ok(ControlMsg::Open { id, opener, path, pane, token }) => {
+                let effects = engine
+                    .open(&id, &opener, &path, pane, token, now)
+                    .unwrap_or_else(|why| vec![EngineEffect::OpenDone { token, result: Err(why) }]);
+                apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
@@ -3988,6 +4201,8 @@ fn apply_effects(
             EngineEffect::PanelNews { plugin, panel, news } => setup.backend.broadcast_panel(plugin, panel, news),
             EngineEffect::PanelClosed { plugin, panel } => setup.backend.close_panel(plugin, panel),
             EngineEffect::FenceDone { token, result } => setup.backend.fence_done(token, result),
+            EngineEffect::OpenDone { token, result } => setup.backend.open_done(token, result),
+            EngineEffect::ComposeInsert { plugin, pane, text } => setup.backend.compose_insert(plugin, pane, text),
             EngineEffect::BuildAndStart {
                 id,
                 dir,
@@ -4125,7 +4340,7 @@ max = 300
 [[tools]]
 name = "linear_fetch"
 
-[[openers]]
+[[hooks]]
 pattern = "*.linear"
 "#;
 
@@ -4149,8 +4364,8 @@ pattern = "*.linear"
         assert_eq!(parsed.settings.len(), 2);
         assert_eq!(parsed.tools.len(), 1);
         assert_eq!(parsed.tools[0].name, "linear_fetch");
-        assert!(parsed.unknown.contains(&"openers".to_string()));
-        assert_eq!(parsed.ignored_note().as_deref(), Some("ignored: openers"));
+        assert!(parsed.unknown.contains(&"hooks".to_string()));
+        assert_eq!(parsed.ignored_note().as_deref(), Some("ignored: hooks"));
     }
 
     #[test]
@@ -5178,6 +5393,162 @@ description = "Clashes with a-b fetch."
         assert!(sent["params"]["input"].is_object());
         assert!(engine.panel_input("demo", "other", click.clone()).is_empty(), "a panel the plugin does not have");
         assert!(engine.panel_input("nobody", "main", click).is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    // ---- buttons and openers ---------------------------------------------------------------------------------
+
+    const BUTTONS_MANIFEST: &str = r#"id = "demo"
+name = "Demo"
+version = "0.1.0"
+run = ["sh", "-c", "true"]
+
+[[pane_actions]]
+id = "refresh"
+title = "Refresh"
+icon = "reload"
+when = "agent"
+
+[[pane_actions]]
+id = "note"
+title = "Note"
+
+[[composer_actions]]
+id = "review"
+title = "Review PR"
+icon = "git-pull-request"
+
+[[openers]]
+id = "tables"
+title = "Tables"
+glob = ["*.sqlite", "*.db"]
+"#;
+
+    /// An engine with one plugin, `demo`, that is running (its first run is 1) and declares `BUTTONS_MANIFEST`.
+    fn running_buttons(name: &str, t0: Instant) -> (Engine, PathBuf) {
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-buttons-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let mut engine = Engine::new(Budgets::default(), tmp.clone(), None, false);
+        let manifest = parse_manifest(BUTTONS_MANIFEST, "demo").unwrap();
+        let disc = DiscoveredPlugin { id: "demo".to_string(), dir: tmp.clone(), manifest_sha256: Some("sha1".to_string()), manifest: Ok(manifest) };
+        let mut approvals = ApprovalStore::default();
+        approvals.approve("demo", "sha1", "cli", 1);
+        engine.sync(vec![disc], &HashSet::from(["demo"].map(String::from)), &approvals, &BTreeMap::new(), t0);
+        assert_eq!(engine.slots["demo"].status, PluginStatus::Running);
+        // The plugin has said hello: a plugin that was still at its init would be failed at two seconds, as long as an open waits.
+        engine.on_stdout_line("demo", 1, &json!({ "jsonrpc": "2.0", "id": 1, "result": { "protocol": 1 } }).to_string(), t0);
+        assert!(engine.slots["demo"].init_deadline.is_none());
+        (engine, tmp)
+    }
+
+    fn sent_line(effects: &[EngineEffect]) -> Value {
+        let line = effects.iter().find_map(|effect| match effect { EngineEffect::SendLine { line, .. } => Some(line.clone()), _ => None }).expect("a line for the plugin");
+        serde_json::from_str(&line).unwrap()
+    }
+
+    #[test]
+    fn the_tables_of_buttons_and_openers_are_read_shown_in_the_summary_and_held_to_their_caps_and_words() {
+        let parsed = parse_manifest(BUTTONS_MANIFEST, "demo").expect("valid manifest");
+        assert_eq!(parsed.pane_actions.len(), 2);
+        assert_eq!((parsed.pane_actions[0].id.as_str(), parsed.pane_actions[0].icon.as_str(), parsed.pane_actions[0].when), ("refresh", "reload", PaneWhen::Agent));
+        assert_eq!(parsed.pane_actions[1].when, PaneWhen::Any, "a button that says nothing of `when` is for any pane");
+        assert_eq!(parsed.composer_actions[0].title, "Review PR");
+        assert_eq!(parsed.openers[0].glob, ["*.sqlite", "*.db"]);
+        assert!(parsed.unknown.is_empty(), "the three tables are known now: {:?}", parsed.unknown);
+        let t0 = Instant::now();
+        let (engine, tmp) = running_buttons("summary", t0);
+        let summary = engine.slots["demo"].summary();
+        assert_eq!((summary.pane_actions.len(), summary.composer_actions.len(), summary.openers.len()), (2, 1, 1));
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        let table = |name: &str, id: &str| format!("[[{name}]]\nid = \"{id}\"\ntitle = \"T\"\nglob = [\"*.x\"]\n");
+        let head = "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\", \"-c\", \"true\"]\n";
+        let many = |name: &str, count: usize| (0..count).map(|at| table(name, &format!("a{at}"))).collect::<String>();
+        for (name, most) in [("pane_actions", MAX_PANE_ACTIONS), ("composer_actions", MAX_COMPOSER_ACTIONS), ("openers", MAX_OPENERS)] {
+            assert!(parse_manifest(&format!("{head}{}", many(name, most)), "demo").is_ok(), "{name}: exactly the most is allowed");
+            let err = parse_manifest(&format!("{head}{}", many(name, most + 1)), "demo").unwrap_err();
+            assert!(err.contains(&format!("at most {most}")), "{name}: {err}");
+        }
+        let refused = |extra: &str| parse_manifest(&format!("{head}{extra}"), "demo").unwrap_err();
+        assert!(refused("[[pane_actions]]\nid = \"a\"\ntitle = \" \"\n").contains("cannot be empty"));
+        assert!(refused(&format!("{}{}", table("composer_actions", "a"), table("composer_actions", "a"))).contains("duplicate composer action id `a`"));
+        assert!(refused("[[pane_actions]]\nid = \"a\"\ntitle = \"A\"\nwhen = \"sidebar\"\n").contains("sidebar"), "a place that is not one is refused, by name");
+        assert!(refused("[[openers]]\nid = \"a\"\ntitle = \"A\"\n").contains("needs 1 to 8 globs"), "an opener with no file to open is no opener");
+        assert!(refused("[[openers]]\nid = \"a\"\ntitle = \"A\"\nglob = [\"\"]\n").contains("empty"));
+        assert!(refused(&format!("[[openers]]\nid = \"a\"\ntitle = \"A\"\nglob = [\"{}\"]\n", "x".repeat(MAX_GLOB_BYTES + 1))).contains("longer than"));
+    }
+
+    #[test]
+    fn a_file_is_opened_by_the_plugin_that_declares_the_opener_for_a_name_its_glob_names_and_answered_with_a_document_an_error_or_given_up_after_two_seconds() {
+        let t0 = Instant::now();
+        let (mut engine, tmp) = running_buttons("open", t0);
+        let path = "/p/my data/Orders 2024.SQLite";
+        let asked = engine.open("demo", "tables", path, Some(3), 7, t0).expect("a file that the opener names");
+        let sent = sent_line(&asked);
+        assert_eq!(sent["method"], json!("open"));
+        assert_eq!(sent["params"], json!({ "id": "tables", "path": path, "pane": 3 }), "the path goes, and no bytes of the file");
+        let answer = json!({ "jsonrpc": "2.0", "id": sent["id"], "result": { "doc": text_doc("three tables") } }).to_string();
+        let done = engine.on_stdout_line("demo", 1, &answer, t0 + Duration::from_millis(30)).0;
+        assert!(done.iter().any(|effect| matches!(effect, EngineEffect::OpenDone { token: 7, result: Ok(news) } if words_of(news).contains("three tables"))), "{done:?}");
+        // Without a pane in front, none is said.
+        let asked = engine.open("demo", "tables", "/p/a.db", None, 8, t0).unwrap();
+        let sent = sent_line(&asked);
+        assert!(sent["params"].get("pane").is_none(), "{sent}");
+        // An error is the person's to be told; the plugin is not failed for a file that it could not open.
+        let answer = json!({ "jsonrpc": "2.0", "id": sent["id"], "error": { "code": "bad_params", "message": "not a database" } }).to_string();
+        let done = engine.on_stdout_line("demo", 1, &answer, t0 + Duration::from_millis(30)).0;
+        assert!(done.iter().any(|effect| matches!(effect, EngineEffect::OpenDone { token: 8, result: Err(why) } if why.contains("not a database"))), "{done:?}");
+        assert_eq!(engine.slots["demo"].status, PluginStatus::Running);
+        // What is not a document is an error, not a document (the budgets of a document are `tsp::panel::news`'s, as for a panel).
+        let asked = engine.open("demo", "tables", "/p/b.db", None, 9, t0).unwrap();
+        let answer = json!({ "jsonrpc": "2.0", "id": sent_line(&asked)["id"], "result": { "doc": "three tables" } }).to_string();
+        let done = engine.on_stdout_line("demo", 1, &answer, t0 + Duration::from_millis(30)).0;
+        assert!(done.iter().any(|effect| matches!(effect, EngineEffect::OpenDone { token: 9, result: Err(_) })), "{done:?}");
+        // Nobody answers: given up after two seconds, with the small word that says why.
+        engine.open("demo", "tables", "/p/c.db", None, 10, t0).unwrap();
+        assert!(!engine.tick(t0 + OPEN_WAIT / 2).iter().any(|effect| matches!(effect, EngineEffect::OpenDone { .. })));
+        let late = engine.tick(t0 + OPEN_WAIT);
+        assert!(late.iter().any(|effect| matches!(effect, EngineEffect::OpenDone { token: 10, result: Err(why) } if why.starts_with("timeout:"))), "{late:?}");
+        // What is not asked: an opener that the plugin does not have, a file that no glob names, a plugin that is not there.
+        assert!(engine.open("demo", "nothing", "/p/a.db", None, 11, t0).unwrap_err().contains("nothing"));
+        assert!(engine.open("demo", "tables", "/p/notes.txt", None, 12, t0).unwrap_err().contains("does not open"));
+        assert!(engine.open("demo", "tables", "/p/dir.db/readme", None, 13, t0).is_err(), "the name is held to the glob, not a folder before it");
+        assert!(engine.open("nobody", "tables", "/p/a.db", None, 14, t0).is_err());
+        // A plugin that stops while a file waits tells the window at once.
+        engine.open("demo", "tables", "/p/d.db", None, 15, t0).unwrap();
+        let stopped = engine.fail_plugin("demo", 1, "boom", true, t0 + Duration::from_millis(100));
+        assert!(stopped.iter().any(|effect| matches!(effect, EngineEffect::OpenDone { token: 15, result: Err(why) } if why == "plugin stopped")), "{stopped:?}");
+        assert!(engine.open("demo", "tables", "/p/a.db", None, 16, t0).unwrap_err().contains("not running"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn words_for_the_composer_are_told_to_the_windows_cut_at_a_letter_and_never_sent_to_a_pane() {
+        let t0 = Instant::now();
+        let (mut engine, tmp) = running_buttons("compose", t0);
+        let call = |engine: &mut Engine, text: &str| {
+            let line = json!({ "jsonrpc": "2.0", "id": 5, "method": "ui.compose.insert", "params": { "pane": 3, "text": text } }).to_string();
+            engine.on_stdout_line("demo", 1, &line, t0)
+        };
+        let (effects, passed_on) = call(&mut engine, "Review PR 12");
+        assert!(passed_on.is_none(), "it is the host's own: nothing is handed to the server, which is where a pane is typed into");
+        assert!(effects.iter().any(|effect| matches!(effect, EngineEffect::ComposeInsert { plugin, pane: 3, text } if plugin == "demo" && text == "Review PR 12")), "{effects:?}");
+        assert_eq!(sent_line(&effects)["result"], json!({ "ok": true }), "the plugin is told that it was taken");
+        assert!(
+            !effects.iter().any(|effect| matches!(effect, EngineEffect::Kill { .. } | EngineEffect::Log { .. } | EngineEffect::BroadcastToast { .. })),
+            "nothing else is done with it: {effects:?}"
+        );
+        // Words that are nothing are nothing to put; the plugin is still answered.
+        let (effects, _) = call(&mut engine, " \n ");
+        assert!(!effects.iter().any(|effect| matches!(effect, EngineEffect::ComposeInsert { .. })));
+        assert_eq!(sent_line(&effects)["result"], json!({ "ok": true }));
+        // A long text is cut at the most, and not in the middle of a letter.
+        let long = "\u{e9}".repeat(MAX_COMPOSE_BYTES);
+        let (effects, _) = call(&mut engine, &long);
+        let told = effects.iter().find_map(|effect| match effect { EngineEffect::ComposeInsert { text, .. } => Some(text.clone()), _ => None }).expect("the words that fit");
+        assert!(told.len() <= MAX_COMPOSE_BYTES && told.chars().all(|letter| letter == '\u{e9}'), "{}", told.len());
+        assert_eq!(cut_at("a\u{e9}", 2), "a", "a letter of two bytes is not cut in two");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

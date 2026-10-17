@@ -30,6 +30,20 @@ pub const MAX_RAIL_CHIPS: usize = 4;
 pub const MAX_PANELS: usize = 4;
 /// Maximum number of code-fence renderers a single plugin may declare in `plugin.toml`.
 pub const MAX_FENCES: usize = 8;
+/// Maximum number of buttons in a pane's head that a single plugin may declare (`[[pane_actions]]`).
+pub const MAX_PANE_ACTIONS: usize = 4;
+/// Maximum number of buttons in a chat's composer that a single plugin may declare (`[[composer_actions]]`).
+pub const MAX_COMPOSER_ACTIONS: usize = 4;
+/// Maximum number of "Open with" entries that a single plugin may declare (`[[openers]]`).
+pub const MAX_OPENERS: usize = 8;
+/// Maximum number of globs of one opener, and the longest of them in bytes.
+pub const MAX_OPENER_GLOBS: usize = 8;
+pub const MAX_GLOB_BYTES: usize = 96;
+/// How many pane buttons, composer buttons and openers a window shows of all plugins together (each kind by itself): a plugin
+/// that came later than the twelfth has the rest in its commands.
+pub const MAX_SHOWN_CONTROLS: usize = 12;
+/// The most bytes of words that one `ui.compose.insert` may put on a composer line.
+pub const MAX_COMPOSE_BYTES: usize = 16 * 1024;
 /// Maximum number of settings a single plugin may declare in `plugin.toml`.
 pub const MAX_SETTINGS: usize = 16;
 /// Maximum number of MCP tools a single plugin may declare in `[[tools]]` of `plugin.toml`.
@@ -275,6 +289,156 @@ pub struct PluginFenceSpec {
     pub lang: String,
 }
 
+/// Which panes a button in a pane's head is for (`when` of `[[pane_actions]]`): any pane, a pane that shows a chat, a pane that shows
+/// a terminal screen, or a pane that has an agent in it (whichever form it is shown in).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PaneWhen {
+    #[default]
+    Any,
+    Chat,
+    Terminal,
+    Agent,
+}
+
+impl PaneWhen {
+    pub fn word(self) -> &'static str {
+        match self {
+            PaneWhen::Any => "any",
+            PaneWhen::Chat => "chat",
+            PaneWhen::Terminal => "terminal",
+            PaneWhen::Agent => "agent",
+        }
+    }
+
+    /// Whether a pane is one this is for: `chat` says it shows a chat (and not a screen), `agent` says an agent is in it.
+    pub fn holds(self, chat: bool, agent: bool) -> bool {
+        match self {
+            PaneWhen::Any => true,
+            PaneWhen::Chat => chat,
+            PaneWhen::Terminal => !chat,
+            PaneWhen::Agent => agent,
+        }
+    }
+}
+
+/// A button in the head of a pane, declared in `[[pane_actions]]` of `plugin.toml`. A click is the plugin's command `id`, run for that
+/// pane (the same request as `PluginRunCommand`): the plugin must declare a command of that id, or the button says that it cannot.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginPaneActionSpec {
+    pub id: String,
+    pub title: String,
+    /// The name of a picture Cursio knows (`bolt`, `sparkles`, `gear`, `play` ...); one it does not know is drawn as a bolt.
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub when: PaneWhen,
+}
+
+/// A button in the composer of a chat, declared in `[[composer_actions]]` of `plugin.toml`. A click is the plugin's command `id`, run
+/// for the chat's pane. What the plugin answers with is words for the composer line (`ui.compose.insert`): they are never sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginComposerActionSpec {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub icon: String,
+}
+
+/// A way to open a file that a plugin offers in the menu of the Files panel (`Open with <plugin>`), declared in `[[openers]]`. `glob`
+/// says which files: `["*.sqlite", "*.db"]` (see `glob_matches`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginOpenerSpec {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub glob: Vec<String>,
+}
+
+impl PluginOpenerSpec {
+    /// Whether this opener is offered for a file.
+    pub fn opens(&self, path: &str) -> bool {
+        self.glob.iter().any(|glob| glob_matches(glob, path))
+    }
+}
+
+/// Whether a file's path is one that a glob names. `*` stands for any run of letters but `/`, `**` for any run, `**/` for any number of
+/// folders (none too: `docs/**/*.md` is `docs/a.md`), `?` for one letter, and the case of letters does not matter (`*.sqlite` is
+/// `Orders.SQLite`). A glob with no `/` is held against the name of the file; one with a `/` against the end of the path, from a
+/// folder's start (`data/*.csv` is `/p/data/a b.csv` and not `/p/mydata/a.csv`); one that starts with `/` against the whole path.
+/// Spaces and other letters are what they are: they are not special. An empty glob names nothing.
+pub fn glob_matches(glob: &str, path: &str) -> bool {
+    #[derive(Clone, Copy)]
+    enum Part {
+        Letter(char),
+        One,
+        Run,
+        Deep,
+        Folders,
+    }
+    let glob = glob.trim();
+    if glob.is_empty() || path.is_empty() {
+        return false;
+    }
+    let mut parts: Vec<Part> = Vec::new();
+    let mut letters = glob.chars().flat_map(char::to_lowercase).peekable();
+    while let Some(letter) = letters.next() {
+        parts.push(match letter {
+            '*' if letters.peek() == Some(&'*') => {
+                while letters.peek() == Some(&'*') {
+                    letters.next();
+                }
+                if letters.peek() == Some(&'/') {
+                    letters.next();
+                    Part::Folders
+                } else {
+                    Part::Deep
+                }
+            }
+            '*' => Part::Run,
+            '?' => Part::One,
+            other => Part::Letter(other),
+        });
+    }
+    // What is looked at is the end of a long path: a name is never so long that its start is the point.
+    let text: Vec<char> = path.chars().flat_map(char::to_lowercase).collect();
+    let text = &text[text.len().saturating_sub(1024)..];
+    let fits = |from: usize| -> bool {
+        let rest = &text[from..];
+        // `ahead[at]`: the parts from here on hold for the letters of `rest` from `at` on.
+        let mut ahead = vec![false; rest.len() + 1];
+        ahead[rest.len()] = true;
+        for part in parts.iter().rev() {
+            let mut here = vec![false; rest.len() + 1];
+            // `folders[at]`: some letters from `at` on, the last of them a `/`, are what `**/` took.
+            let mut folders = vec![false; rest.len() + 1];
+            for at in (0..=rest.len()).rev() {
+                let next = rest.get(at).copied();
+                here[at] = match part {
+                    Part::Letter(want) => next == Some(*want) && ahead[at + 1],
+                    Part::One => next.is_some_and(|got| got != '/') && ahead[at + 1],
+                    Part::Run => ahead[at] || (next.is_some_and(|got| got != '/') && here[at + 1]),
+                    Part::Deep => ahead[at] || (next.is_some() && here[at + 1]),
+                    Part::Folders => {
+                        folders[at] = next.is_some() && ((next == Some('/') && ahead[at + 1]) || folders[at + 1]);
+                        ahead[at] || folders[at]
+                    }
+                };
+            }
+            ahead = here;
+        }
+        ahead[0]
+    };
+    if !glob.contains('/') {
+        let name = text.iter().rposition(|letter| *letter == '/').map_or(0, |slash| slash + 1);
+        return fits(name);
+    }
+    if glob.starts_with('/') {
+        return fits(0);
+    }
+    std::iter::once(0).chain(text.iter().enumerate().filter(|(_, letter)| **letter == '/').map(|(at, _)| at + 1)).any(fits)
+}
+
 /// Schema kind of a plugin setting (`[[settings]] kind = "switch"|"number"|"text"|"choice"`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -413,8 +577,8 @@ pub type ManifestCli = PluginCliSpec;
 
 /// Parsed and validated `plugin.toml` manifest.
 ///
-/// Unknown tables (`[[pane_actions]]`, `[[composer_actions]]`, `[[openers]]`, etc.)
-/// are recorded in `unknown` and ignored so an older Cursio never refuses a newer manifest.
+/// Unknown tables (`[[tools]]`, `[[cli]]`, etc.) are recorded in `unknown` and ignored so an older Cursio never refuses a newer
+/// manifest.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PluginManifest {
     pub id: String,
@@ -437,6 +601,15 @@ pub struct PluginManifest {
     pub fences: Vec<PluginFenceSpec>,
     #[serde(default)]
     pub settings: Vec<PluginSettingSpec>,
+    /// Buttons in a pane's head (`[[pane_actions]]`), each the plugin's command of the same id run for that pane.
+    #[serde(default)]
+    pub pane_actions: Vec<PluginPaneActionSpec>,
+    /// Buttons in a chat's composer (`[[composer_actions]]`), each a command run for the chat's pane.
+    #[serde(default)]
+    pub composer_actions: Vec<PluginComposerActionSpec>,
+    /// Files that the plugin opens (`[[openers]]`): `Open with <plugin>` in the menu of the Files panel.
+    #[serde(default)]
+    pub openers: Vec<PluginOpenerSpec>,
     /// Names of unknown top-level keys or tables in `plugin.toml` that were ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown: Vec<String>,
@@ -506,6 +679,18 @@ impl Default for InitResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandParams {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<u32>,
+}
+
+/// `open` request parameters sent from host to plugin (`[[openers]]`): which opener of the plugin, and the file's path. The request
+/// never holds the file: a plugin is a program with the person's own rights and reads the file itself, of whatever size (Cursio reads
+/// nothing of it in the plugin's name; a file over 8 MiB is not read for the peek's own `Source` side either). `pane` is the pane in
+/// front when the person chose it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenParams {
+    pub id: String,
+    pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane: Option<u32>,
 }
@@ -895,6 +1080,12 @@ pub enum HostCall {
     UiPanelClose {
         id: String,
     },
+    /// `ui.compose.insert { pane, text }`: words for the composer line of the chat in `pane`, put on a new line after what the person
+    /// has written there. They are never sent: the person sends them, or does not.
+    UiComposeInsert {
+        pane: u32,
+        text: String,
+    },
 }
 
 impl HostCall {
@@ -1074,6 +1265,7 @@ impl HostCall {
                 Ok(HostCall::UiPanelSet { id, title, content })
             }
             "ui.panel.close" => Ok(HostCall::UiPanelClose { id: opt_str("panel").map_or_else(|| str_field("id"), Ok)? }),
+            "ui.compose.insert" => Ok(HostCall::UiComposeInsert { pane: u32_field("pane")?, text: str_field("text")? }),
             "ui.open" => {
                 let path_or_url = opt_str("path_or_url")
                     .or_else(|| opt_str("url"))
@@ -1201,6 +1393,13 @@ pub struct PluginSummary {
     pub behind: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rolled_back: Option<String>,
+    /// The buttons this plugin puts in a pane's head, in a chat's composer, and the files it opens (from its manifest).
+    #[serde(default)]
+    pub pane_actions: Vec<PluginPaneActionSpec>,
+    #[serde(default)]
+    pub composer_actions: Vec<PluginComposerActionSpec>,
+    #[serde(default)]
+    pub openers: Vec<PluginOpenerSpec>,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.
@@ -1403,5 +1602,78 @@ mod tests {
         );
         let err = HostCall::from_rpc("fetch.get", &json!({})).unwrap_err();
         assert_eq!(err.0, ERR_UNKNOWN_METHOD);
+    }
+
+    #[test]
+    fn a_glob_names_a_file_by_its_name_whatever_the_case_of_its_letters_and_spaces_in_the_path() {
+        // The name, whatever the folders before it, and whatever the case.
+        assert!(glob_matches("*.sqlite", "/Users/me/data/orders.sqlite"));
+        assert!(glob_matches("*.sqlite", "/Users/me/data/ORDERS.SQLITE"));
+        assert!(glob_matches("*.SQLite", "/Users/me/data/orders.sqlite"));
+        assert!(glob_matches("*.sqlite", "orders.sqlite"));
+        // Spaces are letters like the others, in the name and in the folders.
+        assert!(glob_matches("*.sqlite", "/Users/me/My Data/Orders 2024.Sqlite"));
+        assert!(glob_matches("orders 20??.sqlite", "/p/My Data/Orders 2024.Sqlite"));
+        assert!(glob_matches("*.csv", "/Users/me/Q3 report (final).CSV"));
+        // The end of the name is the end of the glob: nothing is named by a part of its name, and `*` does not cross a folder.
+        assert!(!glob_matches("*.db", "/p/a.db.bak"));
+        assert!(!glob_matches("*.db", "/p/dir.db/readme"));
+        assert!(!glob_matches("*.db", "/p/dir.db/"));
+        assert!(!glob_matches("a*", "/p/dir/b"));
+        assert!(glob_matches("*", "/p/dir/b"), "a lone star is any name");
+        assert!(glob_matches("?.md", "/p/a.md") && !glob_matches("?.md", "/p/ab.md"));
+        // A glob with a folder is held against the end of the path from a folder's start; `**` crosses folders, `/` at the start anchors.
+        assert!(glob_matches("data/*.csv", "/p/data/a b.csv"));
+        assert!(glob_matches("Data/*.CSV", "/p/data/a b.csv"));
+        assert!(!glob_matches("data/*.csv", "/p/mydata/a.csv"));
+        assert!(!glob_matches("data/*.csv", "/p/data/deep/a.csv"));
+        assert!(glob_matches("data/**/*.csv", "/p/data/deep/er/a.csv"));
+        assert!(glob_matches("data/**/*.csv", "/p/data/a.csv"), "`**/` is any number of folders, none too");
+        assert!(!glob_matches("data/**/*.csv", "/p/data/deep/a.txt") && !glob_matches("data/**/*.csv", "/p/datax/a.csv"));
+        assert!(glob_matches("**/*.csv", "/p/data/a.csv") && glob_matches("**/*.csv", "a.csv"));
+        assert!(glob_matches("data/**", "/p/data/deep/er/a.csv") && glob_matches("**", "/p/a"));
+        assert!(glob_matches("/p/data/*.csv", "/p/data/a.csv"));
+        assert!(!glob_matches("/data/*.csv", "/p/data/a.csv"));
+        // Nothing is named by nothing, and a letter of two bytes is a letter.
+        assert!(!glob_matches("", "/p/a.db") && !glob_matches("  ", "/p/a.db") && !glob_matches("*.db", ""));
+        assert!(glob_matches("*.\u{e9}t\u{e9}", "/p/Fin.\u{c9}T\u{c9}"));
+        // The glob is read as it is: the characters of a regular expression mean nothing here.
+        assert!(glob_matches("a+b[1].txt", "/p/A+B[1].TXT") && !glob_matches("a+b[1].txt", "/p/aab1.txt"));
+        // A path that is very long is read at its end, and a glob that is all stars does not take long to say no.
+        let long = format!("{}/x.db", "d/".repeat(5000));
+        assert!(glob_matches("*.db", &long));
+        assert!(!glob_matches("*a*a*a*a*a*a*a*a*a*b", &"a".repeat(2000)));
+    }
+
+    #[test]
+    fn an_opener_opens_what_any_of_its_globs_names() {
+        let opener = PluginOpenerSpec { id: "tables".into(), title: "Tables".into(), glob: vec!["*.sqlite".into(), "*.db".into()] };
+        assert!(opener.opens("/p/a.DB") && opener.opens("/p/b c/d.sqlite") && !opener.opens("/p/a.txt"));
+        assert!(!PluginOpenerSpec::default().opens("/p/a.txt"), "an opener with no glob opens nothing");
+    }
+
+    #[test]
+    fn a_pane_button_is_for_the_panes_its_word_says() {
+        // (chat, agent): a chat is an agent's too, a screen has one when an agent runs in it.
+        let kinds = [(true, true), (false, true), (false, false)];
+        let holds = |when: PaneWhen| kinds.map(|(chat, agent)| when.holds(chat, agent));
+        assert_eq!(holds(PaneWhen::Any), [true, true, true]);
+        assert_eq!(holds(PaneWhen::Chat), [true, false, false]);
+        assert_eq!(holds(PaneWhen::Terminal), [false, true, true]);
+        assert_eq!(holds(PaneWhen::Agent), [true, true, false]);
+        for when in [PaneWhen::Any, PaneWhen::Chat, PaneWhen::Terminal, PaneWhen::Agent] {
+            assert_eq!(serde_json::from_value::<PaneWhen>(json!(when.word())).unwrap(), when, "the word is the word of the manifest");
+        }
+    }
+
+    #[test]
+    fn words_for_the_composer_are_a_request_of_their_own_with_a_pane_and_text() {
+        assert_eq!(
+            HostCall::from_rpc("ui.compose.insert", &json!({ "pane": 4, "text": "Review PR 12" })).unwrap(),
+            HostCall::UiComposeInsert { pane: 4, text: "Review PR 12".into() }
+        );
+        let err = HostCall::from_rpc("ui.compose.insert", &json!({ "text": "no pane" })).unwrap_err();
+        assert_ne!(err.0, ERR_UNKNOWN_METHOD, "it is a method that is known and was given badly");
+        assert!(HostCall::from_rpc("ui.compose.send", &json!({ "pane": 4, "text": "x" })).is_err(), "there is no way to send, only to insert");
     }
 }

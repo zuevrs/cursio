@@ -599,6 +599,19 @@ pub enum Request {
     },
     /// Check each installed plugin with a `source.json` against its remote (`git ls-remote`).
     PluginOutdated,
+    /// `Open with <plugin>` on a file of the Files panel (`[[openers]]`): the plugin is asked to open `path` by the opener `opener`.
+    /// Answered with `PluginOpened` for the same three words, whatever becomes of it. Only the path goes: the plugin reads the file.
+    /// `pane` is the pane in front when the person chose it (the plugin is told it as it is for a command).
+    PluginOpen {
+        #[serde(default)]
+        plugin: String,
+        #[serde(default)]
+        opener: String,
+        #[serde(default)]
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<u32>,
+    },
 }
 
 impl Request {
@@ -622,6 +635,7 @@ impl Request {
                 | Request::PluginUpdate { .. }
                 | Request::PluginRollback { .. }
                 | Request::PluginOutdated
+                | Request::PluginOpen { .. }
         )
     }
 }
@@ -936,6 +950,30 @@ pub enum Reply {
         done: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         error: bool,
+    },
+    /// The answer to `PluginOpen`: the document that the plugin drew of the file, or why there is none (its words begin with a small
+    /// word that says why, as an error of a command's do: `timeout: ...`).
+    PluginOpened {
+        #[serde(default)]
+        plugin: String,
+        #[serde(default)]
+        opener: String,
+        #[serde(default)]
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        doc: Option<crate::tsp::Native>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// A plugin put words on the composer line of the chat in `pane` (`ui.compose.insert`), told to every window: the one that has
+    /// the chat adds them to what is written there, on a new line. They are never sent.
+    PluginCompose {
+        #[serde(default)]
+        plugin: String,
+        #[serde(default)]
+        pane: u32,
+        #[serde(default)]
+        text: String,
     },
 }
 
@@ -1848,6 +1886,8 @@ mod tests {
                 id: "git-pulse".into(),
             },
             Request::PluginOutdated,
+            Request::PluginOpen { plugin: "sqlite-peek".into(), opener: "tables".into(), path: "/p/my data/Orders 2024.SQLite".into(), pane: Some(3) },
+            Request::PluginOpen { plugin: "sqlite-peek".into(), opener: "tables".into(), path: "/p/a.db".into(), pane: None },
         ];
         for req in requests {
             let bytes = control(&req);
@@ -1881,6 +1921,14 @@ mod tests {
             panels: vec![],
             fences: vec![],
             settings: vec![],
+            pane_actions: vec![crate::plugin_proto::PluginPaneActionSpec {
+                id: "refresh".into(),
+                title: "Refresh".into(),
+                icon: "reload".into(),
+                when: crate::plugin_proto::PaneWhen::Agent,
+            }],
+            composer_actions: vec![crate::plugin_proto::PluginComposerActionSpec { id: "ask".into(), title: "Ask".into(), icon: String::new() }],
+            openers: vec![crate::plugin_proto::PluginOpenerSpec { id: "tables".into(), title: "Tables".into(), glob: vec!["*.sqlite".into()] }],
             last_build: None,
             unknown: vec![],
             ignored_note: None,
@@ -1914,6 +1962,21 @@ mod tests {
             Reply::PluginSurface { plugin: "git-pulse".into(), panel: "prs".into(), news: crate::tsp::panel::closing() },
             Reply::PluginFence { id: 7, doc: Some(crate::tsp::panel::closing()), error: None },
             Reply::PluginFence { id: 8, doc: None, error: Some("`git-pulse` does not draw `graph`".into()) },
+            Reply::PluginOpened {
+                plugin: "sqlite-peek".into(),
+                opener: "tables".into(),
+                path: "/p/a.sqlite".into(),
+                doc: Some(crate::tsp::panel::closing()),
+                error: None,
+            },
+            Reply::PluginOpened {
+                plugin: "sqlite-peek".into(),
+                opener: "tables".into(),
+                path: "/p/a.sqlite".into(),
+                doc: None,
+                error: Some("timeout: the plugin did not answer in time".into()),
+            },
+            Reply::PluginCompose { plugin: "git-pulse".into(), pane: 3, text: "Review PR 12".into() },
         ];
         for rep in replies {
             let bytes = control(&rep);

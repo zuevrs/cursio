@@ -972,6 +972,9 @@ struct PluginSurfaces {
     kept: BTreeMap<(String, String), crate::tsp::Native>,
     fences: HashMap<u64, (Arc<Client>, u64)>,
     next_token: u64,
+    /// Where the answer to each `open` that waits goes: the window that asked, with the plugin, the opener and the path it named
+    /// (the answer says them again, so that the window can tell which file it is for).
+    opens: HashMap<u64, (Arc<Client>, String, String, String)>,
 }
 
 impl Drop for Server {
@@ -1098,6 +1101,26 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
             Ok(doc) => Reply::PluginFence { id, doc: Some(doc), error: None },
             Err(error) => Reply::PluginFence { id, doc: None, error: Some(error) },
         });
+    }
+
+    fn open_done(&self, token: u64, result: Result<crate::tsp::Native, String>) {
+        let Some(server) = self.server.upgrade() else { return };
+        let Some((client, plugin, opener, path)) = lock(&server.plugin_surfaces).opens.remove(&token) else { return };
+        client.reply(&match result {
+            Ok(doc) => Reply::PluginOpened { plugin, opener, path, doc: Some(doc), error: None },
+            Err(error) => Reply::PluginOpened { plugin, opener, path, doc: None, error: Some(error) },
+        });
+    }
+
+    fn compose_insert(&self, plugin: String, pane: u32, text: String) {
+        if let Some(server) = self.server.upgrade() {
+            let frame = Arc::new(wire::control(&Reply::PluginCompose { plugin, pane, text }));
+            for client in lock(&server.clients).clone() {
+                if client.outside {
+                    client.send(frame.clone());
+                }
+            }
+        }
     }
 }
 
@@ -3323,6 +3346,21 @@ impl Server {
             }
             Request::PluginOutdated => {
                 self.spawn_plugin_outdated(client.clone());
+            }
+            Request::PluginOpen { plugin, opener, path, pane } => {
+                // As a fence: the answer finds its way back by a number of the server's own, and the host says every way that it
+                // cannot be had; only a host that is not running is said here.
+                let token = {
+                    let mut surfaces = lock(&self.plugin_surfaces);
+                    surfaces.next_token += 1;
+                    let token = surfaces.next_token;
+                    surfaces.opens.insert(token, (client.clone(), plugin.clone(), opener.clone(), path.clone()));
+                    token
+                };
+                if !self.plugin_host().open(&plugin, &opener, &path, pane, token) {
+                    lock(&self.plugin_surfaces).opens.remove(&token);
+                    client.reply(&Reply::PluginOpened { plugin, opener, path, doc: None, error: Some("the plugin host is not running".into()) });
+                }
             }
             Request::Shutdown => {
                 self.shutdown();

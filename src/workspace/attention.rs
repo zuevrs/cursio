@@ -344,6 +344,8 @@ impl Workspace {
             News::PluginSurface { plugin, panel, news } => self.plugin_surface_news(&plugin, &panel, news, window, cx),
             News::PluginFence { id, doc, error } => self.plugin_fence_answer(id, doc, error, cx),
             News::PluginProgress { what, text, done, error } => self.on_plugin_progress(what, text, done, error, cx),
+            News::PluginOpened { plugin, opener, path, doc, error } => self.plugin_opened(&plugin, &opener, &path, doc, error, window, cx),
+            News::PluginCompose { plugin, pane, text } => self.plugin_compose(&plugin, pane, &text, window, cx),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

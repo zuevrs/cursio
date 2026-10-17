@@ -740,6 +740,86 @@ fn serve_handles_refused_host_call_malformed_line_and_panic_in_command() {
 
 
 #[test]
+fn an_open_is_read_as_the_host_writes_it_and_answered_with_a_document_and_words_for_the_composer_go_as_the_request_the_host_reads() {
+    struct Buttons;
+    impl sdk::Plugin for Buttons {
+        fn init(&mut self, _ctx: &mut sdk::Ctx, _init: sdk::Init) -> Result<sdk::InitReply, sdk::Error> {
+            Ok(sdk::InitReply::new())
+        }
+        fn command(&mut self, ctx: &mut sdk::Ctx, id: &str, pane: Option<u32>) -> Result<(), sdk::Error> {
+            match (id, pane) {
+                ("review", Some(pane)) => ctx.compose_insert(pane, "Review PR 12"),
+                _ => Err(sdk::Error::bad_params("a button of a pane")),
+            }
+        }
+        fn open(&mut self, _ctx: &mut sdk::Ctx, call: sdk::OpenCall) -> Result<sdk::Doc, sdk::Error> {
+            match call.id.as_str() {
+                "tables" => Ok(sdk::Doc::new(sdk::Node::text(format!("{} in pane {:?}", call.path, call.pane)))),
+                other => Err(sdk::Error::bad_params(format!("no opener `{other}`"))),
+            }
+        }
+    }
+    // What the host writes for an `open` is `proto::OpenParams`: the SDK reads it, with and without a pane.
+    let opened = serde_json::to_value(proto::OpenParams { id: "tables".into(), path: "/p/My Data/a b.SQLITE".into(), pane: Some(3) }).unwrap();
+    let opened_without_pane = serde_json::to_value(proto::OpenParams { id: "tables".into(), path: "/p/c.db".into(), pane: None }).unwrap();
+    let wrong = json!({ "id": "other", "path": "/p/c.db" });
+    let lines = [
+        json!({ "id": 10, "method": "open", "params": opened }),
+        json!({ "id": 11, "method": "open", "params": opened_without_pane }),
+        json!({ "id": 12, "method": "open", "params": wrong }),
+        json!({ "id": 13, "method": "command", "params": { "id": "review", "pane": 3 } }),
+        // The plugin asks the host for `ui.compose.insert` as its first request (id 1) and waits for this answer.
+        json!({ "id": 1, "result": { "ok": true } }),
+        json!({ "id": 14, "method": "command", "params": { "id": "review" } }),
+        json!({ "id": 15, "method": "shutdown", "params": {} }),
+    ];
+    let mut input = Vec::new();
+    for line in &lines {
+        input.extend_from_slice(serde_json::to_string(line).unwrap().as_bytes());
+        input.push(b'\n');
+    }
+    let mut output = Vec::new();
+    sdk::serve(Buttons, &mut Cursor::new(input), &mut output).expect("serve");
+    let frames: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    let answer = |id: i64| frames.iter().find(|frame| frame["id"] == json!(id) && frame.get("method").is_none()).unwrap_or_else(|| panic!("no answer {id}: {frames:?}"));
+
+    let doc = &answer(10)["result"]["doc"];
+    let news = tsp::panel::news(doc).expect("a document that the host takes");
+    let mut drawn = tsp::Doc::default();
+    drawn.apply_native(&news);
+    assert!(tsp::panel::describe(&drawn).contains("/p/My Data/a b.SQLITE in pane Some(3)"), "{doc}");
+    assert!(tsp::panel::describe(&{
+        let mut other = tsp::Doc::default();
+        other.apply_native(&tsp::panel::news(&answer(11)["result"]["doc"]).unwrap());
+        other
+    })
+    .contains("/p/c.db in pane None"));
+    assert!(answer(12)["error"]["message"].as_str().unwrap().contains("no opener `other`"));
+
+    // The words go out as a request of the host's own kind, with the pane and the text, and the command is answered ok.
+    let asked = frames.iter().find(|frame| frame["method"] == json!("ui.compose.insert")).expect("the request");
+    assert_eq!(
+        HostCall::from_rpc("ui.compose.insert", &asked["params"]).unwrap(),
+        HostCall::UiComposeInsert { pane: 3, text: "Review PR 12".into() }
+    );
+    assert_eq!(answer(13)["result"], json!({ "ok": true }));
+    assert!(answer(14)["error"].is_object(), "a command that names no pane has none to put words in");
+    assert_eq!(frames.iter().filter(|frame| frame["method"] == json!("ui.compose.insert")).count(), 1, "one request, for the one command that had a pane");
+    // The default of a plugin that says nothing of `open` is that it cannot.
+    struct Plain;
+    impl sdk::Plugin for Plain {
+        fn init(&mut self, _ctx: &mut sdk::Ctx, _init: sdk::Init) -> Result<sdk::InitReply, sdk::Error> {
+            Ok(sdk::InitReply::new())
+        }
+    }
+    let mut output = Vec::new();
+    let line = format!("{}\n", json!({ "id": 3, "method": "open", "params": { "id": "tables", "path": "/p/a.db" } }));
+    sdk::serve(Plain, &mut Cursor::new(line.into_bytes()), &mut output).expect("serve");
+    let reply: Value = serde_json::from_str(String::from_utf8(output).unwrap().lines().next().unwrap()).unwrap();
+    assert_eq!(reply["error"]["code"], json!(sdk::ERR_UNKNOWN_METHOD));
+}
+
+#[test]
 fn the_builders_of_a_button_a_table_a_choice_and_a_switch_make_nodes_that_tsp_reads() {
     let doc = sdk::Doc::new(sdk::Node::col([
         sdk::Node::button("Merge", "merge").id("merge").tone(sdk::Tone::Accent),
