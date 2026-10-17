@@ -280,11 +280,14 @@ pub fn plan(target: &Target, text: &str) -> Plan {
     }
 }
 
-/// Whether words can answer what a pane asks. A conversation's question is answered by its own choices: the reply that the rail has pastes
-/// into a terminal, which does not answer the form of a chat. A terminal's menu takes words when it asks for text, and one that offers
-/// choices alone does not (a digit inside typed words would pick one of them).
+/// Whether words can answer what a pane asks. A chat's form takes them where it has a place to write (they go to the chat as its own
+/// reply: the paste of the rail's reply would not answer it), and its permission is answered by its choices. A terminal's menu takes words
+/// when it asks for text, and one that offers choices alone does not (a digit inside typed words would pick one of them).
 pub fn words_answer(kind: Kind, choices: &[String], typed: bool, free_text: bool) -> bool {
-    kind == Kind::Terminal && (choices.is_empty() || typed || free_text)
+    match kind {
+        Kind::Chat => free_text,
+        Kind::Terminal => choices.is_empty() || typed || free_text,
+    }
 }
 
 // ---- who has the keyboard afterwards -----------------------------------------------------------------------------------------------
@@ -585,8 +588,9 @@ mod tests {
     #[test]
     fn words_answer_what_a_terminal_asks_for_in_text_and_never_what_a_chat_asks() {
         let choices = vec!["Yes".to_string(), "No".to_string()];
-        assert!(!words_answer(Kind::Chat, &[], false, true), "a paste does not answer the form of a chat");
-        assert!(!words_answer(Kind::Chat, &choices, false, true));
+        assert!(words_answer(Kind::Chat, &choices, false, true), "the form of a chat that has a place to write takes words");
+        assert!(!words_answer(Kind::Chat, &choices, false, false), "a permission of a chat is answered by its choices");
+        assert!(!words_answer(Kind::Chat, &[], false, false), "and a chat that offers nothing to write in takes none");
         assert!(words_answer(Kind::Terminal, &[], false, false));
         assert!(words_answer(Kind::Terminal, &choices, true, false), "a menu that asks for text");
         assert!(words_answer(Kind::Terminal, &choices, false, true), "an ask that says it takes free text");

@@ -87,6 +87,25 @@ impl Workspace {
         Ok(())
     }
 
+    /// Words that answer the question a chat asks now (a form, or questions one by one), sent to the chat as its own field replies. A
+    /// paste into the pane would not answer it. Why it was not sent comes back as one line, for whoever sent it to keep the words.
+    pub fn answer_chat_with_words(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
+            return Err("That agent is not there any more".to_string());
+        };
+        let Some(ask) = terminal.read(cx).chat().and_then(|log| log.asked().map(|ask| ask.id)) else {
+            return Err("That question is not asked any more".to_string());
+        };
+        if terminal.read(cx).send_chat(&crate::chat::Input::Reply { ask, text: text.trim().to_string() }) {
+            return Ok(());
+        }
+        Err(if terminal.read(cx).signing_in() {
+            "The agent is signing in: try again in a moment".to_string()
+        } else {
+            "Reconnecting: try again when it is back".to_string()
+        })
+    }
+
     /// Opens a chat in the folder of the tab in front without bringing the window, and says `text` in it as soon as the agent is ready
     /// (a minute is the most that is waited: the words are told in the chat then, and are not lost). The pane it is in comes back.
     pub fn new_chat_saying(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<PaneId, String> {
