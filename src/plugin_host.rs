@@ -1997,6 +1997,16 @@ impl Engine {
         });
         Self::stop_slot(slot, &mut effects);
 
+        if let Some(watch) = slot.update_watch.take()
+            && now <= watch.deadline
+        {
+            self.rollback_updated_slot(id, &watch.target_rev, &reason, now, &mut effects);
+            return effects;
+        }
+
+        let Some(slot) = self.slots.get_mut(id) else {
+            return effects;
+        };
         let window = self.budgets.failure_window;
         slot.failure_times
             .retain(|t| now.saturating_duration_since(*t) <= window);
@@ -2145,6 +2155,9 @@ impl Engine {
                         .into_iter()
                         .filter(|ev| KNOWN_EVENTS.contains(&ev.as_str()))
                         .collect();
+                    if let Some(ref mut w) = slot.update_watch {
+                        w.init_answered = true;
+                    }
                     effects.push(EngineEffect::BroadcastPlugins);
                 } else if let Some(rpc_id) = resp.id.as_u64()
                     && let Some((req_token, _, _)) = slot.pending_commands.remove(&rpc_id)
@@ -2637,8 +2650,179 @@ impl Engine {
             if let Some(slot) = self.slots.get_mut(&id) {
                 slot.flush_panels(now, &mut effects);
             }
+
+            // 6. Check 20-second post-update watch deadline.
+            let watch_outcome = self.slots.get(&id).and_then(|s| {
+                let w = s.update_watch.as_ref()?;
+                if now >= w.deadline {
+                    Some((
+                        w.target_rev.clone(),
+                        s.status == PluginStatus::Running && w.init_answered,
+                    ))
+                } else {
+                    None
+                }
+            });
+            if let Some((target_rev, ok)) = watch_outcome {
+                if let Some(slot) = self.slots.get_mut(&id) {
+                    slot.update_watch = None;
+                }
+                if !ok {
+                    if let Some(slot) = self.slots.get_mut(&id) {
+                        Self::stop_slot(slot, &mut effects);
+                    }
+                    self.rollback_updated_slot(
+                        &id,
+                        &target_rev,
+                        "plugin was not Running and answered within 20s of update restart",
+                        now,
+                        &mut effects,
+                    );
+                }
+            }
         }
         effects
+    }
+
+    /// Reloads a plugin after `cursio plugin update` and, when enabled and approved, starts
+    /// the 20-second post-restart watch that automatically restores the snapshot on failure.
+    pub fn reload_after_update(
+        &mut self,
+        id: &str,
+        disc: DiscoveredPlugin,
+        approvals: &ApprovalStore,
+        target_rev: &str,
+        now: Instant,
+    ) -> Vec<EngineEffect> {
+        let mut effects = Vec::new();
+        let Some(slot) = self.slots.get_mut(id) else {
+            return effects;
+        };
+        slot.dir = disc.dir;
+        slot.manifest_sha256 = disc.manifest_sha256;
+        slot.manifest = disc.manifest;
+        slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref());
+        slot.last_build = crate::plugin_build::load_build_status(
+            &self.data_dir,
+            id,
+            &slot.dir,
+            slot.manifest.as_ref().ok(),
+        );
+        slot.source_info = read_source_record(&self.data_dir, id);
+        slot.update_watch = None;
+
+        if let Err(reason) = &slot.manifest {
+            let reason = reason.clone();
+            Self::stop_slot(slot, &mut effects);
+            self.rollback_updated_slot(id, target_rev, &reason, now, &mut effects);
+            return effects;
+        }
+        if !slot.enabled {
+            Self::stop_slot(slot, &mut effects);
+            slot.status = PluginStatus::Off;
+            effects.push(EngineEffect::BroadcastPlugins);
+            return effects;
+        }
+        if !slot.approved {
+            // A manifest whose hash changed is NOT a failure: the plugin is NeedsApproval,
+            // runs nothing, and the snapshot stays for rollback.
+            Self::stop_slot(slot, &mut effects);
+            slot.restart_at = None;
+            slot.status = PluginStatus::NeedsApproval;
+            effects.push(EngineEffect::BroadcastPlugins);
+            return effects;
+        }
+        if self.safe_mode {
+            Self::stop_slot(slot, &mut effects);
+            slot.status = PluginStatus::SafeMode;
+            effects.push(EngineEffect::BroadcastPlugins);
+            return effects;
+        }
+
+        Self::stop_slot(slot, &mut effects);
+        slot.failure_times.clear();
+        slot.restart_at = None;
+        self.start_slot(id, now, &mut effects);
+
+        let immediate_fail = self.slots.get(id).and_then(|s| match &s.status {
+            PluginStatus::Failed(reason) => Some(reason.clone()),
+            _ => None,
+        });
+        if let Some(reason) = immediate_fail {
+            self.rollback_updated_slot(id, target_rev, &reason, now, &mut effects);
+            return effects;
+        }
+
+        if let Some(slot) = self.slots.get_mut(id) {
+            slot.update_watch = Some(UpdateWatch {
+                target_rev: target_rev.to_string(),
+                started_at: now,
+                deadline: now + Duration::from_secs(20),
+                init_answered: false,
+            });
+        }
+        effects.push(EngineEffect::BroadcastPlugins);
+        effects
+    }
+
+    /// Restores the newest snapshot for `id`, records `"rolled back from REV: REASON"` in `source.json`,
+    /// and restarts the restored version if the slot is enabled and approved.
+    pub fn rollback_updated_slot(
+        &mut self,
+        id: &str,
+        target_rev: &str,
+        reason: &str,
+        now: Instant,
+        effects: &mut Vec<EngineEffect>,
+    ) {
+        let Some(dir) = self.slots.get(id).map(|s| s.dir.clone()) else {
+            return;
+        };
+        let _ = crate::plugin_install::restore_newest_snapshot_with_reason(
+            id,
+            &dir,
+            &self.data_dir,
+            target_rev,
+            reason,
+        );
+        let disc = discover_one(id, &dir);
+        let approvals = ApprovalStore::load(&self.data_dir);
+        if let Some(slot) = self.slots.get_mut(id) {
+            slot.manifest_sha256 = disc.manifest_sha256;
+            slot.manifest = disc.manifest;
+            slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref());
+            slot.last_build = crate::plugin_build::load_build_status(
+                &self.data_dir,
+                id,
+                &slot.dir,
+                slot.manifest.as_ref().ok(),
+            );
+            slot.source_info = read_source_record(&self.data_dir, id);
+            slot.failure_times.clear();
+            slot.restart_at = None;
+            slot.update_watch = None;
+        }
+        let short = &target_rev[..target_rev.len().min(7)];
+        effects.push(EngineEffect::Log {
+            id: id.to_string(),
+            line: format!("[host] rolled back from {short}: {reason}"),
+        });
+        let can_start = self
+            .slots
+            .get(id)
+            .is_some_and(|s| s.enabled && s.approved && !self.safe_mode && s.manifest.is_ok());
+        if can_start {
+            self.start_slot(id, now, effects);
+        } else if let Some(slot) = self.slots.get_mut(id) {
+            slot.status = if !slot.enabled {
+                PluginStatus::Off
+            } else if !slot.approved {
+                PluginStatus::NeedsApproval
+            } else {
+                PluginStatus::Off
+            };
+        }
+        effects.push(EngineEffect::BroadcastPlugins);
     }
 }
 
@@ -2751,6 +2935,11 @@ enum ControlMsg {
     Reload {
         id: String,
         reply: Sender<Result<Vec<PluginSummary>, String>>,
+    },
+    ReloadAfterUpdate {
+        id: String,
+        target_rev: String,
+        reply: Sender<Vec<PluginSummary>>,
     },
     RunCommand {
         id: String,
@@ -2935,9 +3124,25 @@ impl Handle {
     }
 
     /// Asks the host to re-scan `plugins_dir` and `config.toml`.
-    #[allow(dead_code)]
     pub fn resync(&self) {
         let _ = self.tx.send(ControlMsg::Resync);
+    }
+
+    /// Reloads a plugin after `cursio plugin update` and activates the 20-second health watch.
+    pub fn reload_after_update(&self, id: &str, target_rev: &str) -> Vec<PluginSummary> {
+        let (tx, rx) = mpsc::channel();
+        if self
+            .tx
+            .send(ControlMsg::ReloadAfterUpdate {
+                id: id.to_string(),
+                target_rev: target_rev.to_string(),
+                reply: tx,
+            })
+            .is_err()
+        {
+            return Vec::new();
+        }
+        rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
     }
 
     /// Stops all running plugins and terminates the supervisor thread.
@@ -3165,6 +3370,24 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                         let _ = reply.send(Err(e));
                     }
                 }
+            }
+            Ok(ControlMsg::ReloadAfterUpdate {
+                id,
+                target_rev,
+                reply,
+            }) => {
+                let disc = discover_one(&id, &setup.plugins_dir.join(&id));
+                let effects = engine.reload_after_update(&id, disc, &approvals, &target_rev, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                let _ = reply.send(engine.summaries());
             }
             Ok(ControlMsg::RunCommand {
                 id,

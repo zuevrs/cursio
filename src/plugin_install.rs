@@ -7,7 +7,8 @@
 
 use crate::config::{self, Config};
 use crate::plugin_host::{
-    Budgets, is_valid_plugin_id, kill_process_group, now_ms, parse_manifest, write_source_record,
+    self, ApprovalStore, Budgets, is_valid_plugin_id, kill_process_group, now_ms, parse_manifest,
+    read_source_record, source_record_path, write_source_record,
 };
 use crate::plugin_proto::{PROTOCOL_VERSION, PluginManifest, PluginSource};
 use crate::procinfo::home;
@@ -873,6 +874,540 @@ pub fn install_plugin(
     })
 }
 
+/// Result of `cursio plugin outdated` for one installed plugin with a `source.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutdatedEntry {
+    pub id: String,
+    pub url: String,
+    #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    pub current_rev: String,
+    pub remote_rev: String,
+    pub behind: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Result of a completed `update_plugin` operation.
+#[derive(Clone, Debug)]
+pub struct UpdateOutcome {
+    pub id: String,
+    pub old_rev: String,
+    pub new_rev: String,
+    pub manifest: PluginManifest,
+    pub manifest_changed: bool,
+    pub snapshot_dir: PathBuf,
+    pub build_outcome: Option<crate::plugin_build::BuildOutcome>,
+}
+
+fn short_rev(rev: &str) -> &str {
+    let trimmed = rev.trim();
+    if trimmed.is_empty() {
+        "unknown"
+    } else {
+        &trimmed[..trimmed.len().min(7)]
+    }
+}
+
+/// Checks each installed plugin that has a `<data_dir>/plugins/<id>/source.json` against its
+/// remote via `git ls-remote`, updates `behind` and `remote_rev` in `source.json`, and returns
+/// the results sorted by plugin id.
+pub fn outdated_plugins(opts: &InstallOptions) -> Vec<OutdatedEntry> {
+    let mut results = Vec::new();
+    let Ok(rd) = fs::read_dir(&opts.plugins_dir) else {
+        return results;
+    };
+    let mut ids: Vec<String> = rd
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    ids.sort();
+
+    for id in ids {
+        let Some(mut src) = read_source_record(&opts.data_dir, &id) else {
+            continue;
+        };
+        let plugin_dir = opts.plugins_dir.join(&id);
+        if src.rev == "folder" || !plugin_dir.join(".git").exists() {
+            continue;
+        }
+        let query_ref = src.reference.as_deref().unwrap_or("HEAD");
+        match run_git_command(
+            &["ls-remote", "--", &src.url, query_ref],
+            Some(&plugin_dir),
+            LS_REMOTE_TIMEOUT,
+        ) {
+            Ok(stdout) => {
+                let remote_rev = stdout
+                    .lines()
+                    .find_map(|l| l.split_whitespace().next())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let behind = !remote_rev.is_empty() && remote_rev != src.rev;
+                src.remote_rev = if remote_rev.is_empty() {
+                    None
+                } else {
+                    Some(remote_rev.clone())
+                };
+                src.behind = behind;
+                let _ = write_source_record(&opts.data_dir, &id, &src);
+                results.push(OutdatedEntry {
+                    id,
+                    url: src.url,
+                    reference: src.reference,
+                    current_rev: src.rev,
+                    remote_rev,
+                    behind,
+                    error: None,
+                });
+            }
+            Err(err) => {
+                results.push(OutdatedEntry {
+                    id,
+                    url: src.url,
+                    reference: src.reference,
+                    current_rev: src.rev,
+                    remote_rev: String::new(),
+                    behind: false,
+                    error: Some(err),
+                });
+            }
+        }
+    }
+    results
+}
+
+/// Directory holding snapshots for plugin `id`: `<data_dir>/plugins/.snapshots/<id>/`.
+pub fn snapshots_dir_for(data_dir: &Path, id: &str) -> PathBuf {
+    data_dir.join("plugins").join(".snapshots").join(id)
+}
+
+/// Lists existing snapshot directories for `id` sorted oldest-first by timestamp.
+pub fn list_snapshots(data_dir: &Path, id: &str) -> Vec<PathBuf> {
+    let base = snapshots_dir_for(data_dir, id);
+    let Ok(rd) = fs::read_dir(&base) else {
+        return Vec::new();
+    };
+    let mut pairs: Vec<(u64, String, PathBuf)> = rd
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let ts = name.parse::<u64>().unwrap_or(0);
+            Some((ts, name, e.path()))
+        })
+        .collect();
+    pairs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    pairs.into_iter().map(|(_, _, p)| p).collect()
+}
+
+/// Creates a snapshot of `<plugins_dir>/<id>` inside `<data_dir>/plugins/.snapshots/<id>/<timestamp>/`:
+/// copies the plugin folder without `target/` and `.git/`, plus the single built binary named by
+/// `manifest.run[0]` (if relative and present), plus the old `source.json`. Keeps at most 3 snapshots.
+pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<PathBuf, String> {
+    let base = snapshots_dir_for(data_dir, id);
+    fs::create_dir_all(&base).map_err(|e| format!("create {}: {e}", base.display()))?;
+
+    let existing = list_snapshots(data_dir, id);
+    let max_prev = existing
+        .iter()
+        .filter_map(|p| p.file_name()?.to_str()?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    let ts = now_ms().max(max_prev.saturating_add(1));
+    let snap_dir = base.join(ts.to_string());
+    fs::create_dir_all(&snap_dir).map_err(|e| format!("create {}: {e}", snap_dir.display()))?;
+
+    let entries = fs::read_dir(plugin_dir).map_err(|e| format!("read {}: {e}", plugin_dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("read entry in {}: {e}", plugin_dir.display()))?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str == ".git" || name_str == "target" {
+            continue;
+        }
+        let src_path = entry.path();
+        let dst_path = snap_dir.join(&name);
+        let meta = fs::symlink_metadata(&src_path)
+            .map_err(|e| format!("stat {}: {e}", src_path.display()))?;
+        let ft = meta.file_type();
+        if ft.is_symlink() {
+            let target = fs::read_link(&src_path)
+                .map_err(|e| format!("readlink {}: {e}", src_path.display()))?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&target, &dst_path)
+                .map_err(|e| format!("symlink {}: {e}", dst_path.display()))?;
+        } else if ft.is_dir() {
+            copy_tree_preserving_symlinks(&src_path, &dst_path)?;
+        } else if ft.is_file() {
+            fs::copy(&src_path, &dst_path)
+                .map_err(|e| format!("copy {}: {e}", src_path.display()))?;
+        }
+    }
+
+    // Copy the single built program file that `manifest.run` names (even when inside `target/`).
+    if let Ok(raw) = fs::read_to_string(plugin_dir.join("plugin.toml"))
+        && let Ok(manifest) = parse_manifest(&raw, id)
+        && let Some(prog) = manifest.run.first()
+    {
+        let rel = prog.strip_prefix("./").unwrap_or(prog);
+        let rel_path = Path::new(rel);
+        if !rel_path.is_absolute()
+            && !rel_path.components().any(|c| matches!(c, Component::ParentDir))
+        {
+            let bin_src = plugin_dir.join(rel_path);
+            let bin_dst = snap_dir.join(rel_path);
+            if bin_src.is_file() && !bin_dst.exists() {
+                if let Some(parent) = bin_dst.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("create {}: {e}", parent.display()))?;
+                }
+                fs::copy(&bin_src, &bin_dst)
+                    .map_err(|e| format!("copy binary {}: {e}", bin_src.display()))?;
+            }
+        }
+    }
+
+    // Save the old `source.json` inside the snapshot.
+    let src_json = source_record_path(data_dir, id);
+    if src_json.is_file() {
+        fs::copy(&src_json, snap_dir.join("source.json"))
+            .map_err(|e| format!("copy source.json to snapshot: {e}"))?;
+    }
+
+    // Rotate snapshots: keep only the newest `MAX_SNAPSHOTS_PER_PLUGIN` (3).
+    let all = list_snapshots(data_dir, id);
+    if all.len() > MAX_SNAPSHOTS_PER_PLUGIN {
+        for old in &all[..all.len() - MAX_SNAPSHOTS_PER_PLUGIN] {
+            let _ = fs::remove_dir_all(old);
+        }
+    }
+
+    Ok(snap_dir)
+}
+
+/// Restores the newest snapshot for `id` into `plugin_dir` and updates `<data_dir>/plugins/<id>/source.json`.
+pub fn restore_newest_snapshot(
+    id: &str,
+    plugin_dir: &Path,
+    data_dir: &Path,
+    rolled_back_note: Option<String>,
+) -> Result<PluginSource, String> {
+    let snapshots = list_snapshots(data_dir, id);
+    let Some(newest) = snapshots.last() else {
+        return Err(format!("no snapshot to roll back `{id}` to"));
+    };
+
+    let mut source_record = fs::read_to_string(newest.join("source.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<PluginSource>(&raw).ok())
+        .or_else(|| read_source_record(data_dir, id))
+        .unwrap_or_default();
+
+    // If `.git` is present and we have a commit SHA, reset git working state first.
+    if plugin_dir.join(".git").exists()
+        && !source_record.rev.is_empty()
+        && source_record.rev != "folder"
+    {
+        let _ = run_git_command(
+            &["reset", "--hard", &source_record.rev],
+            Some(plugin_dir),
+            Duration::from_secs(15),
+        );
+    }
+
+    // Clear all files in `plugin_dir` except `.git`.
+    if plugin_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(plugin_dir) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy() == ".git" {
+                    continue;
+                }
+                let p = entry.path();
+                if p.is_dir() && !fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
+                    let _ = fs::remove_dir_all(&p);
+                } else {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    } else {
+        fs::create_dir_all(plugin_dir)
+            .map_err(|e| format!("create {}: {e}", plugin_dir.display()))?;
+    }
+
+    // Copy snapshot files (except `source.json`) back into `plugin_dir`.
+    let snap_entries = fs::read_dir(newest).map_err(|e| format!("read {}: {e}", newest.display()))?;
+    for entry in snap_entries {
+        let entry = entry.map_err(|e| format!("read entry in {}: {e}", newest.display()))?;
+        let name = entry.file_name();
+        if name.to_string_lossy() == "source.json" {
+            continue;
+        }
+        let src_path = entry.path();
+        let dst_path = plugin_dir.join(&name);
+        let meta = fs::symlink_metadata(&src_path)
+            .map_err(|e| format!("stat {}: {e}", src_path.display()))?;
+        let ft = meta.file_type();
+        if ft.is_symlink() {
+            let target = fs::read_link(&src_path)
+                .map_err(|e| format!("readlink {}: {e}", src_path.display()))?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&target, &dst_path)
+                .map_err(|e| format!("symlink {}: {e}", dst_path.display()))?;
+        } else if ft.is_dir() {
+            copy_tree_preserving_symlinks(&src_path, &dst_path)?;
+        } else if ft.is_file() {
+            fs::copy(&src_path, &dst_path)
+                .map_err(|e| format!("copy {}: {e}", src_path.display()))?;
+        }
+    }
+
+    source_record.rolled_back = rolled_back_note;
+    write_source_record(data_dir, id, &source_record)?;
+    Ok(source_record)
+}
+
+/// Restores the newest snapshot for `id` with `"rolled back from REV: REASON"` recorded in `source.json`.
+pub fn restore_newest_snapshot_with_reason(
+    id: &str,
+    plugin_dir: &Path,
+    data_dir: &Path,
+    target_rev: &str,
+    reason: &str,
+) -> Result<PluginSource, String> {
+    let note = format!("rolled back from {}: {}", short_rev(target_rev), reason);
+    restore_newest_snapshot(id, plugin_dir, data_dir, Some(note))
+}
+
+/// Manual `cursio plugin rollback ID`: restores the newest snapshot for `id` (allowed for both person and agent).
+pub fn rollback_plugin(id: &str, opts: &InstallOptions) -> Result<PluginSource, String> {
+    let plugin_dir = opts.plugins_dir.join(id);
+    if !plugin_dir.exists() && list_snapshots(&opts.data_dir, id).is_empty() {
+        return Err(format!("no plugin is called `{id}`"));
+    }
+    restore_newest_snapshot(id, &plugin_dir, &opts.data_dir, None)
+}
+
+/// Updates an installed plugin:
+/// 1. Snapshots `<plugins_dir>/<id>` into `<data_dir>/plugins/.snapshots/<id>/<timestamp>/` (retaining last 3).
+/// 2. Fetches & resets to the new upstream revision (or re-copies a folder-installed plugin).
+/// 3. Validates the new `plugin.toml` and tree rules; on failure, restores the snapshot and records `"rolled back from REV: REASON"`.
+/// 4. Runs `manifest.build` if declared; on failure, restores the snapshot and records `"rolled back from REV: REASON"`.
+/// 5. Writes the updated `source.json`.
+pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, String> {
+    let plugin_dir = opts.plugins_dir.join(id);
+    if !plugin_dir.is_dir() {
+        return Err(format!("no plugin is called `{id}`"));
+    }
+    let Some(old_source) = read_source_record(&opts.data_dir, id) else {
+        return Err(format!("plugin `{id}` has no source.json to update from"));
+    };
+
+    let old_disc = plugin_host::discover_one(id, &plugin_dir);
+    let snapshot_dir = create_snapshot(id, &plugin_dir, &opts.data_dir)?;
+
+    let new_rev = if plugin_dir.join(".git").exists() && old_source.rev != "folder" {
+        let fetch_res = if let Some(ref r) = old_source.reference {
+            run_git_command(
+                &["fetch", "--depth", "1", "--", &old_source.url, r],
+                Some(&plugin_dir),
+                opts.git_timeout,
+            )
+        } else {
+            run_git_command(
+                &["fetch", "--depth", "1", "--", &old_source.url],
+                Some(&plugin_dir),
+                opts.git_timeout,
+            )
+        };
+        if let Err(err) = fetch_res {
+            let _ = restore_newest_snapshot_with_reason(
+                id,
+                &plugin_dir,
+                &opts.data_dir,
+                "fetch",
+                &err,
+            );
+            return Err(format!("rolled back from fetch: {err}"));
+        }
+        let rev = match run_git_command(&["rev-parse", "FETCH_HEAD"], Some(&plugin_dir), opts.git_timeout) {
+            Ok(out) => out.trim().to_string(),
+            Err(err) => {
+                let _ = restore_newest_snapshot_with_reason(
+                    id,
+                    &plugin_dir,
+                    &opts.data_dir,
+                    "fetch",
+                    &err,
+                );
+                return Err(format!("rolled back from fetch: {err}"));
+            }
+        };
+        if let Err(err) = run_git_command(&["reset", "--hard", "FETCH_HEAD"], Some(&plugin_dir), opts.git_timeout) {
+            let _ = restore_newest_snapshot_with_reason(
+                id,
+                &plugin_dir,
+                &opts.data_dir,
+                &rev,
+                &err,
+            );
+            return Err(format!("rolled back from {}: {err}", short_rev(&rev)));
+        }
+        let _ = run_git_command(&["clean", "-fd", "-e", "target"], Some(&plugin_dir), opts.git_timeout);
+        remove_git_hooks(&plugin_dir);
+        rev
+    } else {
+        let src_folder = Path::new(&old_source.url);
+        if !src_folder.is_dir() {
+            let reason = format!("source folder `{}` does not exist", old_source.url);
+            let _ = restore_newest_snapshot_with_reason(
+                id,
+                &plugin_dir,
+                &opts.data_dir,
+                "folder",
+                &reason,
+            );
+            return Err(format!("rolled back from folder: {reason}"));
+        }
+        // Clear `plugin_dir` except `target` and copy folder again.
+        if let Ok(entries) = fs::read_dir(&plugin_dir) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy() == "target" {
+                    continue;
+                }
+                let p = entry.path();
+                if p.is_dir() && !fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
+                    let _ = fs::remove_dir_all(&p);
+                } else {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+        if let Err(err) = copy_tree_preserving_symlinks(src_folder, &plugin_dir) {
+            let _ = restore_newest_snapshot_with_reason(
+                id,
+                &plugin_dir,
+                &opts.data_dir,
+                "folder",
+                &err,
+            );
+            return Err(format!("rolled back from folder: {err}"));
+        }
+        remove_git_hooks(&plugin_dir);
+        "folder".to_string()
+    };
+
+    let manifest = match validate_staged_plugin(
+        &plugin_dir,
+        Some(id),
+        opts.max_total_bytes,
+        opts.max_file_bytes,
+    ) {
+        Ok(m) => m,
+        Err(err) => {
+            let _ = restore_newest_snapshot_with_reason(
+                id,
+                &plugin_dir,
+                &opts.data_dir,
+                &new_rev,
+                &err,
+            );
+            return Err(format!("rolled back from {}: {err}", short_rev(&new_rev)));
+        }
+    };
+
+    let new_disc = plugin_host::discover_one(id, &plugin_dir);
+    let manifest_changed = old_disc.manifest_sha256 != new_disc.manifest_sha256;
+
+    let mut build_outcome = None;
+    if manifest.build.is_some() || plugin_dir.join("Cargo.toml").is_file() {
+        match crate::plugin_build::build_plugin_dir(
+            id,
+            &plugin_dir,
+            &opts.data_dir,
+            manifest.build.as_deref(),
+            Some(&manifest.run),
+            &opts.budgets,
+        ) {
+            Ok(outcome) => {
+                if !outcome.status.ok {
+                    let reason = outcome
+                        .status
+                        .message
+                        .clone()
+                        .unwrap_or_else(|| "build failed".to_string());
+                    let _ = restore_newest_snapshot_with_reason(
+                        id,
+                        &plugin_dir,
+                        &opts.data_dir,
+                        &new_rev,
+                        &reason,
+                    );
+                    return Err(format!("rolled back from {}: {reason}", short_rev(&new_rev)));
+                }
+                build_outcome = Some(outcome);
+            }
+            Err(err) => {
+                let _ = restore_newest_snapshot_with_reason(
+                    id,
+                    &plugin_dir,
+                    &opts.data_dir,
+                    &new_rev,
+                    &err,
+                );
+                return Err(format!("rolled back from {}: {err}", short_rev(&new_rev)));
+            }
+        }
+    }
+
+    let updated_source = PluginSource {
+        url: old_source.url,
+        reference: old_source.reference,
+        rev: new_rev.clone(),
+        installed_at: now_ms() / 1000,
+        label: old_source.label,
+        remote_rev: Some(new_rev.clone()),
+        behind: false,
+        rolled_back: None,
+    };
+    write_source_record(&opts.data_dir, id, &updated_source)?;
+
+    Ok(UpdateOutcome {
+        id: id.to_string(),
+        old_rev: old_source.rev,
+        new_rev,
+        manifest,
+        manifest_changed,
+        snapshot_dir,
+        build_outcome,
+    })
+}
+
+/// Updates every installed plugin that has a `<data_dir>/plugins/<id>/source.json` (`cursio plugin update --all`).
+pub fn update_all_plugins(opts: &InstallOptions) -> Vec<(String, Result<UpdateOutcome, String>)> {
+    let Ok(rd) = fs::read_dir(&opts.plugins_dir) else {
+        return Vec::new();
+    };
+    let mut ids: Vec<String> = rd
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| !name.starts_with('.'))
+        .filter(|id| read_source_record(&opts.data_dir, id).is_some())
+        .collect();
+    ids.sort();
+    ids.into_iter()
+        .map(|id| {
+            let res = update_plugin(&id, opts);
+            (id, res)
+        })
+        .collect()
+}
+
 /// Loads all configured catalogs (stubbed to empty until Deliverable 4 populates `opts.catalogs` / index parser).
 pub fn load_all_catalogs(opts: &InstallOptions, refresh: bool) -> (Vec<CatalogEntry>, Vec<String>) {
     let mut all = Vec::new();
@@ -1244,6 +1779,197 @@ title = "Ping"
         let outcome = install_plugin(&bare.to_string_lossy(), None, false, &opts).unwrap();
         assert_eq!(outcome.id, "hook-plug");
         assert!(!pwned_marker.exists(), "repository hook must never execute");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn update_snapshots_rotates_three_outdated_detects_behind_and_rollback_restores() {
+        let root = make_temp_dir("update_rotates");
+        let (bare, wt) = make_bare_plugin_repo(&root, "rot-plug", |wt| {
+            fs::write(wt.join("plugin.toml"), valid_manifest_toml("rot-plug", "Rot Plug")).unwrap();
+            fs::write(wt.join("run.sh"), "#!/bin/sh\necho v0\n").unwrap();
+        });
+        let opts = test_opts(&root);
+        let installed = install_plugin(&bare.to_string_lossy(), None, false, &opts).unwrap();
+        let rev0 = installed.source.rev.clone();
+
+        // Initially up to date.
+        let out0 = outdated_plugins(&opts);
+        assert_eq!(out0.len(), 1);
+        assert!(!out0[0].behind);
+        assert_eq!(out0[0].current_rev, rev0);
+
+        // Push 4 upstream commits and update 4 times; verify at most 3 snapshots are kept.
+        let mut revs = vec![rev0];
+        for step in 1..=4 {
+            fs::write(wt.join("run.sh"), format!("#!/bin/sh\necho v{step}\n")).unwrap();
+            git_in(&wt, &["add", "-A"]);
+            git_in(&wt, &["commit", "-m", &format!("v{step}")]);
+            git_in(&wt, &["push", "origin", "main"]);
+
+            let out = outdated_plugins(&opts);
+            assert!(out[0].behind, "step {step} should be behind before update");
+
+            let upd = update_plugin("rot-plug", &opts).unwrap();
+            assert_eq!(upd.old_rev, *revs.last().unwrap());
+            assert_ne!(upd.new_rev, upd.old_rev);
+            assert!(!upd.manifest_changed);
+            revs.push(upd.new_rev);
+
+            let snaps = list_snapshots(&opts.data_dir, "rot-plug");
+            assert!(
+                snaps.len() <= MAX_SNAPSHOTS_PER_PLUGIN,
+                "expected <= 3 snapshots, got {}",
+                snaps.len()
+            );
+        }
+        let snaps = list_snapshots(&opts.data_dir, "rot-plug");
+        assert_eq!(snaps.len(), 3);
+
+        // Rollback restores the newest snapshot (which had v3).
+        let restored = rollback_plugin("rot-plug", &opts).unwrap();
+        assert_eq!(restored.rev, revs[3]);
+        let script = fs::read_to_string(opts.plugins_dir.join("rot-plug").join("run.sh")).unwrap();
+        assert!(script.contains("echo v3"), "got: {script}");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn update_rolls_back_on_build_failure_and_on_startup_failure_within_20s_and_needs_approval_on_manifest_change() {
+        use crate::plugin_host::{ApprovalStore, Engine, discover_one, discover_plugins};
+        use crate::plugin_proto::PluginStatus;
+        use std::collections::{BTreeMap, HashSet};
+
+        let root = make_temp_dir("update_rollback_cases");
+        let (bare, wt) = make_bare_plugin_repo(&root, "guard-plug", |wt| {
+            let toml = r#"id = "guard-plug"
+name = "Guard Plug"
+version = "0.1.0"
+description = "Guarded plugin"
+protocol = 1
+build = ["sh", "build.sh"]
+run = ["./bin/guard-plug"]
+"#;
+            fs::write(wt.join("plugin.toml"), toml).unwrap();
+            fs::write(
+                wt.join("build.sh"),
+                "#!/bin/sh\nmkdir -p bin\ncp runner.sh bin/guard-plug\nchmod +x bin/guard-plug\n",
+            )
+            .unwrap();
+            fs::write(wt.join("runner.sh"), "#!/bin/sh\nexit 0\n").unwrap();
+        });
+
+        let opts = test_opts(&root);
+        let installed = install_plugin(&bare.to_string_lossy(), None, true, &opts).unwrap();
+        let rev1 = installed.source.rev.clone();
+        assert!(opts.plugins_dir.join("guard-plug/bin/guard-plug").is_file());
+
+        // Case A: Upstream commit breaks the build -> `update_plugin` rolls back to rev1 and records `rolled_back`.
+        fs::write(wt.join("build.sh"), "#!/bin/sh\necho 'syntax error in build' >&2\nexit 1\n").unwrap();
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-m", "break build"]);
+        git_in(&wt, &["push", "origin", "main"]);
+
+        let err = update_plugin("guard-plug", &opts).unwrap_err();
+        assert!(err.contains("rolled back from"), "got: {err}");
+        let src_after_failed_build = read_source_record(&opts.data_dir, "guard-plug").unwrap();
+        assert_eq!(src_after_failed_build.rev, rev1);
+        assert!(
+            src_after_failed_build
+                .rolled_back
+                .as_deref()
+                .is_some_and(|s| s.starts_with("rolled back from ")),
+            "got: {:?}",
+            src_after_failed_build.rolled_back
+        );
+        // Built binary from snapshot is restored too.
+        assert!(opts.plugins_dir.join("guard-plug/bin/guard-plug").is_file());
+
+        // Case B: Upstream commit builds cleanly, plugin is enabled & approved, but crashes within 20s of restart ->
+        // `Engine` automatically rolls back to the snapshot, records `rolled_back`, and restarts the old snapshot.
+        let mut approvals = ApprovalStore::load(&opts.data_dir);
+        let disc1 = discover_one("guard-plug", &opts.plugins_dir.join("guard-plug"));
+        approvals.approve("guard-plug", disc1.manifest_sha256.as_deref().unwrap(), "test", 100);
+        approvals.save(&opts.data_dir).unwrap();
+
+        let mut enabled = HashSet::new();
+        enabled.insert("guard-plug".to_string());
+        let mut engine = Engine::new(Budgets::default(), opts.data_dir.clone(), None, false);
+        let t0 = Instant::now();
+        let _ = engine.sync(
+            discover_plugins(&opts.plugins_dir),
+            &enabled,
+            &approvals,
+            &BTreeMap::new(),
+            t0,
+        );
+        assert_eq!(engine.slots["guard-plug"].status, PluginStatus::Running);
+
+        // Fix build in upstream, update runner.sh.
+        fs::write(
+            wt.join("build.sh"),
+            "#!/bin/sh\nmkdir -p bin\ncp runner.sh bin/guard-plug\nchmod +x bin/guard-plug\n",
+        )
+        .unwrap();
+        fs::write(wt.join("runner.sh"), "#!/bin/sh\necho 'crashing v2'\nexit 1\n").unwrap();
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-m", "v2 builds but crashes at runtime"]);
+        git_in(&wt, &["push", "origin", "main"]);
+
+        let upd2 = update_plugin("guard-plug", &opts).unwrap();
+        assert!(!upd2.manifest_changed);
+        let disc2 = discover_one("guard-plug", &opts.plugins_dir.join("guard-plug"));
+        let _ = engine.reload_after_update("guard-plug", disc2, &approvals, &upd2.new_rev, t0);
+        assert!(engine.slots["guard-plug"].update_watch.is_some());
+        let new_run_id = engine.slots["guard-plug"].run_id.unwrap();
+
+        // Simulate process exiting with code 1 at t0 + 5s (within the 20s watch window).
+        let _ = engine.on_process_exit("guard-plug", new_run_id, 1, t0 + Duration::from_secs(5));
+        let src_after_crash = read_source_record(&opts.data_dir, "guard-plug").unwrap();
+        assert_eq!(src_after_crash.rev, rev1, "should have rolled back to rev1");
+        assert!(
+            src_after_crash
+                .rolled_back
+                .as_deref()
+                .is_some_and(|s| s.contains(&upd2.new_rev[..7]) && s.contains("exited with code 1")),
+            "got: {:?}",
+            src_after_crash.rolled_back
+        );
+        assert_eq!(
+            engine.slots["guard-plug"].status,
+            PluginStatus::Running,
+            "restored snapshot should be restarted"
+        );
+
+        // Case C: Upstream changes `plugin.toml` -> update succeeds, plugin becomes `NeedsApproval` (not a rollback).
+        let new_toml = r#"id = "guard-plug"
+name = "Guard Plug"
+version = "0.2.0"
+description = "Guarded plugin v2"
+protocol = 1
+build = ["sh", "build.sh"]
+run = ["./bin/guard-plug"]
+
+[[commands]]
+id = "new-cmd"
+title = "New Command"
+"#;
+        fs::write(wt.join("plugin.toml"), new_toml).unwrap();
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-m", "v0.2.0 manifest change"]);
+        git_in(&wt, &["push", "origin", "main"]);
+
+        let upd3 = update_plugin("guard-plug", &opts).unwrap();
+        assert!(upd3.manifest_changed);
+        let disc3 = discover_one("guard-plug", &opts.plugins_dir.join("guard-plug"));
+        let _ = engine.reload_after_update("guard-plug", disc3, &approvals, &upd3.new_rev, t0 + Duration::from_secs(6));
+        assert_eq!(engine.slots["guard-plug"].status, PluginStatus::NeedsApproval);
+        assert!(engine.slots["guard-plug"].run_id.is_none());
+        let src_after_manifest = read_source_record(&opts.data_dir, "guard-plug").unwrap();
+        assert_eq!(src_after_manifest.rev, upd3.new_rev);
+        assert!(src_after_manifest.rolled_back.is_none());
 
         let _ = fs::remove_dir_all(&root);
     }
