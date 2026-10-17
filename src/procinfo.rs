@@ -377,6 +377,52 @@ pub fn listening_ports(root: libc::pid_t) -> Vec<u16> {
     crate::facts::tidy_ports(ports)
 }
 
+/// Resident memory in bytes (`RSS`) of `root` and its descendant processes.
+pub fn process_rss_bytes(root: libc::pid_t) -> Option<u64> {
+    if root <= 0 {
+        return None;
+    }
+    let pids = tree_of(root, children_of);
+    let mut total = 0_u64;
+    let mut any = false;
+    for pid in pids {
+        if let Some(rss) = single_process_rss_bytes(pid) {
+            total = total.saturating_add(rss);
+            any = true;
+        }
+    }
+    any.then_some(total)
+}
+
+#[cfg(target_os = "macos")]
+fn single_process_rss_bytes(pid: libc::pid_t) -> Option<u64> {
+    // SAFETY: `proc_pidinfo` with `PROC_PIDTASKINFO` writes into a zeroed `proc_taskinfo` of exact size.
+    unsafe {
+        let mut info: libc::proc_taskinfo = std::mem::zeroed();
+        let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        let got = libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTASKINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        );
+        (got == size).then_some(info.pti_resident_size)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn single_process_rss_bytes(pid: libc::pid_t) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb.saturating_mul(1024));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

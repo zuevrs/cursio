@@ -66,13 +66,22 @@
 //! - Circuit breaker: 1st failure restarts after 1 s, 2nd after 2 s, 3rd failure within 60 s marks the
 //!   plugin `PluginStatus::Failed(reason)`, kills its process group (`SIGTERM`, then `SIGKILL` after 200 ms),
 //!   and does not restart until `reload` or a new `enable`.
-//! - A plugin never keeps the session server alive when all windows and panes are gone.
+//! - A plugin never keeps the session server alive when all windows and panes are gone (a plugin that must
+//!   run with no window is a schedule's job).
 
 #[allow(unused_imports)]
 pub use crate::plugin_proto::*;
 
-use std::collections::HashSet;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const KNOWN_TOP_KEYS: &[&str] = &[
     "id",
@@ -89,6 +98,66 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "settings",
     "plugin",
 ];
+
+// ---- Budgets ----------------------------------------------------------------
+
+/// Supervision, rate-limit, and memory budgets for plugin processes.
+/// Tests can shorten these durations and limits to run in milliseconds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Budgets {
+    /// Maximum time for a plugin to answer `init` or `command` (default 2000 ms).
+    pub call_timeout: Duration,
+    /// Maximum time a plugin's stdin pipe may stay full before it is treated as stuck (default 2000 ms).
+    pub pipe_timeout: Duration,
+    /// Maximum bytes in a single JSON line from plugin stdout (default 256 KiB).
+    pub max_line_bytes: usize,
+    /// Maximum resident memory (`RSS`) in bytes before a plugin is killed (default 64 MiB).
+    pub max_rss_bytes: u64,
+    /// How often resident memory is sampled via `procinfo::process_rss_bytes` (default 5 s).
+    pub memory_poll: Duration,
+    /// Maximum `event` notifications sent to one plugin per second (default 20).
+    pub max_events_per_sec: usize,
+    /// Window over which bursts of `agent_state` for the same pane are coalesced to the last one (default 250 ms).
+    pub coalesce_window: Duration,
+    /// Consecutive non-JSON stdout lines that trigger a plugin failure (default 3).
+    pub max_bad_json_lines: u32,
+    /// Rolling window for counting consecutive failures toward the circuit breaker (default 60 s).
+    pub failure_window: Duration,
+    /// Number of failures within `failure_window` that trips the circuit breaker to `Failed` (default 3).
+    pub max_failures: u32,
+    /// Delay before restarting after the first failure (default 1 s).
+    pub backoff_first: Duration,
+    /// Delay before restarting after the second failure (default 2 s).
+    pub backoff_second: Duration,
+    /// Grace period between `SIGTERM` and `SIGKILL` when stopping a plugin process group (default 200 ms).
+    pub kill_grace: Duration,
+    /// Maximum panes/agents a single plugin may start within `spawn_window` (default 2).
+    pub max_spawns_per_10s: usize,
+    /// Rolling window for `max_spawns_per_10s` (default 10 s).
+    pub spawn_window: Duration,
+}
+
+impl Default for Budgets {
+    fn default() -> Self {
+        Budgets {
+            call_timeout: Duration::from_millis(2000),
+            pipe_timeout: Duration::from_millis(2000),
+            max_line_bytes: MAX_LINE_BYTES,
+            max_rss_bytes: 64 * 1024 * 1024,
+            memory_poll: Duration::from_secs(5),
+            max_events_per_sec: 20,
+            coalesce_window: Duration::from_millis(250),
+            max_bad_json_lines: 3,
+            failure_window: Duration::from_secs(60),
+            max_failures: 3,
+            backoff_first: Duration::from_secs(1),
+            backoff_second: Duration::from_secs(2),
+            kill_grace: Duration::from_millis(200),
+            max_spawns_per_10s: 2,
+            spawn_window: Duration::from_secs(10),
+        }
+    }
+}
 
 // ---- Manifest parsing & validation ------------------------------------------
 
@@ -399,10 +468,2190 @@ pub fn resolve_run_argv(manifest: &PluginManifest, plugin_dir: &Path) -> Result<
     if candidate.is_file() {
         return Ok((candidate, args));
     }
-    if first.contains('/') {
+    if first.contains('/') && !Path::new(first).is_absolute() {
         return Err(format!("program `{first}` was not found in {}", plugin_dir.display()));
     }
     Ok((PathBuf::from(first), args))
+}
+
+// ---- Discovery --------------------------------------------------------------
+
+/// Where plugins live on disk (`~/.config/cursio/plugins` or beside `CURSIO_CONFIG`).
+pub fn plugins_dir_for(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("plugins")
+}
+
+/// Default plugins folder (`~/.config/cursio/plugins`).
+pub fn plugins_dir() -> PathBuf {
+    plugins_dir_for(&crate::config::config_path())
+}
+
+/// One plugin folder found in `~/.config/cursio/plugins/*`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiscoveredPlugin {
+    pub id: String,
+    pub dir: PathBuf,
+    pub manifest_sha256: Option<String>,
+    pub manifest: Result<PluginManifest, String>,
+}
+
+/// Scans `plugins_dir` for `*` subdirectories and reads `<dir>/plugin.toml`.
+/// Any folder whose manifest is missing, unreadable, or invalid still appears with `manifest: Err(reason)`.
+pub fn discover_plugins(root: &Path) -> Vec<DiscoveredPlugin> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_dir() {
+                return None;
+            }
+            let name = entry.file_name().into_string().ok()?;
+            if name.starts_with('.') {
+                return None;
+            }
+            Some((name, path))
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+
+    dirs.into_iter()
+        .map(|(id, dir)| discover_one(&id, &dir))
+        .collect()
+}
+
+pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
+    let manifest_path = dir.join("plugin.toml");
+    let meta = match std::fs::metadata(&manifest_path) {
+        Ok(m) => m,
+        Err(e) => {
+            return DiscoveredPlugin {
+                id: folder_name.to_string(),
+                dir: dir.to_path_buf(),
+                manifest_sha256: None,
+                manifest: Err(format!("line 1: cannot read plugin.toml ({e})")),
+            };
+        }
+    };
+    if meta.len() > MAX_MANIFEST_BYTES as u64 {
+        return DiscoveredPlugin {
+            id: folder_name.to_string(),
+            dir: dir.to_path_buf(),
+            manifest_sha256: None,
+            manifest: Err(format!(
+                "line 1: plugin.toml is {} bytes (at most {MAX_MANIFEST_BYTES} bytes allowed)",
+                meta.len()
+            )),
+        };
+    }
+    let bytes = match std::fs::read(&manifest_path) {
+        Ok(b) => b,
+        Err(e) => {
+            return DiscoveredPlugin {
+                id: folder_name.to_string(),
+                dir: dir.to_path_buf(),
+                manifest_sha256: None,
+                manifest: Err(format!("line 1: cannot read plugin.toml ({e})")),
+            };
+        }
+    };
+    let sha = crate::sha256::hex(&bytes);
+    let raw = match String::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(_) => {
+            return DiscoveredPlugin {
+                id: folder_name.to_string(),
+                dir: dir.to_path_buf(),
+                manifest_sha256: Some(sha),
+                manifest: Err("line 1: plugin.toml is not valid UTF-8".to_string()),
+            };
+        }
+    };
+    let parsed = parse_manifest(&raw, folder_name);
+    DiscoveredPlugin {
+        id: folder_name.to_string(),
+        dir: dir.to_path_buf(),
+        manifest_sha256: Some(sha),
+        manifest: parsed,
+    }
+}
+
+// ---- Scrubbed environment ---------------------------------------------------
+
+/// Returns true if an environment variable name matches a sensitive credential pattern.
+pub fn is_secret_env_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper.ends_with("_API_KEY")
+        || upper.ends_with("_TOKEN")
+        || upper.ends_with("_SECRET")
+        || upper.starts_with("ANTHROPIC_")
+        || upper.starts_with("OPENAI_")
+        || upper.starts_with("CURSOR_")
+        || upper.starts_with("CLAUDE_")
+}
+
+/// Builds the scrubbed environment map for a plugin child process.
+///
+/// Only the allow-list (`HOME`, `USER`, `LOGNAME`, `LANG`, `PATH` with `/opt/homebrew/bin:/usr/local/bin` added,
+/// `TERM=dumb`, `NO_COLOR=1`, `CURSIO_SOCK`, `CURSIO_PLUGIN=<id>`) and the exact variable names listed by the
+/// user in `[plugin.<id>] env = [...]` are included. `CURSIO_PANE` is never passed even if listed.
+pub fn build_plugin_env(
+    plugin_id: &str,
+    sock_path: &Path,
+    granted_env: &[String],
+    lookup: impl Fn(&str) -> Option<String>,
+) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    for key in ["HOME", "USER", "LOGNAME", "LANG"] {
+        if let Some(val) = lookup(key) {
+            env.insert(key.to_string(), val);
+        }
+    }
+
+    let base_path = lookup("PATH").unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".to_string());
+    let mut path_parts: Vec<&str> = base_path.split(':').filter(|s| !s.is_empty()).collect();
+    for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        if !path_parts.contains(&extra) {
+            path_parts.push(extra);
+        }
+    }
+    env.insert("PATH".to_string(), path_parts.join(":"));
+    env.insert("TERM".to_string(), "dumb".to_string());
+    env.insert("NO_COLOR".to_string(), "1".to_string());
+    env.insert("CURSIO_SOCK".to_string(), sock_path.to_string_lossy().into_owned());
+    env.insert("CURSIO_PLUGIN".to_string(), plugin_id.to_string());
+
+    for raw_name in granted_env {
+        let name = raw_name.trim();
+        if name.is_empty() || name == "CURSIO_PANE" || name == "CURSIO_PLUGIN" || name == "CURSIO_SOCK" {
+            continue;
+        }
+        if let Some(val) = lookup(name) {
+            env.insert(name.to_string(), val);
+        }
+    }
+    env
+}
+
+/// Builds the scrubbed environment from the current process's environment variables.
+pub fn build_plugin_env_from_process(
+    plugin_id: &str,
+    sock_path: &Path,
+    granted_env: &[String],
+) -> BTreeMap<String, String> {
+    build_plugin_env(plugin_id, sock_path, granted_env, |k| std::env::var(k).ok())
+}
+
+// ---- Approvals (`<data_dir>/plugins/approved.json`) -------------------------
+
+/// Record of a user's approval of a plugin's `plugin.toml` hash.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalRecord {
+    pub sha256: String,
+    pub approved_at: u64,
+    pub via: String,
+}
+
+/// On-disk table of approved plugins (`<data_dir>/plugins/approved.json`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalStore {
+    #[serde(default)]
+    pub plugins: BTreeMap<String, ApprovalRecord>,
+}
+
+impl ApprovalStore {
+    pub fn path(data_dir: &Path) -> PathBuf {
+        data_dir.join("plugins").join("approved.json")
+    }
+
+    pub fn load(data_dir: &Path) -> Self {
+        let path = Self::path(data_dir);
+        let Ok(bytes) = std::fs::read(&path) else {
+            return ApprovalStore::default();
+        };
+        serde_json::from_slice(&bytes).unwrap_or_default()
+    }
+
+    pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
+        let path = Self::path(data_dir);
+        let bytes = serde_json::to_vec_pretty(self).unwrap_or_default();
+        crate::scrollsave::write_atomic_file(&path, &bytes, 0o600)
+    }
+
+    pub fn is_approved(&self, id: &str, sha256: Option<&str>) -> bool {
+        let Some(sha) = sha256 else {
+            return false;
+        };
+        self.plugins.get(id).is_some_and(|rec| rec.sha256 == sha)
+    }
+
+    pub fn approve(&mut self, id: &str, sha256: &str, via: &str, now_secs: u64) {
+        self.plugins.insert(
+            id.to_string(),
+            ApprovalRecord {
+                sha256: sha256.to_string(),
+                approved_at: now_secs,
+                via: via.to_string(),
+            },
+        );
+    }
+
+    pub fn revoke(&mut self, id: &str) {
+        self.plugins.remove(id);
+    }
+}
+
+// ---- Per-plugin KV store & rolling log (`<data_dir>/plugins/<id>/`) ---------
+
+pub fn plugin_data_dir(data_dir: &Path, id: &str) -> PathBuf {
+    data_dir.join("plugins").join(id)
+}
+
+pub fn plugin_log_path(data_dir: &Path, id: &str) -> PathBuf {
+    plugin_data_dir(data_dir, id).join("log.txt")
+}
+
+pub fn plugin_kv_path(data_dir: &Path, id: &str) -> PathBuf {
+    plugin_data_dir(data_dir, id).join("kv.json")
+}
+
+/// Appends a line to `<data_dir>/plugins/<id>/log.txt`, keeping the file at or below `MAX_LOG_BYTES` (256 KiB).
+pub fn append_plugin_log(data_dir: &Path, id: &str, line: &str) {
+    let path = plugin_log_path(data_dir, id);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut existing = std::fs::read(&path).unwrap_or_default();
+    if !existing.is_empty() && !existing.ends_with(b"\n") {
+        existing.push(b'\n');
+    }
+    existing.extend_from_slice(line.trim_end_matches('\n').as_bytes());
+    existing.push(b'\n');
+    if existing.len() > MAX_LOG_BYTES {
+        let keep_from = existing.len() - (MAX_LOG_BYTES * 3 / 4);
+        let start = existing[keep_from..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|pos| keep_from + pos + 1)
+            .unwrap_or(keep_from);
+        existing.drain(..start);
+    }
+    let _ = crate::scrollsave::write_atomic_file(&path, &existing, 0o600);
+}
+
+/// Reads the last `max_lines` lines from `<data_dir>/plugins/<id>/log.txt`.
+pub fn read_plugin_log(data_dir: &Path, id: &str, max_lines: usize) -> String {
+    let path = plugin_log_path(data_dir, id);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return String::new();
+    };
+    if max_lines == 0 {
+        return text;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let skip = lines.len().saturating_sub(max_lines);
+    let mut out = lines[skip..].join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+/// Loads `<data_dir>/plugins/<id>/kv.json`.
+pub fn load_plugin_kv(data_dir: &Path, id: &str) -> BTreeMap<String, Value> {
+    let path = plugin_kv_path(data_dir, id);
+    let Ok(bytes) = std::fs::read(&path) else {
+        return BTreeMap::new();
+    };
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+/// Saves `<data_dir>/plugins/<id>/kv.json`, enforcing the 1 MiB (`MAX_KV_BYTES`) cap.
+pub fn save_plugin_kv(data_dir: &Path, id: &str, kv: &BTreeMap<String, Value>) -> Result<(), (String, String)> {
+    let bytes = serde_json::to_vec(kv).map_err(|e| (ERR_BAD_PARAMS.to_string(), e.to_string()))?;
+    if bytes.len() > MAX_KV_BYTES {
+        return Err((
+            ERR_CAP_REACHED.to_string(),
+            format!("kv.json size ({} bytes) exceeds 1 MiB cap ({MAX_KV_BYTES} bytes)", bytes.len()),
+        ));
+    }
+    let path = plugin_kv_path(data_dir, id);
+    crate::scrollsave::write_atomic_file(&path, &bytes, 0o600)
+        .map_err(|e| (ERR_REFUSED.to_string(), format!("failed to write kv.json: {e}")))
+}
+
+// ---- Pure Engine & Host trait -----------------------------------------------
+
+/// Per-plugin configuration from `[plugin.<id>]` in `config.toml`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PluginUserConfig {
+    pub env: Vec<String>,
+    pub settings: BTreeMap<String, Value>,
+}
+
+/// Actions the pure `Engine` instructs the `Host` to perform.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EngineEffect {
+    /// Start a plugin process and assign `run_id`.
+    Spawn {
+        id: String,
+        run_id: u64,
+        dir: PathBuf,
+        program: PathBuf,
+        args: Vec<String>,
+        env: Vec<String>,
+    },
+    /// Send a JSON line to the plugin's `stdin`.
+    SendLine {
+        id: String,
+        run_id: u64,
+        line: String,
+    },
+    /// Kill a plugin's process group (`SIGTERM`, then `SIGKILL` after `kill_grace`).
+    Kill {
+        id: String,
+        run_id: u64,
+        pid: Option<u32>,
+    },
+    /// Append a diagnostic or log line to `<data_dir>/plugins/<id>/log.txt`.
+    Log {
+        id: String,
+        line: String,
+    },
+    /// Broadcast updated `Reply::Plugins` to connected windows.
+    BroadcastPlugins,
+    /// Broadcast a `Reply::PluginToast` to connected windows.
+    BroadcastToast {
+        plugin: String,
+        level: String,
+        title: String,
+        sub: Option<String>,
+    },
+    /// Deliver the result of a `PluginRunCommand` request.
+    CommandDone {
+        req_token: u64,
+        result: Result<CommandResult, String>,
+    },
+}
+
+/// Runtime slot for one discovered plugin inside `Engine`.
+#[derive(Clone, Debug)]
+pub struct PluginSlot {
+    pub id: String,
+    pub dir: PathBuf,
+    pub manifest_sha256: Option<String>,
+    pub manifest: Result<PluginManifest, String>,
+    pub enabled: bool,
+    pub approved: bool,
+    pub user_config: PluginUserConfig,
+    pub status: PluginStatus,
+    pub run_id: Option<u64>,
+    pub pid: Option<u32>,
+    pub next_rpc_id: u64,
+    pub init_deadline: Option<Instant>,
+    /// `rpc_id -> (req_token, command_id, deadline)`
+    pub pending_commands: BTreeMap<u64, (u64, String, Instant)>,
+    pub bad_json_streak: u32,
+    pub failure_times: Vec<Instant>,
+    pub restart_at: Option<Instant>,
+    pub runtime_commands: Vec<PluginCommandSpec>,
+    pub rail_chips: Vec<RailChip>,
+    pub runtime_panels: Vec<PluginPanelSpec>,
+    pub panel_states: BTreeMap<String, PluginPanelState>,
+    pub subscribed_events: Vec<String>,
+    pub event_sent_times: VecDeque<Instant>,
+    pub last_agent_state_sent: BTreeMap<u32, Instant>,
+    pub coalesced_agent_state: BTreeMap<u32, (Instant, PluginEvent)>,
+    pub spawn_times: VecDeque<Instant>,
+    pub owned_panes: HashSet<u32>,
+    pub last_build: Option<BuildStatus>,
+    pub kv: BTreeMap<String, Value>,
+}
+
+impl PluginSlot {
+    fn new(disc: DiscoveredPlugin) -> Self {
+        let status = match &disc.manifest {
+            Ok(_) => PluginStatus::Off,
+            Err(reason) => PluginStatus::Invalid(reason.clone()),
+        };
+        PluginSlot {
+            id: disc.id,
+            dir: disc.dir,
+            manifest_sha256: disc.manifest_sha256,
+            manifest: disc.manifest,
+            enabled: false,
+            approved: false,
+            user_config: PluginUserConfig::default(),
+            status,
+            run_id: None,
+            pid: None,
+            next_rpc_id: 2,
+            init_deadline: None,
+            pending_commands: BTreeMap::new(),
+            bad_json_streak: 0,
+            failure_times: Vec::new(),
+            restart_at: None,
+            runtime_commands: Vec::new(),
+            rail_chips: Vec::new(),
+            runtime_panels: Vec::new(),
+            panel_states: BTreeMap::new(),
+            subscribed_events: Vec::new(),
+            event_sent_times: VecDeque::new(),
+            last_agent_state_sent: BTreeMap::new(),
+            coalesced_agent_state: BTreeMap::new(),
+            spawn_times: VecDeque::new(),
+            owned_panes: HashSet::new(),
+            last_build: None,
+            kv: BTreeMap::new(),
+        }
+    }
+
+    /// Resolved settings map combining `[[settings]]` defaults with `[plugin.<id>]` overrides.
+    pub fn resolved_settings(&self) -> BTreeMap<String, Value> {
+        let mut out = BTreeMap::new();
+        let Ok(manifest) = &self.manifest else {
+            return out;
+        };
+        for spec in &manifest.settings {
+            let val = self
+                .user_config
+                .settings
+                .get(&spec.key)
+                .cloned()
+                .unwrap_or_else(|| spec.default.clone());
+            out.insert(spec.key.clone(), val);
+        }
+        out
+    }
+
+    /// Builds the `PluginSummary` sent over the wire and displayed by `cursio plugin list`.
+    pub fn summary(&self) -> PluginSummary {
+        match &self.manifest {
+            Ok(m) => {
+                let resolved = self.resolved_settings();
+                let settings = m
+                    .settings
+                    .iter()
+                    .map(|spec| PluginSettingSummary {
+                        key: spec.key.clone(),
+                        kind: spec.kind,
+                        title: spec.title.clone(),
+                        default: spec.default.clone(),
+                        value: resolved.get(&spec.key).cloned().unwrap_or_else(|| spec.default.clone()),
+                        choices: spec.choices.clone(),
+                        min: spec.min,
+                        max: spec.max,
+                        description: spec.description.clone(),
+                    })
+                    .collect();
+                let commands = if self.runtime_commands.is_empty() {
+                    m.commands.clone()
+                } else {
+                    self.runtime_commands.clone()
+                };
+                let panels = if self.runtime_panels.is_empty() {
+                    m.panels.clone()
+                } else {
+                    self.runtime_panels.clone()
+                };
+                PluginSummary {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    version: m.version.clone(),
+                    description: m.description.clone(),
+                    status: self.status.clone(),
+                    enabled: self.enabled,
+                    approved: self.approved,
+                    commands,
+                    rail_chips: self.rail_chips.clone(),
+                    panels,
+                    fences: m.fences.clone(),
+                    settings,
+                    last_build: self.last_build.clone(),
+                    dir: self.dir.to_string_lossy().into_owned(),
+                    unknown: m.unknown.clone(),
+                    ignored_note: m.ignored_note(),
+                    pid: self.pid,
+                    failures: self.failure_times.len() as u32,
+                }
+            }
+            Err(reason) => PluginSummary {
+                id: self.id.clone(),
+                name: self.id.clone(),
+                version: String::new(),
+                description: String::new(),
+                status: PluginStatus::Invalid(reason.clone()),
+                enabled: self.enabled,
+                approved: self.approved,
+                commands: Vec::new(),
+                rail_chips: Vec::new(),
+                panels: Vec::new(),
+                fences: Vec::new(),
+                settings: Vec::new(),
+                last_build: self.last_build.clone(),
+                dir: self.dir.to_string_lossy().into_owned(),
+                unknown: Vec::new(),
+                ignored_note: None,
+                pid: None,
+                failures: self.failure_times.len() as u32,
+            },
+        }
+    }
+}
+
+/// Pure state machine for the plugin host, modelled on `scheduler::Engine`.
+/// Knows no clock, socket, or OS process; takes `now: Instant` and returns `Vec<EngineEffect>`.
+pub struct Engine {
+    pub budgets: Budgets,
+    pub data_dir: PathBuf,
+    pub machine: Option<String>,
+    pub safe_mode: bool,
+    pub slots: BTreeMap<String, PluginSlot>,
+    next_run_id: u64,
+}
+
+impl Engine {
+    pub fn new(budgets: Budgets, data_dir: PathBuf, machine: Option<String>, safe_mode: bool) -> Self {
+        Engine {
+            budgets,
+            data_dir,
+            machine,
+            safe_mode,
+            slots: BTreeMap::new(),
+            next_run_id: 1,
+        }
+    }
+
+    pub fn summaries(&self) -> Vec<PluginSummary> {
+        self.slots.values().map(PluginSlot::summary).collect()
+    }
+
+    /// Synchronizes the discovered plugin folders, enabled list, approvals, and user config with `Engine`.
+    pub fn sync(
+        &mut self,
+        discovered: Vec<DiscoveredPlugin>,
+        enabled_ids: &HashSet<String>,
+        approvals: &ApprovalStore,
+        user_configs: &BTreeMap<String, PluginUserConfig>,
+        now: Instant,
+    ) -> Vec<EngineEffect> {
+        let mut effects = Vec::new();
+        let mut seen = HashSet::new();
+
+        for disc in discovered {
+            let id = disc.id.clone();
+            seen.insert(id.clone());
+            let enabled = enabled_ids.contains(&id);
+            let approved = approvals.is_approved(&id, disc.manifest_sha256.as_deref());
+            let user_cfg = user_configs.get(&id).cloned().unwrap_or_default();
+
+            let slot = self.slots.entry(id.clone()).or_insert_with(|| {
+                let mut s = PluginSlot::new(disc.clone());
+                s.kv = load_plugin_kv(&self.data_dir, &id);
+                s
+            });
+
+            let manifest_changed = slot.manifest_sha256 != disc.manifest_sha256 || slot.manifest != disc.manifest;
+            slot.dir = disc.dir;
+            slot.manifest_sha256 = disc.manifest_sha256;
+            slot.manifest = disc.manifest;
+            slot.enabled = enabled;
+            slot.approved = approved;
+            slot.user_config = user_cfg;
+
+            if let Err(reason) = &slot.manifest {
+                let reason = reason.clone();
+                Self::stop_slot(slot, &mut effects);
+                slot.status = PluginStatus::Invalid(reason);
+                continue;
+            }
+
+            if self.safe_mode {
+                Self::stop_slot(slot, &mut effects);
+                slot.status = PluginStatus::SafeMode;
+                continue;
+            }
+
+            if !enabled {
+                Self::stop_slot(slot, &mut effects);
+                slot.failure_times.clear();
+                slot.restart_at = None;
+                slot.status = PluginStatus::Off;
+                continue;
+            }
+
+            if !approved {
+                Self::stop_slot(slot, &mut effects);
+                slot.restart_at = None;
+                slot.status = PluginStatus::NeedsApproval;
+                continue;
+            }
+
+            // Enabled and approved!
+            if manifest_changed && slot.run_id.is_some() {
+                Self::stop_slot(slot, &mut effects);
+            }
+            if slot.run_id.is_none()
+                && slot.restart_at.is_none()
+                && !matches!(slot.status, PluginStatus::Failed(_))
+            {
+                self.start_slot(&id, now, &mut effects);
+            }
+        }
+
+        // Remove folders that no longer exist on disk.
+        let removed: Vec<String> = self.slots.keys().filter(|k| !seen.contains(*k)).cloned().collect();
+        for id in removed {
+            if let Some(mut slot) = self.slots.remove(&id) {
+                Self::stop_slot(&mut slot, &mut effects);
+            }
+        }
+
+        effects.push(EngineEffect::BroadcastPlugins);
+        effects
+    }
+
+    fn stop_slot(slot: &mut PluginSlot, effects: &mut Vec<EngineEffect>) {
+        if let Some(run_id) = slot.run_id.take() {
+            let pid = slot.pid.take();
+            let shutdown = RpcFrame::Request(RpcRequest::call(0, "shutdown", json!({}))).to_line();
+            effects.push(EngineEffect::SendLine {
+                id: slot.id.clone(),
+                run_id,
+                line: shutdown,
+            });
+            effects.push(EngineEffect::Kill {
+                id: slot.id.clone(),
+                run_id,
+                pid,
+            });
+        }
+        slot.init_deadline = None;
+        slot.rail_chips.clear();
+        let pending = std::mem::take(&mut slot.pending_commands);
+        for (_, (req_token, _, _)) in pending {
+            effects.push(EngineEffect::CommandDone {
+                req_token,
+                result: Err("plugin stopped".to_string()),
+            });
+        }
+    }
+
+    fn start_slot(&mut self, id: &str, now: Instant, effects: &mut Vec<EngineEffect>) {
+        let Some(slot) = self.slots.get_mut(id) else {
+            return;
+        };
+        let Ok(manifest) = &slot.manifest else {
+            return;
+        };
+        let (program, args) = match resolve_run_argv(manifest, &slot.dir) {
+            Ok(pair) => pair,
+            Err(err) => {
+                slot.status = PluginStatus::Failed(err);
+                return;
+            }
+        };
+        let run_id = self.next_run_id;
+        self.next_run_id += 1;
+        slot.run_id = Some(run_id);
+        slot.pid = None;
+        slot.bad_json_streak = 0;
+        slot.restart_at = None;
+        slot.init_deadline = Some(now + self.budgets.call_timeout);
+        slot.status = PluginStatus::Running;
+        slot.runtime_commands = manifest.commands.clone();
+        slot.runtime_panels = manifest.panels.clone();
+        slot.rail_chips.clear();
+        slot.subscribed_events.clear();
+
+        let p_data_dir = plugin_data_dir(&self.data_dir, id);
+        let init_params = InitParams {
+            protocol: PROTOCOL_VERSION,
+            id: id.to_string(),
+            dir: slot.dir.to_string_lossy().into_owned(),
+            data_dir: p_data_dir.to_string_lossy().into_owned(),
+            settings: slot.resolved_settings(),
+            machine: self.machine.clone(),
+        };
+        let init_line = RpcFrame::Request(RpcRequest::call(1, "init", init_params)).to_line();
+
+        effects.push(EngineEffect::Spawn {
+            id: id.to_string(),
+            run_id,
+            dir: slot.dir.clone(),
+            program,
+            args,
+            env: slot.user_config.env.clone(),
+        });
+        effects.push(EngineEffect::SendLine {
+            id: id.to_string(),
+            run_id,
+            line: init_line,
+        });
+    }
+
+    /// Records the OS PID of a newly spawned plugin process.
+    pub fn note_spawned(&mut self, id: &str, run_id: u64, pid: u32) {
+        if let Some(slot) = self.slots.get_mut(id)
+            && slot.run_id == Some(run_id)
+        {
+            slot.pid = Some(pid);
+        }
+    }
+
+    /// Reloads an enabled, approved plugin (clears failure history and restarts).
+    pub fn reload(&mut self, id: &str, disc: DiscoveredPlugin, approvals: &ApprovalStore, now: Instant) -> Result<Vec<EngineEffect>, String> {
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Err(format!("no plugin is called `{id}`"));
+        };
+        slot.dir = disc.dir;
+        slot.manifest_sha256 = disc.manifest_sha256;
+        slot.manifest = disc.manifest;
+        slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref());
+
+        let mut effects = Vec::new();
+        if let Err(reason) = &slot.manifest {
+            let reason = reason.clone();
+            Self::stop_slot(slot, &mut effects);
+            slot.status = PluginStatus::Invalid(reason.clone());
+            effects.push(EngineEffect::BroadcastPlugins);
+            return Err(format!("plugin `{id}` has an invalid manifest ({reason})"));
+        }
+        if !slot.enabled {
+            return Err(format!("plugin `{id}` is off (`cursio plugin enable {id}` turns it on)"));
+        }
+        if !slot.approved {
+            Self::stop_slot(slot, &mut effects);
+            slot.status = PluginStatus::NeedsApproval;
+            effects.push(EngineEffect::BroadcastPlugins);
+            return Err(format!(
+                "plugin `{id}` needs approval because its plugin.toml changed (`cursio plugin enable {id}`)"
+            ));
+        }
+        if self.safe_mode {
+            return Err("plugins are disabled in safe mode (`--safe` / `CURSIO_SAFE=1`)".to_string());
+        }
+
+        Self::stop_slot(slot, &mut effects);
+        slot.failure_times.clear();
+        slot.restart_at = None;
+        self.start_slot(id, now, &mut effects);
+        effects.push(EngineEffect::BroadcastPlugins);
+        Ok(effects)
+    }
+
+    /// Sends a `command` request to a running plugin.
+    pub fn run_command(
+        &mut self,
+        id: &str,
+        command: &str,
+        pane: Option<u32>,
+        req_token: u64,
+        now: Instant,
+    ) -> Result<Vec<EngineEffect>, String> {
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Err(format!("no plugin is called `{id}`"));
+        };
+        let Some(run_id) = slot.run_id else {
+            return Err(format!("plugin `{id}` is not running (status: {})", slot.status.word()));
+        };
+        let rpc_id = slot.next_rpc_id;
+        slot.next_rpc_id += 1;
+        slot.pending_commands.insert(
+            rpc_id,
+            (req_token, command.to_string(), now + self.budgets.call_timeout),
+        );
+        let line = RpcFrame::Request(RpcRequest::call(
+            rpc_id,
+            "command",
+            CommandParams {
+                id: command.to_string(),
+                pane,
+            },
+        ))
+        .to_line();
+        Ok(vec![EngineEffect::SendLine {
+            id: id.to_string(),
+            run_id,
+            line,
+        }])
+    }
+
+    /// Records a failure for `(id, run_id)`, kills the process, and either schedules a 1s/2s backoff
+    /// restart or trips the 3-failures-in-60s circuit breaker (`PluginStatus::Failed`).
+    pub fn fail_plugin(&mut self, id: &str, run_id: u64, reason: impl Into<String>, permanent: bool, now: Instant) -> Vec<EngineEffect> {
+        let reason = reason.into();
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Vec::new();
+        };
+        if slot.run_id != Some(run_id) {
+            return Vec::new();
+        }
+        let mut effects = Vec::new();
+        effects.push(EngineEffect::Log {
+            id: id.to_string(),
+            line: format!("[host] failure: {reason}"),
+        });
+        Self::stop_slot(slot, &mut effects);
+
+        let window = self.budgets.failure_window;
+        slot.failure_times
+            .retain(|t| now.saturating_duration_since(*t) <= window);
+        slot.failure_times.push(now);
+
+        let count = slot.failure_times.len() as u32;
+        if permanent || count >= self.budgets.max_failures {
+            slot.status = PluginStatus::Failed(reason);
+            slot.restart_at = None;
+        } else {
+            let delay = if count == 1 {
+                self.budgets.backoff_first
+            } else {
+                self.budgets.backoff_second
+            };
+            slot.restart_at = Some(now + delay);
+            slot.status = PluginStatus::Failed(reason);
+        }
+        effects.push(EngineEffect::BroadcastPlugins);
+        effects
+    }
+
+    /// Handles a child process exit for `(id, run_id)`.
+    pub fn on_process_exit(&mut self, id: &str, run_id: u64, code: i32, now: Instant) -> Vec<EngineEffect> {
+        let Some(slot) = self.slots.get(id) else {
+            return Vec::new();
+        };
+        if slot.run_id != Some(run_id) {
+            return Vec::new();
+        }
+        self.fail_plugin(id, run_id, format!("exited with code {code}"), false, now)
+    }
+
+    /// Checks a memory RSS reading against `budgets.max_rss_bytes`.
+    pub fn on_memory_sample(&mut self, id: &str, run_id: u64, rss_bytes: u64, now: Instant) -> Vec<EngineEffect> {
+        if rss_bytes > self.budgets.max_rss_bytes {
+            let mib = rss_bytes / (1024 * 1024);
+            let cap_mib = self.budgets.max_rss_bytes / (1024 * 1024);
+            return self.fail_plugin(
+                id,
+                run_id,
+                format!("memory {mib} MiB exceeded budget ({cap_mib} MiB)"),
+                false,
+                now,
+            );
+        }
+        Vec::new()
+    }
+
+    /// Handles one line of stdout from a plugin process.
+    ///
+    /// Reverse RPC calls (`panes.*`, `agents.*`) that need the session server are returned as
+    /// `Some((rpc_id, HostCall))` so the caller can execute them against `Server` and send the reply.
+    pub fn on_stdout_line(
+        &mut self,
+        id: &str,
+        run_id: u64,
+        line: &str,
+        now: Instant,
+    ) -> (Vec<EngineEffect>, Option<(Option<Value>, HostCall)>) {
+        let Some(slot) = self.slots.get_mut(id) else {
+            return (Vec::new(), None);
+        };
+        if slot.run_id != Some(run_id) {
+            return (Vec::new(), None);
+        }
+        if line.len() > self.budgets.max_line_bytes {
+            return (
+                self.fail_plugin(
+                    id,
+                    run_id,
+                    format!("stdout line ({} bytes) exceeded budget ({} bytes)", line.len(), self.budgets.max_line_bytes),
+                    false,
+                    now,
+                ),
+                None,
+            );
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return (Vec::new(), None);
+        }
+        let frame = match RpcFrame::parse_line(trimmed) {
+            Ok(f) => {
+                slot.bad_json_streak = 0;
+                f
+            }
+            Err(err) => {
+                slot.bad_json_streak += 1;
+                let streak = slot.bad_json_streak;
+                let mut effects = vec![EngineEffect::Log {
+                    id: id.to_string(),
+                    line: format!("[host] invalid JSON on stdout ({streak}/{}): {err}", self.budgets.max_bad_json_lines),
+                }];
+                if streak >= self.budgets.max_bad_json_lines {
+                    effects.extend(self.fail_plugin(
+                        id,
+                        run_id,
+                        format!("{} consecutive non-JSON lines on stdout", self.budgets.max_bad_json_lines),
+                        false,
+                        now,
+                    ));
+                }
+                return (effects, None);
+            }
+        };
+
+        let mut effects = Vec::new();
+        match frame {
+            RpcFrame::Response(resp) => {
+                if resp.id == json!(1) && slot.init_deadline.is_some() {
+                    slot.init_deadline = None;
+                    if let Some(err) = resp.error {
+                        return (
+                            self.fail_plugin(id, run_id, format!("init failed: {}", err.message), false, now),
+                            None,
+                        );
+                    }
+                    let init: InitResult = resp
+                        .result
+                        .and_then(|v| serde_json::from_value(v).ok())
+                        .unwrap_or_default();
+                    if init.protocol > PROTOCOL_VERSION || init.protocol == 0 {
+                        return (
+                            self.fail_plugin(
+                                id,
+                                run_id,
+                                format!("unsupported protocol {} (host supports {PROTOCOL_VERSION})", init.protocol),
+                                true,
+                                now,
+                            ),
+                            None,
+                        );
+                    }
+                    if !init.commands.is_empty() {
+                        slot.runtime_commands = init.commands.into_iter().take(MAX_COMMANDS).collect();
+                    }
+                    if !init.rail_chips.is_empty() {
+                        slot.rail_chips = init.rail_chips.into_iter().take(MAX_RAIL_CHIPS).collect();
+                    }
+                    if !init.panels.is_empty() {
+                        slot.runtime_panels = init.panels.into_iter().take(MAX_PANELS).collect();
+                    }
+                    slot.subscribed_events = init
+                        .events
+                        .into_iter()
+                        .filter(|ev| KNOWN_EVENTS.contains(&ev.as_str()))
+                        .collect();
+                    effects.push(EngineEffect::BroadcastPlugins);
+                } else if let Some(rpc_id) = resp.id.as_u64()
+                    && let Some((req_token, _, _)) = slot.pending_commands.remove(&rpc_id)
+                {
+                    let res = if let Some(err) = resp.error {
+                        Err(format!("{}: {}", err.code, err.message))
+                    } else {
+                        let cmd_res: CommandResult = resp
+                            .result
+                            .and_then(|v| serde_json::from_value(v).ok())
+                            .unwrap_or(CommandResult { ok: true, message: None });
+                        Ok(cmd_res)
+                    };
+                    effects.push(EngineEffect::CommandDone { req_token, result: res });
+                }
+                (effects, None)
+            }
+            RpcFrame::Request(req) => {
+                let call = match HostCall::from_rpc(&req.method, &req.params) {
+                    Ok(c) => c,
+                    Err((code, msg)) => {
+                        if let Some(req_id) = req.id {
+                            let line = RpcFrame::Response(RpcResponse::err(req_id, code, msg)).to_line();
+                            effects.push(EngineEffect::SendLine {
+                                id: id.to_string(),
+                                run_id,
+                                line,
+                            });
+                        }
+                        return (effects, None);
+                    }
+                };
+                if let Some(reply_effect) = self.handle_local_call(id, run_id, req.id.clone(), &call, &mut effects) {
+                    if let Some(line) = reply_effect {
+                        effects.push(EngineEffect::SendLine {
+                            id: id.to_string(),
+                            run_id,
+                            line,
+                        });
+                    }
+                    return (effects, None);
+                }
+                (effects, Some((req.id, call)))
+            }
+        }
+    }
+
+    /// Handles host calls that `Engine` can answer directly without locking `Server`
+    /// (`host.info`, `kv.*`, `settings.get`, `log`, `ui.*`).
+    /// Returns `Some(Option<String>)` if handled locally, or `None` if the caller must run it against `Server`.
+    fn handle_local_call(
+        &mut self,
+        id: &str,
+        _run_id: u64,
+        req_id: Option<Value>,
+        call: &HostCall,
+        effects: &mut Vec<EngineEffect>,
+    ) -> Option<Option<String>> {
+        let slot = self.slots.get_mut(id)?;
+        let respond_ok = |req_id: Option<Value>, val: Value| -> Option<String> {
+            req_id.map(|rid| RpcFrame::Response(RpcResponse::ok(rid, val)).to_line())
+        };
+        let respond_err = |req_id: Option<Value>, code: &str, msg: String| -> Option<String> {
+            req_id.map(|rid| RpcFrame::Response(RpcResponse::err(rid, code, msg)).to_line())
+        };
+
+        match call {
+            HostCall::HostInfo => {
+                let info = HostInfoResult {
+                    cursio_version: env!("CARGO_PKG_VERSION").to_string(),
+                    cursio_build: crate::BUILD.to_string(),
+                    protocol: PROTOCOL_VERSION,
+                    safe_mode: self.safe_mode,
+                    machine: self.machine.clone(),
+                };
+                Some(respond_ok(req_id, serde_json::to_value(info).unwrap_or(Value::Null)))
+            }
+            HostCall::SettingsGet => {
+                let settings = slot.resolved_settings();
+                Some(respond_ok(req_id, json!({ "settings": settings })))
+            }
+            HostCall::KvGet { key } => {
+                let val = slot.kv.get(key).cloned();
+                Some(respond_ok(req_id, json!({ "value": val })))
+            }
+            HostCall::KvSet { key, value } => {
+                let mut candidate = slot.kv.clone();
+                candidate.insert(key.clone(), value.clone());
+                match save_plugin_kv(&self.data_dir, id, &candidate) {
+                    Ok(()) => {
+                        slot.kv = candidate;
+                        Some(respond_ok(req_id, json!({ "ok": true })))
+                    }
+                    Err((code, msg)) => Some(respond_err(req_id, &code, msg)),
+                }
+            }
+            HostCall::KvDelete { key } => {
+                let mut candidate = slot.kv.clone();
+                candidate.remove(key);
+                match save_plugin_kv(&self.data_dir, id, &candidate) {
+                    Ok(()) => {
+                        slot.kv = candidate;
+                        Some(respond_ok(req_id, json!({ "ok": true })))
+                    }
+                    Err((code, msg)) => Some(respond_err(req_id, &code, msg)),
+                }
+            }
+            HostCall::Log { level, message } => {
+                effects.push(EngineEffect::Log {
+                    id: id.to_string(),
+                    line: format!("[{level}] {message}"),
+                });
+                Some(respond_ok(req_id, json!({ "ok": true })))
+            }
+            HostCall::UiToast { level, title, sub } => {
+                effects.push(EngineEffect::BroadcastToast {
+                    plugin: id.to_string(),
+                    level: level.word().to_string(),
+                    title: title.clone(),
+                    sub: sub.clone(),
+                });
+                Some(respond_ok(req_id, json!({ "ok": true })))
+            }
+            HostCall::UiRailSet {
+                id: chip_id,
+                label,
+                tone,
+                command,
+            } => {
+                if let Some(existing) = slot.rail_chips.iter_mut().find(|c| c.id == *chip_id) {
+                    existing.label = label.clone();
+                    existing.tone = *tone;
+                    existing.command = command.clone();
+                } else if slot.rail_chips.len() < MAX_RAIL_CHIPS {
+                    slot.rail_chips.push(RailChip {
+                        id: chip_id.clone(),
+                        label: label.clone(),
+                        tone: *tone,
+                        command: command.clone(),
+                    });
+                } else {
+                    return Some(respond_err(
+                        req_id,
+                        ERR_CAP_REACHED,
+                        format!("at most {MAX_RAIL_CHIPS} rail chips allowed per plugin"),
+                    ));
+                }
+                effects.push(EngineEffect::BroadcastPlugins);
+                Some(respond_ok(req_id, json!({ "ok": true })))
+            }
+            HostCall::UiRailClear { id: chip_id } => {
+                let before = slot.rail_chips.len();
+                slot.rail_chips.retain(|c| c.id != *chip_id);
+                if slot.rail_chips.len() != before {
+                    effects.push(EngineEffect::BroadcastPlugins);
+                }
+                Some(respond_ok(req_id, json!({ "ok": true })))
+            }
+            HostCall::UiPanelSet {
+                id: panel_id,
+                title,
+                content,
+            } => {
+                slot.panel_states.insert(
+                    panel_id.clone(),
+                    PluginPanelState {
+                        id: panel_id.clone(),
+                        title: title.clone(),
+                        content: content.clone(),
+                    },
+                );
+                effects.push(EngineEffect::BroadcastPlugins);
+                Some(respond_ok(req_id, json!({ "ok": true })))
+            }
+            HostCall::UiOpen { path_or_url } => {
+                effects.push(EngineEffect::Log {
+                    id: id.to_string(),
+                    line: format!("[ui.open] {path_or_url}"),
+                });
+                Some(respond_ok(req_id, json!({ "ok": true })))
+            }
+            _ => None,
+        }
+    }
+
+    /// Checks and records whether plugin `id` may spawn another pane right now (2 panes per 10 s cap).
+    pub fn check_and_note_spawn(&mut self, id: &str, now: Instant) -> Result<(), String> {
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Err("unknown plugin".to_string());
+        };
+        let win = self.budgets.spawn_window;
+        while slot
+            .spawn_times
+            .front()
+            .is_some_and(|t| now.saturating_duration_since(*t) >= win)
+        {
+            slot.spawn_times.pop_front();
+        }
+        if slot.spawn_times.len() >= self.budgets.max_spawns_per_10s {
+            return Err(format!(
+                "plugin spawn rate limit reached (max_spawns_per_10s = {} per {}s)",
+                self.budgets.max_spawns_per_10s,
+                win.as_secs()
+            ));
+        }
+        slot.spawn_times.push_back(now);
+        Ok(())
+    }
+
+    /// Records that `pane` was started by plugin `id` (so `panes.close` permits closing it or its descendants).
+    pub fn note_owned_pane(&mut self, id: &str, pane: u32) {
+        if let Some(slot) = self.slots.get_mut(id) {
+            slot.owned_panes.insert(pane);
+        }
+    }
+
+    /// Returns whether `pane` (or one of its ancestors in `ancestors`) was started by plugin `id`.
+    pub fn owns_pane(&self, id: &str, pane: u32, ancestors: &[u32]) -> bool {
+        let Some(slot) = self.slots.get(id) else {
+            return false;
+        };
+        slot.owned_panes.contains(&pane) || ancestors.iter().any(|a| slot.owned_panes.contains(a))
+    }
+
+    /// Queues or sends a `PluginEvent` to all running plugins that subscribed to its kind in `init`.
+    ///
+    /// Enforces:
+    /// - 250 ms coalescing (`budgets.coalesce_window`) for bursts of `agent_state` on the same pane.
+    /// - 20 events/s rate limit (`budgets.max_events_per_sec`) per plugin.
+    pub fn notify_event(&mut self, event: &PluginEvent, now: Instant) -> Vec<EngineEffect> {
+        let mut effects = Vec::new();
+        let kind = event.kind_name();
+        let pane_id = event.pane_id();
+        let coalesce_win = self.budgets.coalesce_window;
+        let max_per_sec = self.budgets.max_events_per_sec;
+
+        for slot in self.slots.values_mut() {
+            let Some(run_id) = slot.run_id else {
+                continue;
+            };
+            if slot.init_deadline.is_some() {
+                continue;
+            }
+            if !slot.subscribed_events.iter().any(|s| s == kind) {
+                continue;
+            }
+
+            if matches!(event, PluginEvent::AgentState { .. }) {
+                let due = slot
+                    .last_agent_state_sent
+                    .get(&pane_id)
+                    .map(|last| *last + coalesce_win)
+                    .unwrap_or(now);
+                if due > now {
+                    slot.coalesced_agent_state.insert(pane_id, (due, event.clone()));
+                    continue;
+                }
+                slot.coalesced_agent_state.remove(&pane_id);
+                if Self::try_take_event_budget(&mut slot.event_sent_times, max_per_sec, now) {
+                    slot.last_agent_state_sent.insert(pane_id, now);
+                    let line = RpcFrame::Request(RpcRequest::notify("event", event)).to_line();
+                    effects.push(EngineEffect::SendLine {
+                        id: slot.id.clone(),
+                        run_id,
+                        line,
+                    });
+                }
+            } else if Self::try_take_event_budget(&mut slot.event_sent_times, max_per_sec, now) {
+                let line = RpcFrame::Request(RpcRequest::notify("event", event)).to_line();
+                effects.push(EngineEffect::SendLine {
+                    id: slot.id.clone(),
+                    run_id,
+                    line,
+                });
+            }
+        }
+        effects
+    }
+
+    fn try_take_event_budget(times: &mut VecDeque<Instant>, max_per_sec: usize, now: Instant) -> bool {
+        while times
+            .front()
+            .is_some_and(|t| now.saturating_duration_since(*t) >= Duration::from_secs(1))
+        {
+            times.pop_front();
+        }
+        if times.len() >= max_per_sec {
+            return false;
+        }
+        times.push_back(now);
+        true
+    }
+
+    /// Periodic tick: checks `init` and `command` deadlines, flushes coalesced `agent_state` events,
+    /// and triggers scheduled 1s/2s backoff restarts.
+    pub fn tick(&mut self, now: Instant) -> Vec<EngineEffect> {
+        let mut effects = Vec::new();
+        let ids: Vec<String> = self.slots.keys().cloned().collect();
+        let max_per_sec = self.budgets.max_events_per_sec;
+
+        for id in ids {
+            // 1. Check init deadline.
+            let init_timed_out = self
+                .slots
+                .get(&id)
+                .and_then(|s| s.run_id.zip(s.init_deadline))
+                .filter(|(_, deadline)| now >= *deadline)
+                .map(|(run_id, _)| run_id);
+            if let Some(run_id) = init_timed_out {
+                effects.extend(self.fail_plugin(&id, run_id, "init timed out (2000 ms budget)", false, now));
+                continue;
+            }
+
+            // 2. Check pending command deadlines.
+            let cmd_timed_out = self.slots.get(&id).and_then(|s| {
+                let run_id = s.run_id?;
+                let (&rpc_id, &(req_token, ref cmd_id, _deadline)) =
+                    s.pending_commands.iter().find(|(_, (_, _, d))| now >= *d)?;
+                Some((run_id, rpc_id, req_token, cmd_id.clone()))
+            });
+            if let Some((run_id, rpc_id, req_token, cmd_id)) = cmd_timed_out {
+                if let Some(slot) = self.slots.get_mut(&id) {
+                    slot.pending_commands.remove(&rpc_id);
+                }
+                effects.push(EngineEffect::CommandDone {
+                    req_token,
+                    result: Err(format!("{ERR_TIMEOUT}: command `{cmd_id}` timed out")),
+                });
+                effects.extend(self.fail_plugin(
+                    &id,
+                    run_id,
+                    format!("command `{cmd_id}` timed out (2000 ms budget)"),
+                    false,
+                    now,
+                ));
+                continue;
+            }
+
+            // 3. Check scheduled backoff restart.
+            let should_restart = self
+                .slots
+                .get(&id)
+                .is_some_and(|s| s.run_id.is_none() && s.enabled && s.approved && !self.safe_mode && s.restart_at.is_some_and(|at| now >= at));
+            if should_restart {
+                self.start_slot(&id, now, &mut effects);
+                effects.push(EngineEffect::BroadcastPlugins);
+                continue;
+            }
+
+            // 4. Flush due coalesced `agent_state` events.
+            if let Some(slot) = self.slots.get_mut(&id)
+                && let Some(run_id) = slot.run_id
+            {
+                let due_panes: Vec<u32> = slot
+                    .coalesced_agent_state
+                    .iter()
+                    .filter(|(_, (due, _))| now >= *due)
+                    .map(|(&pane, _)| pane)
+                    .collect();
+                for pane in due_panes {
+                    if let Some((_, ev)) = slot.coalesced_agent_state.remove(&pane)
+                        && Self::try_take_event_budget(&mut slot.event_sent_times, max_per_sec, now)
+                    {
+                        slot.last_agent_state_sent.insert(pane, now);
+                        let line = RpcFrame::Request(RpcRequest::notify("event", &ev)).to_line();
+                        effects.push(EngineEffect::SendLine {
+                            id: slot.id.clone(),
+                            run_id,
+                            line,
+                        });
+                    }
+                }
+            }
+        }
+        effects
+    }
+}
+
+/// Kills a plugin process group with `SIGTERM`, waits up to `grace`, and sends `SIGKILL`.
+pub fn kill_process_group(pid: u32, mut child: Option<Child>, grace: Duration) {
+    if pid > 0 {
+        // SAFETY: sending SIGTERM to the negative process group ID created via `process_group(0)`.
+        unsafe {
+            libc::kill(-(pid as libc::pid_t), libc::SIGTERM);
+        }
+    }
+    let deadline = Instant::now() + grace;
+    if let Some(ref mut c) = child {
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = c.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    } else if pid > 0 {
+        std::thread::sleep(grace);
+    }
+    if pid > 0 {
+        // SAFETY: sending SIGKILL to the negative process group ID after the grace window expired.
+        unsafe {
+            libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+        }
+    }
+    if let Some(mut c) = child {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// Reads lines from `reader` with a strict per-line byte cap (`max_line_bytes`).
+/// If a line exceeds `max_line_bytes` without a newline, returns `Ok(oversized_string)` immediately
+/// so the supervisor can enforce the line budget without unbounded allocation.
+pub fn read_bounded_line<R: BufRead>(reader: &mut R, max_line_bytes: usize) -> std::io::Result<Option<String>> {
+    let mut buf = Vec::new();
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            return Ok(Some(String::from_utf8_lossy(&buf).into_owned()));
+        }
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            buf.extend_from_slice(&available[..=pos]);
+            reader.consume(pos + 1);
+            return Ok(Some(String::from_utf8_lossy(&buf).into_owned()));
+        }
+        let len = available.len();
+        buf.extend_from_slice(available);
+        reader.consume(len);
+        if buf.len() > max_line_bytes {
+            return Ok(Some(String::from_utf8_lossy(&buf).into_owned()));
+        }
+    }
+}
+
+// ---- Live supervisor (`Setup`, `start`, `Handle`) ---------------------------
+
+/// Backend callbacks into the session server (`src/server.rs`) or a test rig.
+pub trait HostBackend: Send + Sync + 'static {
+    /// Executes a reverse RPC call (`panes.*`, `agents.*`) on the session server.
+    fn handle_call(&self, plugin_id: &str, call: HostCall) -> Result<Value, (String, String)>;
+    /// Broadcasts `Reply::Plugins` to connected windows whenever the plugin list or status changes.
+    fn broadcast_plugins(&self, plugins: Vec<PluginSummary>);
+    /// Broadcasts `Reply::PluginToast` to connected windows.
+    fn broadcast_toast(&self, plugin: String, level: String, title: String, sub: Option<String>);
+    /// Reads the current enabled plugin IDs (`[plugins] enabled`) and `[plugin.<id>]` tables from `config.toml`.
+    fn load_config(&self) -> (HashSet<String>, BTreeMap<String, PluginUserConfig>);
+    /// Persists `[plugins] enabled` in `config.toml` via `config_edit`.
+    fn set_enabled_in_config(&self, id: &str, enabled: bool) -> Result<(), String>;
+    /// Persists `[plugin.<id>] <key> = <value>` in `config.toml` via `config_edit`.
+    fn set_setting_in_config(&self, id: &str, key: &str, value: &Value) -> Result<(), String>;
+}
+
+/// Configuration for starting a live plugin host supervisor thread.
+pub struct Setup {
+    pub plugins_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub sock_path: PathBuf,
+    pub machine: Option<String>,
+    pub safe_mode: bool,
+    pub budgets: Budgets,
+    pub backend: Box<dyn HostBackend>,
+}
+
+enum ControlMsg {
+    List(Sender<Vec<PluginSummary>>),
+    SetEnabled {
+        id: String,
+        enabled: bool,
+        from_pane: bool,
+        via: String,
+        reply: Sender<Result<Vec<PluginSummary>, String>>,
+    },
+    Reload {
+        id: String,
+        reply: Sender<Result<Vec<PluginSummary>, String>>,
+    },
+    RunCommand {
+        id: String,
+        command: String,
+        pane: Option<u32>,
+        reply: Sender<Result<CommandResult, String>>,
+    },
+    SetSetting {
+        id: String,
+        key: String,
+        value: Value,
+        reply: Sender<Result<Vec<PluginSummary>, String>>,
+    },
+    NotifyEvent(PluginEvent),
+    Resync,
+    StdoutLine {
+        id: String,
+        run_id: u64,
+        line: String,
+    },
+    StdoutEof {
+        id: String,
+        run_id: u64,
+    },
+    Stop,
+}
+
+struct LiveProcess {
+    run_id: u64,
+    pid: u32,
+    child: Child,
+    stdin_tx: SyncSender<String>,
+    write_started: Arc<Mutex<Option<Instant>>>,
+    queue_full_since: Option<Instant>,
+}
+
+/// Handle to the running plugin host thread inside the session server.
+#[derive(Clone)]
+pub struct Handle {
+    tx: Sender<ControlMsg>,
+}
+
+impl Handle {
+    /// Returns the current `PluginSummary` list for all discovered plugins.
+    pub fn list(&self) -> Vec<PluginSummary> {
+        let (tx, rx) = mpsc::channel();
+        if self.tx.send(ControlMsg::List(tx)).is_err() {
+            return Vec::new();
+        }
+        rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default()
+    }
+
+    /// Enables or disables a plugin. Refuses enabling when `from_pane` is true.
+    pub fn set_enabled(&self, id: &str, enabled: bool, from_pane: bool, via: &str) -> Result<Vec<PluginSummary>, String> {
+        if enabled && from_pane {
+            return Err("only a person outside an agent pane may turn a plugin on".to_string());
+        }
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(ControlMsg::SetEnabled {
+                id: id.to_string(),
+                enabled,
+                from_pane,
+                via: via.to_string(),
+                reply: tx,
+            })
+            .map_err(|_| "plugin host is not running".to_string())?;
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "plugin host timed out".to_string())?
+    }
+
+    /// Reloads an enabled, approved plugin.
+    pub fn reload(&self, id: &str) -> Result<Vec<PluginSummary>, String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(ControlMsg::Reload {
+                id: id.to_string(),
+                reply: tx,
+            })
+            .map_err(|_| "plugin host is not running".to_string())?;
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "plugin host timed out".to_string())?
+    }
+
+    /// Invokes a command declared by a running plugin.
+    pub fn run_command(&self, id: &str, command: &str, pane: Option<u32>) -> Result<CommandResult, String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(ControlMsg::RunCommand {
+                id: id.to_string(),
+                command: command.to_string(),
+                pane,
+                reply: tx,
+            })
+            .map_err(|_| "plugin host is not running".to_string())?;
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| format!("{ERR_TIMEOUT}: command `{command}` timed out"))?
+    }
+
+    /// Updates a setting in `[plugin.<id>]` and notifies the plugin.
+    pub fn set_setting(&self, id: &str, key: &str, value: Value) -> Result<Vec<PluginSummary>, String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(ControlMsg::SetSetting {
+                id: id.to_string(),
+                key: key.to_string(),
+                value,
+                reply: tx,
+            })
+            .map_err(|_| "plugin host is not running".to_string())?;
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "plugin host timed out".to_string())?
+    }
+
+    /// Sends a server event (`pane_started`, `pane_exited`, `agent_state`, etc.) to subscribed plugins.
+    pub fn notify_event(&self, event: PluginEvent) {
+        let _ = self.tx.send(ControlMsg::NotifyEvent(event));
+    }
+
+    /// Asks the host to re-scan `plugins_dir` and `config.toml`.
+    pub fn resync(&self) {
+        let _ = self.tx.send(ControlMsg::Resync);
+    }
+
+    /// Stops all running plugins and terminates the supervisor thread.
+    pub fn shutdown(&self) {
+        let _ = self.tx.send(ControlMsg::Stop);
+    }
+}
+
+/// Returns whether safe mode (`--safe` or `CURSIO_SAFE=1`) is active for this process.
+pub fn is_safe_mode() -> bool {
+    std::env::var("CURSIO_SAFE")
+        .ok()
+        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes"))
+}
+
+/// Current unix timestamp in milliseconds.
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Starts the live plugin supervisor thread.
+pub fn start(setup: Setup) -> Handle {
+    let (tx, rx) = mpsc::channel();
+    let tx_loop = tx.clone();
+    std::thread::Builder::new()
+        .name("cursio-plugin-host".to_string())
+        .spawn(move || run_supervisor(setup, rx, tx_loop))
+        .expect("spawn cursio-plugin-host thread");
+    Handle { tx }
+}
+
+fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<ControlMsg>) {
+    let mut engine = Engine::new(
+        setup.budgets.clone(),
+        setup.data_dir.clone(),
+        setup.machine.clone(),
+        setup.safe_mode,
+    );
+    let mut approvals = ApprovalStore::load(&setup.data_dir);
+    let mut procs: BTreeMap<String, LiveProcess> = BTreeMap::new();
+    let mut pending_cmd_replies: BTreeMap<u64, Sender<Result<CommandResult, String>>> = BTreeMap::new();
+    let mut next_req_token: u64 = 1;
+    let mut last_mem_poll = Instant::now();
+    let mut last_resync = Instant::now();
+
+    let resync_all = |engine: &mut Engine,
+                      approvals: &ApprovalStore,
+                      setup: &Setup,
+                      now: Instant|
+     -> Vec<EngineEffect> {
+        let discovered = discover_plugins(&setup.plugins_dir);
+        let (enabled, user_configs) = setup.backend.load_config();
+        engine.sync(discovered, &enabled, approvals, &user_configs, now)
+    };
+
+    let init_effects = resync_all(&mut engine, &approvals, &setup, Instant::now());
+    apply_effects(
+        init_effects,
+        &mut engine,
+        &mut procs,
+        &mut pending_cmd_replies,
+        &setup,
+        &self_tx,
+        Instant::now(),
+    );
+
+    let tick_interval = Duration::from_millis(25);
+    loop {
+        let msg = rx.recv_timeout(tick_interval);
+        let now = Instant::now();
+
+        match msg {
+            Ok(ControlMsg::Stop) => {
+                for (_, proc) in std::mem::take(&mut procs) {
+                    kill_process_group(proc.pid, Some(proc.child), setup.budgets.kill_grace);
+                }
+                break;
+            }
+            Ok(ControlMsg::List(reply)) => {
+                // Refresh discovery if any plugin folder changed on disk.
+                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                let _ = reply.send(engine.summaries());
+            }
+            Ok(ControlMsg::SetEnabled {
+                id,
+                enabled,
+                from_pane,
+                via,
+                reply,
+            }) => {
+                if enabled && from_pane {
+                    let _ = reply.send(Err(
+                        "only a person outside an agent pane may turn a plugin on".to_string(),
+                    ));
+                    continue;
+                }
+                let discovered = discover_plugins(&setup.plugins_dir);
+                let Some(disc) = discovered.iter().find(|d| d.id == id) else {
+                    let _ = reply.send(Err(format!("no plugin is called `{id}`")));
+                    continue;
+                };
+                if enabled {
+                    if let Err(reason) = &disc.manifest {
+                        let _ = reply.send(Err(format!("plugin `{id}` has an invalid manifest ({reason})")));
+                        continue;
+                    }
+                    if let Some(sha) = &disc.manifest_sha256 {
+                        let now_secs = now_ms() / 1000;
+                        approvals.approve(&id, sha, &via, now_secs);
+                        if let Err(e) = approvals.save(&setup.data_dir) {
+                            let _ = reply.send(Err(format!("failed to save approval: {e}")));
+                            continue;
+                        }
+                    }
+                    // Clear any prior failure circuit-breaker state on explicit enable.
+                    if let Some(slot) = engine.slots.get_mut(&id) {
+                        slot.failure_times.clear();
+                        slot.restart_at = None;
+                        if matches!(slot.status, PluginStatus::Failed(_)) {
+                            slot.status = PluginStatus::Off;
+                        }
+                    }
+                }
+                if let Err(e) = setup.backend.set_enabled_in_config(&id, enabled) {
+                    let _ = reply.send(Err(e));
+                    continue;
+                }
+                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                let _ = reply.send(Ok(engine.summaries()));
+            }
+            Ok(ControlMsg::Reload { id, reply }) => {
+                let disc = discover_one(&id, &setup.plugins_dir.join(&id));
+                match engine.reload(&id, disc, &approvals, now) {
+                    Ok(effects) => {
+                        apply_effects(
+                            effects,
+                            &mut engine,
+                            &mut procs,
+                            &mut pending_cmd_replies,
+                            &setup,
+                            &self_tx,
+                            now,
+                        );
+                        let _ = reply.send(Ok(engine.summaries()));
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            Ok(ControlMsg::RunCommand {
+                id,
+                command,
+                pane,
+                reply,
+            }) => {
+                let token = next_req_token;
+                next_req_token += 1;
+                match engine.run_command(&id, &command, pane, token, now) {
+                    Ok(effects) => {
+                        pending_cmd_replies.insert(token, reply);
+                        apply_effects(
+                            effects,
+                            &mut engine,
+                            &mut procs,
+                            &mut pending_cmd_replies,
+                            &setup,
+                            &self_tx,
+                            now,
+                        );
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            Ok(ControlMsg::SetSetting {
+                id,
+                key,
+                value,
+                reply,
+            }) => {
+                if let Err(e) = setup.backend.set_setting_in_config(&id, &key, &value) {
+                    let _ = reply.send(Err(e));
+                    continue;
+                }
+                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                let _ = reply.send(Ok(engine.summaries()));
+            }
+            Ok(ControlMsg::NotifyEvent(ev)) => {
+                let effects = engine.notify_event(&ev, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+            }
+            Ok(ControlMsg::Resync) => {
+                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+            }
+            Ok(ControlMsg::StdoutLine { id, run_id, line }) => {
+                let (mut effects, host_call) = engine.on_stdout_line(&id, run_id, &line, now);
+                if let Some((req_id, call)) = host_call {
+                    let result = dispatch_server_call(&mut engine, &setup, &id, call, now);
+                    if let Some(rid) = req_id {
+                        let resp_line = match result {
+                            Ok(val) => RpcFrame::Response(RpcResponse::ok(rid, val)).to_line(),
+                            Err((code, msg)) => RpcFrame::Response(RpcResponse::err(rid, code, msg)).to_line(),
+                        };
+                        effects.push(EngineEffect::SendLine {
+                            id: id.clone(),
+                            run_id,
+                            line: resp_line,
+                        });
+                    }
+                }
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+            }
+            Ok(ControlMsg::StdoutEof { id, run_id }) => {
+                check_exited_proc(&id, Some(run_id), &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+
+        // Check for exited processes and blocked stdin pipes.
+        let proc_ids: Vec<String> = procs.keys().cloned().collect();
+        for id in proc_ids {
+            check_exited_proc(&id, None, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+            let pipe_stuck = procs.get(&id).and_then(|p| {
+                let blocked_write = p
+                    .write_started
+                    .lock()
+                    .ok()
+                    .and_then(|g| *g)
+                    .is_some_and(|t| now.saturating_duration_since(t) >= setup.budgets.pipe_timeout);
+                let blocked_queue = p
+                    .queue_full_since
+                    .is_some_and(|t| now.saturating_duration_since(t) >= setup.budgets.pipe_timeout);
+                (blocked_write || blocked_queue).then_some(p.run_id)
+            });
+            if let Some(run_id) = pipe_stuck {
+                let effects = engine.fail_plugin(&id, run_id, "stdin pipe stayed full for 2 s (stuck)", false, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+            }
+        }
+
+        // Periodic memory RSS check.
+        if now.saturating_duration_since(last_mem_poll) >= setup.budgets.memory_poll {
+            last_mem_poll = now;
+            let active: Vec<(String, u64, u32)> = procs
+                .iter()
+                .map(|(id, p)| (id.clone(), p.run_id, p.pid))
+                .collect();
+            for (id, run_id, pid) in active {
+                if let Some(rss) = crate::procinfo::process_rss_bytes(pid as libc::pid_t) {
+                    let effects = engine.on_memory_sample(&id, run_id, rss, now);
+                    if !effects.is_empty() {
+                        apply_effects(
+                            effects,
+                            &mut engine,
+                            &mut procs,
+                            &mut pending_cmd_replies,
+                            &setup,
+                            &self_tx,
+                            now,
+                        );
+                    }
+                }
+            }
+        }
+
+        // Periodic resync for manifest edits on disk (every 2 seconds).
+        if now.saturating_duration_since(last_resync) >= Duration::from_secs(2) {
+            last_resync = now;
+            let effects = resync_all(&mut engine, &approvals, &setup, now);
+            apply_effects(
+                effects,
+                &mut engine,
+                &mut procs,
+                &mut pending_cmd_replies,
+                &setup,
+                &self_tx,
+                now,
+            );
+        }
+
+        // Engine tick (init/command timeouts, backoff restarts, coalesced event flush).
+        let tick_effects = engine.tick(now);
+        if !tick_effects.is_empty() {
+            apply_effects(
+                tick_effects,
+                &mut engine,
+                &mut procs,
+                &mut pending_cmd_replies,
+                &setup,
+                &self_tx,
+                now,
+            );
+        }
+    }
+}
+
+fn dispatch_server_call(
+    engine: &mut Engine,
+    setup: &Setup,
+    plugin_id: &str,
+    call: HostCall,
+    now: Instant,
+) -> Result<Value, (String, String)> {
+    if matches!(call, HostCall::PanesSpawn { .. } | HostCall::AgentsStart { .. })
+        && let Err(msg) = engine.check_and_note_spawn(plugin_id, now)
+    {
+        return Err((ERR_CAP_REACHED.to_string(), msg));
+    }
+    let res = setup.backend.handle_call(plugin_id, call.clone());
+    if let Ok(ref val) = res
+        && matches!(call, HostCall::PanesSpawn { .. } | HostCall::AgentsStart { .. })
+        && let Some(pane) = val.get("pane").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
+    {
+        engine.note_owned_pane(plugin_id, pane);
+    }
+    res
+}
+
+fn check_exited_proc(
+    id: &str,
+    expected_run_id: Option<u64>,
+    engine: &mut Engine,
+    procs: &mut BTreeMap<String, LiveProcess>,
+    pending_cmd_replies: &mut BTreeMap<u64, Sender<Result<CommandResult, String>>>,
+    setup: &Setup,
+    self_tx: &Sender<ControlMsg>,
+    now: Instant,
+) {
+    let exited = if let Some(proc) = procs.get_mut(id) {
+        if expected_run_id.is_some_and(|r| r != proc.run_id) {
+            return;
+        }
+        match proc.child.try_wait() {
+            Ok(Some(status)) => Some((proc.run_id, crate::pty::exit_code(status))),
+            Ok(None) if expected_run_id.is_some() => {
+                // Stdout hit EOF; give the process up to 20 ms to reap its exit code.
+                std::thread::sleep(Duration::from_millis(20));
+                proc.child
+                    .try_wait()
+                    .ok()
+                    .flatten()
+                    .map(|status| (proc.run_id, crate::pty::exit_code(status)))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if let Some((run_id, code)) = exited {
+        procs.remove(id);
+        let effects = engine.on_process_exit(id, run_id, code, now);
+        apply_effects(
+            effects,
+            engine,
+            procs,
+            pending_cmd_replies,
+            setup,
+            self_tx,
+            now,
+        );
+    }
+}
+
+fn apply_effects(
+    effects: Vec<EngineEffect>,
+    engine: &mut Engine,
+    procs: &mut BTreeMap<String, LiveProcess>,
+    pending_cmd_replies: &mut BTreeMap<u64, Sender<Result<CommandResult, String>>>,
+    setup: &Setup,
+    self_tx: &Sender<ControlMsg>,
+    now: Instant,
+) {
+    let mut follow_up = Vec::new();
+    for effect in effects {
+        match effect {
+            EngineEffect::Spawn {
+                id,
+                run_id,
+                dir,
+                program,
+                args,
+                env,
+            } => {
+                if let Some(old) = procs.remove(&id) {
+                    kill_process_group(old.pid, Some(old.child), setup.budgets.kill_grace);
+                }
+                let p_data = plugin_data_dir(&setup.data_dir, &id);
+                let _ = std::fs::create_dir_all(&p_data);
+                let scrubbed = build_plugin_env_from_process(&id, &setup.sock_path, &env);
+                let mut cmd = Command::new(&program);
+                cmd.args(&args)
+                    .current_dir(&dir)
+                    .env_clear()
+                    .envs(&scrubbed)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .process_group(0);
+                match cmd.spawn() {
+                    Ok(mut child) => {
+                        let pid = child.id();
+                        engine.note_spawned(&id, run_id, pid);
+                        let stdin = child.stdin.take().expect("piped stdin");
+                        let stdout = child.stdout.take().expect("piped stdout");
+                        let stderr = child.stderr.take().expect("piped stderr");
+
+                        let (stdin_tx, stdin_rx) = mpsc::sync_channel::<String>(64);
+                        let write_started = Arc::new(Mutex::new(None));
+                        let write_started_worker = Arc::clone(&write_started);
+                        std::thread::spawn(move || {
+                            let mut writer = stdin;
+                            while let Ok(line) = stdin_rx.recv() {
+                                if let Ok(mut g) = write_started_worker.lock() {
+                                    *g = Some(Instant::now());
+                                }
+                                let mut bytes = line.into_bytes();
+                                bytes.push(b'\n');
+                                let ok = writer.write_all(&bytes).is_ok() && writer.flush().is_ok();
+                                if let Ok(mut g) = write_started_worker.lock() {
+                                    *g = None;
+                                }
+                                if !ok {
+                                    break;
+                                }
+                            }
+                        });
+
+                        let tx_out = self_tx.clone();
+                        let id_out = id.clone();
+                        let max_line = setup.budgets.max_line_bytes;
+                        std::thread::spawn(move || {
+                            let mut reader = BufReader::new(stdout);
+                            while let Ok(Some(line)) = read_bounded_line(&mut reader, max_line) {
+                                if tx_out
+                                    .send(ControlMsg::StdoutLine {
+                                        id: id_out.clone(),
+                                        run_id,
+                                        line,
+                                    })
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                            }
+                            let _ = tx_out.send(ControlMsg::StdoutEof { id: id_out, run_id });
+                        });
+
+                        let data_dir_err = setup.data_dir.clone();
+                        let id_err = id.clone();
+                        std::thread::spawn(move || {
+                            let mut reader = BufReader::new(stderr);
+                            while let Ok(Some(line)) = read_bounded_line(&mut reader, 64 * 1024) {
+                                append_plugin_log(&data_dir_err, &id_err, &format!("[stderr] {}", line.trim_end()));
+                            }
+                        });
+
+                        procs.insert(
+                            id,
+                            LiveProcess {
+                                run_id,
+                                pid,
+                                child,
+                                stdin_tx,
+                                write_started,
+                                queue_full_since: None,
+                            },
+                        );
+                    }
+                    Err(err) => {
+                        follow_up.extend(engine.fail_plugin(
+                            &id,
+                            run_id,
+                            format!("failed to start `{}`: {err}", program.display()),
+                            false,
+                            now,
+                        ));
+                    }
+                }
+            }
+            EngineEffect::SendLine { id, run_id, line } => {
+                if let Some(proc) = procs.get_mut(&id)
+                    && proc.run_id == run_id
+                {
+                    match proc.stdin_tx.try_send(line) {
+                        Ok(()) => {
+                            proc.queue_full_since = None;
+                        }
+                        Err(TrySendError::Full(_)) => {
+                            proc.queue_full_since.get_or_insert(now);
+                        }
+                        Err(TrySendError::Disconnected(_)) => {}
+                    }
+                }
+            }
+            EngineEffect::Kill { id, run_id, pid } => {
+                if let Some(proc) = procs.remove(&id) {
+                    if proc.run_id == run_id {
+                        kill_process_group(proc.pid, Some(proc.child), setup.budgets.kill_grace);
+                    } else {
+                        procs.insert(id, proc);
+                        if let Some(p) = pid {
+                            kill_process_group(p, None, setup.budgets.kill_grace);
+                        }
+                    }
+                } else if let Some(p) = pid {
+                    kill_process_group(p, None, setup.budgets.kill_grace);
+                }
+            }
+            EngineEffect::Log { id, line } => {
+                append_plugin_log(&setup.data_dir, &id, &line);
+            }
+            EngineEffect::BroadcastPlugins => {
+                setup.backend.broadcast_plugins(engine.summaries());
+            }
+            EngineEffect::BroadcastToast {
+                plugin,
+                level,
+                title,
+                sub,
+            } => {
+                setup.backend.broadcast_toast(plugin, level, title, sub);
+            }
+            EngineEffect::CommandDone { req_token, result } => {
+                if let Some(reply) = pending_cmd_replies.remove(&req_token) {
+                    let _ = reply.send(result);
+                }
+            }
+        }
+    }
+    if !follow_up.is_empty() {
+        apply_effects(
+            follow_up,
+            engine,
+            procs,
+            pending_cmd_replies,
+            setup,
+            self_tx,
+            now,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -463,7 +2712,10 @@ pattern = "*.linear"
         assert_eq!(parsed.version, "0.1.0");
         assert_eq!(parsed.protocol, 1);
         assert_eq!(parsed.run, vec!["bin/plugin", "--serve"]);
-        assert_eq!(parsed.build.as_deref(), Some(&["cargo".to_string(), "build".to_string(), "--release".to_string()][..]));
+        assert_eq!(
+            parsed.build.as_deref(),
+            Some(&["cargo".to_string(), "build".to_string(), "--release".to_string()][..])
+        );
         assert_eq!(parsed.commands.len(), 1);
         assert_eq!(parsed.commands[0].keywords, vec!["linear", "issues"]);
         assert_eq!(parsed.rail.len(), 1);
@@ -506,5 +2758,178 @@ pattern = "*.linear"
 
         let syntax_err = parse_manifest("id = [unclosed", "foo").unwrap_err();
         assert!(syntax_err.starts_with("line 1:"), "got: {syntax_err}");
+    }
+
+    #[test]
+    fn scrubbed_env_strips_secrets_and_cursio_pane_and_keeps_explicit_grants() {
+        let fake_env = BTreeMap::from([
+            ("HOME", "/Users/tester"),
+            ("USER", "tester"),
+            ("PATH", "/usr/bin:/bin"),
+            ("CURSIO_PANE", "7"),
+            ("OPENAI_API_KEY", "sk-secret"),
+            ("ANTHROPIC_API_KEY", "sk-ant"),
+            ("GITHUB_TOKEN", "ghp_secret"),
+            ("LINEAR_API_KEY", "lin_granted"),
+        ]);
+        let env = build_plugin_env(
+            "linear-tasks",
+            Path::new("/tmp/cursio.sock"),
+            &["LINEAR_API_KEY".to_string(), "CURSIO_PANE".to_string()],
+            |k| fake_env.get(k).map(|s| (*s).to_string()),
+        );
+        assert_eq!(env.get("HOME").map(String::as_str), Some("/Users/tester"));
+        assert_eq!(env.get("TERM").map(String::as_str), Some("dumb"));
+        assert_eq!(env.get("NO_COLOR").map(String::as_str), Some("1"));
+        assert_eq!(env.get("CURSIO_PLUGIN").map(String::as_str), Some("linear-tasks"));
+        assert_eq!(env.get("CURSIO_SOCK").map(String::as_str), Some("/tmp/cursio.sock"));
+        assert!(env.get("PATH").unwrap().contains("/opt/homebrew/bin"));
+        assert!(env.get("PATH").unwrap().contains("/usr/local/bin"));
+        assert!(!env.contains_key("CURSIO_PANE"));
+        assert!(!env.contains_key("OPENAI_API_KEY"));
+        assert!(!env.contains_key("ANTHROPIC_API_KEY"));
+        assert!(!env.contains_key("GITHUB_TOKEN"));
+        assert_eq!(env.get("LINEAR_API_KEY").map(String::as_str), Some("lin_granted"));
+    }
+
+    #[test]
+    fn engine_restarts_after_1s_and_2s_and_trips_circuit_breaker_on_third_failure_within_60s() {
+        let t0 = Instant::now();
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-eng-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let mut engine = Engine::new(Budgets::default(), tmp.clone(), None, false);
+        let manifest = parse_manifest(
+            "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\", \"-c\", \"true\"]\n",
+            "demo",
+        )
+        .unwrap();
+        let disc = DiscoveredPlugin {
+            id: "demo".to_string(),
+            dir: tmp.clone(),
+            manifest_sha256: Some("sha1".to_string()),
+            manifest: Ok(manifest),
+        };
+        let mut approvals = ApprovalStore::default();
+        approvals.approve("demo", "sha1", "cli", 1);
+        let enabled = HashSet::from(["demo".to_string()]);
+
+        let effects = engine.sync(vec![disc.clone()], &enabled, &approvals, &BTreeMap::new(), t0);
+        assert!(effects.iter().any(|e| matches!(e, EngineEffect::Spawn { id, run_id: 1, .. } if id == "demo")));
+        assert_eq!(engine.slots["demo"].status, PluginStatus::Running);
+
+        // 1st failure at t0 + 100ms -> scheduled restart at +1s.
+        let t1 = t0 + Duration::from_millis(100);
+        engine.on_process_exit("demo", 1, 1, t1);
+        assert_eq!(engine.slots["demo"].restart_at, Some(t1 + Duration::from_secs(1)));
+        assert!(engine.tick(t1 + Duration::from_millis(500)).is_empty());
+
+        // At t1 + 1s -> restarts (run_id = 2).
+        let t2 = t1 + Duration::from_secs(1);
+        let effects = engine.tick(t2);
+        assert!(effects.iter().any(|e| matches!(e, EngineEffect::Spawn { id, run_id: 2, .. } if id == "demo")));
+        assert_eq!(engine.slots["demo"].status, PluginStatus::Running);
+
+        // 2nd failure at t2 + 100ms -> scheduled restart at +2s.
+        let t3 = t2 + Duration::from_millis(100);
+        engine.on_process_exit("demo", 2, 1, t3);
+        assert_eq!(engine.slots["demo"].restart_at, Some(t3 + Duration::from_secs(2)));
+
+        // At t3 + 2s -> restarts (run_id = 3).
+        let t4 = t3 + Duration::from_secs(2);
+        let effects = engine.tick(t4);
+        assert!(effects.iter().any(|e| matches!(e, EngineEffect::Spawn { id, run_id: 3, .. } if id == "demo")));
+
+        // 3rd failure within 60s -> circuit breaker trips: Failed and restart_at is None!
+        let t5 = t4 + Duration::from_millis(100);
+        engine.on_process_exit("demo", 3, 1, t5);
+        assert_eq!(engine.slots["demo"].restart_at, None);
+        assert!(matches!(engine.slots["demo"].status, PluginStatus::Failed(_)));
+        assert!(engine.tick(t5 + Duration::from_secs(10)).is_empty());
+
+        // Reload clears failure history and starts run_id = 4.
+        let effects = engine
+            .reload("demo", disc, &approvals, t5 + Duration::from_secs(11))
+            .unwrap();
+        assert!(effects.iter().any(|e| matches!(e, EngineEffect::Spawn { id, run_id: 4, .. } if id == "demo")));
+        assert_eq!(engine.slots["demo"].status, PluginStatus::Running);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn engine_coalesces_agent_state_per_pane_and_rate_limits_events_to_20_per_sec() {
+        let t0 = Instant::now();
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-ev-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let mut engine = Engine::new(Budgets::default(), tmp.clone(), None, false);
+        let manifest = parse_manifest(
+            "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\"]\n",
+            "demo",
+        )
+        .unwrap();
+        let disc = DiscoveredPlugin {
+            id: "demo".to_string(),
+            dir: tmp.clone(),
+            manifest_sha256: Some("sha1".to_string()),
+            manifest: Ok(manifest),
+        };
+        let mut approvals = ApprovalStore::default();
+        approvals.approve("demo", "sha1", "cli", 1);
+        let enabled = HashSet::from(["demo".to_string()]);
+        engine.sync(vec![disc], &enabled, &approvals, &BTreeMap::new(), t0);
+
+        // Complete init subscribing to agent_state and pane_exited.
+        let init_reply = RpcFrame::Response(RpcResponse::ok(
+            json!(1),
+            json!({"protocol": 1, "events": ["agent_state", "pane_exited"]}),
+        ))
+        .to_line();
+        engine.on_stdout_line("demo", 1, &init_reply, t0);
+
+        // Burst of 5 agent_state events for pane 7 within 50ms: first is sent immediately, next 4 coalesce.
+        for i in 0..5 {
+            let ev = PluginEvent::AgentState {
+                pane: 7,
+                ts: i,
+                state: format!("step-{i}"),
+                agent: Some("claude".into()),
+                message: None,
+                task: None,
+                activity: None,
+            };
+            let eff = engine.notify_event(&ev, t0 + Duration::from_millis(i * 10));
+            if i == 0 {
+                assert_eq!(eff.len(), 1);
+            } else {
+                assert!(eff.is_empty());
+            }
+        }
+        // After 250ms coalesce window, only the last one ("step-4") is flushed.
+        let flushed = engine.tick(t0 + Duration::from_millis(260));
+        assert_eq!(flushed.len(), 1);
+        if let EngineEffect::SendLine { line, .. } = &flushed[0] {
+            assert!(line.contains("step-4"), "got: {line}");
+        } else {
+            panic!("expected SendLine");
+        }
+
+        // Rate limit: 30 pane_exited events at t0 + 2s -> at most 20 sent.
+        let t_burst = t0 + Duration::from_secs(2);
+        let mut sent = 0;
+        for i in 0..30 {
+            let ev = PluginEvent::PaneExited {
+                pane: i,
+                ts: 100,
+                code: 0,
+            };
+            sent += engine.notify_event(&ev, t_burst).len();
+        }
+        assert_eq!(sent, 20);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
