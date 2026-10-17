@@ -19,6 +19,8 @@ const SIDE: f32 = model::INSET;
 const EDGE: f32 = 6.0;
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
+/// The size of the branch that a tab has before its title when another pane began it.
+const KID_GLYPH: f32 = 11.0;
 
 /// The menu of a tab, open where it was asked for; or, with no tab, the list of the tabs that were closed lately (a right click on
 /// a `+`), which is no tab's and so does not go when a tab does.
@@ -434,6 +436,7 @@ impl Workspace {
                     front: ix == self.active,
                     facts: self.tab_facts(ix, cx),
                     pinned: tab.pinned,
+                    started_by: self.tab_started_by(ix, cx),
                     title,
                 }
             })
@@ -533,6 +536,17 @@ impl Workspace {
         let pin = row.pinned.then(|| {
             probe::named(div().flex_none().child(glyph(assets::PIN, 11.0, theme.text_faint)), move || format!("side-pin-{ix}"))
         });
+        // A tab that another pane began (an agent started it) has a branch before its title, and says whose it is when it is rested on.
+        let kid = row.started_by.clone().filter(|_| !renaming).map(|who| {
+            probe::named(
+                div()
+                    .id(("side-kid", id))
+                    .flex_none()
+                    .tooltip(widgets::tip_of(format!("Started by {who}"), None, theme))
+                    .child(glyph(assets::GIT_BRANCH, KID_GLYPH, theme.text_faint)),
+                move || format!("side-kid-{ix}"),
+            )
+        });
         // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer.
         let age = row.held.filter(|secs| *secs >= 60).map(model::ago);
         let slot = div().relative().flex_none().w(px(32.0)).h_full().when(!renaming, |this| {
@@ -560,24 +574,29 @@ impl Workspace {
                 move || format!("side-close-{ix}"),
             )))
         });
+        // The lines under a title that has the branch before it start where the title does.
+        let hang = kid.is_some().then_some(KID_GLYPH + controls::XS);
         let words = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .justify_center()
-            .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin))
+            .child(div().flex().items_center().gap(px(controls::XS)).children(kid).child(div().flex_1().min_w_0().child(title)).children(pin))
             .when(two && !renaming, |this| {
                 this.child(
                     div()
                         .truncate()
+                        .when_some(hang, |this, by| this.pl(px(by)))
                         .text_size(px(11.5))
                         .line_height(px(15.0))
                         .text_color(tone)
                         .child(SharedString::from(row.second.clone())),
                 )
             })
-            .when(with_facts, |this| this.child(super::tab_facts::facts_line(facts_pieces, theme, 11.0)));
+            .when(with_facts, |this| {
+                this.child(div().when_some(hang, |this, by| this.pl(px(by))).child(super::tab_facts::facts_line(facts_pieces, theme, 11.0)))
+            });
         // A tab that knows something about itself has a card for that when it is rested on, which has all of it.
         let card = (!renaming).then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx)).flatten();
         let body = div()

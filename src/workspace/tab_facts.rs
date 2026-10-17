@@ -280,6 +280,17 @@ impl Workspace {
             .unwrap_or_default()
     }
 
+    /// Who began the tab at `ix`, when a pane of it was begun by another pane (`cursio agent start` from an agent): what that pane is
+    /// called. The tab says it with a branch before its name, as the rail does for a pane that stands under another; the pane in front
+    /// is asked first, and then the others.
+    pub(super) fn tab_started_by(&self, ix: usize, cx: &gpui_kit::App) -> Option<String> {
+        let tab = self.tabs.get(ix)?;
+        let mut ids = vec![tab.focused];
+        ids.extend(tab.root.leaves().into_iter().filter(|id| *id != tab.focused));
+        let parent = ids.into_iter().find_map(|id| self.session.parent_pane(id).filter(|parent| *parent != id))?;
+        self.panes.contains_key(&parent).then(|| self.pane_name(parent, cx))
+    }
+
     /// What the tab at `ix` says of itself: from its pane in front, and then its other panes.
     pub(super) fn tab_facts(&self, ix: usize, cx: &gpui_kit::App) -> Facts {
         let Some(tab) = self.tabs.get(ix) else {

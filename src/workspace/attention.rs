@@ -110,7 +110,7 @@ impl Workspace {
 
     /// What a pane is called when something is said about it: the name of
     /// its tab, else the agent it runs, else what the tab would say.
-    fn pane_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
+    pub(super) fn pane_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
         if let Some(name) = self
             .tabs
             .iter()

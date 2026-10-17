@@ -97,6 +97,8 @@ pub struct Row {
     pub facts: crate::facts::Facts,
     /// It is pinned to the start of the row: the list has it with the other pinned tabs, over the projects.
     pub pinned: bool,
+    /// What the pane that began a pane of it is called, when another pane began one (`cursio agent start`): the row has a branch for it.
+    pub started_by: Option<String>,
 }
 
 /// A while as the corner of a row says it: `now` for less than a minute, then `3m`, `2h`, `4d`.
@@ -270,6 +272,7 @@ mod tests {
             front: false,
             facts: Default::default(),
             pinned: false,
+            started_by: None,
         }
     }
 

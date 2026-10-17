@@ -192,6 +192,7 @@ impl Workspace {
                 label: SharedString::from(name.clone()),
             };
             let leaves = tab.root.leaves();
+            let started_by = self.tab_started_by(ix, cx);
             // Each pane has a tile, which says what it is. The pane that is in front of the tab has the one in front, and the
             // others lie behind it, a little of each showing, as cards in a hand do.
             let mut badges = self.badges(&leaves, &agents);
@@ -349,6 +350,19 @@ impl Workspace {
                     this.child(probe::named(
                         div().flex_none().flex().items_center().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint)),
                         move || format!("tab-pin-{ix}"),
+                    ))
+                })
+                // A tab that another pane began (an agent started it) says so with a branch before its name, and whose it is when it is rested on.
+                .when_some(started_by.filter(|_| !compact), |this, who| {
+                    this.child(probe::named(
+                        div()
+                            .id(("tab-kid", tab.id))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .tooltip(widgets::tip_of(format!("Started by {who}"), None, theme))
+                            .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)),
+                        move || format!("tab-kid-{ix}"),
                     ))
                 })
                 .when(!compact, |this| this.child(match field {

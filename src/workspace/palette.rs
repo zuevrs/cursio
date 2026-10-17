@@ -291,6 +291,35 @@ impl Workspace {
         rows.into_iter().map(|(_, _, entry)| entry).collect()
     }
 
+    /// The two ways along a family from the pane in front: to the pane that began it, and to the panes it began (one row, which goes to the
+    /// one that wants the person most and names them all). A pane that began none and was begun by none has no such row.
+    fn family_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+        let Some(front) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            return Vec::new();
+        };
+        let mut panes: Vec<PaneId> = self.panes.keys().copied().collect();
+        panes.sort_unstable();
+        let (up, down) = crate::family::ways_from(front, &panes, |pane| self.session.parent_pane(pane));
+        let mut entries = Vec::new();
+        if let Some(parent) = up {
+            entries.push(Entry::go_to_parent(&self.pane_name(parent, cx), parent));
+        }
+        if !down.is_empty() {
+            let agents = self.agents(cx);
+            let mut started: Vec<(u8, PaneId, String)> = down
+                .into_iter()
+                .map(|id| {
+                    let look = agents.iter().find(|agent| agent.key.1 == id).map_or(rail::Look::Idle, |agent| agent.look);
+                    (look.urgency(), id, self.pane_name(id, cx))
+                })
+                .collect();
+            started.sort();
+            let names: Vec<String> = started.iter().map(|(_, _, name)| name.clone()).collect();
+            entries.push(Entry::go_to_started(&names, started[0].1));
+        }
+        entries
+    }
+
     /// A command's row, with what it tells at its right: that its mode is on, or what it is set to now.
     fn command_entry(&self, command: Command) -> Entry {
         let entry = Entry::command(command);
@@ -446,6 +475,7 @@ impl Workspace {
         {
             entries.push(Entry::teach(&program));
         }
+        entries.extend(self.family_entries(cx));
         let machines = self.machines.read(cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             if ix != machines.active {
@@ -569,6 +599,9 @@ impl Workspace {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
                     self.switch_form(id, window, cx);
                 }
+            }
+            Choice::Family { to, .. } => {
+                self.reveal(to, window, cx);
             }
             // Kept already, as the palette was going away (see `show_palette`).
             Choice::Scheme(_) => {}
