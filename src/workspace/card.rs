@@ -785,6 +785,9 @@ const USAGE_CHART: f32 = 32.0;
 /// The line the letter of a day takes, and the gap between it and its bar: what the chart has left is the room of the bars.
 const USAGE_LETTER: f32 = 11.0;
 const USAGE_GAP: f32 = 1.0;
+/// How far the block of the usage is from the sides and the foot of the panel: as far as the list of sessions above it is from the sides,
+/// so that the rows and the block have one edge.
+const USAGE_INSET: f32 = 6.0;
 
 /// How tall the bar of a day is: the day that used the most reaches the top of the room the chart has for bars (so that it never
 /// rises into the head above the chart), and a day that used nothing is still a stub, so that it is a day in the row.
@@ -1664,13 +1667,39 @@ impl Workspace {
     }
 
     /// The foot of the sessions: what the agents have told of their limits, a line each, and what they used today and in
-    /// the last days. Each is there only when there is something to tell, and the foot is not when there is nothing.
+    /// the last days. Each is there only when there is something to tell, and the foot is not when there is nothing. It is ONE block
+    /// with a ground of its own, a well one step under the panel, inset like the list above it and ending 6 above the panel's foot,
+    /// whether the fold is open or shut: the rows of sessions end over it and none touches it, and the chart is inside it with room
+    /// round. What it says begins where the words over the groups of the list begin (14 in from the panel).
     fn usage_foot(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        match (self.limits_foot(), self.spend_foot(cx)) {
-            (None, None) => None,
-            (Some(only), None) | (None, Some(only)) => Some(only),
-            (Some(limits), Some(spend)) => Some(div().flex_none().w_full().flex().flex_col().child(limits).child(spend).into_any_element()),
+        Self::usage_block(self.theme, self.limits_foot(), self.spend_foot(cx))
+    }
+
+    /// The block itself, of the two parts that there are (`usage_foot`); a function of its own so that a test can lay it out.
+    fn usage_block(theme: Theme, limits: Option<gpui_kit::AnyElement>, spend: Option<gpui_kit::AnyElement>) -> Option<gpui_kit::AnyElement> {
+        if limits.is_none() && spend.is_none() {
+            return None;
         }
+        Some(
+            probe::named(
+                div()
+                    .flex_none()
+                    .mx(px(USAGE_INSET))
+                    .mt(px(design::XS))
+                    .mb(px(USAGE_INSET))
+                    .px(px(design::XS))
+                    .py(px(design::SM))
+                    .rounded(px(design::R_CONTROL))
+                    .tone(&theme, Tone::Sunken)
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .children(limits)
+                    .children(spend),
+                || "card-usage-block".to_string(),
+            )
+            .into_any_element(),
+        )
     }
 
     /// The limits that the agents have told, a line each: what is used of the 5 hours and of the week, and when the
@@ -1688,19 +1717,20 @@ impl Workspace {
         if rows.is_empty() {
             return None;
         }
-        Some(
-            div()
-                .flex_none()
-                .w_full()
-                .px(px(14.0))
-                .pt(px(design::MD))
-                .pb(px(4.0))
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .children(rows.iter().enumerate().map(|(ix, (name, said))| limits_row(ix, name, said, theme)))
-                .into_any_element(),
-        )
+        Some(Self::limits_block(&rows, theme))
+    }
+
+    /// The lines of the limits, one under the other, in the block of the usage.
+    fn limits_block(rows: &[(&'static str, limits::Said)], theme: Theme) -> gpui_kit::AnyElement {
+        div()
+            .flex_none()
+            .w_full()
+            .px(px(design::XS))
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .children(rows.iter().enumerate().map(|(ix, (name, said))| limits_row(ix, name, said, theme)))
+            .into_any_element()
     }
 
     /// What the agents used today and in the last days, which opens to each day and each project. Not there for another
@@ -1709,45 +1739,60 @@ impl Workspace {
         if self.machine.is_some() && self.far.is_none() {
             return None;
         }
-        let theme = self.theme;
         let spent = self.files.card.spend.as_ref()?;
+        let toggle = cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.files.card.spend_open = !this.files.card.spend_open;
+            cx.notify();
+        });
+        Self::spend_block(&spent.spend, spent.trouble.as_deref(), self.files.card.spend_open, self.theme, &|kinds| self.spent_said(kinds), toggle)
+    }
+
+    /// The fold itself (`spend_foot`), a function of its own so that a test can lay it out: its head, and open, the chart of the days
+    /// and the projects; or, for another computer that cannot tell, the line that says so. `spent_said` is how a day or a project is
+    /// worded, and `toggle` what a click on the head does.
+    fn spend_block(
+        spend: &sessions::Spend,
+        trouble: Option<&str>,
+        open: bool,
+        theme: Theme,
+        spent_said: &dyn Fn(&sessions::Kinds) -> String,
+        toggle: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    ) -> Option<gpui_kit::AnyElement> {
         // Another computer's Cursio that cannot tell it says so, in a line.
-        if let Some(trouble) = &spent.trouble {
+        if let Some(trouble) = trouble {
             return Some(
                 div()
                     .flex_none()
                     .w_full()
-                    .px(px(3.0))
-                    .pt(px(design::MD))
-                    .pb(px(8.0))
-                    .child(said(trouble.clone(), theme))
+                    .px(px(design::XS))
+                    .py(px(5.0))
+                    .text_size(px(11.5))
+                    .text_color(theme.text_faint)
+                    .child(SharedString::from(trouble.to_string()))
                     .into_any_element(),
             );
         }
-        let spend = &spent.spend;
         let all = spend.all();
         if all.total() == 0 {
             return None;
         }
-        let open = self.files.card.spend_open;
         let head = probe::named(
             div()
                 .id("card-usage")
                 .w_full()
                 .h(px(26.0))
                 .flex_none()
+                .px(px(design::XS))
                 .flex()
                 .items_center()
                 .gap(px(8.0))
                 .rounded(px(design::R_SMALL))
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Raised)
-                .pressed_tone(&theme, Tone::Raised)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.files.card.spend_open = !this.files.card.spend_open;
-                    cx.notify();
-                }))
-                .child(div().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text_faint).child("Usage"))
+                .hover_tone(&theme, Tone::Sunken)
+                .pressed_tone(&theme, Tone::Sunken)
+                .on_click(toggle)
+                // The word of a head like the words over the groups of the list above (`heading_with`).
+                .child(div().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_faint).child("Usage"))
                 .child(
                     div()
                         .flex_1()
@@ -1758,23 +1803,14 @@ impl Workspace {
                         .child(SharedString::from(format!(
                             "{} today \u{b7} {} in {} days",
                             sessions::tokens_said(spend.today().total()),
-                            self.spent_said(&all),
+                            spent_said(&all),
                             spend.days.len()
                         ))),
                 )
                 .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, controls::ICON_SMALL, theme.text_faint)),
             || "card-usage".to_string(),
         );
-        let mut foot = div()
-            .flex_none()
-            .w_full()
-            .px(px(14.0))
-            .pt(px(design::SM))
-            .pb(px(6.0))
-            .flex()
-            .flex_col()
-            .gap(px(3.0))
-            .child(head);
+        let mut foot = div().flex_none().w_full().flex().flex_col().gap(px(3.0)).child(head);
         if open {
             let most = spend.days.iter().map(sessions::Kinds::total).max().unwrap_or(0);
             const LETTERS: [&str; 7] = ["S", "M", "T", "W", "T", "F", "S"];
@@ -1787,7 +1823,7 @@ impl Workspace {
                     1 => "Yesterday".to_string(),
                     n => format!("{n} days ago"),
                 };
-                let said = if total == 0 { "nothing".to_string() } else { self.spent_said(kinds) };
+                let said = if total == 0 { "nothing".to_string() } else { spent_said(kinds) };
                 probe::named(
                     div()
                         .id(("card-usage-day", ago))
@@ -1804,10 +1840,11 @@ impl Workspace {
                                 .w(px(14.0))
                                 .h(px(height))
                                 .rounded(px(3.0))
+                                // Neutral: the accent is today's bar and nothing else, as it was.
                                 .bg(if ago == 0 {
                                     theme.accent
                                 } else if total == 0 {
-                                    design::pressed(&theme, Tone::Raised)
+                                    design::pressed(&theme, Tone::Sunken)
                                 } else {
                                     theme.text_faint
                                 }),
@@ -1816,7 +1853,7 @@ impl Workspace {
                     move || format!("card-usage-day-{ago}"),
                 )
             });
-            foot = foot.child(div().w_full().h(px(USAGE_CHART)).flex().items_end().gap(px(4.0)).children(bars));
+            foot = foot.child(div().w_full().h(px(USAGE_CHART)).px(px(design::XS)).flex().items_end().gap(px(4.0)).children(bars));
             for (root, kinds) in spend.projects.iter().take(4) {
                 foot = foot.child(
                     div()
@@ -1824,10 +1861,10 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        .px(px(2.0))
+                        .px(px(design::XS))
                         .text_size(px(11.5))
                         .child(div().flex_1().min_w_0().truncate().text_color(theme.text_dim).child(SharedString::from(projects::name_of(root))))
-                        .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(self.spent_said(kinds)))),
+                        .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(spent_said(kinds)))),
                 );
             }
         }
@@ -2681,6 +2718,106 @@ mod tests {
             all_blank.task = Some(blank.to_string());
             all_blank.place = Some(blank.to_string());
             assert_eq!(running_title(Some(blank), &all_blank), "pi");
+        }
+    }
+}
+
+/// The block of the usage as the panel lays it out: the real limits, the real fold, the real wrapper, under a list that has more rows than the
+/// panel has room for. What a card is made of at its two widths (`sessions_width`: 244 narrowest, 340 wide), in both looks.
+#[cfg(all(test, feature = "offscreen"))]
+mod usage_tests {
+    use super::*;
+    use crate::theme::Appearance;
+    use crate::workspace::popover_kit as kit;
+    use gpui_kit::{Render, TestAppContext, Window};
+    use std::collections::HashMap;
+
+    struct Panel {
+        theme: Theme,
+        width: f32,
+        height: f32,
+        open: bool,
+        limits: bool,
+    }
+
+    impl Render for Panel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let theme = self.theme;
+            let rows = (0..30usize).map(|ix| div().id(("card-test-row", ix)).flex_none().w_full().h(px(34.0)));
+            let list = div().id("card-test-scroll").flex_1().min_h_0().overflow_y_scroll().px(px(6.0)).flex().flex_col().children(rows);
+            let part = |percent: u32| limits::Part { percent, fill: percent as f32 / 100.0, pace: limits::Pace::On, resets_in: "2h".into(), at: "14:00".into() };
+            let said = limits::Said { five: Some(part(42)), week: Some(part(17)), resets: Some("14:00".into()), old: None };
+            let told = [("Claude", said.clone()), ("Codex", said.clone()), ("omp", said)];
+            let limits = self.limits.then(|| Workspace::limits_block(&told, theme));
+            let used = |claude: u64| sessions::Kinds { claude: sessions::Usage { fresh: claude, out: claude / 5, cached: 0 }, ..sessions::Kinds::default() };
+            let spend = sessions::Spend {
+                today: 20_000,
+                days: (0..7).map(|ago| used(40_000 * (7 - ago as u64))).collect(),
+                projects: ["/work/cursio", "/work/notes", "/work/site"].iter().map(|root| (PathBuf::from(root), used(90_000))).collect(),
+                sessions: 9,
+            };
+            let said = |kinds: &sessions::Kinds| sessions::tokens_said(kinds.total());
+            let foot = Workspace::usage_block(theme, limits, Workspace::spend_block(&spend, None, self.open, theme, &said, |_, _, _| {}));
+            let head = probe::named(div().flex_none().w_full().h(px(34.0)), || "card-test-head".to_string());
+            let column = div().flex_1().min_h_0().flex().flex_col().child(head).child(probe::named(list, || "card-test-list".to_string())).children(foot);
+            probe::named(div().w(px(self.width)).h(px(self.height)).flex().flex_col().child(column), || "card-test-panel".to_string())
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_usage_block_is_one_well_at_the_foot_with_the_list_over_it_at_both_widths_open_or_shut_in_both_looks(cx: &mut TestAppContext) {
+        let near = |a: f32, b: f32, what: &str| assert!((a - b).abs() <= 0.5, "{what}: {a} is not {b}");
+        // What the shut fold of a card is, to hold the open one against: its left edge, its width and its foot.
+        let mut shut: HashMap<(bool, u32, u32, bool), [f32; 3]> = HashMap::new();
+        for open in [false, true] {
+            for dark in [true, false] {
+                for width in [244.0_f32, 340.0] {
+                    for height in [300.0_f32, 700.0] {
+                        for limits in [true, false] {
+                            let theme = Theme::new(if dark { Appearance::Dark } else { Appearance::Light });
+                            let at = format!("{} {width} wide, {height} high, fold {}, limits {limits}", if dark { "dark" } else { "light" }, if open { "open" } else { "shut" });
+                            let (_guard, handle, _view) = kit::window(cx, |_, _| Panel { theme, width, height, open, limits });
+                            let boxes = kit::spots(cx, handle, "card-");
+                            let of = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {at}: {:?}", boxes.keys().collect::<Vec<_>>()));
+                            let (panel, list, block, head) = (of("card-test-panel"), of("card-test-list"), of("card-usage-block"), of("card-usage"));
+
+                            // One block, inset like the list is from the sides of the panel, and 6 above its foot: also when the card is short.
+                            near(block[0], panel[0] + USAGE_INSET, &format!("the block's left edge at {at}"));
+                            near(block[2], panel[2] - 2.0 * USAGE_INSET, &format!("the block's width at {at}"));
+                            near(block[1] + block[3], panel[1] + panel[3] - USAGE_INSET, &format!("the block ends above the foot of the panel at {at}"));
+                            // The list gives way to it and none of its rows reaches into it: a lit step lies between them.
+                            assert!(list[1] + list[3] + design::XS <= block[1] + 0.5, "the list reaches into the block at {at}: {list:?} over {block:?}");
+                            assert!(list[3] > 0.0 && list[3] < 30.0 * 34.0, "the list is what scrolls at {at}: {list:?}");
+                            // What it says begins where the words over the groups of the list begin: 14 from the panel, the fold's head and the limits.
+                            near(head[0] + design::XS, panel[0] + 14.0, &format!("the head's words at {at}"));
+                            if limits {
+                                let first = of("card-limits-claude");
+                                near(first[0], panel[0] + 14.0, &format!("the first limits line at {at}"));
+                                assert!(first[1] + first[3] <= head[1] + 0.5, "the limits touch the head of the fold at {at}");
+                            }
+                            // The chart is inside the block with room round it, and above its foot.
+                            if open {
+                                for ago in 0..7 {
+                                    let bar = of(&format!("card-usage-day-{ago}"));
+                                    assert!(bar[0] >= block[0] + 8.0 - 0.5 && bar[0] + bar[2] <= block[0] + block[2] - 8.0 + 0.5, "bar {ago} is not inside the block at {at}: {bar:?} in {block:?}");
+                                    assert!(bar[1] >= head[1] + head[3] - 0.5 && bar[1] + bar[3] <= block[1] + block[3] - design::SM + 0.5, "bar {ago} touches the foot of the block at {at}: {bar:?} in {block:?}");
+                                }
+                            }
+                            // Shut or open it is the one block: the same edges and the same foot, the open one taller.
+                            let key = (dark, width as u32, height as u32, limits);
+                            let edges = [block[0], block[2], block[1] + block[3]];
+                            if open {
+                                let was = shut[&key];
+                                near(edges[0], was[0], &format!("the left edge of the open block at {at}"));
+                                near(edges[1], was[1], &format!("the width of the open block at {at}"));
+                                near(edges[2], was[2], &format!("the foot of the open block at {at}"));
+                            } else {
+                                shut.insert(key, edges);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
