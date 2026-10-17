@@ -291,7 +291,7 @@ impl Engine {
             if !run.status.over() {
                 run.status = Status::Failed;
                 run.finished = Some(now);
-                run.note = Some("the session server stopped while it ran".to_string());
+                run.note = Some("Cursio's background server stopped while it ran".to_string());
                 run.read = false;
                 recovered.push(run.clone());
             }
@@ -552,7 +552,7 @@ impl Engine {
             let late = if matches!(slot.spec, Spec::Every(_)) { 0 } else { now - latest };
             let name = slot.schedule.name.clone();
             if late > CATCH_UP {
-                let note = format!("it was due {} ago, while the computer or the session server was off", span(late));
+                let note = format!("it was due {} ago, while the computer or Cursio's background server was off", span(late));
                 self.skip(&name, "catch-up", now, note);
                 continue;
             }

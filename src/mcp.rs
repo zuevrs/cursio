@@ -1522,7 +1522,7 @@ pub fn project_tools() -> Vec<Tool> {
     vec![
         Tool::new(
             "worktree_list",
-            "List worktrees",
+            "List tasks",
             "The worktrees of the project: its own folder, and the tasks (a git worktree each, on a branch of its own, made by \
              worktree_new, by the window's New Task or by an agent), with each one's branch, whether it has changes that are \
              not committed, how it stands against its base, and the panes that are in it. Look here before worktree_new and \
@@ -1761,14 +1761,14 @@ pub fn publish_tools() -> Vec<Tool> {
             "pr_create",
             "Open a pull request",
             "Open a pull request for the branch on GitHub, through gh, as the user is signed in there: `title`, a `body`, the \
-             `base` branch (the repository's own when left out), `draft` for a draft. The branch must be pushed first \
+             `base` branch (the project's own when left out), `draft` for a draft. The branch must be pushed first \
              (git_push). Says the pull request's address.",
             Group::Publish,
             Effect::Does,
             vec![
                 text("title", "The pull request's title: one line.").must(),
                 text("body", "What the pull request says, in Markdown."),
-                text("base", "The branch to merge into; the repository's own when left out."),
+                text("base", "The branch to merge into; the project's own when left out."),
                 yes("draft", "Open it as a draft."),
                 project(),
                 machine(),

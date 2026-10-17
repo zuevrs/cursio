@@ -65,7 +65,7 @@ fn scope_words(scope: ReviewScope) -> (&'static str, &'static str) {
         ReviewScope::StagedOnly => ("the changes that are staged, what the next commit would hold", "`git diff --staged`"),
         ReviewScope::BranchVsBase => (
             "the changes of this branch against the branch it was cut from",
-            "`git log --oneline` and `git diff` from the merge base of this branch and the default branch of the repository to HEAD",
+            "`git log --oneline` and `git diff` from the merge base of this branch and the default branch of the project to HEAD",
         ),
     }
 }

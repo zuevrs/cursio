@@ -255,7 +255,7 @@ impl SchedulesView {
         if !self.asking.insert(name.clone()) {
             return;
         }
-        self.said.insert(name.clone(), ("Asking the session server".to_string(), false));
+        self.said.insert(name.clone(), ("Asking Cursio's background server".to_string(), false));
         cx.notify();
         let (run, load) = (self.asks.run, self.asks.load);
         cx.spawn(async move |this, cx| {

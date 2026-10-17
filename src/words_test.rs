@@ -67,6 +67,15 @@ const UI: &[&str] = &[
     "src/projects.rs",
     "src/quick_entry.rs",
     "src/quick_entry_ui.rs",
+    "src/rail_ui/",
+    "src/app.rs",
+    "src/catalogue.rs",
+    "src/family.rs",
+    "src/waiting.rs",
+    "src/session.rs",
+    "src/config_edit.rs",
+    "src/acp/engine/keep.rs",
+    "src/acp/engine/session.rs",
 ];
 
 /// Files that are tests of the window or fixtures: what they say is what they check, not what a person reads.

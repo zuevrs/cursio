@@ -182,7 +182,7 @@ impl SettingsView {
         if !self.schedules.asking.insert(name.to_string()) {
             return;
         }
-        self.schedules.said.insert(name.to_string(), ("Asking the session server".to_string(), false));
+        self.schedules.said.insert(name.to_string(), ("Asking Cursio's background server".to_string(), false));
         cx.notify();
         let asked = name.to_string();
         cx.spawn(async move |this, cx| {

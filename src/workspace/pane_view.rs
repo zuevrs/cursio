@@ -223,9 +223,9 @@ pub(super) fn state_words(said: Option<&str>, folder: Option<&str>, branch: Opti
 /// being reached again, or the program ended with a code. A pane that is well has none.
 fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits_for_a_person: bool) -> Option<String> {
     match (exited, lost) {
-        _ if lost => Some("the session server went away".to_string()),
-        _ if reconnecting && waits_for_a_person => Some("cannot reach the session server".to_string()),
-        _ if reconnecting => Some("reconnecting to the session server\u{2026}".to_string()),
+        _ if lost => Some("Cursio's background server went away".to_string()),
+        _ if reconnecting && waits_for_a_person => Some("cannot reach Cursio's background server".to_string()),
+        _ if reconnecting => Some("reconnecting to Cursio's background server\u{2026}".to_string()),
         (Some(code), _) => Some(format!("exited with code {code}")),
         _ => None,
     }
@@ -1854,9 +1854,9 @@ mod tests {
     fn what_became_of_a_pane_is_all_its_line_says_and_a_pane_that_is_well_says_where_it_is() {
         assert_eq!(ended_words(None, false, false, false), None);
         assert_eq!(ended_words(Some(1), false, false, false).as_deref(), Some("exited with code 1"));
-        assert_eq!(ended_words(Some(0), true, false, false).as_deref(), Some("the session server went away"), "a lost pane is lost, whatever its code");
-        assert_eq!(ended_words(None, false, true, false).as_deref(), Some("reconnecting to the session server\u{2026}"));
-        assert_eq!(ended_words(None, false, true, true).as_deref(), Some("cannot reach the session server"));
+        assert_eq!(ended_words(Some(0), true, false, false).as_deref(), Some("Cursio's background server went away"), "a lost pane is lost, whatever its code");
+        assert_eq!(ended_words(None, false, true, false).as_deref(), Some("reconnecting to Cursio's background server\u{2026}"));
+        assert_eq!(ended_words(None, false, true, true).as_deref(), Some("cannot reach Cursio's background server"));
         let well = quiet_words(None, Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
         assert_eq!((well.place.as_deref(), well.branch.as_deref(), well.sentence.as_deref()), (Some("~/projects/alpha"), Some("main"), Some("Done")));
         let ended = quiet_words(ended_words(Some(1), false, false, false), Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
