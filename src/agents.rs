@@ -198,7 +198,7 @@ impl Agent {
     /// what (an agent that is run by `cursio acp` is shown as its own command line).
     pub fn shown(&self) -> String {
         match acp_command_of(&self.command) {
-            Some(command) => format!("Chat  \u{b7}  {command}"),
+            Some(command) => format!("Thread  \u{b7}  {command}"),
             None => format!("Terminal  \u{b7}  {}", self.command),
         }
     }
@@ -930,7 +930,7 @@ mod tests {
         assert!(pi.twin.as_deref().is_some_and(|twin| twin.contains("--name \"pi\"")), "{:?}", pi.twin);
         assert_eq!((pi.programs(), pi.binaries()), (vec!["pi", "npx"], vec!["pi"]));
         let chat = pi.other_form().unwrap();
-        assert_eq!((form_of(&chat.command), chat.shown().as_str()), (Form::Chat, "Chat  \u{b7}  npx -y pi-acp"));
+        assert_eq!((form_of(&chat.command), chat.shown().as_str()), (Form::Chat, "Thread  \u{b7}  npx -y pi-acp"));
         assert_eq!(chat.twin.as_deref(), Some("pi"));
         // It is the chat that a session of pi is gone back to as.
         assert_eq!(Product::Pi.chat(None).as_deref(), Some(chat.command.as_str()));
@@ -968,7 +968,7 @@ mod tests {
             assert_eq!((entry.command.as_str(), entry.shown()), (program, format!("Terminal  \u{b7}  {program}")));
             assert_eq!(entry.twin.as_deref().and_then(acp_command_of), Some(chat), "{name}");
             assert_eq!(entry.twin.as_deref().map(form_of), Some(Form::Chat), "{name}");
-            assert_eq!(entry.other_form().map(|other| other.shown()), Some(format!("Chat  \u{b7}  {chat}")));
+            assert_eq!(entry.other_form().map(|other| other.shown()), Some(format!("Thread  \u{b7}  {chat}")));
             assert_eq!((entry.programs(), entry.binaries()), (vec![program, program], vec![program]), "{name}");
             // Both forms need the one program: where it is both are offered, and where it is not, neither.
             let here: HashSet<String> = [program.to_string()].into();
@@ -1056,7 +1056,7 @@ mod tests {
             assert_eq!(binary_of(&agent.command), Some("\"$CURSIO_BIN\""), "{}", agent.name);
             let own = acp_command_of(&agent.command).unwrap();
             assert_eq!(agent.needs(), binary_of(own), "{}", agent.name);
-            assert_eq!(agent.shown(), format!("Chat  \u{b7}  {own}"), "{}", agent.shown());
+            assert_eq!(agent.shown(), format!("Thread  \u{b7}  {own}"), "{}", agent.shown());
         }
         let gemini = over_acp.iter().find(|agent| agent.name == "Gemini CLI").unwrap();
         assert_eq!(acp_command_of(&gemini.command), Some("gemini --acp"));
@@ -1065,7 +1065,7 @@ mod tests {
         let aider = agents.iter().find(|agent| agent.name == "Aider").unwrap();
         assert_eq!(aider.shown(), "Terminal  \u{b7}  aider");
         let pi = agents.iter().find(|agent| agent.name == "pi").unwrap();
-        assert_eq!(pi.shown(), "Chat  \u{b7}  npx -y pi-acp");
+        assert_eq!(pi.shown(), "Thread  \u{b7}  npx -y pi-acp");
         assert_eq!(acp_command_of("claude --resume"), None);
         assert_eq!(acp_command_of("cursio acp --"), None);
         assert_eq!(acp_command_of("cursio ps -- x"), None);
@@ -1095,8 +1095,8 @@ mod tests {
         let shown: Vec<Agent> = available(&agents, &found);
         assert_eq!(shown.iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>(), ["Gemini CLI", "Cursor Agent", "Goose"]);
         assert_eq!(shown[0].shown(), "Terminal  \u{b7}  gemini");
-        assert_eq!(shown[1].shown(), "Chat  \u{b7}  cursor-agent acp");
-        assert_eq!(shown[2].shown(), "Chat  \u{b7}  goose acp");
+        assert_eq!(shown[1].shown(), "Thread  \u{b7}  cursor-agent acp");
+        assert_eq!(shown[2].shown(), "Thread  \u{b7}  goose acp");
         // The other form is its twin, and is what Alt-Enter starts.
         assert_eq!(shown[0].twin.as_deref().map(form_of), Some(Form::Chat));
         assert_eq!(shown[1].twin.as_deref(), Some("cursor-agent"));

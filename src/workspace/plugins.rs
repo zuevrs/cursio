@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 /// What the settings say when the server is from before plugins: it cannot be asked about them, and the way to a server that can
 /// is to end the old one.
 pub(crate) const OLDER_SERVER: &str =
-    "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Sessions\u{201d} and open it again to use plugins.";
+    "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use plugins.";
 
 /// What is put on the line of the agent for a new plugin: the person says what it is to do, and sends it. A line is left with a space
 /// after it, for what follows.

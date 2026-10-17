@@ -403,7 +403,7 @@ impl Workspace {
             .iter()
             .map(|schedule| Entry::schedule(&schedule.name, &crate::schedule_words::when_words(&schedule.when), !schedule.enabled))
             .collect();
-        let nothing = "No schedule is written in the config file: the Schedules page of the settings says how".to_string();
+        let nothing = "No automation is written in the config file: the Automations page of the settings says how".to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::schedules(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);
@@ -728,22 +728,22 @@ impl Workspace {
         }
     }
 
-    /// New Chat: a chat in a tab with the agent that is the default (the one the config names, else the first that is ready,
+    /// New Thread: a thread in a tab with the agent that is the default (the one the config names, else the first that is ready,
     /// else the first that is here). Nothing is asked of any agent for this: what Check learned is used where there is any.
     pub(super) fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
         let Some(entry) = catalogue::default_of(&merged.entries, &self.config, &state_of) else {
-            self.say_here("No chat agent found: Settings, Agents says where to get one".to_string(), true, cx);
+            self.say_here("No thread agent found: Settings, Agents says where to get one".to_string(), true, cx);
             return;
         };
         let (cwd, line) = (self.current_directory(cx), entry.start_line());
         self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
     }
 
-    /// New Chat with...: the agents that can be chatted with as a list of the palette, the default first and then the ones that
-    /// are ready, so that picking one starts a chat with it in a tab (the second key: beside this pane).
+    /// New Thread with...: the agents that a thread can be started with, as a list of the palette, the default first and then the ones
+    /// that are ready, so that picking one starts a thread with it in a tab (the second key: beside this pane).
     pub(super) fn open_chat_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             self.close_palette(window, cx);
@@ -757,11 +757,11 @@ impl Workspace {
                 let agent = Agent { name: entry.name.clone(), command: entry.start_line(), twin: None, listed: false };
                 let mut row = Entry::agent(&agent);
                 row.detail = Some(format!("{}{} \u{b7} {}", state.word(), if default { ", the default" } else { "" }, catalogue::shown_line(&entry.command)));
-                row.keywords = format!("chat new agent conversation acp {} {}", entry.id, state.word());
+                row.keywords = format!("thread chat new agent conversation acp {} {}", entry.id, state.word());
                 row
             })
             .collect();
-        let nothing = "No chat agent found: Settings, Agents says where to get one".to_string();
+        let nothing = "No thread agent found: Settings, Agents says where to get one".to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::chat_agents(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);
