@@ -2689,7 +2689,6 @@ impl ListDelegate for Rows {
                 (
                     range,
                     HighlightStyle {
-                        color: Some(theme.accent),
                         font_weight: Some(gpui_kit::FontWeight::BOLD),
                         ..Default::default()
                     },
@@ -2704,7 +2703,6 @@ impl ListDelegate for Rows {
                 (
                     range,
                     HighlightStyle {
-                        color: Some(theme.accent),
                         font_weight: Some(gpui_kit::FontWeight::BOLD),
                         ..Default::default()
                     },
