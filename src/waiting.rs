@@ -285,7 +285,7 @@ pub enum Place {
 impl Place {
     pub fn words(self) -> &'static str {
         match self {
-            Place::Chat => "the chat",
+            Place::Chat => "the thread",
             Place::Rail => "the rail",
         }
     }

@@ -199,9 +199,9 @@ fn cockpit_picks(config: &Config, on: bool) -> Vec<Pick> {
 fn cockpit_words(config: &Config) -> (&'static str, &'static str) {
     let level = if config.chat_tools == ChatTools::None { ChatTools::of(config.tools.set) } else { config.chat_tools };
     let tools = match level {
-        ChatTools::None | ChatTools::Panes => "Chats may run agents in panes and use Cursio’s own browser",
-        ChatTools::Read => "Chats may look at the panes, browser and project; nothing is changed",
-        ChatTools::All => "Chats may also see the screen, use the mouse and keyboard, and commit, push and open pull requests",
+        ChatTools::None | ChatTools::Panes => "Threads may run agents in panes and use Cursio’s own browser",
+        ChatTools::Read => "Threads may look at the panes, browser and project; nothing is changed",
+        ChatTools::All => "Threads may also see the screen, use the mouse and keyboard, and commit, push and open pull requests",
     };
     let checkpoints = if config.checkpoints_in_chats() {
         "A checkpoint is kept at each turn, so a turn can be taken back"
@@ -546,8 +546,8 @@ impl WelcomeView {
         let capable = self.capable();
         let names: Vec<&str> = capable.iter().map(|agent| agent.title()).collect();
         match firstrun::experience(&self.config, &capable) {
-            None => "no agent here has a chat form".to_string(),
-            Some(Experience::Chat) => format!("chat ({})", names.join(", ")),
+            None => "no agent here can run as a thread".to_string(),
+            Some(Experience::Chat) => format!("thread ({})", names.join(", ")),
             Some(Experience::Terminal) => format!("terminal ({})", names.join(", ")),
             Some(Experience::Mixed) => format!("a mix ({})", names.join(", ")),
         }
@@ -1421,7 +1421,7 @@ impl WelcomeView {
                 let detail = if trouble {
                     "What went wrong is under the agent. Take out puts back what was set up."
                 } else {
-                    "A copy of each file as it was is beside it, and Take out puts things back."
+                    "A backup of each file as it was is beside it, and Take out puts things back."
                 };
                 (words, detail.to_string(), None)
             }
@@ -1755,9 +1755,9 @@ impl WelcomeView {
         let now = firstrun::experience(&self.config, &capable);
         let enabled = now.is_some();
         let said = match now {
-            None => "No agent on this Mac can run as a chat yet. Settings, Agents lists them when one can.".to_string(),
+            None => "No agent on this Mac can run as a thread yet. Settings, Agents lists them when one can.".to_string(),
             Some(Experience::Mixed) => format!(
-                "Some of them are chats and some are not: pick one to make them all so ({}).",
+                "Some of them open as threads and some do not: pick one to make them all so ({}).",
                 capable.iter().map(|agent| agent.title()).collect::<Vec<_>>().join(", ")
             ),
             Some(_) => format!(
@@ -1781,8 +1781,8 @@ impl WelcomeView {
                     .child(self.way_card(
                         (
                             "welcome-mode-chat",
-                            "Chat",
-                            "A conversation that Cursio draws. It can give the agent its tools.",
+                            "Thread",
+                            "A thread that Cursio draws. It can give the agent its tools.",
                         ),
                         now == Some(Experience::Chat),
                         enabled,
@@ -1838,7 +1838,7 @@ impl WelcomeView {
                             .text_size(px(13.5))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(theme.text)
-                            .child("Give chats Cursio\u{2019}s tools, and keep a checkpoint at each turn"),
+                            .child("Give threads Cursio\u{2019}s tools, and keep a checkpoint at each turn"),
                     )
                     .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tools))
                     .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(checkpoints)),

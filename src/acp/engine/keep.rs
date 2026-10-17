@@ -159,7 +159,7 @@ pub(super) fn off_note(error: &checkpoint::Error, lost: bool) -> (String, bool) 
             let (key, much) = if what.ends_with(" of files") { ("checkpoints_max_mib", "much") } else { ("checkpoints_max_files", "many") };
             format!("this folder has {what}, which is too {much} to keep. To allow more, set `{key}` in the config file.")
         }
-        Error::BadName(_) => "the name of this chat cannot be used to keep its files.".to_string(),
+        Error::BadName(_) => "the name of this thread cannot be used to keep its files.".to_string(),
         Error::Missing(what) => format!("{}.", what.trim_end_matches('.')),
         Error::Git(said) => {
             let first = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it said nothing");
@@ -274,7 +274,7 @@ mod tests {
             said(all[5].clone()),
             "Undo is not available here: this folder has more than 2.0 GiB of files, which is too much to keep. To allow more, set `checkpoints_max_mib` in the config file."
         );
-        assert_eq!(said(all[6].clone()), "Undo is not available here: the name of this chat cannot be used to keep its files.");
+        assert_eq!(said(all[6].clone()), "Undo is not available here: the name of this thread cannot be used to keep its files.");
         assert_eq!(said(all[7].clone()), "Undo is not available here: no such checkpoint.");
         assert_eq!(said(all[8].clone()), "Undo is not available here: git said: fatal: unable to read tree.");
     }

@@ -78,9 +78,9 @@ impl Target {
     pub fn label(&self) -> String {
         match self {
             Target::Agent { name, .. } | Target::Waiting { name, .. } => name.clone(),
-            Target::NewChat { project: Some(project) } => format!("New Chat in {project}"),
-            Target::NewChat { project: None } => "New Chat".to_string(),
-            Target::NewTask => "New Worktree Task\u{2026}".to_string(),
+            Target::NewChat { project: Some(project) } => format!("New Thread in {project}"),
+            Target::NewChat { project: None } => "New Thread".to_string(),
+            Target::NewTask => "New Task\u{2026}".to_string(),
         }
     }
 
@@ -96,7 +96,7 @@ impl Target {
     pub fn placeholder(&self) -> String {
         match self {
             Target::Waiting { name, .. } => format!("Reply to {name}\u{2026}"),
-            _ => "Ask an agent, reply to an ask, or start a new chat\u{2026}".to_string(),
+            _ => "Ask an agent, reply to an ask, or start a new thread\u{2026}".to_string(),
         }
     }
 }
@@ -555,7 +555,7 @@ pub fn plan(target: &Target, text: &str, files: bool) -> Plan {
             if *words {
                 Plan::Reply { pane: pane.clone(), text }
             } else if choices.is_empty() {
-                Plan::Refuse(format!("{name} asks in its chat: open it with \u{2318}Return to answer"))
+                Plan::Refuse(format!("{name} asks in its thread: open it with \u{2318}Return to answer"))
             } else {
                 let from_to = if choices.len() == 1 { "1".to_string() } else { format!("1-{}", choices.len()) };
                 Plan::Refuse(format!("{name} asks to choose: press {from_to}, or answer in Cursio"))
@@ -752,7 +752,7 @@ mod tests {
         let names = |targets: &[Target]| targets.iter().map(Target::label).collect::<Vec<_>>();
         assert_eq!(names(&shown.waiting), ["Pi", "Codex"], "the longest wait first");
         assert_eq!(names(&shown.running), ["Cursor", "Claude", "Omp"], "newest use first, then as given");
-        assert_eq!(names(&shown.fresh), ["New Chat in alpha", "New Worktree Task\u{2026}"]);
+        assert_eq!(names(&shown.fresh), ["New Thread in alpha", "New Task\u{2026}"]);
         assert_eq!(shown.rows().len(), 7);
         assert_eq!(shown.rows()[0].label(), "Pi");
         assert_eq!(shown.rows()[6], Target::NewTask);
@@ -762,7 +762,7 @@ mod tests {
     fn without_a_project_the_new_chat_row_does_not_name_one() {
         let shown = groups(&[], &[], None);
         assert!(shown.waiting.is_empty() && shown.running.is_empty());
-        assert_eq!(shown.fresh.iter().map(Target::label).collect::<Vec<_>>(), ["New Chat", "New Worktree Task\u{2026}"]);
+        assert_eq!(shown.fresh.iter().map(Target::label).collect::<Vec<_>>(), ["New Thread", "New Task\u{2026}"]);
     }
 
     #[test]
@@ -772,7 +772,7 @@ mod tests {
         assert_eq!(waiting.placeholder(), "Reply to Codex\u{2026}");
         let idle = plain(2, "Omp");
         assert_eq!((idle.waits(), idle.place()), (false, Some("tab2")));
-        assert_eq!(idle.placeholder(), "Ask an agent, reply to an ask, or start a new chat\u{2026}");
+        assert_eq!(idle.placeholder(), "Ask an agent, reply to an ask, or start a new thread\u{2026}");
         let blank = Target::Agent { pane: key_of(3), name: "Pi".into(), place: Some(String::new()) };
         assert_eq!(blank.place(), None, "an empty place is no place");
         assert_eq!(Target::NewTask.pane(), None);

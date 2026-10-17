@@ -297,7 +297,7 @@ fn how_agents_start_is_not_offered_where_no_agent_has_a_chat_that_can_run(cx: &m
     let (_guard, handle, view) = welcome_window(cx, &Config::default(), without);
     let (heard, _listening) = listen(cx, &view);
     go(cx, handle, &view, Step::Look);
-    assert!(describe(cx, &view).contains("  agents start as: no agent here has a chat form\n"), "{}", describe(cx, &view));
+    assert!(describe(cx, &view).contains("  agents start as: no agent here can run as a thread\n"), "{}", describe(cx, &view));
     for name in ["welcome-mode-chat", "welcome-mode-tui"] {
         click(cx, handle, &view, name);
     }

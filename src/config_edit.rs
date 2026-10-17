@@ -776,7 +776,7 @@ fn put_text(table: &mut Table, key: &str, text: Option<&str>) {
 
 // ---- schedules -------------------------------------------------------------------------
 
-const SCHEDULES_NOT_TABLES: &str = "`schedule` is not written as [[schedule]] tables, so a schedule cannot be changed from here: change it in the file";
+const SCHEDULES_NOT_TABLES: &str = "`schedule` is not written as [[schedule]] tables, so an automation cannot be changed from here: change it in the file";
 
 /// A schedule's name as the reader of the config compares them: one word, in lower case.
 fn schedule_word(name: &str) -> String {
@@ -1107,7 +1107,7 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
     for name in &written {
         if !read.schedules.list.iter().any(|one| schedule_word(&one.name) == schedule_word(name)) {
             let said = read.schedules.problems.iter().find(|problem| problem.starts_with(&format!("schedule \"{name}\": ")));
-            return Err(said.cloned().unwrap_or_else(|| format!("schedule \"{name}\" would not be kept by the reader of the config")));
+            return Err(said.cloned().unwrap_or_else(|| format!("automation \"{name}\" would not be kept by the reader of the config")));
         }
     }
     Ok(after)

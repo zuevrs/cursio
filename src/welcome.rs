@@ -79,7 +79,7 @@ impl Agent {
             Agent::Claude => "Shows when it works, waits for you or asks",
             Agent::Codex => "Shows when it works, waits for you or asks. Cursio tells it to trust the setup",
             Agent::Gemini => "Shows when it works, waits for you or asks, and what it answered",
-            Agent::Cursor => "Shows when it works and when it is done. When it asks you, Cursio reads that off its screen; as a chat it asks exactly",
+            Agent::Cursor => "Shows when it works and when it is done. When it asks you, Cursio reads that off its screen; as a thread it asks exactly",
             Agent::Grok => "Shows when it works, waits for you or asks",
             Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks",
             Agent::Omp => "Nothing to set up: it tells Cursio how it is by itself",
