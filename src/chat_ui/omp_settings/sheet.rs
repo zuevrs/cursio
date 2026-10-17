@@ -837,7 +837,7 @@ impl Sheet {
                             div()
                                 .flex_none()
                                 .text_size(px(11.5))
-                                .text_color(if searching && count > 0 { theme.accent } else { theme.text_faint })
+                                .text_color(if searching && count > 0 { theme.text_dim } else { theme.text_faint })
                                 .child(SharedString::from(count.to_string()))
                         })),
                     move || format!("omp-tab-{key}"),
