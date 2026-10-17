@@ -1791,6 +1791,9 @@ mod tests {
             last_build: None,
             unknown: vec![],
             ignored_note: None,
+            source: None,
+            behind: false,
+            rolled_back: None,
         };
         let replies = [
             Reply::Plugins {

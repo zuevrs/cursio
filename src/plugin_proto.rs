@@ -1195,6 +1195,92 @@ pub struct PluginSummary {
     pub pid: Option<u32>,
     #[serde(default)]
     pub failures: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub behind: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolled_back: Option<String>,
+}
+
+/// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginSource {
+    #[serde(default)]
+    pub url: String,
+    #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    #[serde(default)]
+    pub rev: String,
+    #[serde(default)]
+    pub installed_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_rev: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub behind: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolled_back: Option<String>,
+}
+
+impl PluginSource {
+    /// Short human-readable provenance (`"owner/repo @ abc1234"`) shown on a plugin card.
+    pub fn summary_label(&self) -> String {
+        let origin = short_source_url(&self.url, self.label.as_deref());
+        let rev = self.rev.trim();
+        if rev.is_empty() || rev == "folder" {
+            origin
+        } else {
+            let short = &rev[..rev.len().min(7)];
+            format!("{origin} @ {short}")
+        }
+    }
+}
+
+/// Condenses a git URL or path to `"owner/repo"` (or folder name) for card and CLI display.
+pub fn short_source_url(url: &str, label: Option<&str>) -> String {
+    if let Some(lbl) = label.map(str::trim).filter(|s| !s.is_empty()) {
+        return lbl.to_string();
+    }
+    let trimmed = url.trim().trim_end_matches('/').trim_end_matches(".git").trim_end_matches('/');
+    if let Some(rest) = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .or_else(|| trimmed.strip_prefix("ssh://"))
+        .or_else(|| trimmed.strip_prefix("git://"))
+    {
+        if let Some((_, path)) = rest.split_once('/') {
+            let path = path.trim_matches('/');
+            if !path.is_empty() {
+                return path.to_string();
+            }
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix("git@")
+        && let Some((_, path)) = rest.split_once(':')
+    {
+        let path = path.trim_matches('/');
+        if !path.is_empty() {
+            return path.to_string();
+        }
+    }
+    let trimmed = trimmed.strip_prefix("file://").unwrap_or(trimmed);
+    let parts: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+    match parts.as_slice() {
+        [] => url.trim().to_string(),
+        [only] => (*only).to_string(),
+        [.., parent, name] => {
+            if matches!(*parent, "tmp" | "var" | "repos" | "plugins" | "bare" | "git")
+                || parent.starts_with("cursio")
+                || parent.starts_with('.')
+            {
+                (*name).to_string()
+            } else {
+                format!("{parent}/{name}")
+            }
+        }
+    }
 }
 
 /// Active MCP tool exported by a `Running` plugin (`plugin_<id>_<name>`).
