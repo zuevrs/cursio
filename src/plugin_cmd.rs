@@ -339,6 +339,11 @@ fn disable(rest: &[String]) -> Result<i32, String> {
             .map_err(|e| e.to_string())?
         {
             Reply::Plugins { .. } => {
+                let _ = crate::library_skills::forget_plugin_skills(
+                    &crate::library::Library::current(),
+                    &crate::library::Folders::current(),
+                    id,
+                );
                 println!("{id}: disabled");
                 Ok(0)
             }
@@ -347,6 +352,11 @@ fn disable(rest: &[String]) -> Result<i32, String> {
         },
         Err(_) => {
             config_edit::set_plugin_enabled(id, false)?;
+            let _ = crate::library_skills::forget_plugin_skills(
+                &crate::library::Library::current(),
+                &crate::library::Folders::current(),
+                id,
+            );
             println!("{id}: disabled");
             Ok(0)
         }

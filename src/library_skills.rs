@@ -83,9 +83,16 @@ impl Plan {
     }
 }
 
-/// Where the library's copy of a skill is, as the link says it.
+/// Where the library's copy of a skill is, as the link says it (either `library/skills/<name>` or `<plugins_dir>/<id>/skills/<name>`).
 fn target_of(library: &Library, name: &str) -> PathBuf {
-    library.skill_dir(name)
+    let own = library.skill_dir(name);
+    if own.is_dir() {
+        return own;
+    }
+    if let Some(plugin_dir) = library.plugin_skill_dir(name) {
+        return plugin_dir;
+    }
+    own
 }
 
 fn same_place(a: &Path, b: &Path) -> bool {
@@ -234,6 +241,59 @@ pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
         let plan = skills_plan(library, agent, folders, &[name.to_string()], true);
         // What is not ours is left alone and is not worth a line here.
         out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
+    }
+    out
+}
+
+/// Removes any symlink in agent skill folders (`~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, etc.)
+/// that points into `<plugins_dir>/<plugin_id>/skills/` when a plugin is disabled or removed.
+pub fn forget_plugin_skills(library: &Library, folders: &Folders, plugin_id: &str) -> Vec<Line> {
+    let mut out = Vec::new();
+    for agent in Agent::ALL.into_iter().filter(|agent| agent.has_skills() && folders.here(*agent)) {
+        let Some(dir) = folders.skills_dir(agent) else { continue };
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        let mut names = Vec::new();
+        for entry in read.flatten() {
+            let link = entry.path();
+            if library.is_plugin_skill_link(&link, Some(plugin_id)) {
+                names.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        if !names.is_empty() {
+            let plan = skills_plan(library, agent, folders, &names, true);
+            out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
+        }
+    }
+    out
+}
+
+/// Removes any symlink in agent skill folders that points into `<plugins_dir>/<id>/skills/` for any plugin
+/// that is not currently enabled (or whose folder was removed).
+pub fn prune_disabled_plugin_skills(library: &Library, folders: &Folders) -> Vec<Line> {
+    let (plugins_dir, enabled) = library.plugins_source();
+    let mut out = Vec::new();
+    for agent in Agent::ALL.into_iter().filter(|agent| agent.has_skills() && folders.here(*agent)) {
+        let Some(dir) = folders.skills_dir(agent) else { continue };
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        let mut names = Vec::new();
+        for entry in read.flatten() {
+            let link = entry.path();
+            if !library.is_plugin_skill_link(&link, None) {
+                continue;
+            }
+            let valid_enabled = enabled.iter().any(|id| {
+                library.is_plugin_skill_link(&link, Some(id))
+                    && plugins_dir.join(id).join("skills").is_dir()
+                    && link.exists()
+            });
+            if !valid_enabled {
+                names.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        if !names.is_empty() {
+            let plan = skills_plan(library, agent, folders, &names, true);
+            out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
+        }
     }
     out
 }
@@ -455,6 +515,51 @@ mod tests {
         let installed_md = folders.claude.join("skills/cursio-plugins/SKILL.md");
         assert!(installed_md.is_file());
         assert_eq!(std::fs::read_to_string(&installed_md).unwrap(), md);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn plugin_skills_appear_with_plugin_badge_are_not_auto_installed_and_unlink_when_disabled() {
+        let (home, folders, base_library) = fixture("plugin-skills");
+        let plugins_dir = home.join("plugins");
+        let skill_dir = plugins_dir.join("linear").join("skills").join("triage");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: triage\ndescription: Triage Linear issues\n---\nSteps to triage.\n",
+        )
+        .unwrap();
+
+        // While plugin is enabled: skill appears with `[Plugin]` badge and is not attached to any agent automatically
+        let enabled_lib = base_library.clone().with_plugins(&plugins_dir, ["linear"]);
+        let listed = enabled_lib.skills().items;
+        let triage = listed
+            .iter()
+            .find(|s| s.name == "triage")
+            .expect("plugin skill listed when enabled");
+        assert_eq!(triage.description, "[Plugin] Triage Linear issues");
+        assert!(!folders.claude.join("skills/triage").exists());
+
+        // User can explicitly attach it to an agent via library_skills::install / skills_plan
+        let lines = install(&enabled_lib, Agent::Claude, &folders, &names(&["triage"]));
+        assert!(lines.iter().all(|l| !l.bad), "{lines:?}");
+        let claude_link = folders.claude.join("skills/triage");
+        assert!(claude_link.join("SKILL.md").is_file());
+        assert_eq!(
+            state_in(&enabled_lib, &folders.skills_dir(Agent::Claude).unwrap(), "triage"),
+            State::Installed
+        );
+
+        // When the plugin is disabled: skill disappears from list and its symlink is removed from agent folders
+        let disabled_lib = base_library.with_plugins(&plugins_dir, Vec::<String>::new());
+        assert!(
+            !disabled_lib.skills().items.iter().any(|s| s.name == "triage"),
+            "disabled plugin skill must not be listed"
+        );
+        let removed = forget_plugin_skills(&disabled_lib, &folders, "linear");
+        assert_eq!(removed.len(), 1, "{removed:?}");
+        assert!(std::fs::symlink_metadata(&claude_link).is_err());
+
         let _ = std::fs::remove_dir_all(&home);
     }
 }
