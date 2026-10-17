@@ -286,6 +286,11 @@ impl Shell {
         if !self.quick.capture.frame() {
             return;
         }
+        // The bar comes back aimed where it was: the agent it was aimed at is the one used last, which is what the bar offers first.
+        let aimed = self.quick.panel.as_ref().and_then(|panel| panel.view.read(cx).target().pane().cloned());
+        if let Some(pane) = aimed {
+            self.quick.recent.note(&pane);
+        }
         self.close_quick_entry(Some((text.to_string(), chips.clone())), false, window, cx);
         self.open_region(true, window, cx);
     }
