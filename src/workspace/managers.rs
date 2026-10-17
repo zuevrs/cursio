@@ -26,6 +26,22 @@ pub(super) const OLDER_SERVER: &str = "This Cursio server was started by an olde
 /// The same for a place that has room for a line only (the note in the corner of a pane).
 const OLDER_SERVER_SHORT: &str = "Needs a newer server: Quit and End All Sessions, then open Cursio again";
 
+/// How the list "Add to Manager..." calls a manager whose tab the person named: the name of the tab first, then the agent and the folder it
+/// is in (`lead two · Claude Code · alpha`), so that managers that are alike are told apart by what the person called them. A part that
+/// says what an earlier one said (a tab that was named for its agent) is not said twice. None when the tab was not named: the manager is
+/// called as everywhere else then, by its agent, with its folder beside it.
+fn manager_label(given: Option<&str>, agent: &str, folder: Option<&str>) -> Option<String> {
+    let given = given.map(str::trim).filter(|name| !name.is_empty())?;
+    let mut parts: Vec<&str> = Vec::new();
+    for part in [Some(given), Some(agent), folder] {
+        let Some(part) = part.map(str::trim).filter(|part| !part.is_empty()) else { continue };
+        if !parts.iter().any(|said| said.eq_ignore_ascii_case(part)) {
+            parts.push(part);
+        }
+    }
+    Some(parts.join(" \u{b7} "))
+}
+
 /// What the menu of a pane offers about its being a manager.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ManagerDo {
@@ -96,7 +112,27 @@ impl Workspace {
     fn managers_for(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<Recipient> {
         let under = self.session.parent_pane(id);
         let managers = self.agent_choices(cx);
-        managers.into_iter().filter(|who| who.pane != id && Some(who.pane) != under && self.session.is_manager(who.pane)).collect()
+        managers
+            .into_iter()
+            .filter(|who| who.pane != id && Some(who.pane) != under && self.session.is_manager(who.pane))
+            .map(|who| self.named_first(who, cx))
+            .collect()
+    }
+
+    /// A manager as the list "Add to Manager..." calls it: by the name the person gave its tab when it has one (`manager_label`). The
+    /// other lists that name agents keep calling them by their agent, with the tab's name beside it.
+    fn named_first(&self, who: Recipient, cx: &gpui_kit::App) -> Recipient {
+        let given = self
+            .tabs
+            .iter()
+            .find(|tab| tab.root.leaves().contains(&who.pane))
+            .and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string));
+        let folder = self.panes.get(&who.pane).and_then(|pane| pane.terminal.read(cx).folder());
+        match manager_label(given.as_deref(), &who.name, folder.as_deref()) {
+            // The tab's name is in the label now, and the number of the row is all that is left to say beside it.
+            Some(label) => Recipient { name: label, place: None, ..who },
+            None => who,
+        }
     }
 
     /// Marks the agent in a pane as a manager, or takes the mark away. It changes nothing about the pane but what is shown of it, and
@@ -331,6 +367,33 @@ mod tests {
     /// What a script sees of the lines: the name each is called by, and whether it can be used.
     fn seen(lines: &[ManagerLine]) -> Vec<(&'static str, bool)> {
         lines.iter().map(|line| (line.key, line.why_not.is_none())).collect()
+    }
+
+    #[test]
+    fn the_list_of_managers_calls_a_manager_by_the_name_of_its_tab_first_when_the_person_gave_it_one() {
+        // Named: the tab's name, the agent, and the folder.
+        assert_eq!(
+            manager_label(Some("lead two"), "Claude Code", Some("alpha")).as_deref(),
+            Some("lead two \u{b7} Claude Code \u{b7} alpha")
+        );
+        assert_eq!(manager_label(Some("lead two"), "Codex", None).as_deref(), Some("lead two \u{b7} Codex"), "no folder, no part for it");
+        assert_eq!(manager_label(Some("  lead  "), "Codex", Some("  ")).as_deref(), Some("lead \u{b7} Codex"), "blanks are no names");
+        // Not named: it is called as everywhere else, by its agent, with the folder beside it; the label is not made.
+        assert_eq!(manager_label(None, "Claude Code", Some("alpha")), None);
+        assert_eq!(manager_label(Some("   "), "Claude Code", Some("alpha")), None);
+    }
+
+    #[test]
+    fn a_name_that_says_what_another_part_said_is_not_said_twice_and_two_tabs_with_one_name_are_told_apart_by_the_rest() {
+        // A tab named for its agent, or for its folder, however the letters are cased.
+        assert_eq!(manager_label(Some("Claude Code"), "Claude Code", Some("alpha")).as_deref(), Some("Claude Code \u{b7} alpha"));
+        assert_eq!(manager_label(Some("alpha"), "Claude Code", Some("Alpha")).as_deref(), Some("alpha \u{b7} Claude Code"));
+        assert_eq!(manager_label(Some("claude code"), "Claude Code", None).as_deref(), Some("claude code"));
+        // Two tabs that were given one name: the folder they are in and the agent in them still say which is which.
+        let one = manager_label(Some("lead"), "Claude Code", Some("alpha"));
+        let other = manager_label(Some("lead"), "Claude Code", Some("beta"));
+        let third = manager_label(Some("lead"), "Codex", Some("alpha"));
+        assert!(one != other && one != third && other != third, "{one:?} {other:?} {third:?}");
     }
 
     #[test]
