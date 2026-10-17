@@ -36,6 +36,12 @@ const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + F
 const MODEL_H: f32 = 18.0;
 const STEP_H: f32 = 20.0;
 const BUTTONS_H: f32 = 28.0;
+/// A card under the card of the head that began it: in a step, and smaller. It has a line of title (where its state is said, at the end),
+/// one line of words and no foot.
+const KID_INDENT: f32 = design::MD;
+const KID_PAD: f32 = design::SM + 2.0;
+const KID_SUMMARY_H: f32 = 16.0;
+const KID_REST_H: f32 = KID_PAD + TITLE_H + design::XS + KID_SUMMARY_H + KID_PAD;
 /// A row of the List.
 const LIST_ROW: f32 = 36.0;
 const LIST_HEAD: f32 = 32.0;
@@ -178,11 +184,25 @@ impl Inbox {
 
 // ---- what a card says ------------------------------------------------------------------------------------------------------
 
+/// How a card stands in a family (`Laid`): by itself, as the head of the tabs it began, or under its head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Kin {
+    Alone,
+    /// The head of a family, or a manager, says how the panes it began stand, as the feed of a manager counts them (`2 working, 1 needs
+    /// you`), in the place of its foot, which says how long it has been in its own state.
+    Head(String),
+    /// Under the card of the head that began it: smaller, and it says how it stands itself.
+    Kid,
+}
+
 /// What a card or a row says, worked out once for a frame from what the window knows of the tab.
 struct Face {
     ix: usize,
     id: u64,
     column: Column,
+    kin: Kin,
+    /// A pane of the tab is marked as a manager: a crown stands after its title.
+    manager: bool,
     title: String,
     /// The project it is in, said only where the Board shows more than one.
     project: Option<String>,
@@ -201,14 +221,33 @@ struct Face {
 }
 
 impl Workspace {
+    /// How the card of the tab at `ix` stands in its family: under the head that began it, as the head of the tabs it began or as a
+    /// manager (with what it says of what it began, which for a manager that began nothing is that nothing runs), or by itself.
+    fn card_kin(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> Kin {
+        if laid.under[ix].is_some() {
+            return Kin::Kid;
+        }
+        let panes = self.tabs[ix].root.leaves();
+        if laid.kids[ix].is_empty() && !panes.iter().any(|&pane| self.session.is_manager(pane)) {
+            return Kin::Alone;
+        }
+        Kin::Head(self.family_count(&panes, agents).words())
+    }
+
     /// What the card of the tab at `ix` says, in `column`.
-    fn inbox_face(&self, ix: usize, column: Column, agents: &[rail::Agent], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
+    fn inbox_face(&self, ix: usize, column: Column, kin: Kin, agents: &[rail::Agent], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
         let tab = &self.tabs[ix];
         let stand = self.card_stand(ix, agents);
         let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
         let agent = stand.pane.or(Some(tab.focused)).and_then(|pane| self.card_agent(pane, agents));
         let failed = stand.look == Some(rail::Look::Error);
         let foot = steps::foot_words(column, failed, stand.asks, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string());
+        // The head of a family counts the tabs it began where the others say how long they have been so.
+        let foot = match &kin {
+            Kin::Head(count) => count.clone(),
+            Kin::Alone | Kin::Kid => foot,
+        };
+        let manager = tab.root.leaves().into_iter().any(|pane| self.session.is_manager(pane));
         let now = Instant::now();
         let mut said: Vec<(String, String)> = self
             .tab_steps(ix)
@@ -226,6 +265,8 @@ impl Workspace {
             ix,
             id: tab.id,
             column,
+            kin,
+            manager,
             title,
             project,
             glance,
@@ -308,8 +349,9 @@ impl Workspace {
         let theme = self.theme;
         let Face { ix, id, column, .. } = face;
         let picked = overview.cursor == ix;
+        let kid = face.kin == Kin::Kid;
         let room = grown_room(face.steps.len(), face.glance.offer.acts().next().is_some());
-        let height = motion::height_of(REST_H, room, grown);
+        let height = motion::height_of(if kid { KID_REST_H } else { REST_H }, room, grown);
         let noted = face.glance.noted;
         let buttons = (grown > 0.0).then(|| self.inbox_buttons(&face, cx));
         let counts = match face.glance.delta {
@@ -323,25 +365,32 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::SM))
+            // A card under a head says it was begun, with the branch the tabs and the rows of the Sessions panel have for it.
+            .when(kid, |row| row.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
             .children(face.tile)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(13.0))
+                    .text_size(px(if kid { 12.0 } else { 13.0 }))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(SharedString::from(face.title)),
             )
+            .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
+            // A card that has no foot says how it stands at the end of its title.
+            .when(kid, |row| {
+                row.child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(face.foot.clone())))
+            })
             .when(face.asks, |row| row.child(widgets::dot(theme.accent, 6.0)));
         let summary = div()
-            .h(px(SUMMARY_H))
+            .h(px(if kid { KID_SUMMARY_H } else { SUMMARY_H }))
             .flex_none()
-            .text_size(px(12.0))
+            .text_size(px(if kid { 11.5 } else { 12.0 }))
             .line_height(px(16.0))
             .text_color(if noted { theme.warn } else { theme.text_dim })
-            .line_clamp(2)
+            .line_clamp(if kid { 1 } else { 2 })
             .text_ellipsis()
             .child(SharedString::from(face.glance.said.clone()));
         let foot = div()
@@ -410,7 +459,7 @@ impl Workspace {
             .flex_none()
             .flex()
             .flex_col()
-            .p(px(CARD_PAD))
+            .p(px(if kid { KID_PAD } else { CARD_PAD }))
             .overflow_hidden()
             .rounded(px(design::R_PANEL))
             .tone(&theme, Tone::Raised)
@@ -419,14 +468,15 @@ impl Workspace {
             .child(title)
             .child(div().h(px(design::XS)).flex_none())
             .child(summary)
-            .child(div().h(px(design::SM)).flex_none())
-            .child(foot)
+            .when(!kid, |card| card.child(div().h(px(design::SM)).flex_none()).child(foot))
             .children(more);
         let card = self.inbox_reach(card, ix, id, cx);
         let card = probe::named(card, move || format!("overview-card-{ix}"));
-        let card = probe::named(card, move || format!("overview-tab-{ix}"));
+        let card = probe::named(card, move || format!("overview-tab-{ix}")).into_any_element();
+        // A card under a head stands in a step.
+        let card = if kid { div().w_full().flex_none().pl(px(KID_INDENT)).child(card).into_any_element() } else { card };
         if fly == (0.0, 0.0) {
-            return card.into_any_element();
+            return card;
         }
         // Deferred, so that a card flying over the trays beside its own is drawn over them and not under: a tray drawn after it would
         // otherwise hide it until it had come home.
@@ -435,7 +485,8 @@ impl Workspace {
 
     /// The Board and the List, in the scroll area of the overview.
     pub(super) fn render_inbox(&self, viewport: (f32, f32), overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let by_col = self.board_columns(agents, cx);
+        let laid = self.board_layout(agents, cx);
+        let by_col = &laid.by_col;
         let now = Instant::now();
         let on = widgets::moves();
         let many = {
@@ -448,7 +499,7 @@ impl Workspace {
         let open = overview.inbox.open_card(self.tabs.get(overview.cursor).map(|tab| tab.id));
         if overview.mode == ViewMode::List {
             overview.inbox.settle(&[], on, now);
-            return self.render_list(&by_col, open, overview, agents, many, cx);
+            return self.render_list(&laid, open, overview, agents, many, cx);
         }
         let inner = (viewport.0 - 2.0 * PANEL_PAD).max(320.0);
         let tray_w = ((inner - 3.0 * TRAY_GAP) / 4.0).clamp(TRAY_MIN, TRAY_MAX);
@@ -458,9 +509,12 @@ impl Workspace {
         // Where each card lies at rest, for the cards that change place to fly from where they were.
         let mut spots: Vec<(u64, usize, f32, f32)> = Vec::new();
         for (slot, members) in by_col.iter().enumerate() {
-            for (n, &ix) in members.iter().enumerate() {
-                let x = left + slot as f32 * (tray_w + TRAY_GAP) + TRAY_PAD;
-                spots.push((self.tabs[ix].id, slot, x, TRAY_PAD + HEAD_H + n as f32 * (REST_H + CARD_GAP_Y)));
+            let mut y = TRAY_PAD + HEAD_H;
+            for &ix in members {
+                let kid = laid.under[ix].is_some();
+                let x = left + slot as f32 * (tray_w + TRAY_GAP) + TRAY_PAD + if kid { KID_INDENT } else { 0.0 };
+                spots.push((self.tabs[ix].id, slot, x, y));
+                y += if kid { KID_REST_H } else { REST_H } + CARD_GAP_Y;
             }
         }
         overview.inbox.settle(&spots, on, now);
@@ -472,7 +526,8 @@ impl Workspace {
                 let cards: Vec<gpui_kit::AnyElement> = members
                     .iter()
                     .map(|&ix| {
-                        let face = self.inbox_face(ix, column, agents, overview, many, cx);
+                        // A card under a head says how it stands itself, and not how its head does.
+                        let face = self.inbox_face(ix, laid.own[ix], self.card_kin(ix, &laid, agents), agents, overview, many, cx);
                         let id = face.id;
                         let grown = overview.inbox.grow(id, if open == Some(id) { 1.0 } else { 0.0 }, motion::takes(on, GROW), now);
                         self.inbox_card(face, grown, overview.inbox.flight(id, now), overview, cx)
@@ -537,25 +592,17 @@ impl Workspace {
 
     /// The same cards as dense rows under the same headings: the tile, the title, how it stands, and where the buttons come when
     /// the pointer is on the row.
-    fn render_list(
-        &self,
-        by_col: &[Vec<usize>; 4],
-        open: Option<u64>,
-        overview: &Overview,
-        agents: &[rail::Agent],
-        many: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
+    fn render_list(&self, laid: &Laid, open: Option<u64>, overview: &Overview, agents: &[rail::Agent], many: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let sections: Vec<gpui_kit::AnyElement> = Column::ALL
             .into_iter()
             .enumerate()
             .map(|(slot, column)| {
-                let members = &by_col[slot];
+                let members = &laid.by_col[slot];
                 let rows: Vec<gpui_kit::AnyElement> = members
                     .iter()
                     .map(|&ix| {
-                        let face = self.inbox_face(ix, column, agents, overview, many, cx);
+                        let face = self.inbox_face(ix, laid.own[ix], self.card_kin(ix, laid, agents), agents, overview, many, cx);
                         let hot = open == Some(face.id);
                         self.inbox_row(face, hot, overview, cx)
                     })
@@ -596,6 +643,7 @@ impl Workspace {
         let theme = self.theme;
         let Face { ix, id, .. } = face;
         let picked = overview.cursor == ix;
+        let kid = face.kin == Kin::Kid;
         let meta = if hot {
             self.inbox_buttons(&face, cx).into_any_element()
         } else {
@@ -616,6 +664,7 @@ impl Workspace {
             .h(px(LIST_ROW))
             .flex_none()
             .px(px(design::MD))
+            .when(kid, |row| row.pl(px(design::MD + KID_INDENT)))
             .flex()
             .items_center()
             .gap(px(design::SM))
@@ -623,6 +672,7 @@ impl Workspace {
             .rounded(px(design::R_CONTROL))
             .hover_tone(&theme, Tone::Ground)
             .when(picked && overview.inbox.keyed.get(), |row| row.selected_tone(&theme, Tone::Ground))
+            .when(kid, |row| row.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
             .children(face.tile)
             .child(
                 div()
@@ -634,6 +684,7 @@ impl Workspace {
                     .text_color(theme.text)
                     .child(SharedString::from(face.title)),
             )
+            .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
             .when(face.asks, |row| row.child(widgets::dot(theme.accent, 6.0)))
             .child(meta);
         let row = self.inbox_reach(row, ix, id, cx);
@@ -659,6 +710,13 @@ mod tests {
         assert_eq!(with_steps - bare, design::SM + 3.0 * STEP_H);
         assert_eq!(with_buttons - bare, design::MD + BUTTONS_H);
         assert!(grown_room(4, true) > grown_room(1, true));
+    }
+
+    #[test]
+    fn a_card_under_a_head_is_smaller_than_a_card_of_its_own_and_stands_in_a_step_with_no_foot() {
+        // The kid has the title (where its state is said), one line of words and no foot: 60 against 104.
+        assert_eq!(KID_REST_H, 10.0 + 20.0 + 4.0 + 16.0 + 10.0);
+        assert_eq!(REST_H - KID_REST_H, 44.0);
     }
 
     #[test]

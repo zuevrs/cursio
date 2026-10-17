@@ -108,6 +108,30 @@ impl Workspace {
         family::Bar::new(kids, refused)
     }
 
+    /// How the panes under the panes `heads` stand now, each counted once, as the window has the family: what works, what asks, what
+    /// failed and what is done (`manager::Count`, which says it as `2 working, 1 needs you`). The heads themselves are not counted.
+    pub(in crate::workspace) fn family_count(&self, heads: &[PaneId], agents: &[rail::Agent]) -> crate::manager::Count {
+        let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
+        let mut counted: HashSet<PaneId> = HashSet::new();
+        let mut count = crate::manager::Count::default();
+        for head in heads {
+            for pane in crate::wire::subtree_panes(*head, &relations).into_iter().skip(1) {
+                if !counted.insert(pane) {
+                    continue;
+                }
+                match agents.iter().find(|agent| agent.key.1 == pane).map(|agent| agent.look) {
+                    Some(rail::Look::Working) => count.working += 1,
+                    Some(rail::Look::Waiting) => count.asking += 1,
+                    Some(rail::Look::Error) => count.failed += 1,
+                    Some(rail::Look::Done) => count.done += 1,
+                    // A pane that has said nothing is not at work, and has finished nothing.
+                    Some(rail::Look::Idle) | None => {}
+                }
+            }
+        }
+        count
+    }
+
     /// What the two views of a manager's feed say (the section of its row in the Sessions panel, the strip over the field of its chat): how
     /// the panes under it stand now, counted from the family as the window has it, and the lines that the server told of what they did,
     /// newest first, each named as the window calls the pane when it has it. Nothing for a pane that is no manager.
@@ -115,19 +139,8 @@ impl Workspace {
         if !self.session.is_manager(manager) {
             return crate::manager::Feed::default();
         }
-        let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
         let agents = self.agents(cx);
-        let mut count = crate::manager::Count::default();
-        for pane in crate::wire::subtree_panes(manager, &relations).into_iter().skip(1) {
-            match agents.iter().find(|agent| agent.key.1 == pane).map(|agent| agent.look) {
-                Some(rail::Look::Working) => count.working += 1,
-                Some(rail::Look::Waiting) => count.asking += 1,
-                Some(rail::Look::Error) => count.failed += 1,
-                Some(rail::Look::Done) => count.done += 1,
-                // A pane that has said nothing is not at work, and has finished nothing.
-                Some(rail::Look::Idle) | None => {}
-            }
-        }
+        let count = self.family_count(&[manager], &agents);
         let told = self.session.feed_of(manager);
         let name_of = |pane: PaneId| {
             let shown = self.panes.get(&pane)?;
