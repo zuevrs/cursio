@@ -709,3 +709,431 @@ impl Timeline {
         Self::build(now, &seats, &feeds, 30)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_time() -> Instant {
+        Instant::now()
+    }
+
+    fn seat(pane: u32, name: &str, mark: &str, state: Pill, for_secs: u64, task: Option<&str>) -> Seat {
+        Seat {
+            key: (None, pane),
+            name: name.to_string(),
+            mark: mark.to_string(),
+            seat: Some(format!("{mark} · main")),
+            place: Some("cursio/main".to_string()),
+            state,
+            for_secs,
+            task: task.map(str::to_string),
+            model: None,
+            outside: false,
+        }
+    }
+
+    #[test]
+    fn running_and_waiting_agents_take_their_start_from_for_secs() {
+        let now = base_time();
+        let seats = vec![
+            seat(1, "Researcher", "claude", Pill::Running, 11 * 60, Some("Trace session restore")),
+            seat(3, "Reviewer", "cursor", Pill::Needs, 2 * 60, Some("Approve API changes?")),
+        ];
+        let tl = Timeline::build(now, &seats, &[], 30);
+
+        assert_eq!(tl.lanes.len(), 2);
+        assert_eq!(tl.counts.working, 1);
+        assert_eq!(tl.counts.asking, 1);
+
+        let r = &tl.lanes[0];
+        assert_eq!(r.name, "Researcher");
+        assert_eq!(r.state, Pill::Running);
+        assert_eq!(r.runs.len(), 1);
+        assert_eq!(r.runs[0].began, now.checked_sub(Duration::from_secs(11 * 60)));
+        assert_eq!(r.runs[0].ended, None);
+        assert_eq!(r.runs[0].state, Pill::Running);
+        assert!(r.runs[0].whole);
+
+        let rev = &tl.lanes[1];
+        assert_eq!(rev.name, "Reviewer");
+        assert_eq!(rev.state, Pill::Needs);
+        assert_eq!(rev.runs.len(), 1);
+        assert_eq!(rev.runs[0].began, now.checked_sub(Duration::from_secs(2 * 60)));
+        assert_eq!(rev.runs[0].ended, None);
+        assert_eq!(rev.runs[0].state, Pill::Needs);
+    }
+
+    #[test]
+    fn finished_failed_and_waiting_before_finished_follow_protocol_rules() {
+        let now = base_time();
+        let m = |mins: u64| now.checked_sub(Duration::from_secs(mins * 60)).unwrap();
+
+        // 1. Plain Finished { took }: began = ended - took, whole = true.
+        // 2. Failed: ended = told.at, began = None, state = Failed, drawn at least width with open left edge.
+        // 3. Waiting followed by Finished where ended - took > waiting.at: amber stretch [wait, ended - took],
+        //    then done stretch [ended - took, ended], and turn_began() is None (whole = false).
+        // 4. Waiting followed by Finished where ended - took <= waiting.at (clock not restarted): one whole pill
+        //    from ended - took and no amber stretch.
+        let seats = vec![
+            seat(1, "Researcher", "claude", Pill::Done, 20 * 60, None),
+            seat(2, "Writer", "codex", Pill::Done, 4 * 60, None),
+            seat(3, "Reviewer", "cursor", Pill::Done, 3 * 60, None),
+            seat(4, "Ops", "opencode", Pill::Failed, 7 * 60, None),
+        ];
+
+        let feed = vec![
+            Told {
+                event: FeedEvent {
+                    n: 1,
+                    pane: 1,
+                    name: "Researcher".into(),
+                    kind: FeedKind::Finished,
+                    ago: 20 * 60,
+                    took: Some(9 * 60),
+                    said: Some("Mapped session list".into()),
+                },
+                at: m(20),
+            },
+            Told {
+                event: FeedEvent {
+                    n: 2,
+                    pane: 2,
+                    name: "Writer".into(),
+                    kind: FeedKind::Waiting,
+                    ago: 14 * 60,
+                    took: None,
+                    said: Some("Which default key?".into()),
+                },
+                at: m(14),
+            },
+            Told {
+                event: FeedEvent {
+                    n: 3,
+                    pane: 2,
+                    name: "Writer".into(),
+                    kind: FeedKind::Finished,
+                    ago: 4 * 60,
+                    took: Some(8 * 60),
+                    said: Some("Wrote migration guide".into()),
+                },
+                at: m(4),
+            },
+            Told {
+                event: FeedEvent {
+                    n: 4,
+                    pane: 3,
+                    name: "Reviewer".into(),
+                    kind: FeedKind::Waiting,
+                    ago: 10 * 60,
+                    took: None,
+                    said: Some("Proceed with check?".into()),
+                },
+                at: m(10),
+            },
+            Told {
+                event: FeedEvent {
+                    n: 5,
+                    pane: 3,
+                    name: "Reviewer".into(),
+                    kind: FeedKind::Finished,
+                    ago: 3 * 60,
+                    took: Some(12 * 60),
+                    said: Some("Checked all targets".into()),
+                },
+                at: m(3),
+            },
+            Told {
+                event: FeedEvent {
+                    n: 6,
+                    pane: 4,
+                    name: "Ops".into(),
+                    kind: FeedKind::Failed,
+                    ago: 7 * 60,
+                    took: None,
+                    said: Some("Gate exited with code 1".into()),
+                },
+                at: m(7),
+            },
+        ];
+
+        let tl = Timeline::build(now, &seats, &[((None, 1), &feed)], 30);
+
+        // Researcher: single whole Finished pill.
+        let r_runs = &tl.lanes[0].runs;
+        assert_eq!(r_runs.len(), 1);
+        assert_eq!(r_runs[0].state, Pill::Done);
+        assert_eq!(r_runs[0].ended, Some(m(20)));
+        assert_eq!(r_runs[0].began, Some(m(29)));
+        assert!(r_runs[0].whole);
+        assert_eq!(r_runs[0].turn_began(), Some(m(29)));
+
+        // Writer: Waiting at m(14), Finished at m(4) with took=8m -> fin_began = m(12) > m(14).
+        // Amber stretch [m(14), m(12)] + Done stretch [m(12), m(4)], turn start is None.
+        let w_runs = &tl.lanes[1].runs;
+        assert_eq!(w_runs.len(), 2);
+        assert_eq!(w_runs[0].state, Pill::Needs);
+        assert_eq!(w_runs[0].began, Some(m(14)));
+        assert_eq!(w_runs[0].ended, Some(m(12)));
+        assert!(!w_runs[0].whole);
+        assert_eq!(w_runs[0].turn_began(), None);
+        assert_eq!(w_runs[1].state, Pill::Done);
+        assert_eq!(w_runs[1].began, Some(m(12)));
+        assert_eq!(w_runs[1].ended, Some(m(4)));
+        assert!(!w_runs[1].whole);
+        assert_eq!(w_runs[1].turn_began(), None);
+
+        // Reviewer: Waiting at m(10), Finished at m(3) with took=12m -> fin_began = m(15) <= m(10).
+        // Clock was not restarted after answer: one whole Done pill from m(15) to m(3), no amber stretch.
+        let rev_runs = &tl.lanes[2].runs;
+        assert_eq!(rev_runs.len(), 1);
+        assert_eq!(rev_runs[0].state, Pill::Done);
+        assert_eq!(rev_runs[0].began, Some(m(15)));
+        assert_eq!(rev_runs[0].ended, Some(m(3)));
+        assert!(rev_runs[0].whole);
+        assert_eq!(rev_runs[0].turn_began(), Some(m(15)));
+
+        // Ops: Failed has no took -> ended = m(7), began = None, drawn at MIN_PILL_PT with open left edge.
+        let ops_runs = &tl.lanes[3].runs;
+        assert_eq!(ops_runs.len(), 1);
+        assert_eq!(ops_runs[0].state, Pill::Failed);
+        assert_eq!(ops_runs[0].began, None);
+        assert_eq!(ops_runs[0].ended, Some(m(7)));
+        assert!(!ops_runs[0].whole);
+
+        let placed = tl.layout(540.0, PX_PER_MIN);
+        let ops_placed = placed.iter().find(|p| p.lane == 3 && p.run == 0).unwrap();
+        assert!((ops_placed.x1 - ops_placed.x0 - MIN_PILL_PT).abs() < 0.01);
+        assert!(ops_placed.open_left);
+    }
+
+    #[test]
+    fn started_links_parent_to_child_first_run_and_skips_gone_panes() {
+        let now = base_time();
+        let m = |mins: u64| now.checked_sub(Duration::from_secs(mins * 60)).unwrap();
+
+        let seats = vec![
+            seat(1, "Researcher", "claude", Pill::Running, 5 * 60, None),
+            seat(2, "Writer", "codex", Pill::Running, 10 * 60, None),
+        ];
+        let researcher_feed = vec![
+            Told {
+                event: FeedEvent {
+                    n: 1,
+                    pane: 1,
+                    name: "Researcher".into(),
+                    kind: FeedKind::Finished,
+                    ago: 12 * 60,
+                    took: Some(6 * 60),
+                    said: Some("Initial notes".into()),
+                },
+                at: m(12),
+            },
+            Told {
+                event: FeedEvent {
+                    n: 2,
+                    pane: 2,
+                    name: "Writer".into(),
+                    kind: FeedKind::Started,
+                    ago: 10 * 60,
+                    took: None,
+                    said: None,
+                },
+                at: m(10),
+            },
+            // Child pane 99 is gone (no seat in `seats`): must make no link.
+            Told {
+                event: FeedEvent {
+                    n: 3,
+                    pane: 99,
+                    name: "Gone".into(),
+                    kind: FeedKind::Started,
+                    ago: 8 * 60,
+                    took: None,
+                    said: None,
+                },
+                at: m(8),
+            },
+        ];
+
+        let tl = Timeline::build(now, &seats, &[((None, 1), &researcher_feed)], 30);
+        assert_eq!(
+            tl.links,
+            vec![Link {
+                from: (0, 0),
+                to: (1, 0),
+                kind: LinkKind::Started,
+            }]
+        );
+    }
+
+    #[test]
+    fn window_drops_older_runs_and_cuts_crossing_runs_at_left_edge() {
+        let now = base_time();
+        let m = |mins: u64| now.checked_sub(Duration::from_secs(mins * 60)).unwrap();
+
+        let seats = vec![seat(1, "Researcher", "claude", Pill::Idle, 0, None)];
+        let feed = vec![
+            // Ended at 35m ago (outside 30m window): dropped.
+            Told {
+                event: FeedEvent {
+                    n: 1,
+                    pane: 1,
+                    name: "Researcher".into(),
+                    kind: FeedKind::Finished,
+                    ago: 35 * 60,
+                    took: Some(5 * 60),
+                    said: Some("Too old".into()),
+                },
+                at: m(35),
+            },
+            // Began at 34m ago, ended at 24m ago (crosses the 30m left edge): kept with `began` as told,
+            // and cut at x0 = 0 in `layout`.
+            Told {
+                event: FeedEvent {
+                    n: 2,
+                    pane: 1,
+                    name: "Researcher".into(),
+                    kind: FeedKind::Finished,
+                    ago: 24 * 60,
+                    took: Some(10 * 60),
+                    said: Some("Crosses left edge".into()),
+                },
+                at: m(24),
+            },
+        ];
+
+        let tl = Timeline::build(now, &seats, &[((None, 1), &feed)], 30);
+        assert_eq!(tl.lanes[0].runs.len(), 1);
+        assert_eq!(tl.lanes[0].runs[0].began, Some(m(34)));
+        assert_eq!(tl.lanes[0].runs[0].ended, Some(m(24)));
+
+        let placed = tl.layout(30.0 * PX_PER_MIN, PX_PER_MIN);
+        assert_eq!(placed.len(), 1);
+        assert_eq!(placed[0].x0, 0.0);
+        assert!((placed[0].x1 - 6.0 * PX_PER_MIN).abs() < 0.01);
+        assert!(placed[0].open_left);
+        assert!(placed[0].in_fade);
+        assert_eq!(placed[0].fade_pt, LEFT_FADE_PT);
+
+        assert_eq!(window_for(724.0, LABEL_PT), 30);
+        assert_eq!(window_for(960.0, LABEL_PT), 40);
+        assert_eq!(window_for(220.0, COMPACT_LABEL_PT), 10);
+    }
+
+    #[test]
+    fn memory_from_is_oldest_line_only_when_feed_is_at_cap() {
+        let now = base_time();
+        let seats = vec![seat(1, "Researcher", "claude", Pill::Running, 60, None)];
+
+        let short_feed: Vec<Told> = (0..(FEED_KEPT - 1))
+            .map(|i| Told {
+                event: FeedEvent {
+                    n: i as u64 + 1,
+                    pane: 1,
+                    name: "Researcher".into(),
+                    kind: FeedKind::Finished,
+                    ago: (i as u64 + 1) * 10,
+                    took: Some(5),
+                    said: None,
+                },
+                at: now.checked_sub(Duration::from_secs((i as u64 + 1) * 10)).unwrap(),
+            })
+            .collect();
+        let tl_short = Timeline::build(now, &seats, &[((None, 1), &short_feed)], 30);
+        assert_eq!(tl_short.memory_from, None);
+
+        let mut capped_feed = short_feed;
+        let oldest_at = now.checked_sub(Duration::from_secs(FEED_KEPT as u64 * 10)).unwrap();
+        capped_feed.push(Told {
+            event: FeedEvent {
+                n: FEED_KEPT as u64,
+                pane: 1,
+                name: "Researcher".into(),
+                kind: FeedKind::Finished,
+                ago: FEED_KEPT as u64 * 10,
+                took: Some(5),
+                said: None,
+            },
+            at: oldest_at,
+        });
+        let tl_capped = Timeline::build(now, &seats, &[((None, 1), &capped_feed)], 30);
+        assert_eq!(tl_capped.memory_from, Some(oldest_at));
+    }
+
+    #[test]
+    fn idle_lane_stays_and_outside_or_unreachable_seats_have_no_lane() {
+        let now = base_time();
+        let mut outside_seat = seat(2, "Writer", "codex", Pill::Running, 60, None);
+        outside_seat.outside = true;
+
+        let unreachable_seat = Seat {
+            key: (Some("gpu-box".into()), UNREACHABLE),
+            name: "gpu-box".into(),
+            mark: "claude".into(),
+            seat: None,
+            place: None,
+            state: Pill::Idle,
+            for_secs: 0,
+            task: None,
+            model: None,
+            outside: false,
+        };
+
+        let idle_seat = seat(4, "Ops", "opencode", Pill::Done, 300, None);
+
+        let tl = Timeline::build(now, &[outside_seat, unreachable_seat, idle_seat], &[], 30);
+        assert_eq!(tl.lanes.len(), 1);
+        assert_eq!(tl.lanes[0].name, "Ops");
+        assert_eq!(tl.lanes[0].state, Pill::Idle);
+        assert!(tl.lanes[0].runs.is_empty());
+    }
+
+    #[test]
+    fn lane_order_is_kept_as_the_window_gives_it() {
+        let now = base_time();
+        let order_a = vec![
+            seat(4, "Ops", "opencode", Pill::Idle, 0, None),
+            seat(3, "Reviewer", "cursor", Pill::Needs, 60, None),
+            seat(1, "Researcher", "claude", Pill::Running, 120, None),
+            seat(2, "Writer", "codex", Pill::Done, 30, None),
+        ];
+        let tl_a = Timeline::build(now, &order_a, &[], 30);
+        let names_a: Vec<&str> = tl_a.lanes.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names_a, vec!["Ops", "Reviewer", "Researcher", "Writer"]);
+
+        let order_b = vec![
+            seat(1, "Researcher", "claude", Pill::Running, 120, None),
+            seat(2, "Writer", "codex", Pill::Done, 30, None),
+            seat(3, "Reviewer", "cursor", Pill::Needs, 60, None),
+            seat(4, "Ops", "opencode", Pill::Idle, 0, None),
+        ];
+        let tl_b = Timeline::build(now, &order_b, &[], 30);
+        let names_b: Vec<&str> = tl_b.lanes.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names_b, vec!["Researcher", "Writer", "Reviewer", "Ops"]);
+    }
+
+    #[test]
+    fn same_input_twice_gives_the_same_output_and_sample_describes_clip() {
+        let now = base_time();
+        let first = Timeline::sample(now);
+        let second = Timeline::sample(now);
+        assert_eq!(first, second);
+        assert_eq!(first.layout(540.0, PX_PER_MIN), second.layout(540.0, PX_PER_MIN));
+        assert_eq!(first.describe(), second.describe());
+
+        assert_eq!(
+            first.describe(),
+            vec![
+                "timeline lanes: 4",
+                "timeline lane 1 Researcher: done 9m, running 11m",
+                "timeline lane 2 Writer: needs 2m, done 8m",
+                "timeline lane 3 Reviewer: needs 2m",
+                "timeline lane 4 Ops: failed",
+                "timeline link: Researcher run 1 -> Writer run 1",
+                "timeline link: Writer run 2 -> Reviewer run 1",
+            ]
+        );
+    }
+}
+
