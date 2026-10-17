@@ -277,7 +277,7 @@ fn a_choice_that_is_so_already_writes_nothing(cx: &mut TestAppContext) {
     let (heard, _listening) = listen(cx, &view);
     go(cx, handle, &view, Step::Look);
     let said = describe(cx, &view);
-    for line in ["theme: Nord", "tabs: vertical", "agents start as: chat (Claude Code, Codex)", "cockpit tools: on (panes), checkpoints on"] {
+    for line in ["theme: Nord", "tabs: vertical", "agents start as: thread (Claude Code, Codex)", "cockpit tools: on (panes), checkpoints on"] {
         assert!(said.contains(&format!("  {line}\n")), "{line}\n{said}");
     }
     for name in ["welcome-theme-nord", "welcome-tabs-vertical", "welcome-mode-chat"] {
