@@ -1068,6 +1068,8 @@ mod tests {
         }
     }
 
+    // The kit's test application is in its test support, which the offscreen build brings in: the window-only build has none.
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn scrollbar_motion_follows_reduce_motion_and_survives_scheme_changes(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|cx| {
