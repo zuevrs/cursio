@@ -58,6 +58,7 @@ pub(super) fn chat_window(
         parent: None,
         children: Vec::new(),
         manager: false,
+        tab: None,
     };
     let theme = Theme::new(Appearance::Dark);
     cx.update(|cx| {

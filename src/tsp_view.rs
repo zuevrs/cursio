@@ -2724,6 +2724,7 @@ mod tests {
                 parent: None,
                 children: Vec::new(),
                 manager: false,
+                tab: None,
             };
             let theme = theme();
             let news = tsp::panel::news(&json!({ "k": "col", "c": [

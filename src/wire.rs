@@ -612,6 +612,25 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane: Option<u32>,
     },
+    /// Starts several programs at once as one tab (`cursio tab new`). Answered with `TabOpened`, and told to every window.
+    OpenTab(TabSpec),
+}
+
+/// A request from the command line or a tool to start several programs at once as one tab.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct TabSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    #[serde(default)]
+    pub panes: Vec<Launch>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub focus: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ratio: Option<f32>,
 }
 
 impl Request {
@@ -786,6 +805,9 @@ pub struct PaneInfo {
     /// The person marked the agent in this pane as a manager (`Request::Manager`). A server from before says none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub manager: bool,
+    /// Which tab group (`OpenTab`) this pane belongs to, while that group is alive on the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -977,6 +999,21 @@ pub enum Reply {
         pane: u32,
         #[serde(default)]
         text: String,
+    },
+    /// A tab of several panes started by `OpenTab`, answered to the caller and told to every window.
+    TabOpened {
+        #[serde(default)]
+        tab: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default)]
+        panes: Vec<PaneInfo>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ratio: Option<f32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        focus: bool,
     },
 }
 
@@ -1525,6 +1562,20 @@ mod tests {
             Request::Manager { pane: 3, on: false },
             Request::Feed { pane: 3 },
             Request::Adopt { pane: 4, parent: 3 },
+            Request::OpenTab(TabSpec {
+                name: Some("fleet".into()),
+                layout: Some("top".into()),
+                panes: vec![Launch {
+                    cwd: Some("/work".into()),
+                    name: None,
+                    input: Some("cargo test\r".into()),
+                    parent_pane: Some(1),
+                    idem: None,
+                }],
+                focus: false,
+                idem: Some("k1".into()),
+                ratio: Some(0.4),
+            }),
         ];
         for request in requests {
             let bytes = control(&request);
@@ -1549,6 +1600,7 @@ mod tests {
             parent: None,
             children: Vec::new(),
             manager: false,
+            tab: None,
         };
         let replies = [
             Reply::Launched { pane: 7 },
@@ -1598,6 +1650,14 @@ mod tests {
                     FeedEvent { n: 1, pane: 9, name: String::new(), kind: FeedKind::Waiting, ago: 300, took: None, said: Some("Run the tests?".into()) },
                 ],
             },
+            Reply::TabOpened {
+                tab: 4,
+                name: Some("fleet".into()),
+                panes: Vec::new(),
+                layout: Some("top".into()),
+                ratio: Some(0.5),
+                focus: false,
+            },
         ];
         for reply in replies {
             let bytes = control(&reply);
@@ -1612,6 +1672,22 @@ mod tests {
         assert_eq!(info.name, None);
         assert_eq!(info.parent, None);
         assert!(info.children.is_empty());
+        assert_eq!(info.tab, None);
+
+        // PaneInfo.tab is omitted when None and round-trips when Some; OpenTab and TabOpened parse minimal JSON without optional fields.
+        let without_tab = serde_json::to_string(&info).unwrap();
+        assert!(!without_tab.contains("\"tab\""), "{without_tab}");
+        let in_tab = PaneInfo { tab: Some(3), ..info.clone() };
+        let encoded_in_tab = serde_json::to_string(&in_tab).unwrap();
+        assert!(encoded_in_tab.contains("\"tab\":3"), "{encoded_in_tab}");
+        assert_eq!(serde_json::from_str::<PaneInfo>(&encoded_in_tab).unwrap(), in_tab);
+        let bare_open: Request = serde_json::from_str(r#"{"OpenTab":{}}"#).unwrap();
+        assert_eq!(bare_open, Request::OpenTab(TabSpec::default()));
+        let bare_opened: Reply = serde_json::from_str(r#"{"TabOpened":{"tab":2}}"#).unwrap();
+        assert_eq!(
+            bare_opened,
+            Reply::TabOpened { tab: 2, name: None, panes: Vec::new(), layout: None, ratio: None, focus: false }
+        );
 
         // PaneInfo with parent and children round-trips, and omits them when empty.
         let mut with_family = info.clone();

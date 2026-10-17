@@ -1726,6 +1726,7 @@ mod tests {
             parent: None,
             children: Vec::new(),
             manager: false,
+            tab: None,
         }
     }
 
