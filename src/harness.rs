@@ -162,6 +162,361 @@ fn front(shell: &WeakEntity<Shell>, cx: &App) -> Option<Entity<Workspace>> {
     shell.read_with(cx, |shell, _| shell.workspace()).ok().flatten()
 }
 
+/// Applies any pending terminal, notice, or chat events in the panes of the front workspace before a script step reads
+/// what is shown.
+fn flush_terminals(shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp) {
+    let _ = cx.update(|cx| {
+        if let Some(workspace) = front(shell, cx) {
+            workspace.update(cx, |workspace, cx| workspace.flush_terminals(cx));
+        }
+    });
+}
+
+/// Builds the GPUI application: in a scripted run (`CURSIO_SCRIPT`), wraps the platform so clipboard reads and writes
+/// stay in process-local memory and never contend on the shared macOS system pasteboard (`NSPasteboard.generalPasteboard`).
+pub fn application(scripted: bool) -> gpui_kit::Application {
+    let platform = gpui_kit::platform::current_platform(false);
+    if scripted {
+        gpui_kit::Application::with_platform(std::rc::Rc::new(ScriptedPlatform::new(platform)))
+    } else {
+        gpui_kit::Application::with_platform(platform)
+    }
+}
+
+#[derive(Default)]
+struct ScriptedClipboard {
+    clipboard: std::sync::Mutex<Option<gpui_kit::ClipboardItem>>,
+    #[cfg(target_os = "macos")]
+    find_pasteboard: std::sync::Mutex<Option<gpui_kit::ClipboardItem>>,
+}
+
+impl ScriptedClipboard {
+    fn read(&self) -> Option<gpui_kit::ClipboardItem> {
+        self.clipboard.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn write(&self, item: gpui_kit::ClipboardItem) {
+        *self.clipboard.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(item);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn read_find(&self) -> Option<gpui_kit::ClipboardItem> {
+        self.find_pasteboard.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn write_find(&self, item: gpui_kit::ClipboardItem) {
+        *self.find_pasteboard.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(item);
+    }
+}
+
+struct ScriptedPlatform {
+    inner: std::rc::Rc<dyn gpui_kit::Platform>,
+    clipboard: ScriptedClipboard,
+}
+
+impl ScriptedPlatform {
+    fn new(inner: std::rc::Rc<dyn gpui_kit::Platform>) -> Self {
+        Self {
+            inner,
+            clipboard: ScriptedClipboard::default(),
+        }
+    }
+}
+
+impl gpui_kit::Platform for ScriptedPlatform {
+    fn background_executor(&self) -> gpui_kit::BackgroundExecutor {
+        self.inner.background_executor()
+    }
+
+    fn foreground_executor(&self) -> gpui_kit::ForegroundExecutor {
+        self.inner.foreground_executor()
+    }
+
+    fn text_system(&self) -> std::sync::Arc<dyn gpui_kit::PlatformTextSystem> {
+        self.inner.text_system()
+    }
+
+    fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>) {
+        self.inner.run(on_finish_launching)
+    }
+
+    fn quit(&self) {
+        self.inner.quit()
+    }
+
+    fn set_initial_windowing(&self, request: gpui_kit::WindowingRequest) {
+        self.inner.set_initial_windowing(request)
+    }
+
+    fn request_windowing(&self, request: gpui_kit::WindowingRequest) -> gpui_kit::Task<gpui_kit::Result<()>> {
+        self.inner.request_windowing(request)
+    }
+
+    fn restart(&self, binary_path: Option<std::path::PathBuf>, arguments: Vec<std::ffi::OsString>) {
+        self.inner.restart(binary_path, arguments)
+    }
+
+    fn activate(&self, ignoring_other_apps: bool) {
+        self.inner.activate(ignoring_other_apps)
+    }
+
+    fn set_activation_policy(&self, policy: gpui_kit::ActivationPolicy) {
+        self.inner.set_activation_policy(policy)
+    }
+
+    fn hide(&self) {
+        self.inner.hide()
+    }
+
+    fn hide_other_apps(&self) {
+        self.inner.hide_other_apps()
+    }
+
+    fn unhide_other_apps(&self) {
+        self.inner.unhide_other_apps()
+    }
+
+    fn displays(&self) -> Vec<std::rc::Rc<dyn gpui_kit::PlatformDisplay>> {
+        self.inner.displays()
+    }
+
+    fn primary_display(&self) -> Option<std::rc::Rc<dyn gpui_kit::PlatformDisplay>> {
+        self.inner.primary_display()
+    }
+
+    fn on_displays_changed(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_displays_changed(callback)
+    }
+
+    fn active_window(&self) -> Option<AnyWindowHandle> {
+        self.inner.active_window()
+    }
+
+    fn window_stack(&self) -> Option<Vec<AnyWindowHandle>> {
+        self.inner.window_stack()
+    }
+
+    fn is_screen_capture_supported(&self) -> bool {
+        self.inner.is_screen_capture_supported()
+    }
+
+    fn screen_capture_sources(
+        &self,
+    ) -> futures::channel::oneshot::Receiver<gpui_kit::Result<Vec<std::rc::Rc<dyn gpui_kit::ScreenCaptureSource>>>> {
+        self.inner.screen_capture_sources()
+    }
+
+    fn open_window(
+        &self,
+        handle: AnyWindowHandle,
+        options: gpui_kit::WindowParams,
+    ) -> gpui_kit::Result<Box<dyn gpui_kit::PlatformWindow>> {
+        self.inner.open_window(handle, options)
+    }
+
+    fn window_appearance(&self) -> gpui_kit::WindowAppearance {
+        self.inner.window_appearance()
+    }
+
+    fn set_window_appearance(&self, appearance: Option<gpui_kit::WindowAppearance>) {
+        self.inner.set_window_appearance(appearance)
+    }
+
+    fn button_layout(&self) -> Option<gpui_kit::WindowButtonLayout> {
+        self.inner.button_layout()
+    }
+
+    fn open_url(&self, url: &str) {
+        self.inner.open_url(url)
+    }
+
+    fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>) {
+        self.inner.on_open_urls(callback)
+    }
+
+    fn register_url_scheme(&self, url: &str) -> gpui_kit::Task<gpui_kit::Result<()>> {
+        self.inner.register_url_scheme(url)
+    }
+
+    fn prompt_for_paths(
+        &self,
+        options: gpui_kit::PathPromptOptions,
+    ) -> futures::channel::oneshot::Receiver<gpui_kit::Result<Option<Vec<std::path::PathBuf>>>> {
+        self.inner.prompt_for_paths(options)
+    }
+
+    fn prompt_for_new_path(
+        &self,
+        directory: &std::path::Path,
+        suggested_name: Option<&str>,
+    ) -> futures::channel::oneshot::Receiver<gpui_kit::Result<Option<std::path::PathBuf>>> {
+        self.inner.prompt_for_new_path(directory, suggested_name)
+    }
+
+    fn can_select_mixed_files_and_dirs(&self) -> bool {
+        self.inner.can_select_mixed_files_and_dirs()
+    }
+
+    fn reveal_path(&self, path: &std::path::Path) {
+        self.inner.reveal_path(path)
+    }
+
+    fn open_with_system(&self, path: &std::path::Path) {
+        self.inner.open_with_system(path)
+    }
+
+    fn on_quit(&self, callback: Box<dyn FnMut() -> bool>) {
+        self.inner.on_quit(callback)
+    }
+
+    fn on_reopen(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_reopen(callback)
+    }
+
+    fn on_system_sleep(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_system_sleep(callback)
+    }
+
+    fn on_system_wake(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_system_wake(callback)
+    }
+
+    fn set_menus(&self, menus: Vec<gpui_kit::Menu>, keymap: &gpui_kit::Keymap) {
+        self.inner.set_menus(menus, keymap)
+    }
+
+    fn get_menus(&self) -> Option<Vec<gpui_kit::OwnedMenu>> {
+        self.inner.get_menus()
+    }
+
+    fn set_dock_menu(&self, menu: Vec<gpui_kit::MenuItem>, keymap: &gpui_kit::Keymap) {
+        self.inner.set_dock_menu(menu, keymap)
+    }
+
+    fn perform_dock_menu_action(&self, action: usize) {
+        self.inner.perform_dock_menu_action(action)
+    }
+
+    fn add_recent_document(&self, path: &std::path::Path) {
+        self.inner.add_recent_document(path)
+    }
+
+    fn on_app_menu_action(&self, callback: Box<dyn FnMut(&dyn gpui_kit::Action)>) {
+        self.inner.on_app_menu_action(callback)
+    }
+
+    fn on_will_open_app_menu(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_will_open_app_menu(callback)
+    }
+
+    fn on_validate_app_menu_command(&self, callback: Box<dyn FnMut(&dyn gpui_kit::Action) -> bool>) {
+        self.inner.on_validate_app_menu_command(callback)
+    }
+
+    fn thermal_state(&self) -> gpui_kit::ThermalState {
+        self.inner.thermal_state()
+    }
+
+    fn on_thermal_state_change(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_thermal_state_change(callback)
+    }
+
+    fn prevent_idle_sleep(&self, reason: &str) -> gpui_kit::Task<gpui_kit::Result<gpui_kit::ActivityGuard>> {
+        self.inner.prevent_idle_sleep(reason)
+    }
+
+    fn set_app_identity(&self, identifier: &str, name: &str) {
+        self.inner.set_app_identity(identifier, name)
+    }
+
+    fn show_system_notification(&self, notification: gpui_kit::SystemNotification) {
+        self.inner.show_system_notification(notification)
+    }
+
+    fn dismiss_system_notification(&self, tag: &str) {
+        self.inner.dismiss_system_notification(tag)
+    }
+
+    fn on_system_notification_response(&self, callback: Box<dyn FnMut(gpui_kit::SystemNotificationResponse)>) {
+        self.inner.on_system_notification_response(callback)
+    }
+
+    fn compositor_name(&self) -> &'static str {
+        self.inner.compositor_name()
+    }
+
+    fn graphical_environment(&self) -> Option<gpui_kit::GraphicalEnvironment> {
+        self.inner.graphical_environment()
+    }
+
+    fn app_path(&self) -> gpui_kit::Result<std::path::PathBuf> {
+        self.inner.app_path()
+    }
+
+    fn path_for_auxiliary_executable(&self, name: &str) -> gpui_kit::Result<std::path::PathBuf> {
+        self.inner.path_for_auxiliary_executable(name)
+    }
+
+    fn set_cursor_style(&self, style: gpui_kit::CursorStyle) {
+        self.inner.set_cursor_style(style)
+    }
+
+    fn hide_cursor_until_mouse_moves(&self) {
+        self.inner.hide_cursor_until_mouse_moves()
+    }
+
+    fn is_cursor_visible(&self) -> bool {
+        self.inner.is_cursor_visible()
+    }
+
+    fn should_auto_hide_scrollbars(&self) -> bool {
+        self.inner.should_auto_hide_scrollbars()
+    }
+
+    fn read_from_clipboard(&self) -> Option<gpui_kit::ClipboardItem> {
+        self.clipboard.read()
+    }
+
+    fn write_to_clipboard(&self, item: gpui_kit::ClipboardItem) {
+        self.clipboard.write(item);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn read_from_find_pasteboard(&self) -> Option<gpui_kit::ClipboardItem> {
+        self.clipboard.read_find()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn write_to_find_pasteboard(&self, item: gpui_kit::ClipboardItem) {
+        self.clipboard.write_find(item);
+    }
+
+    fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> gpui_kit::Task<gpui_kit::Result<()>> {
+        self.inner.write_credentials(url, username, password)
+    }
+
+    fn read_credentials(&self, url: &str) -> gpui_kit::Task<gpui_kit::Result<Option<(String, Vec<u8>)>>> {
+        self.inner.read_credentials(url)
+    }
+
+    fn delete_credentials(&self, url: &str) -> gpui_kit::Task<gpui_kit::Result<()>> {
+        self.inner.delete_credentials(url)
+    }
+
+    fn keyboard_layout(&self) -> Box<dyn gpui_kit::PlatformKeyboardLayout> {
+        self.inner.keyboard_layout()
+    }
+
+    fn keyboard_mapper(&self) -> std::rc::Rc<dyn gpui_kit::PlatformKeyboardMapper> {
+        self.inner.keyboard_mapper()
+    }
+
+    fn on_keyboard_layout_change(&self, callback: Box<dyn FnMut()>) {
+        self.inner.on_keyboard_layout_change(callback)
+    }
+}
+
 pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut App) {
     let script = match std::fs::read_to_string(&path) {
         Ok(script) => script,
@@ -209,6 +564,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
             // laid out: no pane learns its size, no key finds its target.
             // So every step starts from a frame that is drawn on demand.
             if command != "bench" {
+                flush_terminals(&shell, cx);
                 draw_now(&window, cx);
             }
             match command {
@@ -217,6 +573,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     cx.background_executor()
                         .timer(Duration::from_millis(ms))
                         .await;
+                    flush_terminals(&shell, cx);
                     settle(&window, cx).await;
                 }
                 "frame" => settle(&window, cx).await,
@@ -580,6 +937,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = std::fs::write(rest.trim(), crate::files::opened().join("\n"));
                 }
                 "dump" => {
+                    flush_terminals(&shell, cx);
                     if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
                         shell.workspace().map(|workspace| workspace.read(cx).screen_text(cx))
                     }) {
@@ -588,6 +946,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 // How much history each terminal holds (a tab in the background lets go of most of it).
                 "history" => {
+                    flush_terminals(&shell, cx);
                     if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
                         shell.workspace().map(|workspace| workspace.read(cx).history_report(cx))
                     }) {
@@ -595,12 +954,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                 }
                 "describe" => {
+                    flush_terminals(&shell, cx);
                     if let Ok(text) = shell.read_with(cx, |shell, cx| shell.describe(cx)) {
                         let _ = std::fs::write(rest.trim(), text);
                     }
                 }
                 // What each tab says of itself.
                 "tabnames" => {
+                    flush_terminals(&shell, cx);
                     if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
                         shell.workspace().map(|workspace| workspace.read(cx).tab_names_report(cx))
                     }) {
@@ -609,6 +970,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 // What each tab knows about itself.
                 "facts" => {
+                    flush_terminals(&shell, cx);
                     if let Ok(Some(text)) =
                         shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).facts_report(cx)))
                     {
@@ -617,6 +979,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 // The conversation of the pane in front, when the agent in it tells one.
                 "chat" => {
+                    flush_terminals(&shell, cx);
                     if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
                         shell.workspace().map(|workspace| workspace.read(cx).chat_report(cx))
                     }) {
@@ -720,6 +1083,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     });
                 }
                 "notified" => {
+                    flush_terminals(&shell, cx);
                     if let Ok(text) = shell.read_with(cx, |shell, cx| shell.report(cx)) {
                         let _ = std::fs::write(rest.trim(), text);
                     }
@@ -1311,6 +1675,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 cx,
                             );
                         });
+                        settle(&window, cx).await;
                     }
                 }
                 "clipboard" => {
@@ -1648,6 +2013,10 @@ fn frame_summary(times: &[f64]) -> String {
 #[cfg(feature = "offscreen")]
 async fn settle_for_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
     if !crate::widgets::moves() {
+        // A hoverable tooltip (such as `facts_card` on a tab) waits 500 ms (`HOVERABLE_TOOLTIP_HIDE_DELAY`) after the
+        // pointer moves away before it disappears; waiting a little over 120 ms here on top of a `wait 400` step lets
+        // that timer finish before the picture is taken.
+        cx.background_executor().timer(Duration::from_millis(120)).await;
         settle(window, cx).await;
     }
 }
@@ -2319,11 +2688,13 @@ fn gave_up(wait: &Wait, seen: &str) -> String {
 
 /// The text of a report, as the step of its name would write it.
 fn report_of(kind: &str, shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp) -> Option<String> {
+    flush_terminals(shell, cx);
     match kind {
         "dump" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).screen_text(cx))).ok().flatten(),
         "describe" => shell.read_with(cx, |shell, cx| shell.describe(cx)).ok(),
         "rail" => shell.read_with(cx, |shell, cx| shell.rail_report(cx)).ok(),
         "tabnames" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).tab_names_report(cx))).ok().flatten(),
+        "facts" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).facts_report(cx))).ok().flatten(),
         "chat" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).chat_report(cx))).ok().flatten(),
         "history" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).history_report(cx))).ok().flatten(),
         _ => None,
@@ -2554,5 +2925,18 @@ mod tests {
         assert_eq!(*strip.get_pixel(11, 1), image::Rgba([0x2a, 0x2d, 0x36, 0xff]));
         assert_eq!(*strip.get_pixel(12, 1), image::Rgba([0x70, 0x80, 0x90, 0xff]));
         assert_eq!(*strip.get_pixel(15, 1), image::Rgba([0x70, 0x80, 0x90, 0xff]));
+    }
+
+    #[test]
+    fn scripted_clipboard_is_process_local_and_never_touches_another_instance() {
+        let first = ScriptedClipboard::default();
+        let second = ScriptedClipboard::default();
+
+        assert!(first.read().is_none());
+        first.write(gpui_kit::ClipboardItem::new_string("only in first".to_string()));
+        second.write(gpui_kit::ClipboardItem::new_string("only in second".to_string()));
+
+        assert_eq!(first.read().and_then(|item| item.text()).as_deref(), Some("only in first"));
+        assert_eq!(second.read().and_then(|item| item.text()).as_deref(), Some("only in second"));
     }
 }

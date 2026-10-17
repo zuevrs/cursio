@@ -169,6 +169,7 @@ pub struct Terminal {
     session: Session,
     id: u32,
     sink: Arc<Sink>,
+    inbox: Arc<std::sync::Mutex<Vec<Incoming>>>,
     link: Link,
     wake_pending: Arc<AtomicBool>,
     scrollback: usize,
@@ -364,8 +365,9 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) -> Self {
         let (tx, mut rx) = unbounded();
+        let inbox = Arc::new(std::sync::Mutex::new(Vec::new()));
         let wake_pending = Arc::new(AtomicBool::new(false));
-        let proxy = Proxy::new(tx, wake_pending.clone());
+        let proxy = Proxy::buffered(tx, inbox.clone(), wake_pending.clone());
         let term = Term::new(
             emulator(scrollback),
             &GridSize {
@@ -380,18 +382,15 @@ impl Terminal {
         session.register(id, sink.clone());
 
         let pump = cx.spawn(async move |this, cx| {
-            while let Some(first) = rx.next().await {
-                let mut batch = vec![first];
+            while rx.next().await.is_some() {
                 // A burst of output arrives as many small reads. Waiting a
                 // moment folds them into one redraw.
                 cx.background_executor()
                     .timer(Duration::from_millis(3))
                     .await;
-                while let Ok(event) = rx.try_recv() {
-                    batch.push(event);
-                }
+                while rx.try_recv().is_ok() {}
                 if this
-                    .update(cx, |this, cx| this.handle_events(batch, cx))
+                    .update(cx, |this, cx| this.flush_incoming(cx))
                     .is_err()
                 {
                     break;
@@ -405,6 +404,7 @@ impl Terminal {
             session: session.clone(),
             id,
             sink,
+            inbox,
             link: Link::Live,
             wake_pending,
             scrollback,
@@ -1678,6 +1678,19 @@ impl Terminal {
                 });
             }
         Some(cwd.display().to_string())
+    }
+
+    /// Applies any incoming terminal, notice, or chat events that have arrived in the inbox without waiting for the
+    /// 3-millisecond batching timer of `pump`.
+    pub fn flush_incoming(&mut self, cx: &mut Context<Self>) {
+        let batch = self
+            .inbox
+            .lock()
+            .map(|mut inbox| std::mem::take(&mut *inbox))
+            .unwrap_or_default();
+        if !batch.is_empty() {
+            self.handle_events(batch, cx);
+        }
     }
 
 }

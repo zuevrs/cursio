@@ -190,16 +190,31 @@ pub enum Condition {
 #[derive(Clone)]
 pub struct Proxy {
     tx: UnboundedSender<Incoming>,
+    inbox: Option<Arc<Mutex<Vec<Incoming>>>>,
     wake_pending: Arc<AtomicBool>,
 }
 
 impl Proxy {
+    #[cfg(test)]
     pub fn new(tx: UnboundedSender<Incoming>, wake_pending: Arc<AtomicBool>) -> Proxy {
-        Proxy { tx, wake_pending }
+        Proxy { tx, inbox: None, wake_pending }
+    }
+
+    pub fn buffered(
+        tx: UnboundedSender<Incoming>,
+        inbox: Arc<Mutex<Vec<Incoming>>>,
+        wake_pending: Arc<AtomicBool>,
+    ) -> Proxy {
+        Proxy { tx, inbox: Some(inbox), wake_pending }
     }
 
     pub fn send(&self, incoming: Incoming) {
-        let _ = self.tx.unbounded_send(incoming);
+        if let Some(inbox) = &self.inbox {
+            lock(inbox).push(incoming);
+            let _ = self.tx.unbounded_send(Incoming::Pty(PtyEvent::Wakeup));
+        } else {
+            let _ = self.tx.unbounded_send(incoming);
+        }
     }
 
     fn wake(&self) {
@@ -305,7 +320,7 @@ impl Sink {
     /// Parses what a program printed into the terminal.
     pub fn feed(&self, bytes: &[u8]) {
         let mut parser = lock(&self.parser);
-        {
+        let held = {
             let mut term = self.term.lock();
             // What a program asks is answered by the server, which is always there.
             lock(&self.apc).advance(
@@ -315,26 +330,27 @@ impl Sink {
                 &mut lock(&self.images),
                 bytes,
             );
-        }
-        for done in std::mem::take(&mut lock(&self.taps).finished) {
-            self.proxy.send(Incoming::CommandDone(done));
-        }
-        for (line, event) in std::mem::take(&mut lock(&self.taps).tsp_events) {
-            self.proxy.send(Incoming::TspEvent { line, event });
-        }
-        let held = parser.sync_bytes_count();
-        if let Some(until) = parser.sync_timeout().sync_timeout() { self.proxy.send(Incoming::SyncUntil(until)) }
+            for done in std::mem::take(&mut lock(&self.taps).finished) {
+                self.proxy.send(Incoming::CommandDone(done));
+            }
+            for (line, event) in std::mem::take(&mut lock(&self.taps).tsp_events) {
+                self.proxy.send(Incoming::TspEvent { line, event });
+            }
+            let held = parser.sync_bytes_count();
+            if let Some(until) = parser.sync_timeout().sync_timeout() { self.proxy.send(Incoming::SyncUntil(until)) }
+            for heard in lock(&self.scanner).hear(bytes) {
+                match heard {
+                    Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
+                    Heard::Chat(frame) => self.hear_chat(&frame),
+                    // What an agent reports is the server's to hear.
+                    Heard::Report(_) => {}
+                }
+            }
+            held
+        };
         // Output held back by a synchronized update is not worth a redraw yet.
         if held < bytes.len() {
             self.proxy.wake();
-        }
-        for heard in lock(&self.scanner).hear(bytes) {
-            match heard {
-                Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
-                Heard::Chat(frame) => self.hear_chat(&frame),
-                // What an agent reports is the server's to hear.
-                Heard::Report(_) => {}
-            }
         }
     }
 
@@ -2976,5 +2992,36 @@ sleep 30
         assert_eq!(closed, vec![112, 111, 110]);
         assert!(session.parent_pane(111).is_none());
         assert!(crate::asked::subagent_ask_for(110).is_none());
+    }
+
+    #[test]
+    fn sink_feed_enqueues_chat_events_into_buffered_inbox_before_releasing_term_lock() {
+        let (tx, _rx) = unbounded();
+        let inbox = Arc::new(Mutex::new(Vec::new()));
+        let proxy = Proxy::buffered(tx, inbox.clone(), Arc::new(AtomicBool::new(false)));
+        let term = Arc::new(FairMutex::new(Term::new(
+            Config::default(),
+            &GridSize { cols: 80, rows: 24 },
+            proxy.clone(),
+        )));
+        let sink = Sink::new(term, proxy);
+        sink.hold_key(chat::Token::parse(KEY).unwrap());
+
+        let user = r#"{"t":"user","text":"fix login flow"}"#;
+        let said = r#"{"t":"said","text":"omp says: fix login flow","fresh":true}"#;
+        let mut combined = printed(&format!("{KEY};{user}"));
+        combined.extend_from_slice(&printed(&format!("{KEY};{said}")));
+        combined.extend_from_slice(b"omp says: fix login flow\r\n");
+        sink.feed(&combined);
+
+        let events = std::mem::take(&mut *lock(&inbox));
+        let chats: Vec<String> = events
+            .into_iter()
+            .filter_map(|inc| match inc {
+                Incoming::Chat(json) => Some(json),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(chats, vec![user.to_string(), said.to_string()]);
     }
 }

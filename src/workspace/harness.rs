@@ -3,6 +3,15 @@ use super::*;
 impl Workspace {
     // ---- what the test harness needs ------------------------------------
 
+    /// Applies any incoming terminal, notice, or chat events that have arrived in the panes' inboxes without waiting
+    /// for their 3-millisecond batching timers.
+    pub fn flush_terminals(&mut self, cx: &mut Context<Self>) {
+        let terminals: Vec<Entity<Terminal>> = self.panes.values().map(|held| held.terminal.clone()).collect();
+        for terminal in terminals {
+            terminal.update(cx, |terminal, cx| terminal.flush_incoming(cx));
+        }
+    }
+
     /// Types as the input method would: into whatever has the keyboard.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.clone() {

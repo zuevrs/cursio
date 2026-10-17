@@ -64,6 +64,9 @@ pub(super) fn chat_window(
     cx.update(|cx| {
         gpui_kit::init(cx);
         let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+        // The stand-in session has no pane 3 on its server: unregistering the sink before the server's
+        // "no such pane" reply arrives keeps the "session reads" OS thread from waking GPUI's test scheduler.
+        session.unregister(info.id);
         let mut events = vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }];
         events.extend(said);
         terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
