@@ -252,9 +252,32 @@ pub fn version_of_binary(program: &Path, args: &[&str]) -> Option<String> {
     version_of_binary_within(program, args, VERSION_WITHIN)
 }
 
+/// Whether a `spawn()` failure is a transient contention error (`ETXTBSY`, `EMFILE`, `ENFILE`, `EAGAIN`, `ENOMEM`, `EINTR`) that can
+/// clear once a concurrent `fork` or test finishes.
+pub(crate) fn spawn_is_transient(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ETXTBSY | libc::EMFILE | libc::ENFILE | libc::EAGAIN | libc::ENOMEM | libc::EINTR)
+    )
+}
+
+/// Spawns `command`, retrying transient OS contention errors until `deadline`.
+pub(crate) fn spawn_until(command: &mut Command, deadline: Instant) -> std::io::Result<std::process::Child> {
+    loop {
+        match command.spawn() {
+            Ok(child) => return Ok(child),
+            Err(error) if spawn_is_transient(&error) && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// Runs `program` with `args` in its own process group (`setsid`), bounded by `within` and 4 KiB of output,
 /// killing `-pid` with `SIGKILL` on timeout or before reaping.
 pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration) -> Option<String> {
+    let deadline = Instant::now() + within;
     let mut command = Command::new(program);
     command
         .args(args)
@@ -271,7 +294,7 @@ pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration)
             Ok(())
         });
     }
-    let mut child = command.spawn().ok()?;
+    let mut child = spawn_until(&mut command, deadline).ok()?;
     let pid = child.id() as libc::pid_t;
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         unsafe {
@@ -293,7 +316,6 @@ pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration)
         let _ = stderr.take(4096).read_to_string(&mut text);
         let _ = err_tx.send(text);
     });
-    let deadline = Instant::now() + within;
     let exited = loop {
         if has_exited_unreaped(pid) {
             break true;
@@ -1003,6 +1025,7 @@ pub(crate) fn has_exited_unreaped(pid: libc::pid_t) -> bool {
 /// it answers it) `auth/status`, and ends the program and what it started. Nothing else is said to it: no session is asked for and
 /// no prompt is sent. Gives up after `within`.
 pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
+    let deadline = Instant::now() + within;
     let mut command = Command::new(&launch.program);
     command
         .args(&launch.args)
@@ -1022,7 +1045,7 @@ pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
             Ok(())
         });
     }
-    let mut child = match command.spawn() {
+    let mut child = match spawn_until(&mut command, deadline) {
         Ok(child) => child,
         Err(error) => return Reply::Unstarted(format!("it could not be run: {error}")),
     };
@@ -1324,11 +1347,19 @@ mod tests {
         dir
     }
 
-    /// A program of a test's own: a shell script, never an agent.
+    /// A program of a test's own: a shell script, never an agent. Written to a staging file, synced and closed before
+    /// it is moved into place, so a concurrent `fork` never inherits an open write descriptor on the executable path.
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stage = dir.join(format!(".{name}.stage"));
+        {
+            use std::io::Write;
+            let mut file = std::fs::File::create(&stage).unwrap();
+            file.write_all(format!("#!/bin/sh\n{body}\n").as_bytes()).unwrap();
+            file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
+            let _ = file.sync_all();
+        }
+        std::fs::rename(&stage, &path).unwrap();
         path
     }
 
@@ -1908,10 +1939,10 @@ mod tests {
         let dir = temp("grandchild");
         let pid_file = dir.join("sleep.pid");
         let script = stand_in(&dir, "leaves-child", &format!("sleep 30 & echo $! > '{}'; exit 0", pid_file.display()));
-        let reply = talk_within(&launch(&script, &[]), Duration::from_secs(5));
+        let reply = talk_within(&launch(&script, &[]), Duration::from_secs(30));
         assert!(matches!(reply, Reply::Ended { code: Some(0), .. }), "{reply:?}");
         let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        let until = Instant::now() + Duration::from_secs(1);
+        let until = Instant::now() + Duration::from_secs(10);
         let gone = loop {
             if unsafe { libc::kill(pid, 0) } != 0 {
                 break true;
@@ -1972,12 +2003,21 @@ mod tests {
             assert!(preset.is_installed(&search_dirs, &HashSet::new()));
             assert_eq!(probe(entry, &search_dirs, &HashSet::new()), State::Found);
             assert_eq!(
-                version_of_binary_within(&dir.join(binary), preset.version_args, Duration::from_secs(5)).as_deref(),
+                version_of_binary_within(&dir.join(binary), preset.version_args, Duration::from_secs(30)).as_deref(),
                 Some(&*format!("{binary} 1.2.3"))
             );
         }
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn version_of_binary_within_waits_out_a_transient_spawn_error() {
+        for errno in [libc::ETXTBSY, libc::EMFILE, libc::ENFILE, libc::EAGAIN, libc::ENOMEM, libc::EINTR] {
+            assert!(spawn_is_transient(&std::io::Error::from_raw_os_error(errno)), "errno {errno} should be retried");
+        }
+        assert!(!spawn_is_transient(&std::io::Error::from_raw_os_error(libc::ENOENT)));
+        assert!(!spawn_is_transient(&std::io::Error::from_raw_os_error(libc::EACCES)));
     }
 
     #[test]

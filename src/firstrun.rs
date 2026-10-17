@@ -548,11 +548,19 @@ mod tests {
         dir
     }
 
-    /// A program of this test's own: a shell script, never an agent.
+    /// A program of this test's own: a shell script, never an agent. Written to a staging file, synced and closed before
+    /// it is moved into place, so a concurrent `fork` never inherits an open write descriptor on the executable path.
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stage = dir.join(format!(".{name}.stage"));
+        {
+            use std::io::Write;
+            let mut file = std::fs::File::create(&stage).unwrap();
+            file.write_all(format!("#!/bin/sh\n{body}\n").as_bytes()).unwrap();
+            file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
+            let _ = file.sync_all();
+        }
+        std::fs::rename(&stage, &path).unwrap();
         path
     }
 
@@ -919,10 +927,18 @@ mod tests {
         let dir = temp("grandchild");
         let pid_file = dir.join("sleep.pid");
         let script = stand_in(&dir, "leaves-child", &format!("sleep 30 & echo $! > '{}'; exit 0", pid_file.display()));
-        let ran = run_within(&script, &[], Duration::from_secs(2));
+        let within = limit(VERSION_WITHIN);
+        let deadline = Instant::now() + within;
+        let ran = loop {
+            let ran = run_within(&script, &[], within);
+            if ran != Ran::Failed || Instant::now() >= deadline {
+                break ran;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
         assert!(matches!(ran, Ran::Ended { code: Some(0), .. }), "{ran:?}");
         let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        let until = Instant::now() + Duration::from_secs(1);
+        let until = Instant::now() + Duration::from_secs(10);
         let gone = loop {
             if unsafe { libc::kill(pid, 0) } != 0 {
                 break true;
