@@ -35,7 +35,11 @@ pub use cli::command;
 /// What the window asks of the command line in this process; the headless server has no window to ask.
 #[cfg(feature = "gui")]
 pub use cli::answer;
-pub use gh::{Check, CheckState, Checks, Item, ItemKind, Mergeable, Named, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pull_view};
+pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pull_view};
+/// What the window hands over: an issue or a pull request that somebody wrote, and a person's words for one. The headless server reads them
+/// through `cursio git` and has no window to name them in.
+#[cfg(feature = "gui")]
+pub use gh::{Item, Named};
 /// What a pull request has to say to an agent: the checks that failed and the words of reviewers (see `report`).
 pub use report::{failed_ci_report, pr_review_comments};
 /// The same, as what a window puts on the line of an agent: the headless server has no window to do that. A project on another

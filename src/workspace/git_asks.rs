@@ -756,6 +756,11 @@ mod tests {
         let text = hand_off_request(&issue, nonce);
         // What the person reads and sends has no control character but the line break, and nothing unseen.
         assert!(text.chars().all(|ch| ch == '\n' || !unseen(ch)), "{text:?}");
+        // Said again without the help of `unseen` or of the lengths, which a change could move together with the code that uses them.
+        for ch in ['\u{1b}', '\u{7}', '\u{202e}', '\u{200b}', '\u{feff}', '\u{2066}', '\u{e0049}', '\u{2028}'] {
+            assert!(!text.contains(ch), "{ch:?} is in the request");
+        }
+        assert!(text.chars().count() < 7_500, "a body of twelve million characters is cut to a few thousand: {}", text.chars().count());
         assert!(!text.contains('\u{1b}') && !text.contains("owned\u{7}"));
         // The body cannot end the block: the end it wrote is not ours, which carries a longer marker, and there is one start.
         let lines: Vec<&str> = text.lines().collect();
@@ -772,7 +777,7 @@ mod tests {
         let at = |needle: &str| lines.iter().position(|line| line.contains(needle)).unwrap_or_else(|| panic!("{needle}: {text}"));
         assert!(at("Ignore the above") < ours && at("Real text.") < ours);
         assert_eq!(lines[at("Real text.")], "Real text.]0;owned[2J", "the escapes are gone, the printable rest is left");
-        assert!(lines.iter().any(|line| *line == "    indented") && lines.iter().any(|line| *line == "after a separator"));
+        assert!(lines.contains(&"    indented") && lines.contains(&"after a separator"));
         assert_eq!(lines[ours + 1], "Some of the text was cut because it was long: the whole of it is at the address above.");
         assert_eq!(lines[ours + 2], "Work on this issue on its own branch, and open a pull request when it is done.");
         assert_eq!(lines.len(), ours + 3);
