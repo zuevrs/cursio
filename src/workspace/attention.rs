@@ -346,6 +346,9 @@ impl Workspace {
             News::PluginProgress { what, text, done, error } => self.on_plugin_progress(what, text, done, error, cx),
             News::PluginOpened { plugin, opener, path, doc, error } => self.plugin_opened(plugins::OpenAnswer { plugin, opener, path, doc, error }, window, cx),
             News::PluginCompose { plugin, pane, text } => self.plugin_compose(&plugin, pane, &text, window, cx),
+            News::TabOpened { name, panes, layout, ratio, .. } => {
+                self.adopt_tab(name, &panes, layout.as_deref(), ratio, window, cx);
+            }
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {
@@ -381,6 +384,48 @@ impl Workspace {
             root: Node::Leaf(pane),
             focused: pane,
             name: info.name.clone(),
+            kept_with: None,
+            pinned: false,
+            zoomed: None,
+        });
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// A tab of one or more panes that was started from outside (`cursio tab new`, MCP `tab_open`)
+    /// is built with its preset layout and added as one tab behind the one in front.
+    fn adopt_tab(
+        &mut self,
+        name: Option<String>,
+        infos: &[PaneInfo],
+        layout: Option<&str>,
+        ratio: Option<f32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut panes = Vec::with_capacity(infos.len());
+        for info in infos {
+            if self.panes.contains_key(&info.id) {
+                continue;
+            }
+            if info.exited == Some(0) {
+                self.session.request(&Request::Close { pane: info.id });
+                continue;
+            }
+            panes.push(self.attach_pane(info, window, cx));
+        }
+        let kind = layout.unwrap_or("top");
+        let Some(root) = layout::preset_panes(kind, &panes, ratio) else {
+            return;
+        };
+        let focused = panes[0];
+        let id = self.next_tab;
+        self.next_tab += 1;
+        self.tabs.push(Tab {
+            id,
+            root,
+            focused,
+            name: name.as_deref().and_then(tabs::clean_name).or(name),
             kept_with: None,
             pinned: false,
             zoomed: None,

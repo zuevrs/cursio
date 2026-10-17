@@ -150,6 +150,15 @@ pub enum News {
     PluginOpened { plugin: String, opener: String, path: String, doc: Option<crate::tsp::Native>, error: Option<String> },
     /// Words that a plugin put on the composer line of the chat in a pane (`Reply::PluginCompose`): they are never sent.
     PluginCompose { plugin: String, pane: u32, text: String },
+    /// A tab of one or more panes was started from outside (`Reply::TabOpened`).
+    TabOpened {
+        tab: u32,
+        name: Option<String>,
+        panes: Vec<PaneInfo>,
+        layout: Option<String>,
+        ratio: Option<f32>,
+        focus: bool,
+    },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -568,6 +577,8 @@ struct Shared {
     machine: Mutex<Option<String>>,
     /// The server's main network interface MAC and broadcast address from `Reply::Welcome`.
     wake: Mutex<Option<crate::wake::WakeInfo>>,
+    /// Tab groups told before anything listened (`Reply::TabOpened`).
+    tabs_opened: Mutex<Vec<News>>,
 }
 
 /// A connection that has been greeted.
@@ -752,6 +763,7 @@ impl Session {
             plugin_list: Mutex::new(Vec::new()),
             machine: Mutex::new(None),
             wake: Mutex::new(open.wake),
+            tabs_opened: Mutex::new(Vec::new()),
         });
         Session::listen(&shared, open.reader)?;
         // The managers that were there already: what their panes did is asked for, and told as it goes on from then.
@@ -807,7 +819,13 @@ impl Session {
         if !plugins.is_empty() {
             let _ = tx.unbounded_send(News::Plugins(plugins));
         }
-        *lock(&self.shared.news) = Some(tx);
+        {
+            let mut news_guard = lock(&self.shared.news);
+            for opened in std::mem::take(&mut *lock(&self.shared.tabs_opened)) {
+                let _ = tx.unbounded_send(opened);
+            }
+            *news_guard = Some(tx);
+        }
         rx
     }
 
@@ -1563,6 +1581,24 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 *lock(&shared.elsewhere) = list.clone();
                 bring_news(shared, News::Elsewhere(list));
             }
+            Outgoing::Reply(Reply::TabOpened {
+                tab,
+                name,
+                panes,
+                layout,
+                ratio,
+                focus,
+            }) => {
+                let item = News::TabOpened { tab, name, panes, layout, ratio, focus };
+                let news_guard = lock(&shared.news);
+                if let Some(tx) = &*news_guard {
+                    let _ = tx.unbounded_send(item);
+                } else {
+                    let mut tabs = lock(&shared.tabs_opened);
+                    tabs.retain(|old| !matches!(old, News::TabOpened { tab: old_tab, .. } if *old_tab == tab));
+                    tabs.push(item);
+                }
+            }
             // What was asked for on picking the conversation up again: the
             // panes that were started while it was down.
             // The answers to the question that only sees that the server is there (see `watch`) are not news.
@@ -1570,7 +1606,8 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 let wanted = shared.lists_wanted.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
                 for info in panes.into_iter().filter(|_| wanted.is_ok()) {
                     // The panes of tmux are the session's, which tells how they are shown (`News::Tmux`).
-                    if info.id >= wire::LAUNCHED_FROM && crate::tmuxcc::tmux_pane(info.id).is_none() {
+                    // Panes of a tab group are shown together as one tab (`News::TabOpened`).
+                    if info.id >= wire::LAUNCHED_FROM && info.tab.is_none() && crate::tmuxcc::tmux_pane(info.id).is_none() {
                         bring_news(shared, News::Appeared(Box::new(info)));
                     }
                 }
