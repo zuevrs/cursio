@@ -1166,6 +1166,74 @@ impl Serialize for Node {
     }
 }
 
+// ---- Builders for `button`, `table`, `select` and `switch` ------------------------------------
+// A pane's program may draw these kinds as well; a plugin's panel needs them to be a screen of its own.
+
+impl Node {
+    /// Button (`button`): the label, and the action name that the plugin is told when it is pressed.
+    /// `.tone(Tone::Accent)` makes it the one fill of the place; any other tone only colours the words.
+    pub fn button(label: impl Into<String>, action: impl Into<String>) -> Self {
+        Self::custom("button").prop("label", label.into()).on_click(action)
+    }
+
+    /// Makes a `button`, a `select` or a `switch` faint, and silent when it is pressed.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.props.insert("disabled".into(), Value::Bool(disabled));
+        self
+    }
+
+    /// Table (`table`) with the labels of its columns. Rows of texts are added with [`Node::text_row`] (at most 200 rows are drawn); a
+    /// row whose cells are nodes (a badge, a button) is a child, made with [`Node::row`].
+    pub fn table<I, L>(cols: I) -> Self
+    where
+        I: IntoIterator<Item = L>,
+        L: Into<String>,
+    {
+        let cols: Vec<Value> = cols.into_iter().map(|label| json!({ "label": label.into() })).collect();
+        Self::custom("table").prop("cols", Value::Array(cols))
+    }
+
+    /// Sets how column `index` of a `table` sets its cells: `"start"`, `"center"` or `"end"`.
+    pub fn align(mut self, index: usize, how: &str) -> Self {
+        if let Some(col) = self.props.get_mut("cols").and_then(Value::as_array_mut).and_then(|cols| cols.get_mut(index)) {
+            col["align"] = Value::String(how.to_string());
+        }
+        self
+    }
+
+    /// Adds a row of texts to a `table`.
+    pub fn text_row<I, T>(mut self, cells: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<String>,
+    {
+        let row = Value::Array(cells.into_iter().map(|cell| Value::String(cell.into())).collect());
+        match self.props.entry("rows").or_insert_with(|| Value::Array(Vec::new())) {
+            Value::Array(rows) => rows.push(row),
+            other => *other = Value::Array(vec![row]),
+        }
+        self
+    }
+
+    /// Choice (`select`): `value` is the id of the one that stands, and `choices` are `(id, label)`. Up to four are the segmented control,
+    /// more are a menu. The plugin is told the pick as the pointer id `<id of the select>/<id of the choice>`.
+    pub fn select<I, K, L>(id: impl Into<String>, value: impl Into<String>, choices: I) -> Self
+    where
+        I: IntoIterator<Item = (K, L)>,
+        K: Into<String>,
+        L: Into<String>,
+    {
+        let choices: Vec<Value> = choices.into_iter().map(|(id, label)| json!({ "id": id.into(), "label": label.into() })).collect();
+        Self::custom("select").id(id).prop("value", value.into()).prop("choices", Value::Array(choices))
+    }
+
+    /// Switch (`switch`) with a label. The plugin holds what is on: it is told `action` when the switch is flipped, and answers with the
+    /// document that has it as it is now.
+    pub fn switch(id: impl Into<String>, label: impl Into<String>, on: bool, action: impl Into<String>) -> Self {
+        Self::custom("switch").id(id).prop("label", label.into()).prop("value", Value::Bool(on)).on_click(action)
+    }
+}
+
 // ---- Plugin trait and host call context (`Ctx`) -----------------------------------------------
 
 // ---- Agent tools (`[[tools]]`) and CLI subcommands (`[[cli]]`) (`plugins_5_agent_tools`) -----
