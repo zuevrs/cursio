@@ -849,7 +849,7 @@ pub(super) fn usage_menu(
                             .bg(theme.pill_hover)
                             .overflow_hidden()
                             .flex()
-                            .child(div().h_full().w(gpui_kit::relative(m_w / 100.0)).bg(theme.accent))
+                            .child(div().h_full().w(gpui_kit::relative(m_w / 100.0)).bg(theme.text_dim))
                             .child(div().h_full().w(gpui_kit::relative(t_w / 100.0)).bg(theme.warn))
                             .child(div().h_full().w(gpui_kit::relative(s_w / 100.0)).bg(theme.ok)),
                     )

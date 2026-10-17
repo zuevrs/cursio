@@ -1101,7 +1101,7 @@ impl Ctx<'_> {
                     .h(px(4.0))
                     .rounded(px(R_FULL))
                     .tone(&theme, well_tone(on))
-                    .child(div().h_full().rounded(px(R_FULL)).bg(theme.accent).w(relative(value.unwrap_or(0.0)))),
+                    .child(div().h_full().rounded(px(R_FULL)).bg(if value.unwrap_or(0.0) >= 1.0 { theme.ok } else { theme.text_dim }).w(relative(value.unwrap_or(0.0)))),
             )
             .when_some(value, |row, value| {
                 row.child(div().text_size(px(SMALL)).text_color(theme.text_dim).child(SharedString::from(format!("{:.0}%", value * 100.0))))
