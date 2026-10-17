@@ -152,8 +152,8 @@ fn names_shown(names: &[String]) -> String {
     }
 }
 
-/// What the button of the card says while the copy is being made.
-const MAKING: &str = "Making the copy";
+/// What the button of the card says while the worktree is being made.
+const MAKING: &str = "Making the worktree";
 
 /// What the card's one button says: what it starts, and after a failure that it tries again. A task started with nothing asked
 /// is a normal start (the sentence under the row says so), so there is no word for an empty one.
@@ -170,14 +170,14 @@ fn story(copy: bool, project: &str, base: &str, agent: &str, asked: bool, busy: 
     let name = |words: &str| (words.to_string(), true);
     let who = (!agent.is_empty()).then(|| name(agent));
     match (copy, busy, who) {
-        (true, true, Some(who)) => vec![who, plain(" opens in a new tab as soon as the copy of "), name(project), plain(" is ready")],
-        (true, true, None) => vec![plain("A shell opens in a new tab as soon as the copy of "), name(project), plain(" is ready")],
+        (true, true, Some(who)) => vec![who, plain(" opens in a new tab as soon as the worktree of "), name(project), plain(" is ready")],
+        (true, true, None) => vec![plain("A shell opens in a new tab as soon as the worktree of "), name(project), plain(" is ready")],
         (true, false, Some(who)) => {
             let tail = if asked { " in it" } else { ", with nothing asked yet" };
-            vec![plain("Makes a copy of "), name(project), plain(" from "), name(base), plain(" and opens "), who, plain(tail)]
+            vec![plain("Makes a worktree of "), name(project), plain(" from "), name(base), plain(" and opens "), who, plain(tail)]
         }
         (true, false, None) => {
-            vec![plain("Makes a copy of "), name(project), plain(" from "), name(base), plain(" and opens a shell in it")]
+            vec![plain("Makes a worktree of "), name(project), plain(" from "), name(base), plain(" and opens a shell in it")]
         }
         (false, _, Some(who)) => vec![plain("Opens "), who, plain(" in "), name(project), plain(NO_COPY)],
         (false, _, None) => vec![plain("Opens a shell in "), name(project), plain(NO_COPY)],
@@ -199,7 +199,7 @@ fn spans(parts: &[(String, bool)]) -> (String, Vec<std::ops::Range<usize>>) {
 }
 
 /// What a start in the folder itself says after where: that nothing is copied, and so where what the agent does ends up.
-const NO_COPY: &str = " itself, with no copy: what it changes lands in your folder";
+const NO_COPY: &str = " itself, with no worktree: what it changes lands in your folder";
 
 /// What the card calls the project: its main folder once git has said where that is, else the repository it was asked about, else
 /// the folder it was opened in.
@@ -589,7 +589,7 @@ impl Workspace {
         let Some(Dialog::New(form)) = &mut self.task else { return };
         let base = form.bases.get(form.base).cloned();
         let cow_cfg = self.config.worktree_cow;
-        form.making = Some("Making a copy\u{2026}".to_string());
+        form.making = Some("Making a worktree\u{2026}".to_string());
         form.menu = None;
         form.step = Step::Git;
         form.stop = worktree::Stop::default();
@@ -682,7 +682,7 @@ impl Workspace {
         let began = matches!(made.setup, worktree::Setup::Stopped { .. });
         let home = crate::procinfo::home();
         cx.emit(WorkspaceEvent::Tell(format!(
-            "{} The copy is kept at {}; Archive task removes it.",
+            "{} The worktree is kept at {}; Archive Task removes it.",
             if began { "Setup stopped." } else { "Stopped before the setup." },
             worktree::shown(&made.path, home.as_deref())
         )));
@@ -1143,15 +1143,15 @@ mod tests {
     #[test]
     fn the_sentence_says_what_start_will_do_in_each_state() {
         let say = |copy: bool, agent: &str, asked: bool, busy: bool| said(&story(copy, "alpha", "main", agent, asked, busy));
-        assert_eq!(say(true, "Codex", true, false), "Makes a copy of alpha from main and opens Codex in it");
+        assert_eq!(say(true, "Codex", true, false), "Makes a worktree of alpha from main and opens Codex in it");
         assert_eq!(
             say(true, "Claude Code", false, false),
-            "Makes a copy of alpha from main and opens Claude Code, with nothing asked yet"
+            "Makes a worktree of alpha from main and opens Claude Code, with nothing asked yet"
         );
-        let folder = "Opens Codex in alpha itself, with no copy: what it changes lands in your folder";
+        let folder = "Opens Codex in alpha itself, with no worktree: what it changes lands in your folder";
         assert_eq!(say(false, "Codex", true, false), folder);
-        assert_eq!(say(false, "Codex", false, false), folder, "no copy says the same with or without words");
-        let busy = "Codex opens in a new tab as soon as the copy of alpha is ready";
+        assert_eq!(say(false, "Codex", false, false), folder, "no worktree says the same with or without words");
+        let busy = "Codex opens in a new tab as soon as the worktree of alpha is ready";
         assert_eq!(say(true, "Codex", true, true), busy);
         assert_eq!(say(true, "Codex", false, true), busy, "once it is made, what was asked does not matter");
     }
@@ -1159,10 +1159,10 @@ mod tests {
     #[test]
     fn with_no_agent_found_the_sentence_says_a_shell_opens() {
         let say = |copy: bool, asked: bool, busy: bool| said(&story(copy, "alpha", "main", "", asked, busy));
-        assert_eq!(say(true, true, false), "Makes a copy of alpha from main and opens a shell in it");
-        assert_eq!(say(true, false, false), "Makes a copy of alpha from main and opens a shell in it", "a shell is asked nothing");
-        assert_eq!(say(false, false, false), "Opens a shell in alpha itself, with no copy: what it changes lands in your folder");
-        assert_eq!(say(true, true, true), "A shell opens in a new tab as soon as the copy of alpha is ready");
+        assert_eq!(say(true, true, false), "Makes a worktree of alpha from main and opens a shell in it");
+        assert_eq!(say(true, false, false), "Makes a worktree of alpha from main and opens a shell in it", "a shell is asked nothing");
+        assert_eq!(say(false, false, false), "Opens a shell in alpha itself, with no worktree: what it changes lands in your folder");
+        assert_eq!(say(true, true, true), "A shell opens in a new tab as soon as the worktree of alpha is ready");
     }
 
     #[test]
@@ -1206,7 +1206,7 @@ mod tests {
 
     #[test]
     fn no_sentence_ends_in_a_full_stop_or_says_a_word_the_window_does_not() {
-        let banned = ["worktree", "worktrees", "hook", "hooks", "acp", "cow", "pty", "stand-in", "stand-ins"];
+        let banned = ["hook", "hooks", "acp", "cow", "pty", "stand-in", "stand-ins"];
         for agent in ["Claude Code", ""] {
             for parts in every_story("alpha", "main", agent) {
                 let line = said(&parts);

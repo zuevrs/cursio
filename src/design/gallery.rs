@@ -687,7 +687,7 @@ fn menus(theme: &Theme) -> Div {
         .rounded(px(R_CONTROL))
         .tone(theme, Tone::Floating)
         .child(div().font_weight(FontWeight::MEDIUM).child("Archive this task?"))
-        .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Its copy goes; the branch stays."))
+        .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Its worktree goes; the branch stays."))
         .child(
             div()
                 .flex()

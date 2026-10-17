@@ -532,7 +532,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         GIT_PATIENCE,
     )?;
     if !said.ok {
-        return Err(format!("cannot make a copy of the project: {}", said.complaint()));
+        return Err(format!("cannot make a worktree of the project: {}", said.complaint()));
     }
     // The path git made, however the system names it, and the mark.
     let made = plan.path.canonicalize().unwrap_or_else(|_| plan.path.clone());
@@ -545,7 +545,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         copied: Vec::new(),
         manifest: BTreeMap::new(),
     };
-    write_marker(&admin, &marker).map_err(|error| format!("the copy is made but could not be marked as a task: {error}"))?;
+    write_marker(&admin, &marker).map_err(|error| format!("the worktree is made but could not be marked as a task: {error}"))?;
     Ok(Created { path: made, branch: plan.branch.clone() })
 }
 
@@ -1402,11 +1402,11 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
     let wanted = whole(path);
     let entries = list(from)?;
     let (main, entry) = (
-        entries.first().ok_or("the repository has no worktree")?,
+        entries.first().ok_or("the project has no worktree")?,
         entries
             .iter()
             .find(|entry| whole(&entry.path) == wanted)
-            .ok_or_else(|| format!("{} is not a copy of this project", path.display()))?,
+            .ok_or_else(|| format!("{} is not a worktree of this project", path.display()))?,
     );
     match entry.origin {
         Origin::Main => return Err("that is the project itself, and not a task".to_string()),
