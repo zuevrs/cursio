@@ -256,7 +256,9 @@ impl ChatView {
     }
 
     /// The conversation changed: the card of an ask that is new starts from nothing, and takes the keyboard when the user is in the field
-    /// and has written nothing. A card that is gone gives the keyboard back to the field, when it had it.
+    /// and has written nothing, or was in the card before it (the next question of a set that was answered with Return in the row for
+    /// words: the letters of the new card pick its rows, they do not go into the field). A card that is gone gives the keyboard back to the
+    /// field, when it had it.
     pub(super) fn ask_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let asked = self.terminal.read(cx).chat().and_then(|log| log.asked().map(|ask| ask.id));
         if asked == self.ask.of {
@@ -267,7 +269,7 @@ impl ChatView {
         self.ask.draft = Draft::default();
         self.ask.field.update(cx, |field, cx| field.clear(window, cx));
         match asked {
-            Some(_) if self.empty && self.focus.is_focused(window) => {
+            Some(_) if had_the_keyboard || (self.empty && self.focus.is_focused(window)) => {
                 // A line to write and nothing else takes the keyboard into itself: what is typed next is the answer, and the keys of the
                 // card have no row to pick there.
                 let alone = self.ask_now(cx).is_some_and(|(ask, ix)| {
@@ -1067,6 +1069,31 @@ mod in_a_window {
         cx.update_window(handle, |_, _, cx| {
             assert_eq!(view.read(cx).ask.field.read(cx).text(), "ab");
             assert!(view.read(cx).ask.draft.sent, "enter sends the words");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_next_question_of_a_set_takes_the_keyboard_from_the_row_for_words_of_the_one_that_was_answered(cx: &mut TestAppContext) {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, vec![at_work(), four_ways()]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(700.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+                view.ask_act(Act::Row(4), window, cx);
+            });
+            drawn(window, cx);
+            assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "the keyboard is in the row for words of the first question");
+            // The first question is answered (Return in that row does it) and the next of the set is asked.
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Answered { id: 9, label: Some("x".into()), ok: true }, which_parts_or_more()], cx));
+            view.update(cx, |view, cx| view.ask_sync(window, cx));
+            drawn(window, cx);
+            assert!(view.read(cx).ask.focus.is_focused(window), "the keyboard is in the card of the next question");
+            assert!(!view.read(cx).ask.field.read(cx).focus.is_focused(window), "and not in its row for words: letters would be written there");
+            window.press("a", cx);
+            assert_eq!(view.read(cx).ask.draft.picks, [0], "the letter of a row picks it");
         })
         .unwrap();
     }
