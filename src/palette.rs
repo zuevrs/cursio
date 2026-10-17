@@ -2718,7 +2718,7 @@ impl ListDelegate for Rows {
                     .items_center()
                     .gap(px(controls::SM))
                     .when(*show == Show::On, |cell| {
-                        cell.child(svg().path(assets::CHECK).size(px(controls::ICON)).flex_none().text_color(theme.accent))
+                        cell.child(svg().path(assets::CHECK).size(px(controls::ICON)).flex_none().text_color(theme.text))
                     })
                     .when_some(
                         match show {
@@ -2745,7 +2745,7 @@ impl ListDelegate for Rows {
                     .child(*family)
                     // The tick has its place whether it is shown or not, so that the family words line up.
                     .child(div().size(px(controls::ICON)).flex().items_center().justify_center().when(*current, |tick| {
-                        tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(theme.accent))
+                        tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(theme.text))
                     }))
                     .into_any_element(),
             ),
@@ -2781,7 +2781,7 @@ impl ListDelegate for Rows {
                             .size(px(controls::ICON))
                             .flex_none()
                             .text_color(hue.unwrap_or(if line.agent {
-                                theme.accent
+                                theme.text_dim
                             } else if chosen {
                                 theme.text
                             } else {

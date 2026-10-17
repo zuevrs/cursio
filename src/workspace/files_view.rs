@@ -536,7 +536,7 @@ impl Workspace {
             .pressed_tone(&theme, Tone::Raised)
             .when(index == self.files.pick || chosen, |this| this.selected_tone(&theme, Tone::Raised))
             .child(if chosen {
-                glyph(assets::CHECK, controls::ICON, theme.accent)
+                glyph(assets::CHECK, controls::ICON, theme.text)
             } else {
                 glyph(assets::FILE, controls::ICON, theme.text_faint)
             })

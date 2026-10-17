@@ -1204,7 +1204,7 @@ impl ChatView {
                         let url = url.clone();
                         open_browser.update(cx, |_, cx| cx.emit(ChatEvent::OpenBrowser(url))).ok();
                     })
-                    .child(glyph(assets::GLOBE, 12.0, theme.accent))
+                    .child(glyph(assets::GLOBE, 12.0, theme.text_dim))
                     .child(SharedString::from(host_port))
                     .child(div().text_size(px(11.0)).text_color(theme.accent).font_weight(FontWeight::MEDIUM).child("Open")),
                 || "chat-above-localhost".to_string(),

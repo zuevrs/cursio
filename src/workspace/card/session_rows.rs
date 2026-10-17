@@ -250,7 +250,7 @@ fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Di
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON, theme.accent))),
+                .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON, theme.text))),
         )
         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(word.to_string())))
         .when(count > 0, |line| line.child(div().text_size(px(11.5)).text_color(theme.text_faint).child(count.to_string())))
