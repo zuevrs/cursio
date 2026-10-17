@@ -724,6 +724,7 @@ impl Day {
 }
 
 /// A thin bar that is `fill` (of 0 to 1) full: in the colour of a window that is nearly used up, from 80 and from 95 percent.
+/// It is 44 points when there is room and gives way (to 12) when the card is narrow, so that the percentages are not pushed out of the block of the usage.
 fn limit_bar(fill: f32, percent: u32, theme: Theme) -> gpui_kit::Div {
     const WIDTH: f32 = 44.0;
     let colour = if percent >= 95 {
@@ -734,12 +735,12 @@ fn limit_bar(fill: f32, percent: u32, theme: Theme) -> gpui_kit::Div {
         theme.text_dim
     };
     div()
-        .flex_none()
         .w(px(WIDTH))
+        .min_w(px(12.0))
         .h(px(4.0))
         .rounded(px(2.0))
         .tone(&theme, Tone::Sunken)
-        .child(div().h_full().w(px(WIDTH * fill.clamp(0.0, 1.0))).rounded(px(2.0)).bg(colour))
+        .child(div().h_full().w(gpui_kit::relative(fill.clamp(0.0, 1.0))).rounded(px(2.0)).bg(colour))
 }
 
 /// A line of the limits of one agent: its mark, the 5 hours and the week each with a bar and what is used (and a dot
@@ -749,17 +750,20 @@ fn limits_row(ix: usize, name: &'static str, said: &limits::Said, theme: Theme) 
         Some(path) => widgets::Face::Logo(path),
         None => widgets::Face::Initials(rail::monogram(name)),
     };
+    let agent = probe::slug(name, || "agent".to_string());
     let window = |label: &'static str, part: &Option<limits::Part>| {
         part.as_ref().map(|part| {
-            div()
-                .flex_none()
+            let agent = agent.clone();
+            let cell = div()
+                .min_w_0()
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .child(div().text_color(theme.text_faint).child(label))
+                .child(div().flex_none().text_color(theme.text_faint).child(label))
                 .child(limit_bar(part.fill, part.percent, theme))
-                .child(div().text_color(theme.text_dim).child(SharedString::from(format!("{}%", part.percent))))
-                .when(part.pace == limits::Pace::Over, |this| this.child(div().flex_none().size(px(5.0)).rounded_full().bg(theme.warn)))
+                .child(div().flex_none().text_color(theme.text_dim).child(SharedString::from(format!("{}%", part.percent))))
+                .when(part.pace == limits::Pace::Over, |this| this.child(div().flex_none().size(px(5.0)).rounded_full().bg(theme.warn)));
+            probe::named(cell, move || format!("card-limits-{agent}-{label}"))
         })
     };
     let at = said.old.clone().or_else(|| said.resets.as_ref().map(|at| format!("resets {at}")));
@@ -776,7 +780,7 @@ fn limits_row(ix: usize, name: &'static str, said: &limits::Said, theme: Theme) 
         .child(widgets::disc(14.0, crate::mark::auto_rgb(name), face, None, theme))
         .children(window("5h", &said.five))
         .children(window("week", &said.week))
-        .child(div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(at.unwrap_or_default())));
+        .children(at.map(|at| div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(at))));
     probe::named(line, move || format!("card-limits-{}", probe::slug(name, || "agent".to_string()))).into_any_element()
 }
 
@@ -2794,6 +2798,11 @@ mod usage_tests {
                                 let first = of("card-limits-claude");
                                 near(first[0], panel[0] + 14.0, &format!("the first limits line at {at}"));
                                 assert!(first[1] + first[3] <= head[1] + 0.5, "the limits touch the head of the fold at {at}");
+                                // What the week says ends inside the block with its 4 of padding: a narrow card shortens the bars, it does not push the percentages out.
+                                for agent in ["claude", "codex", "omp"] {
+                                    let week = of(&format!("card-limits-{agent}-week"));
+                                    assert!(week[0] + week[2] <= block[0] + block[2] - design::XS + 0.5, "the week of {agent} is pushed out of the block at {at}: {week:?} in {block:?}");
+                                }
                             }
                             // The chart is inside the block with room round it, and above its foot.
                             if open {
