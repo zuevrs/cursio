@@ -632,6 +632,9 @@ mod docs_tests;
 mod words_test;
 
 #[cfg(test)]
+mod accent_rules;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
