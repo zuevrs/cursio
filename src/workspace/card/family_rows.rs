@@ -280,6 +280,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button(("session-family-menu", ix), assets::MORE, theme)
                     .lifted()
+                    .opens_list(false)
                     .tooltip(widgets::tip_for_icon("More", None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();

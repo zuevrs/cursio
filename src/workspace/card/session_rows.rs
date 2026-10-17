@@ -537,6 +537,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button("sessions-filter", assets::FILTER, theme)
                     .selected(!card.chips.is_empty())
+                    .opens_list(false)
                     .tooltip(widgets::tip_for_icon("Filter by agent", None, theme))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
                 || "sessions-filter".to_string(),
@@ -876,6 +877,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button(("session-menu", ix), assets::MORE, theme)
                     .lifted()
+                    .opens_list(false)
                     .tooltip(widgets::tip_for_icon("More", None, theme))
                     .on_click({
                         let (item, seen) = (menu_item.clone(), menu_seen.clone());

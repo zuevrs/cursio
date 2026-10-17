@@ -30,6 +30,8 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, BoxShadow, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
     Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, anchored, div, point, };
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -237,6 +239,26 @@ fn lit_with(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, fills: 
     }
 }
 
+/// The gate of the tooltip of a control that opens a list (`widgets::TipGate`): told whether the list is open now, and given to the
+/// control's anchor for the tooltip to ask when it is built.
+fn list_gate(anchor: &widgets::Anchor, id: ElementId, open: bool, window: &mut Window, cx: &mut App) -> Rc<Cell<widgets::TipGate>> {
+    let gate = widgets::gate_of(id, window, cx);
+    let mut now = gate.get();
+    now.seen_open(open, widgets::pointer(window));
+    gate.set(now);
+    anchor.gated(&gate);
+    gate
+}
+
+/// A press on the control is told to its gate: a tooltip that is on its way is for a pointer that has not rested since.
+fn pressed_gate(el: Stateful<Div>, gate: Rc<Cell<widgets::TipGate>>) -> Stateful<Div> {
+    el.on_mouse_down(MouseButton::Left, move |_, window, _| {
+        let mut now = gate.get();
+        now.pressed(widgets::pointer(window));
+        gate.set(now);
+    })
+}
+
 // ---- the icon button ---------------------------------------------------------------------------------------------------
 
 /// A button with a picture on it: 24 points, the picture 14, a fill when it is pointed at, a stronger one when it is pressed
@@ -258,6 +280,8 @@ pub struct IconButton {
     anchor: widgets::Anchor,
     /// It has a tooltip: only then does it draw the mark that says where it is.
     tipped: bool,
+    /// A press on it opens a list, and whether that list is open now (`opens_list`).
+    list: Option<bool>,
     reveal: Option<SharedString>,
 }
 
@@ -287,6 +311,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         lifted: false,
         anchor: widgets::Anchor::default(),
         tipped: false,
+        list: None,
         reveal: None,
     }
 }
@@ -303,6 +328,14 @@ impl IconButton {
     /// Whether what it opens is open: it stays lit, as when it is picked.
     pub fn selected(mut self, open: bool) -> Self {
         self.selected = open;
+        self
+    }
+
+    /// A press on it opens a list (a menu, a picker), and its tooltip keeps out of the list's way (`widgets::TipGate`): one that was
+    /// on its way when it was pressed does not come, and none is drawn while the list is open. `open` is whether the list is open
+    /// now, for a button that keeps that; a button that does not says `false`, and the press is then all that is known.
+    pub fn opens_list(mut self, open: bool) -> Self {
+        self.list = Some(open);
         self
     }
 
@@ -396,7 +429,9 @@ impl RenderOnce for IconButton {
         } else {
             (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
         };
+        let gate = self.list.filter(|_| self.tipped).map(|open| list_gate(&self.anchor, self.id.clone(), open, window, cx));
         let el = lit_with(self.el, self.id, self.selected || self.disabled, self.radius, fills, window, cx);
+        let el = el.when_some(gate, pressed_gate);
         let mark = self.tipped.then(|| self.anchor.mark());
         let picture = glyph(self.icon, self.size, colour);
         let picture = match self.reveal {
@@ -572,8 +607,11 @@ impl RenderOnce for Chip {
         let state = if self.selected { State::Active } else { State::Rest };
         let colour = self.tint.unwrap_or_else(|| ink(state, &theme));
         let words = self.tint.unwrap_or(if self.selected || self.bright { theme.text } else { theme.text_dim });
+        // A chevron says that it opens a list, and `selected` that the list is open.
+        let gate = (self.chevron && self.tipped).then(|| list_gate(&self.anchor, self.id.clone(), self.selected, window, cx));
         let el = lit_on(self.el, self.id, self.selected, RADIUS, self.on, &theme, window, cx);
-        el.when(self.selected, |el| el.selected_tone(&theme, self.on))
+        el.when_some(gate, pressed_gate)
+            .when(self.selected, |el| el.selected_tone(&theme, self.on))
             .children(self.icon.map(|icon| glyph(icon, ICON, colour)))
             .child(
                 div()

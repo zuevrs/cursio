@@ -638,6 +638,7 @@ impl Workspace {
         );
         let more = probe::named(
             controls::icon_button("ship-more", assets::MORE, theme)
+                .opens_list(false)
                 .tooltip(widgets::tip_for_icon("More", None, theme))
                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_ship_menu(event.position(), window, cx))),
             || "ship-more".to_string(),
