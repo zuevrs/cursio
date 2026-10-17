@@ -1,0 +1,33 @@
+id = "reviewer"
+name = "Reviewer"
+version = "0.1.0"
+description = "Spawn a read-only review agent on your uncommitted git diff"
+protocol = 1
+run = ["target/release/reviewer"]
+build = ["cargo", "build", "--release"]
+
+[[commands]]
+id = "review-diff"
+title = "Review Uncommitted Diff"
+
+[[commands]]
+id = "insert-checklist"
+title = "Insert Review Checklist"
+
+[[composer_actions]]
+id = "insert-checklist"
+title = "Review Checklist"
+icon = "check"
+
+[[settings]]
+key = "agent"
+label = "Review Agent"
+kind = "choice"
+default = "claude"
+choices = ["claude", "codex", "omp", "cursor", "opencode"]
+
+[[settings]]
+key = "focus"
+label = "Review Focus"
+kind = "text"
+default = "bugs, regressions, missing edge cases, and security"
