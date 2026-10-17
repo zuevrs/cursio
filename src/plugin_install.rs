@@ -1672,12 +1672,12 @@ fn load_one_catalog(
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
             .unwrap_or(0);
-        if refresh || now_secs.saturating_sub(last_fetched) >= CATALOG_TTL_SECS {
-            if run_git_command(&["fetch", "--depth", "1", "origin"], Some(&cache_dir), timeout).is_ok() {
-                let _ = run_git_command(&["reset", "--hard", "FETCH_HEAD"], Some(&cache_dir), timeout);
-                remove_git_hooks(&cache_dir);
-                let _ = fs::write(&stamp_path, format!("{now_secs}\n"));
-            }
+        if (refresh || now_secs.saturating_sub(last_fetched) >= CATALOG_TTL_SECS)
+            && run_git_command(&["fetch", "--depth", "1", "origin"], Some(&cache_dir), timeout).is_ok()
+        {
+            let _ = run_git_command(&["reset", "--hard", "FETCH_HEAD"], Some(&cache_dir), timeout);
+            remove_git_hooks(&cache_dir);
+            let _ = fs::write(&stamp_path, format!("{now_secs}\n"));
         }
     }
 

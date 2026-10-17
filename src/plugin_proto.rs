@@ -1249,12 +1249,11 @@ pub fn short_source_url(url: &str, label: Option<&str>) -> String {
         .or_else(|| trimmed.strip_prefix("http://"))
         .or_else(|| trimmed.strip_prefix("ssh://"))
         .or_else(|| trimmed.strip_prefix("git://"))
+        && let Some((_, path)) = rest.split_once('/')
     {
-        if let Some((_, path)) = rest.split_once('/') {
-            let path = path.trim_matches('/');
-            if !path.is_empty() {
-                return path.to_string();
-            }
+        let path = path.trim_matches('/');
+        if !path.is_empty() {
+            return path.to_string();
         }
     }
     if let Some(rest) = trimmed.strip_prefix("git@")

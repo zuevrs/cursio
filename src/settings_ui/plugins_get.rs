@@ -77,6 +77,18 @@ impl SettingsView {
         );
     }
 
+    /// Types into `plugins-install-field` on the Plugins page (for harness scripts).
+    pub fn type_plugin_install(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.plugins_get_prepare(window, cx);
+        if let Some(field) = &self.plugins.install_field {
+            field.update(cx, |field, cx| {
+                field.clear(window, cx);
+                field.type_text(text, window, cx);
+            });
+        }
+        cx.notify();
+    }
+
     /// Extra lines for `plugins_describe` reporting source, behind, rollback, progress, and catalog entries.
     pub(super) fn plugins_get_describe(&self) -> String {
         let mut out = String::new();
@@ -475,7 +487,10 @@ impl SettingsView {
                                 div()
                                     .text_size(px(11.5))
                                     .text_color(theme.text_faint)
-                                    .child(SharedString::from(entry.source.clone())),
+                                    .child(SharedString::from(crate::plugin_proto::short_source_url(
+                                        &entry.source,
+                                        None,
+                                    ))),
                             ),
                     )
                     .when(!entry.description.is_empty(), |col| {
