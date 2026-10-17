@@ -2195,7 +2195,7 @@ pub(super) fn bases_of(branches: &[gitops::BranchRef], current: Option<&str>) ->
     names
 }
 
-/// The default branch of the repository by the name it usually has, when the remote has a branch by it (the checked-out one too: it
+/// The default branch of the project by the name it usually has, when the remote has a branch by it (the checked-out one too: it
 /// is the very branch that `bases_of` leaves out). `main` is the likelier of the two.
 pub(super) fn trunk_of(branches: &[gitops::BranchRef]) -> Option<String> {
     let has = |name: &str| branches.iter().any(|branch| branch.remote && branch.switch_name() == name);
@@ -2203,15 +2203,15 @@ pub(super) fn trunk_of(branches: &[gitops::BranchRef]) -> Option<String> {
 }
 
 /// What the sheet says of where the pull request goes, once. With branches to pick from it is the line that the choices follow
-/// ("feature into", then a chip for each); with none to offer it goes into the default branch of the repository, and the line says so
-/// whole, by its name when that is known: two lines for one thing, "main into" and then "The default branch of the repository",
+/// ("feature into", then a chip for each); with none to offer it goes into the default branch of the project, and the line says so
+/// whole, by its name when that is known: two lines for one thing, "main into" and then "The default branch of the project",
 /// read as if they were two.
 pub(super) fn base_words(branch: &str, bases: &[String], trunk: Option<&str>, reading: bool) -> String {
     match (reading, bases.is_empty(), trunk) {
         (true, _, _) => "Reading the branches\u{2026}".to_string(),
         (false, false, _) => format!("{branch} into"),
         (false, true, Some(trunk)) => format!("Into {trunk}, the default branch"),
-        (false, true, None) => "Into the default branch of the repository".to_string(),
+        (false, true, None) => "Into the default branch of the project".to_string(),
     }
 }
 
@@ -2587,7 +2587,7 @@ mod tests {
         assert_eq!(base_words("feature", &some, Some("main"), false), "feature into");
         // None but the one the remote has: one line, with its name when it is known, and without when it is not.
         assert_eq!(base_words("main", &none, Some("main"), false), "Into main, the default branch");
-        assert_eq!(base_words("work", &none, None, false), "Into the default branch of the repository");
+        assert_eq!(base_words("work", &none, None, false), "Into the default branch of the project");
         // While the branches are read it says that, and not a half of a sentence above it.
         assert_eq!(base_words("main", &none, Some("main"), true), "Reading the branches\u{2026}");
         assert_eq!(base_words("main", &some, None, true), "Reading the branches\u{2026}");
