@@ -278,6 +278,33 @@ pub fn plan(target: &Target, text: &str) -> Plan {
     }
 }
 
+// ---- who has the keyboard afterwards -----------------------------------------------------------------------------------------------
+
+/// Who is given the keyboard when the bar goes away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hands {
+    /// Cursio's own window, which had it when the bar was asked for.
+    Window,
+    /// The program the user was in: Cursio's window was away, and the bar made the app come to the front.
+    Front,
+    /// Nobody is asked: Cursio comes forward by itself, or the user is in another program and stays there, or nothing has a keyboard.
+    Nobody,
+}
+
+/// What is done with the keyboard when the bar goes away. A script has no keyboard to give; a bar that was left with Command and Return
+/// is followed by Cursio's own window; the rest gives it back to where it was.
+pub fn hands_back(window_had_keyboard: bool, window_shown: bool, bringing: bool, scripted: bool) -> Hands {
+    if scripted || bringing {
+        Hands::Nobody
+    } else if window_had_keyboard {
+        Hands::Window
+    } else if !window_shown {
+        Hands::Front
+    } else {
+        Hands::Nobody
+    }
+}
+
 // ---- where the bar is ---------------------------------------------------------------------------------------------------------------
 
 /// The card's width, in points.
@@ -544,6 +571,26 @@ mod tests {
         assert_eq!(window.x, 1440.0 + (1920.0 - window.w) / 2.0);
         let card_top_from_screen_top = (screen.y + screen.h) - (window.y + window.h - MARGIN);
         assert!((card_top_from_screen_top - 0.28 * 1080.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_keyboard_goes_back_to_where_it_was_when_the_bar_goes() {
+        // Cursio's window had it: it has it again, shown or not.
+        assert_eq!(hands_back(true, true, false, false), Hands::Window);
+        assert_eq!(hands_back(true, false, false, false), Hands::Window);
+        // Cursio's window was away and the user was in another program: that program has it again.
+        assert_eq!(hands_back(false, false, false, false), Hands::Front);
+        // Cursio's window was in view but the user was elsewhere: the user stays there, nothing is taken.
+        assert_eq!(hands_back(false, true, false, false), Hands::Nobody);
+    }
+
+    #[test]
+    fn nobody_is_given_the_keyboard_when_cursio_comes_forward_or_when_it_is_a_script() {
+        for (had, shown) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert_eq!(hands_back(had, shown, true, false), Hands::Nobody, "Command and Return: the window comes forward by itself");
+            assert_eq!(hands_back(had, shown, false, true), Hands::Nobody, "a script has no keyboard to give");
+            assert_eq!(hands_back(had, shown, true, true), Hands::Nobody);
+        }
     }
 
     #[test]
