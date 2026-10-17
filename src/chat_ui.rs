@@ -493,9 +493,26 @@ pub enum ChatEvent {
     FamilyStop(u32),
     /// An answer written under the row of a pane of that roster that asks: type it into that pane.
     FamilyAnswer(u32, String),
+    /// A button that a plugin put in the footer was pressed (see `ComposerAction`): the window runs the plugin's command for this pane.
+    PluginAction { plugin: String, action: String },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
+
+/// A button that a plugin put in the footer of the composer, as the window tells the chat of it: whose it is, what it is called, and
+/// which picture. A press is `ChatEvent::PluginAction`; what the plugin answers with can be words put in the field (`add_text`), and
+/// nothing is ever sent for the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComposerAction {
+    pub plugin: String,
+    /// The name of the plugin, which the tooltip and the overflow's line say the button is whose.
+    pub plugin_name: String,
+    pub action: String,
+    pub title: String,
+    pub icon: &'static str,
+    /// What the scripts call the button: `composer-plugin-ID-ACTION`.
+    pub probe: String,
+}
 
 /// How the button that sends or stops got to be as it is: whether it is lit and whether it stops now, whether it was lit before the last
 /// change, and how many changes there were. Each change begins its own animation (see `widgets::eased`), which has to know where the
@@ -699,6 +716,8 @@ pub struct ChatView {
     _subscriptions: Vec<Subscription>,
     /// Where the reader last watched the end of this conversation, or last spoke: news at or after this item gets the `"New"` line.
     read_mark: Option<usize>,
+    /// The buttons that plugins put in the footer of the field, as the window last told them (`set_plugin_actions`).
+    plugin_actions: Vec<ComposerAction>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1043,6 +1062,7 @@ impl ChatView {
             behind: Default::default(),
             _subscriptions: subscriptions,
             read_mark,
+            plugin_actions: Vec::new(),
         };
         view.address(window, cx);
         if let Some(log) = view.terminal.read(cx).chat() {
@@ -1170,6 +1190,15 @@ impl ChatView {
         self.draft_edited = true;
         self.draft_save_now(cx);
         cx.notify();
+    }
+
+    /// The buttons that plugins put in the footer of the field: the window tells them when the plugins change and when the chat is made.
+    /// They stand at the end of the left of the bar and are the first to go behind its overflow.
+    pub fn set_plugin_actions(&mut self, actions: Vec<ComposerAction>, cx: &mut Context<Self>) {
+        if self.plugin_actions != actions {
+            self.plugin_actions = actions;
+            cx.notify();
+        }
     }
 
     /// What is written, for a test to read.
