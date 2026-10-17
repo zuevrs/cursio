@@ -491,9 +491,9 @@ mod tests {
     fn a_form_that_is_up_early_waits_for_the_card_to_come_in_where_things_move() {
         let since = Instant::now();
         let ms = Duration::from_millis;
-        assert!(!card_has_come_in(since, since + ms(50), true), "up at 50 ms: the card is half in, let it come in first");
-        assert!(!card_has_come_in(since, since + ms(119), true));
-        assert!(card_has_come_in(since, since + COMES_IN, true), "in whole at 120 ms: it may go out");
+        assert!(!card_has_come_in(since, since + COMES_IN / 2, true), "up at half of its time: the card is half in, let it come in first");
+        assert!(!card_has_come_in(since, since + COMES_IN - ms(1), true));
+        assert!(card_has_come_in(since, since + COMES_IN, true), "in whole: it may go out");
         assert!(card_has_come_in(since, since + ms(50), false), "nothing moves: nothing to wait for");
     }
 
