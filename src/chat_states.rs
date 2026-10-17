@@ -379,9 +379,12 @@ fn ramp_over(ramp: Ramp, light: gpui_kit::Hsla) -> Div {
 }
 
 /// The skeleton: a few quiet bars where the lines of the thread will be. Where motion is wanted (`phase` is where the shimmer is) a
-/// soft band of light passes over all of them at once, as the shimmer of a text does; at rest they are plain wells.
+/// soft band of light passes over all of them at once, as the shimmer of a text does; at rest they are plain. The bars are the pane
+/// with a step of the text over it, as a chip or a hovered row is (the well of a tool's output is too dark for lines that are not
+/// there yet), and the band is a deeper step of the same.
 fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
-    let light = design::selected(&theme, Tone::Sunken);
+    let pane = crate::theme::to_hsla(theme.term.bg);
+    let (rest, light) = (crate::theme::mix(pane, theme.text, crate::theme::HOVER_STEP), crate::theme::mix(pane, theme.text, crate::theme::PRESSED_STEP));
     let bar = |width: f32| {
         div()
             .relative()
@@ -389,7 +392,7 @@ fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
             .h(px(SKELETON_BAR))
             .w(gpui_kit::relative(width))
             .rounded(px(SKELETON_BAR / 2.0))
-            .tone(&theme, Tone::Sunken)
+            .bg(rest)
             .children(phase.into_iter().flat_map(band).flatten().map(|ramp| ramp_over(ramp, light)))
     };
     named(
