@@ -335,6 +335,7 @@ fn offer_icon(offer: &Offer) -> &'static str {
     match offer {
         Offer::Command(_) => assets::COMMAND,
         Offer::Skill(_) => assets::ZAP,
+        Offer::OmpSettings => assets::SETTINGS,
         Offer::File(_) => assets::FILE,
         Offer::Folder(_) => assets::FOLDER,
         Offer::Context(chat_offer::Context::Terminal) => assets::PROMPT,
@@ -2700,6 +2701,8 @@ impl ChatView {
                 self.want_skills(root.as_deref(), &who, cx);
                 let skills = self.mentions.skills.clone().unwrap_or_default();
                 let rows = chat_offer::slash(&commands, &skills, &word.typed, OFFERS_MOST);
+                // In a thread of omp the window's own `/settings` is among them, in the place of omp's command of that name.
+                let rows = if self.is_omp_thread(cx) { chat_offer::with_omp_settings(rows, &word.typed, OFFERS_MOST) } else { rows };
                 // What is typed is all of the one command that goes with it: Enter is for sending it.
                 if text.get(word.range.clone()).is_some_and(|typed| chat_offer::is_all_typed(&rows, typed)) {
                     Vec::new()
@@ -2924,7 +2927,8 @@ impl ChatView {
         // The editor counts in UTF-16 units.
         let units = |upto: usize| text.get(..upto).map_or(0, |head| head.encode_utf16().count());
         let range = units(word.range.start)..units(word.range.end);
-        let said = offer.text();
+        // omp's settings are not put in the field: the word that was begun is taken away and the sheet opens (see `omp_settings`).
+        let said = if matches!(offer, Offer::OmpSettings) { String::new() } else { offer.text() };
         self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), &said, window, cx));
         window.focus(&self.focus, cx);
         match &offer {
@@ -2941,6 +2945,7 @@ impl ChatView {
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
             Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) => {}
+            Offer::OmpSettings => self.open_omp_settings(window, cx),
         }
         cx.notify();
     }
@@ -2994,7 +2999,7 @@ impl ChatView {
                             .flex_none()
                             .text_size(px(ROW))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_)), |this| this.font_family(self.mono.clone()))
+                            .when(matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::OmpSettings), |this| this.font_family(self.mono.clone()))
                             .text_color(theme.text)
                             .child(SharedString::from(title)),
                     )
@@ -9878,6 +9883,7 @@ mod tests {
         assert_eq!(offer_icon(&hint("folder:")), assets::FOLDER);
         assert_eq!(offer_icon(&hint("symbol:")), assets::FILE_CODE);
         assert_eq!(offer_icon(&hint("url:")), assets::GLOBE);
+        assert_eq!(offer_icon(&Offer::OmpSettings), assets::SETTINGS);
     }
 
     #[test]

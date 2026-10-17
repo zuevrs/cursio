@@ -437,6 +437,10 @@ impl Workspace {
         {
             entries.push(Entry::switch(switch.product.name(), switch.from.other() == Form::Chat));
         }
+        // The settings of omp, where the pane in front is a thread of omp.
+        if self.front_omp_thread(cx).is_some() {
+            entries.push(Entry::thread_settings());
+        }
         // The layout of the tabs is offered as the other one, and not as what it is. A task is made on this Mac, and
         // can be archived from a tab that is in one that Cursio made.
         let in_task = self.task_here(cx).is_some();
@@ -658,7 +662,21 @@ impl Workspace {
             Choice::TmuxDetach => self.tmux_detach(),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
             Choice::PluginPanel { plugin, panel } => self.plugin_panel_open(&plugin, &panel, window, cx),
+            // What `/settings` does in the field of the thread: the sheet of omp's settings opens (or goes away) over it.
+            Choice::ThreadSettings => {
+                if let Some(chat) = self.front_omp_thread(cx) {
+                    chat.update(cx, |chat, cx| chat.toggle_omp_settings(window, cx));
+                }
+            }
         }
+    }
+
+    /// The thread of omp that the pane in front shows, if it shows one: the settings of omp are offered over it.
+    fn front_omp_thread(&self, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
+        let id = self.tabs.get(self.active)?.focused;
+        let pane = self.panes.get(&id)?;
+        let chat = pane.chat.clone().filter(|_| pane.shows_chat())?;
+        chat.read(cx).is_omp_thread(cx).then_some(chat)
     }
 
     /// Starts or ends a rig the way a person would from a terminal: by the
