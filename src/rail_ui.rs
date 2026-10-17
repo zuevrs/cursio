@@ -1680,7 +1680,7 @@ impl CardView {
                         });
                         cx.notify();
                     }))
-                    .child(glyph(assets::PIN, 13.0, if pinned { theme.accent } else { theme.text_dim })),
+                    .child(glyph(assets::PIN, 13.0, if pinned { theme.text } else { theme.text_dim })),
                 || "rail-card-pin".into(),
             )
         };

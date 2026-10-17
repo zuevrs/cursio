@@ -8949,7 +8949,7 @@ fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static 
 /// What an `@` mention read for the message (the changes, the terminal, a folder, a page, a symbol), as a card like a file's: the
 /// picture of its kind, its name, and what it weighs. It is the file that was written for it that goes along.
 fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
-    let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), 14.0, legible(theme.accent, theme)));
+    let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), 14.0, theme.text_dim));
     attachment_card(pill.label.clone(), format!("{} \u{b7} {path}", pill.kind.title()), media, pill.kind.title().to_string(), size, lines, id, theme)
 }
 

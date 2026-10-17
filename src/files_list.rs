@@ -342,7 +342,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown)
                 .items_center()
                 .justify_center()
                 .when(chosen, |gap| {
-                    probe::named(gap.child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.accent)), || {
+                    probe::named(gap.child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text)), || {
                         format!("files-picked-{}", probe::slug(&relative, || ix.to_string()))
                     })
                 })

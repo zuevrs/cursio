@@ -1178,7 +1178,7 @@ impl Ctx<'_> {
                 let at = event.position();
                 view.update(cx, |this, cx| this.item_clicked(&list, &item, (f32::from(at.x), f32::from(at.y)), cx)).ok();
             })
-            .child(div().w(px(14.0)).flex_none().children(ticked.then(|| crate::workspace::glyph(assets::CHECK, controls::ICON, theme.accent))))
+            .child(div().w(px(14.0)).flex_none().children(ticked.then(|| crate::workspace::glyph(assets::CHECK, controls::ICON, theme.text))))
             .child(div().flex_1().min_w_0().truncate().children(label))
             .children(detail.map(|detail| div().max_w(relative(0.4)).truncate().child(detail)))
             .children(value);
