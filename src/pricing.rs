@@ -160,7 +160,7 @@ pub fn cost_said(cents: u64) -> String {
     let dollars = (cents / 100 + u64::from(cents % 100 >= 50)).to_string();
     let mut said = String::with_capacity(dollars.len() + dollars.len() / 3 + 1);
     for (at, digit) in dollars.chars().enumerate() {
-        if at > 0 && (dollars.len() - at) % 3 == 0 {
+        if at > 0 && (dollars.len() - at).is_multiple_of(3) {
             said.push(',');
         }
         said.push(digit);

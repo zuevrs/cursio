@@ -3976,7 +3976,7 @@ mod tests {
         // It is kept as it was left: written, read, and written again, it is still 30 days; and a plain layout stays plain.
         let again: State = serde_json::from_str(&serde_json::to_string(&month).unwrap()).unwrap();
         assert!(again.usage_month);
-        assert_eq!(serde_json::to_string(&State::default()).unwrap().contains("usage_month"), false);
+        assert!(!serde_json::to_string(&State::default()).unwrap().contains("usage_month"));
     }
 
     #[test]
