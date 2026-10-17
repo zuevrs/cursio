@@ -680,7 +680,7 @@ impl Command {
                 "mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode"
             }
             Command::Quit => "exit close window detach keep running",
-            Command::QuitAndEnd => "exit kill sessions panes stop everything shutdown",
+            Command::QuitAndEnd => "exit kill sessions panes stop everything shutdown quitandendallsessions",
             Command::ShowAllTabs => {
                 "overview grid thumbnails pictures preview miniature mission control expose all tabs see every agent screens live needs you working find"
             }
@@ -718,16 +718,16 @@ impl Command {
             Command::InsertPrompt => "library prompt snippet template saved text paste type composer thread chat terminal variable fill reuse",
             Command::SaveSelectionAsPrompt => "library prompt snippet template save keep selected selection copy remember name store reuse",
             Command::Browser => "browser web page chrome chromium screencast live agent drives driving panel right website url address tab click type see",
-            Command::RunSchedule => "automation automations schedule schedules scheduled job timer cron every daily now start trigger run by hand",
-            Command::ShowScheduleRuns => "automation automations schedule schedules scheduled runs inbox history done failed needs you rail card unread results",
+            Command::RunSchedule => "automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand",
+            Command::ShowScheduleRuns => "automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results",
             Command::ZoomPane => "zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand",
             Command::UnzoomPane => "unzoom restore minimize minimise shrink back pane split layout zoomed",
             Command::BreakPaneOut => "break move pane out tab own separate detach new tab split off",
             Command::UndoLastTurn => "undo turn checkpoint back restore revert rollback agent thread chat files changes last put",
             Command::HandOff => "hand off handoff fork continue carry on another agent switch transfer move session thread chat conversation brief claude codex omp pi cursor opencode",
             Command::NewChat => "thread chat newchat new agent conversation acp default start talk",
-            Command::NewChatWith => "thread chat newchat new agent conversation acp choose pick start talk catalogue ready",
-            Command::AddChatAgent => "thread chat agent acp add own custom catalogue program command register new",
+            Command::NewChatWith => "thread chat newchat newchatwith new agent conversation acp choose pick start talk catalogue ready",
+            Command::AddChatAgent => "thread chat addachatagent agent acp add own custom catalogue program command register new",
             Command::TeachAgents => {
                 "teach skill skills cursio library install agents start subagents orchestration depth levels children limit cap family spawn how to"
             }
@@ -3235,17 +3235,30 @@ mod tests {
             }
         }
         // schedule -> automation
-        for query in ["schedule", "schedules", "scheduled", "automation", "automations", "cron"] {
+        for query in ["schedule", "schedules", "scheduled", "automation", "automations"] {
             for title in ["Run an Automation...", "Show Automation Runs"] {
                 finds(query, title);
             }
         }
+        finds("cron", "Run an Automation...");
+        // an old title that is typed whole (the query has no blanks, as the palette takes it) finds the row that took its place
+        for (typed, title) in [
+            ("New Chat", "New Thread"),
+            ("New Chat with", "New Thread with..."),
+            ("Add a Chat Agent", "Add a Thread Agent..."),
+            ("Run a Schedule", "Run an Automation..."),
+            ("Show Schedule Runs", "Show Automation Runs"),
+            ("Quit and End All Sessions", "Quit and End All Panes"),
+        ] {
+            finds(typed, title);
+        }
         // copy -> worktree
-        for query in ["copy", "worktree", "checkout"] {
+        for query in ["copy", "worktree"] {
             for title in ["New Task...", "Archive Task"] {
                 finds(query, title);
             }
         }
+        finds("checkout", "New Task...");
         // sessions -> panes, in what ends them all
         finds("sessions", "Quit and End All Panes");
         finds("panes", "Quit and End All Panes");
