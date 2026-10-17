@@ -60,6 +60,16 @@ fn one_line(text: &str) -> String {
     cut
 }
 
+/// How many whole seconds before `now` a step was seen, for the words in its corner. A run that takes pictures to keep says none
+/// (`widgets::deterministic_clock`), so that two pictures of one scene read `now` over each step however long the second waited.
+pub(in crate::workspace) fn seconds_since(now: Instant, when: Instant) -> u64 {
+    #[cfg(feature = "offscreen")]
+    if crate::widgets::deterministic_clock() {
+        return 0;
+    }
+    now.saturating_duration_since(when).as_secs()
+}
+
 /// How long ago, in the corner of a step: `now` for less than a minute, then `3 m`, `2 h`, `4 d`.
 pub(in crate::workspace) fn ago_words(secs: u64) -> String {
     match secs {
@@ -141,6 +151,19 @@ mod tests {
         let russian = "\u{43f}\u{43e}\u{447}\u{438}\u{43d}\u{438} ".repeat(40);
         steps.note(&russian, now);
         assert!(steps.last().unwrap().chars().count() <= MOST_LETTERS);
+    }
+
+    #[test]
+    fn the_age_of_a_step_is_whole_seconds_none_for_one_from_the_future_and_none_at_all_in_a_picture_to_keep() {
+        let when = Instant::now();
+        let now = when + Duration::from_secs(90);
+        #[cfg(feature = "offscreen")]
+        let steady = crate::widgets::deterministic_clock();
+        #[cfg(not(feature = "offscreen"))]
+        let steady = false;
+        assert_eq!(seconds_since(now, when), if steady { 0 } else { 90 });
+        assert_eq!(ago_words(seconds_since(now, when)), if steady { "now" } else { "1 m" });
+        assert_eq!(seconds_since(when, now), 0, "a step that is not older than now is of no age");
     }
 
     #[test]
