@@ -654,8 +654,8 @@ mod tests {
         let news = |statuses: &[Status]| -> Vec<Run> { statuses.iter().enumerate().map(|(ix, status)| run(ix as u64, "a", *status, 1, Some(2), None)).collect() };
         assert_eq!(bar_words(0, &[]), "No automations yet");
         assert_eq!(bar_words(1, &[]), "1 automation");
-        assert_eq!(bar_words(3, &news(&[Status::Done, Status::Done])), "3 schedules \u{b7} 2 new");
-        assert_eq!(bar_words(3, &news(&[Status::Done, Status::Failed, Status::TimedOut])), "3 schedules \u{b7} 2 failed");
+        assert_eq!(bar_words(3, &news(&[Status::Done, Status::Done])), "3 automations \u{b7} 2 new");
+        assert_eq!(bar_words(3, &news(&[Status::Done, Status::Failed, Status::TimedOut])), "3 automations \u{b7} 2 failed");
         assert_eq!(bar_words(2, &news(&[Status::NeedsYou])), "2 automations \u{b7} 1 needs you");
         assert_eq!(bar_words(2, &news(&[Status::NeedsYou, Status::NeedsYou, Status::Failed])), "2 automations \u{b7} 1 failed \u{b7} 2 need you");
     }

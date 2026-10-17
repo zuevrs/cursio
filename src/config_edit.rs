@@ -1953,7 +1953,7 @@ mod tests {
         assert_eq!(Config::parse(&both).unwrap().schedules.list[1].on_overlap, config::Overlap::Queue);
         // A file that is made from the template keeps its words, and has the schedule after them.
         let template = apply(config::TEMPLATE, &[Change::AddSchedule(schedule("a", "every 5m", "true"))]).unwrap();
-        assert!(template.contains("# Schedules: a rig that starts by itself"), "the template's words stay");
+        assert!(template.contains("# Automations: a rig that starts by itself"), "the template's words stay");
         assert!(template.ends_with("name = \"a\"\nwhen = \"every 5m\"\ncommand = \"true\"\n"), "{template}");
         assert_eq!(kept(&template).len(), 1);
     }
