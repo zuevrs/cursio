@@ -211,6 +211,11 @@ impl Workspace {
                 if let Some(mark) = tab.marks.get(&pane).map(|text| Mark::parse(text)).filter(|mark| !mark.is_empty()) {
                     marked.push((made, mark));
                 }
+                // The word that this pane leads goes with the pane when a new server had to make it again (the one that ran on
+                // knows it by itself).
+                if !same_server && tab.managers.contains(&pane) {
+                    self.session.set_manager(made, true);
+                }
                 mapped.push((pane, made));
                 Some(made)
             };

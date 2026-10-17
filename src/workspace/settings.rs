@@ -44,6 +44,7 @@ impl Workspace {
                         .into_iter()
                         .filter_map(|id| Some((id, self.panes.get(&id)?.mark.text()?)))
                         .collect(),
+                    managers: tab.root.leaves().into_iter().filter(|id| self.session.is_manager(*id)).collect(),
                 })
                 .collect(),
             appearance: self.appearance_chosen.then(|| self.kept_scheme().to_string()),

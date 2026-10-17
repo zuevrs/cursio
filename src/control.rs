@@ -2109,6 +2109,7 @@ mod tests {
             ports: Vec::new(),
             parent: None,
             children: Vec::new(),
+            manager: false,
         }
     }
 

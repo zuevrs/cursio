@@ -114,8 +114,14 @@ pub const FILE_PLUS: &str = "cursio/file-plus.svg";
 pub const FOLDER_PLUS: &str = "cursio/folder-plus.svg";
 /// A hexagon (Lucide's hexagon): what the head of a pane tells Node, and what runs on it, by (`mark::program_glyph`).
 pub const HEXAGON: &str = "cursio/hexagon.svg";
+/// A crown (Lucide's crown): the badge of an agent that the person marked as a manager, and the card of it in the Board.
+pub const CROWN: &str = "cursio/crown.svg";
 
 const ICONS: &[(&str, &str)] = &[
+    icon!(
+        "crown",
+        r#"<path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/>"#
+    ),
     icon!(
         "hexagon",
         r#"<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>"#

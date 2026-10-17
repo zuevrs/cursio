@@ -2130,6 +2130,10 @@ pub struct TabState {
     /// as `zoom`; a layout from before panes could be zoomed has none.
     #[serde(default, rename = "zoom", skip_serializing_if = "Option::is_none")]
     pub zoomed: Option<u32>,
+    /// The panes whose agent the user marked as a manager (`wire::Request::Manager`), by the number of the pane, so that the mark goes with
+    /// the pane when a new server has to make it again. Written as `managers`; a layout from before has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub managers: Vec<u32>,
 }
 
 /// A tab that was closed, kept so that "Reopen Closed Tab" can bring one like it back: where it was, what it was
@@ -3255,6 +3259,7 @@ mod tests {
                 pinned: true,
                 marks: [(1, "coral:rocket".to_string()), (2, "sky".to_string())].into(),
                 zoomed: Some(2),
+                managers: vec![2],
             }],
             appearance: Some("dark".into()),
             font_size: Some(15.0),
@@ -3339,6 +3344,12 @@ mod tests {
         assert!(!serde_json::to_string(&unzoomed).unwrap().contains("zoom"));
         assert_eq!(serde_json::from_str::<State>(old).unwrap().tabs[0].zoomed, None);
         assert_eq!(serde_json::from_str::<State>(&text).unwrap().tabs[0].zoomed, Some(2));
+        // The panes marked as managers are written as `managers`; a tab with none writes none, and a layout from before reads none.
+        assert!(text.contains(r#""managers":[2]"#));
+        let unmanaged = State { tabs: vec![TabState { managers: Vec::new(), ..state.tabs[0].clone() }], ..state.clone() };
+        assert!(!serde_json::to_string(&unmanaged).unwrap().contains("managers"));
+        assert!(serde_json::from_str::<State>(old).unwrap().tabs[0].managers.is_empty());
+        assert_eq!(serde_json::from_str::<State>(&text).unwrap().tabs[0].managers, vec![2]);
         assert!(text.contains(r#""closed_tabs":[{"title":"build""#));
         assert!(text.contains(r#""name":"build""#));
         assert!(text.contains(r#""style":"dropdown""#));
@@ -3639,6 +3650,7 @@ mod tests {
                 marks: std::collections::BTreeMap::new(),
                 pinned: false,
                 zoomed: None,
+                managers: Vec::new(),
             }],
             closed_tabs: vec![ClosedTab {
                 title: "old".into(),

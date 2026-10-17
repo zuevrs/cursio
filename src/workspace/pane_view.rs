@@ -49,6 +49,8 @@ pub(super) struct HeaderChips {
     pub branch_chars: usize,
     /// How many letters the last sentence of the agent has, after the branch (none: 0).
     pub sentence_chars: usize,
+    /// The person marked the agent as a manager: the head has its small badge, after the name.
+    pub manager: bool,
 }
 
 /// What the buttons of a pane's head do when the head is narrow: all of them are in it, or only the `...` and the close button. The close
@@ -76,6 +78,8 @@ pub(super) struct HeaderFit {
     /// The folder, on the quiet line: `Full` or `Hidden`.
     pub folder: ChipFit,
     pub buttons: Buttons,
+    /// The badge of a manager, after the name: `Full` (its word), `Icon` (the crown alone) or `Hidden`.
+    pub manager: ChipFit,
     /// The most points the name of the pane may take before it cuts with an ellipsis, so that the close button never goes out.
     pub heading_max: f32,
 }
@@ -256,6 +260,8 @@ enum Piece {
     Branch,
     Silence,
     Suggestion,
+    /// The word of a manager's badge, down to its crown, and then not even that (the pane's menu says it is one).
+    Manager,
     Zoomed,
     /// The words of the Chat | Terminal control, down to its two glyphs (they stay).
     FormWords,
@@ -276,11 +282,12 @@ enum Piece {
 /// the head keeps the folder, the two glyphs, the `...` and the close button, and the buttons hold 102 points at rest that no one sees.
 /// The close button is never given up (the buttons that go are the others), so the folder, the words and the control, which come after
 /// the buttons, give way 26 points sooner than they would if the head kept the `...` alone.
-const GIVEN_UP: [Piece; 10] = [
+const GIVEN_UP: [Piece; 11] = [
     Piece::Sentence,
     Piece::Branch,
     Piece::Silence,
     Piece::Suggestion,
+    Piece::Manager,
     Piece::Zoomed,
     Piece::FormWords,
     Piece::Buttons,
@@ -304,6 +311,18 @@ impl Piece {
             Piece::Folder => drop_whole(&mut fit.folder),
             Piece::Silence => step(&mut fit.silence),
             Piece::Suggestion => step(&mut fit.suggestion),
+            // The word, then the crown alone, then nothing: there is no half of the word.
+            Piece::Manager => match fit.manager {
+                ChipFit::Full | ChipFit::Ellipsis => {
+                    fit.manager = ChipFit::Icon;
+                    true
+                }
+                ChipFit::Icon => {
+                    fit.manager = ChipFit::Hidden;
+                    true
+                }
+                ChipFit::Hidden => false,
+            },
             Piece::Zoomed => step(&mut fit.zoomed),
             // Words, then less of them, then the glyphs alone: never further than that here.
             Piece::FormWords => fit.form > ChipFit::Icon && step(&mut fit.form),
@@ -339,13 +358,15 @@ pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
         branch: present(chips.branch_chars > 0),
         folder: present(chips.folder_chars > 0),
         buttons: Buttons::Full,
+        manager: present(chips.manager),
         heading_max: 340.0,
     };
     let heading_w = (chips.heading_chars as f32 * 7.4 + 5.0).clamp(30.0, 96.0);
     // What stands round the pieces: the padding, the tile, and the gap that is before every piece but the first. The line that
     // holds the folder, the branch and the sentence is always a piece (it is what is left over), like the name and the buttons.
     let others = |fit: &HeaderFit| -> f32 {
-        let chips_here = [fit.state, fit.silence, fit.suggestion, fit.zoomed, fit.form].iter().filter(|chip| **chip != ChipFit::Hidden).count();
+        let chips_here =
+            [fit.state, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager].iter().filter(|chip| **chip != ChipFit::Hidden).count();
         PAD + TILE + (3 + chips_here) as f32 * GAP
     };
     // 24 points for each button and 2 between them: the `...` and the close button, or all five (four when the pane is alone in its tab).
@@ -395,7 +416,12 @@ pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
             ChipFit::Icon => FORM_GLYPHS,
             ChipFit::Hidden => 0.0,
         };
-        state_w + silence_w + suggestion_w + zoomed_w + form_w
+        let manager_w = match fit.manager {
+            ChipFit::Full | ChipFit::Ellipsis => MANAGER_FULL,
+            ChipFit::Icon => MANAGER_ICON,
+            ChipFit::Hidden => 0.0,
+        };
+        state_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w
     };
     let used = |fit: &HeaderFit| others(fit) + heading_w + buttons_w(fit) + chips_width(fit) + line_w(fit);
     while used(&fit) > width {
@@ -427,6 +453,9 @@ const SENTENCE_ROOM: f32 = 168.0;
 const FORM_FULL: f32 = 170.0;
 const FORM_ELLIPSIS: f32 = 152.0;
 const FORM_GLYPHS: f32 = 58.0;
+/// The badge of a manager: the crown and its word, and the crown alone.
+const MANAGER_FULL: f32 = 78.0;
+const MANAGER_ICON: f32 = 26.0;
 
 impl Workspace {
     /// The lines the pane's menu gets: what the header does not carry (the services of the project, what runs in the pane), and the
@@ -513,6 +542,7 @@ impl Workspace {
                 folder_chars: letters(&quiet.place),
                 branch_chars: letters(&quiet.branch),
                 sentence_chars: letters(&quiet.sentence),
+                manager: self.session.is_manager(id),
             },
         );
         let mut rows = Vec::new();
@@ -847,11 +877,15 @@ impl Workspace {
                 folder_chars: letters(&words.place),
                 branch_chars: letters(&words.branch),
                 sentence_chars: letters(&words.sentence),
+                manager: self.session.is_manager(id),
             },
         );
         if !has_form_switch || fit.form == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-chat-{id}"));
             probe::forget_exact(&format!("pane-screen-{id}"));
+        }
+        if fit.manager == ChipFit::Hidden {
+            probe::forget_exact(&format!("pane-manager-{id}"));
         }
         // The chip that offers to track a program: all of it, only its picture (which tracks), or nothing.
         if suggestion.is_none() || fit.suggestion == ChipFit::Hidden {
@@ -1036,6 +1070,8 @@ impl Workspace {
                 ),
                 move || format!("pane-head-name-{id}"),
             ))
+            // The person's word that this agent leads the panes it started: a small badge, which says nothing more.
+            .when(fit.manager != ChipFit::Hidden, |this| this.child(self.manager_badge(id, fit.manager == ChipFit::Icon)))
             // Said quietly, and a click puts the panes back.
             .when(zoom == Some(true) && fit.zoomed != ChipFit::Hidden, |this| {
                 match fit.zoomed {
@@ -1536,6 +1572,7 @@ mod tests {
             folder_chars: 16,
             branch_chars: 4,
             sentence_chars: 40,
+            manager: false,
         };
         // The widest at which a piece is no longer whole, or None when it stays whole to the narrowest head.
         let mut gone: std::collections::BTreeMap<&str, f32> = std::collections::BTreeMap::new();
@@ -1577,6 +1614,47 @@ mod tests {
         assert!(at("folder") > at("state"), "{gone:?}");
         // At 120 points nothing but the control (in its two glyphs, or behind the menu) and the dot of what runs is left to the head.
         assert_eq!((prev.sentence, prev.branch, prev.folder), (ChipFit::Hidden, ChipFit::Hidden, ChipFit::Hidden));
+    }
+
+    #[test]
+    fn the_badge_of_a_manager_gives_its_word_and_then_itself_up_after_the_agents_sentence_and_before_the_controls() {
+        let rank = |fit: ChipFit| match fit {
+            ChipFit::Hidden => 0,
+            ChipFit::Icon => 1,
+            ChipFit::Ellipsis => 2,
+            ChipFit::Full => 3,
+        };
+        let head = HeaderChips { manager: true, ..an_agent_head() };
+        let unmarked = HeaderChips { manager: false, ..head };
+        assert_eq!(header_fit(1400.0, head).manager, ChipFit::Full, "the badge and its word at rest");
+        assert_eq!(header_fit(1400.0, unmarked).manager, ChipFit::Hidden, "a pane that is no manager has none");
+        let mut prev = header_fit(1400.0, head);
+        // (the widest head at which the word was gone, and the widest at which the badge was)
+        let (mut word_gone, mut badge_gone, mut sentence_gone, mut form_words_gone) = (None, None, None, None);
+        for w in (120..1400).rev().step_by(2) {
+            let cur = header_fit(w as f32, head);
+            assert!(rank(cur.manager) <= rank(prev.manager), "the badge came back at {w}");
+            assert!(cur.heading_max >= 36.0, "the name keeps room at {w}");
+            if cur.manager == ChipFit::Icon && word_gone.is_none() {
+                word_gone = Some(w);
+            }
+            if cur.manager == ChipFit::Hidden && badge_gone.is_none() {
+                badge_gone = Some(w);
+            }
+            if cur.sentence == ChipFit::Hidden && sentence_gone.is_none() {
+                sentence_gone = Some(w);
+            }
+            if cur.form != ChipFit::Full && form_words_gone.is_none() {
+                form_words_gone = Some(w);
+            }
+            prev = cur;
+        }
+        let (word_gone, badge_gone) = (word_gone.expect("the word goes"), badge_gone.expect("the badge goes"));
+        assert!(sentence_gone.unwrap() > word_gone, "what the agent said goes before the word of the badge");
+        assert!(word_gone > badge_gone, "the word goes before the crown");
+        assert!(badge_gone > form_words_gone.unwrap(), "the badge is kept until the words of the control are gone");
+        // Narrower than any of that it is the pane's menu that says it is one (`manager_lines`), and the name was never given up.
+        assert_eq!(prev.manager, ChipFit::Hidden);
     }
 
     #[test]

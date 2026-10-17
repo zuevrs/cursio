@@ -220,7 +220,11 @@ const UNSEEN_SIZE: Size = Size { cols: 110, rows: 32, cell_w: 8, cell_h: 17 };
 struct Pane {
     id: u32,
     pid: u32,
-    parent_pane: Option<u32>,
+    /// The pane that started this one. It is the pane's own from the start, and the person can give a pane one later
+    /// (`Request::Adopt`): read it through `Pane::parent`.
+    parent_pane: Mutex<Option<u32>>,
+    /// The person marked the agent in this pane as a manager (`Request::Manager`): what changes is what is shown of it.
+    manager: AtomicBool,
     /// Whether the pane was started with a command (`agent start` / `Launch` with `input`).
     started_as_agent: bool,
     inner: Mutex<PaneInner>,
@@ -720,6 +724,16 @@ impl Pane {
         }
     }
 
+    /// The pane that started this one, or that the person gave it as its parent.
+    fn parent(&self) -> Option<u32> {
+        *lock(&self.parent_pane)
+    }
+
+    /// Whether the person marked the agent in this pane as a manager.
+    fn is_manager(&self) -> bool {
+        self.manager.load(Ordering::Acquire)
+    }
+
     fn info(&self) -> PaneInfo {
         let inner = lock(&self.inner);
         PaneInfo {
@@ -735,8 +749,9 @@ impl Pane {
             status: inner.status.clone(),
             name: inner.name.clone(),
             ports: inner.ports.clone(),
-            parent: self.parent_pane,
+            parent: self.parent(),
             children: Vec::new(),
+            manager: self.is_manager(),
         }
     }
 
@@ -750,7 +765,7 @@ impl Pane {
             ports: inner.ports.clone(),
             chat: (!inner.chat_over).then(|| self.chat.clone()).flatten(),
             pid: Some(self.pid).filter(|&pid| pid > 0),
-            parent: self.parent_pane,
+            parent: self.parent(),
         }
     }
 
@@ -975,7 +990,7 @@ impl Server {
     fn parent_panes_list(&self) -> Vec<(u32, u32)> {
         let mut list: Vec<(u32, u32)> = lock(&self.panes)
             .values()
-            .filter_map(|pane| pane.parent_pane.map(|parent| (pane.id, parent)))
+            .filter_map(|pane| pane.parent().map(|parent| (pane.id, parent)))
             .collect();
         list.sort_unstable();
         list
@@ -994,7 +1009,7 @@ impl Server {
                 let inner = lock(&pane.inner);
                 Relation {
                     id: pane.id,
-                    parent: pane.parent_pane,
+                    parent: pane.parent(),
                     is_agent: pane.is_agent(&inner, config),
                     exited: inner.exited,
                 }
@@ -1064,7 +1079,8 @@ impl Server {
         let pane = Arc::new(Pane {
             id: spec.pane,
             pid,
-            parent_pane,
+            parent_pane: Mutex::new(parent_pane),
+            manager: AtomicBool::new(false),
             started_as_agent: spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
@@ -1101,7 +1117,7 @@ impl Server {
             chat,
         });
         lock(&self.panes).insert(spec.pane, pane.clone());
-        if let Some(parent) = pane.parent_pane {
+        if let Some(parent) = pane.parent() {
             self.tell_everyone(&Reply::Parent { pane: spec.pane, parent: Some(parent) });
         }
         // The window that asked for a chat pane is told its key before the program in it can print a word: the reader
@@ -1515,7 +1531,7 @@ impl Server {
     /// on `Waiting` / `Done` / `Error`, surfaces the child's ask on the parent's `asked` entry and emits
     /// a structured `SubagentWake` notification to the parent pane.
     fn propagate_to_parent(&self, child: &Pane, child_inner: &PaneInner) {
-        let Some(parent_id) = child.parent_pane else {
+        let Some(parent_id) = child.parent() else {
             return;
         };
         if parent_id == child.id {
@@ -1778,7 +1794,7 @@ impl Server {
     fn subtree_ids(&self, root: u32) -> Vec<u32> {
         let relations: Vec<(u32, Option<u32>)> = lock(&self.panes)
             .values()
-            .map(|pane| (pane.id, pane.parent_pane))
+            .map(|pane| (pane.id, pane.parent()))
             .collect();
         wire::subtree_panes(root, &relations)
     }
@@ -1791,7 +1807,7 @@ impl Server {
         lock(&self.parent_reports).remove(&id);
         lock(&self.held_inputs).remove(&id);
         crate::asked::clear_subagent_asks_for(id);
-        if let Some(parent_id) = pane.parent_pane
+        if let Some(parent_id) = pane.parent()
             && let Some(parent) = self.pane(parent_id)
         {
             let mut parent_inner = lock(&parent.inner);
@@ -1867,7 +1883,7 @@ impl Server {
         };
         let relations: Vec<(u32, Option<u32>)> = lock(&self.panes)
             .values()
-            .map(|p| (p.id, p.parent_pane))
+            .map(|p| (p.id, p.parent()))
             .collect();
         let mut out = Vec::with_capacity(panes.len());
         for pane in panes {
@@ -1948,7 +1964,7 @@ impl Server {
             out.push(wire::PaneExplain {
                 pane: pane.id,
                 name: info.name,
-                parent_pane: pane.parent_pane,
+                parent_pane: pane.parent(),
                 child_panes,
                 process: info.process,
                 pid: pane.pid,
@@ -1982,7 +1998,7 @@ impl Server {
             let info = pane.info();
             records.push(serde_json::json!({
                 "pane": info.id,
-                "parent_pane": pane.parent_pane,
+                "parent_pane": pane.parent(),
                 "name": info.name,
                 "process": info.process,
                 "cwd": info.cwd,
@@ -2202,6 +2218,16 @@ impl Server {
             self.tell_everyone(&Reply::Appeared(pane.info()));
         }
         Ok(id)
+    }
+
+    /// Marks the agent in a pane as a manager, or takes the mark away. The mark is the person's word and changes nothing about the pane;
+    /// every window is told, so that all of them show it.
+    fn set_manager(&self, id: u32, on: bool) -> Result<(), String> {
+        let pane = self.pane(id).ok_or("no such pane")?;
+        if pane.manager.swap(on, Ordering::AcqRel) != on {
+            self.tell_everyone(&Reply::Manager { pane: id, on });
+        }
+        Ok(())
     }
 
     /// What a pane shows, as plain text.
@@ -2526,6 +2552,14 @@ impl Server {
                     client.reply(&tmuxsrv::told(&state));
                 }
             }
+            Request::Manager { pane, on } => match self.set_manager(pane, on) {
+                Ok(()) => {
+                    client.reply(&Reply::Ok);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -2661,7 +2695,8 @@ impl tmuxsrv::Host for Server {
         let pane = Arc::new(Pane {
             id,
             pid: 0,
-            parent_pane: None,
+            parent_pane: Mutex::new(None),
+            manager: AtomicBool::new(false),
             started_as_agent: false,
             inner: Mutex::new(PaneInner {
                 term,
@@ -3439,6 +3474,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::Close { .. }
                     | Request::CloseSubtree { .. }
                     | Request::Status { .. }
+                    | Request::Manager { .. }
                     | Request::ReadRuns { .. },
                 Reply::Ok,
             )
@@ -4889,7 +4925,8 @@ sleep 6
         let pane = Arc::new(Pane {
             id: spec.pane,
             pid: 0,
-            parent_pane: spec.parent_pane.filter(|&p| p != spec.pane),
+            parent_pane: Mutex::new(spec.parent_pane.filter(|&p| p != spec.pane)),
+            manager: AtomicBool::new(false),
             started_as_agent: spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
@@ -5777,6 +5814,64 @@ sleep 6
         let first_flushed = target_rx.recv_timeout(Duration::from_secs(1)).expect("first held input flushed");
         assert_eq!(String::from_utf8_lossy(&first_flushed), "msg-3");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_manager_mark_is_kept_by_the_server_told_to_every_window_and_listed_with_the_pane() {
+        let dir = folder("manager-mark");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec = match spawn(1, Some("claude\r")) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (pane, _) = seated_without_pty(&server, &spec);
+        let within = Duration::from_secs(5);
+        let marks = |window: &Window| window.wait_for(within, |reply| match reply {
+            Reply::Welcome { panes, .. } => Some(panes.iter().map(|info| info.manager).collect::<Vec<_>>()),
+            _ => None,
+        });
+        let mut one = Window::open(&path);
+        let other = Window::open(&path);
+        assert_eq!(marks(&one), Some(vec![false]), "nothing is marked until a person says so");
+        assert_eq!(marks(&other), Some(vec![false]));
+        assert!(!pane.is_manager());
+
+        // Marked from one window: that one is told and answered (in whichever order), the other is told, and the server lists the pane as one.
+        one.send(&Request::Manager { pane: 1, on: true });
+        let (mut told, mut answered) = (false, false);
+        one.wait_for(within, |reply| {
+            match reply {
+                Reply::Manager { pane: 1, on: true } => told = true,
+                Reply::Ok => answered = true,
+                _ => {}
+            }
+            (told && answered).then_some(())
+        });
+        assert!(told, "the window that asked hears it like the others");
+        assert!(answered, "the window that asked is answered");
+        assert!(other.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 1, on: true }).then_some(())).is_some());
+        assert!(pane.is_manager() && server.infos()[0].manager);
+        // A window that comes later finds it in the welcome, and a pane that is marked carries no more than a flag: nothing else of it changed.
+        let late = Window::open(&path);
+        assert_eq!(marks(&late), Some(vec![true]));
+        assert_eq!(pane.info().parent, None);
+
+        // The same word again is no news: the first the other window hears after is that the mark is taken away.
+        one.send(&Request::Manager { pane: 1, on: true });
+        one.send(&Request::Manager { pane: 1, on: false });
+        let heard = other.wait_for(within, |reply| match reply {
+            Reply::Manager { pane: 1, on } => Some(*on),
+            _ => None,
+        });
+        assert_eq!(heard, Some(false));
+        assert!(!pane.is_manager());
+        one.send(&Request::Manager { pane: 99, on: true });
+        let said = one.wait_for(within, |reply| match reply {
+            Reply::Error { pane: Some(99), message } => Some(message.clone()),
+            _ => None,
+        });
+        assert_eq!(said.as_deref(), Some("no such pane"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

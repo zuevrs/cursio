@@ -121,6 +121,8 @@ pub enum News {
     TmuxReset,
     /// A start that this pane asked for was refused by the caps (`asked::refusal_of` has the words): its row says so.
     Refused(u32),
+    /// The agent in a pane was marked as a manager, or the mark was taken away (from this window or another): what shows it is drawn again.
+    Manager { pane: u32, on: bool },
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -505,6 +507,9 @@ struct Shared {
     chat_tokens: AtomicBool,
     /// Maps a child pane to its `parent_pane` when spawned as a subagent.
     parent_panes: Mutex<HashMap<u32, u32>>,
+    /// The panes whose agent a person marked as a manager, as the server says (`PaneInfo::manager`, `Reply::Manager`): the mark is the
+    /// person's word and the server keeps it, so that every window shows it.
+    managers: Mutex<HashSet<u32>>,
     /// The pid of each pane's own program, as the server said it when this window first looked at the pane (`Reply::Info`):
     /// `panes` has it only for the panes that were there when the window connected.
     shell_pids: Mutex<HashMap<u32, u32>>,
@@ -631,6 +636,7 @@ impl Session {
             .max()
             .unwrap_or(0)
             + 1;
+        let managers: HashSet<u32> = open.panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
         let shared = Arc::new(Shared {
             link: Mutex::new(Link::Up(open.writer.clone())),
             sinks: Mutex::new(HashMap::new()),
@@ -655,6 +661,7 @@ impl Session {
                     .filter(|&(c, p)| c != p)
                     .collect(),
             ),
+            managers: Mutex::new(managers),
             shell_pids: Mutex::new(HashMap::new()),
             subagent_wakes: Mutex::new(Vec::new()),
         });
@@ -739,7 +746,8 @@ impl Session {
     pub fn request(&self, request: &Request) {
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
-            Request::Close { .. } | Request::CloseSubtree { .. } | Request::ReadRuns { .. } => Fate::Keep,
+            // A mark is small, and said again does no harm: it waits for a link that is being mended.
+            Request::Close { .. } | Request::CloseSubtree { .. } | Request::ReadRuns { .. } | Request::Manager { .. } => Fate::Keep,
             _ => Fate::Drop,
         };
         self.send(wire::control(request), fate);
@@ -769,6 +777,21 @@ impl Session {
     #[allow(dead_code)]
     pub fn parent_pane(&self, child: u32) -> Option<u32> {
         lock(&self.shared.parent_panes).get(&child).copied()
+    }
+
+    /// Whether the agent in `pane` was marked as a manager, by this window or another.
+    pub fn is_manager(&self, pane: u32) -> bool {
+        lock(&self.shared.managers).contains(&pane)
+    }
+
+    /// Marks the agent in `pane` as a manager, or takes the mark away: known here at once, and told to the server, which tells the
+    /// other windows. The mark changes nothing about the pane but what is shown of it.
+    pub fn set_manager(&self, pane: u32, on: bool) {
+        {
+            let mut managers = lock(&self.shared.managers);
+            if on { managers.insert(pane) } else { managers.remove(&pane) };
+        }
+        self.request(&Request::Manager { pane, on });
     }
 
     /// The pid of the pane's own program on the computer of the server, once the server has said it (when this window
@@ -1093,6 +1116,8 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
             }
         }
     }
+    // What the server says of the marks is what is true now: another window may have changed them while this one was away.
+    *lock(&shared.managers) = panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
     *lock(&shared.pulse) = Pulse::now();
     let sinks: Vec<(u32, Arc<Sink>)> = lock(&shared.sinks)
         .iter()
@@ -1224,9 +1249,17 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             }
             Outgoing::Reply(Reply::Appeared(info)) => bring_news(shared, News::Appeared(Box::new(info))),
             Outgoing::Reply(Reply::Named { pane, name }) => bring_news(shared, News::Named { pane, name }),
+            Outgoing::Reply(Reply::Manager { pane, on }) => {
+                {
+                    let mut managers = lock(&shared.managers);
+                    if on { managers.insert(pane) } else { managers.remove(&pane) };
+                }
+                bring_news(shared, News::Manager { pane, on });
+            }
             Outgoing::Reply(Reply::Gone { pane }) => {
                 lock(&shared.parent_panes).retain(|&c, &mut p| c != pane && p != pane);
                 lock(&shared.subagent_wakes).retain(|w| w.child_pane != pane && w.parent_pane != pane);
+                lock(&shared.managers).remove(&pane);
                 lock(&shared.shell_pids).remove(&pane);
                 crate::asked::clear_subagent_asks_for(pane);
                 crate::asked::clear_refusal(pane);
@@ -1437,6 +1470,7 @@ mod tests {
             ports: Vec::new(),
             parent: None,
             children: Vec::new(),
+            manager: false,
         }
     }
 
@@ -2325,6 +2359,34 @@ sleep 30
         until_is(true, 131);
         server.say(&Reply::Gone { pane: 131 });
         until_is(false, 131);
+    }
+
+    #[test]
+    fn a_mark_as_manager_is_known_here_at_once_told_to_the_server_and_heard_from_another_window() {
+        let server = fake(44);
+        let mut lead = info(150, Some("lead"));
+        lead.manager = true;
+        lock(&server.panes).extend([lead, info(151, None)]);
+        let session = server.session(Duration::from_secs(2));
+        assert!(session.is_manager(150) && !session.is_manager(151), "what the welcome says of the panes is what the window knows");
+        let mut news = session.news();
+        // Marked here: known at once, and the server is asked to keep it (and to tell the other windows).
+        session.set_manager(151, true);
+        assert!(session.is_manager(151));
+        let heard = server.heard_within(Duration::from_millis(400));
+        assert!(heard.contains(&Heard::Request(0, Request::Manager { pane: 151, on: true })), "{heard:?}");
+        // Another window takes the first mark away: this one hears, and draws again.
+        server.say(&Reply::Manager { pane: 150, on: false });
+        assert_eq!(news_within(&mut news, 1), vec![News::Manager { pane: 150, on: false }]);
+        assert!(!session.is_manager(150) && session.is_manager(151));
+        // A pane that goes is no manager any more.
+        server.say(&Reply::Gone { pane: 151 });
+        assert_eq!(news_within(&mut news, 1), vec![News::Gone(151)]);
+        assert!(!session.is_manager(151));
+        // And a mark that another window made is heard as well.
+        server.say(&Reply::Manager { pane: 150, on: true });
+        assert_eq!(news_within(&mut news, 1), vec![News::Manager { pane: 150, on: true }]);
+        assert!(session.is_manager(150));
     }
 
     #[test]
