@@ -190,11 +190,9 @@ pub fn extract_compiler_errors(log_output: &str) -> (Option<String>, Vec<String>
                     None => trimmed.to_string(),
                 });
             }
-        } else if in_error_block && trimmed.is_empty() {
-            in_error_block = false;
-            continue;
         } else if in_error_block
-            && (trimmed.starts_with("warning:")
+            && (trimmed.is_empty()
+                || trimmed.starts_with("warning:")
                 || trimmed.starts_with("Compiling ")
                 || trimmed.starts_with("Finished "))
         {

@@ -1635,13 +1635,13 @@ pub fn serve<R: BufRead, W: Write>(
                 write_frame(ctx.writer, &resp)?;
             }
             "event" => {
-                if let Ok(event) = serde_json::from_value::<Event>(req.params) {
-                    if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Ok(event) = serde_json::from_value::<Event>(req.params)
+                    && let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         plugin.event(&mut ctx, event);
-                    })) {
-                        let msg = panic_message(payload);
-                        return Err(Error::new("panic", format!("panic in event: {msg}")));
-                    }
+                    }))
+                {
+                    let msg = panic_message(payload);
+                    return Err(Error::new("panic", format!("panic in event: {msg}")));
                 }
                 if let Some(id) = req.id {
                     let resp = RpcResponse { id, result: Some(json!({ "ok": true })), error: None };
