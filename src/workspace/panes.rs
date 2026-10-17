@@ -301,7 +301,7 @@ impl Workspace {
         // Panes the server runs that no tab shows: each gets one.
         let mut strays: Vec<&PaneInfo> = live
             .values()
-            .filter(|info| !shown.contains(&info.id) && crate::tmuxcc::tmux_pane(info.id).is_none())
+            .filter(|info| !shown.contains(&info.id) && info.tab.is_none() && crate::tmuxcc::tmux_pane(info.id).is_none())
             .collect();
         strays.sort_by_key(|info| info.id);
         for info in strays {
