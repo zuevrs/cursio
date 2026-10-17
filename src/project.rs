@@ -1294,16 +1294,31 @@ mod tests {
     }
 
     /// A process that burns a core for a third of a second has used about that much CPU time in the numbers of `proc_stat_of`:
-    /// in the kernel's own ticks (125/3 of a nanosecond on Apple Silicon) it would have used a fortieth of it.
+    /// in the kernel's own ticks (125/3 of a nanosecond on Apple Silicon) it would have used a fortieth of it. Measures the
+    /// burn by the process's POSIX CPU clock (`getrusage`) rather than wall time so OS preemption under load does not cut the
+    /// work short.
     #[cfg(target_os = "macos")]
     #[test]
     fn cpu_time_of_a_process_is_in_milliseconds_and_not_in_ticks_of_the_kernel() {
+        fn rusage_ms() -> u64 {
+            // SAFETY: `usage` is zero-initialized and `getrusage(RUSAGE_SELF)` writes it in place.
+            unsafe {
+                let mut usage: libc::rusage = std::mem::zeroed();
+                assert_eq!(libc::getrusage(libc::RUSAGE_SELF, &mut usage), 0);
+                let user = usage.ru_utime.tv_sec as u64 * 1_000 + usage.ru_utime.tv_usec as u64 / 1_000;
+                let sys = usage.ru_stime.tv_sec as u64 * 1_000 + usage.ru_stime.tv_usec as u64 / 1_000;
+                user + sys
+            }
+        }
         let me = std::process::id();
         let before = proc_stat_of(me, 1).expect("current process stat must be readable").cpu_ms;
-        let began = std::time::Instant::now();
+        let cpu_began = rusage_ms();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let mut sum = 0u64;
-        while began.elapsed() < std::time::Duration::from_millis(330) {
-            sum = sum.wrapping_add(std::hint::black_box(began.elapsed().subsec_nanos() as u64));
+        while rusage_ms().saturating_sub(cpu_began) < 330 && std::time::Instant::now() < deadline {
+            for step in 0..10_000u64 {
+                sum = sum.wrapping_add(std::hint::black_box(step));
+            }
         }
         std::hint::black_box(sum);
         let used = proc_stat_of(me, 1).expect("current process stat must be readable").cpu_ms - before;
