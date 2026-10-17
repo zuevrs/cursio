@@ -13,7 +13,7 @@ use crate::theme::{Theme, mix};
 use crate::widgets::{self, Face};
 use crate::workspace::glyph;
 use crate::{assets, mark};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, Escape, InputEvent, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -290,15 +290,21 @@ impl QuickEntryView {
         }
     }
 
+    /// A key, as `quick_entry::key` has it. Whether the bar took it: what it takes is not also done by the field.
+    fn press(&mut self, key: &str, mods: Mods, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let act = quick_entry::key(key, mods, self.is_empty(cx), self.list.is_some(), &self.target());
+        if matches!(act, Act::Pass | Act::Newline) {
+            return false;
+        }
+        cx.stop_propagation();
+        self.act(act, window, cx);
+        true
+    }
+
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let held = &event.keystroke.modifiers;
         let mods = Mods { cmd: held.platform, shift: held.shift, alt: held.alt, ctrl: held.control };
-        let act = quick_entry::key(&event.keystroke.key, mods, self.is_empty(cx), self.list.is_some(), &self.target());
-        if !matches!(act, Act::Pass | Act::Newline) {
-            // The field would take Return, Tab and Escape as its own: what the bar does with them is not also done there.
-            cx.stop_propagation();
-            self.act(act, window, cx);
-        }
+        self.press(&event.keystroke.key, mods, window, cx);
     }
 
     // ---- drawing --------------------------------------------------------------------------------------------------------
@@ -622,6 +628,17 @@ impl Render for QuickEntryView {
         div()
             .size_full()
             .relative()
+            // Return and Escape are actions of the field, and actions are dispatched before the listeners of keys: they are asked
+            // before the field is, or it would take them for a new line or for nothing. The arrows and Tab are not the field's
+            // (`app::field_keys` takes them from it), and the window root's Tab is taken away in this context (`app::bind_keys`).
+            .key_context("QuickEntry")
+            .capture_action(cx.listener(|this, action: &Enter, window, cx| {
+                let mods = Mods { cmd: action.secondary, shift: action.shift, ..Mods::default() };
+                this.press("enter", mods, window, cx);
+            }))
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                this.press("escape", Mods::default(), window, cx);
+            }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.on_key(event, window, cx)))
             .child(column)
     }

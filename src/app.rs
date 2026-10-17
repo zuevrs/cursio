@@ -390,6 +390,10 @@ fn bind_keys(cx: &mut gpui_kit::App) {
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }
+    // The quick-entry bar keeps Tab for its list of targets: the window root would move the focus off the field with it.
+    for keys in ["tab", "shift-tab"] {
+        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("QuickEntry")));
+    }
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
 }

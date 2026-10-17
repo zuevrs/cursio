@@ -39,6 +39,7 @@ use std::time::{Duration, Instant, SystemTime};
 mod schedules;
 mod asking;
 mod watching;
+mod quick;
 use watching::{FarJob, Watching};
 
 /// How often the config file is looked at, to take up what was changed in it
@@ -168,6 +169,8 @@ pub struct Shell {
     asks_refused: Option<crate::waiting::Refused>,
     /// The frame, while it is up.
     region: Option<RegionPanel>,
+    /// The quick-entry bar, when it is up, and what is kept of it from one time to the next (`shell/quick.rs`).
+    quick: quick::Quick,
     /// The picture that was taken last, and what was last said of the
     /// pointing, for a test to look at.
     region_last: Option<PathBuf>,
@@ -360,6 +363,7 @@ impl Shell {
             asks_answered: 0,
             asks_refused: None,
             region: None,
+            quick: quick::Quick::default(),
             region_last: None,
             region_note: None,
             region_count: 0,
@@ -782,6 +786,7 @@ impl Shell {
             WorkspaceEvent::Inbox => self.open_inbox(window, cx),
             WorkspaceEvent::ScheduleRuns => self.show_schedule_runs(window, cx),
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
+            WorkspaceEvent::QuickEntry => self.toggle_quick_entry(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
             WorkspaceEvent::RailPick(pick) | WorkspaceEvent::Setting(pick) => self.pick(pick, window, cx),
@@ -1668,6 +1673,7 @@ impl Shell {
                 self.open_settings(window, cx);
             }
             Command::Quit => self.quit(window, cx),
+            Command::QuickEntry => self.toggle_quick_entry(window, cx),
         }
     }
 

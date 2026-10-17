@@ -60,6 +60,7 @@ impl Workspace {
             Command::NextAttention => self.next_attention(window, cx),
             Command::AnswerAgents => cx.emit(WorkspaceEvent::Inbox),
             Command::PointAtScreen => cx.emit(WorkspaceEvent::PointAtScreen),
+            Command::QuickEntry => cx.emit(WorkspaceEvent::QuickEntry),
             Command::NextTab => self.step_tab(1, window, cx),
             Command::PreviousTab => self.step_tab(-1, window, cx),
             Command::NextPane => self.step_pane(1, window, cx),

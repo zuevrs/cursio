@@ -370,6 +370,23 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The sheet of a new task, with these words already as what the agent is to do (the quick-entry bar): the person reads them there and
+    /// presses the button. Whether it could be opened (a tab on another computer makes no task: the line says so).
+    pub fn open_new_task_with(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.machine.is_some() {
+            return Err("A task is made on this Mac, from a tab of this Mac: this tab is on another computer".to_string());
+        }
+        self.open_new_task(window, cx);
+        match &self.task {
+            Some(Dialog::New(form)) => {
+                let prompt = form.prompt.clone();
+                prompt.update(cx, |prompt, cx| prompt.set_value(words.trim(), window, cx));
+                Ok(())
+            }
+            _ => Err("There is no folder to make a task from".to_string()),
+        }
+    }
+
     fn task_pick_repo(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(Dialog::New(form)) = &mut self.task else {
             return;

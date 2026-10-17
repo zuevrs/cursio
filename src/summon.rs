@@ -36,6 +36,8 @@ pub enum Command {
     /// Go to the pane of the agent that has waited for the user longest; again,
     /// to the next one.
     NextWaiting,
+    /// The quick-entry bar over every window: a field that takes the keyboard and nothing else. Again, it goes.
+    QuickEntry,
 }
 
 impl Command {
@@ -56,6 +58,7 @@ impl Command {
             Command::Inbox => 12,
             Command::PointAtScreen => 13,
             Command::NextWaiting => 14,
+            Command::QuickEntry => 15,
         }
     }
 
@@ -75,6 +78,7 @@ impl Command {
             12 => Command::Inbox,
             13 => Command::PointAtScreen,
             14 => Command::NextWaiting,
+            15 => Command::QuickEntry,
             _ => return None,
         })
     }
@@ -334,10 +338,11 @@ mod tests {
             Command::Inbox,
             Command::PointAtScreen,
             Command::NextWaiting,
+            Command::QuickEntry,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
         assert_eq!(Command::from_tag(0), None);
-        assert_eq!(Command::from_tag(15), None);
+        assert_eq!(Command::from_tag(16), None);
     }
 }

@@ -417,6 +417,8 @@ pub enum WorkspaceEvent {
     Schedules(Option<usize>),
     /// The settings are to be opened where checkpoints are switched on (the bar's popover of the checkpoints).
     CheckpointSettings,
+    /// The quick-entry bar is to be opened, or put away when it is open (the palette's way to the menu bar's row).
+    QuickEntry,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
