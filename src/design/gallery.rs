@@ -606,7 +606,7 @@ fn buttons(theme: &Theme) -> Div {
 
 fn choices(theme: &Theme) -> Div {
     let segmented = controls::segmented(*theme)
-        .child(named(controls::segment("gallery-seg-chat", "Chat", true, *theme), "gallery-seg-chat"))
+        .child(named(controls::segment("gallery-seg-chat", "Thread", true, *theme), "gallery-seg-chat"))
         .child(controls::segment("gallery-seg-terminal", "Terminal", false, *theme))
         .child(controls::segment("gallery-seg-split", "Split", false, *theme));
     let switches = div()
@@ -673,7 +673,7 @@ fn menus(theme: &Theme) -> Div {
         .p(px(6.0))
         .rounded(px(R_CONTROL))
         .tone(theme, Tone::Floating)
-        .child(menu_row(theme, "New chat", MenuLook { icon: Some(assets::CHAT), keys: Some("\u{2318}N".into()), destructive: false }, false))
+        .child(menu_row(theme, "New thread", MenuLook { icon: Some(assets::CHAT), keys: Some("\u{2318}N".into()), destructive: false }, false))
         .child(menu_row(theme, "Split right", MenuLook { icon: Some(assets::SPLIT_RIGHT), keys: Some("\u{2318}D".into()), destructive: false }, true))
         .child(menu_row(theme, "Rename", MenuLook { icon: Some(assets::PENCIL), keys: None, destructive: false }, false))
         .child(menu_row(theme, "Close tab", MenuLook { icon: Some(assets::CLOSE), keys: Some("\u{2318}W".into()), destructive: true }, false));
@@ -731,7 +731,7 @@ fn states(theme: &Theme) -> Div {
             .flex()
             .flex_col()
             .gap(px(LG))
-            .child(controls::state_block(Phase::Empty, Room::Page, "No sessions yet", theme).icon(assets::CHAT).hint("Start one with a new chat."))
+            .child(controls::state_block(Phase::Empty, Room::Page, "No sessions yet", theme).icon(assets::CHAT).hint("Start one with a new thread."))
             .child(
                 controls::state_block(Phase::Failed, Room::Page, "Could not load the session", theme)
                     .reason("connection reset by peer", "Menlo")
