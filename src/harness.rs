@@ -959,6 +959,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         eprintln!("cursio: no settings to type in");
                     }
                 }
+                "settingsplugininstall" => {
+                    let text = unescape(rest);
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_plugin_install(&text, window, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
                 "railshot" => {
                     let mut parts = rest.split_whitespace();
                     let which = parts.next().unwrap_or("pill").to_string();
