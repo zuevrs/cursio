@@ -7371,9 +7371,11 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .children(lit),
     );
     // What the agent ends a turn with, what it asks, and what the user said come up from a little below as they clear (see `motion::arrive`;
-    // a message that the agent took from the queue comes up from the line over the field as that line goes); the rest fades in.
+    // a message that the agent took from the queue comes up from the line over the field as that line goes); a tool row and the header line
+    // of a group appear whole in one frame (`fades`); the rest fades in.
     let come = match item {
         Item::Footer { .. } | Item::Ask(_) | Item::User { .. } => motion::arrive(outer, arrival),
+        _ if !fades(item, slot.shown) => outer.into_any_element(),
         // What the list glides in comes whole: the glide is its coming (see `glide`).
         _ => fade_in(outer, arrival.filter(|_| !view.read_with(cx, |this, _| this.glides(ix)).unwrap_or(false))),
     };
@@ -7478,6 +7480,14 @@ fn fade_key(place: usize, was: u64) -> usize {
     let mut hasher = DefaultHasher::new();
     (place, was).hash(&mut hasher);
     hasher.finish() as usize
+}
+
+/// Whether a row that has just arrived fades in. A tool row (`Item::Tool`) and the header line of a group (`Shown::Run`) appear whole in
+/// one frame (study §1 E1, E2); a thought's header row is not isolated in the recording's frames, and the other rows keep their fade. The
+/// answer's own streamed text (`Item::Said`) is not touched by the chunk fade: whether Cursor fades the text of an answer is not in the
+/// recording.
+fn fades(item: &Item, shown: Shown) -> bool {
+    !matches!(item, Item::Tool(_)) && !matches!(shown, Shown::Run(_))
 }
 
 /// The row, fading in over `Tempo::COME` when it has a `key` (it just came, and motion is wanted), and as it is when it has none.
@@ -9188,6 +9198,24 @@ fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>
         .into_any_element()
 }
 
+/// Cuts the capped words of a thought into what sits above the last line (`before`, empty when the thought is a single line so far),
+/// whether a paragraph gap separates `before` from the last line (`para_gap`), the last line itself (`last`), and the byte length of
+/// the settled prefix before `last` (`prefix_len`, which stays constant while `last` grows mid-line and advances only when a new line
+/// begins after a newline, so a line fades once as a whole and never blinks when a chunk cuts a word and re-wraps it).
+fn split_thought_tail(words: &str) -> (&str, bool, &str, usize) {
+    let trimmed = words.trim_end_matches('\n');
+    match trimmed.rfind('\n') {
+        Some(nl) => {
+            let raw_before = &trimmed[..=nl];
+            let before = raw_before.trim_end_matches('\n');
+            let para_gap = !before.is_empty() && raw_before.ends_with("\n\n");
+            let last = &trimmed[nl + 1..];
+            (before, para_gap, last, raw_before.len())
+        }
+        None => ("", false, trimmed, 0),
+    }
+}
+
 /// A line that stands for what an agent thought: open with live elapsed seconds while the thought is the active last item of a turn
 /// at work (`Thinking 3s…`), and auto-collapsed into a single quiet line (`Thought for 3s`) that expands on click once done.
 fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
@@ -9244,22 +9272,48 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .gap(px(S1))
         .child(div().flex().child(header))
         .when(open || moving.is_some(), |this| {
+            let build_view = move |id: gpui_kit::ElementId, words: String| {
+                TextView::markdown(id, words)
+                    .style(prose_style(theme))
+                    .text_color(dim)
+                    .on_link_click(|url, _, _, cx| {
+                        if crate::links::allowed(url) || crate::links::local_file(url).is_some() {
+                            crate::links::open(url, cx);
+                        }
+                    })
+            };
+            let capped = capped_lines(text);
+            let (before, para_gap, last, prefix_len) = split_thought_tail(&capped);
+            let last_line = named(
+                div().w_full().child(in_pieces(("thinking-last", ix), last, build_view)),
+                move || format!("chat-thought-line-{ix}"),
+            );
+            let last_el = widgets::eased(
+                thinking && widgets::moves(),
+                last_line,
+                ("thought-chunk", fade_key(ix, prefix_len as u64)),
+                widgets::Tempo::CHUNK_IN.time,
+                |line: Div, done| line.opacity(motion::chunk_alpha(widgets::Tempo::CHUNK_IN.time.mul_f32(done))),
+            );
+            let pieces = if before.is_empty() {
+                last_el
+            } else {
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .when(para_gap, |col| col.gap(px(10.0)))
+                    .child(in_pieces(("thinking", ix), before, build_view))
+                    .child(last_el)
+                    .into_any_element()
+            };
             let content = div()
                 .pl(px(16.0 + S2))
                 .text_size(px(CODE))
                 .text_color(dim)
                 .line_height(relative(PROSE_LINE))
                 // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
-                .child(in_pieces(("thinking", ix), &capped_lines(text), |id, words| {
-                    TextView::markdown(id, words)
-                        .style(prose_style(theme))
-                        .text_color(dim)
-                        .on_link_click(|url, _, _, cx| {
-                            if crate::links::allowed(url) || crate::links::local_file(url).is_some() {
-                                crate::links::open(url, cx);
-                            }
-                        })
-                }));
+                .child(pieces);
             this.child(motion::reveal(content, ("thought-body", ix), moving, widgets::Tempo::OPEN))
         })
         .into_any_element()
@@ -10554,6 +10608,41 @@ mod tests {
         assert_ne!(fade_key(3, 7), fade_key(3, 8));
         assert_eq!(fade_key(3, 7), fade_key(3, 7));
         assert!(ARRIVED > widgets::Tempo::COME.time && ARRIVED > widgets::Tempo::OPEN.time, "the moves are over before the row is looked at as an ordinary one");
+    }
+
+    #[test]
+    fn tool_rows_and_group_headers_have_no_arrival_fade_while_other_rows_do() {
+        let tool = tool("t1", "Read a.rs", "read", ToolState::Done);
+        let thought = Item::Thought("Mapping the loader".into());
+        let said = Item::Said("Here is the answer.".into());
+        let plan = Item::Plan(Vec::new());
+        assert!(!fades(&tool, Shown::Plain), "a tool row never fades");
+        assert!(!fades(&tool, Shown::Inside(0)), "a tool row inside an open run never fades");
+        assert!(!fades(&tool, Shown::Run(3)), "a tool row heading a run never fades");
+        assert!(!fades(&thought, Shown::Run(1)), "a group header line (Shown::Run) never fades");
+        assert!(!fades(&said, Shown::Run(2)), "any row whose slot is Shown::Run never fades");
+        assert!(fades(&thought, Shown::Plain), "a thought row when not Shown::Run keeps its fade");
+        assert!(fades(&thought, Shown::Inside(0)), "a thought row inside an open run keeps its fade");
+        assert!(fades(&said, Shown::Plain), "an answer row keeps its arrival fade");
+        assert!(fades(&plan, Shown::Plain), "a plan row keeps its arrival fade");
+        assert!(fades(&user("hi"), Shown::Plain));
+        assert!(fades(&footer(), Shown::Plain));
+    }
+
+    #[test]
+    fn a_streamed_thought_line_keeps_its_chunk_key_as_it_grows_mid_word_and_advances_on_a_new_line() {
+        let (before, para_gap, last, prefix_a) = split_thought_tail("Checking the session load");
+        assert_eq!((before, para_gap, last, prefix_a), ("", false, "Checking the session load", 0));
+        // A chunk that extends the same line mid-word keeps the same prefix length, so the line does not blink.
+        let (before, para_gap, last, prefix_b) = split_thought_tail("Checking the session loader and wire types");
+        assert_eq!((before, para_gap, last, prefix_b), ("", false, "Checking the session loader and wire types", 0));
+        assert_eq!(fade_key(1, prefix_a as u64), fade_key(1, prefix_b as u64));
+        // A new paragraph advances the prefix length and notes the paragraph gap.
+        let (before, para_gap, last, prefix_c) = split_thought_tail("**Mapping**\n\nSecond line cut mid-wo");
+        assert_eq!((before, para_gap, last, prefix_c), ("**Mapping**", true, "Second line cut mid-wo", 13));
+        let (_, _, last_grown, prefix_d) = split_thought_tail("**Mapping**\n\nSecond line cut mid-word and wrapped");
+        assert_eq!((last_grown, prefix_d), ("Second line cut mid-word and wrapped", 13));
+        assert_ne!(fade_key(1, prefix_a as u64), fade_key(1, prefix_c as u64));
     }
 
     fn waiting(text: &str) -> Item {
