@@ -324,8 +324,9 @@ impl ChatView {
             view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
         });
         let words = self.ask.field.read(cx).text().to_string();
-        // The rings of the rows are the keyboard's: they show while the card or its field has it, not while it is on a button.
-        let focused = self.ask.focus.is_focused(window) || self.ask.field.read(cx).focus.is_focused(window);
+        // The rings of the rows are the keyboard's: they show while the card has it, not while it is on a button, and not while it is in the
+        // row for words, where the caret says it (a picked row is a tone, and the accent is the one button's).
+        let focused = self.ask.focus.is_focused(window);
         // The row for words has its field in it from the start: the agent's own words for the row are what it says until something is written.
         if spec.other.is_some() {
             let words = ask_card::field_words(&spec);
