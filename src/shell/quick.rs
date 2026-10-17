@@ -329,14 +329,18 @@ impl Shell {
     /// Words that were dictated, typed in the field of the bar when the bar asked for them and is up. Whether they were.
     pub(super) fn quick_dictated(&mut self, words: &str, cx: &mut Context<Self>) -> bool {
         let Some(panel) = &self.quick.panel else {
+            // The bar was put away while it listened, and the last of what it heard comes now: it is for the draft that was kept.
+            if self.quick.capture.words_go_to_draft() {
+                self.quick.draft.dictate(words);
+                return true;
+            }
             return false;
         };
         if !self.quick.capture.words_go_to_bar(true) {
             return false;
         }
         let (handle, view) = (panel.handle, panel.view.clone());
-        // A space after, so that the next words do not run into these, as they are typed in a pane.
-        let text = format!("{words} ");
+        let text = quick_entry::dictated(&view.read(cx).text(cx), words);
         let _ = handle.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_text(&text, window, cx)));
         true
     }

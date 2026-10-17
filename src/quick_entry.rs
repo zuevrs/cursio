@@ -206,6 +206,23 @@ impl Draft {
         self.text.clear();
         self.chips = Chips::default();
     }
+
+    /// Words that were dictated after the bar went away (the last of what was said when it was closed): they go on the end of the draft.
+    pub fn dictate(&mut self, words: &str) {
+        let add = dictated(&self.text, words);
+        self.text.push_str(&add);
+    }
+}
+
+/// What is typed for words that were dictated, after `before` (the text in front of the place they go): a space first when that text does not
+/// end with one, so that the first words do not run into what was typed, and a space after, so that the next words do not run into these.
+pub fn dictated(before: &str, words: &str) -> String {
+    let words = words.trim();
+    if words.is_empty() {
+        return String::new();
+    }
+    let space = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
+    format!("{space}{words} ")
 }
 
 // ---- files that go with the words ----------------------------------------------------------------------------------------------------
@@ -382,6 +399,8 @@ pub struct Capture {
     dictating: bool,
     /// The microphone has been open since the bar asked: only then is its closing the end of the bar's dictation.
     opened: bool,
+    /// The bar went away while its dictation listened: the last words are still to come, and are for its draft.
+    leaving: bool,
 }
 
 impl Capture {
@@ -412,6 +431,7 @@ impl Capture {
     pub fn dictate(&mut self) {
         self.dictating = true;
         self.opened = false;
+        self.leaving = false;
     }
 
     /// Whether the words that were dictated are typed in the bar's field: when it asked for them and is up. Else they go where the
@@ -425,6 +445,8 @@ impl Capture {
     pub fn listening(&mut self, listening: bool) {
         if listening {
             self.opened = self.dictating;
+            // A microphone that opens is another dictation: the last words of the one before are not to be waited for any more.
+            self.leaving = false;
         } else if self.opened {
             self.dictating = false;
             self.opened = false;
@@ -435,7 +457,14 @@ impl Capture {
     /// is to be closed.
     pub fn bar_gone(&mut self, listening: bool) -> bool {
         self.opened = false;
-        std::mem::take(&mut self.dictating) && listening
+        self.leaving = std::mem::take(&mut self.dictating) && listening;
+        self.leaving
+    }
+
+    /// Whether words that are heard now are the last of what the bar's dictation was given, which it was closed in the middle of: they belong
+    /// to the draft that was kept, and not to the pane that has the keyboard.
+    pub fn words_go_to_draft(&self) -> bool {
+        self.leaving
     }
 }
 
@@ -1077,6 +1106,56 @@ mod tests {
         // A dictation that the key started is not the bar's, and the bar leaving does not end it.
         capture.listening(true);
         assert!(!capture.bar_gone(true));
+    }
+
+    #[test]
+    fn dictated_words_are_set_off_from_what_was_typed_and_from_what_comes_next() {
+        assert_eq!(dictated("", "fix it"), "fix it ");
+        assert_eq!(dictated("please", "fix it"), " fix it ", "typed words with no space after them are not run into");
+        assert_eq!(dictated("please ", "fix it"), "fix it ");
+        assert_eq!(dictated("one\n", "two"), "two ", "a new line is a place to begin");
+        assert_eq!(dictated("so far", "  fix it  "), " fix it ", "the recognizer's own spaces are not kept");
+        assert_eq!(dictated("so far", "   "), "", "no words are no typing");
+    }
+
+    #[test]
+    fn the_last_words_of_a_dictation_that_the_bar_ended_by_going_away_go_to_its_draft() {
+        let mut capture = Capture::default();
+        capture.dictate();
+        capture.listening(true);
+        assert!(!capture.words_go_to_draft(), "the bar is up: the words go to its field");
+        assert!(capture.bar_gone(true));
+        assert!(capture.words_go_to_draft(), "the bar left while it listened: what it had heard is still to come");
+        capture.listening(false);
+        assert!(capture.words_go_to_draft(), "the microphone closes before the last words are given");
+        // Another dictation, which nobody asked of the bar, begins: its words are for the pane.
+        capture.listening(true);
+        assert!(!capture.words_go_to_draft());
+        // A bar that goes away with nothing open, or with a dictation that the key began, leaves nothing to come.
+        capture.dictate();
+        assert!(!capture.bar_gone(false));
+        assert!(!capture.words_go_to_draft());
+        assert!(!capture.bar_gone(true));
+        assert!(!capture.words_go_to_draft());
+        // The bar asks again before the last words came: they are the new dictation's.
+        capture.dictate();
+        capture.listening(true);
+        assert!(capture.bar_gone(true));
+        capture.dictate();
+        assert!(!capture.words_go_to_draft());
+    }
+
+    #[test]
+    fn what_is_dictated_after_the_bar_went_is_on_the_end_of_its_draft() {
+        let mut draft = Draft::default();
+        draft.keep("fix the parser");
+        draft.dictate("and run the tests");
+        assert_eq!(draft.text(), "fix the parser and run the tests ");
+        draft.dictate("again");
+        assert_eq!(draft.text(), "fix the parser and run the tests again ");
+        let mut empty = Draft::default();
+        empty.dictate("only this");
+        assert_eq!(empty.text(), "only this ");
     }
 
     #[test]
