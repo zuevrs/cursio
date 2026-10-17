@@ -51,12 +51,24 @@ impl Workspace {
     /// Says words to the agent of a pane and brings nothing forward. A conversation takes them as a message of its own (an agent at work
     /// keeps it for its turn, as its own field does); a program in a terminal is typed into, unless its screen shows a menu: what is typed
     /// over a menu would answer it. Why it was not sent comes back as one line, for whoever sent it to keep the words.
-    pub fn say_to_agent(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let text = text.trim();
+    ///
+    /// Files go with the words: those in `carry.attach` with the message of a conversation, as its own field sends them, and those in
+    /// `carry.typed` written after the words as an agent is mentioned a file (from the folder the pane is in). Words may be left out when
+    /// there are files.
+    pub fn say_to_agent(
+        &mut self,
+        id: PaneId,
+        text: &str,
+        carry: &crate::quick_entry::Carry,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let Some(pane) = self.panes.get(&id) else {
             return Err("That agent is not there any more".to_string());
         };
         let terminal = pane.terminal.clone();
+        let base = terminal.read(cx).cwd.clone().or_else(start_directory).unwrap_or_default();
+        let owned = crate::quick_entry::typed_words(text, &carry.typed, &base);
+        let text = owned.as_str();
         if let Some(log) = terminal.read(cx).chat() {
             if log.over {
                 return Err("That chat has ended".to_string());
@@ -64,7 +76,8 @@ impl Workspace {
             if !log.ready {
                 return Err("That chat is not ready for a message yet".to_string());
             }
-            let input = crate::chat::Input::Say { text: text.to_string(), files: Vec::new() };
+            let files = carry.attach.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+            let input = crate::chat::Input::Say { text: text.to_string(), files };
             if crate::chat::too_long_to_say(&input) {
                 return Err("That is too long to send as one message".to_string());
             }
@@ -85,6 +98,16 @@ impl Workspace {
         }
         self.reply_to(id, text, cx);
         Ok(())
+    }
+
+    /// What files can be put with words for the agent of a pane: a conversation takes them with its message (but no pictures, where its agent
+    /// takes none), a program in a terminal is typed their paths.
+    pub fn quick_lands(&self, id: PaneId, cx: &gpui_kit::App) -> crate::quick_entry::Lands {
+        let chat = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| !log.no_images));
+        match chat {
+            Some(pictures) => crate::quick_entry::Lands::Chat { pictures },
+            None => crate::quick_entry::Lands::Terminal,
+        }
     }
 
     /// Words that answer the question a chat asks now (a form, or questions one by one), sent to the chat as its own field replies. A
@@ -108,7 +131,13 @@ impl Workspace {
 
     /// Opens a chat in the folder of the tab in front without bringing the window, and says `text` in it as soon as the agent is ready
     /// (a minute is the most that is waited: the words are told in the chat then, and are not lost). The pane it is in comes back.
-    pub fn new_chat_saying(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<PaneId, String> {
+    pub fn new_chat_saying(
+        &mut self,
+        text: &str,
+        carry: crate::quick_entry::Carry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<PaneId, String> {
         let before = self.tabs.len();
         self.new_chat(window, cx);
         if self.tabs.len() == before {
@@ -131,7 +160,7 @@ impl Workspace {
                     Some(false) => continue,
                     Some(true) => {
                         let _ = this.update(cx, |this, cx| {
-                            if let Err(why) = this.say_to_agent(id, &words, cx) {
+                            if let Err(why) = this.say_to_agent(id, &words, &carry, cx) {
                                 this.say_for(id, format!("Not sent: {why}. Your words: {words}"), true, TROUBLED, cx);
                             }
                         });

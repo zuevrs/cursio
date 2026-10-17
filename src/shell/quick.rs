@@ -4,7 +4,7 @@
 //! the sheet of a new task.
 
 use super::*;
-use crate::quick_entry::{self, Agent as Row, Ask, Draft, Hands, Kind as Way, Plan, Recent, Target};
+use crate::quick_entry::{self, Agent as Row, Ask, Capture, Chip, Chips, Draft, Framed, Hands, Kind as Way, Lands, Plan, Recent, Target};
 use crate::quick_entry_ui::{QuickEntryView, QuickEvent};
 
 /// How often the bar is told who can be sent to, while it is up: an ask that comes, or is answered, changes who the words go to.
@@ -28,6 +28,8 @@ pub(super) struct Quick {
     panel: Option<QuickPanel>,
     draft: Draft,
     recent: Recent,
+    /// What the bar has handed away for a moment: the screen (a frame is drawn on it) and the microphone (its words are typed in the field).
+    pub(super) capture: Capture,
     /// The key that opens the bar from anywhere, as the system has given it, or what is wrong with it (`register_quick_entry_key`).
     pub(super) hotkey: Option<Hotkey>,
     pub(super) problem: Option<String>,
@@ -75,8 +77,8 @@ impl Shell {
     /// The command: the bar comes up over every window, or goes away when it is up.
     pub(super) fn toggle_quick_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &self.quick.panel {
-            let text = panel.view.read(cx).text(cx);
-            self.close_quick_entry(Some(text), false, window, cx);
+            let kept = panel.view.read(cx).draft(cx);
+            self.close_quick_entry(Some(kept), false, window, cx);
         } else {
             self.open_quick_entry(window, cx);
         }
@@ -120,13 +122,16 @@ impl Shell {
                 }
             }
         });
-        let draft = self.quick.draft.text().to_string();
+        let (draft, chips) = (self.quick.draft.text().to_string(), self.quick.draft.chips().clone());
         self.quick.panel = Some(QuickPanel { handle, view: view.clone(), window_had_keyboard, project, _events: events, _tick: tick });
         // The queue of asks is put in order first: the agent that has waited longest is the default, and it is to be the right one at once.
         self.sync_asks(window, cx);
         self.refresh_quick_entry(cx);
         if !draft.is_empty() {
             let _ = handle.update(cx, |_, window, cx| view.update(cx, |view, cx| view.preset(&draft, window, cx)));
+        }
+        if !chips.is_empty() {
+            let _ = handle.update(cx, |_, _, cx| view.update(cx, |view, cx| view.preset_chips(chips, cx)));
         }
         // Cursio's own window is away, and is to stay so. When the app was hidden to send it away, opening a window brings the app
         // back, and the window with it, a moment later.
@@ -148,15 +153,19 @@ impl Shell {
         cx.notify();
     }
 
-    /// Puts the bar away, with the words that are in it kept as the draft (`text`), and the keyboard back to where it was
-    /// (`quick_entry::hands_back` says where): Cursio's window if it had it, else the program the user was in. `bringing` says that
-    /// Cursio's window is about to come forward, and then nothing is given back.
-    pub(super) fn close_quick_entry(&mut self, text: Option<String>, bringing: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Puts the bar away, with the words that are in it and the files on it kept as the draft (`kept`), and the keyboard back to where it
+    /// was (`quick_entry::hands_back` says where): Cursio's window if it had it, else the program the user was in. `bringing` says that
+    /// Cursio's window is about to come forward, and then nothing is given back. A dictation that the bar began ends with it.
+    pub(super) fn close_quick_entry(&mut self, kept: Option<(String, Chips)>, bringing: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(panel) = self.quick.panel.take() else {
             return;
         };
-        if let Some(text) = text {
+        if let Some((text, chips)) = kept {
             self.quick.draft.keep(&text);
+            self.quick.draft.keep_chips(chips);
+        }
+        if self.quick.capture.bar_gone(self.voice.listening()) {
+            self.command(Command::Dictate, window, cx);
         }
         let _ = panel.handle.update(cx, |_, window, _| window.remove_window());
         match quick_entry::hands_back(panel.window_had_keyboard, self.visible, bringing, self.scripted) {
@@ -187,6 +196,7 @@ impl Shell {
                 view.set_agents(agents, faces, recent, project, window, cx);
             });
         });
+        self.quick_voice_moved(cx);
     }
 
     /// The agents that a message can go to now: the live panes of the computers that are open, as the rail has them, with how each
@@ -260,10 +270,82 @@ impl Shell {
 
     pub(super) fn on_quick(&mut self, _: &Entity<QuickEntryView>, event: &QuickEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            QuickEvent::Close { text } => self.close_quick_entry(Some(text.clone()), false, window, cx),
-            QuickEvent::Send { target, text, bring } => self.send_quick(target, text, *bring, window, cx),
+            QuickEvent::Close { text, chips } => self.close_quick_entry(Some((text.clone(), chips.clone())), false, window, cx),
+            QuickEvent::Send { target, text, chips, bring } => self.send_quick(target, text, chips, *bring, window, cx),
             QuickEvent::Choose { target, option } => self.choose_quick(target, *option, window, cx),
+            QuickEvent::Frame { text, chips } => self.quick_frame(text, chips, window, cx),
+            QuickEvent::Dictate => self.quick_dictate(window, cx),
         }
+    }
+
+    // ---- what the bar hands away for a moment: the screen, and the microphone ---------------------------------------------------
+
+    /// The frame button: the bar goes away, with its draft, and the frame comes up over the screen as the key for it would bring it. What is
+    /// framed comes back to the bar as a chip (`quick_comes_back`), and Escape brings it back as it went.
+    fn quick_frame(&mut self, text: &str, chips: &Chips, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.quick.capture.frame() {
+            return;
+        }
+        self.close_quick_entry(Some((text.to_string(), chips.clone())), false, window, cx);
+        self.open_region(true, window, cx);
+    }
+
+    /// The frame that the bar asked for is over: the bar comes back with its draft, and the picture as a chip. Whether it was the bar's frame:
+    /// one that the shortcut brought is not (it goes to a pane).
+    pub(super) fn quick_comes_back(&mut self, ended: Framed, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(back) = self.quick.capture.framed(ended) else {
+            return false;
+        };
+        let mut note = back.note;
+        if let Some(path) = back.chip {
+            match Chip::of(&path) {
+                Ok(chip) => {
+                    self.quick.draft.add_chip(chip);
+                }
+                Err(why) => note = Some(why),
+            }
+        }
+        self.open_quick_entry(window, cx);
+        if let Some(note) = note {
+            self.quick_says(note, cx);
+        }
+        true
+    }
+
+    /// The microphone button: a tap listens, and what is said is typed in the bar's field until the microphone is closed; a tap while it
+    /// listens closes it. The same tap as the menu's Dictate is, so the system is asked for leave the same way.
+    fn quick_dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.voice.listening() {
+            self.quick.capture.dictate();
+        }
+        self.command(Command::Dictate, window, cx);
+    }
+
+    /// Words that were dictated, typed in the field of the bar when the bar asked for them and is up. Whether they were.
+    pub(super) fn quick_dictated(&mut self, words: &str, cx: &mut Context<Self>) -> bool {
+        let Some(panel) = &self.quick.panel else {
+            return false;
+        };
+        if !self.quick.capture.words_go_to_bar(true) {
+            return false;
+        }
+        let (handle, view) = (panel.handle, panel.view.clone());
+        // A space after, so that the next words do not run into these, as they are typed in a pane.
+        let text = format!("{words} ");
+        let _ = handle.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_text(&text, window, cx)));
+        true
+    }
+
+    /// The dictation moved on (or the bar was drawn again): the bar's ask is over when the microphone closed, and the button says whether it
+    /// is there and whether it listens.
+    pub(super) fn quick_voice_moved(&mut self, cx: &mut Context<Self>) {
+        let listening = self.voice.listening();
+        self.quick.capture.listening(listening);
+        let Some(panel) = &self.quick.panel else {
+            return;
+        };
+        let (handle, view, shown) = (panel.handle, panel.view.clone(), self.config.voice.enabled);
+        let _ = handle.update(cx, |_, _, cx| view.update(cx, |view, cx| view.set_dictation(shown, listening, cx)));
     }
 
     /// One line in the bar, for what could not be sent: the words stay where they are.
@@ -275,18 +357,19 @@ impl Shell {
 
     /// Return (or Command and Return): what the words come to for this target is done, and the bar goes away. When it cannot be done the
     /// bar says why and keeps the words.
-    fn send_quick(&mut self, target: &Target, text: &str, bring: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn send_quick(&mut self, target: &Target, text: &str, chips: &Chips, bring: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut forward = bring;
-        let done: Result<Option<rail::Key>, String> = match quick_entry::plan(target, text) {
+        let who = target.label();
+        let done: Result<Option<rail::Key>, String> = match quick_entry::plan(target, text, !chips.is_empty()) {
             Plan::Nothing => return,
             Plan::Refuse(why) => Err(why),
-            Plan::Say { pane, text } => self.quick_say(&pane, &text, cx).map(|()| Some(pane)),
+            Plan::Say { pane, text } => self.quick_say(&pane, &text, &who, chips, cx).map(|()| Some(pane)),
             Plan::Reply { pane, text } => self.quick_reply(&pane, &text, cx).map(|()| Some(pane)),
-            Plan::NewChat { text } => self.quick_new_chat(&text, window, cx).map(Some),
+            Plan::NewChat { text } => self.quick_new_chat(&text, &who, chips, window, cx).map(Some),
             Plan::NewTask { text } => {
                 // The sheet is in the window: it comes forward whatever was asked.
                 forward = true;
-                self.quick_new_task(&text, window, cx).map(|()| None)
+                self.quick_new_task(&text, &who, chips, window, cx).map(|()| None)
             }
         };
         match done {
@@ -307,12 +390,15 @@ impl Shell {
         }
     }
 
-    /// A message to an agent that works or is idle, in the background.
-    fn quick_say(&mut self, key: &rail::Key, text: &str, cx: &mut Context<Self>) -> Result<(), String> {
+    /// A message to an agent that works or is idle, in the background, with the files on the bar: a chat takes them with the message, a
+    /// program in a terminal is typed their paths (`quick_entry::carry` decides). An agent on another computer cannot read them.
+    fn quick_say(&mut self, key: &rail::Key, text: &str, who: &str, chips: &Chips, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(workspace) = self.workspace_of(&key.0) else {
             return Err("That computer is not open".to_string());
         };
-        workspace.update(cx, |workspace, cx| workspace.say_to_agent(key.1, text, cx))
+        let lands = workspace.read(cx).quick_lands(key.1, cx);
+        let carry = quick_entry::carry(lands, key.0.is_some(), who, chips)?;
+        workspace.update(cx, |workspace, cx| workspace.say_to_agent(key.1, text, &carry, cx))
     }
 
     /// Words that answer what an agent asks. They go through the queue of asks first, as an answer from the rail does: one that was given
@@ -340,7 +426,7 @@ impl Shell {
     }
 
     /// A chat in the project of the tab in front, with the words as its first message, said as soon as the agent is ready.
-    fn quick_new_chat(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<rail::Key, String> {
+    fn quick_new_chat(&mut self, text: &str, who: &str, chips: &Chips, window: &mut Window, cx: &mut Context<Self>) -> Result<rail::Key, String> {
         let (workspace, machine) = match self.workspace() {
             Some(workspace) => (workspace, (self.active != 0).then(|| self.list[self.active].name.clone())),
             None => {
@@ -348,20 +434,26 @@ impl Shell {
                 (self.local(), None)
             }
         };
-        let pane = workspace.update(cx, |workspace, cx| workspace.new_chat_saying(text, window, cx))?;
+        // Whether its agent takes pictures is known when it is ready: what it cannot take is left out, with a line in the chat.
+        let carry = quick_entry::carry(Lands::Chat { pictures: true }, machine.is_some(), who, chips)?;
+        let pane = workspace.update(cx, |workspace, cx| workspace.new_chat_saying(text, carry, window, cx))?;
         Ok((machine, pane))
     }
 
-    /// The sheet of a new task, with the words as what the agent is to do.
-    fn quick_new_task(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let workspace = match self.workspace() {
-            Some(workspace) => workspace,
+    /// The sheet of a new task, with the words as what the agent is to do, and the paths of the files on the bar after them: the sheet takes
+    /// words only.
+    fn quick_new_task(&mut self, text: &str, who: &str, chips: &Chips, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let (workspace, far) = match self.workspace() {
+            Some(workspace) => (workspace, self.active != 0),
             None => {
                 self.select(0, window, cx);
-                self.local()
+                (self.local(), false)
             }
         };
-        workspace.update(cx, |workspace, cx| workspace.open_new_task_with(text, window, cx))
+        let carry = quick_entry::carry(Lands::Words, far, who, chips)?;
+        // Where the task will work is not known yet: the paths are written whole.
+        let words = quick_entry::typed_words(text, &carry.typed, std::path::Path::new(""));
+        workspace.update(cx, |workspace, cx| workspace.open_new_task_with(&words, window, cx))
     }
 
     /// A digit, or a numbered button of the amber line: this choice of what the waiting agent asks. What is asked is read again first, as
@@ -410,6 +502,8 @@ impl Shell {
             None => out.push_str("bar: away\n"),
         }
         out.push_str(&format!("draft: {}\n", self.quick.draft.text().replace('\n', "\\n")));
+        let kept: Vec<String> = self.quick.draft.chips().iter().map(Chip::name).collect();
+        out.push_str(&format!("draft files: {}\n", kept.join(" ")));
         out.push_str(&format!("window: {}\n", if self.visible { "shown" } else { "away" }));
         let recent: Vec<String> = self.quick.recent.keys().iter().map(|(machine, pane)| format!("{}:{pane}", machine.as_deref().unwrap_or("-"))).collect();
         out.push_str(&format!("recent: {}\n", recent.join(" ")));

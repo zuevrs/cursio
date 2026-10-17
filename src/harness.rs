@@ -112,8 +112,10 @@
 //! quick type TEXT     type in the bar's field (`\n` is a new line)
 //! quick key enter     press a key in the bar (`cmd-enter`, `escape`, `tab`, `down`, `1`)
 //! quick click X Y     press at a place of the bar's window (the room round the card is clear: a click there is outside the bar)
+//! quick attach PATH...   put files on the bar, as the chooser of its `+` and a paste of files do (a script cannot answer the chooser)
 //! quick ctl NAME      click the control of the bar that is called NAME (`quick-entry-send`, `quick-entry-target`,
-//!                     `quick-entry-target-N`, `quick-entry-choice-N`; an offscreen build)
+//!                     `quick-entry-target-N`, `quick-entry-choice-N`, `quick-entry-chip-remove-N`, `quick-entry-attach`,
+//!                     `quick-entry-frame`, `quick-entry-voice`; an offscreen build)
 //! quick report /tmp/q.txt   what the bar shows (target, waiting, choices, placeholder, text, list, note) and what the shell keeps
 //!                     of it (draft, whether the window is shown, who was sent to last)
 //! quickshot /tmp/q.png [backdrop] [all]   a picture of the bar: the card and the list under it, or the whole window with `all`
@@ -1125,13 +1127,22 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 let _ = std::fs::write(tail.trim(), text);
                             }
                         }
-                        "type" | "key" | "ctl" | "click" => {
+                        "type" | "key" | "ctl" | "click" | "attach" => {
                             let Ok(Some(target)) = shell.read_with(cx, |shell, _| shell.quick_window()) else {
                                 eprintln!("cursio: no bar to use");
                                 continue;
                             };
                             draw_now(&target, cx);
                             match what {
+                                // Files, as the chooser of the `+` and a paste put them on the bar (a script cannot answer the chooser).
+                                "attach" => {
+                                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.quick_view()) {
+                                        let paths: Vec<std::path::PathBuf> = tail.split_whitespace().map(std::path::PathBuf::from).collect();
+                                        let _ = target.update(cx, |_, window, cx| {
+                                            view.update(cx, |view, cx| view.add_files(&paths, window, cx))
+                                        });
+                                    }
+                                }
                                 "type" => {
                                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.quick_view()) {
                                         let text = unescape(tail).replace('\r', "\n");

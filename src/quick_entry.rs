@@ -6,6 +6,7 @@ use crate::hotkey::{self, Hotkey};
 use crate::rail::Look;
 use crate::summon::Frame;
 use crate::waiting::Key;
+use std::path::{Path, PathBuf};
 
 /// What a send to a pane has to know about it: a chat takes a message as a command of its own, a terminal program is typed into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,23 +169,273 @@ impl Recent {
     }
 }
 
-/// The words that were written and not sent: kept when the bar goes away without sending, gone once they are sent.
+/// The words that were written and not sent, and the files that were put with them: kept when the bar goes away without sending, gone
+/// once they are sent.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Draft(String);
+pub struct Draft {
+    text: String,
+    chips: Chips,
+}
 
 impl Draft {
     /// The bar went away with these words in it. Spaces and nothing are no draft.
     pub fn keep(&mut self, text: &str) {
-        self.0 = if text.trim().is_empty() { String::new() } else { text.to_string() };
+        self.text = if text.trim().is_empty() { String::new() } else { text.to_string() };
+    }
+
+    /// The bar went away with these files on it.
+    pub fn keep_chips(&mut self, chips: Chips) {
+        self.chips = chips;
+    }
+
+    /// A file that came to the bar while it was away (the picture of a frame): it is on the bar when it is back.
+    pub fn add_chip(&mut self, chip: Chip) -> Added {
+        self.chips.add(chip)
     }
 
     pub fn text(&self) -> &str {
-        &self.0
+        &self.text
     }
 
-    /// The words were sent.
+    pub fn chips(&self) -> &Chips {
+        &self.chips
+    }
+
+    /// The words, and the files, were sent.
     pub fn sent(&mut self) {
-        self.0.clear();
+        self.text.clear();
+        self.chips = Chips::default();
+    }
+}
+
+// ---- files that go with the words ----------------------------------------------------------------------------------------------------
+
+/// A file that goes with the words, as a chip of the bar shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chip {
+    pub path: PathBuf,
+    /// A picture is shown by a small picture of itself, any other file by a sheet.
+    pub picture: bool,
+    pub size: u64,
+}
+
+impl Chip {
+    /// The chip of a file on this Mac. A folder is not one (only files go with a message), nor is what is not there.
+    pub fn of(path: &Path) -> Result<Chip, String> {
+        let name = name_of(path);
+        let meta = std::fs::metadata(path).map_err(|_| format!("{name} is not there"))?;
+        if !meta.is_file() {
+            return Err(format!("{name} is not a file: only files go with a message"));
+        }
+        Ok(Chip { path: path.to_path_buf(), picture: crate::chat_ui::is_picture(path), size: meta.len() })
+    }
+
+    /// What the chip says: the name of the file.
+    pub fn name(&self) -> String {
+        name_of(&self.path)
+    }
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
+}
+
+/// The most files that go with one message: as many as a chat takes with its own.
+pub const MOST_CHIPS: usize = 8;
+
+/// What putting a file on the bar came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Added {
+    New,
+    /// It was on the bar already: it is not there twice.
+    Again,
+    /// There are as many as go with a message.
+    Full,
+}
+
+/// The files on the bar, in the order they were put there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chips(Vec<Chip>);
+
+impl Chips {
+    pub fn add(&mut self, chip: Chip) -> Added {
+        if self.0.iter().any(|have| have.path == chip.path) {
+            return Added::Again;
+        }
+        if self.0.len() >= MOST_CHIPS {
+            return Added::Full;
+        }
+        self.0.push(chip);
+        Added::New
+    }
+
+    /// Takes the chip at `at` off (its cross). Whether there was one.
+    pub fn remove(&mut self, at: usize) -> bool {
+        let there = at < self.0.len();
+        if there {
+            self.0.remove(at);
+        }
+        there
+    }
+
+    pub fn iter(&self) -> std::slice::Iter<'_, Chip> {
+        self.0.iter()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    #[cfg(test)]
+    fn paths(&self) -> Vec<PathBuf> {
+        self.0.iter().map(|chip| chip.path.clone()).collect()
+    }
+}
+
+/// What the words go into, as far as a file is concerned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lands {
+    /// A chat takes files with its message. `pictures` is false where its agent takes none.
+    Chat { pictures: bool },
+    /// A program in a terminal is typed to.
+    Terminal,
+    /// The words of a new task: the sheet takes words only.
+    Words,
+}
+
+/// How the files go with the words.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Carry {
+    /// With the message, as the chat's own field sends files.
+    pub attach: Vec<PathBuf>,
+    /// Typed after the words, as an agent is mentioned a file (`@path`, see `typed_words`).
+    pub typed: Vec<PathBuf>,
+}
+
+/// How the files go with the words, or why they cannot. `far` is that the agent is on another computer, which cannot read a file of this
+/// one; `who` is what the line that says so calls it. With no file there is nothing to decide (and nothing to refuse).
+pub fn carry(lands: Lands, far: bool, who: &str, chips: &Chips) -> Result<Carry, String> {
+    if chips.is_empty() {
+        return Ok(Carry::default());
+    }
+    if far {
+        return Err(format!("{who} is on another computer, which cannot read a file from this one: take the files off to send"));
+    }
+    let mut out = Carry::default();
+    for chip in chips.iter() {
+        match lands {
+            Lands::Chat { pictures } => {
+                if chip.size > crate::chat::MOST_FILE {
+                    return Err(format!("{} is larger than {} MB: take it off to send", chip.name(), crate::chat::MOST_FILE >> 20));
+                }
+                // An agent that takes no pictures is given the path of one in words, as the chat's own field offers it.
+                if chip.picture && !pictures {
+                    out.typed.push(chip.path.clone());
+                } else {
+                    out.attach.push(chip.path.clone());
+                }
+            }
+            Lands::Terminal | Lands::Words => out.typed.push(chip.path.clone()),
+        }
+    }
+    Ok(out)
+}
+
+/// The words with the paths after them as an agent is mentioned files, one space between (`base` is where the pane is: a path near it is
+/// written from it): the paths alone when there are no words.
+pub fn typed_words(text: &str, paths: &[PathBuf], base: &Path) -> String {
+    let text = text.trim();
+    if paths.is_empty() {
+        return text.to_string();
+    }
+    let mentions = crate::files::mentions(paths, base, true);
+    if text.is_empty() { mentions } else { format!("{text} {mentions}") }
+}
+
+// ---- what the bar has handed away for a moment -------------------------------------------------------------------------------------------
+
+/// How a frame that the bar asked for ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Framed {
+    Picture(PathBuf),
+    /// Escape, a click, or the screen was not to be seen: nothing was taken.
+    Cancelled,
+    Failed(String),
+}
+
+/// What comes back to the bar from a frame: the file that is a new chip, and a line to say.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Back {
+    pub chip: Option<PathBuf>,
+    pub note: Option<String>,
+}
+
+/// What the bar has handed to something else and is to get back: the screen, for a frame to be drawn on it (the bar is away meanwhile, with
+/// its draft kept), and the microphone, whose words are typed in the bar's field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Capture {
+    framing: bool,
+    dictating: bool,
+    /// The microphone has been open since the bar asked: only then is its closing the end of the bar's dictation.
+    opened: bool,
+}
+
+impl Capture {
+    /// The frame button. False while a frame that the bar asked for is up: there is one at a time.
+    pub fn frame(&mut self) -> bool {
+        !std::mem::replace(&mut self.framing, true)
+    }
+
+    /// Whether a frame that the bar asked for is up (or its picture is being taken).
+    pub fn framing(&self) -> bool {
+        self.framing
+    }
+
+    /// The frame ended. What the bar is given when it comes back, or none when the bar did not ask for this frame (the frame of the
+    /// shortcut goes to a pane, not to the bar).
+    pub fn framed(&mut self, ended: Framed) -> Option<Back> {
+        if !std::mem::take(&mut self.framing) {
+            return None;
+        }
+        Some(match ended {
+            Framed::Picture(path) => Back { chip: Some(path), note: None },
+            Framed::Cancelled => Back::default(),
+            Framed::Failed(why) => Back { chip: None, note: Some(why) },
+        })
+    }
+
+    /// The microphone button: what is said is typed in the bar's field until the microphone is closed.
+    pub fn dictate(&mut self) {
+        self.dictating = true;
+        self.opened = false;
+    }
+
+    /// Whether the words that were dictated are typed in the bar's field: when it asked for them and is up. Else they go where the
+    /// keyboard is, as they always did.
+    pub fn words_go_to_bar(&self, bar_up: bool) -> bool {
+        self.dictating && bar_up
+    }
+
+    /// Whether the microphone is open now, said after each thing that moved the dictation on: its closing, after it was open, is the end of
+    /// what the bar asked for.
+    pub fn listening(&mut self, listening: bool) {
+        if listening {
+            self.opened = self.dictating;
+        } else if self.opened {
+            self.dictating = false;
+            self.opened = false;
+        }
+    }
+
+    /// The bar went away. Its dictation goes with it, or the words would be typed where nobody asked: true when the microphone is open and
+    /// is to be closed.
+    pub fn bar_gone(&mut self, listening: bool) -> bool {
+        self.opened = false;
+        std::mem::take(&mut self.dictating) && listening
     }
 }
 
@@ -259,13 +510,18 @@ pub enum Plan {
     Refuse(String),
 }
 
-pub fn plan(target: &Target, text: &str) -> Plan {
+/// What a send of `text` comes to for `target`; `files` is that files are on the bar, which can go alone, without words.
+pub fn plan(target: &Target, text: &str, files: bool) -> Plan {
     let text = text.trim().to_string();
-    if text.is_empty() {
+    if text.is_empty() && !files {
         return Plan::Nothing;
     }
     match target {
         Target::Agent { pane, .. } => Plan::Say { pane: pane.clone(), text },
+        // What an agent asks is answered in words (or by a choice): a file is no answer, and does not go with one.
+        Target::Waiting { name, .. } if files => {
+            Plan::Refuse(format!("A reply to {name} takes words only: take the files off to answer, or send them when it has answered"))
+        }
         Target::Waiting { pane, name, choices, words, .. } => {
             if *words {
                 Plan::Reply { pane: pane.clone(), text }
@@ -361,8 +617,9 @@ pub const DOWN: f64 = 0.28;
 /// The height of a line of the field, and the most it grows to.
 pub const LINE: f64 = 24.0;
 pub const MOST_LINES: usize = 5;
-/// The most the card is high (the field at its tallest, the line of the ask, the note, the row of the chip) and the most the list under it is.
-pub const CARD_MOST: f64 = 232.0;
+/// The most the card is high (the field at its tallest, the line of the ask, two rows of file chips, the row of buttons) and the most the list
+/// under it is.
+pub const CARD_MOST: f64 = 280.0;
 pub const LIST_MOST: f64 = 340.0;
 /// The space between the card and the list.
 pub const GAP: f64 = 8.0;
@@ -576,13 +833,13 @@ mod tests {
             choices: vec!["Yes".into(), "No".into()],
             words,
         };
-        assert_eq!(plan(&plain(1, "Claude"), "  fix it \n"), Plan::Say { pane: key_of(1), text: "fix it".into() });
-        assert_eq!(plan(&waiting(true), "main"), Plan::Reply { pane: key_of(2), text: "main".into() });
-        assert_eq!(plan(&Target::NewChat { project: None }, "hello"), Plan::NewChat { text: "hello".into() });
-        assert_eq!(plan(&Target::NewTask, "port it"), Plan::NewTask { text: "port it".into() });
-        assert_eq!(plan(&plain(1, "Claude"), " \n "), Plan::Nothing);
-        assert_eq!(plan(&Target::NewTask, ""), Plan::Nothing);
-        match plan(&waiting(false), "use 2 spaces") {
+        assert_eq!(plan(&plain(1, "Claude"), "  fix it \n", false), Plan::Say { pane: key_of(1), text: "fix it".into() });
+        assert_eq!(plan(&waiting(true), "main", false), Plan::Reply { pane: key_of(2), text: "main".into() });
+        assert_eq!(plan(&Target::NewChat { project: None }, "hello", false), Plan::NewChat { text: "hello".into() });
+        assert_eq!(plan(&Target::NewTask, "port it", false), Plan::NewTask { text: "port it".into() });
+        assert_eq!(plan(&plain(1, "Claude"), " \n ", false), Plan::Nothing);
+        assert_eq!(plan(&Target::NewTask, "", false), Plan::Nothing);
+        match plan(&waiting(false), "use 2 spaces", false) {
             Plan::Refuse(why) => assert_eq!(why, "Codex asks to choose: press 1-2, or answer in Cursio"),
             other => panic!("words must not be typed over a menu: {other:?}"),
         }
@@ -599,14 +856,14 @@ mod tests {
 
     #[test]
     fn the_bar_is_centred_on_the_screen_and_its_card_a_little_over_a_quarter_down() {
-        let screen = Frame { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 };
+        let screen = Frame { x: 0.0, y: 0.0, w: 1440.0, h: 1000.0 };
         let height = window_height();
         let window = bar_frame(screen, height);
         assert_eq!((window.w, window.h), (WIDTH + 2.0 * MARGIN, height));
         assert_eq!(window.x, (1440.0 - window.w) / 2.0);
-        // The card's top is 28% of 900 = 252 points below the top of the screen (the system counts y upwards).
-        let card_top_from_screen_top = 900.0 - (window.y + window.h - MARGIN);
-        assert!((card_top_from_screen_top - 252.0).abs() < 1e-9, "{card_top_from_screen_top}");
+        // The card's top is 28% of 1000 = 280 points below the top of the screen (the system counts y upwards).
+        let card_top_from_screen_top = 1000.0 - (window.y + window.h - MARGIN);
+        assert!((card_top_from_screen_top - 280.0).abs() < 1e-9, "{card_top_from_screen_top}");
     }
 
     #[test]
@@ -634,7 +891,7 @@ mod tests {
     fn a_chat_that_asks_without_choices_is_not_pasted_into() {
         let target =
             Target::Waiting { pane: key_of(1), name: "Claude".into(), place: None, ask: "Why?".into(), choices: vec![], words: false };
-        match plan(&target, "because") {
+        match plan(&target, "because", false) {
             Plan::Refuse(why) => assert!(why.contains("Claude") && why.contains("chat"), "{why}"),
             other => panic!("words must not be pasted into a chat: {other:?}"),
         }
@@ -658,6 +915,168 @@ mod tests {
             assert_eq!(hands_back(had, shown, false, true), Hands::Nobody, "a script has no keyboard to give");
             assert_eq!(hands_back(had, shown, true, true), Hands::Nobody);
         }
+    }
+
+    fn chip(path: &str) -> Chip {
+        Chip { path: PathBuf::from(path), picture: false, size: 1 }
+    }
+
+    #[test]
+    fn a_chip_is_a_file_and_never_a_folder_or_what_is_not_there() {
+        let dir = std::env::temp_dir().join(format!("cursio-quick-chips-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (note, shot) = (dir.join("notes.txt"), dir.join("Shot.PNG"));
+        std::fs::write(&note, "hello").unwrap();
+        std::fs::write(&shot, [1u8, 2, 3]).unwrap();
+        let chip = Chip::of(&note).unwrap();
+        assert_eq!((chip.name().as_str(), chip.picture, chip.size), ("notes.txt", false, 5));
+        assert!(Chip::of(&shot).unwrap().picture, "a picture is told by its ending, in either case");
+        let folder = dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(Chip::of(&dir), Err(format!("{folder} is not a file: only files go with a message")));
+        assert_eq!(Chip::of(&dir.join("gone.txt")), Err("gone.txt is not there".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_same_file_is_one_chip_a_cross_takes_one_off_and_there_is_a_most() {
+        let mut chips = Chips::default();
+        assert_eq!(chips.add(chip("/a/one.txt")), Added::New);
+        assert_eq!(chips.add(chip("/a/two.png")), Added::New);
+        assert_eq!(chips.add(chip("/a/one.txt")), Added::Again, "the same file twice is one chip");
+        assert_eq!(chips.paths(), [PathBuf::from("/a/one.txt"), PathBuf::from("/a/two.png")]);
+        assert!(chips.remove(0));
+        assert!(!chips.remove(5), "there is no chip there");
+        assert_eq!(chips.paths(), [PathBuf::from("/a/two.png")]);
+        // Put back after it came off, it is a new chip, at the end.
+        assert_eq!(chips.add(chip("/a/one.txt")), Added::New);
+        assert_eq!(chips.paths(), [PathBuf::from("/a/two.png"), PathBuf::from("/a/one.txt")]);
+        for n in 0..MOST_CHIPS {
+            chips.add(chip(&format!("/b/{n}")));
+        }
+        assert_eq!(chips.len(), MOST_CHIPS);
+        assert_eq!(chips.add(chip("/c/late")), Added::Full);
+        assert_eq!(chips.add(chip("/a/one.txt")), Added::Again, "one that is on the bar is told so, full or not");
+    }
+
+    #[test]
+    fn a_draft_keeps_its_files_with_its_words_and_loses_both_when_they_are_sent() {
+        let mut draft = Draft::default();
+        draft.keep("look at this");
+        let mut chips = Chips::default();
+        chips.add(chip("/a/one.txt"));
+        draft.keep_chips(chips.clone());
+        assert_eq!((draft.text(), draft.chips()), ("look at this", &chips));
+        // A picture that came while the bar was away is on it when it is back.
+        assert_eq!(draft.add_chip(chip("/p/point-1.png")), Added::New);
+        assert_eq!(draft.chips().len(), 2);
+        draft.sent();
+        assert_eq!((draft.text(), draft.chips().len()), ("", 0));
+    }
+
+    #[test]
+    fn files_go_with_a_chat_as_files_are_typed_to_the_rest_and_never_go_to_another_computer() {
+        let png = Chip { picture: true, ..chip("/a/shot.png") };
+        let txt = chip("/a/notes.txt");
+        let mut chips = Chips::default();
+        chips.add(txt.clone());
+        chips.add(png.clone());
+        let chat = |pictures| Lands::Chat { pictures };
+        // No file: nothing to decide, and nothing to refuse, even for an agent that is far.
+        assert_eq!(carry(Lands::Terminal, true, "Claude", &Chips::default()), Ok(Carry::default()));
+        // A chat takes them as files, in the order they were put.
+        assert_eq!(carry(chat(true), false, "Claude", &chips), Ok(Carry { attach: chips.paths(), typed: vec![] }));
+        // One whose agent takes no pictures is given the picture's path in words, and the other file as a file.
+        assert_eq!(
+            carry(chat(false), false, "Claude", &chips),
+            Ok(Carry { attach: vec![txt.path.clone()], typed: vec![png.path.clone()] })
+        );
+        // A program in a terminal, and the words of a task, are typed the paths.
+        for lands in [Lands::Terminal, Lands::Words] {
+            assert_eq!(carry(lands, false, "Codex", &chips), Ok(Carry { attach: vec![], typed: chips.paths() }));
+        }
+        // A chat takes no more than a message can hold; a path is as short as any.
+        let mut heavy = Chips::default();
+        heavy.add(Chip { size: crate::chat::MOST_FILE + 1, ..chip("/a/big.bin") });
+        assert_eq!(carry(chat(true), false, "Claude", &heavy), Err("big.bin is larger than 50 MB: take it off to send".to_string()));
+        assert!(carry(Lands::Terminal, false, "Codex", &heavy).is_ok());
+        // An agent on another computer cannot read a file of this one, of whatever kind it is.
+        let far = "Omp is on another computer, which cannot read a file from this one: take the files off to send".to_string();
+        assert_eq!(carry(chat(true), true, "Omp", &chips), Err(far.clone()));
+        assert_eq!(carry(Lands::Terminal, true, "Omp", &chips), Err(far));
+    }
+
+    #[test]
+    fn the_paths_that_are_typed_follow_the_words_as_mentions() {
+        let base = Path::new("/work/app");
+        let paths = [PathBuf::from("/work/app/src/a.rs"), PathBuf::from("/tmp/My Shot.png")];
+        assert_eq!(typed_words("  look \n", &paths, base), "look @src/a.rs @\"/tmp/My Shot.png\"");
+        assert_eq!(typed_words("", &paths, base), "@src/a.rs @\"/tmp/My Shot.png\"", "files alone are the paths alone");
+        assert_eq!(typed_words(" fix ", &[], base), "fix");
+        // For a place that is not known, the whole path.
+        assert_eq!(typed_words("see", &paths[..1], Path::new("")), "see @/work/app/src/a.rs");
+    }
+
+    #[test]
+    fn files_alone_are_a_send_and_what_an_agent_asks_is_not_answered_with_one() {
+        let asking = Target::Waiting {
+            pane: key_of(2),
+            name: "Codex".into(),
+            place: None,
+            ask: "Which?".into(),
+            choices: vec![],
+            words: true,
+        };
+        assert_eq!(plan(&plain(1, "Claude"), "", true), Plan::Say { pane: key_of(1), text: String::new() });
+        assert_eq!(plan(&Target::NewChat { project: None }, "  ", true), Plan::NewChat { text: String::new() });
+        assert_eq!(plan(&plain(1, "Claude"), "", false), Plan::Nothing);
+        for words in ["main", ""] {
+            assert!(matches!(plan(&asking, words, true), Plan::Refuse(why) if why.contains("takes words only")), "{words:?}");
+        }
+        assert_eq!(plan(&asking, "main", false), Plan::Reply { pane: key_of(2), text: "main".into() });
+    }
+
+    #[test]
+    fn a_frame_of_the_bar_comes_back_to_it_as_a_chip_or_as_nothing() {
+        let mut capture = Capture::default();
+        assert_eq!(capture.framed(Framed::Cancelled), None, "a frame the bar did not ask for is not the bar's");
+        assert!(capture.frame());
+        assert!(!capture.frame(), "there is one frame at a time");
+        let picture = PathBuf::from("/c/points/point-1.png");
+        assert_eq!(capture.framed(Framed::Picture(picture.clone())), Some(Back { chip: Some(picture), note: None }));
+        assert_eq!(capture.framed(Framed::Cancelled), None, "it came back once");
+        // Cancelled: the bar comes back as it went, with nothing new on it.
+        assert!(capture.frame());
+        assert_eq!(capture.framed(Framed::Cancelled), Some(Back::default()));
+        // Failed: it comes back with a line that says why.
+        assert!(capture.frame());
+        let failed = capture.framed(Framed::Failed("The picture could not be taken: x".into()));
+        assert_eq!(failed, Some(Back { chip: None, note: Some("The picture could not be taken: x".into()) }));
+        assert!(capture.frame(), "and a frame can be asked for again");
+    }
+
+    #[test]
+    fn dictation_asked_by_the_bar_is_typed_in_its_field_until_the_microphone_closes() {
+        let mut capture = Capture::default();
+        assert!(!capture.words_go_to_bar(true), "nothing was asked of the bar: words go where the keyboard is");
+        capture.dictate();
+        assert!(capture.words_go_to_bar(true));
+        assert!(!capture.words_go_to_bar(false), "the bar is away: the words go where the keyboard is");
+        // The system is slow to open the microphone: the bar's ask is not over because it is not open yet.
+        capture.listening(false);
+        assert!(capture.words_go_to_bar(true));
+        capture.listening(true);
+        assert!(capture.words_go_to_bar(true));
+        capture.listening(false);
+        assert!(!capture.words_go_to_bar(true), "the microphone closed: it is off");
+        // The bar goes away while it listens: the microphone is to be closed with it.
+        capture.dictate();
+        capture.listening(true);
+        assert!(capture.bar_gone(true));
+        assert!(!capture.words_go_to_bar(true));
+        // A dictation that the key started is not the bar's, and the bar leaving does not end it.
+        capture.listening(true);
+        assert!(!capture.bar_gone(true));
     }
 
     #[test]
