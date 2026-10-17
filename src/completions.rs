@@ -215,6 +215,13 @@ pub const VERBS: &[Verb] = &[
         &["--yes", "--dir", "--help"],
         More::Nothing,
     ),
+    verb(
+        "omp-config",
+        "read, set and reset the settings of omp",
+        &["list", "get", "set", "reset"],
+        &["--machine", "--profile", "--json", "--tab", "--help"],
+        More::Nothing,
+    ),
 ];
 
 /// The shells there are scripts for.

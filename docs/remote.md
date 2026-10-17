@@ -54,6 +54,7 @@ cursio sessions --machine devbox --json
 cursio hooks look --machine devbox
 cursio doctor --machine devbox
 cursio schedule list --machine devbox
+cursio omp-config --machine devbox list --json
 ```
 
 `cursio worktree` takes it too. These need a computer called `devbox` in the config, so they are examples to adapt.
