@@ -23,9 +23,9 @@ pub fn stamped_sdk_rs() -> String {
     }
 }
 
-/// Converts a kebab-case plugin id (`open-prs`) into a human-readable title (`Open Prs`).
+/// Converts a kebab-case or snake_case plugin id (`open-prs`, `test_plug`) into a human-readable title (`Open Prs`, `Test Plug`).
 pub fn title_from_id(id: &str) -> String {
-    id.split('-')
+    id.split(['-', '_'])
         .filter(|part| !part.is_empty())
         .map(|part| {
             let mut chars = part.chars();
@@ -509,7 +509,7 @@ mod tests {
         let root = temp_plugins_dir("basic");
 
         // Invalid ids are refused according to slice 1's rule.
-        for bad in ["", "-bad", "BadUpper", "bad_underscore", "a/b", "../escape"] {
+        for bad in ["", "-bad", "_bad", "BadUpper", "bad$char", "a/b", "../escape"] {
             let err = scaffold_plugin(&root, bad, None).unwrap_err();
             assert!(err.contains("invalid plugin id"), "expected id error for `{bad}`, got: {err}");
         }
@@ -540,7 +540,7 @@ mod tests {
 
         // Check `plugin.toml` against host manifest parser.
         let manifest_raw = fs::read_to_string(dir2.join("plugin.toml")).unwrap();
-        let manifest = parse_manifest("agent-count", &manifest_raw).expect("valid plugin.toml");
+        let manifest = parse_manifest(&manifest_raw, "agent-count").expect("valid plugin.toml");
         assert_eq!(manifest.id, "agent-count");
         assert_eq!(manifest.name, "Agent Count");
         assert_eq!(manifest.description, "Counts active agents");

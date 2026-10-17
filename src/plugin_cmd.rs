@@ -609,6 +609,45 @@ mod tests {
         assert_eq!(arr[0]["settings"][0]["value"], "CORE");
         assert_eq!(arr[0]["dir"], "/Users/test/.config/cursio/plugins/linear-tasks");
     }
+
+    #[test]
+    fn new_then_list_json_shows_plugin_off_with_not_built_state() {
+        let base = std::env::temp_dir().join(format!(
+            "cursio-plugin-cmd-new-list-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let plugins_dir = base.join("plugins");
+        let data_dir = base.join("data");
+        std::fs::create_dir_all(&plugins_dir).unwrap();
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        crate::plugin_scaffold::scaffold_plugin(&plugins_dir, "demo_plug", Some("Demo")).unwrap();
+
+        let discovered = plugin_host::discover_plugins(&plugins_dir);
+        let approvals = ApprovalStore::default();
+        let enabled = std::collections::HashSet::new();
+        let user_configs = std::collections::BTreeMap::new();
+        let mut engine = Engine::new(Budgets::default(), data_dir, None, false);
+        let _ = engine.sync(discovered, &enabled, &approvals, &user_configs, std::time::Instant::now());
+        let summaries = engine.summaries();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].status, PluginStatus::Off);
+
+        let json_str = format_list_json(&summaries).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+        let arr = parsed.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["id"], "demo_plug");
+        assert_eq!(arr[0]["status"]["state"], "off");
+        assert_eq!(arr[0]["build"]["state"], "not built");
+        assert_eq!(arr[0]["last_build"]["state"], "not built");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
 
 #[cfg(test)]

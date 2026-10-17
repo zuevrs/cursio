@@ -164,7 +164,7 @@ impl Default for Budgets {
 
 // ---- Manifest parsing & validation ------------------------------------------
 
-/// Validates a plugin identifier against `[a-z0-9][a-z0-9-]{0,39}`.
+/// Validates a plugin identifier against `[a-z0-9][a-z0-9_-]{0,39}`.
 pub fn is_valid_plugin_id(id: &str) -> bool {
     let bytes = id.as_bytes();
     if bytes.is_empty() || bytes.len() > 40 {
@@ -175,7 +175,7 @@ pub fn is_valid_plugin_id(id: &str) -> bool {
     }
     bytes[1..]
         .iter()
-        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
 }
 
 /// Validates that a relative executable path in `run[0]` contains no `..` traversal when it is a relative path.
@@ -2946,8 +2946,8 @@ pattern = "*.linear"
         assert!(mismatch.starts_with("line 2:"), "got: {mismatch}");
         assert!(mismatch.contains("does not match folder name"));
 
-        let bad_id = SAMPLE_MANIFEST.replace("id = \"linear-tasks\"", "id = \"bad_underscore\"");
-        let err = parse_manifest(&bad_id, "bad_underscore").unwrap_err();
+        let bad_id = SAMPLE_MANIFEST.replace("id = \"linear-tasks\"", "id = \"bad$id\"");
+        let err = parse_manifest(&bad_id, "bad$id").unwrap_err();
         assert!(err.starts_with("line 2:"), "got: {err}");
 
         let higher_proto = SAMPLE_MANIFEST.replace("protocol = 1", "protocol = 2");
