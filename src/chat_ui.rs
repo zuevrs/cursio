@@ -60,6 +60,7 @@ mod ask_dock;
 mod context;
 mod cursor;
 mod edit_box;
+mod family_bar;
 mod field;
 mod find;
 mod govern;
@@ -465,6 +466,12 @@ pub enum ChatEvent {
     /// Restart the conversation in-place as a fresh session of the same agent, seeded with the turns before `keep` (`say` is `None`
     /// for the arrow, which puts the message in the field, and `Some((words, files))` for an inline edit's Send).
     RestartFrom { keep: usize, say: Option<(String, Vec<String>)> },
+    /// Open, on a row of the roster of the panes this chat started (`family_bar`): go to that pane.
+    FamilyOpen(u32),
+    /// Stop, on a row of that roster: interrupt that pane.
+    FamilyStop(u32),
+    /// An answer written under the row of a pane of that roster that asks: type it into that pane.
+    FamilyAnswer(u32, String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -626,6 +633,8 @@ pub struct ChatView {
     subagents_open: bool,
     /// Subagent ids that the user explicitly cancelled from the roster bar.
     cancelled_subagents: HashSet<String>,
+    /// The roster of the panes that this chat started (see `family_bar`).
+    family: family_bar::Roster,
     /// Cached `(cwd, branch)` for `header_bar` so rendering does not hit the filesystem on every frame.
     cached_branch: Option<(String, Option<String>)>,
     /// Cached `(items_len, mcp_servers)` for `header_bar` so rendering only scans new items.
@@ -986,6 +995,7 @@ impl ChatView {
             todos_open: true,
             subagents_open: true,
             cancelled_subagents: HashSet::new(),
+            family: family_bar::Roster::default(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
             tools: cursor::tools_words(crate::config::Config::load().0.chat_tools),
@@ -1090,6 +1100,11 @@ impl ChatView {
         {
             let text = text.to_string();
             field.update(cx, |input, cx| input.replace(text, window, cx));
+            return;
+        }
+        // And where it is in the place to answer a pane that this chat started, the words are that answer.
+        if let Some(field) = self.family_field_in_use(window, cx) {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
         let text = text.to_string();
@@ -4606,6 +4621,7 @@ impl Render for ChatView {
         let asking = self.ask_dock(window, cx);
         let calm = asking.is_none();
         let subagents = self.subagents_roster(cx).filter(|_| calm);
+        let family = self.family_bar(window, cx).filter(|_| calm);
         let status = self.edge(cx);
         let footer = self.footer_bar(cx);
         let above = self.pills_above(working, cx).filter(|_| calm);
@@ -4613,7 +4629,7 @@ impl Render for ChatView {
         let strip = self.plan_strip(cx).filter(|_| calm);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
-        let (status_above, edge) = if has_cap || subagents.is_some() {
+        let (status_above, edge) = if has_cap || subagents.is_some() || family.is_some() {
             (
                 status.map(|pill| div().w_full().px(px(S3)).mb(px(S1)).flex().items_center().gap(px(S2)).child(pill)),
                 None,
@@ -4719,6 +4735,7 @@ impl Render for ChatView {
                 .children(above)
                 .children(goal)
                 .children(subagents)
+                .children(family)
                 // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends
                 // 8 points over the top of it.
                 .child(

@@ -56,8 +56,45 @@ impl Workspace {
     /// What a pane is called in a row that names it: the name its tab was given (by the person, or by `agent start --name`), else
     /// what the agent is.
     fn family_name(&self, agent: &rail::Agent) -> String {
-        let named = self.tabs.iter().find(|tab| tab.root.leaves().contains(&agent.key.1)).and_then(|tab| tabs::non_empty(tab.name.as_deref()));
-        named.unwrap_or_else(|| agent.title()).to_string()
+        self.name_of(agent.key.1, agent.title())
+    }
+
+    /// What a pane is called when it has a tab with a name: that name; else `instead`.
+    fn name_of(&self, pane: PaneId, instead: &str) -> String {
+        let named = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane)).and_then(|tab| tabs::non_empty(tab.name.as_deref()));
+        named.unwrap_or(instead).to_string()
+    }
+
+    /// The panes that the chat in pane `chat` started, a pane that one of them began as well (the roster over its field lists them all, as
+    /// the rail does under the head): what each is called, how it stands, and what it asks or does. A pane that asks says its question as
+    /// the parent was told of it (`asked`), else as it says it of itself. A pane stays listed while it is there, also when it is no agent
+    /// (any more): a shell that was typed in has let go of what it said, and it is a pane that was started all the same.
+    pub(in crate::workspace) fn chat_family(&self, chat: PaneId, cx: &gpui_kit::App) -> family::Bar {
+        let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
+        let started: Vec<u32> = crate::wire::subtree_panes(chat, &relations).into_iter().skip(1).collect();
+        if started.is_empty() {
+            return family::Bar::default();
+        }
+        let agents = self.agents(cx);
+        let kids = started
+            .into_iter()
+            .filter_map(|pane| {
+                let shown = self.panes.get(&pane)?;
+                Some(match agents.iter().find(|agent| agent.key.1 == pane) {
+                    Some(agent) => {
+                        let name = self.family_name(agent);
+                        let said = detail_of(&name, agent);
+                        let said = match agent.look {
+                            rail::Look::Waiting => asked::subagent_question_of(pane).or(said),
+                            _ => said,
+                        };
+                        family::Kin { pane, name, look: agent.look, said }
+                    }
+                    None => family::Kin { pane, name: self.name_of(pane, &shown.terminal.read(cx).heading()), look: rail::Look::Idle, said: None },
+                })
+            })
+            .collect();
+        family::Bar::new(kids, None)
     }
 
     /// The agents that are at work in the project as lines of a list: what asks first and what failed next, as every list of agents

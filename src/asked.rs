@@ -847,6 +847,15 @@ impl SubagentAskStore {
             .collect()
     }
 
+    /// Returns the question that `child_pane` waits with, whichever pane began it: the chat of the pane at the head of a family lists its
+    /// panes at any depth, and a pane that was begun by a pane under the head has that one for its `parent_pane`.
+    #[allow(dead_code)]
+    pub fn ask_of_child(&self, child_pane: u32) -> Option<&SubagentAskEntry> {
+        self.entries
+            .iter()
+            .find(|item| item.child_pane == child_pane && item.state == crate::wire::AgentState::Waiting && item.ask.is_some())
+    }
+
     /// Returns all recorded child wake entries for `parent_pane`.
     #[allow(dead_code)]
     pub fn wakes_for_parent(&self, parent_pane: u32) -> Vec<&SubagentAskEntry> {
@@ -877,6 +886,14 @@ pub fn subagent_ask_for(parent_pane: u32) -> Option<String> {
         let ask = entry.ask.as_deref().unwrap_or("Needs input");
         format!("pane {} ({who}): {ask}", entry.child_pane)
     })
+}
+
+/// The question that the pane `child_pane` waits with, as its parent was told of it (see `SubagentAskStore::record`): the chat roster
+/// shows it beside the pane and answers it in place.
+#[allow(dead_code)]
+pub fn subagent_question_of(child_pane: u32) -> Option<String> {
+    let guard = global_subagent_asks().lock().unwrap_or_else(|e| e.into_inner());
+    guard.ask_of_child(child_pane).and_then(|entry| entry.ask.clone())
 }
 
 #[allow(dead_code)]
@@ -1594,5 +1611,28 @@ mod tests {
         // Clearing the parent or child removes the entries.
         store.clear_pane(10);
         assert!(store.wakes_for_parent(10).is_empty());
+    }
+
+    #[test]
+    fn the_question_of_a_pane_is_found_by_the_pane_whichever_pane_began_it() {
+        use crate::wire::{AgentState, SubagentWake};
+        let wake = |parent_pane, child_pane, state, ask: Option<&str>| SubagentWake {
+            parent_pane,
+            child_pane,
+            child_name: None,
+            state,
+            message: None,
+            ask: ask.map(str::to_string),
+        };
+        let mut store = SubagentAskStore::new();
+        // Pane 12 was begun by pane 11, which pane 10 began: it asks, and the chat of pane 10 lists it.
+        store.record(&wake(11, 12, AgentState::Waiting, Some("Delete the build folder?")), 1);
+        store.record(&wake(10, 11, AgentState::Working, None), 2);
+        assert_eq!(store.ask_of_child(12).and_then(|entry| entry.ask.as_deref()), Some("Delete the build folder?"));
+        assert!(store.ask_of_child(11).is_none(), "a pane at work asks nothing");
+        assert!(store.ask_of_child(10).is_none(), "a pane that nobody listed is asked of nothing");
+        // It is answered: it works again, and the question goes with it.
+        store.record(&wake(11, 12, AgentState::Working, None), 3);
+        assert!(store.ask_of_child(12).is_none());
     }
 }

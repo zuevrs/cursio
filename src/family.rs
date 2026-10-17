@@ -156,6 +156,64 @@ pub fn chat_words(count: usize) -> String {
     }
 }
 
+/// A pane that a chat started, as the roster over its field lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kin {
+    pub pane: u32,
+    pub name: String,
+    pub look: Look,
+    /// What it asks while it waits (the question itself), else what it does.
+    pub said: Option<String>,
+}
+
+/// What the window tells a chat of the panes it started: who they are, most pressing first, and the line of a start that the caps
+/// refused (`refusal_note`), which stands over the list until the next start is taken.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Bar {
+    pub kids: Vec<Kin>,
+    pub refused: Option<String>,
+}
+
+impl Bar {
+    /// The panes in the one order of every list of agents (what asks, what failed, what finished, what carries on); of two alike, the
+    /// order they were given in.
+    pub fn new(mut kids: Vec<Kin>, refused: Option<String>) -> Bar {
+        kids.sort_by_key(|kin| kin.look.urgency());
+        Bar { kids, refused }
+    }
+
+    /// Whether there is nothing to show over the field.
+    pub fn is_empty(&self) -> bool {
+        self.kids.is_empty() && self.refused.is_none()
+    }
+
+    /// The head of the roster: how many the chat started and what of them wants the person; with none started, the refusal is the head.
+    pub fn head(&self) -> String {
+        if self.kids.is_empty() {
+            return self.refused.clone().unwrap_or_default();
+        }
+        let looks: Vec<Look> = self.kids.iter().map(|kin| kin.look).collect();
+        with_standing(chat_words(looks.len()), &looks)
+    }
+
+    /// How many of the panes ask the person something.
+    pub fn asking(&self) -> usize {
+        self.kids.iter().filter(|kin| kin.look == Look::Waiting).count()
+    }
+}
+
+/// What the window gives a chat, so that the chat can ask at each drawing who it started: the chat knows no panes.
+pub type Source = std::rc::Rc<dyn Fn(&gpui_kit::App) -> Bar>;
+
+/// What a row of the roster says between the name of a pane and its buttons: what it does, or how it stands when it says nothing; a pane
+/// that asks says that it does (the question stands under its row, with the place to answer it).
+pub fn kin_words(kin: &Kin) -> String {
+    match (kin.look, kin.said.as_deref().map(str::trim).filter(|said| !said.is_empty())) {
+        (Look::Waiting, _) | (_, None) => kin.look.word().to_string(),
+        (_, Some(said)) => said.to_string(),
+    }
+}
+
 /// What a row says when it is a pane that stands under another one that is not its head: `via` the name of the one that began it.
 pub fn via_words(name: &str) -> String {
     format!("via {name}")
@@ -455,5 +513,40 @@ mod tests {
         assert!(is_refusal("  refused: x"));
         assert!(!is_refusal("no such pane"));
         assert!(!is_refusal("the start was refused: x"));
+    }
+
+    fn kin(pane: u32, look: Look, said: Option<&str>) -> Kin {
+        Kin { pane, name: format!("agent {pane}"), look, said: said.map(str::to_string) }
+    }
+
+    #[test]
+    fn the_roster_of_a_chat_has_what_asks_first_and_says_how_many_were_started_and_what_wants_the_person() {
+        let bar = Bar::new(vec![kin(7, Look::Working, None), kin(8, Look::Waiting, Some("Run it?")), kin(9, Look::Done, None)], None);
+        assert_eq!(bar.kids.iter().map(|kin| kin.pane).collect::<Vec<_>>(), vec![8, 9, 7], "asking, then done (unread), then at work");
+        assert_eq!(bar.head(), "3 agents started from this chat \u{b7} 1 needs you");
+        assert_eq!(bar.asking(), 1);
+        let one = Bar::new(vec![kin(7, Look::Working, None)], None);
+        assert_eq!(one.head(), "1 agent started from this chat");
+        assert_eq!(one.asking(), 0);
+    }
+
+    #[test]
+    fn a_chat_that_started_nothing_has_no_roster_unless_a_start_was_refused_and_then_the_refusal_is_its_head() {
+        assert!(Bar::default().is_empty());
+        let refused = Bar::new(Vec::new(), Some("refused: 6 agents already; Settings, Agents".to_string()));
+        assert!(!refused.is_empty());
+        assert_eq!(refused.head(), "refused: 6 agents already; Settings, Agents");
+        // With panes started, the head counts them: the refusal is a line of its own under it.
+        let both = Bar::new(vec![kin(7, Look::Working, None)], refused.refused.clone());
+        assert_eq!(both.head(), "1 agent started from this chat");
+    }
+
+    #[test]
+    fn a_row_of_the_roster_says_what_the_pane_does_and_for_a_pane_that_asks_only_that_it_does() {
+        assert_eq!(kin_words(&kin(7, Look::Working, Some("Writing the settings page"))), "Writing the settings page");
+        assert_eq!(kin_words(&kin(7, Look::Working, Some("   "))), Look::Working.word());
+        assert_eq!(kin_words(&kin(7, Look::Done, None)), Look::Done.word());
+        // The question is what stands under the row; the row itself says that the pane needs the person.
+        assert_eq!(kin_words(&kin(8, Look::Waiting, Some("Run the tests first?"))), Look::Waiting.word());
     }
 }
