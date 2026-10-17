@@ -178,7 +178,7 @@ fn tab_bar(theme: &Theme) -> Div {
         ("hover", Product::Codex, "Fix the build on CI", State::Hover, Mark::None),
         ("in front", Product::Claude, "Add tests for empty input", State::Active, Mark::None),
         ("needs you", Product::Cursor, "Migrate users table", State::Rest, Mark::Dot(theme.waiting)),
-        ("at work", Product::Omp, "Weekly metrics digest", State::Rest, Mark::Spin(theme.accent)),
+        ("at work", Product::Omp, "Weekly metrics digest", State::Rest, Mark::Spin(theme.working())),
     ];
     section(
         theme,
@@ -224,7 +224,7 @@ fn vertical_tabs(theme: &Theme) -> Div {
         ("Fix the build on CI", "9m", State::Hover, Product::Codex, Mark::None),
         ("Add tests for empty input", "now", State::Active, Product::Claude, Mark::None),
         ("Migrate users table", "4m", State::Rest, Product::Cursor, Mark::Dot(theme.waiting)),
-        ("Weekly metrics digest", "1h", State::Rest, Product::Omp, Mark::Spin(theme.accent)),
+        ("Weekly metrics digest", "1h", State::Rest, Product::Omp, Mark::Spin(theme.working())),
     ];
     section(
         theme,
@@ -262,7 +262,7 @@ fn rail(theme: &Theme) -> Div {
         ("hover", Product::Codex, State::Hover, Mark::None),
         ("picked", Product::Cursor, State::Active, Mark::None),
         ("needs you", Product::OpenCode, State::Rest, Mark::Dot(theme.waiting)),
-        ("at work", Product::Omp, State::Rest, Mark::Spin(theme.accent)),
+        ("at work", Product::Omp, State::Rest, Mark::Spin(theme.working())),
     ];
     section(
         theme,
@@ -365,7 +365,7 @@ fn count(theme: &Theme, number: &'static str) -> Div {
 fn card(theme: &Theme, product: Product, title: &'static str, summary: &'static str, foot: Foot, open: bool) -> Div {
     let (mark, said, colour) = match foot {
         Foot::Waiting => (Mark::None, "Waiting for you", theme.waiting),
-        Foot::Working => (Mark::None, "3m 41s", theme.accent),
+        Foot::Working => (Mark::None, "3m 41s", theme.working()),
     };
     let steps = [("Read the schema", "6m ago"), ("Wrote migration 0042", "4m ago"), ("Dry run on staging", "2m ago"), ("Wants to run it", "1m ago")];
     div()
