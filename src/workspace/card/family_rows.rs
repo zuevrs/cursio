@@ -131,6 +131,9 @@ impl Workspace {
             Some(by_agent.unwrap_or_else(|| self.name_of(pane, &shown.terminal.read(cx).heading())))
         };
         let lines = crate::manager::lines(&told, std::time::Instant::now(), name_of, |pane| self.panes.contains_key(&pane));
+        // A picture to keep says no time of the day (`widgets::deterministic_clock`): every line is `now`.
+        #[cfg(feature = "offscreen")]
+        let lines = if crate::widgets::deterministic_clock() { crate::manager::steady(lines) } else { lines };
         crate::manager::Feed { count, lines }
     }
 

@@ -308,6 +308,14 @@ pub fn fold(lines: Vec<Line>) -> Vec<Line> {
     folded
 }
 
+/// What the lines of a feed say in a run that takes pictures to keep (`widgets::deterministic_clock`): each is `now`, the word of the
+/// newest bucket, and a pane that finished took no time, so that two pictures of one scene read the same. What the clock of the
+/// machine would change from one picture to the next is how long ago each line was and how long a quick pane took (`finished in 1s`).
+#[cfg(feature = "offscreen")]
+pub fn steady(lines: Vec<Line>) -> Vec<Line> {
+    lines.into_iter().map(|line| Line { ago: ago_words(0), words: line_words(line.kind, None), ..line }).collect()
+}
+
 /// What the window tells a manager's two views of its feed (the Sessions row, the strip over its chat): how its panes stand, and what
 /// they did lately.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1006,6 +1014,20 @@ mod tests {
         let once = fold(run);
         assert_eq!(fold(once.clone()), once);
         assert_eq!(once.iter().map(|line| line.times).sum::<usize>(), 4, "what was folded is all still counted");
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[test]
+    fn a_steady_feed_says_now_for_every_line_and_finished_for_a_pane_that_took_a_while_and_keeps_all_else() {
+        let slow = Line { words: line_words(FeedKind::Finished, Some(75)), ..happened(5, 1, FeedKind::Finished) };
+        let ask = Line { said: Some("Run the tests?".to_string()), times: 12, ..happened(4, 2, FeedKind::Waiting) };
+        assert_eq!((slow.words.as_str(), slow.ago.as_str()), ("finished in 1m", "55s"), "the clock moves what these two lines say");
+        let shown = steady(vec![slow.clone(), ask.clone()]);
+        assert_eq!((shown[0].words.as_str(), shown[0].ago.as_str()), ("finished", "now"));
+        assert_eq!((shown[1].words.as_str(), shown[1].ago.as_str()), ("waiting for you", "now"));
+        assert_eq!(shown[1].describe(), "pane 2 | waiting for you | \u{d7}12 | now | said: Run the tests?");
+        assert_eq!((shown[0].n, shown[0].pane, shown[0].kind, shown[0].times), (slow.n, slow.pane, slow.kind, slow.times));
+        assert_eq!((shown[1].said.clone(), shown[1].times), (ask.said.clone(), 12), "what the pane said and how many it did stay");
     }
 
     #[test]
