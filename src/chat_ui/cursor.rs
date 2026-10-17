@@ -280,9 +280,12 @@ impl Spans {
         self.rows.iter().find(|(at, ..)| *at == ix).map(|(_, top, bottom)| (*top, *bottom))
     }
 
-    /// The first row in sight, as the last frame drew the list; the card that is made of it is the one on show.
+    /// The first row in sight, as the last frame drew the list; the card that is made of it is the one on show. No turn is watched until
+    /// `turn_reaches` is asked about one: the turn of an older card, kept past the card, would ask for another frame at every frame.
     pub(super) fn first_shown(&mut self) -> Option<usize> {
         self.shown = self.first;
+        self.turn_range = None;
+        self.shown_reached = false;
         self.first
     }
 }

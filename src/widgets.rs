@@ -305,14 +305,15 @@ pub fn step_mode() -> bool {
 static CLOCK_START: OnceLock<Instant> = OnceLock::new();
 static VIRTUAL_NS: AtomicU64 = AtomicU64::new(0);
 
-/// The clock that every motion in the window reads. In normal and `CURSIO_MOTION=1` runs it is `Instant::now()`;
+/// The clock that every motion in the window reads. In normal and `CURSIO_MOTION=1` runs it is `Instant::now()`, and whatever
+/// `advance_clock` moved it by (a test lets a pointer rest that way: the motion clock is the wall's, and the test's clock is not);
 /// in `CURSIO_MOTION=step` it is a monotonic virtual `Instant` that advances only when `advance_clock` is called.
 pub fn now() -> Instant {
     if step_mode() {
         let base = *CLOCK_START.get_or_init(Instant::now);
         base + Duration::from_nanos(VIRTUAL_NS.load(Ordering::Relaxed))
     } else {
-        Instant::now()
+        Instant::now() + Duration::from_nanos(VIRTUAL_NS.load(Ordering::Relaxed))
     }
 }
 
