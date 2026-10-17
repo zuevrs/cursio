@@ -4,8 +4,8 @@
 
 use super::*;
 
-/// How many lines stand under a manager's row before the rest is said in one line (the server keeps 50; the strip over the manager's
-/// chat scrolls through all of them).
+/// How many lines stand under a manager's row before the rest is said in one line (a window shows 50 lines of what a pane did, a run of one
+/// thing folded into one; the strip over the manager's chat scrolls through all of them).
 const SHOWN: usize = 5;
 /// How tall a line of the feed is.
 const LINE: f32 = 20.0;
@@ -67,8 +67,8 @@ impl Workspace {
         Some(probe::named(section, move || format!("session-feed-{ix}")).into_any_element())
     }
 
-    /// One line of the feed: a dot in the colour of what the pane became, its name, what happened, how long ago, and the way to the pane
-    /// (a line of a pane that is gone has none). What the pane asked or why it failed is what the line says when it is rested on.
+    /// One line of the feed: a dot in the colour of what the pane became, its name, what happened, how many times when it did it again and
+    /// again, how long ago, and the way to the pane (a line of a pane that is gone has none). What the pane asked or why it failed is what the line says when it is rested on.
     fn feed_line(&self, ix: usize, at: usize, line: &crate::manager::Line, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let pane = line.pane;
@@ -117,6 +117,8 @@ impl Workspace {
                     .child(SharedString::from(line.name.clone())),
             )
             .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(line.words.clone())))
+            // A run that was folded says how many it was, and the how-long-ago after it is the newest of them.
+            .children(crate::manager::times_words(line.times).map(|times| div().flex_none().text_color(theme.text_faint).child(SharedString::from(times))))
             .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(line.ago.clone())))
             // A cell as wide as the button, empty for a pane that is gone: the how-long-ago of every line then ends at the same place.
             .child(div().flex_none().w(px(controls::ICON_BUTTON_SMALL)).flex().justify_end().children(open));
