@@ -234,8 +234,9 @@ impl Workspace {
         Kin::Head(self.family_count(&panes, agents).words())
     }
 
-    /// What the card of the tab at `ix` says, in `column`.
-    fn inbox_face(&self, ix: usize, column: Column, kin: Kin, agents: &[rail::Agent], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
+    /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it.
+    fn inbox_face(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
+        let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
         let tab = &self.tabs[ix];
         let stand = self.card_stand(ix, agents);
         let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
@@ -527,7 +528,7 @@ impl Workspace {
                     .iter()
                     .map(|&ix| {
                         // A card under a head says how it stands itself, and not how its head does.
-                        let face = self.inbox_face(ix, laid.own[ix], self.card_kin(ix, &laid, agents), agents, overview, many, cx);
+                        let face = self.inbox_face(ix, &laid, agents, overview, many, cx);
                         let id = face.id;
                         let grown = overview.inbox.grow(id, if open == Some(id) { 1.0 } else { 0.0 }, motion::takes(on, GROW), now);
                         self.inbox_card(face, grown, overview.inbox.flight(id, now), overview, cx)
@@ -602,7 +603,7 @@ impl Workspace {
                 let rows: Vec<gpui_kit::AnyElement> = members
                     .iter()
                     .map(|&ix| {
-                        let face = self.inbox_face(ix, laid.own[ix], self.card_kin(ix, laid, agents), agents, overview, many, cx);
+                        let face = self.inbox_face(ix, laid, agents, overview, many, cx);
                         let hot = open == Some(face.id);
                         self.inbox_row(face, hot, overview, cx)
                     })
