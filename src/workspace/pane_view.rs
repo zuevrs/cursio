@@ -286,22 +286,25 @@ enum Piece {
 
 /// In the order they give way as the head narrows: the buttons of plugins, what the agent said, the branch, what the head offers (a
 /// program that says nothing of itself, a program that may be an agent, a pane that was zoomed), the words of the control, the buttons
-/// behind the `...`, the folder, the words of a pane that needs a person, the control. The folder is behind the words and the buttons,
-/// not before them: at 360 points the head keeps the folder, the two glyphs, the `...` and the close button, and the buttons hold 102
-/// points at rest that no one sees. The close button is never given up (the buttons that go are the others), so the folder, the words
-/// and the control, which come after the buttons, give way 26 points sooner than they would if the head kept the `...` alone. A
-/// plugin's buttons are first, so that what comes after them goes in the order it always did, and as if they were not there.
+/// behind the `...`, the folder, the manager's badge (its word, then its crown), the words of a pane that needs a person, the control.
+/// The folder is behind the words and the buttons, not before them: at 360 points the head keeps the folder, the two glyphs, the `...`
+/// and the close button, and the buttons hold 102 points at rest that no one sees. The close button is never given up (the buttons that
+/// go are the others), so the folder, the words and the control, which come after the buttons, give way 26 points sooner than they would
+/// if the head kept the `...` alone. The crown outlasts the folder: where the head is too narrow for both, the person is told that the
+/// pane is a manager and not where it is (the top bar and the Sessions panel say where); the words of a pane that needs a person and
+/// the control outlast the crown. A plugin's buttons are first, so that what comes after them goes in the order it always did, and as
+/// if they were not there.
 const GIVEN_UP: [Piece; 12] = [
     Piece::Plugins,
     Piece::Sentence,
     Piece::Branch,
     Piece::Silence,
     Piece::Suggestion,
-    Piece::Manager,
     Piece::Zoomed,
     Piece::FormWords,
     Piece::Buttons,
     Piece::Folder,
+    Piece::Manager,
     Piece::State,
     Piece::Form,
 ];
@@ -1750,7 +1753,7 @@ mod tests {
     }
 
     #[test]
-    fn the_badge_of_a_manager_gives_its_word_and_then_itself_up_after_the_agents_sentence_and_before_the_controls() {
+    fn the_badge_of_a_manager_gives_its_word_and_then_itself_up_after_the_sentence_the_controls_and_the_folder() {
         let rank = |fit: ChipFit| match fit {
             ChipFit::Hidden => 0,
             ChipFit::Icon => 1,
@@ -1763,7 +1766,7 @@ mod tests {
         assert_eq!(header_fit(1400.0, unmarked).manager, ChipFit::Hidden, "a pane that is no manager has none");
         let mut prev = header_fit(1400.0, head);
         // (the widest head at which the word was gone, and the widest at which the badge was)
-        let (mut word_gone, mut badge_gone, mut sentence_gone, mut form_words_gone) = (None, None, None, None);
+        let (mut word_gone, mut badge_gone, mut sentence_gone, mut form_words_gone, mut folder_gone) = (None, None, None, None, None);
         for w in (120..1400).rev().step_by(2) {
             let cur = header_fit(w as f32, head);
             assert!(rank(cur.manager) <= rank(prev.manager), "the badge came back at {w}");
@@ -1780,12 +1783,16 @@ mod tests {
             if cur.form != ChipFit::Full && form_words_gone.is_none() {
                 form_words_gone = Some(w);
             }
+            if cur.folder == ChipFit::Hidden && folder_gone.is_none() {
+                folder_gone = Some(w);
+            }
             prev = cur;
         }
         let (word_gone, badge_gone) = (word_gone.expect("the word goes"), badge_gone.expect("the badge goes"));
         assert!(sentence_gone.unwrap() > word_gone, "what the agent said goes before the word of the badge");
+        assert!(form_words_gone.unwrap() > word_gone, "the words of the control go before the word of the badge");
+        assert!(folder_gone.unwrap() > word_gone, "the folder goes before the badge: the crown outlasts it");
         assert!(word_gone > badge_gone, "the word goes before the crown");
-        assert!(badge_gone > form_words_gone.unwrap(), "the badge is kept until the words of the control are gone");
         // Narrower than any of that it is the pane's menu that says it is one (`manager_lines`), and the name was never given up.
         assert_eq!(prev.manager, ChipFit::Hidden);
     }
