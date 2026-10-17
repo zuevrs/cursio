@@ -527,9 +527,19 @@ mod tests {
         assert!(command_ended(&mut shell.term, Some(0), 50).is_none());
     }
 
+    /// The CPU time this thread has spent on a core so far, ignoring time spent preempted on the scheduler run queue when
+    /// the machine is busy with other work.
+    fn thread_cpu() -> std::time::Duration {
+        let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `at` is a stack `timespec` populated in place by `clock_gettime`.
+        assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut at) }, 0);
+        std::time::Duration::new(at.tv_sec as u64, at.tv_nsec as u32)
+    }
+
     #[test]
     fn a_flood_of_starts_and_ends_costs_one_walk_of_the_history_and_not_one_each() {
         let mut shell = Shell::new(40, 20, 10_000);
+        let mut bare = Shell::new(40, 20, 0);
         // Ten thousand rows of history with no prompt in them: what a `cat` of a file leaves behind.
         for n in 0..10_100 {
             shell.feed(&format!("line {n}\r\n"));
@@ -537,17 +547,29 @@ mod tests {
         assert!(shell.term.grid().history_size() >= 10_000);
         for (name, said) in [("ends", "\x1b]133;D\x07"), ("starts", "\x1b]133;C\x07"), ("both", "\x1b]133;C\x07\x1b]133;D;1\x07")] {
             let flood = said.repeat(100_000);
-            // The best of up to three tries: a busy machine slows one of them, and the walk that this guards against is tens of seconds.
-            let mut took = std::time::Duration::MAX;
+            // Measured on the thread's own CPU clock against a screen with no history: one walk of 10,000 rows costs the
+            // same as no history, whereas walking 10,000 rows for each of the 100,000 sequences costs ~150x as much (seconds
+            // of CPU time), and OS preemption under load does not advance `CLOCK_THREAD_CPUTIME_ID`.
+            let mut best = (std::time::Duration::MAX, std::time::Duration::from_millis(10));
             for _ in 0..3 {
-                let began = std::time::Instant::now();
+                let began = thread_cpu();
+                bare.feed(&flood);
+                let without_history = thread_cpu().saturating_sub(began).max(std::time::Duration::from_millis(10));
+                let began = thread_cpu();
                 shell.feed(&flood);
-                took = took.min(began.elapsed());
-                if took < std::time::Duration::from_secs(1) {
+                let with_history = thread_cpu().saturating_sub(began);
+                if with_history < best.0 {
+                    best = (with_history, without_history);
+                }
+                if with_history <= without_history * 5 && with_history < std::time::Duration::from_secs(1) {
                     break;
                 }
             }
-            assert!(took < std::time::Duration::from_secs(1), "100,000 {name} took {took:?}");
+            let (took, baseline) = best;
+            assert!(
+                took <= baseline * 5 && took < std::time::Duration::from_secs(1),
+                "100,000 {name} took {took:?} of thread CPU (no-history baseline {baseline:?})"
+            );
         }
         // A prompt after it is marked as it ever was, with when its command began and how it ended.
         shell.taps.now = Some(5);
