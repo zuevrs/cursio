@@ -62,6 +62,10 @@ mod mcp_setup;
 mod menu;
 mod osc;
 mod outside;
+#[allow(dead_code)]
+mod plugin_host;
+#[allow(dead_code)]
+mod plugin_proto;
 mod plugins;
 mod procinfo;
 mod project;
