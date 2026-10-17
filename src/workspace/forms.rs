@@ -18,8 +18,13 @@ impl Workspace {
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             // What `@terminal` in this chat reads: the terminal beside it (the window knows the panes; the chat does not).
             let workspace = cx.entity().downgrade();
+            // The panes this chat started, for the roster over its field (the window knows who started whom; the chat does not).
+            let family = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
+                chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
+                    family.upgrade().map(|workspace| workspace.read(cx).chat_family(id, cx)).unwrap_or_default()
+                }));
                 chat.set_machine(self.machine.clone(), cx);
             });
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
@@ -52,6 +57,12 @@ impl Workspace {
                     this.card_open(card::View::Files, window, cx);
                     this.file_clicked(path, false, window, cx);
                 }
+                // The roster over the field, of the panes this chat started: go to one, stop one, answer one that asks.
+                ChatEvent::FamilyOpen(pane) => {
+                    this.reveal(*pane, window, cx);
+                }
+                ChatEvent::FamilyStop(pane) => this.interrupt_pane(*pane, cx),
+                ChatEvent::FamilyAnswer(pane, words) => this.reply_to(*pane, words, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
