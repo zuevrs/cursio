@@ -188,15 +188,20 @@ impl RpcFrame {
 
 // ---- Visual tones & UI items ------------------------------------------------
 
-/// Visual tone for plugin rail chips, panel lines, and toasts.
+/// Visual tone for plugin rail chips, panel lines, and toasts. A plugin in any language says it in one of these words, and the
+/// plain ones people reach for (`ok`, `warning`, `error`) are read as the tone they mean: a toast that was dropped for its
+/// word would be a plugin that seems not to work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tone {
     #[default]
     Neutral,
     Accent,
+    #[serde(alias = "ok")]
     Good,
+    #[serde(alias = "warning")]
     Warn,
+    #[serde(alias = "error")]
     Bad,
     Info,
 }
@@ -1208,6 +1213,31 @@ pub type ExplainReply = PaneExplain;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_toast_in_the_plain_words_ok_warning_and_error_is_read_as_the_tone_they_mean_and_a_word_that_is_none_is_refused() {
+        let level_of = |word: &str| match HostCall::from_rpc("ui.toast", &json!({ "level": word, "title": "Built" })) {
+            Ok(HostCall::UiToast { level, .. }) => Ok(level),
+            Ok(other) => panic!("{other:?}"),
+            Err((code, _)) => Err(code),
+        };
+        for (word, tone) in [
+            ("good", Tone::Good),
+            ("ok", Tone::Good),
+            ("warn", Tone::Warn),
+            ("warning", Tone::Warn),
+            ("bad", Tone::Bad),
+            ("error", Tone::Bad),
+            ("info", Tone::Info),
+            ("neutral", Tone::Neutral),
+            ("accent", Tone::Accent),
+        ] {
+            assert_eq!(level_of(word), Ok(tone), "{word}");
+        }
+        assert_eq!(level_of("loud"), Err(ERR_BAD_PARAMS.to_string()));
+        // What the host says back is its own word, never the alias.
+        assert_eq!(serde_json::to_string(&Tone::Bad).unwrap(), "\"bad\"");
+    }
 
     #[test]
     fn rpc_frame_parses_requests_notifications_and_responses_and_rejects_oversized_lines() {
