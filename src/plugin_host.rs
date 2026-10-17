@@ -3,69 +3,70 @@
 //! # Plugin Wire Protocol (v1)
 //!
 //! Every enabled, approved plugin runs as an isolated child process of the session server (`server.rs`)
-//! in its own process group (`process_group(0)`), speaking newline-delimited JSON-RPC 2.0 over `stdin`
-//! and `stdout`. `stderr` is plain UTF-8 text appended to `<data_dir>/plugins/<id>/log.txt` (rolling
-//! 256 KiB cap).
+//! in its own process group (`process_group(0)`), speaking newline-delimited JSON objects over `stdin`
+//! and `stdout` (UTF-8, at most 256 KiB per line). `stderr` is plain UTF-8 text appended to a rolling
+//! `<data_dir>/plugins/<id>/log.txt` (256 KiB cap).
 //!
-//! ## 1. Startup Handshake (Host -> Plugin, 2 s deadline)
+//! ## 1. Framing & Version Rule
 //!
-//! Immediately after spawning the plugin process, the host sends:
-//! - Request: `cursio.hello`
-//!   `{ "protocol": 1, "cursio_version": "...", "cursio_build": "...", "plugin_id": "...", "data_dir": "...", "config_dir": "...", "capabilities": [...], "settings": { ... } }`
-//! - Response:
-//!   `{ "protocol": 1, "ready": true, "commands": [...], "rail_chips": [...], "panels": [...] }`
+//! - One JSON object per line (`\n`), UTF-8, maximum 256 KiB per line (`MAX_LINE_BYTES`).
+//! - Requests have `{ "id": <number|string>, "method": "<name>", "params": { ... } }`.
+//! - Notifications omit `"id"`: `{ "method": "<name>", "params": { ... } }`.
+//! - Responses have `{ "id": <id>, "result": <value> }` or `{ "id": <id>, "error": { "code": "<word>", "message": "..." } }`.
+//! - Error codes are small words: `refused`, `busy_typing`, `cap_reached`, `unknown_method`, `bad_params`, `timeout`, `not_yours`.
+//! - **Version rule**: the host speaks `protocol = 1` (`PROTOCOL_VERSION`). A plugin whose manifest or `init`
+//!   reply declares a higher `protocol` than the host knows is refused with a clear status (`Invalid` or `Failed`).
 //!
-//! If the plugin answers with a different `protocol`, `ready: false`, an error, or fails to answer within
-//! 2 seconds, it is marked `PluginStatus::Failed("handshake: ...")` and its process group is terminated.
+//! ## 2. Host -> Plugin Requests & Notifications
 //!
-//! ## 2. Host -> Plugin Requests
+//! - `init` (`{ protocol: 1, id, dir, data_dir, settings, machine }`, 2000 ms budget):
+//!   the plugin answers with `{ protocol: 1, commands, rail_chips, panels, events }` (what it adds and which
+//!   event names it wants).
+//! - `command` (`{ id, pane? }`, 2000 ms budget): runs a command declared by the plugin.
+//! - `shutdown` (`{}`): asks the plugin to exit cleanly before its process group is killed.
+//! - `event` (notification, `{ kind, pane?, ts, ... }`): sent for subscribed event kinds (`pane_started`,
+//!   `pane_exited`, `agent_state`, `subagent_wake`, `command_started`, `command_finished`, `cwd_changed`),
+//!   rate-limited to 20 events/s per plugin with 250 ms coalescing for bursts of `agent_state` on one pane.
 //!
-//! - `cursio.command { id: String, pane: Option<u32>, args: Value } -> { ok: bool, message: Option<String> }` (5 s deadline)
-//! - `cursio.panel_render { id: String, width: u32 } -> { title: String, lines: Vec<PanelLine> }` (2 s deadline)
-//! - `cursio.settings_changed { settings: BTreeMap<String, Value> } -> { ok: bool }` (2 s deadline)
-//! - `cursio.shutdown {} -> { ok: bool }` (500 ms deadline before `SIGKILL` to the process group)
+//! ## 3. Plugin -> Host Requests & Notifications
 //!
-//! ## 3. Host -> Plugin Notifications (One-way, no `id`)
+//! - Requests (answered with `result` or `error { code, message }`):
+//!   - `host.info` -> `{ cursio_version, cursio_build, protocol: 1, safe_mode, machine }`
+//!   - `panes.list` -> `{ panes: Vec<PaneInfo> }` (same shape as `cursio ps --json`, including `parent` and `children`)
+//!   - `panes.focused` -> `{ pane: Option<u32> }`
+//!   - `panes.read { pane, lines? }` -> `{ text: String }`
+//!   - `panes.send { pane, text, enter? }` -> `{ ok: true }` (subject to the human-typing guard; error `busy_typing`)
+//!   - `panes.keys { pane, keys }` -> `{ ok: true }` (subject to the human-typing guard; error `busy_typing`)
+//!   - `panes.spawn { name?, cwd?, command?, parent?, idem? }` -> `{ pane: u32 }` (subject to `[orchestration]` caps and 2 panes / 10 s; error `cap_reached`)
+//!   - `panes.close { pane, subtree? }` -> `{ ok: true }` (only for a pane this plugin started or one below it; error `not_yours` otherwise)
+//!   - `agents.start { name?, cwd?, command, prompt?, parent?, idem? }` -> `{ pane: u32 }` (subject to `[orchestration]` caps and 2 panes / 10 s; error `cap_reached`)
+//!   - `agents.prompt { pane, text }` -> `{ ok: true }` (subject to the human-typing guard; error `busy_typing`)
+//!   - `agents.wait { panes, states?, any?, timeout_ms? }` -> `{ pane, state, exit_code, timed_out }`
+//!   - `agents.answer { pane, option?, label? }` -> `{ ok: true, chosen }`
+//!   - `agents.roster` -> `ManagerRoster`
+//!   - `agents.explain { pane }` -> `PaneExplain`
+//!   - `kv.get { key }` -> `{ value: Option<Value> }`
+//!   - `kv.set { key, value }` -> `{ ok: true }` (persisted in `<data_dir>/plugins/<id>/kv.json`, capped at 1 MiB)
+//!   - `kv.delete { key }` -> `{ ok: true }`
+//!   - `settings.get` -> `{ settings: BTreeMap<String, Value> }` (values from `[plugin.<id>]` for keys declared in `plugin.toml`)
+//! - Notifications:
+//!   - `log { level, message }`
+//!   - `ui.toast { level, title, sub? }`
+//!   - `ui.rail.set { id, label, tone?, command? }` and `ui.rail.clear { id }`
+//!   - `ui.panel.set { id, title?, content }` (accepted and kept per plugin; drawn by `plugins_4_surfaces`)
+//!   - `ui.open { path_or_url }`
 //!
-//! Sent only for event names declared in `[capabilities] events`, rate-limited to 20 events/s per plugin
-//! with per-pane coalescing of `agent_state` and `cwd_changed`:
-//! - `cursio.event` with `{ "kind": "<event>", ... }`:
-//!   - `pane_started { pane, name, cwd, process, parent }`
-//!   - `pane_exited { pane, code }`
-//!   - `agent_state { pane, state, agent, message, task, activity }`
-//!   - `subagent_wake { parent, child, wake_kind, summary }`
-//!   - `command_started { pane }`
-//!   - `command_finished { pane, exit, duration_ms }`
-//!   - `cwd_changed { pane, cwd }`
+//! ## 4. Budgets & Supervision (`Budgets`)
 //!
-//! ## 4. Plugin -> Host Reverse RPC Requests
-//!
-//! Checked against the plugin's declared `[capabilities]` in `plugin.toml`; missing capabilities return
-//! JSON-RPC error `-32001` (`permission_denied: capability <cap> not declared in plugin.toml`).
-//!
-//! - Always allowed:
-//!   - `host.info {} -> { cursio_version, cursio_build, protocol: 1, safe_mode: bool }`
-//!   - `kv.get { key } -> { value: Option<Value> }`
-//!   - `kv.set { key, value } -> { ok: bool }` (max 64 keys, 16 KiB/value, 256 KiB total; `<data_dir>/plugins/<id>/kv.json`)
-//!   - `kv.delete { key } -> { ok: bool }`
-//!   - `kv.list {} -> { keys: Vec<String> }`
-//!   - `settings.get {} -> { settings: BTreeMap<String, Value> }`
-//!   - `log { level, message } -> { ok: bool }`
-//! - Requires `panes = "read"` or `"write"`:
-//!   - `panes.list {} -> { panes: Vec<PaneInfo> }`
-//!   - `panes.read { pane, lines: Option<usize> } -> { text: String }` (plain screen, capped at 64 KiB)
-//!   - `agents.roster {} -> ManagerRoster`
-//! - Requires `panes = "write"`:
-//!   - `panes.send { pane, text, enter } -> { ok: bool }` (subject to the human-typing guard; error `busy_typing`)
-//!   - `panes.keys { pane, keys } -> { ok: bool }` (subject to the human-typing guard; error `busy_typing`)
-//!   - `panes.spawn { name, cwd, command, parent, idem } -> { pane: u32 }` (subject to orchestration caps and 2 panes / 10 s; error `cap_reached`)
-//!   - `panes.close { pane, subtree } -> { ok: bool }`
-//!   - `agents.prompt { pane, text } -> { ok: bool }` (subject to the human-typing guard; error `busy_typing`)
-//!   - `agents.answer { pane, option, label } -> { ok: bool, chosen: Option<String> }`
-//! - Requires `ui = true`:
-//!   - `ui.rail_chip { id, label, tone, command } -> { ok: bool }` (up to 4 chips per plugin; empty `label` removes)
-//!   - `ui.toast { level, title, sub } -> { ok: bool }` (rate-limited to 1 toast per 5 s per plugin)
-//!   - `ui.panel_invalidate { id } -> { ok: bool }`
+//! - `init` or `command` reply: 2000 ms (`call_timeout`).
+//! - Pipe write blocked: 2000 ms (`pipe_timeout`).
+//! - Line length: 256 KiB (`max_line_bytes`).
+//! - Memory RSS: 64 MiB (`max_rss_bytes`), sampled every 5 s (`memory_poll`).
+//! - Event rate: 20 events/s per plugin, with 250 ms coalescing window for `agent_state` per pane.
+//! - Circuit breaker: 1st failure restarts after 1 s, 2nd after 2 s, 3rd failure within 60 s marks the
+//!   plugin `PluginStatus::Failed(reason)`, kills its process group (`SIGTERM`, then `SIGKILL` after 200 ms),
+//!   and does not restart until `reload` or a new `enable`.
+//! - A plugin never keeps the session server alive when all windows and panes are gone.
 
 #[allow(unused_imports)]
 pub use crate::plugin_proto::*;
@@ -73,12 +74,28 @@ pub use crate::plugin_proto::*;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
+const KNOWN_TOP_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "version",
+    "description",
+    "protocol",
+    "run",
+    "build",
+    "commands",
+    "rail",
+    "panels",
+    "fences",
+    "settings",
+    "plugin",
+];
+
 // ---- Manifest parsing & validation ------------------------------------------
 
-/// Validates a plugin identifier against `[a-z0-9][a-z0-9-_]{0,47}`.
+/// Validates a plugin identifier against `[a-z0-9][a-z0-9-]{0,39}`.
 pub fn is_valid_plugin_id(id: &str) -> bool {
     let bytes = id.as_bytes();
-    if bytes.is_empty() || bytes.len() > 48 {
+    if bytes.is_empty() || bytes.len() > 40 {
         return false;
     }
     if !(bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit()) {
@@ -86,28 +103,22 @@ pub fn is_valid_plugin_id(id: &str) -> bool {
     }
     bytes[1..]
         .iter()
-        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 
-/// Validates that `entrypoint` is a non-empty relative path inside the plugin folder with no `..` or root components.
-pub fn is_valid_entrypoint_path(entrypoint: &str) -> bool {
-    let trimmed = entrypoint.trim();
+/// Validates that a relative executable path in `run[0]` contains no `..` traversal when it is a relative path.
+pub fn is_safe_run_program(program: &str) -> bool {
+    let trimmed = program.trim();
     if trimmed.is_empty() {
         return false;
     }
     let path = Path::new(trimmed);
-    if path.is_absolute() {
-        return false;
-    }
-    let mut has_normal = false;
     for comp in path.components() {
-        match comp {
-            Component::Normal(_) => has_normal = true,
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return false,
+        if matches!(comp, Component::ParentDir) {
+            return false;
         }
     }
-    has_normal
+    true
 }
 
 /// Finds the 1-based line number of `needle` in `raw` (defaults to 1 if not found).
@@ -128,16 +139,45 @@ fn line_at_offset(raw: &str, offset: usize) -> usize {
 
 /// Parses and validates a `plugin.toml` string for a plugin living in folder `folder_name`.
 ///
-/// Unknown top-level tables (`[build]`, `[source]`) are preserved in `manifest.extra` and ignored.
+/// Unknown top-level tables (`[[tools]]`, `[[cli]]`, `[[pane_actions]]`, `[[composer_actions]]`, `[[openers]]`, etc.)
+/// are recorded in `manifest.unknown` and ignored so an older Cursio never refuses a newer manifest.
 /// Any syntax or validation problem returns `Err("line N: ...")` suitable for `PluginStatus::Invalid`.
 pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, String> {
-    let toml_val: toml::Value = toml::from_str(raw).map_err(|err| {
+    if raw.len() > MAX_MANIFEST_BYTES {
+        return Err(format!(
+            "line 1: manifest is {} bytes (at most {MAX_MANIFEST_BYTES} bytes allowed)",
+            raw.len()
+        ));
+    }
+    let mut table: toml::map::Map<String, toml::Value> = toml::from_str(raw).map_err(|err| {
         let line = err.span().map(|s| line_at_offset(raw, s.start)).unwrap_or(1);
         format!("line {line}: {}", err.message())
     })?;
-    let json_val = serde_json::to_value(&toml_val).map_err(|e| format!("line 1: {e}"))?;
-    let manifest: PluginManifest = serde_json::from_value(json_val).map_err(|err| {
-        // Attempt to pinpoint the offending key in the TOML source.
+
+    // If a manifest wraps header fields in `[plugin]`, hoist them to the top level if not already set.
+    if let Some(toml::Value::Table(plugin_sec)) = table.remove("plugin") {
+        for (k, v) in plugin_sec {
+            if k == "entrypoint" && !table.contains_key("run") {
+                if let Some(s) = v.as_str() {
+                    table.insert("run".to_string(), toml::Value::Array(vec![toml::Value::String(s.to_string())]));
+                }
+            } else {
+                table.entry(k).or_insert(v);
+            }
+        }
+    }
+
+    let mut unknown = Vec::new();
+    let keys: Vec<String> = table.keys().cloned().collect();
+    for key in keys {
+        if !KNOWN_TOP_KEYS.contains(&key.as_str()) {
+            table.remove(&key);
+            unknown.push(key);
+        }
+    }
+
+    let json_val = serde_json::to_value(&table).map_err(|e| format!("line 1: {e}"))?;
+    let mut manifest: PluginManifest = serde_json::from_value(json_val).map_err(|err| {
         let msg = err.to_string();
         let line = msg
             .split('`')
@@ -146,6 +186,7 @@ pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, St
             .unwrap_or(1);
         format!("line {line}: {msg}")
     })?;
+    manifest.unknown = unknown;
 
     validate_manifest(&manifest, raw, folder_name)?;
     Ok(manifest)
@@ -153,50 +194,45 @@ pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, St
 
 /// Validates semantic rules and caps on a parsed `PluginManifest`.
 pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str) -> Result<(), String> {
-    let id = &manifest.plugin.id;
+    let id = &manifest.id;
     if !is_valid_plugin_id(id) {
         let line = line_of(raw, id);
         return Err(format!(
-            "line {line}: plugin.id `{id}` must match [a-z0-9][a-z0-9-_]{{0,47}}"
+            "line {line}: id `{id}` must match [a-z0-9][a-z0-9-]{{0,39}}"
         ));
     }
     if !folder_name.is_empty() && id != folder_name {
         let line = line_of(raw, id);
         return Err(format!(
-            "line {line}: plugin.id `{id}` does not match folder name `{folder_name}`"
+            "line {line}: id `{id}` does not match folder name `{folder_name}`"
         ));
     }
-    if manifest.plugin.name.trim().is_empty() {
+    if manifest.name.trim().is_empty() {
         let line = line_of(raw, "name");
-        return Err(format!("line {line}: plugin.name cannot be empty"));
+        return Err(format!("line {line}: name cannot be empty"));
     }
-    if manifest.plugin.version.trim().is_empty() {
+    if manifest.version.trim().is_empty() {
         let line = line_of(raw, "version");
-        return Err(format!("line {line}: plugin.version cannot be empty"));
+        return Err(format!("line {line}: version cannot be empty"));
     }
-    if manifest.plugin.protocol != PROTOCOL_VERSION {
+    if manifest.protocol > PROTOCOL_VERSION || manifest.protocol == 0 {
         let line = line_of(raw, "protocol");
         return Err(format!(
-            "line {line}: unsupported plugin protocol {} (this Cursio supports protocol {PROTOCOL_VERSION})",
-            manifest.plugin.protocol
+            "line {line}: unsupported protocol {} (this Cursio supports protocol {PROTOCOL_VERSION})",
+            manifest.protocol
         ));
     }
-    if !is_valid_entrypoint_path(&manifest.plugin.entrypoint) {
-        let line = line_of(raw, &manifest.plugin.entrypoint);
+    if manifest.run.is_empty() || !is_safe_run_program(&manifest.run[0]) {
+        let line = line_of(raw, "run");
         return Err(format!(
-            "line {line}: plugin.entrypoint `{}` must be a relative path inside the plugin folder with no `..`",
-            manifest.plugin.entrypoint
+            "line {line}: `run` must be a non-empty argv list with no `..` path traversal"
         ));
     }
-
-    for ev in &manifest.capabilities.events {
-        if !KNOWN_EVENTS.contains(&ev.as_str()) {
-            let line = line_of(raw, ev);
-            return Err(format!(
-                "line {line}: unknown capability event `{ev}` (expected one of: {})",
-                KNOWN_EVENTS.join(", ")
-            ));
-        }
+    if let Some(build) = &manifest.build
+        && (build.is_empty() || build[0].trim().is_empty())
+    {
+        let line = line_of(raw, "build");
+        return Err(format!("line {line}: `build` cannot be an empty command list"));
     }
 
     if manifest.commands.len() > MAX_COMMANDS {
@@ -215,6 +251,25 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
         if !seen_commands.insert(cmd.id.as_str()) {
             let line = line_of(raw, &cmd.id);
             return Err(format!("line {line}: duplicate command id `{}`", cmd.id));
+        }
+    }
+
+    if manifest.rail.len() > MAX_RAIL_CHIPS {
+        let line = line_of(raw, "[[rail]]");
+        return Err(format!(
+            "line {line}: plugin declares {} rail chips (at most {MAX_RAIL_CHIPS} allowed)",
+            manifest.rail.len()
+        ));
+    }
+    let mut seen_rail = HashSet::new();
+    for chip in &manifest.rail {
+        if chip.id.trim().is_empty() || chip.title.trim().is_empty() {
+            let line = line_of(raw, "[[rail]]");
+            return Err(format!("line {line}: rail `id` and `title` cannot be empty"));
+        }
+        if !seen_rail.insert(chip.id.as_str()) {
+            let line = line_of(raw, &chip.id);
+            return Err(format!("line {line}: duplicate rail id `{}`", chip.id));
         }
     }
 
@@ -237,6 +292,25 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
         }
     }
 
+    if manifest.fences.len() > MAX_FENCES {
+        let line = line_of(raw, "[[fences]]");
+        return Err(format!(
+            "line {line}: plugin declares {} fences (at most {MAX_FENCES} allowed)",
+            manifest.fences.len()
+        ));
+    }
+    let mut seen_fences = HashSet::new();
+    for fence in &manifest.fences {
+        if fence.lang.trim().is_empty() {
+            let line = line_of(raw, "[[fences]]");
+            return Err(format!("line {line}: fence `lang` cannot be empty"));
+        }
+        if !seen_fences.insert(fence.lang.as_str()) {
+            let line = line_of(raw, &fence.lang);
+            return Err(format!("line {line}: duplicate fence lang `{}`", fence.lang));
+        }
+    }
+
     if manifest.settings.len() > MAX_SETTINGS {
         let line = line_of(raw, "[[settings]]");
         return Err(format!(
@@ -246,31 +320,44 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
     }
     let mut seen_settings = HashSet::new();
     for setting in &manifest.settings {
-        if setting.key.trim().is_empty() || setting.label.trim().is_empty() {
+        if setting.key.trim().is_empty() || setting.title.trim().is_empty() {
             let line = line_of(raw, "[[settings]]");
-            return Err(format!("line {line}: setting `key` and `label` cannot be empty"));
+            return Err(format!("line {line}: setting `key` and `title` cannot be empty"));
         }
         if !seen_settings.insert(setting.key.as_str()) {
             let line = line_of(raw, &setting.key);
             return Err(format!("line {line}: duplicate setting key `{}`", setting.key));
         }
         match setting.kind {
-            SettingKind::Bool => {
+            SettingKind::Switch => {
                 if !setting.default.is_boolean() {
                     let line = line_of(raw, &setting.key);
                     return Err(format!("line {line}: setting `{}` default must be a boolean", setting.key));
                 }
             }
-            SettingKind::String => {
+            SettingKind::Text => {
                 if !setting.default.is_string() {
                     let line = line_of(raw, &setting.key);
                     return Err(format!("line {line}: setting `{}` default must be a string", setting.key));
                 }
             }
-            SettingKind::Int => {
-                if !setting.default.is_i64() && !setting.default.is_u64() {
+            SettingKind::Number => {
+                let Some(num) = setting.default.as_f64() else {
                     let line = line_of(raw, &setting.key);
-                    return Err(format!("line {line}: setting `{}` default must be an integer", setting.key));
+                    return Err(format!("line {line}: setting `{}` default must be a number", setting.key));
+                };
+                if let (Some(min), Some(max)) = (setting.min, setting.max)
+                    && min > max
+                {
+                    let line = line_of(raw, &setting.key);
+                    return Err(format!("line {line}: setting `{}` min ({min}) exceeds max ({max})", setting.key));
+                }
+                if setting.min.is_some_and(|min| num < min) || setting.max.is_some_and(|max| num > max) {
+                    let line = line_of(raw, &setting.key);
+                    return Err(format!(
+                        "line {line}: setting `{}` default ({num}) is outside [min, max]",
+                        setting.key
+                    ));
                 }
             }
             SettingKind::Choice => {
@@ -299,28 +386,23 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
     Ok(())
 }
 
-/// Checks that the manifest's `entrypoint` resolves to a regular file inside `plugin_dir`.
-pub fn resolve_entrypoint(manifest: &PluginManifest, raw: &str, plugin_dir: &Path) -> Result<PathBuf, String> {
-    if !is_valid_entrypoint_path(&manifest.plugin.entrypoint) {
-        let line = line_of(raw, &manifest.plugin.entrypoint);
-        return Err(format!(
-            "line {line}: entrypoint `{}` is not a valid relative path",
-            manifest.plugin.entrypoint
-        ));
+/// Resolves the first word of `manifest.run` in `plugin_dir` first, then in `PATH`.
+pub fn resolve_run_argv(manifest: &PluginManifest, plugin_dir: &Path) -> Result<(PathBuf, Vec<String>), String> {
+    let Some(first) = manifest.run.first() else {
+        return Err("manifest `run` is empty".into());
+    };
+    if !is_safe_run_program(first) {
+        return Err(format!("`run` program `{first}` is not a safe path"));
     }
-    let path = plugin_dir.join(&manifest.plugin.entrypoint);
-    let meta = std::fs::metadata(&path).map_err(|e| {
-        let line = line_of(raw, &manifest.plugin.entrypoint);
-        format!("line {line}: entrypoint `{}` is missing ({e})", manifest.plugin.entrypoint)
-    })?;
-    if !meta.is_file() {
-        let line = line_of(raw, &manifest.plugin.entrypoint);
-        return Err(format!(
-            "line {line}: entrypoint `{}` is not a regular file",
-            manifest.plugin.entrypoint
-        ));
+    let args = manifest.run[1..].to_vec();
+    let candidate = plugin_dir.join(first);
+    if candidate.is_file() {
+        return Ok((candidate, args));
     }
-    Ok(path)
+    if first.contains('/') {
+        return Err(format!("program `{first}` was not found in {}", plugin_dir.display()));
+    }
+    Ok((PathBuf::from(first), args))
 }
 
 #[cfg(test)]
@@ -328,94 +410,101 @@ mod tests {
     use super::*;
 
     const SAMPLE_MANIFEST: &str = r#"
-[plugin]
 id = "linear-tasks"
 name = "Linear Tasks"
 version = "0.1.0"
 description = "Show the current branch's Linear issue on the rail."
-entrypoint = "bin/plugin"
 protocol = 1
-
-[capabilities]
-panes = "none"
-events = ["agent_state", "pane_exited"]
-ui = true
+run = ["bin/plugin", "--serve"]
+build = ["cargo", "build", "--release"]
 
 [[commands]]
 id = "sync"
 title = "Linear: Sync Issues"
-description = "Fetch assigned issues for the active project"
+keywords = ["linear", "issues"]
+
+[[rail]]
+id = "issue"
+title = "Current Issue"
 
 [[panels]]
 id = "issues"
 title = "Linear Issues"
 
+[[fences]]
+lang = "linear"
+
 [[settings]]
 key = "team"
-label = "Team key"
-kind = "string"
+kind = "text"
+title = "Team key"
 default = "ENG"
-choices = []
-description = "Short Linear team key"
 
-[build]
-language = "rust"
+[[settings]]
+key = "poll_secs"
+kind = "number"
+title = "Poll interval"
+default = 30
+min = 5
+max = 300
 
-[source]
-repo = "https://example.com/linear-tasks.git"
+[[tools]]
+name = "linear_fetch"
+
+[[openers]]
+pattern = "*.linear"
 "#;
 
     #[test]
-    fn manifest_parses_sample_and_preserves_unknown_top_level_tables() {
+    fn manifest_parses_all_sections_and_records_unknown_tables_as_ignored() {
         let parsed = parse_manifest(SAMPLE_MANIFEST, "linear-tasks").expect("valid manifest");
-        assert_eq!(parsed.plugin.id, "linear-tasks");
-        assert_eq!(parsed.plugin.name, "Linear Tasks");
-        assert_eq!(parsed.plugin.version, "0.1.0");
-        assert_eq!(parsed.plugin.entrypoint, "bin/plugin");
-        assert_eq!(parsed.plugin.protocol, 1);
-        assert_eq!(parsed.capabilities.panes, PanesCap::None);
-        assert_eq!(parsed.capabilities.events, vec!["agent_state", "pane_exited"]);
-        assert!(parsed.capabilities.ui);
+        assert_eq!(parsed.id, "linear-tasks");
+        assert_eq!(parsed.name, "Linear Tasks");
+        assert_eq!(parsed.version, "0.1.0");
+        assert_eq!(parsed.protocol, 1);
+        assert_eq!(parsed.run, vec!["bin/plugin", "--serve"]);
+        assert_eq!(parsed.build.as_deref(), Some(&["cargo".to_string(), "build".to_string(), "--release".to_string()][..]));
         assert_eq!(parsed.commands.len(), 1);
+        assert_eq!(parsed.commands[0].keywords, vec!["linear", "issues"]);
+        assert_eq!(parsed.rail.len(), 1);
         assert_eq!(parsed.panels.len(), 1);
-        assert_eq!(parsed.settings.len(), 1);
-        assert!(parsed.extra.contains_key("build"));
-        assert!(parsed.extra.contains_key("source"));
+        assert_eq!(parsed.fences.len(), 1);
+        assert_eq!(parsed.settings.len(), 2);
+        assert!(parsed.unknown.contains(&"tools".to_string()));
+        assert!(parsed.unknown.contains(&"openers".to_string()));
+        assert_eq!(parsed.ignored_note().as_deref(), Some("ignored: openers, tools"));
     }
 
     #[test]
-    fn manifest_rejects_id_mismatch_traversal_unknown_events_and_cap_overflows_with_line_numbers() {
+    fn manifest_rejects_id_mismatch_higher_protocol_and_cap_overflows_with_line_numbers() {
         let mismatch = parse_manifest(SAMPLE_MANIFEST, "wrong-folder").unwrap_err();
-        assert!(mismatch.starts_with("line 3:"), "got: {mismatch}");
+        assert!(mismatch.starts_with("line 2:"), "got: {mismatch}");
         assert!(mismatch.contains("does not match folder name"));
 
-        let bad_id = SAMPLE_MANIFEST.replace("id = \"linear-tasks\"", "id = \"_Bad!\"");
-        let err = parse_manifest(&bad_id, "_Bad!").unwrap_err();
-        assert!(err.starts_with("line 3:"), "got: {err}");
+        let bad_id = SAMPLE_MANIFEST.replace("id = \"linear-tasks\"", "id = \"bad_underscore\"");
+        let err = parse_manifest(&bad_id, "bad_underscore").unwrap_err();
+        assert!(err.starts_with("line 2:"), "got: {err}");
 
-        let traversal = SAMPLE_MANIFEST.replace("entrypoint = \"bin/plugin\"", "entrypoint = \"../escape\"");
-        let err = parse_manifest(&traversal, "linear-tasks").unwrap_err();
-        assert!(err.starts_with("line 7:"), "got: {err}");
-        assert!(err.contains("no `..`"));
-
-        let bad_ev = SAMPLE_MANIFEST.replace("\"pane_exited\"", "\"secret_event\"");
-        let err = parse_manifest(&bad_ev, "linear-tasks").unwrap_err();
-        assert!(err.starts_with("line 12:"), "got: {err}");
-        assert!(err.contains("unknown capability event `secret_event`"));
+        let higher_proto = SAMPLE_MANIFEST.replace("protocol = 1", "protocol = 2");
+        let err = parse_manifest(&higher_proto, "linear-tasks").unwrap_err();
+        assert!(err.starts_with("line 6:"), "got: {err}");
+        assert!(err.contains("unsupported protocol 2"));
 
         let mut many_panels = SAMPLE_MANIFEST.to_string();
-        many_panels.push_str("\n[[panels]]\nid = \"p2\"\ntitle = \"P2\"\n[[panels]]\nid = \"p3\"\ntitle = \"P3\"\n");
+        for i in 0..4 {
+            many_panels.push_str(&format!("\n[[panels]]\nid = \"p{i}\"\ntitle = \"P{i}\"\n"));
+        }
         let err = parse_manifest(&many_panels, "linear-tasks").unwrap_err();
-        assert!(err.contains("at most 2 allowed"), "got: {err}");
+        assert!(err.contains("at most 4 allowed"), "got: {err}");
 
         let mut many_cmds = SAMPLE_MANIFEST.to_string();
-        for i in 0..17 {
+        for i in 0..32 {
             many_cmds.push_str(&format!("\n[[commands]]\nid = \"c{i}\"\ntitle = \"C {i}\"\n"));
         }
         let err = parse_manifest(&many_cmds, "linear-tasks").unwrap_err();
-        assert!(err.contains("at most 16 allowed"), "got: {err}");
+        assert!(err.contains("at most 32 allowed"), "got: {err}");
 
-        let syntax_err = parse_manifest("[plugin\nid = 1", "foo").unwrap_err();
+        let syntax_err = parse_manifest("id = [unclosed", "foo").unwrap_err();
         assert!(syntax_err.starts_with("line 1:"), "got: {syntax_err}");
     }
 }
