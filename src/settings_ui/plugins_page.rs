@@ -23,21 +23,41 @@ pub enum PluginDo {
     Logs(String),
     /// A chat is opened, with the start of the plugin the agent is to write on its line, not sent.
     New,
+    /// Install a plugin from a URL, `owner/repo`, folder, or catalog name.
+    Install { source: String, ref_: Option<String> },
+    /// Update a plugin to the latest remote revision.
+    Update(String),
+    /// Restore the newest snapshot of a plugin.
+    Rollback(String),
+    /// Dismiss the rollback notice on a plugin card.
+    DismissRolledBack(String),
+    /// Check all installed plugins with a `source.json` against their remotes.
+    CheckUpdates,
 }
 
 /// What the Plugins page remembers between frames.
 #[derive(Default)]
 pub(super) struct PluginsPage {
     /// What the window last said of the plugins on this Mac.
-    list: Vec<PluginSummary>,
+    pub(super) list: Vec<PluginSummary>,
     /// Whether the server of this Mac hosts plugins at all: an older one is not asked, and the page says what to do about it.
-    known: bool,
+    pub(super) known: bool,
     /// The plugins whose cards are open, with their settings.
-    open: HashSet<String>,
+    pub(super) open: HashSet<String>,
     /// The plugin that the person is being asked about: the card that says what turning it on means is up.
-    asking: Option<String>,
+    pub(super) asking: Option<String>,
     /// The fields of the settings that are text, by plugin and key: what is typed is sent with Enter.
-    fields: HashMap<(String, String), Entity<Field>>,
+    pub(super) fields: HashMap<(String, String), Entity<Field>>,
+    /// The text field in `Get plugins` (`plugins-install-field`).
+    pub(super) install_field: Option<Entity<Field>>,
+    /// Whether `install_field` should be cleared on the next prepare pass after a completed install.
+    pub(super) clear_install_field: bool,
+    /// Latest progress or error from `Install`, `Update`, `Rollback`, or `Check for updates`.
+    pub(super) progress: Option<crate::workspace::plugins::PluginProgressState>,
+    /// Whether configured `[plugins] catalogs` have been loaded into `catalog_entries`.
+    pub(super) catalogs_loaded: bool,
+    /// Entries loaded from configured `[plugins] catalogs`.
+    pub(super) catalog_entries: Vec<crate::plugin_install::CatalogEntry>,
 }
 
 /// The step of a number setting: a whole one unless its default is not whole.
@@ -97,7 +117,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn plugin_do(&mut self, what: PluginDo, cx: &mut Context<Self>) {
+    pub(super) fn plugin_do(&mut self, what: PluginDo, cx: &mut Context<Self>) {
         cx.emit(SettingsEvent::Plugin(what));
     }
 
@@ -160,6 +180,7 @@ impl SettingsView {
             field.update(cx, |field, cx| field.preset(&shown, window, cx));
             self.plugins.fields.insert((id, key), field);
         }
+        self.plugins_get_prepare(window, cx);
     }
 
     /// What the page says, for tests and scripts.
@@ -180,6 +201,7 @@ impl SettingsView {
         if let Some(asking) = &self.plugins.asking {
             out.push_str(&format!("  plugins asking: turn on {asking}\n"));
         }
+        out.push_str(&self.plugins_get_describe());
         out
     }
 
@@ -216,14 +238,19 @@ impl SettingsView {
                 words: "plugins none empty folder config cursio plugins new",
                 body: self.plugins_empty().into_any_element(),
             });
-            return items;
+        } else {
+            let list = self.plugins.list.clone();
+            let cards: Vec<Div> = list.iter().map(|plugin| self.plugin_card(plugin, window, cx)).collect();
+            items.push(Item::Block {
+                label: "Installed plugins",
+                words: "plugins installed running off failed needs approval invalid safe mode reload logs switch settings update rollback",
+                body: div().w_full().flex_none().flex().flex_col().gap(px(controls::MD)).children(cards).into_any_element(),
+            });
         }
-        let list = self.plugins.list.clone();
-        let cards: Vec<Div> = list.iter().map(|plugin| self.plugin_card(plugin, window, cx)).collect();
         items.push(Item::Block {
-            label: "Installed plugins",
-            words: "plugins installed running off failed needs approval invalid safe mode reload logs switch settings",
-            body: div().w_full().flex_none().flex().flex_col().gap(px(controls::MD)).children(cards).into_any_element(),
+            label: "Get plugins",
+            words: "plugins get install url github repository folder catalog check updates outdated",
+            body: self.plugins_get_section(window, cx).into_any_element(),
         });
         items
     }
@@ -468,6 +495,9 @@ impl SettingsView {
             card = card.child(
                 div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.waiting).child("Its manifest changed since you turned it on. Turn it on again to approve the change."),
             );
+        }
+        if let Some(provenance) = self.plugin_card_provenance(plugin, cx) {
+            card = card.child(provenance);
         }
         if open && has_settings {
             let rows: Vec<AnyElement> = plugin.settings.iter().map(|setting| self.plugin_setting(&id, setting, window, cx)).collect();

@@ -39,6 +39,7 @@ mod computers;
 pub use computers::Computing;
 mod checkpoints_page;
 mod library_page;
+pub(crate) mod plugins_get;
 pub(crate) mod plugins_page;
 mod schedules;
 mod schedule_form;

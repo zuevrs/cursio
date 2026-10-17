@@ -139,6 +139,13 @@ pub enum News {
     PluginSurface { plugin: String, panel: String, news: crate::tsp::Native },
     /// The answer to a block of the chat that a plugin was asked to draw (`Reply::PluginFence`): the document, or why none.
     PluginFence { id: u64, doc: Option<crate::tsp::Native>, error: Option<String> },
+    /// Non-blocking progress or completion of `PluginInstall`, `PluginUpdate`, `PluginRollback`, or `PluginOutdated`.
+    PluginProgress {
+        what: String,
+        text: String,
+        done: bool,
+        error: bool,
+    },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -1452,6 +1459,9 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             }
             Outgoing::Reply(Reply::PluginSurface { plugin, panel, news }) => bring_news(shared, News::PluginSurface { plugin, panel, news }),
             Outgoing::Reply(Reply::PluginFence { id, doc, error }) => bring_news(shared, News::PluginFence { id, doc, error }),
+            Outgoing::Reply(Reply::PluginProgress { what, text, done, error }) => {
+                bring_news(shared, News::PluginProgress { what, text, done, error });
+            }
             Outgoing::Reply(Reply::Elsewhere(list)) => {
                 *lock(&shared.elsewhere) = list.clone();
                 bring_news(shared, News::Elsewhere(list));

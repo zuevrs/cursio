@@ -7,7 +7,7 @@
 
 use crate::config::{self, Config};
 use crate::plugin_host::{
-    self, ApprovalStore, Budgets, is_valid_plugin_id, kill_process_group, now_ms, parse_manifest,
+    self, Budgets, is_valid_plugin_id, kill_process_group, now_ms, parse_manifest,
     read_source_record, source_record_path, write_source_record,
 };
 use crate::plugin_proto::{PROTOCOL_VERSION, PluginManifest, PluginSource};

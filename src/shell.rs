@@ -1052,14 +1052,19 @@ impl Shell {
         };
         let config = self.config.clone();
         let trouble = self.problems();
-        let (plugins, hosted) = {
+        let (plugins, hosted, progress) = {
             let workspace = local.read(cx);
-            (workspace.plugins().to_vec(), workspace.plugins_known())
+            (
+                workspace.plugins().to_vec(),
+                workspace.plugins_known(),
+                workspace.plugin_progress().cloned(),
+            )
         };
         let settings = cx.new(|cx| {
             let mut view = SettingsView::new(&config, theme, choice, window, cx);
             view.set_trouble(trouble, cx);
             view.set_plugins(plugins, hosted, cx);
+            view.set_plugin_progress(progress, cx);
             view
         });
         self._settings_events = Some(cx.subscribe_in(&settings, window, Self::on_settings));
@@ -1070,11 +1075,18 @@ impl Shell {
     /// The plugins of this Mac, as the server last said, are handed to the settings when they are open: the Plugins page shows them.
     fn show_plugins_in_settings(&self, cx: &mut Context<Self>) {
         let Some(settings) = &self.settings else { return };
-        let (plugins, hosted) = {
+        let (plugins, hosted, progress) = {
             let workspace = self.local().read(cx);
-            (workspace.plugins().to_vec(), workspace.plugins_known())
+            (
+                workspace.plugins().to_vec(),
+                workspace.plugins_known(),
+                workspace.plugin_progress().cloned(),
+            )
         };
-        settings.update(cx, |settings, cx| settings.set_plugins(plugins, hosted, cx));
+        settings.update(cx, |settings, cx| {
+            settings.set_plugins(plugins, hosted, cx);
+            settings.set_plugin_progress(progress, cx);
+        });
     }
 
     fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
