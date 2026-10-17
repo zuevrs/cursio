@@ -772,6 +772,7 @@ pub(crate) fn pointer(window: &Window) -> Pointer {
 ///   - one that is built for a pointer that has not moved since the control was pressed, or its list closed, says nothing either: it
 ///     was on its way when the press came, and the pointer has not rested again;
 ///   - one that is built for a pointer that has moved is the control's tooltip as ever, and comes after the pointer has rested.
+///
 /// A hand that closes the list and leaves the pointer where it is sees nothing come back at that moment; one that moves, and rests
 /// again, sees the tooltip.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -840,6 +841,12 @@ pub(crate) fn gate_of(id: impl Into<ElementId>, window: &mut Window, cx: &mut Ap
     window.use_keyed_state(key, cx, |_, _| Rc::new(Cell::new(TipGate::default()))).read(cx).clone()
 }
 
+/// What fills the list that a button opens.
+type ListRows = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
+
+/// What builds the tooltip of a control when it is rested on.
+type TipView = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
+
 /// A button that opens a list, with the tooltip of the control that keeps out of the list's way (`TipGate`). It is as wide as its
 /// button, in the id a script knows it by; what a script needs to find it by (`probe::named`) is added as a child, as to a `div`.
 /// The tooltip is set 12 points from the pointer, as any tooltip is that was not given where its element is.
@@ -849,8 +856,8 @@ pub struct ListButton {
     id: ElementId,
     button: Button,
     corner: gpui_kit::Anchor,
-    menu: Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>,
-    tip: Rc<dyn Fn(&mut Window, &mut App) -> AnyView>,
+    menu: ListRows,
+    tip: TipView,
     marks: Vec<AnyElement>,
 }
 
