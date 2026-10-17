@@ -168,7 +168,6 @@ mod hud;
 mod import_ui;
 #[cfg(feature = "gui")]
 mod keys;
-#[cfg(feature = "gui")]
 mod layout;
 #[cfg(feature = "gui")]
 mod lines;
